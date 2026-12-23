@@ -46,7 +46,7 @@ public struct GroupEditorView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s32) {
-                    VStack(spacing: 10) {
+                    VStack(spacing: Space.s10) {
                         GroupAvatar(members: picked, size: 84)
                             .animation(Motion.layout, value: members)
                         TextField(defaultName, text: $name)
@@ -54,7 +54,7 @@ public struct GroupEditorView: View {
                             .font(.title2.weight(.semibold))
                             .foregroundStyle(Palette.text)
                             .multilineTextAlignment(.center)
-                            .padding(.top, 6)
+                            .padding(.top, Space.s6)
                         TextField("What this group works on", text: $about, axis: .vertical)
                             .textFieldStyle(.plain)
                             .lineLimit(1...4)
@@ -67,7 +67,7 @@ public struct GroupEditorView: View {
                         Text(L10n.tr("Members"))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Palette.secondary)
-                            .padding(.bottom, 4)
+                            .padding(.bottom, Space.s4)
                         ForEach(picked) { bot in
                             memberRow(bot) {
                                 IconButton("Remove \(bot.name)", systemImage: "xmark") { toggle(bot.id) }
@@ -78,7 +78,7 @@ public struct GroupEditorView: View {
                             TextField("Search bots", text: $query)
                                 .fieldBox(fill: Palette.surface)
                                 .onSubmit { if let first = candidates.first { toggle(first.id) } }
-                                .padding(.vertical, 6)
+                                .padding(.vertical, Space.s6)
                             ForEach(candidates) { bot in
                                 Button { toggle(bot.id) } label: {
                                     memberRow(bot, dimmed: true) {
@@ -90,7 +90,7 @@ public struct GroupEditorView: View {
                             }
                         } else if !candidates.isEmpty {
                             Button { withAnimation(Motion.layout) { adding = true } } label: {
-                                HStack(spacing: 14) {
+                                HStack(spacing: Space.s14) {
                                     Image(systemName: "plus").font(.system(size: 16)).foregroundStyle(Palette.secondary).frame(width: 32)
                                     Text(L10n.tr("Add Member")).foregroundStyle(Palette.secondary)
                                     Spacer(minLength: 0)
@@ -103,7 +103,7 @@ public struct GroupEditorView: View {
                         Text(L10n.tr("Everyone answers in turn unless you @mention someone."))
                             .font(.caption)
                             .foregroundStyle(Palette.tertiary)
-                            .padding(.top, 10)
+                            .padding(.top, Space.s10)
                     }
                     .animation(Motion.layout, value: members)
                     if limits != nil {
@@ -121,9 +121,9 @@ public struct GroupEditorView: View {
                             .buttonStyle(PressScale())
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .padding(.horizontal, Space.s20)
+                .padding(.top, Space.s8)
+                .padding(.bottom, Space.s24)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -146,7 +146,7 @@ public struct GroupEditorView: View {
 
     /// A member or candidate: avatar, name, and a trailing control (Grok Bot's member list).
     private func memberRow(_ bot: Bot, dimmed: Bool = false, @ViewBuilder trailing: () -> some View) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Space.s14) {
             CharacterAvatar(bot: bot, size: 32, animated: false)
             Text(bot.name).foregroundStyle(dimmed ? Palette.secondary : Palette.text).lineLimit(1)
             Spacer(minLength: 0)

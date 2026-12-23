@@ -39,13 +39,13 @@ import kotlinx.serialization.json.jsonPrimitive
         else -> null
     }
     var expanded by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.border))
             val line = if (carried != null) Modifier.plainButton { expanded = !expanded } else Modifier
             FlowRow(
-                line.background(Palette.background).padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                line.background(Palette.background).padding(horizontal = Space.s8),
+                horizontalArrangement = Arrangement.spacedBy(Space.s6, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(Space.s4),
             ) {
                 if (label != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
@@ -53,7 +53,7 @@ import kotlinx.serialization.json.jsonPrimitive
                     SwitchText(tr(label))
                 }
                 Side(change.text("from"), change.text("fromName"), state)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                     Symbol("arrow.right", size = 10.dp, tint = Palette.secondary)
                     Side(change.text("to"), change.text("toName"), state)
                 }
@@ -66,7 +66,7 @@ import kotlinx.serialization.json.jsonPrimitive
 }
 
 @Composable private fun Side(backend: String?, name: String?, state: AppState) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         AgentIcon(backend?.let { agentRegistry(state, it) }, 12.dp)
         SwitchText(name.orEmpty(), primary = true)
     }

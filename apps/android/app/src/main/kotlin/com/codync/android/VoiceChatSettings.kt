@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ModalHeader({
             Symbol("waveform", size = 24.dp, tint = Palette.text)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Space.s8))
             Text(tr("Voice chat"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         })
         CardForm {
@@ -178,17 +178,17 @@ import kotlinx.coroutines.launch
     CardSection(provider.title, footer = if (!hasKey) tr("Add a key to choose from {name}'s models.").replace("{name}", provider.title) else if (dictationOnly) tr("For dictation in the message box.") else null,
         modifier = Modifier.animateContentSize(Motion.layoutSize)) {
         if (saved != null || result != null) row {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (hasKey) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+                if (hasKey) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                     Symbol("key.fill", size = 18.dp, tint = Palette.secondary)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                         Text("Key saved", style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("Stays on $host", style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (busy) Spinner() else IconButton("Test key", "checkmark.seal", action = ::test)
-                } else if (saved == false) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Symbol("key", Modifier.padding(top = 2.dp), size = 18.dp, tint = Palette.tertiary)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                } else if (saved == false) Row(horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
+                    Symbol("key", Modifier.padding(top = Space.s2), size = 18.dp, tint = Palette.tertiary)
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                         Text("No ${provider.title} key on $host", style = Type.body, color = Palette.text)
                         Text("Add it in Codync on that computer: Computers & devices, then Voice chat.", style = Type.caption, color = Palette.secondary)
                     }

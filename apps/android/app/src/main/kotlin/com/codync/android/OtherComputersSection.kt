@@ -72,15 +72,15 @@ import kotlinx.coroutines.launch
                 when (now) {
                     OtherComputersState.Loading, OtherComputersState.Unsupported ->
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Spinner(20.dp) }
-                    is OtherComputersState.Failed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    is OtherComputersState.Failed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                         Text(now.message, Modifier.weight(1f), style = Type.subheadline, color = Palette.danger)
                         IconButton("Try again", "arrow.clockwise") { scope.launch { read() } }
                     }
                     is OtherComputersState.Loaded -> when {
-                        !now.computers.inNetwork -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        !now.computers.inNetwork -> Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                             Text(tr("Add this computer to a network to let its bots work on other computers."), style = Type.subheadline, color = Palette.secondary)
                             if (state.network != null) SecondaryButton({ showingNetwork = true }) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                                     Symbol("codync.network", size = 16.dp)
                                     Text(tr("Network"))
                                 }
@@ -88,7 +88,7 @@ import kotlinx.coroutines.launch
                         }
                         now.computers.computers.isEmpty() ->
                             Text(tr("No other computers in this computer's networks yet."), style = Type.subheadline, color = Palette.secondary)
-                        else -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        else -> Column(verticalArrangement = Arrangement.spacedBy(Space.s16)) {
                             // Keyed by name: a row's prompt and its typed folder stay with its computer when the list changes.
                             for (computer in now.computers.computers) key(computer.computer) {
                                 OtherComputerRow(computer, change = { change(it, computer.computer) }, stop = { stop(it, computer.computer) })

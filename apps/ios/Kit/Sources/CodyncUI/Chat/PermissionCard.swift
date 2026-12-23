@@ -39,7 +39,7 @@ struct PermissionCard: View {
                     withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { open.toggle() }
                 }
                 if open {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Space.s6) {
                         Text(whereText).font(.caption).foregroundStyle(Palette.tertiary)
                         if let command = d.command, !command.isEmpty { CodeBox(text: command) }
                         if let params = d.toolParams {
@@ -49,11 +49,11 @@ struct PermissionCard: View {
                         }
                         ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
                     }
-                    .padding(.leading, 24)
-                    .padding(.bottom, 6)
+                    .padding(.leading, Space.s24)
+                    .padding(.bottom, Space.s6)
                 }
             }
-            .padding(.trailing, 40)
+            .padding(.trailing, Space.s40)
         } else if d.isGrantRequest {
             GrantRequestCard(data: d, answering: answering, respond: respond)
         } else {
@@ -72,21 +72,21 @@ struct PermissionCard: View {
     }
 
     private var card: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s10) {
             // The choice card's form: the question, where it runs with Details, the request in a well.
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Space.s4) {
                 Text(headlineText).font(.headline).foregroundStyle(Palette.text)
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     Text(whereText)
                         .font(.caption)
                         .foregroundStyle(Palette.tertiary)
                         .lineLimit(1)
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.s8)
                     if hasDetail {
                         Button {
                             withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { expanded.toggle() }
                         } label: {
-                            HStack(spacing: 4) {
+                            HStack(spacing: Space.s4) {
                                 Text(L10n.tr("Details")).font(.caption.weight(.medium))
                                 Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
                                     .rotationEffect(.degrees(expanded ? 90 : 0))
@@ -102,31 +102,31 @@ struct PermissionCard: View {
                     // The headline says it all: the connection waits for the answer.
                 } else if let title = ToolLabels.title(d) {
                     // A labeled tool: its mark and sentence, then its arguments in the well.
-                    HStack(spacing: 8) {
+                    HStack(spacing: Space.s8) {
                         ToolMark(data: d, fallback: "terminal", size: 14).frame(width: 18)
                         Text(title).font(.body).foregroundStyle(Palette.text).lineLimit(2)
                         if let computer = d.remoteComputer {
                             Text(verbatim: computer).font(.body).foregroundStyle(Palette.tertiary).lineLimit(1)
                         }
                     }
-                    .padding(.top, 4)
-                    if let params = d.toolParams { ToolParams(params: expanded ? params : Array(params.prefix(4))).padding(.top, 4) }
+                    .padding(.top, Space.s4)
+                    if let params = d.toolParams { ToolParams(params: expanded ? params : Array(params.prefix(4))).padding(.top, Space.s4) }
                 } else {
                     Text(d.title ?? "")
                         .font(.subheadline.monospaced())
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(expanded ? nil : 3)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(Palette.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .padding(.top, 4)
+                        .padding(.horizontal, Space.s10)
+                        .padding(.vertical, Space.s8)
+                        .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+                        .padding(.top, Space.s4)
                 }
             }
             WorkThreadLine(data: d)
 
             if hasDetail && expanded {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Space.s8) {
                     if let command = d.command, !command.isEmpty {
                         CodeBox(text: command)
                     }
@@ -139,10 +139,10 @@ struct PermissionCard: View {
 
             buttons
         }
-        .padding(16)
+        .padding(Space.s16)
         .frame(maxWidth: 420, alignment: .leading)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .padding(.trailing, 40)
+        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+        .padding(.trailing, Space.s40)
     }
 
     /// The card draws a labeled tool's arguments in place of the request's raw detail.
@@ -161,10 +161,10 @@ struct PermissionCard: View {
 
     private var buttons: some View {
         let options = ordered
-        return VStack(spacing: 2) {
+        return VStack(spacing: Space.s2) {
             ForEach(Array(options.enumerated()), id: \.element.id) { i, o in
                 Button { respond(o.optionId) } label: {
-                    HStack(spacing: 10) {
+                    HStack(spacing: Space.s10) {
                         RowNumber {
                             if answering == o.optionId { Spinner(size: 12) } else { Text(verbatim: "\(i + 1)") }
                         }
@@ -178,7 +178,7 @@ struct PermissionCard: View {
                 .opacity(answering == nil || answering == o.optionId ? 1 : 0.4)
             }
         }
-        .padding(.horizontal, -8)
+        .padding(.horizontal, -Space.s8)
     }
 }
 
@@ -191,7 +191,7 @@ struct CodeBox: View {
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(Palette.text)
                 .textSelection(.enabled)
-                .padding(8)
+                .padding(Space.s8)
         }
         .frame(maxHeight: 240)
         .background(Palette.codeBackground, in: RoundedRectangle(cornerRadius: Radius.s))
@@ -202,8 +202,8 @@ struct DiffView: View {
     let diff: FileDiff
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            HStack(spacing: Space.s6) {
                 Image(systemName: diff.isNew ? "doc.badge.plus" : "doc.text")
                 Text((diff.path as NSString).lastPathComponent).lineLimit(1)
                 Spacer()
@@ -220,7 +220,7 @@ struct DiffView: View {
                     }
                 }
                 .font(.system(.caption2, design: .monospaced))
-                .padding(8)
+                .padding(Space.s8)
             }
             .frame(maxHeight: 260)
             .background(Palette.codeBackground, in: RoundedRectangle(cornerRadius: Radius.s))

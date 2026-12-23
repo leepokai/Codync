@@ -10,7 +10,7 @@ struct CallLineRow: View {
         let title = L10n.tr(entry.data.text ?? "Voice chat")
         let length = callLength(entry.data.callSeconds)
         Button(action: open) {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 Image(systemName: "waveform").foregroundStyle(Palette.secondary)
                 Text(title).foregroundStyle(Palette.text)
                 Text(length).monospacedDigit().foregroundStyle(Palette.secondary)
@@ -18,7 +18,7 @@ struct CallLineRow: View {
             }
             .font(.footnote)
             .lineLimit(1)
-            .padding(.vertical, 6)
+            .padding(.vertical, Space.s6)
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
@@ -55,13 +55,13 @@ struct CallConversationView: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, Space.s16)
                     ForEach(Array(messages.enumerated()), id: \.offset) { i, message in
                         row(message).padding(.top, i == 0 ? 0 : message.gap(after: messages[i - 1]))
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+                .padding(.horizontal, Space.s16)
+                .padding(.bottom, Space.s16)
             }
             // A short call reads from the top; a long one opens at its end.
             .defaultScrollAnchor(.top, for: .alignment)
@@ -85,15 +85,15 @@ struct CallConversationView: View {
         case .user:
             Text(message.text)
                 .foregroundStyle(Palette.text)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.horizontal, Space.s16).padding(.vertical, Space.s10)
+                .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.leading, Space.s40)
         case .voice:
             Text(message.text)
                 .foregroundStyle(Palette.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 40)
+                .padding(.trailing, Space.s40)
         case .voiceToBot:
             Label(message.text, systemImage: "arrow.turn.down.right")
                 .font(.footnote)
@@ -102,10 +102,10 @@ struct CallConversationView: View {
         case .bot:
             MarkdownText(message.text)
                 .equatable()
-                .padding(.horizontal, 16).padding(.vertical, 10)
+                .padding(.horizontal, Space.s16).padding(.vertical, Space.s10)
                 .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 40)
+                .padding(.trailing, Space.s40)
         }
     }
 }
@@ -116,10 +116,10 @@ private struct CallHeader: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Space.s4) {
             if let bot = model.bots[line.botId] {
                 BotAvatar(bot: bot, members: model.members(of: bot), size: 52, animated: false)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, Space.s8)
                 Text(bot.name).font(.headline).foregroundStyle(Palette.text)
             }
             Text(RelativeTime.separator(Date(milliseconds: line.createdAt)) + callLength(line.data.callSeconds))
@@ -128,7 +128,7 @@ private struct CallHeader: View {
                 .foregroundStyle(Palette.tertiary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 12)
+        .padding(.top, Space.s12)
         .padding(.bottom, Space.s24)
         .accessibilityElement(children: .combine)
     }

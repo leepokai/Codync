@@ -54,9 +54,9 @@ internal object StepDisplay {
 
 @Composable internal fun ModeButton(lines: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.plainButton(action = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
+        Modifier.plainButton(action = onClick).padding(horizontal = Space.s8, vertical = Space.s4),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.s4),
     ) {
         Symbol(if (lines) "arrow.triangle.branch" else "list.bullet.rectangle", size = 16.dp, tint = Palette.text)
         Text(tr("Mode"), style = Type.footnote.medium, color = Palette.text)
@@ -65,9 +65,9 @@ internal object StepDisplay {
 
 @Composable internal fun WorkflowDisplaySheet(presented: Boolean, lines: Boolean, onDismiss: () -> Unit, choose: (Boolean) -> Unit) {
     CodyncSheet(presented, onDismiss, fitted = true) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(bottom = Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
             ModalHeader("Dependency display")
-            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(horizontal = Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                 ModeChoice(false, lines, choose)
                 ModeChoice(true, lines, choose)
             }
@@ -80,14 +80,14 @@ internal object StepDisplay {
     val detail = if (lines) "Show the path with arrows." else "Show where each step's input comes from."
     val symbol = if (lines) "arrow.triangle.branch" else "list.bullet.rectangle"
     Row(
-        Modifier.fillMaxWidth().plainButton { choose(lines) }.background(Palette.surface, RoundedCornerShape(16.dp)).padding(14.dp),
+        Modifier.fillMaxWidth().plainButton { choose(lines) }.background(Palette.surface, RoundedCornerShape(Radius.l)).padding(Space.s14),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.s12),
     ) {
         Box(Modifier.size(36.dp).background(Palette.background, RoundedCornerShape(Radius.tile(36.dp))), contentAlignment = Alignment.Center) {
             Symbol(symbol, size = 16.dp, tint = Palette.text)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(title), style = Type.body.medium, color = Palette.text)
             Text(tr(detail), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -97,7 +97,7 @@ internal object StepDisplay {
 
 @Composable internal fun StepSources(parents: List<Int>, names: List<String> = emptyList(), modifier: Modifier = Modifier) {
     if (parents.isEmpty() && names.isEmpty()) return
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         for (name in names) {
             Text(tr("From {name}").replace("{name}", tr(name)), style = Type.footnote, color = Palette.tertiary, maxLines = 1)
         }
@@ -147,7 +147,7 @@ internal object StepDisplay {
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.s32)) {
             for (rank in ranks) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.s10), verticalAlignment = Alignment.Top) {
                     for (id in rank) {
                         val node = graph.nodes.firstOrNull { it.id == id } ?: continue
                         StepCard(node, names, numbers[id], graph.parentsOf(id).mapNotNull { numbers[it] }, Modifier.weight(1f).onGloballyPositioned { coords ->
@@ -169,7 +169,7 @@ internal object StepDisplay {
 }
 
 @Composable private fun StepCard(node: WorkflowNode, names: (String) -> String?, number: Int?, parents: List<Int>, modifier: Modifier) {
-    Column(modifier.background(Palette.surface, RoundedCornerShape(Radius.l)).padding(12.dp)) {
+    Column(modifier.background(Palette.surface, RoundedCornerShape(Radius.l)).padding(Space.s12)) {
         StepLine(node, names, number, parents)
     }
 }

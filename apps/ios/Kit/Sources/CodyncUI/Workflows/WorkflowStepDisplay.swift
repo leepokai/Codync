@@ -18,8 +18,8 @@ struct WorkflowSourceLine: View {
     var numbers: [Int]
 
     var body: some View {
-        let labels = HStack(spacing: 12) { labelTexts }
-        let stacked = VStack(alignment: .leading, spacing: 2) { labelTexts }
+        let labels = HStack(spacing: Space.s12) { labelTexts }
+        let stacked = VStack(alignment: .leading, spacing: Space.s2) { labelTexts }
         ViewThatFits(in: .horizontal) {
             labels
             stacked
@@ -46,27 +46,27 @@ struct WorkflowDisplaySheet: View {
     var choose: (WorkflowStepDisplay) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s12) {
             ModalHeader("Dependency display")
-            VStack(spacing: 10) {
+            VStack(spacing: Space.s10) {
                 row(.labels)
                 row(.lines)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 20)
+            .padding(.horizontal, Space.s20)
+            .padding(.bottom, Space.s20)
         }
         .presentationDetents([.height(320)])
     }
 
     private func row(_ mode: WorkflowStepDisplay) -> some View {
         Button { choose(mode) } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s12) {
                 Image(systemName: mode.symbol)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Palette.text)
                     .frame(width: 36, height: 36)
                     .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.tile(36), style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr(mode.title))
                         .font(.body.weight(.medium))
                         .foregroundStyle(Palette.text)
@@ -75,16 +75,16 @@ struct WorkflowDisplaySheet: View {
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(2)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 if display == mode {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.body)
                         .foregroundStyle(Palette.text)
                 }
             }
-            .padding(14)
+            .padding(Space.s14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -102,7 +102,7 @@ struct WorkflowStepFlow: View {
         let ranks = graph.stepRanks()
         VStack(alignment: .leading, spacing: Space.s32) {
             ForEach(Array(ranks.enumerated()), id: \.offset) { _, rank in
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: Space.s10) {
                     ForEach(rank, id: \.self) { id in
                         if let node = graph.node(id) {
                             WorkflowNodeLine(
@@ -112,7 +112,7 @@ struct WorkflowStepFlow: View {
                                 parentNumbers: graph.parents(of: node.id).compactMap { numbers[$0] },
                                 botName: botName
                             )
-                            .padding(12)
+                            .padding(Space.s12)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
                             .anchorPreference(key: StepAnchorsKey.self, value: .bounds) { [StepAnchor(id: id, anchor: $0)] }

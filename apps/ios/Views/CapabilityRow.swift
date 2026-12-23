@@ -21,11 +21,11 @@ struct CapabilityRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            HStack(spacing: Space.s12) {
                 Image(systemName: systemImage).font(.system(size: 17)).frame(width: Self.icon)
                 Text(L10n.tr(title))
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 if let value { Text(L10n.tr(value)).foregroundStyle(Palette.secondary) }
                 if chevron {
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)

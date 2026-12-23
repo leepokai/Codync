@@ -78,11 +78,11 @@ private enum class Surface { Widget, LiveUpdate, StatusBar }
         ScreenHeader(leading = { IconButton("Close", "xmark", action = close) },
             title = { Text(tr("State"), style = Type.body.semibold, color = Palette.text) })
         SegmentedChoice(surface, listOf(Surface.Widget to "Widget", Surface.LiveUpdate to "Live update", Surface.StatusBar to "Status bar"),
-            { surface = it }, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
+            { surface = it }, Modifier.padding(horizontal = Space.s16).padding(bottom = Space.s8))
         AnimatedContent(surface, Modifier.weight(1f), transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
             label = "Surface") { shown ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.s20, end = Space.s20, top = Space.s20, bottom = bottomInset),
-                verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                verticalArrangement = Arrangement.spacedBy(Space.s24)) {
                 when (shown) {
                     Surface.Widget -> WidgetGallery(app, report, accounts, active) { surface = Surface.LiveUpdate }
                     Surface.LiveUpdate -> LiveUpdateGallery(app, accounts, chip = false)
@@ -134,12 +134,12 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
     var sizeChoice by rememberSaveable { mutableStateOf("medium") }
     var pinFailed by remember { mutableStateOf(false) }
 
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).padding(Space.s16),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s14)) {
         Box(Modifier.size(58.dp).clip(RoundedRectangle(Radius.tile(58.dp))).background(Palette.bubbleUser), contentAlignment = Alignment.Center) {
             CharacterAvatar("hex", "gray", 42.dp)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text("Codync, at a glance.", style = Type.title3.semibold, color = Palette.text)
             Text("Your bots and usage, on every surface.", style = Type.footnote, color = Palette.secondary)
         }
@@ -160,13 +160,13 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
                     else openNotificationSettings(context)
                 }))
         }
-        if (installed == null) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (installed == null) Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             Text("Couldn't check your widgets. You can still add one using the steps below.", style = Type.caption, color = Palette.secondary)
             SecondaryButton("Check again") { checkedAgain = runCatching { CodyncWidgets.installed(context) }.getOrNull() }
         } else Text("Steps check themselves as you finish them.", style = Type.caption2, color = Palette.tertiary)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s14)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { SectionLabel("Choose your widget") }
             Text("Sample data", style = Type.caption2, color = Palette.secondary)
@@ -182,12 +182,12 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
         val sizes = listOf("small" to "Small", "medium" to "Medium", "large" to "Large").take(if (kind == "limits") 2 else 3)
         val size = sizeChoice.takeIf { shown -> sizes.any { it.first == shown } } ?: "medium"
         if (kind != "team") ChoicePicker(size, sizes, { picked -> sizeChoice = picked })
-        Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent).padding(14.dp),
+        Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent).padding(Space.s14),
             verticalArrangement = Arrangement.spacedBy(Space.s16), horizontalAlignment = Alignment.CenterHorizontally) {
             val small = size == "small" || kind == "team"
             Box(Modifier.then(if (small) Modifier.width(158.dp) else Modifier.fillMaxWidth())
                 .height(if (size == "large" && kind != "team") 338.dp else 158.dp)
-                .clip(RoundedRectangle(22.dp)).background(Palette.surface).padding(14.dp)
+                .clip(RoundedRectangle(Radius.xl)).background(Palette.surface).padding(Space.s14)
                 .semantics { contentDescription = "${size.replaceFirstChar(Char::uppercase)} widget preview" }) {
                 when (kind) {
                     "usage" -> providers.firstOrNull { it.id == provider }?.let {
@@ -198,7 +198,7 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
                     else -> BotsWidgetCard(WidgetPreview.bots, WidgetPreview.activities, wide = size != "small", large = size == "large")
                 }
             }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Text(if (kind == "team") "Small widget" else "${size.replaceFirstChar(Char::uppercase)} widget", style = Type.subheadline.medium, color = Palette.text)
                 Text(when (kind) {
                     "usage" -> "Small shows the tightest limit. Medium shows two windows. Large adds a summary and up to four limits."
@@ -210,7 +210,7 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s12)) {
         SectionLabel("Choose the look")
         val revision by WidgetStore.changes.collectAsState()
         val original = remember(revision) { WidgetStore.originalIcons(context) }
@@ -218,15 +218,15 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
         Text("Applies to Usage in the app and in widgets.", style = Type.caption, color = Palette.secondary)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s12)) {
         SectionLabel("Keep tasks in view")
-        Row(Modifier.plainButton(action = keepInView), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.plainButton(action = keepInView), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             Symbol("lock.rectangle", size = 18.dp, tint = Palette.accent)
             Text("Live updates on your Lock Screen", style = Type.subheadline, color = Palette.accent)
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s12)) {
         SectionLabel("Add a widget")
         val kindToPin = when (kind) { "usage" -> WidgetKind.Provider; "limits" -> WidgetKind.Usage; "team" -> WidgetKind.Team; else -> WidgetKind.Bots }
         if (AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported)
@@ -243,7 +243,7 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
 @Composable private fun SetupRow(title: String, complete: Boolean, status: String? = null, action: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().then(if (action != null) Modifier.clickable(role = Role.Button, onClick = action) else Modifier)
         .semantics(mergeDescendants = true) { stateDescription = status ?: if (complete) "Complete" else "Not complete" }
-        .padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        .padding(Space.s14), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol(if (complete) "checkmark.circle.fill" else "circle", size = 18.dp, tint = if (complete) Palette.added else Palette.tertiary)
         Text(title, Modifier.weight(1f), style = Type.footnote, color = if (complete) Palette.secondary else Palette.text)
         if (status != null) Text(status, style = Type.caption2, color = Palette.tertiary)

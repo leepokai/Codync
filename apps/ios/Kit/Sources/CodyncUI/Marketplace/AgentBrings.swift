@@ -23,7 +23,7 @@ struct AgentBrings: View {
 
     var body: some View {
         // A stack, not a Group: `.task` on a Group with nothing in it never runs, so nothing would load.
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s12) {
             if failed {
                 CardSection {
                     Text(L10n.tr("Couldn't load what this agent brings."))
@@ -32,7 +32,7 @@ struct AgentBrings: View {
                 }
             } else if let gear, gear.shows(connectors: listsConnectors) {
                 CardSection(title) {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: Space.s14) {
                         row("Skills", gear.skills, $skills)
                         if listsConnectors { row("Connectors", gear.connectors, $connectors) }
                         row("Rules", gear.rules, $rules)
@@ -53,7 +53,7 @@ struct AgentBrings: View {
             Disclosure(isExpanded: open) {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Space.s2) {
                             Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                             let note = item.description.isEmpty ? item.detail : item.description
                             if !note.isEmpty {
@@ -61,7 +61,7 @@ struct AgentBrings: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, Space.s8)
                         .padding(.leading, Self.icon + Space.s10)
                         .overlay(alignment: .top) {
                             if index > 0 {
@@ -71,20 +71,20 @@ struct AgentBrings: View {
                     }
                 }
             } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: Space.s10) {
                     Image(systemName: icon(title))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Palette.text)
                         .frame(width: Self.icon, height: Self.icon)
                         .background(Palette.bubbleAgent, in: Circle())
                     Text(L10n.tr(title))
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.s8)
                     Text("\(items.count)")
                         .font(.caption.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
                         .padding(.horizontal, Space.s6)
-                        .padding(.vertical, 2)
+                        .padding(.vertical, Space.s2)
                         .background(Palette.bubbleAgent, in: Capsule())
                 }
                 .layoutPriority(1)

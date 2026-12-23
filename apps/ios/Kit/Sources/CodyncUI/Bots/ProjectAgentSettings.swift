@@ -88,10 +88,10 @@ private struct AgentHeading: View {
         Disclosure(isExpanded: $isExpanded) {
             EmptyView()
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 AgentIcon(registry: model.agentRegistry(agent), size: 16)
                 Text(verbatim: model.backendName(agent)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 if !isExpanded {
                     Text(verbatim: summary)
                         .font(.caption).lineLimit(1)
@@ -114,17 +114,17 @@ private struct ProjectFileGroup: View {
 
     var body: some View {
         Disclosure(isExpanded: $isExpanded) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Space.s12) {
                 ForEach(group.files) { file in
                     ProjectFileRow(file: file).transition(.opacity)
                 }
             }
-            .padding(.top, 4)
+            .padding(.top, Space.s4)
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 Text(L10n.tr(group.category.title)).foregroundStyle(Palette.text)
                 Text(verbatim: "\(group.files.count)").foregroundStyle(Palette.secondary)
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 Text(verbatim: summary)
                     .font(.caption).lineLimit(1)
                     .foregroundStyle(group.hasProblem ? Palette.attention : Palette.secondary)

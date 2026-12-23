@@ -41,7 +41,7 @@ import kotlinx.serialization.json.JsonObject
     val carried = card.text("text").orEmpty()
     val label: @Composable RowScope.() -> Unit = {
         Symbol("arrow.triangle.branch", size = 13.dp, tint = Palette.secondary)
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(Space.s6))
         Text(entry.text, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
     }
     val what: @Composable () -> Unit = {
@@ -50,13 +50,13 @@ import kotlinx.serialization.json.JsonObject
         }
     }
     if (card.text("status") == "draft") {
-        Column(Modifier.padding(end = 40.dp).clip(RoundedRectangle(Radius.l)).background(Palette.bubbleAgent).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(end = Space.s40).clip(RoundedRectangle(Radius.l)).background(Palette.bubbleAgent).padding(Space.s12),
+            verticalArrangement = Arrangement.spacedBy(Space.s10)) {
             Row(verticalAlignment = Alignment.CenterVertically, content = label)
             Disclosure(expanded, { expanded = !expanded }, Modifier.fillMaxWidth(), {
                 Text(tr("What it carries"), style = Type.footnote.medium, color = Palette.text)
             }) { what() }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 if ("handoff:${entry.id}" in state.busy) Spinner()
                 else {
                     SecondaryButton("Keep this conversation") { store.keepConversation(entry) }

@@ -14,8 +14,8 @@ struct RoundReports: View {
     var body: some View {
         ForEach(ConclusionCard.cards(entry.data.reports ?? [], above: entry.data.text)) { card in
             ConclusionCardView(card: card, unfolded: ledTo == entry.id)
-                .padding(.top, 6)
-                .padding(.bottom, 14)
+                .padding(.top, Space.s6)
+                .padding(.bottom, Space.s14)
         }
     }
 }
@@ -28,15 +28,15 @@ struct ConclusionCardView: View {
     var unfolded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Space.s16) {
             ForEach(card.parts) { part in
                 let first = part.id == card.parts.first?.id
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.s10) {
+                    VStack(alignment: .leading, spacing: Space.s2) {
                         if first { title }
                         ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 8) { line(part, failed: first && card.failed) }
-                            VStack(alignment: .leading, spacing: 2) { line(part, failed: first && card.failed) }
+                            HStack(spacing: Space.s8) { line(part, failed: first && card.failed) }
+                            VStack(alignment: .leading, spacing: Space.s2) { line(part, failed: first && card.failed) }
                         }
                         .font(.footnote)
                         .foregroundStyle(Palette.secondary)
@@ -46,7 +46,7 @@ struct ConclusionCardView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
+        .padding(Space.s16)
         .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
     }
 

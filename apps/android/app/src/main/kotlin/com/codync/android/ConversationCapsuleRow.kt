@@ -57,11 +57,11 @@ import com.codync.android.design.*
         if (conversation != null || !shown) Analytics.capture(AnalyticsEvent.ConversationOpened(conversation != null, capsule.conclusion != null))
         if (conversation != null) { closeSheet(); store.openExchange(conversation.id, capsule.anchor) } else { rowWillToggle(); shown = !shown }
     }
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().padding(vertical = Space.s6), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.plainButton(enabled = conversation != null || inPlace != null, action = open)
             .clearAndSetSemantics { contentDescription = label; onClick(hint) { open(); true } }
             .clip(CircleShape).background(Palette.field).padding(horizontal = Space.s10, vertical = Space.s6),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             if (capsule.failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
             ConversationSide(conversation?.otherSide(entries, owner), conversation, state)
             lead?.let { Text(it, style = Type.footnote, color = quiet, maxLines = 1) }
@@ -82,7 +82,7 @@ import com.codync.android.design.*
         }
         AnimatedVisibility(shown && inPlace != null, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
             exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-            if (inPlace != null) ConclusionCardView(inPlace.card(capsule.failed), Modifier.padding(top = 10.dp))
+            if (inPlace != null) ConclusionCardView(inPlace.card(capsule.failed), Modifier.padding(top = Space.s10))
         }
     }
 }
@@ -109,7 +109,7 @@ private const val GAP = "\u2002"
  *  chat, which never is. */
 @Composable internal fun ConversationHeldCaption(conversation: Bot, home: (() -> Unit)?) {
     val level = HeldLevel.of(conversation.conversation?.level) ?: return
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+    Row(Modifier.fillMaxWidth().padding(bottom = Space.s4), horizontalArrangement = Arrangement.spacedBy(Space.s4, Alignment.CenterHorizontally)) {
         Text(fill(tr("You type at {level} here too"), "level" to tr(level.label)), style = Type.caption, color = Palette.tertiary)
         if (home != null) Text("· ${tr("Private chat")} ›", Modifier.plainButton(action = home), style = Type.caption, color = Palette.secondary)
     }

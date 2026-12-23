@@ -36,19 +36,19 @@ struct WidgetGalleryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: Space.s24) {
+                HStack(spacing: Space.s14) {
                     CharacterAvatar(shape: "hex", color: "gray", size: 42)
                         .frame(width: 58, height: 58)
                         .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: Radius.tile(58)))
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Space.s4) {
                         Text(L10n.tr("Codync, at a glance."))
                             .font(.title3.weight(.semibold)).tracking(-0.4)
                         Text(L10n.tr("Your bots and usage, on every surface."))
                             .font(.footnote).foregroundStyle(Palette.secondary)
                     }
                 }
-                .padding(16)
+                .padding(Space.s16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l))
 
@@ -71,7 +71,7 @@ struct WidgetGalleryView: View {
                     }
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l))
                     if widgetCheckFailed {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: Space.s6) {
                             Text(L10n.tr("Couldn't check your widgets. You can still add one using the steps below."))
                                 .foregroundStyle(Palette.secondary)
                             Button(L10n.tr("Check again")) { checkWidgets() }
@@ -84,7 +84,7 @@ struct WidgetGalleryView: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: Space.s14) {
                     HStack {
                         sectionLabel("Choose your widget")
                         Spacer()
@@ -110,11 +110,11 @@ struct WidgetGalleryView: View {
                             .frame(width: size == "small" || kind == "team" ? 158 : nil, height: size == "large" && kind != "team" ? 338 : 158)
                         previewDescription
                     }
-                    .padding(14)
+                    .padding(Space.s14)
                     .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl))
                 }
 
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Space.s12) {
                     sectionLabel("Choose the look")
                     SegmentedChoice(selection: Binding(
                         get: { usageIconStyle },
@@ -124,7 +124,7 @@ struct WidgetGalleryView: View {
                         .font(.caption).foregroundStyle(Palette.secondary)
                 }
 
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Space.s12) {
                     sectionLabel("Keep tasks in view")
                     Button { page = .lockScreen } label: {
                         Label(L10n.tr("Lock Screen widgets"), systemImage: "lock.rectangle").foregroundStyle(Palette.accent)
@@ -134,7 +134,7 @@ struct WidgetGalleryView: View {
                 .font(.subheadline)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Space.s12) {
                     sectionLabel("Add a widget")
                     WidgetSetupDemo()
                 }
@@ -167,7 +167,7 @@ struct WidgetGalleryView: View {
     private static let kinds: [(id: String, label: String)] = [("usage", "Provider usage"), ("bots", "Bots"), ("team", "Team")]
 
     private var previewDescription: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s6) {
             Text(L10n.tr(kind == "team" ? "Small widget" : "\(size.capitalized) widget")).font(.subheadline.weight(.medium))
             Text(L10n.tr(kind == "usage" ? "Small shows the tightest limit. Medium shows two windows. Large adds a summary and up to four limits."
                  : kind == "team" ? "Four bots as characters with a dot for each one at work. Touch and hold the widget, then Edit Widget to choose who sits in each spot; empty spots show the bots that need you first."
@@ -187,8 +187,8 @@ struct WidgetGalleryView: View {
                 BotsWidgetCard(bots: Bot.widgetPreview, wide: wide, large: size == "large")
             }
         }
-        .padding(14)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 22))
+        .padding(Space.s14)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.xl))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(size.capitalized) widget preview")
     }
@@ -199,14 +199,14 @@ struct WidgetGalleryView: View {
     }
 
     private func setupRow(_ title: String, complete: Bool, status: String? = nil) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             Image(systemName: complete ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(complete ? Palette.added : Palette.tertiary)
                 .font(.system(size: 15))
             Text(L10n.tr(title)).font(.footnote).foregroundStyle(complete ? Palette.secondary : Palette.text)
             Spacer()
         }
-        .padding(14)
+        .padding(Space.s14)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.tr(title))
         .accessibilityValue(L10n.tr(status ?? (complete ? "Complete" : "Not complete")))

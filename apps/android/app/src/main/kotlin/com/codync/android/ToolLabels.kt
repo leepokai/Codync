@@ -15,6 +15,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.Palette
+import com.codync.android.design.Radius
 import com.codync.android.design.Space
 import com.codync.android.design.Symbol
 import com.codync.android.design.Type
@@ -74,9 +75,9 @@ internal val JsonObject.toolParams: List<Pair<String, String>>?
 
 /** A call's arguments in a well: each name, then its value, in the literal machine-text style. */
 @Composable internal fun ParamRows(params: List<Pair<String, String>>) {
-    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(10.dp)).background(Palette.field).padding(horizontal = 10.dp, vertical = 8.dp),
+    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.s)).background(Palette.field).padding(horizontal = Space.s10, vertical = Space.s8),
         verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-        for ((name, value) in params) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        for ((name, value) in params) Row(horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
             Text(name, Modifier.widthIn(max = 120.dp), style = Type.caption.monospaced, color = Palette.tertiary, maxLines = 1)
             Text(value, style = Type.caption.monospaced, color = Palette.secondary, maxLines = 6)
         }

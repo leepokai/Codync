@@ -212,12 +212,12 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
 @Composable private fun MenuPlacement(anchor: Rect, width: Float, height: Float, cover: Boolean, shown: Float,
     leading: Boolean = false, content: @Composable () -> Unit) {
     val density = LocalDensity.current
-    val margin = with(density) { 12.dp.toPx() }
+    val margin = with(density) { Space.s12.toPx() }
     val bars = WindowInsets.systemBars
     // Keep tall menus clear of the status and navigation bars so their first and last rows stay tappable.
     val topMargin = margin + bars.getTop(density)
     val bottomMargin = margin + bars.getBottom(density)
-    val gap = with(density) { 8.dp.toPx() }
+    val gap = with(density) { Space.s8.toPx() }
     var origin by remember { mutableStateOf(TransformOrigin.Center) }
     Box(Modifier.layout { measurable, constraints ->
         val maxHeight = (constraints.maxHeight - topMargin.roundToInt() - bottomMargin.roundToInt()).coerceAtLeast(0)
@@ -246,7 +246,7 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
 /** The glass panel of rows. A submenu replaces the rows, with its parent as a back row. */
 @Composable private fun MenuPanel(items: List<MenuItem>, close: () -> Unit, reactions: ReactionPick?) {
     var submenu by remember { mutableStateOf<MenuItem?>(null) }
-    Column(Modifier.width(250.dp).glass(SystemShapes.menu, GlassStyle.Menu).clip(SystemShapes.menu).padding(vertical = 10.dp)) {
+    Column(Modifier.width(250.dp).glass(SystemShapes.menu, GlassStyle.Menu).clip(SystemShapes.menu).padding(vertical = Space.s10)) {
         if (reactions != null) ReactionRow(reactions, close)
         AnimatedContent(submenu, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) }, label = "Submenu") { open ->
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
@@ -277,11 +277,11 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
     }
     val (source, pressed) = rememberPress()
     Row(Modifier.fillMaxWidth().heightIn(min = 42.dp)
-        .padding(horizontal = 10.dp).clip(RoundedRectangle(Radius.l))
+        .padding(horizontal = Space.s10).clip(RoundedRectangle(Radius.l))
         .background(if (pressed) Palette.field else Color.Transparent)
         .clickable(source, null, enabled = item.enabled, role = Role.Button, onClick = tap)
         .semantics { if (item.selected != null) selected = item.selected }
-        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+        .padding(start = Space.s16, end = Space.s16, top = Space.s4, bottom = Space.s4),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         val leading = when {
             item.icon != null -> item.icon
@@ -292,7 +292,7 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             if (leading != null) Symbol(leading, size = 21.dp, tint = ink)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(item.shownTitle(translator()), style = if (bold) Type.body.semibold else Type.body, color = ink)
             item.detail?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
@@ -302,7 +302,7 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
 }
 
 @Composable private fun ReactionRow(reactions: ReactionPick, close: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Space.s14).padding(bottom = Space.s6), horizontalArrangement = Arrangement.SpaceBetween) {
         for (emoji in reactions.emoji) {
             val chosen = emoji in reactions.chosen
             Box(Modifier.size(38.dp).clip(Capsule())
@@ -338,7 +338,7 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
             Box(Modifier.offset { IntOffset(anchor.left.roundToInt(), anchor.top.roundToInt()) }
                 .size(with(density) { anchor.width.toDp() }, with(density) { anchor.height.toDp() })
                 .graphicsLayer { val s = 1f + 0.02f * shown.value; scaleX = s; scaleY = s }
-                .clip(RoundedRectangle(16.dp)).background(Palette.background)) { preview() }
+                .clip(RoundedRectangle(Radius.l)).background(Palette.background)) { preview() }
             MenuPlacement(anchor, width, height, cover = false, shown = shown.value, leading = true) { MenuPanel(items(), close, reactions) }
         }
     }

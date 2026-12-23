@@ -129,17 +129,17 @@ private sealed class WorkflowPage {
             HeaderButton("magnifyingglass", "Search") { searching = true }
         }
     }) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = top + GLASS_HEADER_HEIGHT + Space.s14, bottom = bottomInset + Space.s8),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.s20).padding(top = top + GLASS_HEADER_HEIGHT + Space.s14, bottom = bottomInset + Space.s8),
+            verticalArrangement = Arrangement.spacedBy(Space.s12)) {
             state.workflowMessage?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             loadError?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
             if (state.workflows.isEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(top = Space.s40), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    verticalArrangement = Arrangement.spacedBy(Space.s16)) {
                     Text(tr("No workflows yet"), style = Type.headline, color = Palette.text)
                 }
             }
-            if (state.workflows.isNotEmpty() && shown.isEmpty()) Text(tr("No results"), Modifier.padding(top = 8.dp), style = Type.callout, color = Palette.secondary)
+            if (state.workflows.isNotEmpty() && shown.isEmpty()) Text(tr("No results"), Modifier.padding(top = Space.s8), style = Type.callout, color = Palette.secondary)
             if (shown.isNotEmpty()) CardSection(footer = "Hold a workflow to pin it on the bot list.") {
                 for (workflow in shown) row {
                     WorkflowSummaryRow(workflow, workflow.id in pinned, { store.showWorkflow(workflow.id) }, inCard = true) {
@@ -172,11 +172,11 @@ private sealed class WorkflowPage {
     }
     Row(Modifier.fillMaxWidth().contextActions(onClick = onOpen, items = {
         listOf(MenuItem(if (pinned) "Unpin" else "Pin", icon = if (pinned) "pin.slash" else "pin", action = onTogglePin))
-    }).then(if (inCard) Modifier else Modifier.padding(vertical = 8.dp)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    }).then(if (inCard) Modifier else Modifier.padding(vertical = Space.s8)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.size(32.dp).background(if (inCard) Palette.background else Palette.surface, RoundedCornerShape(Radius.tile(32.dp))), contentAlignment = Alignment.Center) {
             Symbol("workflow", size = 16.dp, tint = Palette.text)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(workflow.title.ifBlank { tr("Workflow") }, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             WorkflowIdLine(workflow.id)
             Text(line, style = Type.footnote, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -204,7 +204,7 @@ private sealed class WorkflowPage {
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding().navigationBarsPadding()) {
         ScreenHeader({ BackButton(back) }, {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 Text(title.ifBlank { tr("Workflow") }, Modifier.widthIn(max = 160.dp), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val short = id.take(8)
                 if (short.isNotBlank()) Text(short, style = Type.caption.monospaced, color = Palette.tertiary, maxLines = 1)

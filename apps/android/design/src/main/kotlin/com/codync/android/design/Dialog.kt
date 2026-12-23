@@ -66,13 +66,13 @@ class DialogAction(val title: String, val destructive: Boolean = false, val enab
     Overlay {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
             ModalDim(Palette.scrim) { cancelNow() }
-            Box(Modifier.fillMaxSize().imePadding().padding(24.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().imePadding().padding(Space.s24), contentAlignment = Alignment.Center) {
                 Column(Modifier.widthIn(max = 320.dp).fillMaxWidth()
-                    .graphicsLayer { val s = 0.96f + 0.04f * shown.value; scaleX = s; scaleY = s; shadowElevation = 24f; shape = RoundedRectangle(22.dp); clip = true }
+                    .graphicsLayer { val s = 0.96f + 0.04f * shown.value; scaleX = s; scaleY = s; shadowElevation = 24f; shape = RoundedRectangle(Radius.xl); clip = true }
                     .background(Palette.bubbleAgent).keepsTaps()
                     .semantics { paneTitle = spokenTitle }.padding(Space.s20),
-                    verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    verticalArrangement = Arrangement.spacedBy(Space.s14), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.s6), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(tr(title), style = Type.headline, color = Palette.text, textAlign = TextAlign.Center)
                         if (!message.isNullOrEmpty()) Text(tr(message), style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
                     }
@@ -96,7 +96,7 @@ class DialogAction(val title: String, val destructive: Boolean = false, val enab
  */
 @Composable private fun DialogButtons(cancelFirst: Boolean, content: @Composable () -> Unit) =
     Layout(content, Modifier.fillMaxWidth()) { measurables, constraints ->
-        val gap = 8.dp.roundToPx()
+        val gap = Space.s8.roundToPx()
         val width = constraints.maxWidth
         val widths = DialogRow.widths(measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }, width, gap)
         if (widths != null) {
@@ -138,7 +138,7 @@ internal object DialogRow {
     val (source, pressed) = rememberPress()
     Box(Modifier.fillMaxWidth().pressScale(pressed).graphicsLayer { alpha = if (enabled) (if (pressed) 0.85f else 1f) else 0.4f }.clip(Capsule())
         .background(if (destructive) Palette.dangerFill else if (prominent) Palette.accentFill else Palette.bubbleUser)
-        .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action).padding(horizontal = 14.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+        .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action).padding(horizontal = Space.s14, vertical = Space.s12), contentAlignment = Alignment.Center) {
         Text(title, style = Type.body.medium, color = if (destructive) Palette.onDanger else if (prominent) Palette.onAccent else Palette.text)
     }
 }

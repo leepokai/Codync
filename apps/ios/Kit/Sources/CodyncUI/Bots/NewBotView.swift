@@ -25,7 +25,7 @@ public struct NewBotView: View {
         } content: {
             AvatarPicker(shape: $draft.avatarShape, color: $draft.avatarColor)
             if computers.count > 1 || model.connection != .online {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Space.s6) {
                     if computers.count > 1 {
                         ValueRow("Computer") {
                             ChoicePicker(selection: $computer, options: computers, fitsAvailableWidth: true)
@@ -98,11 +98,11 @@ public struct NewGroupView: View {
                 .animation(Motion.layout, value: members)
         } content: {
             let bots = model.roster.filter { !$0.isGroup }
-            VStack(spacing: 14) {
+            VStack(spacing: Space.s14) {
                 if bots.isEmpty {
                     Text(L10n.tr("No bots yet. Create a bot first.")).font(.subheadline).foregroundStyle(Palette.secondary)
                 } else {
-                    WrapLayout(spacing: 8) {
+                    WrapLayout(spacing: Space.s8) {
                         ForEach(bots) { tile($0) }
                     }
                 }
@@ -118,7 +118,7 @@ public struct NewGroupView: View {
     private func tile(_ bot: Bot) -> some View {
         let chosen = members.contains(bot.id)
         return Button { toggle(bot.id) } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: Space.s4) {
                 CharacterAvatar(bot: bot, size: 44, animated: false).choiceRing(chosen)
                 Text(bot.name)
                     .font(.caption)
@@ -183,7 +183,7 @@ private struct CreateForm<Preview: View, Content: View>: View {
             }
             ScrollView {
                 VStack(spacing: Space.s32) {
-                    VStack(spacing: 16) {
+                    VStack(spacing: Space.s16) {
                         preview
                         TextField(L10n.tr(placeholder), text: $name)
                             .textFieldStyle(.plain)
@@ -204,9 +204,9 @@ private struct CreateForm<Preview: View, Content: View>: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .padding(.horizontal, Space.s20)
+                .padding(.top, Space.s8)
+                .padding(.bottom, Space.s24)
             }
             .scrollDismissesKeyboard(.interactively)
         }

@@ -30,7 +30,7 @@ struct BotTemplateView: View {
     var body: some View {
         VStack(spacing: 0) {
         ModalHeader("Create template")
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: Space.s20) {
             Text(template.name).font(.subheadline).foregroundStyle(Palette.secondary)
             Text(L10n.tr("Copy this bot’s settings to reuse as a template. Conversation history and conversation ID are excluded."))
                 .font(.callout)
@@ -40,9 +40,9 @@ struct BotTemplateView: View {
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
+                    .padding(Space.s16)
             }
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.m))
             HStack {
                 Text(L10n.tr("Includes workspace preferences and agent configuration."))
                     .font(.caption).foregroundStyle(Palette.secondary)
@@ -62,7 +62,7 @@ struct BotTemplateView: View {
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .padding([.horizontal, .bottom], 24)
+        .padding([.horizontal, .bottom], Space.s24)
         }
         .background(Palette.background)
     }

@@ -18,13 +18,13 @@ struct FileDownloadCard: View {
     var body: some View {
         let download = model.fileDownloads.states[file.id]
         let caption = Self.detail(download, play: audio.state, elapsed: audio.elapsed, duration: audio.duration, size: file.size)
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s12) {
             if file.showsAsImage { picture }
             row(caption: caption)
         }
-        .padding(14)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 16))
-        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .padding(Space.s14)
+        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.l))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.l))
         // Only a card that opens takes the tap: on any other it stays the conversation's, which puts the keyboard away.
         .gesture(TapGesture().onEnded { preview() }, isEnabled: file.preview != nil)
         .contextActions(reactions: menu.reactions) {
@@ -75,7 +75,7 @@ struct FileDownloadCard: View {
     /// The picture itself; tap for full size.
     private var picture: some View {
         AttachmentImage(source, maxPixels: 720)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
             .contentShape(Rectangle())
             .onTapGesture { view() }
             .accessibilityLabel(file.name)
@@ -84,7 +84,7 @@ struct FileDownloadCard: View {
     }
 
     private func row(caption: String) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             if file.playsInChat { playButton } else {
                 Image(systemName: AttachmentIcon.symbol(file.name)).font(.system(size: 24)).foregroundStyle(Palette.secondary)
                     .frame(width: 24)
@@ -107,7 +107,7 @@ struct FileDownloadCard: View {
     /// A voice note's play/pause, in place of its file icon. The shared button's 44 pt hit area overflows the
     /// 24 pt glyph's slot, so the name lines up with the other file cards.
     private var playButton: some View {
-        AudioPlayButton(state: audio.state, action: play).padding(-10)
+        AudioPlayButton(state: audio.state, action: play).padding(-Space.s10)
     }
 
     /// The position in the sound, once its length is known.

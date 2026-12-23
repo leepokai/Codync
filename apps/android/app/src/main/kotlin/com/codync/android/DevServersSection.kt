@@ -72,12 +72,12 @@ import kotlinx.coroutines.launch
         DevServerTap.Logs -> showLogs
         null -> null
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         BoxWithConstraints(Modifier.weight(1f)) {
             // A long name gives way first; a server on many ports leaves the name 80 dp (iOS `DevServerRow`).
             val portsRoom = maxWidth - 88.dp
             Row(Modifier.fillMaxWidth().then(if (tap != null) Modifier.plainButton(action = tap) else Modifier),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 Text(server.name, Modifier.weight(1f), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (server.status == DevServerStatus.Starting) Spinner(11.dp)
                 Text(tr(server.rowValue), Modifier.widthIn(max = portsRoom), style = Type.body.monospacedDigit, maxLines = 1,
@@ -138,10 +138,10 @@ private sealed interface DevServerOutput {
         when (val shown = output) {
             is DevServerOutput.Shown -> if (shown.text.isEmpty()) LogsState { Text(tr("No output yet"), style = Type.body, color = Palette.secondary) }
                 else SelectionContainer(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    Text(shown.text, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp), style = Type.caption.monospaced, color = Palette.text)
+                    Text(shown.text, Modifier.padding(start = Space.s20, end = Space.s20, bottom = Space.s20), style = Type.caption.monospaced, color = Palette.text)
                 }
             is DevServerOutput.Failed -> LogsState {
-                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(Space.s20), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s12)) {
                     SelectionContainer { Text(tr(shown.message), style = Type.body, color = Palette.danger, textAlign = TextAlign.Center) }
                     SecondaryButton("Try again") { output = DevServerOutput.Loading; reads++ }
                 }

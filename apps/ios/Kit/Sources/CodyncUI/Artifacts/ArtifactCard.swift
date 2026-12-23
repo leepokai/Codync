@@ -15,7 +15,7 @@ struct ArtifactCard: View {
     private static let previewHeight: CGFloat = 150
     /// The artifact lays out at twice the card's size and shows at half.
     private static let scale: CGFloat = 0.5
-    private static let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+    private static let shape = RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
 
     var body: some View {
         Button(action: open) {
@@ -61,7 +61,7 @@ struct ArtifactCard: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Image(systemName: Self.symbol)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Palette.secondary)
@@ -69,10 +69,10 @@ struct ArtifactCard: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             Text(L10n.tr("Artifact")).font(.caption).foregroundStyle(Palette.secondary)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Space.s14)
+        .padding(.vertical, Space.s12)
     }
 }

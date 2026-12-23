@@ -26,7 +26,7 @@ struct AskingThread: View {
     }
 
     private func line(opens: Bool) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             Image(systemName: "arrow.turn.down.right").font(.caption2)
             Text(from.source).lineLimit(1)
             if opens { Image(systemName: "chevron.right").font(.caption2) }

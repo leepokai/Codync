@@ -72,33 +72,33 @@ import kotlin.math.sin
             val room = maxHeight
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 // Two flexible gaps as the iOS spacers: above the crew and under it.
-                Column(Modifier.fillMaxWidth().heightIn(min = room).padding(horizontal = 24.dp),
+                Column(Modifier.fillMaxWidth().heightIn(min = room).padding(horizontal = Space.s24),
                     verticalArrangement = Arrangement.SpaceBetween) {
                     Spacer(Modifier.height(0.dp))
-                    Crew(beat >= 1, Modifier.padding(top = 24.dp))
-                    Column(Modifier.padding(top = 24.dp)) {
-                        ChatGlimpse(beat >= 2, Modifier.padding(bottom = 24.dp))
-                        Column(Modifier.rise(beat >= 3), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Crew(beat >= 1, Modifier.padding(top = Space.s24))
+                    Column(Modifier.padding(top = Space.s24)) {
+                        ChatGlimpse(beat >= 2, Modifier.padding(bottom = Space.s24))
+                        Column(Modifier.rise(beat >= 3), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                             Text(tr("Your coding agents,\nas teammates."), style = Type.largeTitle.semibold.copy(letterSpacing = (-0.6).sp),
                                 color = Palette.text)
                             Text(tr("Give each one a name and a project. They work on your computer while you're away."), style = Type.body, color = Palette.secondary)
-                            DemoButton(Modifier.padding(top = 4.dp))
+                            DemoButton(Modifier.padding(top = Space.s4))
                         }
                     }
                 }
             }
         }
-        Column(Modifier.padding(horizontal = 24.dp).padding(top = 20.dp, bottom = 12.dp).rise(beat >= 4),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(horizontal = Space.s24).padding(top = Space.s20, bottom = Space.s12).rise(beat >= 4),
+            verticalArrangement = Arrangement.spacedBy(Space.s10)) {
             if (signedOutComputers > 0) Text(if (signedOutComputers == 1)
                 tr("Your computer stays paired. If you sign in with an account used on this phone before, scan its code again. Add to account brings it into your account.")
             else tr("Your {count} computers stay paired. If you sign in with an account used on this phone before, scan their codes again. Add to account brings each into your account.")
                 .replace("{count}", signedOutComputers.toString()),
-                Modifier.fillMaxWidth().padding(bottom = 4.dp), style = Type.footnote, color = Palette.secondary)
+                Modifier.fillMaxWidth().padding(bottom = Space.s4), style = Type.footnote, color = Palette.secondary)
             if (state.account.configured) {
                 SignInButtons(state, store)
                 Column(Modifier.fillMaxWidth().heightIn(min = 44.dp).plainButton(action = start),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s2, Alignment.CenterVertically)) {
                     Text(tr("Continue without an account"), style = Type.footnote.medium, color = Palette.text)
                     Text(tr("Only on the same Wi-Fi or Tailscale as your computer"), style = Type.caption2, color = Palette.secondary,
                         textAlign = TextAlign.Center)
@@ -106,7 +106,7 @@ import kotlin.math.sin
             } else WideButton("Get started", action = start)
             // Restoring sign-in failed (the only account error): Clerk retries on its own with a backoff of up to a minute; Try again asks now.
             state.account.error?.let {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                     Text(tr(it), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.danger)
                     IconButton("Try again", "arrow.clockwise") { store.retryAccounts() }
                 }
@@ -153,9 +153,9 @@ private val CREW = listOf(
     val still = reduceMotion()
     var replied by remember { mutableStateOf(false) }
     LaunchedEffect(shown) { if (shown) { delay(if (still) 0 else 1600); replied = true } }
-    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         Box(Modifier.fillMaxWidth().rise(shown), contentAlignment = Alignment.CenterEnd) { Bubble("Fix the flaky login test", Palette.bubbleUser) }
-        Row(Modifier.rise(shown), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.rise(shown), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             CharacterAvatar("blob", "blue", 28.dp, if (replied) "idle" else "working")
             AnimatedContent(replied, transitionSpec = {
                 (fadeIn(Motion.spring(0.45f, 0.2f)) + scaleIn(Motion.spring(0.45f, 0.2f), 0.92f, TransformOrigin(0f, 1f))) togetherWith
@@ -169,14 +169,14 @@ private val CREW = listOf(
 }
 
 @Composable private fun Bubble(text: String, fill: Color) =
-    Text(text, Modifier.clip(RoundedRectangle(18.dp)).background(fill).padding(horizontal = Space.s14, vertical = Space.s10),
+    Text(text, Modifier.clip(RoundedRectangle(Radius.bubble)).background(fill).padding(horizontal = Space.s14, vertical = Space.s10),
         style = Type.subheadline, color = Palette.text)
 
 /** Opens a short recording of the app in use on YouTube, for anyone who can't pair a computer yet. */
 @Composable internal fun DemoButton(modifier: Modifier = Modifier) {
     val uri = LocalUriHandler.current
     Row(modifier.plainButton { uri.open("https://youtube.com/shorts/xtZ5WeyOewU", OutboundLink.Demo) }, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol("play.circle.fill", size = 17.dp, tint = Palette.text)
         Text("Watch the demo", style = Type.subheadline.medium, color = Palette.text)
     }
@@ -186,7 +186,7 @@ private val CREW = listOf(
 @Composable internal fun SignInButtons(state: AccountContext, store: AccountStore) {
     val busy = "session" in state.busy
     val enabled = state.account.ready && !busy
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         WideButton(enabled = enabled, busy = busy, height = SIGN_IN_HEIGHT, action = { store.signIn(SignInProvider.Apple) }) {
             Symbol("apple.logo", size = 20.dp, tint = Palette.onAccent)
             Text(tr("Continue with Apple"))
@@ -213,7 +213,7 @@ private val CREW = listOf(
     val content: @Composable () -> Unit = {
         Box(Modifier.fillMaxWidth().heightIn(min = height), contentAlignment = Alignment.Center) {
             Row(Modifier.graphicsLayer { alpha = if (busy) 0f else 1f }, verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides Type.headline) { label() }
             }
             if (busy) Spinner(18.dp)

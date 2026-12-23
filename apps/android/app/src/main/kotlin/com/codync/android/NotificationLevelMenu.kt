@@ -22,7 +22,7 @@ import com.codync.android.design.*
         else listOf(MenuItem("Follow device", selected = current == null, detail = "Each device's own setting") { pick(null) }) + rows
     }, label = translate(label)) {
         Row(Modifier.outline().pill(Color.Transparent), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Text(tr(current?.title ?: "Follow device"), style = Type.body, color = Palette.text, maxLines = 1)
             Symbol("chevron.down", size = 13.dp, tint = Palette.secondary)
         }

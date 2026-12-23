@@ -71,8 +71,8 @@ private val PullState.glyph: String get() = when (this) {
     val uri = LocalUriHandler.current
     // Only its tag (an id for UI tests) outside the clearing; the click inside it, hidden from TalkBack.
     Box(Modifier.semantics { testTagsAsResourceId = true }.testTag("thread-row-pr").clearAndSetSemantics {}
-        .clip(RoundedCornerShape(6.dp)).clickable { uri.open(pr.url, OutboundLink.PullRequest) }
-        .padding(4.dp)) {
+        .clip(RoundedCornerShape(Radius.xs)).clickable { uri.open(pr.url, OutboundLink.PullRequest) }
+        .padding(Space.s4)) {
         PullGlyph(pr, 15.dp)
     }
 }

@@ -99,7 +99,7 @@ private fun JsonObject.gearItems(key: String): List<GearItem> {
                             Text("${items.size}", Modifier.clip(CircleShape).background(Palette.bubbleAgent).padding(horizontal = Space.s6, vertical = Space.s2),
                                 style = Type.caption.semibold.monospacedDigit, color = Palette.secondary)
                         }) {
-                            Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(top = Space.s6)) {
                                 items.forEachIndexed { index, item ->
                                     if (index > 0) Box(Modifier.padding(start = GEAR_ICON + Space.s10).fillMaxWidth().height(0.5.dp).background(Palette.border))
                                     val note = item.description.ifEmpty { item.detail }

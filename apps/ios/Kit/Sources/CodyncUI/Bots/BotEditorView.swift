@@ -75,7 +75,7 @@ struct BotSettingsForm: View {
     var body: some View {
         Group {
             if scrolls {
-                ScrollView { sections.padding(20) }
+                ScrollView { sections.padding(Space.s20) }
                     .scrollDismissesKeyboard(.interactively)
             } else {
                 sections
@@ -133,7 +133,7 @@ struct BotSettingsForm: View {
     /// setting, no lines inside it).
     @ViewBuilder private var threadSettings: some View {
         if draft.threadFallbacks != nil {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Space.s16) {
                 SwitchRow("Thread settings", detail: "Threads run on an agent, model and fallbacks of their own, apart from the chat's.",
                           isOn: Binding(get: { draft.threadAgent != nil }, set: { on in
                               withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
@@ -183,7 +183,7 @@ struct BotSettingsForm: View {
                     },
                 ]
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s6) {
                     Text(draft.cwd.isEmpty ? L10n.tr("Own folder") : (draft.cwd as NSString).lastPathComponent).lineLimit(1)
                     Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
                 }
@@ -210,7 +210,7 @@ struct BotSettingsForm: View {
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot?.agentStep)
 
             CardSection("Profile", fold: "bot.profile") {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Space.s12) {
                     Button {
                         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { pickingAvatar.toggle() }
                     } label: {
@@ -224,7 +224,7 @@ struct BotSettingsForm: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Edit Bot avatar")
                     if pickingAvatar {
-                        VStack(spacing: 16) {
+                        VStack(spacing: Space.s16) {
                             AvatarPicker(shape: $draft.avatarShape, color: $draft.avatarColor)
                             if let id = draft.id { CustomIconEditor(target: "bot:\(id)") }
                         }
@@ -334,7 +334,7 @@ struct Field<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr(label)).foregroundStyle(Palette.text)
                 if let detail {
@@ -390,10 +390,10 @@ private struct FieldBox: ViewModifier {
     func body(content: Content) -> some View {
         content
             .textFieldStyle(.plain)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, Space.s14)
             .padding(.vertical, Space.s12)
             .background(fill ?? (cardStyle == .outlined ? Palette.surface : Palette.background),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
     }
 }
 

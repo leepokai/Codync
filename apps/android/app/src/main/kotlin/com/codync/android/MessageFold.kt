@@ -29,11 +29,11 @@ private val FoldedHeight = 128.dp
  *  closes it (desktop `MessageFold`, iPhone `MessageFold`). */
 @Composable fun MessageFold(expanded: Boolean, toggle: () -> Unit, content: @Composable () -> Unit) {
     val rowWillToggle = LocalRowWillToggle.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         Box(Modifier.animateContentSize(Motion.layoutSize).then(if (expanded) Modifier else Modifier.heightIn(max = FoldedHeight).clipToBounds().fadeOut())) {
             content()
         }
-        Row(Modifier.plainButton { rowWillToggle(); toggle() }.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Row(Modifier.plainButton { rowWillToggle(); toggle() }.padding(vertical = Space.s4), horizontalArrangement = Arrangement.spacedBy(Space.s4),
             verticalAlignment = Alignment.CenterVertically) {
             Text(if (expanded) tr("Show less") else tr("Show more"), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = Palette.secondary)
             Symbol(if (expanded) "chevron.up" else "chevron.down", size = 9.dp, tint = Palette.secondary)

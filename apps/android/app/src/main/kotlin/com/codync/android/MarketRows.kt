@@ -53,10 +53,10 @@ import com.kyant.shapes.RoundedRectangle
     open: (() -> Unit)? = null, icon: @Composable () -> Unit, add: () -> Unit) {
     // The whole row opens the item's details; without it the row does what its button does.
     val rowAction = open ?: if (added || busy) null else add
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).then(if (rowAction != null) Modifier.plainButton(action = rowAction) else Modifier)
-        .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).then(if (rowAction != null) Modifier.plainButton(action = rowAction) else Modifier)
+        .padding(horizontal = Space.s12, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s14)) {
         Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) { icon() }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(title), style = Type.body.medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(tr(subtitle), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -85,11 +85,11 @@ import com.kyant.shapes.RoundedRectangle
     }
     Column(modifier.clip(RoundedRectangle(Radius.l)).background(Palette.surface).plainButton(action = action)
         .semantics(mergeDescendants = true) {}.padding(horizontal = Space.s10, vertical = Space.s16),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.size(64.dp).clip(RoundedRectangle(Radius.tile(64.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
             AgentIcon(backend.registry ?: backend.id, 34.dp)
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(backend.name, style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 when (install?.state) {
@@ -116,14 +116,14 @@ import com.kyant.shapes.RoundedRectangle
 @Composable internal fun SkeletonRows() {
     val dim by rememberInfiniteTransition(label = "Skeleton").animateFloat(1f, 0.5f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "Dim")
     val loading = tr("Loading…")
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Text(loading, style = Type.footnote, color = Palette.secondary)
         Column(Modifier.graphicsLayer { alpha = dim }.clearAndSetSemantics { contentDescription = loading }) {
             repeat(4) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.padding(horizontal = Space.s12, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.s14)) {
                     Box(Modifier.size(46.dp).clip(RoundedRectangle(Radius.tile(46.dp))).background(Palette.bubbleAgent))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                         Box(Modifier.size(120.dp, 12.dp).clip(Capsule()).background(Palette.bubbleAgent))
                         Box(Modifier.size(190.dp, 10.dp).clip(Capsule()).background(Palette.bubbleAgent))
                     }
@@ -194,8 +194,8 @@ internal fun serviceDomain(website: String?, name: String, registryName: String?
 
 /** A quiet "nothing here" message. */
 @Composable internal fun MarketEmpty(icon: String, title: String, detail: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = Space.s40), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Symbol(icon, size = 30.dp, tint = Palette.tertiary)
         Text(tr(title), style = Type.body.semibold, color = Palette.text)
         Text(tr(detail), style = Type.subheadline, color = Palette.secondary)

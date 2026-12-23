@@ -31,7 +31,7 @@ struct MemoryCard: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: Space.s14) {
             if let error = memory?.error {
                 CardSection { Text(L10n.tr(error)).foregroundStyle(Palette.danger).textSelection(.enabled) }
             }
@@ -119,7 +119,7 @@ struct MemoryCard: View {
     private func harnessSwitch(_ bot: Bot) -> some View {
         let name = host.backendName(bot.backend)
         let own = L10n.tr("{name}'s own memory").replacingOccurrences(of: "{name}", with: name)
-        return HStack(spacing: 4) {
+        return HStack(spacing: Space.s4) {
             Text(own).lineLimit(1).layoutPriority(1)
             IconButton(L10n.tr("About {name}'s own memory").replacingOccurrences(of: "{name}", with: name), systemImage: "info.circle") {
                 show(.info(.harness))
@@ -132,7 +132,7 @@ struct MemoryCard: View {
                     .toggleStyle(.codync)
                     .accessibilityLabel(own)
             } else {
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 Text(L10n.tr("Shared")).foregroundStyle(Palette.secondary).lineLimit(1)
             }
         }
@@ -144,7 +144,7 @@ struct MemoryCard: View {
 
     /// What dreaming did.
     @ViewBuilder private func dreams(_ runs: [DreamRun], failure: DreamFailure?) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: Space.s8) {
             Text(L10n.tr("Between chats the bot tidies its memory from your own words."))
                 .font(.footnote).foregroundStyle(Palette.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -156,7 +156,7 @@ struct MemoryCard: View {
         if let failure { dreamFailure(failure) }
         if runs.isEmpty { empty("moon", "No dreams yet.") }
         ForEach(runs) { run in
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Space.s4) {
                 Text("\(Date(milliseconds: run.at).formatted(.relative(presentation: .named)))\(run.undone ? L10n.tr(" · undone") : "")")
                     .fontWeight(.semibold)
                 let limit = lines(run.id)
@@ -167,13 +167,13 @@ struct MemoryCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { withAnimation(Motion.layout) { unfolded.formSymmetricDifference([run.id]) } }
-            .padding(.vertical, 6)
+            .padding(.vertical, Space.s6)
         }
     }
 
     /// Dreaming keeps failing: since when, how often, and the error, until a run goes through.
     private func dreamFailure(_ failure: DreamFailure) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Label("\(L10n.tr("Dreaming failed")) · \(Date(milliseconds: failure.at).formatted(.relative(presentation: .named)))",
                   systemImage: "exclamationmark.triangle")
                 .fontWeight(.semibold).foregroundStyle(Palette.attention)
@@ -183,7 +183,7 @@ struct MemoryCard: View {
             Text(failure.error).font(.caption).foregroundStyle(Palette.tertiary).textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.s6)
     }
 
     @ViewBuilder private func harness(_ project: MemoryView.Project?) -> some View {
@@ -197,7 +197,7 @@ struct MemoryCard: View {
     }
 
     private func empty(_ icon: String, _ text: String) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Space.s8) {
             Image(systemName: icon).font(.title3).foregroundStyle(Palette.tertiary)
             Text(L10n.tr(text)).multilineTextAlignment(.center).foregroundStyle(Palette.secondary)
         }

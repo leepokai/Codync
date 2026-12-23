@@ -18,10 +18,10 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.codync.android.design.ModalHeader
 import com.codync.android.design.Palette
+import com.codync.android.design.Space
 import com.codync.android.design.Type
 import com.codync.android.design.tr
 import kotlin.math.roundToInt
@@ -30,7 +30,7 @@ import kotlin.math.roundToInt
 @Composable internal fun SelectTextSheet(text: String, onReply: (String) -> Unit) {
     Column {
         ModalHeader("Select Text")
-        Box(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+        Box(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.s20).padding(bottom = Space.s24)) {
             SelectableText(text, Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }.testTag("select-text"), onReply)
         }
     }

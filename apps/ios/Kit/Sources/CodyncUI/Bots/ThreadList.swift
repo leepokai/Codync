@@ -61,8 +61,8 @@ public struct ThreadList: View {
                     sectionRows
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 20)
+            .padding(.horizontal, Space.s20)
+            .padding(.bottom, Space.s20)
         }
         .background(Palette.background)
         // The Bots tab's top edge: the list fades softly under the bar.
@@ -124,14 +124,14 @@ public struct ThreadList: View {
 
     /// A part's heading; `count`, how many rows it has (grouped by status).
     private func label(_ title: String, count: Int? = nil) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s6) {
             Text(L10n.tr(title))
                 .font(.footnote.weight(.semibold))
             if let count { Text("\(count)").font(.footnote) }
         }
         .foregroundStyle(Palette.tertiary)
         .padding(.top, Space.s16)
-        .padding(.bottom, 4)
+        .padding(.bottom, Space.s4)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -144,7 +144,7 @@ public struct ThreadList: View {
         let heading = isFolded ? group.folded : nil
         let mark = heading?.mark
         Button { toggle(group.key) } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 switch group.kind {
                 case .bot where !plain: BotAvatar(bot: of.bot, size: Self.face, animated: false)
                 case .bot: NoBotAvatar(size: Self.face)
@@ -156,7 +156,7 @@ public struct ThreadList: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 if let mark { ThreadMarkView(mark: mark) }
                 Image(systemName: "chevron.down")
                     .font(.footnote.weight(.semibold))
@@ -179,7 +179,7 @@ public struct ThreadList: View {
             if !plans.isEmpty {
                 let plansFolded = folded.contains(group.plansKey)
                 Button { toggle(group.plansKey) } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: Space.s4) {
                         Text(L10n.tr("Plans")).font(.footnote)
                         // Folded, it still says what is new in its plans, as a folded group's heading does.
                         if plansFolded, let mark = group.foldedPlans?.mark { ThreadMarkView(mark: mark) }
@@ -190,7 +190,7 @@ public struct ThreadList: View {
                     .foregroundStyle(Palette.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, Self.indent)
-                    .padding(.vertical, 2)
+                    .padding(.vertical, Space.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(.isHeader)
@@ -216,7 +216,7 @@ public struct ThreadList: View {
 
     /// A thread's row: a tap opens it, and its pull request's mark (a button of its own) opens the pull request.
     private func row(_ item: ThreadSections<RosterItem>.Item, label: String?, indent: CGFloat, planMark: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             // The coding agent it runs on; its place kept without one, so titles line up.
             Group {
                 if let agent = item.task.agent(of: item.of.bot) {
@@ -241,7 +241,7 @@ public struct ThreadList: View {
                     .transition(.opacity)
                     .accessibilityLabel(L10n.tr("On a fallback"))
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if let pr = item.task.pr { PullRowMark(pr: pr) }
             if let mark = item.mark { ThreadMarkView(mark: mark) }
         }

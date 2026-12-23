@@ -189,8 +189,8 @@ import com.codync.android.design.*
     toggleMode: () -> Unit, fit: () -> Unit, pick: (ScreenDisplay) -> Unit, takeOver: () -> Unit) {
     val activity = LocalActivity.current
     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-        .padding(horizontal = 12.dp).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        .padding(horizontal = Space.s12).padding(top = Space.s6), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         OverlayButton("Close", "xmark", action = close)
         AnimatedVisibility(agent != null && !interactive, Modifier.weight(1f, fill = false), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
             AgentAtScreen(agent.orEmpty())
@@ -249,9 +249,9 @@ private fun rotate(activity: android.app.Activity) {
     when (session.phase) {
         ScreenSession.Phase.Live, ScreenSession.Phase.Closed -> {
             val text = if (!screen.input) "View only. To allow control, open Codync → Settings → Computer access on the computer." else session.lastError
-            if (text != null) Text(tr(text), Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp)
-                .padding(horizontal = 16.dp).clip(RoundedCornerShape(if (screen.input) Radius.s else Radius.m)).frost(20.dp, DarkMaterial)
-                .padding(if (screen.input) 8.dp else 12.dp), style = Type.caption, color = Palette.white)
+            if (text != null) Text(tr(text), Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Space.s24)
+                .padding(horizontal = Space.s16).clip(RoundedCornerShape(if (screen.input) Radius.s else Radius.m)).frost(20.dp, DarkMaterial)
+                .padding(if (screen.input) Space.s8 else Space.s12), style = Type.caption, color = Palette.white)
         }
         else -> SessionNotice(session)
     }
@@ -269,8 +269,8 @@ private fun rotate(activity: android.app.Activity) {
 
 /** "{name} is using the computer", over the screen (iOS `AgentAtScreen`). */
 @Composable internal fun AgentAtScreen(name: String) {
-    Row(Modifier.clip(CircleShape).frost(20.dp, DarkMaterial).padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.clip(CircleShape).frost(20.dp, DarkMaterial).padding(horizontal = Space.s10, vertical = Space.s6),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol("cursorarrow.motionlines", size = 14.dp, tint = Palette.white)
         Text(tr("{name} is using the computer").replace("{name}", name), style = Type.caption.medium, color = Palette.white,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -307,8 +307,8 @@ internal fun unavailableNotice(state: AppState, tr: (String) -> String = { it })
 
 /** A centered icon (or a spinner), a line and an optional retry; [compact] in a small picture (a bot's Computer tab). */
 @Composable internal fun BoxScope.Notice(icon: String?, text: String, compact: Boolean = false, retry: (() -> Unit)? = null) {
-    Column(Modifier.align(Alignment.Center).widthIn(max = 420.dp).padding(if (compact) 16.dp else 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)) {
+    Column(Modifier.align(Alignment.Center).widthIn(max = 420.dp).padding(if (compact) Space.s16 else Space.s32), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (compact) Space.s8 else Space.s12)) {
         if (icon != null) Symbol(icon, size = if (compact) 28.dp else 40.dp, tint = Palette.secondary) else Spinner(22.dp)
         Text(tr(text), style = if (compact) Type.footnote else Type.callout, color = Palette.secondary, textAlign = TextAlign.Center)
         if (retry != null) SecondaryButton(retry) { Symbol("arrow.clockwise", size = 20.dp, contentDescription = "Try again") }
@@ -332,8 +332,8 @@ internal fun unavailableNotice(state: AppState, tr: (String) -> String = { it })
 /** Keys the phone keyboard lacks. Modifiers arm for the next key or click. */
 @Composable private fun ModifierBar(armed: List<String>, arm: (List<String>) -> Unit, press: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().background(Palette.black).horizontalScroll(rememberScrollState())
-        .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        .padding(horizontal = Space.s12, vertical = Space.s6), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         for ((name, icon) in MODIFIERS) {
             val on = name in armed
             BarKey(name, icon, on) { arm(if (on) armed - name else armed + name) }

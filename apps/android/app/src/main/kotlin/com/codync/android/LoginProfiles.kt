@@ -119,8 +119,8 @@ internal class OwnLogin(val status: String, val checking: Boolean, val check: ()
 
 /** One login profile: its name, what's known of it, the pencil that renames it and its other actions. */
 @Composable private fun LoginProfileLine(name: String, detail: List<String>, rename: () -> Unit, actions: @Composable RowScope.() -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(name, style = Type.body.medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             SelectionContainer { Text(detail.joinToString(" · "), style = Type.subheadline, color = Palette.secondary) }
         }

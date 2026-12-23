@@ -124,7 +124,7 @@ private fun CardRows.avatarRows(state: AppState, store: AppStore, draft: BotDraf
         }
     }
     if (picking) row {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             AvatarPicker(draft.avatarShape, draft.avatarColor, { change(draft.copy(avatarShape = it)) }, { change(draft.copy(avatarColor = it)) })
             draft.id?.let { CustomIconEditor("bot:$it", state, store) }
         }
@@ -152,7 +152,7 @@ private fun CardRows.fallbackBanner(state: AppState, store: AppStore, bot: Bot?)
 }
 
 private fun CardRows.computerRow(state: AppState, online: Boolean) = row {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         ValueRow("Computer", state.hostName)
         if (!online) OfflineNote()
     }
@@ -211,7 +211,7 @@ private fun CardRows.workspaceRows(state: AppState, draft: BotDraft, change: (Bo
                     MenuItem("Choose project folder…", selected = draft.cwd.isNotEmpty(), action = chooseFolder),
                 ) }, label = "Workspace") {
                     Row(Modifier.outline().pill(androidx.compose.ui.graphics.Color.Transparent), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                         Text(if (draft.cwd.isEmpty()) tr("Own folder") else draft.cwd.trimEnd('/').substringAfterLast('/').ifEmpty { "/" },
                             style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Symbol("chevron.down", size = 13.dp, tint = Palette.secondary)
@@ -227,7 +227,7 @@ private fun CardRows.workspaceRows(state: AppState, draft: BotDraft, change: (Bo
 /** Under the folder: whether it is a git repository, and the manual's page on what threads working at once do with and without git. */
 @Composable private fun GitLine(git: GitState) {
     val uri = LocalUriHandler.current
-    Row(Modifier.semantics { testTagsAsResourceId = true }.testTag("git-state"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.semantics { testTagsAsResourceId = true }.testTag("git-state"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
         Text(tr(git.title), Modifier.weight(1f, fill = false), style = Type.caption, color = Palette.secondary)
         IconButton("About working folders and git", "info.circle") { uri.open("https://codync.dev/docs/working-folders", OutboundLink.Docs) }
     }

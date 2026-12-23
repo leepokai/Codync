@@ -35,7 +35,7 @@ struct CallView: View {
     private var call: String { callID.uuidString }
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Space.s6) {
             bar
             if let result = session?.searchResult { CallSearchView(result: result) }
             if case .failed(let message, _) = session?.phase {
@@ -49,7 +49,7 @@ struct CallView: View {
                 line(notice, color: Palette.secondary)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Space.s12)
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: session?.phase)
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: notice)
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: session?.searchResult?.html)
@@ -176,14 +176,14 @@ struct CallView: View {
             .font(.footnote)
             .foregroundStyle(color)
             .multilineTextAlignment(.center)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, Space.s12)
+            .padding(.vertical, Space.s8)
             .glass(in: Capsule())
             .transition(.opacity)
     }
 
     private var bar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             avatar
             LevelDots(level: session?.level ?? 0, speaking: session?.phase == .speaking,
                       working: bot?.isWorking == true, connecting: session?.phase.isConnecting ?? true,
@@ -213,7 +213,7 @@ struct CallView: View {
             .accessibilityLabel("End call")
             .help("End call")
         }
-        .padding(.leading, 14)
+        .padding(.leading, Space.s14)
         .padding(.trailing, Space.s8)
         .padding(.vertical, Space.s8)
             .glass(in: Capsule())

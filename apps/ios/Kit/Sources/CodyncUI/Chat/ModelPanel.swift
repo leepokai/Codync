@@ -111,13 +111,13 @@ struct ModelPanel: View {
             // While searching, the list gets the room the keyboard leaves.
             if !searching { settings }
             if !searching, !notes.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Space.s6) {
                     ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
                         Text(note.text).font(.caption).foregroundStyle(note.tone)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20).padding(.bottom, 12)
+                .padding(.horizontal, Space.s20).padding(.bottom, Space.s12)
             }
         }
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: searching)
@@ -143,35 +143,35 @@ struct ModelPanel: View {
 
     private var list: some View {
         ScrollView {
-            LazyVStack(spacing: 2) {
+            LazyVStack(spacing: Space.s2) {
                 let headings = AgentModels.headings(shown)
                 ForEach(shown) { choice in
-                    if let heading = headings[choice.id] { ProviderHeading(name: heading).padding(.horizontal, 12) }
+                    if let heading = headings[choice.id] { ProviderHeading(name: heading).padding(.horizontal, Space.s12) }
                     row(choice) { choose(choice.id) }
                 }
                 if !older.isEmpty {
                     Button {
                         withAnimation(Motion.reduced(Motion.fade, reduceMotion)) { showsOlder.toggle() }
                     } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: Space.s6) {
                             Text(showsOlder ? L10n.tr("Fewer models") : String(format: L10n.tr("More models (%d)"), older.count))
                             Image(systemName: showsOlder ? "chevron.up" : "chevron.down").font(.caption2)
                             Spacer(minLength: 0)
                         }
                         .font(.subheadline).foregroundStyle(Palette.secondary)
-                        .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+                        .padding(.horizontal, Space.s12).frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
                 if let custom {
                     Button { choose(custom); query = "" } label: {
-                        HStack(spacing: 8) {
+                        HStack(spacing: Space.s8) {
                             Image(systemName: "plus").font(.caption).foregroundStyle(Palette.secondary)
                             Text(custom).foregroundStyle(Palette.text).lineLimit(1)
-                            Spacer(minLength: 8)
+                            Spacer(minLength: Space.s8)
                             Text(L10n.tr("Model ID")).font(.caption).foregroundStyle(Palette.tertiary)
                         }
-                        .padding(.horizontal, 12).frame(minHeight: 52).contentShape(Rectangle())
+                        .padding(.horizontal, Space.s12).frame(minHeight: 52).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -179,10 +179,10 @@ struct ModelPanel: View {
                     Spinner(size: 14).frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel(L10n.tr("Loading available models"))
                 }
                 if let empty {
-                    Text(empty).font(.caption).foregroundStyle(Palette.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    Text(empty).font(.caption).foregroundStyle(Palette.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(Space.s12)
                 }
             }
-            .padding(.horizontal, 8).padding(.bottom, 8)
+            .padding(.horizontal, Space.s8).padding(.bottom, Space.s8)
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
@@ -204,18 +204,18 @@ struct ModelPanel: View {
         let about = models.catalog?.models.first { $0.id == choice.id }?.description
         let rest = resting.rest(of: current, model: choice.id)
         return Button(action: pick) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: Space.s12) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr(choice.name)).foregroundStyle(Palette.text).lineLimit(1)
                     if let about, !about.isEmpty {
                         Text(about).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
                     }
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 if let rest { Text(rest.resetsLine).font(.caption).foregroundStyle(Palette.tertiary) }
                 Image(systemName: "checkmark").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).opacity(on ? 1 : 0)
             }
-            .padding(.horizontal, 12).padding(.vertical, 10)
+            .padding(.horizontal, Space.s12).padding(.vertical, Space.s10)
             .frame(minHeight: 52)
             .background(on ? Palette.bubbleAgent : .clear, in: RoundedRectangle(cornerRadius: Radius.m))
             .contentShape(Rectangle())
@@ -232,7 +232,7 @@ struct ModelPanel: View {
     @ViewBuilder private var settings: some View {
         let shownOptions = AgentModels.settings(models.catalog, model: model)
         if !shownOptions.isEmpty || selected?.optionsError != nil || mode != nil || readOnly || compaction != nil || showsSwitches || showsFast {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Space.s12) {
                 ForEach(shownOptions) { option in
                     if option.isReasoning {
                         ReasoningSlider(option: option, selection: Binding(get: { options[option.id] }, set: { options[option.id] = $0 }))
@@ -247,7 +247,7 @@ struct ModelPanel: View {
                 if showsFast, let fast, locked != nil {
                     HStack {
                         Label(L10n.tr("Fast mode"), systemImage: "bolt").font(.subheadline).foregroundStyle(Palette.secondary)
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Space.s8)
                         Text(L10n.tr(fast.wrappedValue ? "Fast" : "Standard")).font(.subheadline).foregroundStyle(Palette.secondary)
                     }
                     .frame(minHeight: 32)
@@ -263,9 +263,9 @@ struct ModelPanel: View {
                 PanelMenus(compaction: compaction, bot: bot, botSettings: botSettings, mode: mode, readOnly: readOnly, catalog: models.modeCatalog,
                            locked: locked)
             }
-            .padding(14)
+            .padding(Space.s14)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l))
-            .padding(.horizontal, 12).padding(.bottom, 10)
+            .padding(.horizontal, Space.s12).padding(.bottom, Space.s10)
         }
     }
 

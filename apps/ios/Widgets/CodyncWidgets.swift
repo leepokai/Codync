@@ -285,7 +285,7 @@ private struct EmptyWidget: View {
     let text: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             CharacterAvatar(shape: "blob", color: "gray", size: 26, mood: .idle)
             Spacer(minLength: 0)
             Text(text).font(.caption).foregroundStyle(Palette.secondary)
@@ -403,7 +403,7 @@ struct UsageWidgetView: View {
             default:
                 VStack(alignment: .leading, spacing: 0) {
                     hero(top)
-                    Spacer(minLength: 6)
+                    Spacer(minLength: Space.s6)
                     VStack(alignment: .leading, spacing: Space.s6) {
                         ForEach(Array(rest.prefix(2).enumerated()), id: \.offset) { _, item in bar(item) }
                     }
@@ -418,7 +418,7 @@ struct UsageWidgetView: View {
     }
 
     private func hero(_ item: (provider: String, window: UsageWindow)) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Space.s2) {
             Text("\(item.provider) · \(L10n.tr(item.window.title))").font(.caption).foregroundStyle(Palette.secondary).lineLimit(1)
             Text(percent(item.window))
                 .font(.system(.largeTitle, design: .rounded, weight: .semibold))
@@ -431,10 +431,10 @@ struct UsageWidgetView: View {
     }
 
     private func bar(_ item: (provider: String, window: UsageWindow)) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             HStack {
                 Text("\(item.provider) \(L10n.tr(item.window.title))").lineLimit(1)
-                Spacer(minLength: 4)
+                Spacer(minLength: Space.s4)
                 Text(percent(item.window)).monospacedDigit()
             }
             .font(.caption2)
@@ -638,7 +638,7 @@ struct BotLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     ActivityIslandFooter(state: state, startedAt: since(context), link: context.attributes.link)
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, Space.s4)
                 }
             } compactLeading: {
                 avatar(context, state: state, size: 20)

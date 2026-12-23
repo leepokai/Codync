@@ -104,8 +104,8 @@ class WidgetConfigurationActivity : ComponentActivity() {
 
 /** The widget as it will look, on the latest report. */
 @Composable private fun Preview(feed: WidgetFeed, kind: WidgetKind, provider: String, team: List<String?>) {
-    Box(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent).padding(14.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.width(if (kind == WidgetKind.Team) 158.dp else 320.dp).height(158.dp).clip(RoundedRectangle(22.dp)).background(Palette.surface).padding(14.dp)) {
+    Box(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent).padding(Space.s14), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(if (kind == WidgetKind.Team) 158.dp else 320.dp).height(158.dp).clip(RoundedRectangle(Radius.xl)).background(Palette.surface).padding(Space.s14)) {
             if (kind == WidgetKind.Team) BotsTeamCard(teamSlots(feed.bots, team))
             else feed.usage.providers.firstOrNull { it.id == provider }?.let { ProviderWidgetCard(it, ProviderLayout.Medium) }
                 ?: Text("No usage yet. Open Codync to refresh.", style = Type.footnote, color = Palette.secondary)

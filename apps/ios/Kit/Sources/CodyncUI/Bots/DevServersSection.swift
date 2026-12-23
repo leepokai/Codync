@@ -24,7 +24,7 @@ private struct DevServerRow: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             switch server.tap {
             case let .open(address): Button { open(address) } label: { line }.buttonStyle(.plain)
             case .logs: Button(action: showLogs) { line }.buttonStyle(.plain)
@@ -39,13 +39,13 @@ private struct DevServerRow: View {
             }
             .accessibilityLabel(L10n.tr("More actions for {name}").replacingOccurrences(of: "{name}", with: server.name))
             // A 44 pt target in a row of the card's height, its glyph near the card's edge.
-            .padding(.vertical, -6)
-            .padding(.trailing, -12)
+            .padding(.vertical, -Space.s6)
+            .padding(.trailing, -Space.s12)
         }
     }
 
     private var line: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Text(server.name)
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
@@ -150,11 +150,11 @@ private struct DevServerLogsView: View {
                     .foregroundStyle(Palette.text)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 20)
+                    .padding(.horizontal, Space.s20)
+                    .padding(.bottom, Space.s20)
             }
         case let .failed(error):
-            VStack(spacing: 12) {
+            VStack(spacing: Space.s12) {
                 Text(L10n.tr(error))
                     .foregroundStyle(Palette.danger)
                     .multilineTextAlignment(.center)
@@ -165,7 +165,7 @@ private struct DevServerLogsView: View {
                 }
                 .buttonStyle(.secondary)
             }
-            .padding(20)
+            .padding(Space.s20)
         }
     }
 

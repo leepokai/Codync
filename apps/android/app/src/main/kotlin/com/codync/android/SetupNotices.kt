@@ -36,7 +36,7 @@ import com.kyant.shapes.RoundedRectangle
         if (notice.step == "install" && backend == null) null else notice to backend.takeIf { notice.step != "node" }
     }
     if (shown.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         for ((notice, backend) in shown) key(notice.term) {
             SetupNoticeRow(notice, backend, state.hostName, {
                 store.dismissSetupNotice(notice.term)
@@ -59,12 +59,12 @@ import com.kyant.shapes.RoundedRectangle
     }
     val failed = notice.state == AgentSetup.State.Failed
     Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface)
-        .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        .padding(start = Space.s12, end = Space.s6, top = Space.s10, bottom = Space.s10), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.size(32.dp).clip(RoundedRectangle(Radius.tile(32.dp))).background(Palette.bubbleAgent).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
             if (backend != null) AgentIcon(backend.registry ?: backend.id, 18.dp) else Symbol("shippingbox", size = 18.dp, tint = Palette.secondary)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(title).replace("{name}", backend?.name ?: "Node.js"), style = Type.subheadline.semibold, color = Palette.text)
             Text(tr(detail).replace("{computer}", computer), style = Type.caption, color = Palette.secondary)
         }

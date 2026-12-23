@@ -186,8 +186,8 @@ private struct ComputerRows: View {
 
     /// Name, connection, and an access request when this iPhone can't reach the computer.
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s6) {
+            HStack(spacing: Space.s10) {
                 ComputerBadge(store.computer, size: 32)
                 Text(store.hostName).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -251,7 +251,7 @@ private struct ComputerRows: View {
                     close()
                     accounts.setColor(store.computer.id, id)
                 }
-                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
                 .shadow(color: Palette.shadow, radius: 24, y: 10)
             }
             .accessibilityAddTraits(.isModal)
@@ -283,10 +283,10 @@ private struct CodyncVersionRow: View {
 
     var body: some View {
         if let line = store.hostVersionLine(now: max(now, .now)) {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s12) {
                 Image(systemName: "arrow.down.circle").font(.system(size: 17)).frame(width: 26)
                 VStack(alignment: .leading, spacing: Space.s2) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Space.s8) {
                         Text(verbatim: "Codync")
                         Text(verbatim: line.version).foregroundStyle(Palette.secondary).monospacedDigit()
                     }
@@ -321,7 +321,7 @@ private struct SwatchPanel: View {
     let pick: (String) -> Void
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 10), count: 6), spacing: 10) {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: Space.s10), count: 6), spacing: Space.s10) {
             ForEach(AvatarPalette.colors) { swatch in
                 Button { pick(swatch.id) } label: {
                     Circle().fill(swatch.color)
@@ -337,7 +337,7 @@ private struct SwatchPanel: View {
                 .accessibilityAddTraits(selected == swatch.id ? .isSelected : [])
             }
         }
-        .padding(14)
+        .padding(Space.s14)
     }
 }
 
@@ -347,7 +347,7 @@ private struct ThreadKeepRow: View {
 
     var body: some View {
         let days = store.hello?.threadKeepDays ?? 0
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             ValueRow("Delete old threads") {
                 ChoicePicker(selection: Binding(get: { days }, set: store.setThreadKeepDays),
                              options: ThreadKeep.choices(with: days).map { ($0, ThreadKeep.label($0)) })
@@ -366,7 +366,7 @@ private struct AutoResendRow: View {
     let on: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Toggle(isOn: Binding(get: { on }, set: store.setAutoResend)) {
                 RowLabel("Resend when the limit resets", systemImage: "clock.arrow.circlepath")
             }
@@ -394,18 +394,18 @@ private struct ComputerNotificationsRow: View {
             // A level the switch can't say keeps its menu while the computer hasn't said whether it has levels;
             // one that said it has none gets the switch, since it ignores the level.
             if allowed == true, store.hello?.notificationLevels == true || (store.hello == nil && !level.fitsSwitch) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Space.s4) {
                     let picker = ChoicePicker(selection: Binding(get: { level }, set: { app.setNotificationLevel(store.computer.id, $0) }),
                                               options: NotificationLevel.allCases.map { ($0, $0.label) }, detail: \.detail)
                         .accessibilityIdentifier("computer.notificationLevel")
                     // A long level name doesn't fit beside the title: the menu moves under it rather than breaking the word.
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) {
+                        HStack(spacing: Space.s12) {
                             RowLabel("Push notifications", systemImage: "bell").fixedSize()
                             Spacer(minLength: 0)
                             picker.fixedSize()
                         }
-                        VStack(alignment: .trailing, spacing: 8) {
+                        VStack(alignment: .trailing, spacing: Space.s8) {
                             RowLabel("Push notifications", systemImage: "bell").frame(maxWidth: .infinity, alignment: .leading)
                             picker
                         }
@@ -431,7 +431,7 @@ private struct ComputerNotificationsRow: View {
                         }
                     }
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Space.s4) {
                         RowLabel("Push notifications", systemImage: "bell", chevron: true)
                         Text(L10n.tr("Turn on notifications in Settings"))
                             .font(.footnote).foregroundStyle(Palette.secondary)

@@ -54,7 +54,7 @@ import com.kyant.shapes.Capsule
 /** A menu's button at the bottom of a model panel (iOS `PanelChipLabel`): an icon, the value and a chevron for the menu
  *  opening upward ([chevron] false: a value shown, not chosen). */
 @Composable internal fun PanelChip(icon: String, value: String, chevron: Boolean = true) {
-    Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.heightIn(min = 32.dp).padding(horizontal = Space.s8), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol(icon, size = 13.dp, tint = Palette.secondary)
         Text(value, style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

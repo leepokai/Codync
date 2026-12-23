@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.codync.android.core.*
 import com.codync.android.design.Palette
+import com.codync.android.design.Space
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,7 +109,7 @@ import kotlin.math.hypot
                 onComposingChanged = { composing = it }
                 post { requestFocus() }
             }
-        }, if (composing) Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(min = 80.dp).heightIn(min = 40.dp)
+        }, if (composing) Modifier.align(Alignment.BottomCenter).padding(Space.s16).widthIn(min = 80.dp).heightIn(min = 40.dp)
             else Modifier.align(Alignment.TopStart).size(1.dp)) { field ->
             field.showsSoftKeyboard = keyboard
         }

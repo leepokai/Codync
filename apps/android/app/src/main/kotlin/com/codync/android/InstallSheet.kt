@@ -113,12 +113,12 @@ import kotlinx.coroutines.delay
         ScreenHeader({ BackButton(leave) }, {
             Text(tr(if (step == "node") "Add Node.js" else "Install"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         })
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s16), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
                 Box(Modifier.size(48.dp).clip(RoundedRectangle(Radius.tile(48.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
                     if (step == "node") Symbol("shippingbox", size = 24.dp, tint = Palette.text) else AgentIcon(backend?.registry ?: backend?.id, 28.dp)
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(name, style = Type.headline, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(tr("On {name}").replace("{name}", host), style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -126,7 +126,7 @@ import kotlinx.coroutines.delay
             StatusCard(phase, status.error, status.exitCode, status.latest, name, host)
             setup?.command?.takeIf { it.isNotEmpty() }?.let { command ->
                 SelectionContainer {
-                    Text(command, Modifier.fillMaxWidth().clip(RoundedRectangle(10.dp)).background(Palette.bubbleAgent).padding(horizontal = 10.dp, vertical = 8.dp),
+                    Text(command, Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.s)).background(Palette.bubbleAgent).padding(horizontal = Space.s10, vertical = Space.s8),
                         style = Type.caption.monospaced, color = Palette.secondary)
                 }
             }
@@ -135,7 +135,7 @@ import kotlinx.coroutines.delay
                 Row(Modifier.plainButton {
                     details = !details
                     if (details && phase.isLive) renderer?.focus()
-                }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                     Text(tr("Details"), style = Type.caption.medium, color = Palette.secondary)
                     Symbol("chevron.right", Modifier.rotate(turn), size = 11.dp, tint = Palette.secondary)
                 }
@@ -144,10 +144,10 @@ import kotlinx.coroutines.delay
             }
             // Mounted while folded, so it keeps the whole log and opens on it at once.
             val height by animateDpAsState(if (details) 300.dp else 1.dp, Motion.layout(), label = "Details")
-            Box(Modifier.fillMaxWidth().height(height).clip(RoundedRectangle(12.dp)).background(Palette.bubbleAgent)
+            Box(Modifier.fillMaxWidth().height(height).clip(RoundedRectangle(Radius.m)).background(Palette.bubbleAgent)
                 .graphicsLayer { alpha = if (details) 1f else 0f }
                 .then(if (details) Modifier else Modifier.clearAndSetSemantics {})
-                .padding(horizontal = 10.dp, vertical = if (details) 10.dp else 0.dp)) {
+                .padding(horizontal = Space.s10, vertical = if (details) Space.s10 else 0.dp)) {
                 if (renderError) Text(tr("The terminal couldn't load. Update Android System WebView, then try again."),
                     style = Type.footnote, color = Palette.danger)
                 // A new view for each run (Try again), so it attaches to that run; full size even folded, since the
@@ -160,8 +160,8 @@ import kotlinx.coroutines.delay
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.s16, vertical = Space.s12), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             if (phase == InstallPhase.Failed) SecondaryButton(if (copied) "Copied" else "Copy log") { copyLog() }
             if (phase.isLive) SecondaryButton("Stop") {
                 session.stop()
@@ -186,14 +186,14 @@ import kotlinx.coroutines.delay
     val (title, detailPhrase) = phase.texts(code)
     val detail = error?.let { tr(it) }
         ?: tr(detailPhrase).replace("{name}", name).replace("{computer}", host).replace("{code}", code?.toString().orEmpty())
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).background(Palette.bubbleAgent).semantics(mergeDescendants = true) {}.padding(16.dp),
-        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.bubbleAgent).semantics(mergeDescendants = true) {}.padding(Space.s16),
+        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { PhaseMark(phase) }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(title), style = Type.body.medium, color = Palette.text)
             SelectionContainer { Text(detail, style = Type.subheadline, color = if (error == null) Palette.secondary else Palette.danger) }
             if ((phase == InstallPhase.Installing || phase == InstallPhase.NeedsInput) && latest.isNotEmpty())
-                Text(latest, Modifier.padding(top = 4.dp), style = Type.caption.monospaced, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(latest, Modifier.padding(top = Space.s4), style = Type.caption.monospaced, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

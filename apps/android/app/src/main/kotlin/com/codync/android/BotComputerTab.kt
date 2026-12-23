@@ -51,10 +51,10 @@ import com.kyant.shapes.RoundedRectangle
  */
 @Composable internal fun BotComputerTab(bot: Bot, state: AppState, store: AppStore, uses: Boolean, online: Boolean, change: (Boolean) -> Unit) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.BotComputer))
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s16)) {
         CardSection {
             row {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s12)) {
                     ComputerHeader(state)
                     ScreenPreview(bot, state, store)
                 }
@@ -74,7 +74,7 @@ import com.kyant.shapes.RoundedRectangle
 
 /** The computer's badge (as on its heading and in Computer management), its name, and its connection as the computer filter says it. */
 @Composable private fun ComputerHeader(state: AppState) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         ComputerBadge(state.hello?.text("device"), 20.dp, state.computer.color)
         Text(state.hostName, Modifier.weight(1f), style = Type.body.medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(tr(connectionLabel(state)), style = Type.footnote, color = if (state.unreachable) Palette.warning else Palette.secondary, maxLines = 1)
@@ -106,7 +106,7 @@ import com.kyant.shapes.RoundedRectangle
     val agent = screen?.agentShown(state.bots)
     val label = tr("Open the screen")
     CompositionLocalProvider(LocalDark provides true) {
-        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedRectangle(12.dp)).background(Palette.black)
+        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedRectangle(Radius.m)).background(Palette.black)
             .then(if (live) Modifier.plainButton { store.openScreen(bot.id.takeIf { screen?.agentBot == bot.id }) }
                 .semantics { contentDescription = label } else Modifier)) {
             val s = session
@@ -125,11 +125,11 @@ import com.kyant.shapes.RoundedRectangle
                 else -> Unavailable(state, compact = true)
             }
             PlayNotice(prompt.takeIf { available }, compact = true) { prompt = null }
-            AnimatedVisibility(live && agent != null, Modifier.align(Alignment.TopStart).padding(8.dp),
+            AnimatedVisibility(live && agent != null, Modifier.align(Alignment.TopStart).padding(Space.s8),
                 enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
                 AgentAtScreen(agent.orEmpty())
             }
-            AnimatedVisibility(live, Modifier.align(Alignment.BottomEnd).padding(8.dp), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
+            AnimatedVisibility(live, Modifier.align(Alignment.BottomEnd).padding(Space.s8), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
                 Box(Modifier.size(28.dp).clip(CircleShape).background(Palette.shade), contentAlignment = Alignment.Center) {
                     Symbol("arrow.up.left.and.arrow.down.right", size = 14.dp, tint = Palette.white)
                 }

@@ -26,14 +26,14 @@ import com.kyant.shapes.RoundedRectangle
 /** A list above the box: hugs its rows, scrolls past 280 dp (iOS `ComposerList`). */
 @Composable private fun ComposerList(modifier: Modifier, rows: @Composable () -> Unit) {
     Column(modifier.fillMaxWidth().heightIn(max = 280.dp).glass(RoundedRectangle(Radius.xl)).verticalScroll(rememberScrollState())
-        .padding(vertical = 6.dp)) { rows() }
+        .padding(vertical = Space.s6)) { rows() }
 }
 
 /** A row of a list above the box: its icon, name and what it is; tapping it picks it (iOS `ComposerListRow`). */
 @Composable private fun ComposerListRow(title: String, detail: String, pick: () -> Unit, icon: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().plainButton(action = pick)
-        .semantics(mergeDescendants = true) { contentDescription = title }.padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        .semantics(mergeDescendants = true) { contentDescription = title }.padding(horizontal = Space.s14, vertical = Space.s10),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) { icon() }
         Text(title, style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(detail, Modifier.weight(1f), style = Type.subheadline, color = Palette.secondary,
@@ -52,7 +52,7 @@ import com.kyant.shapes.RoundedRectangle
     ComposerList(modifier) {
         for ((agent, rows) in groups) {
             if (groups.size > 1 || agent != null) Text(agent?.let(agentName) ?: "Codync",
-                Modifier.fillMaxWidth().semantics { heading() }.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp),
+                Modifier.fillMaxWidth().semantics { heading() }.padding(start = Space.s14, end = Space.s14, top = Space.s8, bottom = Space.s2),
                 style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             for (command in rows) ComposerListRow(command.title, command.detail, { pick(command) }) {
                 CommandIcon(command, agentRegistry, 17.dp, Palette.secondary)

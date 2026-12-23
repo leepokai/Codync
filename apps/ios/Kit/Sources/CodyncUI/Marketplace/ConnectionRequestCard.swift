@@ -20,17 +20,17 @@ struct ConnectionRequestCard: View {
     private var folderTrust: Bool { request.kind == "folderTrust" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack(spacing: Space.s14) {
                 logo
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(request.title).font(.body.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
                     if let text = entry.data.text {
                         // A folder trust card's text explains the risk, so it is shown whole.
                         Text(text).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(folderTrust ? nil : 2)
                     }
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 trailing
             }
             WorkThreadLine(data: entry.data)
@@ -57,8 +57,8 @@ struct ConnectionRequestCard: View {
             }
             if let error { Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger) }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, Space.s16)
+        .padding(.vertical, Space.s14)
         .overlay(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(Palette.border))
         // A card, not a banner: full width on a phone, capped on wider screens.
         .frame(maxWidth: 400, alignment: .leading)
@@ -99,14 +99,14 @@ struct ConnectionRequestCard: View {
             // Its Trust / Not now sit under the text (FolderTrustActions).
             EmptyView()
         } else if pending {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 if busy { Spinner() }
                 Button(L10n.tr(connectTitle)) { connect() }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(busy || (["secret", "login"].contains(request.kind) && value.isEmpty))
             }
         } else {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 if request.status == "ready" { Image(systemName: "checkmark").fontWeight(.semibold) }
                 Text(L10n.tr(doneStatus))
             }
@@ -263,7 +263,7 @@ private struct LoginsSection: View {
         CardSection("Sign-ins", footer: "Bots type these into the matching website or app and never see the password. You can use an op:// reference.") {
             ForEach(logins) { login in
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Space.s2) {
                         Text(login.site)
                         if !login.username.isEmpty { Text(login.username).font(.caption).foregroundStyle(Palette.secondary) }
                     }
@@ -328,7 +328,7 @@ private struct CredentialFieldRow<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             Text(L10n.tr(title)).font(.caption).foregroundStyle(Palette.secondary)
             content.accessibilityLabel(L10n.tr(title))
         }

@@ -99,8 +99,8 @@ internal data class PreviewTarget(val entryId: String, val file: SharedFile)
 }
 
 @Composable private fun PreviewNotice(content: @Composable () -> Unit) {
-    Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+    Column(Modifier.padding(Space.s32), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.s12)) { content() }
 }
 
 @Composable private fun Headline(text: String) = Text(text, style = Type.headline, color = Palette.text, textAlign = TextAlign.Center)
@@ -128,8 +128,8 @@ internal data class PreviewTarget(val entryId: String, val file: SharedFile)
         val width = maxWidth
         val minRatio = constraints.maxWidth * zoom / MAX_PAGE_HEIGHT
         Box(Modifier.horizontalScroll(rememberScrollState())) {
-            LazyColumn(Modifier.width(width * zoom).fillMaxHeight(), contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.width(width * zoom).fillMaxHeight(), contentPadding = PaddingValues(Space.s12),
+                verticalArrangement = Arrangement.spacedBy(Space.s12)) {
                 itemsIndexed(document.pages) { index, size -> PdfPage(document, index, size, pixels, minRatio, drawn, broken) }
             }
         }
@@ -154,7 +154,7 @@ private const val MAX_PAGE_HEIGHT = 60_000f
 /** The file's text as it is, selectable; nothing in it is rendered or run. */
 @Composable private fun TextLines(lines: List<String>) {
     SelectionContainer {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.s16)) {
             items(lines) { Text(it, style = Type.caption, fontFamily = FontFamily.Monospace, color = Palette.text) }
         }
     }

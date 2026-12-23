@@ -28,7 +28,7 @@ struct PairingView<Leading: View>: View {
             ScreenHeader {
                 if step == .scan { BackButton { go(.install) } } else { leading }
             } title: {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s6) {
                     Capsule().fill(Palette.text).frame(width: 18, height: 4)
                     Capsule().fill(step == .scan ? Palette.text : Palette.accentDim).frame(width: 18, height: 4)
                 }
@@ -83,8 +83,8 @@ struct SkipSetupButton: View {
         }
         .buttonStyle(.secondary)
         .accessibilityHint("Pair a computer later from Manage computers.")
-        .padding(.horizontal, 24)
-        .padding(.bottom, 12)
+        .padding(.horizontal, Space.s24)
+        .padding(.bottom, Space.s12)
     }
 }
 
@@ -112,7 +112,7 @@ private struct InstallPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: Space.s24) {
                     // A bot on the computer's screen: that's where it lives.
                     ZStack {
                         Image(systemName: "laptopcomputer")
@@ -122,9 +122,9 @@ private struct InstallPage: View {
                             .offset(y: -12)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
+                    .padding(.top, Space.s8)
 
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: Space.s10) {
                         Text(L10n.tr("Install Codync\non your computer")).pageTitle()
                         Text(L10n.tr("Your bots run there. This iPhone is how you talk to them."))
                             .font(.body)
@@ -133,7 +133,7 @@ private struct InstallPage: View {
 
                     if let startCloud { StartCloudButton(action: startCloud) }
 
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: Space.s10) {
                         Hint("Open the website on your computer to download Codync")
                         Button {
                             copyToClipboard(Self.websiteLink, records: .installLink, copied: $linkCopied)
@@ -154,7 +154,7 @@ private struct InstallPage: View {
 
                     SegmentedChoice(selection: $os, options: [(.mac, "Mac"), (.linux, "Linux")])
 
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: Space.s10) {
                         // Copied here, pasted on the computer (Universal Clipboard or a message to yourself).
                         if os == .mac {
                             Hint("Install with Homebrew")
@@ -178,16 +178,16 @@ private struct InstallPage: View {
 
                     DemoButton()
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 16)
+                .padding(.horizontal, Space.s24)
+                .padding(.bottom, Space.s16)
             }
 
             Button(action: next) {
                 Text(L10n.tr("Continue")).font(.headline).frame(maxWidth: .infinity, minHeight: 50)
             }
             .buttonStyle(.primary)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 12)
+            .padding(.horizontal, Space.s24)
+            .padding(.bottom, Space.s12)
         }
     }
 }
@@ -225,23 +225,23 @@ private struct CommandBlock: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: Space.s8) {
             Text(command)
                 .font(.footnote.monospaced())
                 .foregroundStyle(Palette.text)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 6)
+                .padding(.vertical, Space.s6)
                 .contentTransition(.opacity)
             IconButton(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
                 copyToClipboard(command, records: records, copied: $copied)
             }
             .contentTransition(.symbolEffect(.replace))
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 4)
-        .padding(.vertical, 4)
-        .background(Palette.codeBackground, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.leading, Space.s14)
+        .padding(.trailing, Space.s4)
+        .padding(.vertical, Space.s4)
+        .background(Palette.codeBackground, in: RoundedRectangle(cornerRadius: Radius.m))
         .animation(Motion.fade, value: command)
     }
 }
@@ -267,8 +267,8 @@ private struct ScanPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Space.s24) {
+                VStack(alignment: .leading, spacing: Space.s10) {
                     Text(L10n.tr("Scan the pairing code")).pageTitle()
                     Text(os == .mac
                          ? L10n.tr("On your Mac, click Codync in the menu bar, then Pair phone.")
@@ -289,13 +289,13 @@ private struct ScanPage: View {
                     IconButton("Pair", systemImage: "arrow.right") { pair(pasted) }
                         .disabled(pasted.isEmpty || pairing)
                 }
-                .padding(.leading, 14)
-                .padding(.trailing, 4)
-                .padding(.vertical, 4)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                .padding(.leading, Space.s14)
+                .padding(.trailing, Space.s4)
+                .padding(.vertical, Space.s4)
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.m))
 
                 if let error {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Space.s6) {
                         Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger)
                         // The usual cause: the phone has no road to the computer yet.
                         if unreachable { Label(L10n.tr(account.isSignedIn
@@ -316,7 +316,7 @@ private struct ScanPage: View {
                 if account.isConfigured && !account.isSignedIn { SignInButtons() }
 
                 // How it connects is never a choice here: every paired computer gets every route.
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Space.s8) {
                     Label(L10n.tr(RelayCopy.pairing(pasted: pasted, signedIn: account.isSignedIn)), systemImage: "lock.fill")
                     if tailscaleOn {
                         Label(L10n.tr("Tailscale is on: Codync connects over it directly."), systemImage: "checkmark.circle.fill")
@@ -333,8 +333,8 @@ private struct ScanPage: View {
                 .font(.footnote)
                 .foregroundStyle(Palette.tertiary)
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 24)
+            .padding(.horizontal, Space.s24)
+            .padding(.bottom, Space.s24)
         }
         .scrollDismissesKeyboard(.interactively)
         // Coming back from the Tailscale app: show whether it's connected now.
@@ -354,11 +354,11 @@ private struct ScanPage: View {
                         .foregroundStyle(Palette.white)
                         .shadow(color: Palette.shade, radius: 8)
                         .multilineTextAlignment(.center)
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, Space.s20)
                         .allowsHitTesting(false)
                 }
             } else {
-                VStack(spacing: 10) {
+                VStack(spacing: Space.s10) {
                     Image(systemName: "qrcode.viewfinder").font(.system(size: 44, weight: .light))
                     Text(L10n.tr("Camera not available. Paste the link below.")).font(.footnote)
                 }
@@ -368,7 +368,7 @@ private struct ScanPage: View {
             }
             if pairing {
                 Palette.background
-                VStack(spacing: 16) {
+                VStack(spacing: Space.s16) {
                     Spinner(size: 28)
                     // A computer in no account asks its user first, showing the same code.
                     if let code = app.accounts.pairingCheck {
@@ -377,7 +377,7 @@ private struct ScanPage: View {
                             .font(.subheadline.monospacedDigit())
                             .foregroundStyle(Palette.text)
                             .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
+                            .padding(.horizontal, Space.s24)
                             .transition(.opacity)
                     }
                 }

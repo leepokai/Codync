@@ -54,7 +54,7 @@ public struct AccessoryWidgetCard: View {
                     }
                 }
             case .rectangular:
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(headline).font(.caption.weight(.semibold)).lineLimit(1)
                     if paired, kind == .bots {
                         ForEach(bots.sorted { rank($0) < rank($1) }.prefix(2)) { bot in

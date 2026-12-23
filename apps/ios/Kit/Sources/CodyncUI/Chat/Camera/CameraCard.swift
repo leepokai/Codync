@@ -58,11 +58,11 @@ struct CameraCard: View {
                     Text(L10n.tr(failure == .tooLarge ? "The photo is larger than 100 MB." : "Couldn't take the photo."))
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(Palette.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, Space.s12)
+                        .padding(.vertical, Space.s6)
                         .background(Palette.shade, in: Capsule())
                         .frame(maxHeight: .infinity, alignment: .top)
-                        .padding(.top, 14)
+                        .padding(.top, Space.s14)
                         .transition(.opacity)
                 }
             }
@@ -78,7 +78,7 @@ struct CameraCard: View {
     }
 
     private func notice(icon: String, title: String, message: String, settings: Bool = false) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Space.s10) {
             Image(systemName: icon)
                 .font(.system(size: 30, weight: .light))
                 .foregroundStyle(Palette.secondary)
@@ -92,7 +92,7 @@ struct CameraCard: View {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
                 .buttonStyle(.secondary)
-                .padding(.top, 6)
+                .padding(.top, Space.s6)
             }
         }
         .padding(.horizontal, Space.s24)
@@ -114,7 +114,7 @@ struct CameraCard: View {
                 options
             }
         }
-        .padding(16)
+        .padding(Space.s16)
     }
 
     /// A white disc in a glass ring; held off until the camera runs and while a shot is on its way.
@@ -122,7 +122,7 @@ struct CameraCard: View {
         Button(action: shoot) {
             Circle()
                 .fill(Palette.white)
-                .padding(6)
+                .padding(Space.s6)
                 .frame(width: shutterSize, height: shutterSize)
                 .glass(in: Circle())
                 .contentShape(Circle())

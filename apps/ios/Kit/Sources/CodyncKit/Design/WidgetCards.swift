@@ -18,7 +18,7 @@ public struct ProviderWidgetCard: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: layout == .small ? 6 : 8) {
+        VStack(alignment: .leading, spacing: layout == .small ? Space.s6 : Space.s8) {
             HStack(spacing: Space.s8) {
                 ProviderMascot(provider, size: 22, style: iconStyle)
                 Text(provider.name)
@@ -34,7 +34,7 @@ public struct ProviderWidgetCard: View {
             }
             if layout == .small, let window = provider.tightest {
                 Spacer(minLength: 0)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr(window.title)).font(.caption2).foregroundStyle(Palette.secondary).lineLimit(1)
                     HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
                         Text(L10n.tr("\(Int(window.percent.rounded()))"))
@@ -52,7 +52,7 @@ public struct ProviderWidgetCard: View {
                     .lineLimit(1)
             } else {
                 if layout == .large, let top = provider.tightest {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
                         Text(L10n.tr("\(Int(top.percent.rounded()))%"))
                             .font(.system(.largeTitle, design: .rounded, weight: .semibold)).monospacedDigit()
                             .contentTransition(.numericText(value: top.percent))
@@ -60,7 +60,7 @@ public struct ProviderWidgetCard: View {
                         Text("\(L10n.tr(top.title)) · \(L10n.tr("highest usage"))").font(.caption2).foregroundStyle(Palette.secondary)
                             .lineLimit(2)
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, Space.s4)
                 }
                 ForEach(provider.limits.prefix(layout == .large ? 4 : 2)) { window in
                     VStack(alignment: .leading, spacing: Space.s2) {
@@ -69,7 +69,7 @@ public struct ProviderWidgetCard: View {
                                 .font(.caption2.weight(.medium))
                                 .foregroundStyle(Palette.secondary)
                                 .lineLimit(1)
-                            Spacer(minLength: 4)
+                            Spacer(minLength: Space.s4)
                             Text(L10n.tr("\(Int(window.percent.rounded()))%"))
                                 .font(.footnote.weight(.semibold))
                                 .monospacedDigit()
@@ -82,7 +82,7 @@ public struct ProviderWidgetCard: View {
                                 .lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
                         }
                     }
-                    .padding(.bottom, layout == .large ? 2 : 0)
+                    .padding(.bottom, layout == .large ? Space.s2 : 0)
                 }
             }
         }
@@ -178,7 +178,7 @@ public struct BotsWidgetCard: View {
     private var label: String { needs > 0 ? (needs == 1 ? "Needs you" : "Need you") : working > 0 ? "Working" : bots.isEmpty ? "No bots yet" : "All quiet" }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s10) {
             HStack {
                 Text(L10n.tr("Bots")).font(.footnote.weight(.semibold))
                 Spacer()
@@ -196,7 +196,7 @@ public struct BotsWidgetCard: View {
                 botRows(limit: 6)
                 Spacer(minLength: 0)
             } else if wide {
-                HStack(alignment: .center, spacing: 16) {
+                HStack(alignment: .center, spacing: Space.s16) {
                     summary.frame(width: 76, alignment: .leading)
                     Rectangle().fill(Palette.border).frame(width: 1)
                     botRows(limit: 3)
@@ -204,7 +204,7 @@ public struct BotsWidgetCard: View {
             } else {
                 Spacer(minLength: 0)
                 summary
-                HStack(spacing: -4) {
+                HStack(spacing: -Space.s4) {
                     ForEach(ordered.prefix(3)) { bot in
                         CharacterAvatar(bot: bot, size: 23, still: true)
                     }
@@ -223,7 +223,7 @@ public struct BotsWidgetCard: View {
     }
 
     private func botRows(limit: Int) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             ForEach(ordered.prefix(limit)) { bot in
                 Group {
                     if let link = links[bot.id] {
@@ -264,7 +264,7 @@ public struct BotsWidgetCard: View {
                 }
             }
             .lineLimit(1)
-            Spacer(minLength: 4)
+            Spacer(minLength: Space.s4)
             Text(L10n.tr(state.label))
                 .font(.mini.weight(bot.needsYouOutside ? .semibold : .regular))
                 .foregroundStyle(state.tint)
@@ -317,7 +317,7 @@ public struct BotsTeamCard: View {
     }
 
     public var body: some View {
-        Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+        Grid(horizontalSpacing: Space.s8, verticalSpacing: Space.s8) {
             GridRow { tile(0); tile(1) }
             GridRow { tile(2); tile(3) }
         }
@@ -339,13 +339,13 @@ public struct BotsTeamCard: View {
             CharacterAvatar(shape: "blob", color: "gray", size: 26)
                 .opacity(0.18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Palette.field, in: RoundedRectangle(cornerRadius: 16))
+                .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.l))
                 .accessibilityHidden(true)
         }
     }
 
     private func botTile(_ bot: Bot) -> some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Space.s4) {
             CharacterAvatar(bot: bot, size: 30, still: true)
             Text(widgetName(bot))
                 .font(.mini.weight(.semibold))
@@ -353,9 +353,9 @@ public struct BotsTeamCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, Space.s4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 16))
+        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.l))
         .overlay(alignment: .topTrailing) {
             if bot.isBusyOutside || bot.outsideStatus == "failed" {
                 Circle().fill(bot.widgetState.tint).frame(width: 7, height: 7).padding(Space.s8)

@@ -75,17 +75,17 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
                     moveActions(translate, move) +
                     listOfNotNull(reconnect?.let { retry -> CustomAccessibilityAction(translate("Reconnect")) { reconnecting = true; retry(); true } },
                         extensions?.let { open -> CustomAccessibilityAction(translate("Extensions")) { open(); true } })
-            }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            }.padding(vertical = Space.s4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
             ComputerBadge(state.hello?.text("device"), 20.dp, state.computer.color)
             // The name and the connection share the row; the connection sits at the trailing edge, before the heading's buttons.
             Text(state.hostName, Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.secondary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box(Modifier.weight(1f).padding(start = 8.dp), contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.weight(1f).padding(start = Space.s8), contentAlignment = Alignment.CenterEnd) {
                 Text(tr(status), style = Type.subheadline, color = if (offline) Palette.warning else Palette.tertiary, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
             if (link is LinkState.Ready) Symbol(if (link.route == HostRoute.Direct) "wifi" else "cloud", size = 15.dp, tint = Palette.tertiary)
-            shownDot?.let { NotificationDotView(it, Modifier.padding(start = 4.dp)) }
+            shownDot?.let { NotificationDotView(it, Modifier.padding(start = Space.s4)) }
             if (reconnecting && connecting) Box(Modifier.size(44.dp, 40.dp).semantics { contentDescription = translate("Reconnecting…") },
                 contentAlignment = Alignment.Center) { Spinner() }
             else if (reconnect != null) Box(Modifier.size(44.dp, 40.dp).semantics { contentDescription = translate("Reconnect"); this.role = Role.Button }
@@ -102,7 +102,7 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
             }
         }
         AnimatedVisibility(empty && !folded, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-            Text(tr("No bots yet"), Modifier.padding(bottom = 4.dp), style = Type.footnote, color = Palette.tertiary)
+            Text(tr("No bots yet"), Modifier.padding(bottom = Space.s4), style = Type.footnote, color = Palette.tertiary)
         }
     }
 }

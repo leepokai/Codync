@@ -18,7 +18,7 @@ public struct VoiceChatSettingsView: View {
     public var body: some View {
         VStack(spacing: 0) {
             ModalHeader {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     Image(systemName: "waveform").font(.title2).accessibilityHidden(true)
                     Text(L10n.tr("Voice chat"))
                 }
@@ -144,7 +144,7 @@ private struct ProviderVoiceSettings: View {
 
     var body: some View {
         CardSection(provider.name, footer: footer) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Space.s8) {
                 if hasKey && !replacing {
                     savedKeyRow
                 } else if Self.canEditKey {
@@ -209,7 +209,7 @@ private struct ProviderVoiceSettings: View {
 
     /// The key is on the computer: say so, and offer test / replace / remove.
     private var savedKeyRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             Image(systemName: "key.fill")
                 .foregroundStyle(Palette.secondary)
                 .accessibilityHidden(true)
@@ -217,7 +217,7 @@ private struct ProviderVoiceSettings: View {
                 Text(L10n.tr("Key saved")).foregroundStyle(Palette.text).lineLimit(1)
                 Text(L10n.tr("Stays on \(store.hostName)")).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if busy {
                 Spinner()
             } else {
@@ -235,11 +235,11 @@ private struct ProviderVoiceSettings: View {
 
     /// On the phone: where to add the key.
     private var missingKeyRow: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: Space.s10) {
             Image(systemName: "key")
                 .foregroundStyle(Palette.tertiary)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr("No \(provider.name) key on \(store.hostName)")).foregroundStyle(Palette.text)
                 Text(L10n.tr("Add it in Codync on that computer: Computers & devices, then Voice chat."))
                     .font(.caption)
@@ -251,8 +251,8 @@ private struct ProviderVoiceSettings: View {
 
     /// Paste a key; the computer checks it with the provider before keeping it.
     private var keyEntry: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack(spacing: Space.s8) {
                 SecureField("API key", text: $key, prompt: Text(provider.keyPrompt))
                     .plainTextInput()
                     .textFieldStyle(.plain)

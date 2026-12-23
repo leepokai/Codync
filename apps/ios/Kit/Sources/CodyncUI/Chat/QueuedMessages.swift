@@ -20,7 +20,7 @@ struct QueuedMessages: View {
                             row(entry).id(entry.id).transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, Space.s2)
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
@@ -38,14 +38,14 @@ struct QueuedMessages: View {
 
     private func row(_ entry: Entry) -> some View {
         let files = entry.data.attachments ?? []
-        return HStack(spacing: 2) {
+        return HStack(spacing: Space.s2) {
             // Its files show as a symbol, and by name when it has no words.
             if !files.isEmpty {
                 Image(systemName: files.allSatisfy(\.isImage) ? "photo" : "doc")
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
                     .accessibilityHidden(true)
-                    .padding(.trailing, 4)
+                    .padding(.trailing, Space.s4)
             }
             Text(MessagePreview.text(entry.replyQuote.text.isEmpty ? files.map(\.name).joined(separator: ", ") : entry.replyQuote.text))
                 .font(.subheadline)
@@ -64,7 +64,7 @@ struct QueuedMessages: View {
                 .disabled(model.answering[entry.id] != nil || entry.data.steering == true)
             }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 4)
+        .padding(.leading, Space.s14)
+        .padding(.trailing, Space.s4)
     }
 }

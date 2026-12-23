@@ -17,7 +17,7 @@ struct BotProjects: View {
     var body: some View {
         ValueRow("Projects", detail: "Threads start in the default project. The bot can work elsewhere when you ask.") {
             IconButton("Add project", systemImage: "plus") { picking = true }
-                .padding(.vertical, -8)
+                .padding(.vertical, -Space.s8)
         }
         .codyncSheet(isPresented: $picking, stack: .own) {
             FolderPicker(start: projects.first ?? model.hello?.home) { path in
@@ -43,26 +43,26 @@ struct BotProjects: View {
 
     /// A project: its name over its full path, "Default" on the first, Make default on the others, and Remove.
     private func row(_ path: String) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Image(systemName: bot?.isGitProject(path) == true ? "arrow.triangle.branch" : "folder").foregroundStyle(Palette.secondary)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(verbatim: path.folderName).foregroundStyle(Palette.text).lineLimit(1)
                 Text(verbatim: path).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: Space.s4)
             // Only where a worktree is made and the host links them in.
             if model.hello?.worktreeFill == true, bot?.isGitProject(path) == true {
                 IconButton("Shared folders", systemImage: "link") { sharing = path }
-                    .padding(.vertical, -8)
+                    .padding(.vertical, -Space.s8)
             }
             if path == projects.first {
                 Text(L10n.tr("Default")).font(.caption).foregroundStyle(Palette.secondary)
             } else {
                 IconButton("Make default", systemImage: "star") { animate { draft.makeDefaultProject(path) } }
-                    .padding(.vertical, -8)
+                    .padding(.vertical, -Space.s8)
             }
             IconButton("Remove project", systemImage: "minus.circle") { animate { draft.removeProject(path) } }
-                .padding(.vertical, -8)
+                .padding(.vertical, -Space.s8)
         }
         .transition(.opacity)
     }
@@ -76,19 +76,19 @@ private struct HomeFolderRow: View {
     @State private var copied = false
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr("Bot's folder")).foregroundStyle(Palette.text)
                 Text(L10n.tr("Its chat, routines and files live here.")).font(.caption).foregroundStyle(Palette.secondary)
                 Text(verbatim: copied ? L10n.tr("Path copied") : home).font(.caption).foregroundStyle(Palette.secondary)
                     .lineLimit(1).truncationMode(.middle)
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: Space.s4)
             IconButton("Copy path", systemImage: "square.on.square") {
                 Pasteboard.copy(home)
                 copied = true
             }
-            .padding(.vertical, -8)
+            .padding(.vertical, -Space.s8)
         }
         .task(id: copied) {
             guard copied, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
@@ -112,23 +112,23 @@ private struct SharedFoldersSheet: View {
             CardForm {
                 CardSection(footer: "Linked into each new worktree, so installed packages don't have to be installed again.") {
                     ForEach(draft.sharedFolders(of: project), id: \.self) { folder in
-                        HStack(spacing: 12) {
+                        HStack(spacing: Space.s12) {
                             Image(systemName: "folder").foregroundStyle(Palette.secondary)
                             Text(verbatim: folder).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 4)
+                            Spacer(minLength: Space.s4)
                             IconButton("Remove folder", systemImage: "minus.circle") {
                                 animate { draft.removeSharedFolder(folder, from: project) }
                             }
-                            .padding(.vertical, -8)
+                            .padding(.vertical, -Space.s8)
                         }
                         .transition(.opacity)
                     }
-                    HStack(spacing: 12) {
+                    HStack(spacing: Space.s12) {
                         TextField(L10n.tr("Folder name"), text: $name)
                             .plainTextInput().focused($focused).submitLabel(.done).onSubmit(add)
                         IconButton("Add folder", systemImage: "plus", action: add)
                             .disabled(BotDraft.sharedFolderName(name) == nil)
-                            .padding(.vertical, -8)
+                            .padding(.vertical, -Space.s8)
                     }
                 }
             }

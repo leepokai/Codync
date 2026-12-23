@@ -82,11 +82,11 @@ private enum class BothOn { Harness, Codync }
     val lines = { id: Long -> if (id in unfolded) Int.MAX_VALUE else if (short) 2 else 5 }
     val unfold = { id: Long -> unfolded = if (id in unfolded) unfolded - id else unfolded + id }
     val harness = backendName(state, bot?.backend ?: "claude")
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s20)) {
         val notice = lastOf(memory.notice)
         AnimatedVisibility(memory.notice != null, enter = expandVertically(Motion.layout()) + fadeIn(Motion.fade()),
             exit = shrinkVertically(Motion.layout()) + fadeOut(Motion.fade())) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Space.s2), verticalAlignment = Alignment.CenterVertically) {
                 Text(tr(notice.orEmpty()), Modifier.weight(1f), style = Type.footnote, color = Palette.attention)
                 IconButton("Close", "xmark") { memory.notice = null }
             }
@@ -193,7 +193,7 @@ internal val AppState.editsMemory: Boolean
 
 @Composable private fun HarnessMemoryRow(bot: Bot, harness: String, store: AppStore, about: () -> Unit, turnOn: () -> Unit) {
     val own = tr("{name}'s own memory").replace("{name}", harness)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Text(own, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconButton(tr("About {name}'s own memory").replace("{name}", harness), "info.circle", action = about)
         Spacer(Modifier.weight(1f))
@@ -208,7 +208,7 @@ internal val AppState.editsMemory: Boolean
 private fun CardRows.dreamRows(runs: List<DreamRun>, failure: DreamFailure?, lines: (Long) -> Int, unfold: (Long) -> Unit,
     settings: (CardRows.() -> Unit)?, about: () -> Unit) {
     row {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             Text(tr("Between chats the bot tidies its memory from your own words."), Modifier.weight(1f), style = Type.footnote, color = Palette.secondary)
             IconButton("About dreaming", "info.circle", action = about)
         }
@@ -218,11 +218,11 @@ private fun CardRows.dreamRows(runs: List<DreamRun>, failure: DreamFailure?, lin
     if (runs.isEmpty()) row { EmptyMemory("moon", "No dreams yet.") }
     for (run in runs) row {
         val limit = lines(run.id)
-        Column(Modifier.fillMaxWidth().plainButton { unfold(run.id) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.fillMaxWidth().plainButton { unfold(run.id) }, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(relativeDate(run.at) + if (run.undone) tr(" · undone") else "", style = Type.body.semibold, color = Palette.text)
             for (change in run.added) Text("+ ${change.text}", style = Type.body, color = Palette.added, maxLines = limit, overflow = TextOverflow.Ellipsis)
             for (change in run.archived) Text("− ${change.text}", style = Type.body, color = Palette.removed, maxLines = limit, overflow = TextOverflow.Ellipsis)
-            for (file in run.files.orEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (file in run.files.orEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Symbol("doc.text", size = 16.dp, tint = Palette.secondary)
                 Text(tr("Added to {name}").replace("{name}", file.name), style = Type.body, color = Palette.secondary)
             }
@@ -232,8 +232,8 @@ private fun CardRows.dreamRows(runs: List<DreamRun>, failure: DreamFailure?, lin
 
 /** Dreaming keeps failing: since when, how often, and the error, until a run goes through. */
 @Composable private fun DreamFailureRow(failure: DreamFailure) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Symbol("exclamationmark.triangle", size = 16.dp, tint = Palette.attention)
             Text(tr("Dreaming failed") + " · " + relativeDate(failure.at), style = Type.body.semibold, color = Palette.attention)
         }
@@ -247,7 +247,7 @@ private fun CardRows.dreamRows(runs: List<DreamRun>, failure: DreamFailure?, lin
 private fun CardRows.harnessRows(project: BotMemory.Project?) {
     project ?: return
     row {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(tr("Claude Code's own notes, read-only here."), style = Type.footnote, color = Palette.secondary)
             SelectionContainer { Text(project.path, style = Type.caption, color = Palette.tertiary) }
         }
@@ -258,7 +258,7 @@ private fun CardRows.harnessRows(project: BotMemory.Project?) {
 
 @Composable private fun EmptyMemory(icon: String, text: String) {
     Column(Modifier.fillMaxWidth().padding(vertical = Space.s20), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Symbol(icon, size = 24.dp, tint = Palette.tertiary)
         Text(tr(text), style = Type.body, color = Palette.secondary, textAlign = TextAlign.Center)
     }

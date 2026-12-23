@@ -72,7 +72,7 @@ internal fun LazyListScope.chooserRows(report: UsageReport, services: List<Usage
         ChooserSlot(service, report.hasNoReading(service), reorder, setShown, first = index == 0, last = index == services.lastIndex)
     }
     item(key = "note") {
-        Text(tr("On by default for the agents your bots run."), trading().padding(start = 16.dp, top = 8.dp), style = Type.caption, color = Palette.secondary)
+        Text(tr("On by default for the agents your bots run."), trading().padding(start = Space.s16, top = Space.s8), style = Type.caption, color = Palette.secondary)
     }
 }
 
@@ -94,8 +94,8 @@ internal fun LazyListScope.chooserRows(report: UsageReport, services: List<Usage
 }
 
 @Composable private fun RowScope.ChooserSwitch(service: UsageService, hasNoReading: Boolean, change: (Boolean) -> Unit) {
-    CodyncSwitch(service.shown, change, Modifier.weight(1f).heightIn(min = 52.dp).padding(end = 16.dp)) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    CodyncSwitch(service.shown, change, Modifier.weight(1f).heightIn(min = 52.dp).padding(end = Space.s16)) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             ProviderMascot(service.provider, 20.dp)
             Text(service.name, Modifier.weight(1f, fill = false), style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (hasNoReading) Text(tr("No reading yet"), style = Type.subheadline, color = Palette.secondary, maxLines = 1)

@@ -109,9 +109,9 @@ internal fun cloudStateLabel(state: String): String = when {
  * the key down: [problem], nothing wakes or sleeps it until then); its menu, or a spinner while one of its actions runs. */
 @Composable private fun MachineRow(machine: CloudMachine, problem: String?, busy: Boolean, menu: () -> List<MenuItem>) {
     val stateInk = if (problem != null || machine.failed) Palette.danger else Palette.secondary
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         ProviderIcon(machine.provider, 20.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(machine.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(buildAnnotatedString {
                 append("${machine.providerName} · ${machine.region} · ")

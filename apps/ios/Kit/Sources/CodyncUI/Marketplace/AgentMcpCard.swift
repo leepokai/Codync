@@ -28,7 +28,7 @@ struct AgentMcpCard: View {
 
     var body: some View {
         CardSection("MCP servers") {
-            VStack(alignment: .leading, spacing: 14) { content }
+            VStack(alignment: .leading, spacing: Space.s14) { content }
         } accessory: { picker }
         .animation(Motion.fade, value: cached)
         // Loaded again when the computer comes back online or the user taps Refresh; SwiftUI cancels superseded tasks.
@@ -47,9 +47,9 @@ struct AgentMcpCard: View {
                 .id("shared/\(login)")
             footer(cached)
         } else if failed {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 Text(L10n.tr("Couldn't load this login's connectors.")).font(.footnote).foregroundStyle(Palette.danger)
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 refreshButton
             }
         } else {
@@ -58,8 +58,8 @@ struct AgentMcpCard: View {
     }
 
     private func footer(_ answer: AgentMcp) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s6) {
+            HStack(spacing: Space.s6) {
                 if answer.checkedAt > 0 {
                     let ago = Date(milliseconds: answer.checkedAt).formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated))
                     Text(L10n.fill(L10n.tr("Checked {time}"), ["time": ago]) + " ·")

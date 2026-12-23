@@ -21,7 +21,7 @@ struct RoutinesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s32) {
             if !followUps.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: Space.s10) {
                     heading("Later")
                     ForEach(followUps) { followUp in
                         row(followUp).outlinedCard(vertical: 0, dashed: true)
@@ -29,11 +29,11 @@ struct RoutinesView: View {
                 }
                 .transition(.opacity)
             }
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Space.s10) {
                 listing
-                if let loadError { Text(loadError).font(.caption).foregroundStyle(Palette.danger).padding(.horizontal, 2) }
+                if let loadError { Text(loadError).font(.caption).foregroundStyle(Palette.danger).padding(.horizontal, Space.s2) }
                 if let error {
-                    Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled).padding(.horizontal, 2)
+                    Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled).padding(.horizontal, Space.s2)
                 }
             }
         }
@@ -71,7 +71,7 @@ struct RoutinesView: View {
         Text(L10n.tr(title))
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.text)
-            .padding(.leading, 2)
+            .padding(.leading, Space.s2)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -90,13 +90,13 @@ struct RoutinesView: View {
     private var addButton: some View {
         IconButton("Set up a routine", systemImage: "plus") { open(nil) }
             .disabled(model.isOffline)
-            .padding(.vertical, -8)
+            .padding(.vertical, -Space.s8)
     }
 
     private func row(_ routine: Routine) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Button { open(routine.id) } label: {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(routine.name).foregroundStyle(Palette.text).lineLimit(1)
                     Text(summary(routine))
                         .font(.caption)
@@ -117,22 +117,22 @@ struct RoutinesView: View {
 
     /// A follow-up is the bot's own one-off, not a standing routine: a clock, when it happens, and a way to drop it.
     private func row(_ followUp: FollowUp) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: Space.s10) {
             Image(systemName: "clock")
                 .font(.system(size: 13))
                 .foregroundStyle(Palette.secondary)
-                .padding(.top, 12)
+                .padding(.top, Space.s12)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.s2) {
                 Text(followUp.note).foregroundStyle(Palette.text).lineLimit(2)
                 Text(followUp.line(locale: locale)).font(.caption).monospacedDigit().foregroundStyle(Palette.secondary)
             }
-            .padding(.vertical, 10)
+            .padding(.vertical, Space.s10)
             .frame(maxWidth: .infinity, alignment: .leading)
             IconButton("Cancel follow-up", systemImage: "xmark") { cancel(followUp) }
                 .disabled(busy || model.isOffline)
-                .padding(.top, 2)
-                .padding(.trailing, -6)
+                .padding(.top, Space.s2)
+                .padding(.trailing, -Space.s6)
         }
     }
 

@@ -8,15 +8,15 @@ struct AvatarPicker: View {
     @Binding var color: String
 
     var body: some View {
-        VStack(spacing: 16) {
-            WrapLayout(spacing: 6) {
+        VStack(spacing: Space.s16) {
+            WrapLayout(spacing: Space.s6) {
                 ForEach(AvatarPalette.shapes, id: \.self) { s in
                     choice("\(s) shape", chosen: s == shape) { shape = s } label: {
                         CharacterAvatar(shape: s, color: color, size: 40)
                     }
                 }
             }
-            WrapLayout(spacing: 6) {
+            WrapLayout(spacing: Space.s6) {
                 ForEach(AvatarPalette.colors) { c in
                     choice(c.label, chosen: c.id == color) { color = c.id } label: {
                         Circle().fill(c.color).frame(width: 28, height: 28)

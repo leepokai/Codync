@@ -69,12 +69,12 @@ import kotlinx.serialization.json.JsonObject
     val list = rememberLazyListState()
     val reorder = rememberUsageReorder(report, list, setOrder)
     val services = report.servicesIn(reorder.shown)
-    LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(Space.s16)) {
         item(key = "heading") { UsageHeading(state, canArrange, editing) { arranging = !editing } }
         when {
             editing -> chooserRows(report, services, reorder, setShown)
             report.providers.isEmpty() -> item(key = "none") {
-                Text(tr("No usage information yet."), trading().padding(start = 16.dp, top = 8.dp), style = Type.subheadline, color = Palette.secondary)
+                Text(tr("No usage information yet."), trading().padding(start = Space.s16, top = Space.s8), style = Type.subheadline, color = Palette.secondary)
             }
             else -> item(key = "limits") { UsageLimits(report.providers, trading()) }
         }
@@ -84,7 +84,7 @@ import kotlinx.serialization.json.JsonObject
 /** The computer's name, and the one button that swaps the readings for the list of agents. */
 @Composable private fun UsageHeading(state: AppState, canArrange: Boolean, editing: Boolean, toggle: () -> Unit) {
     // The start lines up with the mascots below, and the 44 dp target's glyph with the switches' edge.
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 16.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = Space.s16, end = Space.s4, bottom = Space.s8), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         ComputerBadge(state.hello?.text("device"), 20.dp, state.computer.color)
         Text(state.hostName, Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (canArrange) IconButton(if (editing) "Done" else "Choose and arrange", if (editing) "checkmark" else "slider.horizontal.3", Modifier.size(44.dp), action = toggle)
@@ -99,8 +99,8 @@ import kotlinx.serialization.json.JsonObject
 
 @Composable private fun ProviderLimits(provider: UsageProvider) {
     val tint = provider.widgetTint()
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(horizontal = Space.s16, vertical = Space.s14), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             ProviderMascot(provider, 20.dp)
             Text(provider.name, style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -122,13 +122,13 @@ import kotlinx.serialization.json.JsonObject
  */
 @Composable internal fun UsageSummary(state: AppState) {
     val report = rememberUsageReport(state.usage)
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s16)) {
         RowLabel("Usage limits", "chart.bar.fill", chevron = true)
         val limits = report.providers.mapNotNull { provider -> provider.tightest?.let { provider to it } }
         if (limits.isEmpty()) Text(tr("No usage information yet."), style = Type.subheadline, color = Palette.secondary)
         for ((provider, window) in limits) key(provider.id) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                     ProviderMascot(provider, 20.dp)
                     Text(provider.name, style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -146,13 +146,13 @@ import kotlinx.serialization.json.JsonObject
 /** A limit's name and when it resets, how much is used, and under them the bar; or the note an agent gives instead. */
 @Composable private fun WindowLimit(window: UsageWindow, tint: Color) {
     val note = window.text?.takeIf { it.isNotBlank() }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             if (note != null) {
                 Text(tr(window.title), style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(note, Modifier.weight(1f), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
             } else {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                     Text(tr(window.title), Modifier.weight(1f, fill = false), style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(window.resetsShort()?.let { resetLine(it) }.orEmpty(), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

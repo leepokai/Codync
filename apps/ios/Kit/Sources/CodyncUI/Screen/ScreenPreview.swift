@@ -27,7 +27,7 @@ struct ScreenPreview: View {
         Palette.black
             .aspectRatio(16 / 10, contentMode: .fit)
             .overlay { picture }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0; requestView() }
             .environment(\.colorScheme, .dark)
             .environment(\.screenNoticeCompact, true)
@@ -61,7 +61,7 @@ struct ScreenPreview: View {
             ScreenVideo(track: session.track)
                 .overlay(alignment: .topLeading) {
                     if let agent = model.screen?.agentShown(local: { model.bots[$0]?.name }) {
-                        AgentAtScreen(name: agent).padding(8)
+                        AgentAtScreen(name: agent).padding(Space.s8)
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
@@ -70,7 +70,7 @@ struct ScreenPreview: View {
                         .foregroundStyle(Palette.white)
                         .frame(width: 28, height: 28)
                         .background(.ultraThinMaterial, in: Circle())
-                        .padding(8)
+                        .padding(Space.s8)
                 }
                 .contentShape(Rectangle())
         }

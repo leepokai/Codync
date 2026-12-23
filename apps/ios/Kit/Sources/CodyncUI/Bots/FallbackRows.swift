@@ -13,14 +13,14 @@ struct FallbackBanner: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             AgentIcon(registry: model.agentRegistry(step.agent), size: 18)
             // The phrase is translated before its names go in: a login profile named "Work while traveling" stays whole.
             Text(bot.stepBannerPhrase(name: model.loginName).map(model.filled) ?? "")
                 .font(.subheadline)
                 .foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             Button(L10n.tr("Switch back")) { model.switchBack(bot.id) }
                 .buttonStyle(.secondary)
                 .disabled(model.isOffline)
@@ -48,7 +48,7 @@ struct FallbackList: View {
     @State private var explaining = false
     @State private var explainingLogins = false
 
-    private static let spacing: CGFloat = 12
+    private static let spacing: CGFloat = Space.s12
 
     init(draft: Binding<BotDraft>, bot: Bot?, threads: Bool = false) {
         _draft = draft
@@ -119,10 +119,10 @@ struct FallbackList: View {
     }
 
     private var header: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             Text(L10n.tr(threads ? "Threads' fallbacks" : "Fallbacks")).foregroundStyle(Palette.text)
             IconButton("About fallbacks", systemImage: "info.circle") { explaining = true }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if !choices.isEmpty {
                 DropdownMenu(items: { addMenu }) {
                     Image(systemName: "plus")
@@ -131,7 +131,7 @@ struct FallbackList: View {
                         .frame(width: 36, height: 36)
                         .contentShape(Rectangle())
                 }
-                .padding(.vertical, -8)
+                .padding(.vertical, -Space.s8)
                 .accessibilityLabel(L10n.tr("Add fallback"))
             }
         }
@@ -183,7 +183,7 @@ struct FallbackList: View {
                         // Held, the row's picker and trash are off: the finger lifting at the drop is not their tap.
                         .disabled(drag != nil)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[id] = $0 }
-                        .background(held ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 12))
+                        .background(held ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: Radius.m))
                         .scaleEffect(held ? 1.03 : 1)
                         .shadow(color: held ? Palette.shadow : .clear, radius: 12, y: 4)
                         .offset(y: held ? drag?.offset ?? 0 : 0)
@@ -284,8 +284,8 @@ private struct FallbackRow: View {
                 : own.map { backend.id == $0.backend ? backend.logins(for: $0.login) : backend.stepLogins } ?? backend.stepLogins
             return logins.filter { AgentLogin(backend: backend.id, loginProfile: $0) == fallback.login || landing(AgentLogin(backend: backend.id, loginProfile: $0)) != .used }
         }
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            HStack(alignment: .top, spacing: Space.s10) {
                 Text(L10n.tr("\(number)")).font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
                 AgentModelPicker(backend: fallback.backend, loginProfile: fallback.loginProfile, selection: $fallback.model, options: $fallback.modelOptions, agents: agents,
                                  onAgentChange: { login in
@@ -300,13 +300,13 @@ private struct FallbackRow: View {
                     Text(L10n.tr("In use"))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(Palette.text)
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, Space.s8)
                         .padding(.vertical, Space.s2)
                         .background(Palette.bubbleUser, in: Capsule())
                 }
                 // The 36pt target centered on the summary's first line.
                 IconButton("Remove", systemImage: "trash", action: remove)
-                    .padding(.vertical, -8)
+                    .padding(.vertical, -Space.s8)
             }
             if let rest = bot?.rest(of: fallback.login) {
                 Text(L10n.tr(rest.line)).font(.caption).foregroundStyle(Palette.secondary)

@@ -45,26 +45,26 @@ import kotlinx.serialization.json.JsonObject
     var clamped by remember(entry.id) { mutableStateOf(false) }
     val question = d.text("question").orEmpty()
     Column(Modifier.semantics { testTagsAsResourceId = true }
-        .padding(end = 40.dp).widthIn(max = 420.dp).clip(RoundedRectangle(22.dp))
-        .background(Palette.bubbleAgent).animateContentSize(Motion.layoutSize).padding(vertical = 16.dp, horizontal = 8.dp)
+        .padding(end = Space.s40).widthIn(max = 420.dp).clip(RoundedRectangle(Radius.xl))
+        .background(Palette.bubbleAgent).animateContentSize(Motion.layoutSize).padding(vertical = Space.s16, horizontal = Space.s8)
         .testTag("decision-card"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        verticalArrangement = Arrangement.spacedBy(Space.s12)) {
         // The rows run 8dp wider than the question and outcome, so their numbers line up under the text.
-        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(horizontal = Space.s8), horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             Text(question, Modifier.weight(1f), style = Type.headline, color = Palette.text,
                 maxLines = if (expanded) Int.MAX_VALUE else 4, onTextLayout = { if (!expanded) clamped = it.hasVisualOverflow })
             if (expanded || clamped) IconButton(if (expanded) "Collapse" else "Expand", if (expanded) "chevron.up" else "chevron.down",
                 Modifier.testTag("decision-expand")) { expanded = !expanded }
         }
-        if (pending) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (pending) Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             choices.forEachIndexed { index, choice ->
                 val (source, pressed) = rememberPress()
-                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(12.dp))
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(Radius.m))
                     .background(if (pressed) Palette.fieldStrong else Color.Transparent)
                     .clickable(source, null, enabled = !answering, role = Role.Button) { chosen = choice; respond(choice) }
                     .graphicsLayer { alpha = if (!answering || chosen == choice) 1f else 0.4f }
-                    .padding(horizontal = 8.dp, vertical = 4.dp).testTag("decision-option-$index"),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    .padding(horizontal = Space.s8, vertical = Space.s4).testTag("decision-option-$index"),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                     RowNumber {
                         if (answering && chosen == choice) Spinner(12.dp)
                         else Text("${index + 1}", style = Type.caption.semibold.copy(fontFeatureSettings = "tnum"), color = Palette.secondary)
@@ -74,9 +74,9 @@ import kotlinx.serialization.json.JsonObject
                 }
             }
             if (entry.takesOwnWords) OwnAnswer(enabled = !answering, reply)
-        } else Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        } else Row(Modifier.padding(horizontal = Space.s8), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
                 Text(entry.decisionOutcome, Modifier.testTag("decision-outcome"), style = Type.caption.medium, color = Palette.secondary)
                 if (entry.answerWaits) Text(tr("The bot reads it once this turn ends"), Modifier.testTag("decision-waits"),
                     style = Type.caption, color = Palette.tertiary)
@@ -85,7 +85,7 @@ import kotlinx.serialization.json.JsonObject
                 enabled = !sending, action = sendNow)
         }
         // Last on the card, under the answers or the outcome, as on the iPhone.
-        WorkThreadLine(entry, Modifier.padding(horizontal = 8.dp))
+        WorkThreadLine(entry, Modifier.padding(horizontal = Space.s8))
     }
 }
 
@@ -99,11 +99,11 @@ import kotlinx.serialization.json.JsonObject
     val send = {
         if (text.isNotBlank()) { reply(text.trim()); text = ""; focus.clearFocus() }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(12.dp))
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(Radius.m))
         .background(fill)
         .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
-        .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        .padding(horizontal = Space.s8, vertical = Space.s4),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         RowNumber { Symbol("pencil", size = 12.dp, tint = Palette.secondary) }
         PlainTextField(text, { text = it }, Modifier.weight(1f).onFocusChanged { typing = it.isFocused }.testTag("decision-own"),
             prompt = "Something else", singleLine = true, imeAction = ImeAction.Send, enabled = enabled,

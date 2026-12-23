@@ -33,7 +33,7 @@ struct LibraryView: View {
             } else if loaded {
                 empty
             } else {
-                Spinner(size: 20).frame(maxWidth: .infinity).padding(.top, 40)
+                Spinner(size: 20).frame(maxWidth: .infinity).padding(.top, Space.s40)
             }
         }
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: loaded)
@@ -109,7 +109,7 @@ struct LibraryView: View {
     }
 
     private var empty: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Space.s8) {
             Image(systemName: "books.vertical").font(.system(size: 34)).foregroundStyle(Palette.tertiary)
             Text(L10n.tr("Library is empty")).font(.headline).foregroundStyle(Palette.text)
             Text(L10n.tr("Artifacts {name} makes and files shared in this chat show here.")
@@ -118,7 +118,7 @@ struct LibraryView: View {
                 .foregroundStyle(Palette.secondary)
         }
         .multilineTextAlignment(.center)
-        .padding(.vertical, 32)
+        .padding(.vertical, Space.s32)
         .frame(maxWidth: .infinity)
     }
 
@@ -149,9 +149,9 @@ private struct LibraryRow<Leading: View>: View {
     @ViewBuilder let leading: Leading
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             leading.frame(width: 36, height: 36)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(title).foregroundStyle(Palette.text).lineLimit(2)
                 if let detail { Text(L10n.tr(detail)).font(.caption).foregroundStyle(Palette.secondary) }
             }

@@ -59,8 +59,8 @@ import kotlin.math.roundToInt
 
 @Composable fun ModalHeader(title: @Composable RowScope.() -> Unit, trailing: @Composable RowScope.() -> Unit = {}) {
     val dismiss = LocalDismissModal.current
-    Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().height(56.dp).padding(start = Space.s20, end = Space.s12),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Row(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) { title() }
         trailing()
         IconButton("Close", "xmark", action = dismiss)
@@ -80,9 +80,9 @@ val SCREEN_HEADER_HEIGHT = 52.dp
 
 @Composable private fun HeaderBar(fill: Color, leading: @Composable RowScope.() -> Unit, title: @Composable () -> Unit,
     trailing: @Composable RowScope.() -> Unit) {
-    Box(Modifier.fillMaxWidth().height(SCREEN_HEADER_HEIGHT).background(fill).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(SCREEN_HEADER_HEIGHT).background(fill).padding(horizontal = Space.s12), contentAlignment = Alignment.Center) {
         Box(Modifier.semantics(mergeDescendants = true) { heading() }) { title() }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             leading()
             Spacer(Modifier.weight(1f))
             trailing()
@@ -92,8 +92,8 @@ val SCREEN_HEADER_HEIGHT = 52.dp
 
 /** A screen with nothing to show (iOS `EmptyState`): a large symbol, a title and, under it, an optional line. */
 @Composable fun EmptyState(symbol: String, title: String, modifier: Modifier = Modifier, message: String? = null) {
-    Column(modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+    Column(modifier.padding(horizontal = Space.s24), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.s8, Alignment.CenterVertically)) {
         Symbol(symbol, size = 48.dp, tint = Palette.tertiary)
         Text(tr(title), style = Type.title3.semibold, color = Palette.text, textAlign = TextAlign.Center)
         message?.let { Text(tr(it), style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center) }
@@ -107,7 +107,7 @@ val SCREEN_HEADER_HEIGHT = 52.dp
 @Composable fun PageHeader(title: String, pop: (() -> Unit)? = null, icon: String? = null,
     trailing: @Composable RowScope.() -> Unit = {}) {
     val heading: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             if (icon != null) Symbol(icon, size = 24.dp, tint = Palette.text)
             Text(tr(title), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -126,7 +126,7 @@ class TabItem<T>(val value: T, val title: String, val systemImage: String, val d
 /** The iOS 26 tab bar: a floating glass capsule whose selection pill slides between tabs. */
 @Composable fun <T> GlassTabBar(selection: T, tabs: List<TabItem<T>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
     val index = tabs.indexOfFirst { it.value == selection }.coerceAtLeast(0)
-    BoxWithConstraints(modifier.glass(Capsule()).padding(4.dp)) {
+    BoxWithConstraints(modifier.glass(Capsule()).padding(Space.s4)) {
         // A narrow window shares its width among the tabs.
         val width = minOf(TAB_WIDTH, maxWidth / tabs.size)
         val pill by animateDpAsState(width * index, Motion.layout(), label = "Tab selection")

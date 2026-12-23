@@ -97,9 +97,9 @@ struct AgentModelPicker: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s10) {
             Button { open(stage == .closed ? .models : .closed) } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s6) {
                     Text(summary).font(.subheadline).lineLimit(2)
                         .contentTransition(.opacity)
                         .animation(Motion.reduced(Motion.fade, reduceMotion), value: summary)
@@ -133,7 +133,7 @@ struct AgentModelPicker: View {
                     if option.isReasoning {
                         ReasoningSlider(option: option, selection: Binding(get: { options[option.id] }, set: { options[option.id] = $0 }))
                     } else {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Space.s6) {
                         HStack {
                             Text(option.name).foregroundStyle(Palette.secondary)
                             Spacer(minLength: 0)
@@ -178,8 +178,8 @@ struct AgentModelPicker: View {
     }
 
     private var searchResults: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            HStack(spacing: Space.s6) {
                 if stage == .models, onAgentChange != nil {
                     IconButton("Back", systemImage: "chevron.left") { open(.agents) }
                 }
@@ -190,9 +190,9 @@ struct AgentModelPicker: View {
                 : modelChoiceRows
             let choices = found + (stage == .agents ? addLoginChoice : [])
             ScrollView {
-                VStack(spacing: 2) {
+                VStack(spacing: Space.s2) {
                     ForEach(choices) { choice in
-                        if let heading = choice.heading { ProviderHeading(name: heading).padding(.horizontal, 6).scrollEdgeBlur() }
+                        if let heading = choice.heading { ProviderHeading(name: heading).padding(.horizontal, Space.s6).scrollEdgeBlur() }
                         Button(action: choice.pick) {
                             HStack {
                                 Text(choice.name).lineLimit(2)
@@ -286,7 +286,7 @@ struct ProviderHeading: View {
     var body: some View {
         Text(verbatim: name).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 10).padding(.bottom, 2)
+            .padding(.top, Space.s10).padding(.bottom, Space.s2)
             .accessibilityAddTraits(.isHeader)
     }
 }

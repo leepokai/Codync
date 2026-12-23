@@ -50,7 +50,7 @@ import com.kyant.shapes.Capsule
     onCancel: (() -> Unit)? = null, actions: () -> List<DialogAction>) =
     DialogStage(title, isPresented, onDismiss, onCancel, Alignment.BottomCenter, cardWidth = 360.dp) {
         DialogText(title, message)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
             for (action in actions()) SystemDialogButton(action, Modifier.fillMaxWidth()) { if (isPresented) { onDismiss(); action.action() } }
         }
     }
@@ -67,11 +67,11 @@ import com.kyant.shapes.Capsule
         val dismissButton = DialogAction(if (shown.isEmpty()) "OK" else "Cancel") {}
         val run = { action: DialogAction -> if (isPresented) { onDismiss(); action.action() } }
         if (shown.size == 1) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
                 for (action in listOf(dismissButton) + shown) SystemDialogButton(action, Modifier.weight(1f)) { run(action) }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                 for (action in shown + dismissButton) SystemDialogButton(action, Modifier.fillMaxWidth()) { run(action) }
             }
         }
@@ -101,7 +101,7 @@ import com.kyant.shapes.Capsule
     Overlay {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
             ModalDim(SystemColors.dialogDim) { cancelNow() }
-            Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(horizontal = 20.dp, vertical = if (bottom) 12.dp else 24.dp),
+            Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(horizontal = Space.s20, vertical = if (bottom) Space.s12 else Space.s24),
                 contentAlignment = alignment) {
                 Column(Modifier.widthIn(max = cardWidth).fillMaxWidth()
                     .graphicsLayer {
@@ -110,8 +110,8 @@ import com.kyant.shapes.Capsule
                         scaleX = s; scaleY = s; shadowElevation = 30f; shape = SystemShapes.dialog; clip = true
                     }
                     .background(SystemColors.card).keepsTaps()
-                    .semantics { paneTitle = spokenTitle }.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    .semantics { paneTitle = spokenTitle }.padding(start = Space.s16, end = Space.s16, top = Space.s24, bottom = Space.s16),
+                    verticalArrangement = Arrangement.spacedBy(Space.s20)) {
                     content()
                 }
             }
@@ -121,7 +121,7 @@ import com.kyant.shapes.Capsule
 
 /** The title in bold over the message in grey, leading-aligned and inset to line up with the capsules' labels. */
 @Composable private fun DialogText(title: String, message: String?) {
-    Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.padding(horizontal = Space.s14), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         Text(tr(title), style = Type.title3.semibold, color = Palette.text)
         if (!message.isNullOrEmpty()) Text(tr(message), style = Type.subheadline, color = Palette.secondary)
     }
@@ -132,7 +132,7 @@ import com.kyant.shapes.Capsule
     val (source, pressed) = rememberPress()
     Box(modifier.heightIn(min = 48.dp).clip(Capsule()).background(if (pressed) SystemColors.buttonPressed else SystemColors.button)
         .graphicsLayer { alpha = if (action.enabled) 1f else 0.4f }
-        .clickable(source, null, enabled = action.enabled, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        .clickable(source, null, enabled = action.enabled, role = Role.Button, onClick = onClick).padding(horizontal = Space.s16, vertical = Space.s12),
         contentAlignment = Alignment.Center) {
         Text(if (action.verbatim) action.title else tr(action.title), style = Type.body,
             color = if (action.destructive) SystemColors.destructive else Palette.text, textAlign = TextAlign.Center)

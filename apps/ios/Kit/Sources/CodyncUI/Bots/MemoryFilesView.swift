@@ -51,11 +51,11 @@ struct MemoryFilesList: View {
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
                     .frame(width: Self.chevron)
                 Text("\(name)/").fontWeight(.medium)
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 Text(count.formatted()).foregroundStyle(Palette.tertiary)
             }
             .padding(.leading, CGFloat(depth) * Self.indent)
-            .padding(.vertical, 4)
+            .padding(.vertical, Space.s4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -76,7 +76,7 @@ struct MemoryFilesList: View {
                 }
             }
             .padding(.leading, CGFloat(depth + 1) * Self.indent)
-            .padding(.vertical, 4)
+            .padding(.vertical, Space.s4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }

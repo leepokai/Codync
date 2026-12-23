@@ -319,8 +319,8 @@ private struct StateTab: View {
             SegmentedChoice(selection: $surface, options: [
                 (.widget, "Widget"), (.liveActivity, "Live Activity"), (.island, "Dynamic Island"),
             ])
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
+            .padding(.horizontal, Space.s16)
+            .padding(.bottom, Space.s8)
             ZStack {
                 // Its pushes (Lock Screen widgets) go on the sheet's stack.
                 WidgetGalleryView()
@@ -402,7 +402,7 @@ struct EmptyState: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Space.s8) {
             image.font(.system(size: 40)).aspectRatio(contentMode: .fit).frame(height: 40).foregroundStyle(Palette.tertiary)
             Text(L10n.tr(title)).font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
             if let message {
@@ -410,7 +410,7 @@ struct EmptyState: View {
             }
         }
         .multilineTextAlignment(.center)
-        .padding(24)
+        .padding(Space.s24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -448,7 +448,7 @@ struct PageHeader<Trailing: View>: View {
 
 private extension PageHeader {
     var headerTitle: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             if let icon {
                 Image(systemName: icon).font(.title2).accessibilityHidden(true)
             }
@@ -488,11 +488,11 @@ private struct AccessBanners: View {
     @Environment(AccountStore.self) private var accounts
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Space.s8) {
             ForEach(Array(accounts.pendingAccess.values).sorted { $0.requestId < $1.requestId }) { ticket in
                 let computer = accounts.cloudComputers.first { $0.computerId == ticket.computerId }
                 let name = computer?.name ?? "Your computer"
-                HStack(spacing: 12) {
+                HStack(spacing: Space.s12) {
                     Spinner(size: 16)
                     VStack(alignment: .leading, spacing: Space.s2) {
                         if computer?.cloud != nil {
@@ -504,20 +504,20 @@ private struct AccessBanners: View {
                                 .font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
                         }
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.s8)
                     IconButton("Cancel request", systemImage: "xmark") {
                         Task { await accounts.cancelAccess(ticket.computerId) }
                     }
                 }
-                .padding(.leading, 14)
-                .padding(.trailing, 6)
-                .padding(.vertical, 8)
-                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.leading, Space.s14)
+                .padding(.trailing, Space.s6)
+                .padding(.vertical, Space.s8)
+                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, accounts.pendingAccess.isEmpty ? 0 : 8)
+        .padding(.horizontal, Space.s16)
+        .padding(.bottom, accounts.pendingAccess.isEmpty ? 0 : Space.s8)
         .animation(Motion.layout, value: accounts.pendingAccess.keys.sorted())
         .accessibilityElement(children: .contain)
     }

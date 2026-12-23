@@ -137,7 +137,7 @@ public struct ScreenView: View {
     // MARK: chrome
 
     private var topBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             OverlayButton("Close", "xmark") { if let close { close() } else { dismiss() } }
             if let agentName, !interactive {
                 AgentAtScreen(name: agentName).transition(.opacity)
@@ -177,8 +177,8 @@ public struct ScreenView: View {
             }
         }
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: zoomed)
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
+        .padding(.horizontal, Space.s12)
+        .padding(.top, Space.s6)
     }
 
     private func animate(_ change: () -> Void) {
@@ -210,16 +210,16 @@ public struct ScreenView: View {
             notice
         } else if screen?.input != true {
             Text(L10n.tr("View only. To allow control, open Codync → Settings → Computer access on the computer."))
-                .font(.caption).padding(12)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 24)
+                .font(.caption).padding(Space.s12)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.m))
+                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, Space.s24)
         } else if let error = session.lastError {
             Text(L10n.tr(error))
                 .font(.caption)
-                .padding(8)
+                .padding(Space.s8)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.s))
                 .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 24)
+                .padding(.bottom, Space.s24)
         }
     }
 
@@ -274,7 +274,7 @@ private struct ModifierBar: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 ForEach(Self.modifiers, id: \.0) { name, icon in
                     let on = armed.contains(name)
                     Button {
@@ -301,8 +301,8 @@ private struct ModifierBar: View {
                     .accessibilityLabel(name)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, Space.s12)
+            .padding(.vertical, Space.s6)
         }
         .background(Palette.black)
     }

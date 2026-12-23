@@ -46,12 +46,12 @@ import com.kyant.shapes.RoundedRectangle
     var preview by remember { mutableStateOf<PreviewTarget?>(null) }
     Column(Modifier.fillMaxWidth()) {
         when {
-            items.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                for ((period, members) in LibraryPeriod.sections(items)) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeading(period.title, Modifier.padding(start = 2.dp))
+            items.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(Space.s16)) {
+                for ((period, members) in LibraryPeriod.sections(items)) Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
+                    SectionHeading(period.title, Modifier.padding(start = Space.s2))
                     Column(Modifier.fillMaxWidth().cardGroup()) {
                         for ((index, item) in members.withIndex()) {
-                            if (index > 0) Hairline(Modifier.padding(horizontal = 16.dp))
+                            if (index > 0) Hairline(Modifier.padding(horizontal = Space.s16))
                             when (item) {
                                 is LibraryItem.ArtifactItem -> {
                                     val artifact = item.artifact
@@ -67,7 +67,7 @@ import com.kyant.shapes.RoundedRectangle
                     }
                 }
             }
-            "library:${bot.id}" in state.busy -> Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { Spinner(20.dp) }
+            "library:${bot.id}" in state.busy -> Box(Modifier.fillMaxWidth().padding(top = Space.s40), contentAlignment = Alignment.Center) { Spinner(20.dp) }
             else -> EmptyLibrary(bot.name)
         }
     }
@@ -78,8 +78,8 @@ import com.kyant.shapes.RoundedRectangle
 
 /** One row of the Library: what it is on the left, its name and detail. */
 @Composable private fun LibraryRow(modifier: Modifier, leading: @Composable () -> Unit, content: @Composable RowScope.() -> Unit) {
-    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(modifier.fillMaxWidth().padding(horizontal = Space.s16, vertical = Space.s12), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { leading() }
         content()
     }
@@ -121,7 +121,7 @@ import com.kyant.shapes.RoundedRectangle
 }
 
 @Composable private fun RowScope.NameAndDetail(name: String, detail: String) {
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         Text(name, style = Type.footnote, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         Text(detail, style = Type.caption2, color = Palette.secondary)
     }
@@ -129,7 +129,7 @@ import com.kyant.shapes.RoundedRectangle
 
 @Composable private fun EmptyLibrary(name: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.s32, vertical = Space.s40), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Symbol("books.vertical", size = 36.dp, tint = Palette.tertiary)
         Text(tr("Library is empty"), style = Type.headline, color = Palette.text, textAlign = TextAlign.Center)
         Text(tr("Artifacts {name} makes and files shared in this chat show here.").replace("{name}", name), style = Type.subheadline,

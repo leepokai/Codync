@@ -96,7 +96,7 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
             }
         }
         // 10 above the composer, as on iOS: the list already keeps 8 under its last row.
-        JumpToLatest(!follow.following && newest != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 2.dp)) {
+        JumpToLatest(!follow.following && newest != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + Space.s2)) {
             follow.jumpBack()
             scope.launch { list.scrollToEnd(animated = true) }
         }

@@ -83,7 +83,7 @@ public struct ActivityCaption: View {
     }
 
     public var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             Text(L10n.tr(state.caption))
                 .foregroundStyle(state.captionTint)
                 .contentTransition(.interpolate)
@@ -159,14 +159,14 @@ public struct BotActivityCard<Face: View, Mark: View>: View {
     }
 
     public var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
+        VStack(spacing: Space.s12) {
+            HStack(spacing: Space.s12) {
                 face
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
                     ActivityCaption(state: state, startedAt: startedAt)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 mark
             }
             ActivityProgress(state: state)
@@ -174,7 +174,7 @@ public struct BotActivityCard<Face: View, Mark: View>: View {
                 ActivityReviewButton(state: state, link: link).transition(.activityRow)
             }
         }
-        .padding(16)
+        .padding(Space.s16)
         .fixedTextSize()
         .animation(Motion.activityPhase, value: state)
         .accessibilityElement(children: .combine)
@@ -274,7 +274,7 @@ public struct BotActivityPreview: View {
         Group {
             if form == .lockScreen {
                 BotActivityCard(bot: bot, state: state, startedAt: startedAt)
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 22))
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.xl))
             } else {
                 island.environment(\.colorScheme, .dark).fixedTextSize()
             }
@@ -292,16 +292,16 @@ public struct BotActivityPreview: View {
                 Spacer(minLength: 70)
                 BotActivityIndicator(state: state)
             }
-            .padding(.horizontal, 12).frame(width: 210, height: 38)
+            .padding(.horizontal, Space.s12).frame(width: 210, height: 38)
             .background(Palette.black, in: Capsule())
         case .minimal:
             BotActivityIndicator(state: state)
                 .frame(width: 38, height: 38).background(Palette.black, in: Circle())
         case .expanded:
-            VStack(spacing: 12) {
-                HStack(spacing: 10) {
+            VStack(spacing: Space.s12) {
+                HStack(spacing: Space.s10) {
                     islandFace(26)
-                    VStack(spacing: 2) {
+                    VStack(spacing: Space.s2) {
                         Text(widgetName(bot)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
                         Text(L10n.tr(state.caption)).font(.footnote).foregroundStyle(state.captionTint)
                     }

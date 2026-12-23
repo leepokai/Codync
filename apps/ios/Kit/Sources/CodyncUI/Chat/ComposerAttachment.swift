@@ -19,7 +19,7 @@ struct ComposerAttachment: View {
         Group {
             if image != nil || (expectsImage && !loaded) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 16).fill(Palette.surface)
+                    RoundedRectangle(cornerRadius: Radius.l).fill(Palette.surface)
                     if let image {
                         Image(decorative: image, scale: displayScale)
                             .resizable()
@@ -29,16 +29,16 @@ struct ComposerAttachment: View {
                     }
                 }
                 .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .clipShape(RoundedRectangle(cornerRadius: Radius.l))
                 .accessibilityLabel("Image attachment: \(file.name)")
                 .overlay(alignment: .topTrailing) {
                     removeButton
                         .foregroundStyle(Palette.white)
                         .background(Palette.shade, in: Circle())
-                        .padding(4)
+                        .padding(Space.s4)
                 }
             } else {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s6) {
                     Image(systemName: AttachmentIcon.symbol(file.name))
                         .foregroundStyle(Palette.secondary)
                     Text(file.name)
@@ -49,9 +49,9 @@ struct ComposerAttachment: View {
                         .frame(maxWidth: 160, alignment: .leading)
                     removeButton.foregroundStyle(Palette.secondary)
                 }
-                .padding(.leading, 10)
-                .padding(.trailing, 4)
-                .padding(.vertical, 4)
+                .padding(.leading, Space.s10)
+                .padding(.trailing, Space.s4)
+                .padding(.vertical, Space.s4)
                 .background(Palette.surface, in: Capsule())
             }
         }

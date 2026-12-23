@@ -13,7 +13,7 @@ public struct MarkdownText: View, Equatable {
 
     public var body: some View {
         let blocks = MarkdownBlocks.parse(source)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 MarkdownBlock(block: block)
             }
@@ -56,28 +56,28 @@ private struct MarkdownBlock: View {
                 .font(level == 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
                 .foregroundStyle(Palette.text)
         case let .bullet(t, marker, depth):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s6) {
                 Text(marker).foregroundStyle(Palette.secondary).monospacedDigit()
                 Text(MarkdownText.inline(t)).foregroundStyle(Palette.text)
             }
             .font(.body)
-            .padding(.leading, CGFloat(depth) * 16)
+            .padding(.leading, CGFloat(depth) * Space.s16)
         case .rule:
-            Rectangle().fill(Palette.border).frame(height: 1).padding(.vertical, 4)
+            Rectangle().fill(Palette.border).frame(height: 1).padding(.vertical, Space.s4)
         case let .table(header, rows):
             MarkdownTable(header: header, rows: rows)
         case let .quote(t):
             Text(MarkdownText.inline(t))
                 .font(.body)
                 .foregroundStyle(Palette.secondary)
-                .padding(.leading, 10)
+                .padding(.leading, Space.s10)
                 .overlay(alignment: .leading) { Rectangle().fill(Palette.border).frame(width: 3) }
         case let .code(t, _):
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(t)
                     .font(.system(.footnote, design: .monospaced))
                     .foregroundStyle(Palette.text)
-                    .padding(10)
+                    .padding(Space.s10)
             }
             .background(Palette.codeBackground, in: RoundedRectangle(cornerRadius: Radius.s))
         }
@@ -110,7 +110,7 @@ private struct MarkdownTable: View {
             .font(.body)
             .foregroundStyle(Palette.text)
             .fixedSize()
-            .padding(.vertical, 2)
+            .padding(.vertical, Space.s2)
         }
     }
 }

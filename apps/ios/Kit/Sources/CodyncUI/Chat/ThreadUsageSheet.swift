@@ -21,7 +21,7 @@ struct ThreadUsageSheet: View {
                     // A reading the computer couldn't refresh says so, as the Usage tab does.
                     CardSection(L10n.fill(L10n.tr("{agent} plan"), ["agent": reading.provider.name]),
                                 footer: reading.login.isOutOfDate ? "Out of date" : nil) {
-                        VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: Space.s14) {
                             ForEach(reading.login.limits) { window in PlanWindowRow(window: window) }
                         }
                         .accessibilityIdentifier("thread-usage-plan")
@@ -60,7 +60,7 @@ private struct PlanWindowRow: View {
     let window: UsageWindow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s6) {
             HStack {
                 Text(L10n.tr(window.title)).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text)
                 Spacer()

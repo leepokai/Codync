@@ -38,18 +38,18 @@ struct WelcomeView: View {
 
     private var pitch: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Spacer(minLength: 24)
+            Spacer(minLength: Space.s24)
 
             Crew(shown: beat >= 1)
                 .frame(maxWidth: .infinity)
 
-            Spacer(minLength: 24)
+            Spacer(minLength: Space.s24)
 
             VStack(alignment: .leading, spacing: 0) {
                 ChatGlimpse(shown: beat >= 2)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, Space.s24)
 
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: Space.s10) {
                     Text(L10n.tr("Your coding agents,\nas teammates."))
                         .font(.largeTitle.weight(.semibold))
                         .tracking(-0.6)
@@ -58,16 +58,16 @@ struct WelcomeView: View {
                     Text(L10n.tr("Give each one a name and a project. They work on your computer while you're away."))
                         .font(.body)
                         .foregroundStyle(Palette.secondary)
-                    DemoButton().padding(.top, 4)
+                    DemoButton().padding(.top, Space.s4)
                 }
                 .rise(beat >= 3)
             }
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, Space.s24)
     }
 
     private var actions: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Space.s10) {
             if signedOutComputers > 0 {
                 Text(signedOutComputers == 1
                      ? L10n.tr("Your computer stays paired. If you sign in with an account used on this phone before, scan its code again. Add to account brings it into your account.")
@@ -77,12 +77,12 @@ struct WelcomeView: View {
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, Space.s4)
             }
             if account.isConfigured {
                 SignInButtons().disabled(!account.isReady)
                 Button(action: start) {
-                    VStack(spacing: 2) {
+                    VStack(spacing: Space.s2) {
                         Text(L10n.tr("Continue without an account")).font(.footnote.weight(.medium))
                             .foregroundStyle(Palette.text)
                         Text(L10n.tr("Only on the same Wi-Fi or Tailscale as your computer"))
@@ -106,7 +106,7 @@ struct WelcomeView: View {
                     .transition(.opacity)
             }
             if account.restoreFailed {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     Text(L10n.tr("Couldn't restore sign-in. Check your connection and retry."))
                         .font(.footnote).foregroundStyle(Palette.danger)
                         .fixedSize(horizontal: false, vertical: true)
@@ -117,9 +117,9 @@ struct WelcomeView: View {
         }
         .animation(Motion.fade, value: account.restoreFailed)
         .rise(beat >= 4)
-        .padding(.horizontal, 24)
-        .padding(.top, 20)
-        .padding(.bottom, 12)
+        .padding(.horizontal, Space.s24)
+        .padding(.top, Space.s20)
+        .padding(.bottom, Space.s12)
     }
 }
 
@@ -161,13 +161,13 @@ private struct ChatGlimpse: View {
     @State private var replied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s10) {
             Text(L10n.tr("Fix the flaky login test"))
                 .bubble(Palette.bubbleUser)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .rise(shown)
 
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: Space.s8) {
                 CharacterAvatar(shape: "blob", color: "blue", size: 28, mood: replied ? .idle : .working)
                 if replied {
                     Text(L10n.tr("Done. It raced the session refresh; tests pass on fix/login."))
@@ -209,9 +209,9 @@ private extension View {
     func bubble(_ fill: Color) -> some View {
         font(.subheadline)
             .foregroundStyle(Palette.text)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, Space.s14)
             .padding(.vertical, Space.s10)
-            .background(fill, in: RoundedRectangle(cornerRadius: 18))
+            .background(fill, in: RoundedRectangle(cornerRadius: Radius.bubble))
     }
 
     /// Fades up into place once `shown`.

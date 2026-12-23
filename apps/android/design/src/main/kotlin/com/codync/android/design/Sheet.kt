@@ -126,7 +126,7 @@ val LocalDismissModal = staticCompositionLocalOf<() -> Unit> { {} }
         Column(Modifier.fillMaxSize(), verticalArrangement = if (fitted) Arrangement.Bottom else Arrangement.Top) {
             if (!fitted) {
                 Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(Space.s10))
             }
             Box(Modifier.fillMaxWidth()
                 .then(if (fitted) Modifier else Modifier.fillMaxSize())

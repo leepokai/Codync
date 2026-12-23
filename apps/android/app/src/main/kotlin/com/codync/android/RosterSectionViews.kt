@@ -49,7 +49,7 @@ import com.codync.android.design.*
     val spoken = dot?.let { counted + ", " + translate(it.label) } ?: counted
     val tap = if (actions.isEmpty() && drag == null) Modifier.clickable(role = Role.Button, onClick = toggle)
         else Modifier.contextActions(onClick = toggle, reorder = drag) { actions }.semantics { role = Role.Button }
-    Row(modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp).then(tap)
+    Row(modifier.fillMaxWidth().padding(top = Space.s14, bottom = Space.s2).then(tap)
         // One spoken line for the whole header (the count and the badge say nothing alone): clear the parts, then describe it.
         .clearAndSetSemantics {
             heading()
@@ -57,15 +57,15 @@ import com.codync.android.design.*
             stateDescription = state
             contentDescription = spoken
         }
-        .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        .padding(vertical = Space.s6), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Text(header.name, Modifier.weight(1f, fill = false), style = Type.footnote.semibold, color = Palette.secondary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${header.count}", style = Type.footnote, color = Palette.tertiary)
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(Space.s8))
         // The dot sits at the trailing edge, next to the chevron, as on iPhone and the desktop.
-        AnimatedVisibility(dot != null, Modifier.padding(end = 6.dp), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
+        AnimatedVisibility(dot != null, Modifier.padding(end = Space.s6), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
             // Keeps the last dot while it fades out.
             val shown = remember { mutableStateOf(dot) }
             if (dot != null) shown.value = dot
@@ -78,18 +78,18 @@ import com.codync.android.design.*
 /** The plain "Bots" label over the bots in no section: a header's name, where its row starts; it folds nothing. */
 @Composable internal fun SectionLabel(modifier: Modifier = Modifier, drag: ContextDrag? = null, move: (Int) -> Unit = {}) {
     val translate = translator()
-    Text(tr("Bots"), modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp).contextActions(reorder = drag) { emptyList() }.semantics {
+    Text(tr("Bots"), modifier.fillMaxWidth().padding(top = Space.s14, bottom = Space.s2).contextActions(reorder = drag) { emptyList() }.semantics {
         heading()
         customActions = moveActions(translate, move)
-    }.padding(vertical = 6.dp),
+    }.padding(vertical = Space.s6),
         style = Type.footnote.semibold, color = Palette.secondary)
 }
 
 /** A Group by status heading over the bots in no section (desktop `StatusLabel`): the group's name and how many bots it has. */
 @Composable internal fun StatusLabel(line: RosterLine.Status, modifier: Modifier = Modifier) {
     val title = tr(line.group.title(bots = true))
-    Row(modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp).clearAndSetSemantics { contentDescription = "$title, ${line.count}"; heading() }.padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier.fillMaxWidth().padding(top = Space.s14, bottom = Space.s2).clearAndSetSemantics { contentDescription = "$title, ${line.count}"; heading() }.padding(vertical = Space.s6),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Text(title, Modifier.weight(1f, fill = false), style = Type.footnote.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("${line.count}", style = Type.footnote, color = Palette.tertiary)
     }

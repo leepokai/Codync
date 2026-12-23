@@ -41,7 +41,7 @@ struct CallActivityViews {
     /// Mute and end, round.
     var buttons: some View {
         let size: CGFloat = 44
-        return HStack(spacing: 10) {
+        return HStack(spacing: Space.s10) {
             Button(intent: MuteCallIntent(botId: context.attributes.botId)) {
                 Image(systemName: muted ? "mic.slash" : "mic")
                     .font(.system(size: size * 0.42, weight: .medium))
@@ -67,7 +67,7 @@ struct CallActivityViews {
     var island: DynamicIsland {
         DynamicIsland {
             DynamicIslandExpandedRegion(.leading) {
-                HStack(spacing: 12) {
+                HStack(spacing: Space.s12) {
                     avatar(44)
                     title
                 }
@@ -90,11 +90,11 @@ struct CallActivityViews {
 
     /// The Lock Screen and banner card: the bot, the call, its buttons, and what the bot is doing.
     var card: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s10) {
+            HStack(spacing: Space.s12) {
                 avatar(44)
                 title
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 buttons
             }
             Text(context.state.activity.isEmpty ? L10n.tr(state.title) : context.state.activity)
@@ -103,7 +103,7 @@ struct CallActivityViews {
                 .lineLimit(1)
                 .contentTransition(.interpolate)
         }
-        .padding(16)
+        .padding(Space.s16)
         .fixedTextSize()
     }
 }

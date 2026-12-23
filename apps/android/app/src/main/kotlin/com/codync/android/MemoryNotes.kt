@@ -83,7 +83,7 @@ private val FOLDER_INDENT = FOLDER_CHEVRON + Space.s6
     val turn by animateFloatAsState(if (open) 0f else -90f, Motion.layout(), label = "Folder")
     val status = tr(if (open) "Expanded" else "Collapsed")
     Row(Modifier.fillMaxWidth().plainButton(action = toggle).semantics { stateDescription = status }.padding(start = FOLDER_INDENT * folder.depth),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol("chevron.down", Modifier.rotate(turn), size = FOLDER_CHEVRON, tint = Palette.tertiary)
         Text("${folder.name}/", Modifier.weight(1f), style = Type.body.medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("${folder.count}", style = Type.body, color = Palette.tertiary)

@@ -20,7 +20,7 @@ import com.codync.android.design.*
     val bot = state.bots.firstOrNull { it.id == from.botId }?.takeIf { from.title != null && open != null }
     val press = if (bot == null) Modifier else Modifier.plainButton { open?.invoke(bot.id, from.taskId) }
     Row(press.clearAndSetSemantics { contentDescription = source }, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Symbol("arrow.turn.down.right", size = 11.dp, tint = Palette.tertiary)
         Text(source, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (bot != null) Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)

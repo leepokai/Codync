@@ -99,7 +99,7 @@ import com.kyant.shapes.RoundedRectangle
     tint: Color = Color.Unspecified, action: () -> Unit) {
     val (source, pressed) = rememberPress()
     val label = tr(title)
-    Box(modifier.size(36.dp).pressScale(pressed).clip(RoundedRectangle(10.dp))
+    Box(modifier.size(36.dp).pressScale(pressed).clip(RoundedRectangle(Radius.s))
         .background(if (pressed) Palette.fieldStrong else Color.Transparent)
         .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action)
         .semantics { contentDescription = label }
@@ -155,10 +155,10 @@ import com.kyant.shapes.RoundedRectangle
     val knobInk = if (checked) Palette.onAccent else Palette.white
     Row(modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
         .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         // Its own row, so that a label's weight has all the room left of the track.
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), content = label)
-        Box(Modifier.size(34.dp, 20.dp).clip(Capsule()).background(track).padding(2.dp)) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12), content = label)
+        Box(Modifier.size(34.dp, 20.dp).clip(Capsule()).background(track).padding(Space.s2)) {
             Box(Modifier.offset(x = knob).size(16.dp).clip(Capsule()).background(knobInk))
         }
     }
@@ -189,7 +189,7 @@ import com.kyant.shapes.RoundedRectangle
         val segment = (maxWidth - 2.dp * (options.size - 1)) / options.size
         val thumb by animateDpAsState((segment + 2.dp) * index, Motion.morph(), label = "Thumb")
         if (index >= 0) Box(Modifier.offset(x = thumb).width(segment).height(36.dp).clip(Capsule()).background(Palette.background))
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
             for ((id, label) in options) {
                 val on = id == selection
                 Box(Modifier.width(segment).height(36.dp).clip(Capsule())
@@ -206,7 +206,7 @@ import com.kyant.shapes.RoundedRectangle
  * routine's Repeat and weekday): the chosen one on a filled capsule. iOS `ChipChoice`, the desktop's `ChipChoice`.
  */
 @Composable fun <T> ChipChoice(selection: T, options: List<Pair<T, String>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
-    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s6), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         for ((id, label) in options) {
             val on = id == selection
             val fill by animateColorAsState(if (on) Palette.bubbleUser else Color.Transparent, Motion.morph(), label = "Chip")
@@ -220,23 +220,23 @@ import com.kyant.shapes.RoundedRectangle
 /** Tabs as text, the chosen one on a filled pill (a details sheet's pages): `TabChoice`. */
 @Composable fun <T> TabChoice(selection: T, options: List<Pair<T, String>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
     // Four long labels (German) on a narrow phone scroll rather than cut a label short.
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
         for ((id, label) in options) {
             val on = id == selection
             val fill by animateColorAsState(if (on) Palette.bubbleAgent else Color.Transparent, Motion.morph(), label = "Tab")
             Text(tr(label), Modifier.clip(Capsule()).background(fill).selectable(on, role = Role.Tab) { select(id) }
-                .padding(horizontal = 12.dp, vertical = 6.dp), style = Type.subheadline, color = if (on) Palette.text else Palette.secondary, maxLines = 1)
+                .padding(horizontal = Space.s12, vertical = Space.s6), style = Type.subheadline, color = if (on) Palette.text else Palette.secondary, maxLines = 1)
         }
     }
 }
 
 /** One choice per row with a checkmark: the replacement for `.inline` pickers. */
 @Composable fun <T> ChoiceList(selection: T, options: List<Triple<T, String, String?>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s14)) {
         for ((id, label, detail) in options) {
             Row(Modifier.fillMaxWidth().selectable(id == selection, role = Role.RadioButton) { select(id) },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(label, style = Type.body, color = Palette.text)
                     if (!detail.isNullOrEmpty()) Text(detail, style = Type.subheadline, color = Palette.secondary)
                 }
@@ -254,11 +254,11 @@ import com.kyant.shapes.RoundedRectangle
     DropdownMenu({ rows.map { (id, text) -> MenuItem(text, selected = id == selection) { select(id) } } }, modifier,
         enabled = enabled, label = label?.let { "${tr(it)}: $current" }) {
         val row = if (wide) {
-            Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).background(Palette.surface).padding(horizontal = 16.dp, vertical = 16.dp)
+            Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).padding(horizontal = Space.s16, vertical = Space.s16)
         } else {
             Modifier.then(if (fill == Color.Transparent) Modifier.outline() else Modifier).pill(fill)
         }
-        Row(row, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(row, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Text(current, Modifier.weight(1f, fill = wide), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Symbol("chevron.down", size = 13.dp, tint = Palette.secondary)
         }
@@ -266,10 +266,10 @@ import com.kyant.shapes.RoundedRectangle
 }
 
 /** A scrolling page of cards: the replacement for `Form` / grouped `List`. */
-@Composable fun CardForm(modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(20.dp),
+@Composable fun CardForm(modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(Space.s20),
     content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxSize().background(Palette.background).verticalScroll(rememberScrollState()).padding(padding),
-        verticalArrangement = Arrangement.spacedBy(32.dp)) {
+        verticalArrangement = Arrangement.spacedBy(Space.s32)) {
         CompositionLocalProvider(LocalTextStyle provides Type.body, LocalContentColor provides Palette.text) { content() }
     }
 }
@@ -308,11 +308,11 @@ class CardRows internal constructor() {
     val (foldedKeys, toggleFold) = rememberFoldedKeys("foldedCardSections")
     val folded = fold != null && fold in foldedKeys
     val turn by animateFloatAsState(if (folded) -90f else 0f, Motion.layout(), label = "fold")
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (title != null) Row(Modifier.padding(start = 2.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
+        if (title != null) Row(Modifier.padding(start = Space.s2), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             if (fold != null) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.plainButton { toggleFold(fold) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.plainButton { toggleFold(fold) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                     SectionHeading(title)
                     Symbol("chevron.down", Modifier.rotate(turn), size = 10.dp, tint = Palette.tertiary)
                 }
@@ -320,20 +320,20 @@ class CardRows internal constructor() {
             if (!folded) accessory()
         }
         AnimatedVisibility(!folded, enter = expandVertically(Motion.layout()) + fadeIn(Motion.fade()), exit = shrinkVertically(Motion.layout()) + fadeOut(Motion.fade())) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().cardGroup(style)) {
             for ((index, row) in list.withIndex()) {
                 val open = row.onClick
                 Box(Modifier.fillMaxWidth()
                     .then(if (open != null) Modifier.plainButton { open() } else Modifier)
-                    .padding(horizontal = 16.dp, vertical = 14.dp).heightIn(min = 32.dp),
+                    .padding(horizontal = Space.s16, vertical = Space.s14).heightIn(min = 32.dp),
                     contentAlignment = Alignment.CenterStart) {
                     CompositionLocalProvider(LocalTextStyle provides Type.body, LocalContentColor provides Palette.text) { row.content() }
                 }
-                if (index < list.lastIndex) Hairline(Modifier.padding(horizontal = 16.dp))
+                if (index < list.lastIndex) Hairline(Modifier.padding(horizontal = Space.s16))
             }
         }
-        if (footer != null) Text(tr(footer), Modifier.padding(horizontal = 2.dp), style = Type.caption.copy(lineHeight = Type.caption.lineHeight * 1.12f),
+        if (footer != null) Text(tr(footer), Modifier.padding(horizontal = Space.s2), style = Type.caption.copy(lineHeight = Type.caption.lineHeight * 1.12f),
             color = Palette.secondary)
         }
         }
@@ -354,7 +354,7 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
 
 /** A `CardSection`'s group, drawn in [style]. */
 @Composable fun Modifier.cardGroup(style: CardStyle = LocalCardStyle.current): Modifier = when (style) {
-    CardStyle.Filled -> clip(RoundedRectangle(16.dp)).background(Palette.surface)
+    CardStyle.Filled -> clip(RoundedRectangle(Radius.l)).background(Palette.surface)
     CardStyle.Outlined -> cardOutline()
     CardStyle.Dashed -> dashedCardOutline()
 }
@@ -365,7 +365,7 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
  */
 @Composable fun Modifier.outlinedCard(vertical: Dp = 12.dp, dashed: Boolean = false): Modifier =
     fillMaxWidth().then(if (dashed) Modifier.dashedCardOutline() else Modifier.cardOutline())
-        .padding(horizontal = 14.dp, vertical = vertical)
+        .padding(horizontal = Space.s14, vertical = vertical)
 
 @Composable private fun Modifier.cardOutline(): Modifier = border(1.dp, Palette.border, RoundedRectangle(Radius.m))
 
@@ -421,8 +421,8 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
     val clear = tr("Clear search")
     val focus = remember { FocusRequester() }
     if (autoFocus) LaunchedEffect(Unit) { focus.requestFocus() }
-    Row(modifier.fillMaxWidth().clip(Capsule()).background(Palette.bubbleAgent).padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier.fillMaxWidth().clip(Capsule()).background(Palette.bubbleAgent).padding(horizontal = Space.s14, vertical = Space.s10),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Symbol("magnifyingglass", size = 19.dp, tint = Palette.secondary)
         PlainTextField(text, onChange, Modifier.weight(1f).focusRequester(focus), prompt, singleLine = true, imeAction = ImeAction.Search,
             actions = if (onSearch != null) KeyboardActions(onSearch = { onSearch() }) else KeyboardActions.Default)
@@ -464,10 +464,10 @@ private fun plainDecoration(empty: Boolean, prompt: String, style: TextStyle, si
 @Composable fun Disclosure(expanded: Boolean, toggle: () -> Unit, modifier: Modifier = Modifier, label: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit) {
     val turn by animateFloatAsState(if (expanded) 90f else 0f, Motion.layout(), label = "Chevron")
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = toggle)
             .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, content = label)
             Symbol("chevron.right", Modifier.rotate(turn), size = 13.dp, tint = Palette.secondary)
         }
@@ -478,14 +478,14 @@ private fun plainDecoration(empty: Boolean, prompt: String, style: TextStyle, si
 
 /** The value pill: a filled rounded box, no border. */
 @Composable fun Modifier.pill(fill: Color = Palette.background) =
-    clip(RoundedRectangle(10.dp)).background(fill).padding(horizontal = Space.s12, vertical = Space.s8)
+    clip(RoundedRectangle(Radius.s)).background(fill).padding(horizontal = Space.s12, vertical = Space.s8)
 
 /** An outlined value pill, like ChatGPT's settings dropdowns (outline or fill, never both). */
-@Composable fun Modifier.outline() = border(1.dp, Palette.border, RoundedRectangle(10.dp))
+@Composable fun Modifier.outline() = border(1.dp, Palette.border, RoundedRectangle(Radius.s))
 
 /** A chip's label in a row of chips (a chat's model chip, New thread's bot and model; iOS `ChipLabel`): [content], then a small chevron. */
 @Composable fun ChipLabel(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Row(modifier.height(34.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+    Row(modifier.height(34.dp).padding(horizontal = Space.s8), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         content()
         Symbol("chevron.down", size = 9.dp, tint = Palette.tertiary)
     }

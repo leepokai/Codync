@@ -39,7 +39,7 @@ struct InstallSheet: View {
                 EmptyView()
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: Space.s16) {
                     summary
                     status
                     if let command = setup?.command, !command.isEmpty {
@@ -48,22 +48,22 @@ struct InstallSheet: View {
                             .foregroundStyle(Palette.secondary)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .padding(.horizontal, Space.s10)
+                            .padding(.vertical, Space.s8)
+                            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
                     }
                     detailsBar
                     // Mounted while folded, so it keeps the whole log and opens on it at once.
                     TerminalSurface(session: session, focusOnOpen: false, background: Palette.bubbleAgent) { openURL($0) }
                         .id(attempt)
-                        .padding(10)
+                        .padding(Space.s10)
                         .frame(height: details ? 300 : 1)
-                        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                         .clipped()
                         .opacity(details ? 1 : 0)
                         .accessibilityHidden(!details)
                 }
-                .padding(16)
+                .padding(Space.s16)
             }
             actions
         }
@@ -95,7 +95,7 @@ struct InstallSheet: View {
     }
 
     private var summary: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Group {
                 if step == .node {
                     Image(systemName: "shippingbox").font(.title3).foregroundStyle(Palette.text)
@@ -106,7 +106,7 @@ struct InstallSheet: View {
             .frame(width: 48, height: 48)
             .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.tile(48), style: .continuous))
             .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(name).font(.headline).foregroundStyle(Palette.text).lineLimit(2)
                 Text(L10n.fill(L10n.tr("On {name}"), ["name": model.hostName])).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
@@ -116,30 +116,30 @@ struct InstallSheet: View {
     private var status: some View {
         let texts = phase.texts(code: session.exitCode)
         let detail = session.error ?? L10n.fill(L10n.tr(texts.detail), ["name": name, "computer": model.hostName, "code": session.exitCode.map(String.init) ?? ""])
-        return HStack(alignment: .top, spacing: 12) {
+        return HStack(alignment: .top, spacing: Space.s12) {
             PhaseMark(phase: phase).frame(width: 22, height: 22)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr(texts.title)).font(.body.weight(.medium)).foregroundStyle(Palette.text)
                 Text(detail).font(.subheadline).foregroundStyle(session.error == nil ? Palette.secondary : Palette.danger).textSelection(.enabled)
                 if phase == .installing || phase == .needsInput, !session.latest.isEmpty {
-                    Text(session.latest).font(.caption.monospaced()).foregroundStyle(Palette.tertiary).lineLimit(1).padding(.top, 4)
+                    Text(session.latest).font(.caption.monospaced()).foregroundStyle(Palette.tertiary).lineLimit(1).padding(.top, Space.s4)
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(16)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(Space.s16)
+        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
     private var detailsBar: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             Button {
                 withAnimation(Motion.layout) { details.toggle() }
                 // Keys only go somewhere while it runs.
                 if details, phase.isLive { session.focus() }
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: Space.s4) {
                     Text(L10n.tr("Details")).font(.caption.weight(.medium))
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(details ? 90 : 0))
                 }
@@ -156,7 +156,7 @@ struct InstallSheet: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             if phase == .failed {
                 Button(L10n.tr(copied ? "Copied" : "Copy log"), action: copyLog).buttonStyle(.secondary)
             }
@@ -180,8 +180,8 @@ struct InstallSheet: View {
                 if model.runsSetups { Button(L10n.tr("Continue in background"), action: back).buttonStyle(.primary) }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Space.s16)
+        .padding(.vertical, Space.s12)
     }
 
     private func copyLog() {

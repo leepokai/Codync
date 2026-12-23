@@ -35,16 +35,16 @@ import kotlinx.coroutines.delay
     val followUps = state.routines[bot.id]?.followUps.orEmpty()
     if (followUps.isEmpty()) return
     val idle = state.actualConnection is LinkState.Ready && "routines:${bot.id}" !in state.busy
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionHeading("Later", Modifier.padding(start = 2.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
+        SectionHeading("Later", Modifier.padding(start = Space.s2))
         for (followUp in followUps) {
-            Row(Modifier.outlinedCard(vertical = 0.dp, dashed = true), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Symbol("clock", Modifier.padding(top = 12.dp), size = 13.dp, tint = Palette.secondary)
-                Column(Modifier.weight(1f).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            Row(Modifier.outlinedCard(vertical = 0.dp, dashed = true), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
+                Symbol("clock", Modifier.padding(top = Space.s12), size = 13.dp, tint = Palette.secondary)
+                Column(Modifier.weight(1f).padding(vertical = Space.s10), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(followUp.note, style = Type.footnote, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(tr(followUp.line(appLocale())), style = Type.caption, color = Palette.secondary)
                 }
-                IconButton("Cancel follow-up", "xmark", Modifier.padding(top = 2.dp).offset(x = 6.dp), enabled = idle) {
+                IconButton("Cancel follow-up", "xmark", Modifier.padding(top = Space.s2).offset(x = 6.dp), enabled = idle) {
                     store.cancelFollowUp(bot.id, followUp.id)
                 }
             }
@@ -64,14 +64,14 @@ import kotlinx.coroutines.delay
     var editing by remember(bot.id) { mutableStateOf(initialId) }
     LaunchedEffect(bot.id, online) { if (online) while (true) { store.loadRoutines(bot.id); delay(3_000) } }
     // One group, like the page's other sections: a row per routine, or the one line that says how to get one.
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         val routines = listing?.routines.orEmpty()
         val add: @Composable RowScope.() -> Unit = { IconButton("Set up a routine", "plus", enabled = online) { editing = "" } }
         CardSection("Routines", footer = if (routines.isNotEmpty()) null
             else if (listing != null) "No routines yet. Ask the bot for one, or set it up yourself with +." else "Loading routines…", accessory = add) {
             for (routine in routines) row {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f).plainButton { editing = routine.id }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+                    Column(Modifier.weight(1f).plainButton { editing = routine.id }, verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                         Text(routine.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(listing?.summary(routine, translator()).orEmpty(), style = Type.caption,
                             color = if (routine.lastError == null && routine.needsSetup == null) Palette.tertiary else Palette.danger, maxLines = 1, overflow = TextOverflow.Ellipsis)

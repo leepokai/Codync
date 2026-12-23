@@ -43,7 +43,7 @@ internal val GLASS_HEADER_HEIGHT = Space.s6 + HEADER_BUTTON
         else {
             AccountSwitcherButton(app, account)
             ListTitle(title, subtitle)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s8), content = actions)
         }
     }
 }
@@ -73,5 +73,5 @@ internal val GLASS_HEADER_HEIGHT = Space.s6 + HEADER_BUTTON
 /** A list header's open search: the field, then Cancel, which [close]s it. */
 @Composable private fun RowScope.ListSearchField(query: String, change: (String) -> Unit, prompt: String, close: () -> Unit) {
     SearchField(query, change, Modifier.weight(1f), prompt = prompt, autoFocus = true)
-    Text(tr("Cancel"), Modifier.padding(start = 12.dp).plainButton(action = close), style = Type.body, color = Palette.text)
+    Text(tr("Cancel"), Modifier.padding(start = Space.s12).plainButton(action = close), style = Type.body, color = Palette.text)
 }

@@ -30,7 +30,7 @@ public struct CodyncSwitch: ToggleStyle {
             Button {
                 withAnimation(Motion.reduced(Motion.hover, reduceMotion)) { configuration.isOn.toggle() }
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: Space.s12) {
                     configuration.label
                     Spacer(minLength: 0)
                     Capsule()
@@ -38,7 +38,7 @@ public struct CodyncSwitch: ToggleStyle {
                         .frame(width: 34, height: 20)
                         .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                             // Black and white: the knob takes the opposite ink of an on track.
-                            Circle().fill(configuration.isOn ? Palette.onAccent : Palette.white).padding(2)
+                            Circle().fill(configuration.isOn ? Palette.onAccent : Palette.white).padding(Space.s2)
                         }
                 }
                 .contentShape(Rectangle())
@@ -141,25 +141,25 @@ public struct ChoicePicker<ID: Hashable>: View {
                          detail: detail.map { L10n.tr($0(option.id)) }) { selection = option.id }
             }
         } label: {
-            let row = HStack(spacing: 6) {
+            let row = HStack(spacing: Space.s6) {
                 if let picture = image?(selection) {
                     picture.resizable().scaledToFit().frame(width: 16, height: 16)
                 }
                 Text(L10n.tr(options.first { $0.id == selection }?.label ?? "Choose")).lineLimit(1)
-                if wide { Spacer(minLength: 12) }
+                if wide { Spacer(minLength: Space.s12) }
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
             }
             .font(.body)
             .foregroundStyle(Palette.text)
             if wide {
-                row.padding(.horizontal, 16)
-                    .padding(.vertical, 16)
+                row.padding(.horizontal, Space.s16)
+                    .padding(.vertical, Space.s16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
             } else {
                 row.pill(fill: fill)
                     .overlay {
-                        if fill == .clear { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.border) }
+                        if fill == .clear { RoundedRectangle(cornerRadius: Radius.s, style: .continuous).strokeBorder(Palette.border) }
                     }
             }
         }
@@ -181,7 +181,7 @@ public struct SegmentedChoice<ID: Hashable>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Space.s2) {
             ForEach(options, id: \.id) { option in
                 let on = option.id == selection
                 Button {
@@ -192,7 +192,7 @@ public struct SegmentedChoice<ID: Hashable>: View {
                         .foregroundStyle(on ? Palette.text : Palette.secondary)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, Space.s8)
                         .background {
                             if on {
                                 Capsule().fill(Palette.background).matchedGeometryEffect(id: "thumb", in: thumb)
@@ -237,7 +237,7 @@ public struct TabChoice<ID: Hashable>: View {
     }
 
     private func tabs(small: Bool) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Space.s2) {
             ForEach(options, id: \.id) { option in
                 let on = option.id == selection
                 Button {
@@ -247,8 +247,8 @@ public struct TabChoice<ID: Hashable>: View {
                         .font(small ? .footnote : .subheadline)
                         .foregroundStyle(on ? Palette.text : Palette.secondary)
                         .lineLimit(1)
-                        .padding(.horizontal, small ? 10 : 12)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, small ? Space.s10 : Space.s12)
+                        .padding(.vertical, Space.s6)
                         .background {
                             if on { Capsule().fill(Palette.bubbleAgent).matchedGeometryEffect(id: "pill", in: pill) }
                         }
@@ -275,17 +275,17 @@ public struct ChoiceList<ID: Hashable>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Space.s14) {
             ForEach(options, id: \.id) { option in
                 Button { selection = option.id } label: {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: Space.s10) {
+                        VStack(alignment: .leading, spacing: Space.s2) {
                             Text(L10n.tr(option.label)).foregroundStyle(Palette.text).opacity(disabled.contains(option.id) ? 0.4 : 1)
                             if let detail = option.detail, !detail.isEmpty {
                                 Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary)
                             }
                         }
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Space.s8)
                         Image(systemName: "checkmark")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Palette.text)
@@ -321,7 +321,7 @@ public struct ValueRow<Value: View>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr(label)).foregroundStyle(Palette.text)
                 if let detail {
@@ -333,7 +333,7 @@ public struct ValueRow<Value: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 12)
+            Spacer(minLength: Space.s12)
             value.foregroundStyle(Palette.secondary)
         }
     }
@@ -354,7 +354,7 @@ public struct SearchField: View {
     }
 
     public var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Palette.secondary)
             TextField(L10n.tr(prompt), text: $text).textFieldStyle(.plain).plainTextInput()
                 .focused($focused)
@@ -368,8 +368,8 @@ public struct SearchField: View {
             }
         }
         .font(.body)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, Space.s14)
+        .padding(.vertical, Space.s10)
         .background(Palette.bubbleAgent, in: Capsule())
     }
 }
@@ -388,13 +388,13 @@ public struct Disclosure<Label: View, Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             Button {
                 withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { isExpanded.toggle() }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s6) {
                     label
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.s8)
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Palette.secondary)
@@ -422,7 +422,7 @@ struct ChipLabel<Content: View>: View {
         .font(.subheadline)
         .foregroundStyle(Palette.secondary)
         .lineLimit(1)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, Space.s8)
         .frame(height: 34)
         .contentShape(Rectangle())
     }
@@ -435,13 +435,13 @@ extension View {
     /// A value in an outlined pill, like ChatGPT's settings dropdowns (outline or fill, never both).
     func outlinedPill() -> some View {
         pill(fill: .clear)
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.border))
+            .overlay(RoundedRectangle(cornerRadius: Radius.s, style: .continuous).strokeBorder(Palette.border))
     }
 
     func pill(fill: Color = Palette.background) -> some View {
         padding(.horizontal, 12)
             .padding(.vertical, Space.s8)
-            .background(fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(fill, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
     }
 
     /// Grok Bot's list cards (routines, the computer switch): an outline on the page, no fill. `dashed` for what

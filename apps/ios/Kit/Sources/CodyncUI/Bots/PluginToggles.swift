@@ -16,7 +16,7 @@ struct PluginToggles: View {
                 Text(L10n.tr(empty)).foregroundStyle(Palette.secondary)
             }
             ForEach(items, id: \.id) { item in
-                HStack(spacing: 4) {
+                HStack(spacing: Space.s4) {
                     SwitchRow(item.name, detail: item.detail.isEmpty ? nil : item.detail, isOn: Binding(
                         get: { selection.contains(item.id) },
                         set: { on in

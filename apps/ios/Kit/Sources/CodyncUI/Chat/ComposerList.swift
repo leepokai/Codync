@@ -17,7 +17,7 @@ private struct ComposerList<Rows: View>: View {
     }
 
     private var stack: some View {
-        VStack(spacing: 0) { rows }.padding(.vertical, 6)
+        VStack(spacing: 0) { rows }.padding(.vertical, Space.s6)
     }
 }
 
@@ -30,7 +30,7 @@ private struct ComposerListRow<Icon: View>: View {
 
     var body: some View {
         Button(action: pick) {
-            HStack(spacing: 10) {
+            HStack(spacing: Space.s10) {
                 icon.frame(width: 20)
                 Text(title)
                     .font(.subheadline)
@@ -43,8 +43,8 @@ private struct ComposerListRow<Icon: View>: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, Space.s14)
+            .padding(.vertical, Space.s10)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScale())
@@ -74,9 +74,9 @@ struct CommandList: View {
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .padding(.top, 8)
-                        .padding(.bottom, 2)
+                        .padding(.horizontal, Space.s14)
+                        .padding(.top, Space.s8)
+                        .padding(.bottom, Space.s2)
                         .accessibilityAddTraits(.isHeader)
                 }
                 ForEach(group.commands) { command in

@@ -29,7 +29,7 @@ public struct UpdateNeededCard: View {
     }
 
     public var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Space.s12) {
             Group {
                 if store.isCloudUpdating {
                     Spinner(size: 18)
@@ -40,7 +40,7 @@ public struct UpdateNeededCard: View {
                 }
             }
             .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.s6) {
                 Text(L10n.tr(title)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
                 Text(detail)
                     .font(.footnote)
@@ -50,13 +50,13 @@ public struct UpdateNeededCard: View {
                     Button(L10n.tr(action.title), action: action.run)
                         .buttonStyle(.primary)
                         .disabled(inReview)
-                        .padding(.top, 4)
+                        .padding(.top, Space.s4)
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(14)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(Space.s14)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 
@@ -217,13 +217,13 @@ public struct UpdateReminderCard: View {
     }
 
     public var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Space.s12) {
             Image(systemName: "arrow.down.circle.fill")
                 .font(.title3.weight(.medium))
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(Palette.text)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.s6) {
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
                 Text(detail)
                     .font(.footnote)
@@ -232,16 +232,16 @@ public struct UpdateReminderCard: View {
                 if let actionTitle {
                     Button(actionTitle, action: action)
                         .buttonStyle(.secondary)
-                        .padding(.top, 4)
+                        .padding(.top, Space.s4)
                 }
             }
             Spacer(minLength: 0)
             IconButton("Dismiss", systemImage: "xmark", action: dismiss)
-                .padding(.top, -6)
-                .padding(.trailing, -6)
+                .padding(.top, -Space.s6)
+                .padding(.trailing, -Space.s6)
         }
-        .padding(14)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(Space.s14)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 }
@@ -261,7 +261,7 @@ public struct AppUpdateReminder: View {
                                actionTitle: appUpdate == nil ? nil : L10n.tr("Update"),
                                action: { appUpdate?() },
                                dismiss: appUpdates.dismissApp)
-                .padding(.vertical, 4)
+                .padding(.vertical, Space.s4)
                 .transition(.opacity)
         }
     }

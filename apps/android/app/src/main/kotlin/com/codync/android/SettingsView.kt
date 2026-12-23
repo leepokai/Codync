@@ -41,7 +41,7 @@ import com.codync.android.design.*
     val uri = LocalUriHandler.current
     var confirmStartOver by remember { mutableStateOf(false) }
     var aboutAnalytics by remember { mutableStateOf(false) }
-    CardForm(Modifier.background(Palette.background).statusBarsPadding(), PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = bottomInset)) {
+    CardForm(Modifier.background(Palette.background).statusBarsPadding(), PaddingValues(start = Space.s20, top = Space.s12, end = Space.s20, bottom = bottomInset)) {
         Text(tr("Settings"), Modifier.semantics { heading() }, style = Type.largeTitle.bold, color = Palette.text)
         CardSection {
             row { RowLabel("Show status", "rectangle.stack.fill", chevron = true, modifier = Modifier.plainButton(action = status)) }
@@ -71,7 +71,7 @@ import com.codync.android.design.*
         CardSection(footer = "Which features you use, never your messages, code or files. Helps us spot bugs sooner and make Codync better for you.") {
             row {
                 val analyticsLabel = tr("Share usage analytics")
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                     Text(analyticsLabel, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     IconButton("About usage analytics", "info.circle") { aboutAnalytics = true }
                     Box(Modifier.weight(1f))
@@ -94,7 +94,7 @@ import com.codync.android.design.*
         CardSection {
             row {
                 Row(Modifier.fillMaxWidth().plainButton(enabled = "session" !in state.busy) { confirmStartOver = true },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                     Symbol("arrow.counterclockwise", size = 20.dp, tint = Palette.danger)
                     Text(tr("Start over"), style = Type.body, color = Palette.danger)
                 }

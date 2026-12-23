@@ -24,13 +24,13 @@ public struct ScreenHeader<Leading: View, Title: View, Trailing: View>: View {
     public var body: some View {
         ZStack {
             title.frame(maxWidth: .infinity)
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 leading
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 trailing
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Space.s12)
         .frame(height: 52)
         .background(Palette.background)
     }
@@ -289,7 +289,7 @@ public struct BetaTag: View {
             .font(.caption.weight(.semibold))
             .foregroundStyle(Palette.secondary)
             .padding(.horizontal, Space.s6)
-            .padding(.vertical, 2)
+            .padding(.vertical, Space.s2)
             .background(Palette.bubbleAgent, in: Capsule())
     }
 }

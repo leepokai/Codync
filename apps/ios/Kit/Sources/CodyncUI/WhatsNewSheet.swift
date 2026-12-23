@@ -26,7 +26,7 @@ public struct WhatsNewSheet: View {
     }
 
     private func notes(_ notes: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s6) {
             Text(L10n.tr("Also in this release"))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Palette.text)
@@ -46,7 +46,7 @@ private struct FeatureStory: View {
     let feature: Announcement.Feature
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s10) {
             if let clip = feature.clip {
                 LoopingClip(url: clip)
                     .aspectRatio(16 / 9, contentMode: .fit)
@@ -80,7 +80,7 @@ private struct FeatureStory: View {
                     .environment(\.colorScheme, .dark)
             }
             .buttonStyle(.plain)
-            .padding(8)
+            .padding(Space.s8)
             .accessibilityLabel(L10n.tr("Watch the full video"))
             .trackedLinks(.whatsNewFilm)
         }

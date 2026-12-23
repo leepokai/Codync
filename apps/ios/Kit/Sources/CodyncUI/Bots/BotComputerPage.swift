@@ -9,8 +9,8 @@ struct BotComputerPage: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            VStack(alignment: .leading, spacing: Space.s12) {
                 header
                 ScreenPreview(botId: botId)
             }
@@ -28,13 +28,13 @@ struct BotComputerPage: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             ComputerBadge(model.computer, size: 20)
             Text(model.hostName)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             Text(L10n.tr(model.connectionLabel))
                 .font(.subheadline)
                 .foregroundStyle(Palette.secondary)

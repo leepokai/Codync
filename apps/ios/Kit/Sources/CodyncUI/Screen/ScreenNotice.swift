@@ -24,7 +24,7 @@ struct ScreenNotice: View {
     }
 
     private var notice: some View {
-        VStack(spacing: compact ? 8 : 12) {
+        VStack(spacing: compact ? Space.s8 : Space.s12) {
             if let icon, tap != nil {
                 Image(systemName: icon).font(.system(size: compact ? 30 : 44)).foregroundStyle(.primary)
             } else if let icon {
@@ -39,7 +39,7 @@ struct ScreenNotice: View {
                     .buttonStyle(.secondary)
             }
         }
-        .padding(compact ? 16 : 32)
+        .padding(compact ? Space.s16 : Space.s32)
         .frame(maxWidth: 420)
     }
 }
@@ -92,8 +92,8 @@ struct AgentAtScreen: View {
         Label(L10n.fill(L10n.tr("{name} is using the computer"), ["name": name]), systemImage: "cursorarrow.motionlines")
             .font(.caption.weight(.medium))
             .lineLimit(1)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, Space.s10)
+            .padding(.vertical, Space.s6)
             .background(.ultraThinMaterial, in: Capsule())
     }
 }

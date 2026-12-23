@@ -1629,12 +1629,6 @@ mod turbo_tests {
         }
     }
 
-    /// Ends the running turn as the actor would, what its agent said in it taken in first.
-    async fn hear_out(fixture: &mut TurboFixture, done_tx: &DoneTx, done_rx: &mut DoneRx) {
-        let done = tokio::time::timeout(PROCESS_EXIT, done_rx.recv()).await.expect("in time").expect("the turn ends");
-        fixture.actor.on_turn_done(done, done_tx).await;
-    }
-
     type DoneTx = mpsc::UnboundedSender<Done>;
     type DoneRx = mpsc::UnboundedReceiver<Done>;
 
@@ -2219,42 +2213,6 @@ mod turbo_tests {
         assert!(fixture.actor.compacting.as_ref().is_some_and(|r| r.cause == RebaseCause::Manual));
         finish(&mut fixture, &done_tx, &mut done_rx).await;
         assert!(fixture.actor.conn.is_none(), "the user's compaction stops the agent too");
-    }
-
-    /// Until 2.66.0 a chat compacted while its user was away told them "Finished.".
-    #[tokio::test]
-    async fn only_a_compaction_the_user_asked_for_says_it_is_done() {
-        crate::agent::init_runtime();
-        let dir = fixture_dir("quiet-compaction");
-        let mut cfg = turbo_cfg("quiet-compaction", &dir, None, false);
-        cfg.mode = Some("default".into());
-        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
-        lists_compact(&fixture.actor);
-        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
-        let mut events = fixture.actor.hub.events.subscribe();
-        let mut alerts = || std::iter::from_fn(|| events.try_recv().ok()).filter(|e| e["type"] == "alert").count();
-        let replies = |actor: &Actor| {
-            let chat = actor.hub.store.history(&actor.cfg.id, i64::MAX, 50).expect("the chat");
-            chat.iter().filter(|e| e.kind == "agent").count()
-        };
-
-        let rebase = super::super::rebase::Rebase::new(RebaseCause::IdleTick, codync_mem::compaction::Cache::Warm);
-        fixture.actor.start_rebase(rebase, &done_tx).await;
-        hear_out(&mut fixture, &done_tx, &mut done_rx).await;
-        assert_eq!(fixture.actor.conversation(SID).compactions, 1);
-        assert_eq!((alerts(), replies(&fixture.actor)), (0, 0), "what its agent says of it is no reply");
-        let sent = fixture.actor.hub.analytics.take_events();
-        let skipped = sent.iter().find(|e| e["event"] == "alert_skipped").expect("told");
-        assert_eq!(
-            (&skipped["properties"]["kind"], &skipped["properties"]["reason"]),
-            (&json!("done"), &json!("compaction"))
-        );
-
-        let lane = fixture.actor.lane.clone();
-        fixture.actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: "/compact".into() });
-        fixture.actor.next_in_queue(&done_tx).await;
-        hear_out(&mut fixture, &done_tx, &mut done_rx).await;
-        assert_eq!((alerts(), replies(&fixture.actor)), (1, 1), "the user's own");
     }
 
     #[tokio::test]

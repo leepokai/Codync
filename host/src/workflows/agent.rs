@@ -12,6 +12,9 @@ use rusqlite::params;
 use serde_json::json;
 use std::time::Duration;
 
+/// How much of a reply that missed its schema its step is asked again with, in characters.
+const MAX_REPLY_AGAIN: usize = 20_000;
+
 pub struct Prepared {
     pub lane: Lane,
     pub prompt: String,
@@ -22,7 +25,7 @@ pub struct Prepared {
 pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
     let Some(row) = hub.store.with_immediate(|tx| {
         tx.query_row(
-            "SELECT s.status, s.input, s.workflow_id, s.run_id, r.graph_json, w.title, s.node_id, COALESCE(s.bot_id, ''), COALESCE(r.exec, ''), COALESCE(s.passes, 1), COALESCE(s.error, ''), COALESCE(w.owner_bot_id, '')
+            "SELECT s.status, s.input, s.workflow_id, s.run_id, r.graph_json, w.title, s.node_id, COALESCE(s.bot_id, ''), COALESCE(r.exec, ''), COALESCE(s.passes, 1), COALESCE(s.error, ''), COALESCE(w.owner_bot_id, ''), COALESCE(s.output, ''), COALESCE(s.schema_json, '')
              FROM workflow_steps s
              LEFT JOIN workflow_runs r ON r.id = s.run_id
              JOIN workflows w ON w.id = s.workflow_id
@@ -42,6 +45,8 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
                     r.get::<_, i64>(9)?,
                     r.get::<_, String>(10)?,
                     r.get::<_, String>(11)?,
+                    r.get::<_, String>(12)?,
+                    r.get::<_, String>(13)?,
                 ))
             },
         )
@@ -64,15 +69,12 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
             run::fail_step(hub, step_id, "Choose a bot for this step")?;
             return Ok(None);
         }
-        let prompt = if row.9 >= 2 {
-            format!("The last reply didn't match the schema:\n{}\n\nReply with only the JSON value.", row.10)
-        } else if row.1.trim().is_empty() {
+        if row.1.trim().is_empty() {
             run::fail_step(hub, step_id, "The step didn't include a prompt")?;
             return Ok(None);
-        } else {
-            row.1.clone()
-        };
-        let prompt = frame_prompt(hub, &row.11, bot, &row.5, &prompt, "", row.9 < 2);
+        }
+        let prompt = if row.9 >= 2 { ask_again(&row.1, &row.12, &row.10, &row.13) } else { row.1.clone() };
+        let prompt = frame_prompt(hub, &row.11, bot, &row.5, &prompt, "", true);
         let lane = Lane::main(bot);
         let turn = hub.store.max_turn(bot) + 1;
         let data = json!({"text": format!("Workflow · {}", row.5), "workflowId": row.2, "workflowTitle": row.5, "runId": row.3, "stepId": step_id, "notice": "workflow"});
@@ -106,6 +108,16 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
     let prompt = frame_prompt(hub, &row.11, &bot, &row.5, task, incoming, false);
     let _ = turn;
     Ok(Some(Prepared { lane, prompt, timeout: STEP_TIMEOUT }))
+}
+
+/// Asks for a script step again whose `reply` didn't match its `schema`, and `why`. It says all of it, whoever answers:
+/// the agent that gave that reply may have run out since, and the next one in the bot's list never saw the step.
+fn ask_again(step: &str, reply: &str, why: &str, schema: &str) -> String {
+    let short: String = reply.chars().take(MAX_REPLY_AGAIN).collect();
+    let cut = if short.len() < reply.len() { "\n[…]" } else { "" };
+    format!(
+        "{step}\n\nThis step was answered once already, but the reply didn't match the schema: {why}.\n\nThe reply:\n{short}{cut}\n\nThe schema:\n{schema}\n\nReply with only the JSON value."
+    )
 }
 
 /// A step prompt names another bot when this workflow belongs to one, and treats the trigger
@@ -233,9 +245,13 @@ fn schema_followup(hub: &Hub, step_id: &str, output: Option<&str>) -> Result<Opt
     else {
         return Ok(None);
     };
-    if schema.is_empty() || super::script_run::schema_ok(&schema, output.unwrap_or("")) {
+    if schema.is_empty() {
         return Ok(None);
     }
+    let Some(why) = super::script_run::schema_miss(&schema, output.unwrap_or("")) else { return Ok(None) };
+    let asked = if passes >= 2 { "again" } else { "once" };
+    let properties = serde_json::Map::from_iter([("asked".into(), asked.into())]);
+    crate::analytics::capture(hub, crate::analytics::Event::WorkflowStepMismatched, properties);
     let now = now_ms();
     if passes >= 2 {
         hub.store.with_immediate(|tx| {
@@ -250,7 +266,7 @@ fn schema_followup(hub: &Hub, step_id: &str, output: Option<&str>) -> Result<Opt
     hub.store.with_immediate(|tx| {
         tx.execute(
             "UPDATE workflow_steps SET status = 'running', passes = 2, error = ?2, ended_at = NULL, updated_at = ?3 WHERE id = ?1",
-            params![step_id, "The last reply didn't match the schema", now],
+            params![step_id, why, now],
         )?;
         Ok(())
     })?;

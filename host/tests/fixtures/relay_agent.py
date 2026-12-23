@@ -21,7 +21,8 @@ the login's other windows with room) and fails with the usage-limit error. Every
 `<name>.jsonl` in its folder. While `<name>.nostart` exists, it quits as it starts, saying it needs signing in.
 While `<name>.unreachable` exists, every prompt fails the way Claude's adapter (0.114) reports an API it can't reach:
 the network down, or a firewall in the way. While `<name>.authtext` exists, every prompt fails with an internal error
-whose text alone says it's about signing in (no ACP code, no category)."""
+whose text alone says it's about signing in (no ACP code, no category). It answers with the text in `<name>.says`
+instead when that is there; `<name>.last` makes its next answer the last before its limit (`<name>.limit`)."""
 
 import json
 import os
@@ -184,7 +185,13 @@ for line in sys.stdin:
                 update(sid, {"sessionUpdate": "tool_call", **tool, "content": [diff]})
             if os.path.exists(f"{NAME}.window"):
                 update(sid, {"sessionUpdate": "usage_update", "used": 1000, "size": 100000})
-            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"{NAME} answered"}})
+            says = f"{NAME} answered"
+            if os.path.exists(f"{NAME}.says"):
+                with open(f"{NAME}.says", encoding="utf-8") as f:
+                    says = f.read()
+            if os.path.exists(f"{NAME}.last"):
+                os.rename(f"{NAME}.last", f"{NAME}.limit")
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": says}})
             send({"id": message["id"], "result": {"stopReason": "end_turn"}})
     else:
         send({"id": message["id"], "error": {"code": -32601, "message": "not supported"}})

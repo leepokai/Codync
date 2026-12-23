@@ -32,8 +32,10 @@ use tokio::sync::mpsc;
 const LINE_CARRIED: usize = 8_000;
 /// Chat messages read for a recap or a catch-up.
 const READ: i64 = 120;
-/// What the next agent hears when the one before failed in a turn it began by itself.
+/// What a thread's next agent hears when the one before failed in a turn it began by itself.
 const OWN_TURN_NOTE: &str = "The work run in the background ended, and the agent before you stopped while answering it. Check what it left and finish the task; your last message is the report.";
+/// The same in a bot's own chat, whose agent also begins one for a message of another of the user's sessions.
+const CHAT_OWN_TURN_NOTE: &str = "The agent before you began a turn by itself, about work it had left in the background or a message from another session, and stopped during it. Check what came of it and tell the user; your last message is the reply. If there is nothing worth telling them, return exactly (pass).";
 
 /// The context window the agent on `login` last reported in `bot`'s own chat, in tokens (`note_agent_window`).
 /// Deleted with the bot's other `fallback.` records.
@@ -67,12 +69,12 @@ struct Attempt {
 impl Attempt {
     /// Whether it is a turn the agent began by itself (`relay_own_turn`), also once a message joined it.
     fn own_turn(&self) -> bool {
-        self.text.starts_with(&own_turn_note())
+        [true, false].iter().any(|&thread| self.text.starts_with(&own_turn_note(thread)))
     }
 }
 
-fn own_turn_note() -> String {
-    prompt::note(NoteKind::ReportDue, OWN_TURN_NOTE)
+fn own_turn_note(thread: bool) -> String {
+    prompt::note(NoteKind::ReportDue, if thread { OWN_TURN_NOTE } else { CHAT_OWN_TURN_NOTE })
 }
 
 /// The running turn's place in the chain.
@@ -205,8 +207,8 @@ impl Actor {
         fallback::first_step(&self.hub.store, &self.base, now, |key| self.passed(key))
     }
 
-    /// A turn the agent began by itself: no prompt of its own to send again, so a thread's next agent is asked for the
-    /// report instead. A bot's chat owes none: the turn ends as it failed.
+    /// A turn the agent began by itself: no prompt of its own to send again, so the next agent is asked to check what
+    /// was left and report instead. It stays this turn, so what holds it (`turn_carried`) holds the next agent too.
     pub(super) fn relay_own_turn(&mut self) {
         self.relay.tried.clear();
         self.relay.failed.clear();
@@ -215,11 +217,8 @@ impl Actor {
         self.relay.held = None;
         self.relay.new_attempt();
         self.relay.line = None;
-        self.relay.attempt = self.cfg.is_thread().then(|| Attempt {
-            lane: self.lane.clone(),
-            entries: Vec::new(),
-            text: own_turn_note(),
-        });
+        let text = own_turn_note(self.cfg.is_thread());
+        self.relay.attempt = Some(Attempt { lane: self.lane.clone(), entries: Vec::new(), text });
     }
 
     /// A turn of before the host restarted, taken over or resumed: as it was, so it can still move on.

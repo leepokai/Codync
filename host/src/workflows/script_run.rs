@@ -1059,14 +1059,20 @@ pub fn is_script_run(store: &crate::store::Store, run_id: &str) -> bool {
         .is_some_and(|exec| exec == "script")
 }
 
-pub fn schema_ok(schema: &str, output: &str) -> bool {
-    let Ok(schema) = serde_json::from_str::<Value>(schema) else { return false };
-    let Ok(value) = serde_json::from_str::<Value>(output) else { return false };
-    matches_schema(&schema, &value)
+/// Why a step's reply `output` doesn't match its `schema`, for the bot asked again; `None` when it does.
+pub fn schema_miss(schema: &str, output: &str) -> Option<String> {
+    let Ok(schema) = serde_json::from_str::<Value>(schema) else {
+        return Some("The schema itself can't be read".into());
+    };
+    match serde_json::from_str::<Value>(output) {
+        Ok(value) => value_miss(&schema, &value, "The value"),
+        Err(error) => Some(format!("It isn't JSON alone ({error})")),
+    }
 }
 
-fn matches_schema(schema: &Value, value: &Value) -> bool {
-    let Some(obj) = schema.as_object() else { return true };
+/// Why `value`, which the reader knows as `at`, doesn't match `schema`: the first thing found.
+fn value_miss(schema: &Value, value: &Value, at: &str) -> Option<String> {
+    let obj = schema.as_object()?;
     if let Some(kind) = obj.get("type").and_then(Value::as_str) {
         let ok = match kind {
             "object" => value.is_object(),
@@ -1078,40 +1084,41 @@ fn matches_schema(schema: &Value, value: &Value) -> bool {
             _ => false,
         };
         if !ok {
-            return false;
+            return Some(format!("{at} isn't of type {kind}"));
         }
     }
     if let Some(choices) = obj.get("enum").and_then(Value::as_array)
-        && !choices.iter().any(|choice| choice == value)
+        && !choices.contains(value)
     {
-        return false;
+        return Some(format!("{at} isn't one of {}", Value::from(choices.clone())));
     }
     if let Some(items) = obj.get("items") {
-        let Some(array) = value.as_array() else { return false };
-        if array.iter().any(|item| !matches_schema(items, item)) {
-            return false;
+        let Some(array) = value.as_array() else { return Some(format!("{at} isn't of type array")) };
+        let miss = |(i, item)| value_miss(items, item, &format!("Item {i} of {}", lower(at)));
+        if let Some(why) = (1..).zip(array).find_map(miss) {
+            return Some(why);
         }
     }
-    if let Some(required) = obj.get("required").and_then(Value::as_array) {
-        let Some(object) = value.as_object() else { return false };
-        if required.iter().any(|key| key.as_str().is_some_and(|key| !object.contains_key(key))) {
-            return false;
-        }
+    let required = obj.get("required").and_then(Value::as_array);
+    let props = obj.get("properties").and_then(Value::as_object);
+    if required.is_none() && props.is_none() {
+        return None;
     }
-    if let Some(props) = obj.get("properties").and_then(Value::as_object) {
-        let Some(object) = value.as_object() else { return false };
-        if object.keys().any(|key| !props.contains_key(key)) {
-            return false;
-        }
-        for (key, prop) in props {
-            if let Some(item) = object.get(key)
-                && !matches_schema(prop, item)
-            {
-                return false;
-            }
-        }
+    let Some(object) = value.as_object() else { return Some(format!("{at} isn't of type object")) };
+    let missing = required.into_iter().flatten().filter_map(Value::as_str).find(|key| !object.contains_key(*key));
+    if let Some(key) = missing {
+        return Some(format!("{at} has no \"{key}\""));
     }
-    true
+    let props = props?;
+    if let Some(key) = object.keys().find(|key| !props.contains_key(*key)) {
+        return Some(format!("{at} has \"{key}\", which the schema doesn't"));
+    }
+    props.iter().find_map(|(key, prop)| value_miss(prop, object.get(key)?, &format!("\"{key}\" in {}", lower(at))))
+}
+
+/// [`value_miss`]'s name for a value, inside a sentence.
+fn lower(at: &str) -> String {
+    at.replacen("The value", "the value", 1).replacen("Item", "item", 1)
 }
 
 pub fn start_script(

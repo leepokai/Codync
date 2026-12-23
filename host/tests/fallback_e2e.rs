@@ -1572,3 +1572,27 @@ async fn antigravity_thread_mid_turn_quota_falls_back_to_codex_instead_of_finish
     assert!(standin_log.contains("CI checks still running."), "{standin_log}");
     assert!(!standin_log.contains("Individual quota reached"), "{standin_log}");
 }
+
+/// A turn the host starts in the bot's chat with no message of the user's (here a follow-up the bot set) moves to the
+/// next agent too, which hears what it was about.
+#[tokio::test]
+async fn a_follow_up_out_of_usage_moves_to_the_next_agent() {
+    let mut host = Host::start().await;
+    let bot = relay_bot(&host).await;
+    let fallbacks = json!([{"backend": "codex", "command": agent("standin")}]);
+    host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
+    host.reply(&bot, "Watch the build").await;
+    let note = json!({"minutes": 1, "note": "Check the build"});
+    host.call("routineCall", json!({"botId": bot, "name": "follow_up", "arguments": note})).await;
+    std::fs::write(host.workspace(&bot).join("primary.limit"), "").expect("write the flag file");
+    // It came due while the computer was off.
+    host.restart(|home| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the host's store");
+        let due = "UPDATE kv SET v = json_set(v, '$.follow_ups[0].at', 0) WHERE k = 'routines.v1'";
+        assert_eq!(db.execute(due, []).expect("write the host's store"), 1);
+    })
+    .await;
+    wait_for(&host, &bot, "the fallback's reply", |e| e["data"]["text"] == "standin answered").await;
+    let heard = last_prompt(&host, &bot, "standin");
+    assert!(heard.contains("Check the build") && heard.contains("Watch the build"), "{heard}");
+}

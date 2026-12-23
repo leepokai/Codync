@@ -207,7 +207,8 @@ for it. One that begins before the running turn is over goes on as part of that 
 
 - The chat's agent is asked only for these turns (`Background::OwnTurns`, `_meta.codync.ownTurns`), not for the list of
   its background work: that is a thread's ([work](work.md#background-work-its-agent-reports)), whose task waits on it.
-- When such a turn fails, the chat says why; no fallback agent takes it over, since there is no message to send again.
+- When such a turn fails for a reason that moves on (a usage limit, say), the bot's next agent takes it over: with no
+  message to send again, it is asked to check what came of the work and tell the user ([the chain](agent-fallback.md)).
 - `thread_agent_turn` (`chat: bot`) counts them; `own_turn_unshown` is one no chat showed, because it began in another
   of the bot's sessions (a routine's run) or while a turn of another session ran.
 

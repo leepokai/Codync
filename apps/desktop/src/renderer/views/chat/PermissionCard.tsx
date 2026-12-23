@@ -280,7 +280,7 @@ function RequestLine({ row, words, mark, open, onClick, children }: {
   const ref = useRequestLineOverflow(row, words.text)
   return (
     <Action ref={ref} className="request-line" aria-expanded={open} title={words.source ?? undefined} onClick={onClick}>
-      {mark}
+      <span className="request-line-mark">{mark}</span>
       <Text size="subheadline" mono={words.code} tone="secondary" truncate className="request-line-words">{words.text}</Text>
       {children}
       <span className={`disclosure-chevron${open ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
@@ -318,10 +318,12 @@ function SettledRequest({ entry, hostName, result }: { entry: Entry; hostName: s
   const output = result?.output && result.output !== d.error ? result.output : null
   const rest = (!bare && !!(params || text)) || !!output || !!result?.diffs?.length
   const folder = d.cwd?.split('/').filter(Boolean).pop()
-  const caption = [requestEnding(d, tr), relativeTime.time(entry.createdAt), hostName, d.thread?.title ?? folder].filter(Boolean).join(' · ')
+  const computer = toolComputer(d)
+  const caption = [requestEnding(d, tr), relativeTime.time(entry.createdAt), computer ?? hostName, d.thread?.title ?? folder].filter(Boolean).join(' · ')
   return (
     <div className="agent-inset">
       <RequestLine row="single" words={line} mark={<ToolMark data={d} size={12} fallback={requestIcon(d.toolKind, d.title)} />} open={open} onClick={() => toggle(1)}>
+        {computer ? <Text size="subheadline" tone="tertiary">{computer}</Text> : null}
         {diffs.length ? <DiffCounts diffs={diffs} /> : null}
         {state ? <LineEnd text={tr(STATE_WORDS[state])} state={state} /> : null}
       </RequestLine>

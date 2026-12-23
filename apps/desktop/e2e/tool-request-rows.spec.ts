@@ -41,6 +41,8 @@ test('answered requests in a row are one line that says what ran, and each opens
     await animationsDone(page.locator('.reveal'))
     await page.screenshot({ path: test.info().outputPath('rows.png') })
 
+    const starts = await rows.locator('.request-line-words').evaluateAll((words) => words.map((w) => Math.round(w.getBoundingClientRect().left)))
+    expect(new Set(starts).size, 'the words line up whatever their mark').toBe(1)
     await rows.nth(0).click()
     const detail = page.locator('.request-detail')
     await expect(detail.getByText('npm test -- --shard 1/2')).toHaveCount(1)

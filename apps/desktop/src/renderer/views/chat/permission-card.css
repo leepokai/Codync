@@ -33,6 +33,12 @@
   flex: 0 1 auto;
   min-width: 0;
 }
+/* Marks differ in width; the words after them line up. */
+.request-line-mark {
+  display: flex;
+  justify-content: center;
+  width: 16px;
+}
 /* Its words give way with an ellipsis; what stands out and the chevron stay beside them. */
 .request-line-end,
 .request-line-counts {

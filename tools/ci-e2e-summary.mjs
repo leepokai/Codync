@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // One e2e shard's result as Markdown for its job summary ($GITHUB_STEP_SUMMARY), so a failure shows on the pull
-// request's checks page without opening the log (docs/guides/test-stack.md#in-ci):
+// request's checks page without opening the log (docs/guides/test-stack/desktop-in-ci/shards.md):
 //
 //   node tools/ci-e2e-summary.mjs --title "Android emulator · 3 of 6" --maestro <results.jsonl> --artifact android-e2e-shard-3
 //   node tools/ci-e2e-summary.mjs --title "Desktop Linux · 1 of 2" --playwright <report.json> [<report.json> …]
-//   --burn-in: every run of a test counts (docs/guides/test-stack.md#burn-in), none is a retry.
+//   --burn-in: every run of a test counts (docs/guides/test-stack/burn-in.md), none is a retry.
 //   --job-status <the job's status so far> keeps a job that failed outside these results from reading as passed.
 //
 // Maestro's results are the lines tools/maestro-run.mjs --results appends (one per flow and attempt); Playwright's are

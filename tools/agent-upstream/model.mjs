@@ -43,6 +43,14 @@ export function toolCall(request, name, args) {
   return call(tool, { ...ownFields(tool.function.parameters), ...args });
 }
 
+/** A call of the agent's own tool that reads `file` (Claude Code's Read, OpenCode's read, Antigravity's read_file). */
+export function readCall(request, file) {
+  const name = /^(read|read_file|view_file)$/iu;
+  const props = (request.tools ?? []).find((t) => name.test(t.function.name))?.function.parameters?.properties ?? {};
+  const key = ["file_path", "filePath", "AbsolutePath", "Path"].find((k) => k in props) ?? "path";
+  return toolCall(request, name, { [key]: file });
+}
+
 /** The fields an agent adds to every tool for itself, filled where its schema has them (`agy acp` requires
  * `toolSummary` on MCP tools too). */
 function ownFields(schema) {

@@ -32,7 +32,7 @@ codync-screen-protocol = { path = "crates/screen-protocol" }
 # on the crate's default), rustls has no default provider, so `main` installs one.
 codync-network = { path = "crates/network", default-features = false, features = ["tls-aws-lc-rs"] }
 clap = { version = "4.6.7", features = ["derive", "env"] }
-croner = "3"
+croner = "5"
 crossterm = { version = "0.29", features = ["event-stream"] }
 dirs = "7.0.0"
 # A real path without Windows' `\\?\` prefix, as other programs key folders (Codex's trusted projects).
@@ -76,13 +76,15 @@ toml_edit = { version = "0.25.15", default-features = false, features = ["parse"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 unicode-width = "0.2"
+# Bare web addresses in a reply (the terminal UI underlines them), with GFM's trailing punctuation rule.
+linkify = "0.12.0"
 url = "2.5.8"
 uuid = { version = "1.26.1", features = ["v4", "v7"] }
 x-wing = "0.1.1"
 
 zeroize = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-resvg = { version = "0.49", default-features = false }
+resvg = { version = "0.51", default-features = false }
 zip = { version = "9.2.0", default-features = false, features = ["deflate"] }
 listeners = "0.6.1"
 mdns-sd = "0.21.7"

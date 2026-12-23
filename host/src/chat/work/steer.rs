@@ -57,6 +57,7 @@ fn waiting<'a>(tasks: &'a mut [Task], id: &str) -> Result<&'a mut Task> {
 /// Closes the work of the threads that gave their task up, then looks over the box.
 fn settle(hub: &Arc<Hub>, bot: &str, released: Option<String>) {
     if let Some(thread) = released {
+        super::thread::answers_left(hub, &thread);
         // Its turn's end clears it away; with no turn running, the dispatcher does at once.
         let _ = hub.stop_bot(&thread);
     }

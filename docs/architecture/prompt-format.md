@@ -202,12 +202,13 @@ Moving every prompt over took four changes, all built:
    format under headings.
 
 No client parses any of this text (they tell host messages apart by `from == "host"`), so the format change needs no
-`minApp`. A thread's brief is stored as text and shown as sent in its *What it was told* section, tags included: that
-section is there to show exactly what the agent read (as the handoff notices show their `<handoff>`), and the tags
-name what each part is (`task_brief title`, `user_words when`). What the chat shows the user stays plain: a login or
-connection note the chat shows is saved as written and tagged only on its way to the agent, a call's words ride
-in the message's `callWords`, not its text, and a later host entry a thread quotes where it happened (the
-report-due note, the next task's brief) saves its words as `text` and what the agent hears in `told`.
+`minApp`. A thread's brief is stored as text and, where no [conversation has
+it](../features/work.md#whose-words-a-thread-got), shown as sent in its *What it was told* section, tags included:
+that section is there to show exactly what the agent read (as the handoff notices show their `<handoff>`), and the
+tags name what each part is (`task_brief title`, `user_words when`). What the chat shows the user stays plain: a login
+or connection note the chat shows is saved as written and tagged only on its way to the agent, a call's words ride in
+the message's `callWords`, not its text, and a later host entry a thread quotes where it happened (the report-due
+note, the next task's brief) saves its words as `text` and what the agent hears in `told`.
 
 A finished-task question uses `thread_message` in the answering fork. Its answer goes to the asking side as `bot_reply`. Only the asking conclusion enters the home prompt. A direct user turn in a thread uses `in_thread` and replies locally. See [routing](../features/conversations.md#sending-a-message).
 

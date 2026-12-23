@@ -103,12 +103,21 @@ pub enum Reported {
         provider: Option<Provider>,
     },
     SignedOut,
+    /// A secret the desktop app keeps at rest wasn't kept (once per run): it signs in again after a restart.
+    SecretNotKept {
+        kind: SecretKind,
+        reason: NotKept,
+    },
     ContinuedWithoutAccount,
     StarPromptAnswered {
         ask: Ask,
         starred: bool,
     },
     LinkOpened {
+        link: Link,
+    },
+    /// No app opened a link the desktop app handed to the system.
+    LinkOpenFailed {
         link: Link,
     },
     ScreenViewed {
@@ -166,11 +175,14 @@ pub enum Reported {
         /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
         found: bool,
     },
-    /// The way into two bots' conversation was clicked in the desktop app.
+    /// The way into two bots' conversation was opened in the desktop app or the terminal.
     ConversationOpened {
         from: ConversationFrom,
-        /// Whether the conversation was still there and opened.
+        /// Whether the conversation was still there and opened; without it, a settled one's conclusion opens in place.
         found: bool,
+        /// Its row said it had settled, so it opened at its conclusion.
+        #[serde(default)]
+        concluded: bool,
     },
     /// A routine's line in the chat was opened (desktop click).
     RoutineNoticeOpened {
@@ -309,6 +321,8 @@ pub enum Reported {
         confirmed: bool,
     },
     WhatsNewShown,
+    /// A save would have overwritten an edit undone while that save was in flight.
+    SettingsUndoPreserved,
     IslandCompositionReset,
     /// A message's right-click or hover Copy on the desktop copied the text selected in it or the whole message
     /// (`selection` is new in 2.57.3: before #758's fix, Copy ignored the selection).
@@ -379,6 +393,10 @@ pub enum Reported {
     },
     /// The desktop's Codync Cloud computer stayed behind its `minHost` for the whole wait for its update (#802).
     CloudUpdateStalled,
+    /// The desktop's channel to a Codync Cloud computer gave up on its relay socket (#1459).
+    RelaySocketDropped {
+        cause: RelaySocketDrop,
+    },
     /// A change waited over 5 s for the desktop window to take it in (once per run): the window can't keep up, or hung.
     /// Bots writing faster than it drew left it answering nothing until 2.64.0. A connection's catch-up and a sleep
     /// don't count from 2.65.0, which adds `catch_up`: the change came in while a catch-up was still being taken in.
@@ -688,6 +706,26 @@ pub enum AccessPage {
     Other,
 }
 
+/// A secret the desktop app keeps at rest (`sealed-file`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretKind {
+    Session,
+    DeviceKey,
+    #[serde(other)]
+    Other,
+}
+
+/// Why a secret wasn't kept: no OS encryption on this computer, or its saved copy couldn't be unsealed (deleted).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotKept {
+    NoEncryption,
+    Unreadable,
+    #[serde(other)]
+    Other,
+}
+
 /// Which time the GitHub star sheet asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -716,6 +754,8 @@ pub enum Link {
     PullRequest,
     /// A web or mail link in a chat reply's Markdown.
     Markdown,
+    /// A web address written out bare in a chat reply.
+    BareUrl,
     #[serde(other)]
     Other,
 }
@@ -828,7 +868,6 @@ pub enum Screen {
     Bots,
     State,
     Chat,
-    Trace,
     BotDetails,
     BotComputer,
     /// The details panel's Browser tab (desktop).
@@ -864,6 +903,8 @@ pub enum Screen {
 pub enum PreviewFrom {
     Address,
     DevServer,
+    /// A reply's link, from its menu.
+    Link,
     #[serde(other)]
     Other,
 }
@@ -1206,6 +1247,17 @@ pub enum VersionNeeds {
     Other,
 }
 
+/// Why the desktop gave up on a relay socket: `silent`, nothing heard past its heartbeat's limit; `wake`, dropped when
+/// the computer woke from sleep, in case it was half-open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelaySocketDrop {
+    Silent,
+    Wake,
+    #[serde(other)]
+    Other,
+}
+
 /// What the apps do with a dev server on their own (the host's methods report the rest).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1411,11 +1463,17 @@ mod tests {
             (json!({"event": "signed_in", "app": "desktop", "provider": "github"}), Event::SignedIn),
             (json!({"event": "signed_out", "app": "desktop"}), Event::SignedOut),
             (
+                json!({"event": "secret_not_kept", "app": "desktop", "kind": "device_key", "reason": "no_encryption"}),
+                Event::SecretNotKept,
+            ),
+            (
                 json!({"event": "star_prompt_answered", "app": "desktop", "ask": "second", "starred": true}),
                 Event::StarPromptAnswered,
             ),
             (json!({"event": "link_opened", "app": "desktop", "link": "install_command"}), Event::LinkOpened),
             (json!({"event": "link_opened", "app": "desktop", "link": "markdown"}), Event::LinkOpened),
+            (json!({"event": "link_opened", "app": "desktop", "link": "bare_url"}), Event::LinkOpened),
+            (json!({"event": "preview_opened", "app": "desktop", "from": "link"}), Event::PreviewOpened),
             (json!({"event": "dev_server_action", "app": "desktop", "action": "open"}), Event::DevServerAction),
             (json!({"event": "voice_note_played", "app": "desktop", "outcome": "played"}), Event::VoiceNotePlayed),
             (
@@ -1458,7 +1516,7 @@ mod tests {
             ),
             (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
             (
-                json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": true}),
+                json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": false, "concluded": true}),
                 Event::ConversationOpened,
             ),
             (json!({"event": "routine_notice_opened", "app": "desktop", "count": 13}), Event::RoutineNoticeOpened),
@@ -1526,6 +1584,7 @@ mod tests {
                 Event::MemoryBothOnAnswered,
             ),
             (json!({"event": "whats_new_shown", "app": "tui"}), Event::WhatsNewShown),
+            (json!({"event": "settings_undo_preserved", "app": "desktop"}), Event::SettingsUndoPreserved),
             (json!({"event": "island_composition_reset", "app": "desktop"}), Event::IslandCompositionReset),
             (json!({"event": "message_copied", "app": "desktop", "part": "selection"}), Event::MessageCopied),
             (
@@ -1559,6 +1618,8 @@ mod tests {
                 Event::ChannelVersionRefused,
             ),
             (json!({"event": "cloud_update_stalled", "app": "desktop"}), Event::CloudUpdateStalled),
+            (json!({"event": "relay_socket_dropped", "app": "desktop", "cause": "silent"}), Event::RelaySocketDropped),
+            (json!({"event": "relay_socket_dropped", "app": "desktop", "cause": "wake"}), Event::RelaySocketDropped),
             (json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12}), Event::WindowFellBehind),
             (
                 json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12, "catch_up": false}),
@@ -1638,6 +1699,14 @@ mod tests {
             assert_eq!(name, event.name(), "the catalog name");
             assert_eq!(read_json(&body), Some((event, expected)), "{body}");
         }
+    }
+
+    #[test]
+    fn a_link_no_app_opened_is_reported_with_its_kind() {
+        let body = json!({"event": "link_open_failed", "app": "desktop", "link": "bare_url"});
+        let (event, properties) = read_json(&body).expect("a known event");
+        assert_eq!(event.name(), "link_open_failed");
+        assert_eq!(properties, json!({"app": "desktop", "link": "bare_url"}));
     }
 
     /// The desktop's plan panel reported these from 2.59.0 on, and the host refused both as unknown events.

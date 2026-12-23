@@ -22,7 +22,7 @@ test('the Extensions title leads with its rail icon, the computer capsule beside
       expect(t.x + t.width).toBeLessThanOrEqual(c.x + 1)
       for (const b of [i, c]) expect(Math.abs(b.y + b.height / 2 - (t.y + t.height / 2))).toBeLessThan(4)
       await expect(capsule).toHaveClass(/choice-picker|market-computer/)
-      await shoot(appPage(page).locator('.market-heading'), process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/extensions-heading-${scheme}.png` : undefined)
+      if (process.env.SHOT_DIR) await shoot(appPage(page).locator('.market-heading'), `${process.env.SHOT_DIR}/extensions-heading-${scheme}.png`)
     }
   } finally {
     await page.emulateMedia({ colorScheme: null })

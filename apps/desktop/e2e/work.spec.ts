@@ -310,7 +310,7 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     await expect(chip).toContainText('e2e-thread-model-2')
     expect((await api<{ bot: { model?: string | null } }>(page, 'updateBot', { id: botId })).bot.model ?? null).not.toBe('e2e-thread-model-2')
     await page.keyboard.press('Escape')
-    await expect(thread.getByRole('button', { name: `From ${name} Allow`, exact: true })).toBeVisible()
+    await expect(thread.getByRole('button', { name: `From ${name}`, exact: true })).toBeVisible()
     await expect(thread.locator('.work-thread-told')).toHaveCount(0)
     await expect(thread.locator('.transcript')).not.toContainText(HOLD)
     await expect(thread.getByRole('textbox', { name: 'Message this thread' })).toBeVisible()
@@ -771,6 +771,41 @@ test("a thread's choice card and the file it shares say they come from the bot's
     // The file the thread shares afterwards is the bot's message, marked the same way.
     await expect(page.locator('.message.agent', { has: page.locator('.file-message') }).locator('.thread-line')).toHaveText('Work · Pick one')
     await expect(capsule(page)).toHaveCount(0)
+  } finally {
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test("an option pressed on a working thread's card waits on that card, in the chat and in the thread, and is no message there", async () => {
+  const { browser, page } = await attach()
+  const name = `Work choice waits e2e ${Date.now()}`
+  const waits = 'The bot reads it once this turn ends'
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, name)
+    // The thread asks `Which?` and works on; its agent takes nothing into a running turn.
+    await addWork(page, botId, 'Pick one', `ASK ${HOLD}`)
+    const card = page.locator('.transcript:not(.thread-chat .transcript) .decision-card', { hasText: 'Which?' })
+    await card.getByRole('button', { name: 'B', exact: true }).click()
+    await expect(card.locator('.decision-outcome')).toHaveText('B')
+    await expect(card).toContainText(waits)
+
+    const details = await openDetailsFromCapsule(page)
+    const thread = await openThread(details, row(details, 'Threads', 'Pick one'))
+    await expect(thread.locator('.decision-card', { hasText: 'Which?' })).toContainText(waits)
+    // What the user writes there after it is the only message that waits.
+    await typeInThread(details, 'and the docs')
+    const queued = thread.locator('.work-thread-mine[data-message-status="queued"]')
+    await expect(queued).toHaveCount(1)
+    await expect(queued).toContainText('and the docs')
+
+    // Its turn ends by itself: the thread reads the option, then the message.
+    writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-e2e'), '')
+    await expect(thread).toContainText('Thread B: same session')
+    await expect(thread).toContainText('Thread and the docs: same session')
+    await expect(queued).toHaveCount(0)
+    await expect(card).not.toContainText(waits)
   } finally {
     await cleanUp(page, botId)
     await browser.close()
@@ -1347,7 +1382,7 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     // In its thread they read as what it was told, not as the user's message waiting with Send now.
     const details = await openDetailsFromCapsule(page)
     const thread = await openThread(details, row(details, 'Threads', 'Audit the repo'))
-    await expect(thread.getByRole('button', { name: `2 messages with ${name} Allow`, exact: true })).toBeVisible()
+    await expect(thread.getByRole('button', { name: `2 messages with ${name}`, exact: true })).toBeVisible()
     await expect(thread.locator('.work-thread-quote', { hasText: 'and the tests' })).toHaveCount(0)
     await expect(thread.locator('.work-thread-mine', { hasText: 'and the tests' })).toHaveCount(0)
     await closeThread(details)

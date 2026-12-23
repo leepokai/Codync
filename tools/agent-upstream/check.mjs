@@ -102,8 +102,9 @@ async function runAgent(backend, mode, scenarios, server, real) {
   const asked = [];
   const mock = new LLMock({ port: 0, responsesTools: "extended" });
   // Each scenario answers its own mark; a request of none (titles, summaries) gets "ok".
-  // Every request's mark and model first (a predicate that never matches), for scenarios that check what reached the model.
-  mock.on({ predicate: (request) => void asked.push({ mark: turnOf(request).mark, model: request.model }) }, () => ({ content: "never" }));
+  // Every request's mark, model and text as the agent sent it (aimock's shape leaves some out: Claude Code's list of
+  // skills) first, in a predicate that never matches, for scenarios that check what reached the model.
+  mock.on({ predicate: (request, sent) => void asked.push({ mark: turnOf(request).mark, model: request.model, raw: sent?.raw ?? "" }) }, () => ({ content: "never" }));
   // The longest match: one scenario's mark may open another's (`mcp`, `mcp-approval`).
   const longest = scenarios.toSorted((a, b) => b.mark.length - a.mark.length);
   const of = (request) => {
@@ -151,13 +152,13 @@ async function runAgent(backend, mode, scenarios, server, real) {
   };
   try {
     for (const dir of [home, data]) mkdirSync(dir, { recursive: true });
-    const own = { ...withoutCredentials(process.env), HOME: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev", CODYNC_AGENT_SHIMS: "off" };
+    const own = { ...withoutLogins(process.env), HOME: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev", CODYNC_AGENT_SHIMS: "off" };
     const base = server === "registry" ? withOldCli(backend, own, path.join(root, "old-cli")) : own;
     env = real
       ? { ...base, [real.key]: process.env[real.key] }
       : { ...base, ...pointAtMock(backend, { url: mock.url, home, env: base }) };
     await startHost();
-    // A real agent has no download to wait out (its CLI is installed) and every turn is paid: its scenario is its one turn.
+    // A real agent has no download to wait out (its CLI is installed) and every turn uses up its plan: its scenario is its one turn.
     if (!real) await t.installed();
     t.restartHost = async () => {
       const leftover = await stopHost(host);
@@ -195,7 +196,9 @@ async function runAgent(backend, mode, scenarios, server, real) {
 }
 
 /** The environment without provider credentials, so an agent can reach only the mock (OpenCode alone takes up any
- * DEEPSEEK_API_KEY it finds). */
-function withoutCredentials(env) {
-  return Object.fromEntries(Object.entries(env).filter(([key]) => !/(_API_KEY|_AUTH_TOKEN|^GH_TOKEN|^GITHUB_TOKEN)$/u.test(key)));
+ * DEEPSEEK_API_KEY it finds), and without the login folders a bot's shell names (host/crates/agent/src/accounts/agents.rs),
+ * so it keeps to the check's home. */
+function withoutLogins(env) {
+  const login = /(_API_KEY|_AUTH_TOKEN|^GH_TOKEN|^GITHUB_TOKEN|^CLAUDE_CONFIG_DIR|^GEMINI_HOME|^GEMINI_CLI_HOME|^PI_CODING_AGENT_DIR)$/u;
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !login.test(key)));
 }

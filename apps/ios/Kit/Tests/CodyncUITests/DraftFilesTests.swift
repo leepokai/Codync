@@ -14,7 +14,8 @@ import Testing
     store.setComposerDraft("Look at these", for: "first")
     store.addComposerFiles([photo], for: "first")
     store.addComposerFiles([notes], for: "first/artifact/a1")
-    #expect(await until { FileManager.default.fileExists(atPath: folder.appending(path: notes.id.uuidString).path()) })
+    // Each draft's copies are written on their own, in no order.
+    #expect(await until { [photo, notes].allSatisfy { FileManager.default.fileExists(atPath: folder.appending(path: $0.id.uuidString).path()) } })
     store.retire()
 
     let reopened = BotStore(computer: computer, storage: storage) { _ in FakeRemote(.connecting) }

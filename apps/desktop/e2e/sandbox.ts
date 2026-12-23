@@ -1,9 +1,9 @@
 import { chromium, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { SANDBOX_PREFIX, sandboxName } from '../src/shared/dev-sandbox.ts'
 import type { HostSnapshot } from '../src/shared/ipc.ts'
@@ -552,6 +552,13 @@ export async function typeMessage(page: Page, text: string) {
   await box.press('Enter')
 }
 
+/** The running turn's steps in the open chat, its working line unfolded (with thinking details on). */
+export async function openSteps(page: Page): Promise<Locator> {
+  const line = page.locator('.working').first()
+  await line.locator('.working-toggle').click()
+  return line.locator('.working-steps')
+}
+
 /** Opens Settings from the rail, on its General page. */
 export async function openGeneralSettings(page: Page) {
   await openPage(page, 'Settings')
@@ -614,15 +621,28 @@ export async function animationsDone(locator: Locator) {
   })
 }
 
-/** Saves the part of `target` the window shows as a PNG at `path`. Use it, never `locator.screenshot()`: for an element that
- * doesn't fit the window Chromium lays the whole page out at that element's size first, and a capture that then gets no
- * frame leaves the app at that size for every spec after it. */
-export async function shoot(target: Locator, path?: string) {
+/** Saves the part of `target` the window shows as a PNG at `path`, cut out of a picture of the whole window. Use it, never
+ * `locator.screenshot()` or a `clip`: for a picture of another size than the window Chromium resizes the page to it first,
+ * and a capture that then gets no frame never returns and leaves the app at that size for every spec after it. */
+export async function shoot(target: Locator, path: string) {
   await target.scrollIntoViewIfNeeded()
   const box = await target.boundingBox()
   if (!box) throw new Error('Nothing to shoot: the element is not on the page.')
   const page = target.page()
-  await page.screenshot({ path, clip: box })
+  const whole = (await page.screenshot()).toString('base64')
+  const part = await page.evaluate(async ({ whole, box }) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(whole), (c) => c.charCodeAt(0))]))
+    const scale = bitmap.width / innerWidth
+    const left = Math.max(0, box.x), top = Math.max(0, box.y)
+    const width = Math.min(innerWidth, box.x + box.width) - left, height = Math.min(innerHeight, box.y + box.height) - top
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(width * scale)
+    canvas.height = Math.round(height * scale)
+    canvas.getContext('2d')!.drawImage(bitmap, -left * scale, -top * scale)
+    return canvas.toDataURL('image/png').split(',')[1]!
+  }, { whole, box })
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, Buffer.from(part, 'base64'))
 }
 
 /** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits two painted frames for the

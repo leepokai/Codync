@@ -109,6 +109,39 @@ async fn turn_goes_on(crash: bool) {
     idle(&host, &bot).await;
 }
 
+/// Whether the host says a restart now would cut work off (`/health`'s `busy`): what an update waits for.
+async fn cuts_off(host: &Host) -> bool {
+    let health = reqwest::get(format!("{}/health", host.base)).await.expect("the host answers");
+    health.json::<Value>().await.expect("the host answers in JSON")["busy"] != false
+}
+
+/// An update waits only for work a restart would cut off (#1317): not for a turn whose agent goes on in its shim, but
+/// for one whose agent stops with the host, which the refusal names.
+#[tokio::test]
+async fn an_update_waits_only_for_a_turn_the_restart_would_cut_off() {
+    if common::python_missing() {
+        return;
+    }
+    for shims in [true, false] {
+        let host = if shims { kept_host().await } else { Host::start().await };
+        let (bot, folder) = kept_bot(&host).await;
+        host.call("send", json!({"botId": bot, "text": "go"})).await;
+        wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+        let why = if shims { "the turn is the next host's to take over" } else { "the turn holds the update" };
+        common::eventually(why, Duration::from_secs(20), async || cuts_off(&host).await != shims).await;
+        assert_eq!(common::bot(&host.snapshot().await, &bot)["status"], "working");
+
+        // What the update runs into: a build of its own to rebuild, not replace with a release, or the bot before that.
+        let refused = host.refused("installHostUpdate", json!({})).await;
+        assert_eq!(refused.contains("rebuild"), shims, "{refused}");
+        assert_eq!(refused.contains("“Kept” is working"), !shims, "{refused}");
+
+        std::fs::write(folder.join("release"), "").expect("the test sets it up");
+        idle(&host, &bot).await;
+        assert!(!cuts_off(&host).await, "nothing runs any more");
+    }
+}
+
 /// An update from a released host, which kept its records as kv rows without the turn's own state: the new host takes
 /// them over as it starts, and the turn goes on in the same agent.
 #[tokio::test]

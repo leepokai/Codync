@@ -10,7 +10,27 @@ struct QueuedMessages: View {
     @Environment(\.workThread) private var thread
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private static let verticalPadding: CGFloat = 2
+    private enum QueueEnd { case fits, more, end }
+    @State private var queueEnd = QueueEnd.fits
+
     var body: some View {
+        VStack(spacing: 0) {
+            if queueEnd != .fits {
+                let count = "\(L10n.tr("Queued")) · \(entries.count)"
+                Text(count + (queueEnd == .more ? " ↓" : ""))
+                    .font(.caption)
+                    .foregroundStyle(Palette.secondary)
+                    .padding(.top, 4)
+            }
+            list
+        }
+        .background(Palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: entries.map(\.id))
+    }
+
+    private var list: some View {
         // A long queue scrolls, so every row stays in reach and the chat keeps its room.
         ScrollViewReader { proxy in
             CappedHeight(max: 190) {
@@ -20,7 +40,15 @@ struct QueuedMessages: View {
                             row(entry).id(entry.id).transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, Self.verticalPadding)
+                }
+                .onScrollGeometryChange(for: QueueEnd.self) { geometry in
+                    let height = geometry.contentSize.height
+                    guard height > geometry.containerSize.height + 1 else { return .fits }
+                    // scrollTo anchors the row itself, leaving the stack’s bottom padding below it.
+                    return geometry.visibleRect.maxY < height - Self.verticalPadding - 1 ? .more : .end
+                } action: { _, now in
+                    queueEnd = now
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
@@ -31,9 +59,6 @@ struct QueuedMessages: View {
                 withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { proxy.scrollTo(newest.id, anchor: .bottom) }
             }
         }
-        .background(Palette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .animation(Motion.reduced(Motion.layout, reduceMotion), value: entries.map(\.id))
     }
 
     private func row(_ entry: Entry) -> some View {

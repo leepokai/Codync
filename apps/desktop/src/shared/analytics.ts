@@ -11,7 +11,6 @@ import type { AppUpdateError, AppUpdateStage } from './update-failure'
 /** Screens, sheets and tabs, named the same on every client. */
 export type Screen =
   | 'chat'
-  | 'trace'
   | 'bot_details'
   | 'bot_computer'
   | 'bot_browser'
@@ -40,7 +39,7 @@ export type Screen =
 /** Outbound links, by what they lead to. */
 /** Which settled approval line: one request's own, or the folded line of several that ended alike. */
 export type ApprovalRow = 'single' | 'grouped'
-export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown'
+export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown' | 'bare_url'
 
 /** What was done in the full-size picture viewer. */
 export type ImageAction = 'zoom' | 'copy_image' | 'copy_name' | 'download'
@@ -60,6 +59,10 @@ export type ConnectStep = 'setup' | 'install' | 'sign_in'
 export type ConnectFailure = 'install' | 'sign_in' | 'verify' | 'other'
 
 export type SignInProvider = 'apple' | 'google' | 'github'
+/** A secret the desktop app keeps at rest (`sealed-file`): the account session, or the cloud device key. */
+export type SecretKind = 'session' | 'device_key'
+/** Why a secret wasn't kept: the OS has no encryption for it here or held its key back in this run, or its saved copy couldn't be unsealed (deleted). */
+export type SecretNotKept = 'no_encryption' | 'unreadable'
 
 /** Why a sign-in ended without an account. */
 export type SignInFailure = 'cancelled' | 'timeout' | 'verification' | 'error'
@@ -80,6 +83,8 @@ export type VoiceFailure = 'none' | 'microphone' | 'connection' | 'provider'
 
 /** What came of a window whose page crashed: it loaded again, or crashed too often and stays down. */
 export type WindowRecoveryOutcome = 'reloaded' | 'gave_up'
+/** `silent`: nothing heard past the heartbeat's limit; `wake`: dropped when the computer woke from sleep, in case it was half-open. */
+export type RelaySocketDrop = 'silent' | 'wake'
 /** How the ask before Reach from anywhere turns on ended. */
 export type ReachOutcome = 'added' | 'own_relay' | 'cancelled' | 'failed'
 /** Why a computer couldn't be added to the account: the cloud couldn't be reached, it refused, or the host failed. */
@@ -112,8 +117,12 @@ export type AnalyticsEvent =
   | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure; cause?: SignInCause }
   | { event: 'signed_in'; provider?: SignInProvider }
   | { event: 'signed_out' }
+  /** A secret wasn't kept at rest, once per run, kind and reason: the app signs in again after a restart. */
+  | { event: 'secret_not_kept'; kind: SecretKind; reason: SecretNotKept }
   | { event: 'star_prompt_answered'; ask: 'first' | 'second'; starred: boolean }
   | { event: 'link_opened'; link: Link }
+  /** No app opened a link (`openExternal` answered false): a reply's bare address, since its links became clickable. */
+  | { event: 'link_open_failed'; link: Link }
   /** An agent's install or sign-in terminal gave up (`start`: no answer; `refused`; `outdated_host`; `reconnect`: 30 s of
    * failed reattaching while the computer was reachable; `gone`: the computer no longer has it). */
   | { event: 'setup_terminal_failed'; reason: SetupTerminalFailure }
@@ -141,8 +150,9 @@ export type AnalyticsEvent =
   | { event: 'fallback_reordered'; via: 'drag' | 'keyboard' }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' | 'question' }
-  /** A conversation between two bots opened, from its row in a chat or the bot's list of what it does. */
-  | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean }
+  /** A conversation between two bots opened, from its row in a chat or the bot's list of what it does. `concluded`: the
+   *  row said it had settled, so it opened at its conclusion (in place, with no conversation found). */
+  | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean; concluded?: boolean }
   | { event: 'panel_tabs_dragged'; action: 'reorder' | 'pan'; outcome: 'changed' | 'unchanged' | 'cancelled' }
   | { event: 'group_task_opened'; found: boolean }
   /** A chat's `Planning · …` notice was clicked: whether its plan thread opened in the panel beside the chat (not once it is gone). */
@@ -184,6 +194,7 @@ export type AnalyticsEvent =
   | { event: 'kofi_invite_shown'; ask: number }
   | { event: 'kofi_invite_answered'; ask: number; opened: boolean }
   | { event: 'whats_new_shown' }
+  | { event: 'settings_undo_preserved' }
   /** An IME composition in the notch's message field started over before it ended: a late re-render broke it (#761). */
   | { event: 'island_composition_reset' }
   /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
@@ -195,7 +206,7 @@ export type AnalyticsEvent =
    * beside it, or `no_tab` when the panel had no tab for it (it showed the empty chooser before 2.59.0). */
   | { event: 'plan_tab_opened'; outcome: 'shown' | 'no_tab' }
   | { event: 'panel_maximized'; on: boolean }
-  | { event: 'preview_opened'; from: 'address' | 'dev_server' }
+  | { event: 'preview_opened'; from: 'address' | 'dev_server' | 'link' }
   | { event: 'list_layout_changed'; list: 'bots' | 'threads'; option: 'folder' | 'bot' | 'computer' | 'status' | 'activity'; on: boolean }
   /** A folded Threads heading showed a coral mark, once per app session: whose thread gave it, and whether bot
    * threads' status shows on its computer (`bot` with it off is the folded-heading bug, always 0 since its fix). */
@@ -221,6 +232,8 @@ export type AnalyticsEvent =
   | { event: 'notifications_blocked'; hresult: BlockedHresult }
   /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
   | { event: 'channel_version_refused'; needs: 'host' | 'app' }
+  /** The channel to a cloud computer gave up on its relay socket (#1459). */
+  | { event: 'relay_socket_dropped'; cause: RelaySocketDrop }
   /** A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (#802), once per wait. */
   | { event: 'cloud_update_stalled' }
   /** A bot's change waited over 5 s for the window to take it in (once per run): the window can't keep up, or hung. */

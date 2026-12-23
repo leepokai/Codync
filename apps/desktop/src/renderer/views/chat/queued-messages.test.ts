@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { lastQueued, outsideQueue, waitingMessages } from './queued-messages.ts'
-import { withoutRemoved, type Entry, type EntryData } from '../../../shared/models.ts'
+import { shownEntries, type Entry, type EntryData } from '../../../shared/models.ts'
+import { threadEntries } from '../../../shared/work.ts'
 
 const user = (id: string, status: string, data: EntryData = {}): Entry => ({
   id, seq: 0, botId: 'b', rev: 1, kind: 'user', turn: 1, data: { text: id, status, ...data }, createdAt: 0, updatedAt: 0,
@@ -21,8 +22,18 @@ test('an idle bot takes its next message at once: the chat keeps it and the queu
 
 test('a message taken back is gone from what the views read, in one array per list', () => {
   const list = [user('removed', 'cancelled', { removed: true }), user('stopped', 'cancelled')]
-  assert.deepEqual(withoutRemoved(list).map((e) => e.id), ['stopped'], 'one Stop dropped still says it wasn’t sent')
-  assert.equal(withoutRemoved(list), withoutRemoved(list))
+  assert.deepEqual(shownEntries(list).map((e) => e.id), ['stopped'], 'one Stop dropped still says it wasn’t sent')
+  assert.equal(shownEntries(list), shownEntries(list))
+})
+
+test('an option pressed on a card is no message until the agent reads it: only the card says it waits', () => {
+  const pressed = user('pressed', 'queued', { from: 'decision' })
+  const typed = user('typed', 'queued')
+  const read = user('read', 'sent', { from: 'decision' })
+  assert.deepEqual(shownEntries([pressed, typed, read]).map((e) => e.id), ['typed', 'read'])
+  assert.deepEqual(waitingMessages([pressed, typed], true).map((e) => e.id), ['typed'], 'an answer typed is a message of theirs')
+  assert.equal(lastQueued([typed, pressed])?.id, 'typed', '↑ in the empty box never brings a pressed option back')
+  assert.deepEqual(threadEntries([pressed, read]).rest.map((e) => e.id), ['read'])
 })
 
 test("only the user's own queued message comes back to the box, never one a thread was told", () => {

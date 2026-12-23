@@ -58,6 +58,8 @@ pub enum Event {
     SignInFailed,
     SignedIn,
     SignedOut,
+    /// The desktop app couldn't keep a secret at rest sealed (`reported::Reported`), so it signs in again after a restart.
+    SecretNotKept,
     PairingCodeCreated,
     DevicePaired,
     AccessRequestDenied,
@@ -65,6 +67,7 @@ pub enum Event {
     PhoneConnected,
     StarPromptAnswered,
     LinkOpened,
+    LinkOpenFailed,
     ScreenViewed,
     RemoteScreenPaused,
     ImagePreviewOpened,
@@ -302,6 +305,10 @@ pub enum Event {
     ApprovalUnmatched,
     DecisionAsked,
     DecisionAnswered,
+    /// The answer to a choice card waited for a turn of its own (`why`: `chat::decision::AnswerWait`).
+    DecisionAnswerWaited,
+    /// The user took back an answer the asker didn't have yet, so its card asks again.
+    DecisionReopened,
     /// A choice card stopped waiting unanswered (`reason`: `chat::decision::Expiry`).
     DecisionExpired,
     /// The user's choice was saved but its tool call had already stopped waiting.
@@ -324,10 +331,21 @@ pub enum Event {
     /// A routine waiting for its agent runs again (`via`: `signed_in`, `answered`, `user`, `installed`,
     /// `agent_changed`), after `hours`, having skipped `skipped` scheduled fires.
     RoutineSetupResumed,
+    /// A run's outcome couldn't be reported in its bot's chat (`error`: `chat_deleted`, settled with nothing posted; else
+    /// `errors::cause`, tried again), once per run as it starts failing.
+    RoutineReportFailed,
+    /// The host paused a routine at start because croner can no longer read its stored cron (`error`:
+    /// `illegal_characters`, `component`, `no_occurrence`, `time_zone`, `other`).
+    RoutineScheduleUnreadable,
     /// A script workflow's run failed because its `workflow-script` child gave no reply (`reason`:
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
     WorkflowScriptFailed,
+    /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
+    /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
+    WorkflowScriptSaveFailed,
+    /// A run of a canvas ended with no step but its trigger (`source`: `workflows::model::RunSource`).
+    WorkflowRunEmpty,
     /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
     /// `chat::team::limit::Via`, `hops`: handoffs into the chain).
     ChainPaused,
@@ -356,6 +374,9 @@ pub enum Event {
     ConversationSettled,
     /// Private report submission (outcome only, no text, topic, task or identity).
     ConclusionSubmitted,
+    /// A thread shows an answer's words, not their conversation's capsule: the conversation is gone (`from`: `chat`,
+    /// `here`, `elsewhere`) (`work::tell`).
+    AnswerUnlinked,
     /// Source delivery couldn't be recorded in the conversation.
     ExchangeRecordFailed,
     /// A thread's message in a conversation went out without the thread's name, which the clients read as a deleted bot.
@@ -373,6 +394,9 @@ pub enum Event {
     /// `send_message` to a bot was refused because too many requests already waited to start (`queue`:
     /// `chat::team::requests::Full`, `agent`).
     BotMessageQueueFull,
+    /// `send_message` to a bot was refused as sent outside a turn, though its sender's turn runs (`agent`): must stay
+    /// zero (Bug fixes dashboard).
+    BotMessageTurnLost,
     /// A bot's `save_progress` ended (`outcome`).
     RoutineProgressSaved,
     /// A bot's `follow_up` ended (`outcome`).
@@ -421,6 +445,10 @@ pub enum Event {
     LoginProfileSetupFailed,
     /// A server of a project's `.mcp.json` didn't start for a bot's chat (`stage`: `start` | `exit`).
     ProjectMcpFailed,
+    /// A Claude Code hook failed in the chat of a bot that uses its project's settings (`event`: Claude Code's name for
+    /// what it ran on; `reason`: `bot_folder`, it looked for a file in the bot's folder, the bug fixed in 2.65.0;
+    /// `not_found`; `other`; `project_settings::hook_failed`).
+    ProjectHookFailed,
     /// A connector a bot has on went without in its chat (`stage`: `missing`, its command isn't on this computer;
     /// `credentials` | `start`, `codync-host mcp local` couldn't start it; `runtime`: `docker` | `npx` | `uvx` | `dnx`
     /// | `custom`; on `missing`, `program`: `name` | `path` | `drive_relative`, the last a Windows command split with
@@ -480,6 +508,9 @@ pub enum Event {
     /// A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (10 minutes while
     /// connected, #802): the app stopped showing it as updating. Desktop through `track`, iOS and Android themselves.
     CloudUpdateStalled,
+    /// The desktop's channel to a Codync Cloud computer gave up on its relay socket (`cause`: `silent`, nothing heard
+    /// past its heartbeat's limit; `wake`, dropped when the computer woke from sleep, #1459). Desktop through `track`.
+    RelaySocketDropped,
     /// The desktop window took in a change over 5 s after it came (`seconds`).
     WindowFellBehind,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
@@ -695,6 +726,8 @@ pub enum Event {
     /// An important release's highlights were on screen (docs/features/whats-new.md; desktop and terminal UI here,
     /// phones send their own).
     WhatsNewShown,
+    /// A save would have overwritten an edit undone while that save was in flight.
+    SettingsUndoPreserved,
     /// The desktop's notch message field lost an IME composition to a stale re-render (#761).
     IslandCompositionReset,
     /// A message's right-click or hover Copy on the desktop: the selected text or the whole message (#758).
@@ -824,6 +857,7 @@ impl Event {
             Self::SignInFailed => "sign_in_failed",
             Self::SignedIn => "signed_in",
             Self::SignedOut => "signed_out",
+            Self::SecretNotKept => "secret_not_kept",
             Self::PairingCodeCreated => "pairing_code_created",
             Self::DevicePaired => "device_paired",
             Self::AccessRequestDenied => "access_request_denied",
@@ -831,6 +865,7 @@ impl Event {
             Self::PhoneConnected => "phone_connected",
             Self::StarPromptAnswered => "star_prompt_answered",
             Self::LinkOpened => "link_opened",
+            Self::LinkOpenFailed => "link_open_failed",
             Self::ScreenViewed => "screen_viewed",
             Self::RemoteScreenPaused => "remote_screen_paused",
             Self::ImagePreviewOpened => "image_preview_opened",
@@ -944,6 +979,8 @@ impl Event {
             Self::ApprovalUnmatched => "approval_unmatched",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
+            Self::DecisionAnswerWaited => "decision_answer_waited",
+            Self::DecisionReopened => "decision_reopened",
             Self::DecisionExpired => "decision_expired",
             Self::DecisionFailed => "decision_failed",
             Self::ElicitationReplied => "elicitation_replied",
@@ -956,8 +993,12 @@ impl Event {
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::RoutineWaitingForSetup => "routine_waiting_for_setup",
+            Self::RoutineReportFailed => "routine_report_failed",
+            Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
+            Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
+            Self::WorkflowRunEmpty => "workflow_run_empty",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",
@@ -969,6 +1010,7 @@ impl Event {
             Self::ConversationStarted => "conversation_started",
             Self::ConversationTurn => "conversation_turn",
             Self::ConclusionSubmitted => "conclusion_submitted",
+            Self::AnswerUnlinked => "answer_unlinked",
             Self::ExchangeRecordFailed => "exchange_record_failed",
             Self::ThreadMessageUnnamed => "thread_message_unnamed",
             Self::ConversationSettled => "conversation_settled",
@@ -976,6 +1018,7 @@ impl Event {
             Self::ConclusionLost => "conclusion_lost",
             Self::MainChatHeld => "main_chat_held",
             Self::BotMessageQueueFull => "bot_message_queue_full",
+            Self::BotMessageTurnLost => "bot_message_turn_lost",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
             Self::FollowUpFired => "follow_up_fired",
@@ -998,6 +1041,7 @@ impl Event {
             Self::ProjectSettingsLinkFailed => "project_settings_link_failed",
             Self::LoginProfileSetupFailed => "login_profile_setup_failed",
             Self::ProjectMcpFailed => "project_mcp_failed",
+            Self::ProjectHookFailed => "project_hook_failed",
             Self::ConnectorUnavailable => "connector_unavailable",
             Self::ConnectorSignInEnded => "connector_sign_in_ended",
             Self::ConnectorHealthChanged => "connector_health_changed",
@@ -1017,6 +1061,7 @@ impl Event {
             Self::PushTrimmed => "push_trimmed",
             Self::ChannelVersionRefused => "channel_version_refused",
             Self::CloudUpdateStalled => "cloud_update_stalled",
+            Self::RelaySocketDropped => "relay_socket_dropped",
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
@@ -1124,6 +1169,7 @@ impl Event {
             Self::KofiInviteAnswered => "kofi_invite_answered",
             Self::MemoryBothOnAnswered => "memory_both_on_answered",
             Self::WhatsNewShown => "whats_new_shown",
+            Self::SettingsUndoPreserved => "settings_undo_preserved",
             Self::IslandCompositionReset => "island_composition_reset",
             Self::MessageCopied => "message_copied",
             Self::PanelSplit => "panel_split",

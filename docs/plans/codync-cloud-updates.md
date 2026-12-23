@@ -44,7 +44,7 @@ section).
 |---|---|---|---|
 | New release, apps current | nothing | updates itself | updates the next time it goes to sleep |
 | Release raises `minApp`, phone older | blocking *Update this app*, one tap to the App Store | — | updates as usual |
-| An app updated first and needs a newer host (its `minHost` rose past the host) | *Your cloud computer is updating*, with *Update now* | same | the app asks it to update to at least its `minHost`; it updates as soon as no bot is working (or at once on *Update now*), waiting for *latest* to get there if needed |
+| An app updated first and needs a newer host (its `minHost` rose past the host) | *Your cloud computer is updating*, with *Update now* | same | the app asks it to update to at least its `minHost`; it updates as soon as that interrupts no bot (or at once on *Update now*), waiting for *latest* to get there if needed |
 | Phone unused for months comes back | *Update this app* if the host's `minApp` moved past it, otherwise the reminder | — | — |
 | Emergency fix (hard update) | *Update this app* only if the app itself is affected | same | updates within minutes, even mid-task |
 
@@ -62,8 +62,8 @@ cloud computers:
 - **When an app needs a newer host**: the phone or desktop app updates on its own schedule, and a release can raise
   its `minHost` past the cloud host (several devices: the highest `minHost` counts; each device asks for its own).
   The app then calls `installHostUpdate { atLeast: <its minHost> }` once per connection (owner's devices only; on a
-  computer at home it stays local-only). The host installs *latest* once no bot is working, or at once with
-  `force` (*Update now*). If *latest* is still below `atLeast` (the App Store, TestFlight or Google Play got the app
+  computer at home it stays local-only). The host installs *latest* once that
+  [interrupts no bot](../guides/updates.md#what-an-update-waits-for), or at once with `force` (*Update now*). If *latest* is still below `atLeast` (the App Store, TestFlight or Google Play got the app
   before the gate marked its release, a window of up to ~5 minutes for the App Store), the host keeps the target
   and checks every 2 minutes, for up to a day, until *latest* reaches it. A newer target replaces an older one.
   Waking a sleeping cloud computer for this costs nothing extra: the app's connection wakes it, it updates right

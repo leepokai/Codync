@@ -26,8 +26,8 @@ Sources of truth: [plan threads](../plans/plan-threads.md) (read-only enforcemen
 ## Layers
 
 ```
-clients        plan unavailable / side unavailable with the host's reason (the Bot Sandbox field is planned)
-host           Profile {Off, PlanReadOnly, SideReadOnly, AppThread} + agent footprint + Codync lock/hide lists → Policy
+clients        the bot's Sandbox section; plan unavailable / side unavailable with the host's reason
+host           Profile {Off, PlanReadOnly, SideReadOnly, AppThread, Bot} + agent footprint + Codync lock/hide lists → Policy
 codync-agent   per-agent footprint: state folders it writes, settings/hooks to lock, how to turn its sandbox off
 codync-sandbox Policy → kernel rules at spawn (Seatbelt / bubblewrap / Landlock / MXC); probe(); no agent or Codync knowledge
 ```
@@ -417,8 +417,9 @@ on; while the agent's own does, it isn't, since that one doesn't hold apps' thre
 
 **On the wire**: `sandbox` on a bot is the computed view (`inEffect`, `own`, `unavailable`, `appsUnavailable`, `folders`
 with their `kind` and `refused`, `network`, `domains`, `localPorts`, `networkUnavailable`), null for a group and for the box of threads without a bot, absent from older hosts
-(the section isn't shown). `botSandbox` reads it fresh when the section opens, since the agent's settings change without
-the host. `hello.sandbox` says what this computer holds (`support`, `gaps`, `reason`).
+(the section isn't shown). `botSandbox` reads it fresh when the section opens, and on iPhone, Android and desktop
+again when the bot's agent, login or mode changes or the computer is back online, since the agent's settings change
+without the host. `hello.sandbox` says what this computer holds (`support`, `gaps`, `reason`).
 
 **Per platform**:
 
@@ -433,7 +434,10 @@ the host. `hello.sandbox` says what this computer holds (`support`, `gaps`, `rea
 do happens outside: the computer's screen tools, tools on another computer, connectors, and messages to a bot that
 isn't sandboxed. `git init` in a listed folder's top is refused, since `.git/config` and `.git/hooks` are locked there.
 Hooks of a repository nested below a listed folder's top aren't locked. The threads of outside apps without a bot have no
-settings page, and keep the default.
+settings page, and keep the default. On Linux a sandboxed agent stops with the host, mid-turn too, since the host puts
+its locked files back: the next host starts it again to resume its turn, and
+[an update waits](../guides/updates.md#what-an-update-waits-for) for a turn it runs. On macOS it goes on through a
+restart, unless its network is limited.
 
 ### A bot's network
 
@@ -456,7 +460,8 @@ runs themselves (`HTTPS_PROXY` in the agent's environment) carries what Codync's
 once more itself, so where an allowed name leads is then that proxy's to decide.
 
 - **Always open**: the agent's model and sign-in domains (`codync_agent::network`, with the address a custom endpoint
-  names, such as `ANTHROPIC_BASE_URL`; on Amazon Bedrock only its own hosts and the AWS sign-in's, by region, since anyone can have a bucket under
+  names, such as `ANTHROPIC_BASE_URL`, a Codex provider's `base_url` or an OpenCode provider's or model's `baseURL`, read from
+  the user's own settings and never a project's; on Amazon Bedrock only its own hosts and the AWS sign-in's, by region, since anyone can have a bucket under
   `amazonaws.com`)
   and the host's port. An agent's own telemetry is refused without a card.
 - **Domains**: `example.com`, `*.example.com` (its subdomains), `**.example.com` (both), or an IP address; every port of
@@ -477,6 +482,8 @@ once more itself, so where an allowed name leads is then that proxy's to decide.
   threads, on another agent too, since any of them would be a way out for the rest. One whose agent's own sandbox holds it
   follows that one's network instead. A dev server follows the user's choice even then.
 - **The proxy can't start**: the turn ends with the reason. If it stops, nothing connects.
+- **A host restart**: the proxy ends with its host, so the agent stops with it, on macOS too, and starts again to resume
+  its turn. [An update waits](../guides/updates.md#what-an-update-waits-for) for a turn it runs.
 
 | Computer | Network limit |
 | --- | --- |

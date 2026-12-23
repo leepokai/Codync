@@ -75,7 +75,7 @@ export function DetailsPanel({ botId, panel, kind, routineId, editGroup, openArt
   const group = !!bot && isGroup(bot)
   useScreenViewed('bot_details')
   const { layout, tabs } = panel
-  const deep = layout.flatMap((p) => p.tabs).flatMap((tab) => ownTab(store, tab) ?? [])
+  const deep = layout.flatMap((p) => p.tabs).flatMap((tab) => ownTab(store, tab, kind.beside) ?? [])
   // The version each plan's tab shows: none for the latest.
   const [planVersions, setPlanVersions] = useState<Record<string, number | null>>({})
   const pickPlanVersion = useCallback((taskId: string, version: number | null) => setPlanVersions((v) => ({ ...v, [taskId]: version })), [])
@@ -138,7 +138,7 @@ export function DetailsPanel({ botId, panel, kind, routineId, editGroup, openArt
                   }}
                   choose={() => tabs.set(showChooser(layout, at))}
                 >
-                  <PaneOpener show={tabs.show} owner={kind.shared ? bot.id : null} from={pane.shown ?? undefined} plan={openPlan}>
+                  <PaneOpener show={tabs.show} bot={bot.id} shared={kind.shared} from={pane.shown ?? undefined} plan={openPlan}>
                     {multi ? <MultiTab bot={bot} thread={thread?.thread} tab={pane.shown!} />
                       : pane.shown === SIDE_CHAT.id ? sideChat
                       : pane.shown === PLAN_VIEW.id ? <div key={PLAN_VIEW.id} className="fade-in">{plan}</div>
@@ -159,15 +159,16 @@ export function DetailsPanel({ botId, panel, kind, routineId, editGroup, openArt
 }
 
 /** `OpenBeside` for what the panel's tab `from` shows. */
-function PaneOpener({ show, owner, from, plan, children }: {
+function PaneOpener({ show, bot, shared, from, plan, children }: {
   show: (tab: string, from?: string) => void
-  owner: string | null
+  bot: string
+  shared: boolean
   from?: string
   plan: PanelOpener['plan']
   children: ReactNode
 }) {
   const store = useStoreRef()
-  const value = useMemo(() => ({ ...panelOpener(store, show, owner, from), plan }), [store, show, owner, from, plan])
+  const value = useMemo(() => ({ ...panelOpener(store, show, { bot, shared }, from), plan }), [store, show, bot, shared, from, plan])
   return <OpenBeside.Provider value={value}>{children}</OpenBeside.Provider>
 }
 

@@ -1,6 +1,7 @@
 import { Action } from '../../components/Primitives'
-import { RoundReports } from './ConversationCapsule'
-import { AskingThread } from './AskingThread'
+import { RoundReports } from './ConclusionCards'
+import { HiddenThread, ThreadName } from './ThreadName'
+import { twoBots } from './conversation-state'
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
 import { ArtifactCard } from '../library/ArtifactCard'
 import { memo, useRef, useState } from 'react'
@@ -38,6 +39,7 @@ import { PlanThreadNotice } from './PlanNotice'
 import { GroupTaskMessage } from './GroupTaskMessage'
 import { MessageFold, type Fold } from './MessageFold'
 import { groupTaskOf } from '@shared/group-task'
+import { ReplyAuthor } from './reply-author'
 
 export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
   return { emoji: QUICK_REACTIONS, chosen: entry.data.reactions ?? [], toggle: (e) => store.react(entry, e) }
@@ -77,7 +79,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
         <VStack align="flex-start" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
           {chat?.conversation && groupStart ? (
             <HStack gap={8} className="conversation-speaker">
-              <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} name={chat.conversation.peer?.id === entry.data.author ? chat.conversation.peer?.name : undefined} />
+              <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} name={chat.conversation.peer?.id === entry.data.author ? chat.conversation.peer?.name : undefined} owned={twoBots(chat)} />
               <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text>
             </HStack>
           ) : chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
@@ -91,7 +93,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
     case 'permission':
       return (
         <VStack gap={4} className="chat-row group-start">
-          {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
+          {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} owned={twoBots(chat)} /> : null}
           <LivePermission entry={entry} />
         </VStack>
       )
@@ -118,7 +120,8 @@ function LivePermission({ entry }: { entry: Entry }) {
   return <PermissionCard entry={entry} hostName={store.hostName} answering={store.answering.get(entry.id) ?? null} respond={(o) => store.respond(entry, o)} result={result?.data} />
 }
 
-/** The user's press on a choice card, or their own words, on its way to the computer. */
+/** The user's press on a choice card, or their own words, on its way to the computer, and the answer the agent has yet
+ *  to read, handed over now. */
 function LiveDecision({ entry }: { entry: Entry }) {
   const store = useLiveStore()
   return (
@@ -127,20 +130,26 @@ function LiveDecision({ entry }: { entry: Entry }) {
       answering={store.answering.get(entry.id) ?? null}
       respond={(option) => store.decide(entry, option)}
       reply={(text) => store.send(text, entry.botId)}
+      sendNow={() => store.steer(entry)}
     />
   )
 }
 
-/** Who wrote a message: their avatar and name in their color, or `name` for a bot on another computer; then, in a
- * conversation, the thread of theirs that wrote it (`from`), which isn't a bot of its own. */
-export function AuthorLabel({ botId, name, from }: { botId?: string | null; name?: string; from?: Entry['data']['fromThread'] }) {
+/** Who wrote a message: their avatar and name in their color, or `name` for a bot on another computer. A thread (`from`)
+ * is named by its title under its bot's avatar, with its bot's name after it where `owned`: a page with two bots'. */
+export function AuthorLabel({ botId, name, from, owned = true }: { botId?: string | null; name?: string; from?: Entry['data']['fromThread']; owned?: boolean }) {
   const store = useStore()
   const bot = store.bots.get(botId ?? '') ?? store.bots.get(from?.botId ?? '')
+  const style = bot ? { color: avatarColor(bot.avatarColor) } : undefined
   return (
     <HStack gap={8} className="author-label">
       {bot ? <BotAvatar bot={bot} size={26} animated={false} /> : null}
-      <Text size="subheadline" weight="medium" tone="secondary" truncate style={bot ? { color: avatarColor(bot.avatarColor) } : undefined}>{store.authorName(bot?.id ?? botId, name)}</Text>
-      {from ? <AskingThread from={from} /> : null}
+      {from && !from.titleHidden ? <ThreadName from={from} owner={owned ? bot?.name : undefined} style={style} /> : (
+        <>
+          <Text size="subheadline" weight="medium" tone="secondary" truncate style={style}>{store.authorName(bot?.id ?? botId, name)}</Text>
+          {from ? <HiddenThread from={from} /> : null}
+        </>
+      )}
     </HStack>
   )
 }
@@ -311,7 +320,9 @@ export function AgentBubble({ entry, reply, openArtifact, plain = false, fold }:
           reactions={reactions}
           items={(selection) => [...messageCopyItems(store, entry, selection), ...(voiceNote ? [download(voiceNote)] : []), ...rest()]}
         >
-          {fold ? <MessageFold fold={fold}>{content}</MessageFold> : content}
+          <ReplyAuthor.Provider value={entry.data.author ?? entry.botId}>
+            {fold ? <MessageFold fold={fold}>{content}</MessageFold> : content}
+          </ReplyAuthor.Provider>
         </Bubble>
         {reactions ? <MessageActions className="trailing" visible={hovering} reactions={reactions} reply={reply} copy={messageCopyItems(store, entry)} /> : null}
       </div>
@@ -444,7 +455,8 @@ function MessageActions({ visible, className, reactions, reply, rewind, copy, la
   return (
     <div
       className={`message-actions ${className} ${shown ? 'shown' : ''}`}
-      onFocus={() => setFocused(true)}
+      // Only where the keyboard put it: a clicked button keeps the focus after the pointer left the message.
+      onFocus={(event) => setFocused(event.target.matches(':focus-visible'))}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false) }}
     >
       <Action ref={smile} className="message-action" title={tr('Add reaction')} aria-label={tr('Add reaction')} onClick={() => setMenu('reactions')}>

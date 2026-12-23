@@ -608,12 +608,37 @@ export interface ConversationLink {
   app?: { label: string }
 }
 
-/** notice: what a conversation settled on, under its capsule. `conversation` is empty for a report that came home alone. */
+/** notice: what a conversation settled on, which its capsule says. `conversation` is empty for a report that came home alone. */
 export interface Conclusion {
   conversation: string
   from: string
+  /** Whose it is, as its card names them. */
+  to?: string | null
+  /** What it was about, when its side said. */
+  topic?: string | null
+  /** The words, cut short where the conversation's page has them all. */
   text: string
   level: string
+  /** The task it reports didn't finish. */
+  failed?: boolean
+}
+
+/** One side's conclusion of an exchange, on the message that exchange ended with. */
+export interface RoundReport {
+  /** `history`: kept here, never told to its side. */
+  delivery?: 'home' | 'history'
+  home: string
+  /** Its side, and the other one, by name. */
+  to?: string | null
+  from?: string | null
+  topic?: string | null
+  level?: string | null
+  text: string
+  /** The exchange: both sides' conclusions of one share it. */
+  through: number
+  failed?: boolean
+  /** Long enough to fold. */
+  foldable?: boolean
 }
 
 /** Where a setting's value comes from: `agent`, the user's own agent config (read-only in Codync). */
@@ -708,7 +733,7 @@ export interface EntryData {
   conversation?: ConversationLink
   conclusion?: Conclusion
   foldable?: boolean
-  reports?: { delivery?: 'home' | 'history'; home: string; to: string; text: string; level?: string | null; through: number }[]
+  reports?: RoundReport[]
   /** notice: why a turn ended early (`cancelled`: the user stopped it). */
   stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */
@@ -745,7 +770,7 @@ export interface EntryData {
   final?: boolean
   /** user: queued | sent | cancelled | failed · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired */
   status?: string
-  /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`withoutRemoved`). */
+  /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`isShown`). */
   removed?: boolean
   /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
   steering?: boolean
@@ -783,6 +808,9 @@ export interface EntryData {
   recommended?: number | null
   /** decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too. */
   ownWords?: boolean
+  /** decision: answered, but the agent hasn't read the answer yet: why (the host's word for it; the card only says that it
+   * waits). */
+  answerWaits?: string
   /** decision: the bot's chat answered a thread's card for the user, on their word in their message `message`. */
   forUser?: { message?: string }
   /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
@@ -861,16 +889,27 @@ export interface Entry {
   updatedAt: number
 }
 
+/** A message of the user's waiting behind the bot's work: the computer hasn't given it to the agent yet. */
+export function isQueued(e: Entry): boolean {
+  return e.kind === 'user' && e.data.status === 'queued'
+}
+
+/** Whether the views list `e`: not a message taken back (`unqueue`), nor an option pressed on a choice card that the
+ *  agent hasn't read yet, which only its card shows (`answerWaits`). */
+export function isShown(e: Entry): boolean {
+  return !e.data.removed && !(isQueued(e) && e.data.from === 'decision')
+}
+
 const shownOf = new WeakMap<Entry[], Entry[]>()
 
 /**
- * `list` as the views read it, without the messages taken back (`unqueue`): the store keeps those for its rev guard
- * against a late response. One array per list, because the chat's memos depend on its identity.
+ * `list` as the views read it (`isShown`): the store keeps the rest, for its rev guard against a late response. One array
+ * per list, because the chat's memos depend on its identity.
  */
-export function withoutRemoved(list: Entry[]): Entry[] {
+export function shownEntries(list: Entry[]): Entry[] {
   let shown = shownOf.get(list)
   if (!shown) {
-    shown = list.filter((e) => !e.data.removed)
+    shown = list.filter(isShown)
     shownOf.set(list, shown)
   }
   return shown

@@ -18,6 +18,12 @@ on:
   pull_request_target:
     types: [opened, edited, reopened, synchronize]
 
+# The newest event's title and description are the ones to check, so a newer run takes an older one's place, queued or
+# running. By pull request number: on pull_request_target `github.ref` is the default branch, one group for all of them.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   pull-requests: read

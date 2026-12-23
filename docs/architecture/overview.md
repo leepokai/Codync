@@ -32,7 +32,7 @@ The phone tries direct candidates first, with a 1.5-second connection race, then
 | Account users, computer ownership, devices and grants | `cloud/` D1 |
 | Presence, host-signed ACL, offline encrypted mailbox | Per-computer `ComputerRelay` Durable Object |
 | Phone remote-device signing and push keys | Keychain, partitioned by account context |
-| Desktop account token and cloud device key | App data, encrypted with Electron `safeStorage` |
+| Desktop account token and cloud device key | App data, sealed with Electron `safeStorage`; not kept without OS encryption ([accounts](../guides/accounts-and-ssh.md)) |
 | Client mirror, widget snapshots, selected computer | Per-account cache/App Group storage |
 | APNs signing key and ticket encryption key | `relay/` Cloudflare Worker secrets |
 

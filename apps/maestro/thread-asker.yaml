@@ -1,5 +1,6 @@
 # Which thread asked another bot (docs/features/work.md#asking-another-bot): in the two bots' conversation its question
-# has the thread's name after the bot's, which opens the thread; there the line "Messaged <bot>" opens the conversation.
+# has the thread's title and then its bot's name, which opens the thread; there the request and its answer are both capsules of
+# the conversation, and the answer's opens it at the question.
 # The phone must already be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-sources \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
@@ -17,29 +18,25 @@ onFlowComplete:
 - runFlow: subflows/bot-list.yaml
 - tapOn: "${output.bot.name}.*"
 - extendedWaitUntil:
-    visible: ".*From.*${output.title}.*"
+    visible: ".*${output.title}.*Review.*Settled.*"
     timeout: 30000
-- tapOn: ".*From.*${output.title}.*"
+- tapOn: ".*${output.title}.*Review.*Settled.*"
 - extendedWaitUntil:
-    visible: ".*From thread ${output.title}.*"
+    visible: "${output.title}, ${output.asker}"
     timeout: 20000
 - takeScreenshot: thread-asker-conversation
-- tapOn: ".*From thread ${output.title}.*"
+- tapOn: "${output.title}, ${output.asker}"
 - extendedWaitUntil:
     visible: ".*Messaged.*${output.bot.name}.*"
     timeout: 20000
 - extendedWaitUntil:
-    visible: ".*From another bot.*"
+    visible: ".*From.*${output.bot.name}.*"
     timeout: 20000
+- assertNotVisible: ".*From another bot.*"
 - takeScreenshot: thread-asker-thread
-# The line may be under the header once the answer is in: back to the transcript's start.
-- swipe:
-    start: 50%,40%
-    end: 50%,80%
-- waitForAnimationToEnd
-- tapOn: ".*Messaged.*${output.bot.name}.*"
+- tapOn: ".*From.*${output.bot.name}.*"
 - extendedWaitUntil:
-    visible: ".*From thread ${output.title}.*"
+    visible: "${output.title}, ${output.asker}"
     timeout: 20000
 # From the Threads tab: Back in a conversation opened in a thread returns to that thread.
 - runFlow: subflows/bot-list.yaml
@@ -51,17 +48,13 @@ onFlowComplete:
     timeout: 3000
 - tapOn: ".*${output.title}.*"
 - extendedWaitUntil:
-    visible: ".*Messaged.*${output.bot.name}.*"
+    visible: ".*From.*${output.bot.name}.*"
     timeout: 20000
-- swipe:
-    start: 50%,40%
-    end: 50%,80%
-- waitForAnimationToEnd
-- tapOn: ".*Messaged.*${output.bot.name}.*"
+- tapOn: ".*From.*${output.bot.name}.*"
 - extendedWaitUntil:
-    visible: ".*From thread ${output.title}.*"
+    visible: "${output.title}, ${output.asker}"
     timeout: 20000
 - tapOn: "Back"
 - extendedWaitUntil:
-    visible: ".*Messaged.*${output.bot.name}.*"
+    visible: ".*From.*${output.bot.name}.*"
     timeout: 20000

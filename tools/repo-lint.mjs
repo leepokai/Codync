@@ -5,8 +5,9 @@
 // pre-commit hook runs it that way, CI over the whole tree.
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
@@ -26,7 +27,7 @@ export const CHECKS = [
     // `error = %e`, `err = ?e`, and the shorthand `%error` / `?e` as a macro argument.
     pattern: String.raw`(^|[^A-Za-z_])(error|err|e) = (%|\?[A-Za-z_])|[(,]\s*[%?](e|err|error)\s*[,)]`,
     paths: ['host/*.rs'],
-    message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (AGENTS.md, language & style; docs/guides/logging.md).',
+    message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (host/AGENTS.md, Rust; docs/guides/logging.md).',
   },
   {
     name: 'screen-linux-crates-stand-alone',
@@ -48,6 +49,13 @@ export const CHECKS = [
     message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack.md#flaky-specs).`,
   },
   {
+    name: 'package-checks-off',
+    pattern: PACKAGE_CHECKS_OFF,
+    // Where the names are listed and tried.
+    paths: ['.', ':(exclude)tools/hooks/bash-guard.mjs', ':(exclude)tools/hooks/bash-guard-test.mjs', ':(exclude)tools/repo-lint-test.mjs'],
+    message: 'Leave Xcode\'s and SwiftPM\'s checks on package code on: a plugin or macro runs code on the computer that builds. Read what it runs, list it in tools/swift-plugins.json, and run tools/trust-swift-plugins.py before the build (tools/xcodebuild.sh does): docs/guides/dependency-updates.md#package-plugins.',
+  },
+  {
     name: 'suppress-reason',
     run: (src) => suppressWithoutReason(src),
     message: 'Say why on a `//` comment on the same line or the line above the @Suppress / @SuppressLint (docs/guides/clean-code.md#lint-rules).',
@@ -63,9 +71,19 @@ export const CHECKS = [
     message: 'Tell agents to wait for CI with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>` (one run: `--run <id> --watch`), rerunning the `rerun=` command it prints on exit 2: `gh pr checks --watch`, `gh run watch`, a bare `gh event listen`, a `sleep` of 30 s or more and the gate\'s old `--wait` wake the model for nothing (docs/guides/clean-code.md#waiting-for-ci). A line that must name one (the rule itself) says why with `watch-ok:` on it or the line above.',
   },
   {
+    name: 'long-wait',
+    run: (src) => unexcused(src, LONG_WAIT, WAIT_RULE_PATHS, 'watch-ok:'),
+    message: 'Tell agents to run what may take longer than 4 minutes as `python3 tools/run-long.py --limit <seconds> -- \'<command>\'`, not under `timeout <seconds>` in the foreground: the wait outlives a workflow step\'s 5-minute prompt cache, and tools/hooks/bash-guard.mjs refuses it (docs/guides/clean-code.md#waiting-for-anything-else).',
+  },
+  {
     name: 'agent-file-length',
     run: (src) => tooLong(src, ['AGENTS.md'], 110),
     message: 'AGENTS.md holds only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (AGENTS.md, keeping this file short).',
+  },
+  {
+    name: 'agent-file-size',
+    run: (src) => agentFileSizes(src),
+    message: 'Every session of every agent carries AGENTS.md, and Codex cuts the files from the root down to a folder at 32 KiB together: move a rule for one part of the repository into that folder\'s AGENTS.md, and reference detail into docs/ with a one-line pointer (AGENTS.md, keeping this file short).',
   },
   {
     name: 'no-claude-md',
@@ -112,7 +130,7 @@ export const CHECKS = [
     staged: true,
     run: (src) => src.stagedDiff(['apps/project.yml', '*.pbxproj'])
       .filter((line) => /^[+-](?![+-]{2} ).*CURRENT_PROJECT_VERSION/.test(line)),
-    message: 'Leave CURRENT_PROJECT_VERSION alone: Xcode Cloud sets the iOS build number. Bump the version with tools/bump-version.py (AGENTS.md, versioning).',
+    message: 'Leave CURRENT_PROJECT_VERSION alone: Xcode Cloud sets the iOS build number. Bump the version with tools/bump-version.py (docs/guides/versioning.md).',
   },
 ]
 
@@ -303,6 +321,7 @@ const suppressWithoutReason = (src) => {
 
 /** The e2e code: tests and the scripts that boot and drive them. Playwright's `waitForTimeout` is ESLint's (apps/desktop). */
 const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-run*.mjs', 'tools/android-emulator.mjs',
+  'tools/ios-simulator.mjs', 'tools/sandbox-phones*.mjs', 'tools/test-phone.mjs',
   'tools/agent-upstream', 'apps/maestro/*.mjs', 'apps/maestro/*.js', 'apps/desktop/e2e', 'apps/android/app/src/androidTest',
   '.github/workflows/*e2e*.yml']
 const FIXED_SLEEP = String.raw`(^|[^A-Za-z0-9_.])(sleep [0-9$"(]|sleep\(|setTimeout\()|\.sleep\(|SystemClock\.sleep|Thread\.sleep|(^|[^A-Za-z0-9_.])delay\(|usleep|Task\.sleep`
@@ -328,6 +347,8 @@ const fixedSleep = (src) => unexcused(src, FIXED_SLEEP, E2E_PATHS, 'sleep-ok:')
 const WAIT_RULE_PATHS = ['.claude/workflows', '.agents/skills', 'docs/guides']
 /** Ways of waiting for CI that wake the model for nothing: watching commands, a long sleep, the gate's old `--wait`. */
 const CI_POLL = String.raw`gh pr checks[^|;&]*--watch|gh run watch|gh event listen|(^|[^A-Za-z0-9_.])sleep +([3-9][0-9]|[0-9]{3,})|pr-gate\.py[^|;&]*--wait|--wait [0-9]`
+/** A foreground `timeout` of more than 240 s, also one a workflow script fills in (`timeout ${seconds}`). */
+const LONG_WAIT = String.raw`(^|[^A-Za-z0-9_.-])timeout +(24[1-9]|2[5-9][0-9]|[3-9][0-9]{2}|[0-9]{4,}|[$][{])`
 /** A CI-polling line in the agents' instructions with no `watch-ok:` reason. */
 const ciPolling = (src) => unexcused(src, CI_POLL, WAIT_RULE_PATHS, 'watch-ok:')
 
@@ -377,6 +398,21 @@ const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
   const lines = src.read(file).split('\n').length - 1
   return lines > limit ? [`${file}: ${lines} lines (limit ${limit})`] : []
 })
+
+/** The root AGENTS.md's most bytes: about 5,000 tokens, which every session pays for. */
+const ROOT_AGENT_FILE_MAX = 12_800
+/** The most bytes Codex reads of the AGENTS.md files from the root down to a folder (`project_doc_max_bytes`). */
+const AGENT_FILES_MAX = 32 * 1024
+
+const agentFileSizes = (src) =>
+  src.list(['AGENTS.md', '**/AGENTS.md']).flatMap((file) => {
+    const folders = dirname(file).split('/').filter((part) => part !== '.')
+    const chain = folders.map((_, i) => `${folders.slice(0, i + 1).join('/')}/AGENTS.md`)
+    const files = [...new Set(['AGENTS.md', ...chain])].filter((path) => src.exists(path))
+    const bytes = files.reduce((sum, path) => sum + src.size(path), 0)
+    const limit = file === 'AGENTS.md' ? ROOT_AGENT_FILE_MAX : AGENT_FILES_MAX
+    return bytes > limit ? [`${files.join(' + ')}: ${bytes} bytes (limit ${limit})`] : []
+  })
 
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. */
 const source = (cwd, staged) => {

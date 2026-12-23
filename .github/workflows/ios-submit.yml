@@ -38,7 +38,7 @@ jobs:
           VERSION: ${{ inputs.version || github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh pr list --state merged --limit 200 --json body,mergeCommit > "$RUNNER_TEMP/prs.json"
+          gh pr list --state merged --limit 1000 --json body,mergeCommit > "$RUNNER_TEMP/prs.json"
           export PRS="$RUNNER_TEMP/prs.json"
           # A manual run ships the version even without iPhone changes.
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] && export FORCE=1

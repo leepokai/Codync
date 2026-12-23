@@ -200,15 +200,15 @@ Codync Cloud computer (the existing setup flow, `cloud.request`).
 
 Options:
 
-1. **A fifth client** with its own row in AGENTS.md's cross-platform rule. Duplicates the desktop's rule for code that
+1. **A fifth client** with its own row in apps/AGENTS.md's cross-platform rule. Duplicates the desktop's rule for code that
    is the desktop's.
 2. **A build of the desktop client** (recommended, adopted): every desktop UI change already reaches the web build;
-   AGENTS.md's desktop line gains "and the web build (`platform: 'web'`)", and `npm run typecheck` / the Playwright
+   apps/AGENTS.md's desktop line gains "and the web build (`platform: 'web'`)", and `npm run typecheck` / the Playwright
    suite build and run it too. Differences go through `window.codync.platform === 'web'`, never a fork of a view,
    which is the rule the desktop already has for macOS, Linux and Windows.
 3. **Outside the rules** (best effort). The web build would break silently on every desktop change.
 
-The AGENTS.md line changes when the first phase lands, not with this plan.
+The apps/AGENTS.md line changes when the first phase lands, not with this plan.
 
 ## Phases
 

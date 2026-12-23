@@ -49,8 +49,9 @@ mac:
   entitlementsInherit: resources/entitlements.mac.plist
   extendInfo:
     NSMicrophoneUsageDescription: Dictate messages and talk to your bots in voice calls.
-    # Only the older recognizer asks (native/speech-macos/Sources/OlderRecognizer.swift).
-    NSSpeechRecognitionUsageDescription: Your words are transcribed on this Mac and sent to your bot as a message.
+    # Only the older recognizer asks (native/speech-macos/Sources/OlderRecognizer.swift). Above this, macOS says that the
+    # sound goes to Apple.
+    NSSpeechRecognitionUsageDescription: What you say becomes text and is sent to your bot as a message.
     NSLocalNetworkUsageDescription: Connect to model servers and devices on your local network.
   # The host ships inside the Mac app; Linux uses the installed codync-host (an AppImage's
   # mount path changes every launch, so a service can't point into it).

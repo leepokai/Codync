@@ -1,12 +1,14 @@
 """A scripted ACP agent for the approval card tests (apps/desktop/e2e/whole-request.spec.ts,
 apps/maestro/whole-request.yaml): a prompt asks to run one command of 60 lines that also changes a file by 120, with
-arguments of its own, then says what was answered."""
+arguments of its own, then says what was answered. host/tests/approval_card_e2e.rs gives another number of changed
+lines as its argument."""
 
 import json
 import sys
 
+LINES = int(sys.argv[1]) if len(sys.argv) > 1 else 120
 COMMAND = "\n".join(["set -e"] + [f"echo step-{n}" for n in range(1, 59)] + ["echo last-command-line"])
-AFTER = "".join(f"entry-{n}\n" for n in range(1, 120)) + "last-changed-line\n"
+AFTER = "".join(f"entry-{n}\n" for n in range(1, LINES)) + "last-changed-line\n"
 OPTIONS = [
     {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
     {"optionId": "no", "name": "Reject", "kind": "reject_once"},

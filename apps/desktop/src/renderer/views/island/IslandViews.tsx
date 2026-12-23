@@ -130,6 +130,7 @@ export function Empty({ model }: { model: IslandModel }) {
 const optionOrder = (kind: string) => ({ reject_always: 0, reject_once: 1, allow_always: 2, allow_conversation: 3, allow_once: 4 })[kind] ?? 1.5
 
 export function Approval({ model, card }: { model: IslandModel; card: IslandPermission }) {
+  const tr = useTr()
   const options = [...card.options].sort((a, b) => optionOrder(a.kind) - optionOrder(b.kind))
   const swap = useSwap(card.entryId)
   return (
@@ -141,7 +142,7 @@ export function Approval({ model, card }: { model: IslandModel; card: IslandPerm
             <AgentRow color={card.bot.color} name={card.bot.name} subtitle={`${card.bot.backend} ${card.headline.charAt(0).toLowerCase()}${card.headline.slice(1)}`} />
             {card.title ? <div className="island-code">{card.title}</div> : null}
             <div className="island-buttons">
-              {card.more ? <Button kind="secondary" onClick={() => model.openBot(card.ref)}>Open conversation</Button> : null}
+              {card.more ? <Button kind="secondary" onClick={() => model.openBot(card.ref)}>{tr('Open conversation')}</Button> : null}
               {options.map((o) => (
                 <Button key={o.id} kind={o.kind === 'allow_once' ? 'primary' : 'secondary'} disabled={card.answering !== null} onClick={() => model.respond(card, o.id)}>
                   {card.answering === o.id ? <Spinner size={12} /> : null}

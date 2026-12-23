@@ -16,16 +16,18 @@ use std::path::{Path, PathBuf};
 /// [`tool_input::MAX_CARD`]: the user answers on what it shows.
 pub(super) const STEP_TEXT: usize = 6000;
 
-/// `text` up to the last line that ends within `max` bytes, then how many more lines it has; one line longer than that
-/// is cut inside, and says how many characters are missing. `None` when it all fits.
+/// `text` up to the last line that ends within `max` bytes, then how many more lines it has. When a long line would leave
+/// more than half of `max` empty, it is cut inside, and says how many characters are missing. `None` when it all fits.
 fn cut_lines(text: &str, max: usize) -> Option<String> {
     if text.len() <= max {
         return None;
     }
     let start = &text[..text.floor_char_boundary(max)];
     Some(match start.rfind('\n') {
-        Some(end) => format!("{}\n… {} more lines", &text[..end], text[end + 1..].lines().count()),
-        None => format!("{start}… {} more characters", text[start.len()..].chars().count()),
+        Some(end) if end >= max / 2 => {
+            format!("{}\n… {} more lines", &text[..end], text[end + 1..].lines().count())
+        }
+        _ => format!("{start}… {} more characters", text[start.len()..].chars().count()),
     })
 }
 
@@ -440,6 +442,19 @@ mod tests {
         assert_eq!(d["removed"], 1);
         assert_eq!(d["startLine"], 2);
         assert_eq!(d["patch"], "-b\n+B\n+B2\n");
+    }
+
+    #[test]
+    fn a_long_line_after_a_short_one_shows_its_start() {
+        let long = "x".repeat(10_000);
+        let mut data = json!({});
+        assert!(merge_tool_content(&mut data, Some(&[ToolContent::Text(format!("ok\n{long}"))]), STEP_TEXT));
+        let (shown, left) = data["output"].as_str().expect("text").split_once('…').expect("a cut");
+        assert_eq!(shown.len(), STEP_TEXT);
+        assert_eq!(left, format!(" {} more characters", 10_003 - STEP_TEXT));
+        let (diff, cut) = diff_summary("f", "old\n", &long, STEP_TEXT);
+        assert!(cut);
+        assert!(diff["patch"].as_str().expect("a patch").starts_with("-old\n+xxxx"));
     }
 
     #[test]

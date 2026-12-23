@@ -2533,6 +2533,30 @@ async fn a_thread_that_starts_on_a_fallback_never_forks_the_chats_own_agents_ses
     task(&host, &bot, "Inner", "done").await;
     let forks = host.workspace(&bot).join("forks.jsonl");
     assert!(!forks.exists(), "{}", std::fs::read_to_string(&forks).unwrap_or_default());
+    // It is told what the chat holds instead, as the chat's own next agent would be.
+    let prompt = task_prompts(&host, &bot, "Inner").remove(0);
+    let text = prompt["text"].as_str().unwrap();
+    assert!(text.contains("<handoff>\nThis is your own chat so far") && text.contains("): \"hello\""), "{text}");
+}
+
+/// A thread whose agent can't copy its session still answers another thread knowing its own work: its side session is
+/// told the task, what it did and what it is doing now.
+#[tokio::test]
+async fn a_thread_that_cant_fork_answers_another_thread_knowing_its_own_work() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "no-fork").await;
+    host.reply(&bot, "ADD Refactor|Split the parser HOLD:refactor").await;
+    task(&host, &bot, "Refactor", "working").await;
+    host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
+    task(&host, &bot, "OAuth", "done").await;
+
+    let side = sibling_heard(&host, &bot, "what will you change?").expect("its side session's turn");
+    let text = side["text"].as_str().unwrap();
+    assert!(text.contains("This is your own chat so far") && text.contains("Split the parser"), "{text}");
+    assert!(!text.contains("search_history with from"), "it can't read that thread's chat with it: {text}");
+    assert!(!text.contains("what you know of your own work"), "{text}");
+    release(&host, &bot, "refactor");
+    task(&host, &bot, "Refactor", "done").await;
 }
 
 /// Writes `text` to the thread of `task`: what the host answers.

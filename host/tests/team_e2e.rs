@@ -87,6 +87,20 @@ impl Host {
         self.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
     }
 
+    /// A bot whose usage limit moved its chat, with one message in it, to its fallback: the fixture agent with `flags`.
+    async fn fallen_back(&self, name: &str, flags: &str) -> String {
+        let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
+        let fallback = format!("{} --report {flags}", common::python_agent(&agent));
+        let bot = json!({"name": name, "backend": "custom", "notify": false,
+            "command": common::fixture_command("relay_agent.py", "primary"),
+            "fallbacks": [{"backend": "codex", "command": fallback}]});
+        let id = self.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+        std::fs::write(common::folder(&self.home, name).join("primary.limit"), "").expect("write the test file");
+        self.call("send", json!({"botId": id, "text": "what we talked about"})).await;
+        self.wait_for(&id, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+        id
+    }
+
     /// The session each of `bot`'s `session/fork` requests copied, oldest first.
     fn forked(&self, bot: &str) -> Vec<String> {
         let sessions = self.fixture_log(bot, "sessions.jsonl").into_iter().filter(|r| r["method"] == "session/fork");
@@ -396,6 +410,40 @@ async fn a_fork_opens_with_the_servers_its_source_opened_with() {
     assert_ne!(whose, reviewer, "answering for its own chat, never its source's");
 }
 
+/// A bot its usage limit moved to its fallback answers another bot there from a copy of the session it is on now.
+#[tokio::test]
+async fn a_bot_on_its_fallback_answers_another_bot_from_a_fork_of_its_chat_there() {
+    let host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.fallen_back("reviewer", "--fork").await;
+
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
+    host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
+    assert_eq!(host.forked("reviewer"), ["session"], "the session its chat has on the fallback");
+}
+
+/// Where the fallback can't copy a session, the side session is told what the chat holds, as the chat's own next agent
+/// would be; and where the chat holds nothing, it is told that.
+#[tokio::test]
+async fn a_side_session_that_cant_be_a_fork_is_told_the_chat_or_that_there_is_none() {
+    let host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.fallen_back("reviewer", "").await;
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
+    host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
+    let prompts = host.prompts("reviewer");
+    let asked = prompts.last().unwrap().as_str().unwrap();
+    assert!(asked.contains("This is your own chat so far") && asked.contains("what we talked about"), "{asked}");
+    assert!(asked.contains("search_history with from"), "{asked}");
+
+    let new = host.bot("newcomer").await;
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {new}")})).await;
+    host.wait_finished().await;
+    let prompts = host.prompts("newcomer");
+    let asked = prompts[0].as_str().unwrap();
+    assert!(asked.contains("holds nothing of your own chat") && !asked.contains("This is your own chat"), "{asked}");
+}
+
 #[tokio::test]
 async fn a_conversation_whose_fork_the_agent_refuses_starts_new() {
     let host = Host::start().await;
@@ -411,7 +459,8 @@ async fn a_conversation_whose_fork_the_agent_refuses_starts_new() {
     let opened: Vec<&str> = opened.iter().filter_map(|r| r["method"].as_str()).collect();
     assert_eq!(opened, ["session/new", "session/fork", "session/new"]);
     let prompts = host.prompts("reviewer");
-    assert!(!prompts.last().unwrap().as_str().unwrap().contains("began as a copy"));
+    let asked = prompts.last().unwrap().as_str().unwrap();
+    assert!(!asked.contains("began as a copy") && asked.contains("what we talked about"), "told it instead: {asked}");
 }
 
 #[tokio::test]

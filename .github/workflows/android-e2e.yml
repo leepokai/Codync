@@ -1,10 +1,10 @@
 name: Android e2e
 
-# The Android app's end-to-end tests on GitHub's machines (docs/guides/test-stack.md#phones-in-ci): the instrumented
+# The Android app's end-to-end tests on GitHub's machines (docs/guides/test-stack/phones-in-ci.md): the instrumented
 # suite and every Maestro flow CI can run (apps/maestro), on emulators each with a host of its own, for every pull
 # request and push to dev that touches the phones, their flows or the host. The nightly run is android-e2e-nightly.yml,
 # which calls this file. CI is where Android is checked for a change developed on a Mac
-# (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os); the iPhone's side is ios-e2e.yml.
+# (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os); the iPhone's side is ios-e2e.yml.
 on:
   pull_request:
     # labeled: the ready-to-merge label starts a pull request's final run (final-run.yml).
@@ -94,7 +94,7 @@ jobs:
       - id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       # The suite's shards (six, so each stays short: the long ones lost their runner more often), and on a pull
-      # request into dev that changes flows, jobs that burn those in (docs/guides/test-stack.md#burn-in).
+      # request into dev that changes flows, jobs that burn those in (docs/guides/test-stack/burn-in.md).
       - name: Plan the shards and the burn-in
         id: jobs
         env:
@@ -326,7 +326,7 @@ jobs:
           # over the app (tools/ci-android-no-error-dialog.sh closes one already up). The second keeps 128 MB
           # free: adb reaches this emulator over vsock, and the guest's kernel sends each 64 KB of it from one block of
           # 128 KB. Just after boot there often was none, so adb dropped while Maestro read the app's APK, and the first
-          # flow failed with "Unable to launch app" (docs/guides/test-stack.md#phones-in-ci).
+          # flow failed with "Unable to launch app" (docs/guides/test-stack/phones-in-ci/android-emulator.md).
           script: |
             tools/ci-android-no-error-dialog.sh
             adb shell su 0 sysctl -w vm.min_free_kbytes=131072

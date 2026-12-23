@@ -5,7 +5,7 @@ import { api, appPage, attach, openPage, sandbox, workBot } from './sandbox.ts'
 
 type Preview = { plan: { bots: { name: string; description: string }[] } }
 
-// Settings › General › Bots (docs/features/bot-import.md#export): Import… opens the import sheet; the file Export
+// Settings › General › Bots (docs/features/bot-import.md#export-hostsrcimportexportrs): Import… opens the import sheet; the file Export
 // writes (`exportBots`, here called with a path, since the save dialog is the system's) reads back in the import.
 test('Settings › Bots imports through the import sheet, and an export reads back with its bots', async () => {
   const { browser, page } = await attach()

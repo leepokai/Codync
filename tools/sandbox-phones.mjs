@@ -8,7 +8,7 @@ import { isOurs } from './test-phone.mjs'
 /** By the platform's name, as a flow's `when: platform` and `phone-account --ios` say it. */
 export const phones = { ios: iosSimulator, android: androidEmulator }
 
-/** The phone this computer covers (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os). */
+/** The phone this computer covers (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os). */
 export const coveredPhone = localPhone(process.platform)
 
 /** The phones this computer can run: no iPhone without a Mac and Xcode. */

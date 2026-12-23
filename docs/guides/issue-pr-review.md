@@ -38,7 +38,7 @@ the [test key question](#cloud-computer-providers) to a provider.
 
 Every PR into `dev` needs a Conventional Commit title (`type(scope): subject`, the [commit rules](../../AGENTS.md#issues-commits-and-pull-requests),
 written once in `tools/commit-msg.mjs`; a revert's `Revert "…"` or `Reapply "…"` passes too, other subjects git writes (`Merge …`, `fixup! …`) don't, release PRs into `main` are not checked), since
-the [Prove check](test-stack.md#the-prove-check) reads the type: *PR validation* fails otherwise, and so does
+the [Prove check](test-stack/prove-check.md) reads the type: *PR validation* fails otherwise, and so does
 `tools/pr-gate.py` (`title_problems`); the author or the maintainer edits the title.
 
 Every PR, the maintainer's own included, must fill in the template's *Validation* section: every checklist item of
@@ -124,7 +124,7 @@ Steps 3 to 5 are for issues, and for [a pull request merged itself](#merging-a-p
    test. Failures dev's CI already has, read once for the batch, count as preexisting without more proof. A problem in
    how an agent behaves is reproduced with that agent's latest CLI against the mocked model, in CI: the
    `agent-upstream` workflow dispatched on the branch, never an agent CLI installed on this Mac for it
-   ([real agents](test-stack.md#real-agents)).
+   ([real agents](test-stack/real-agents.md)).
 4. **Merge.** [`after-code-change`](after-code-change.md) takes the worktree: the reproduction walked again (even where no app test covers
    the diff, such as a TUI-only fix), the pull request into `dev` (an issue's says `Refs #N`), CI and the reviewers' findings settled until the gate
    passes ([round after round](after-code-change.md)), the docs, the final run, and the merge. A question for the maintainer, or a flow still
@@ -172,7 +172,7 @@ through the same steps, with these differences:
   ([running outside code](security-check.md#running-outside-code)), and its branch is checked out with its git hooks
   off. Steps only this Mac can do (the iPhone simulator, the macOS app) end it as `approve_mac`; on a yes, rerun with
   `runOnMac: [{number, head: <full sha read>}]` beside `mergePr`, and its result says the maintainer approved (`ranOn`).
-- **The proof.** A `fix:` PR that brings a unit test is proven by CI's [Prove check](test-stack.md#the-prove-check), with
+- **The proof.** A `fix:` PR that brings a unit test is proven by CI's [Prove check](test-stack/prove-check.md), with
   no app run: the agent approves its CI, reads the check's report and counts it only when the failures without the fix
   are the bug. Its head must be the security-checked commit, and `origin/dev` is merged into it, never rebased.
 - **The shortcut.** It is squash-merged as it is, with no reviewer and no app run, when it is a

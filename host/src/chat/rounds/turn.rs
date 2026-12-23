@@ -4,11 +4,11 @@
 //! what came of it ([`rested`]).
 
 use super::ask::{self, End};
-use super::{Busy, Due, Left, Page, Pages, Speaking, Turn, go, opening, settle};
+use super::{Busy, Coming, Due, Left, Page, Pages, Speaking, Turn, go, opening, settle};
 use crate::access::Level;
 use crate::agent::bot::{Cmd, NoticeStyle};
 use crate::analytics::{self, Event};
-use crate::chat::group::{self, Asked, GroupTurn, TurnKind, chats};
+use crate::chat::group::{Asked, GroupTurn, TurnKind, chats, speak};
 use crate::chat::team::{self, BotReply, Hold, conclusion, conversation};
 use crate::chat::work::{self, Report};
 use crate::hub::Hub;
@@ -117,47 +117,33 @@ fn side_of(hub: &Hub, talk: &BotConfig, side: &str) -> Result<BotConfig> {
     Ok(row.ok_or_else(|| anyhow!("no longer in the conversation"))?.config)
 }
 
-/// The turn `due` stood for never ran: its question fails, its answers and reports go to the side's home, and its
-/// follow-up is cancelled.
+/// The turn `due` stood for never ran, so nobody waits for it: what it was to read goes home, and its question fails,
+/// unless a report answered it there ([`hand_home`]).
 fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
-    let fail = |hub: &Hub| {
-        if let Some(id) = &due.question {
-            ask::end(hub, id, &End::failed(Reason::NotStarted, team::no_reply::not_started(format!("{error:#}"))));
-        }
-    };
-    match &due.why {
-        Cause::User => {}
-        Cause::Question | Cause::Background => fail(hub),
-        Cause::Answers => {
-            home_with_answers(hub, page, &due.side, due.question.as_deref());
-            fail(hub);
-        }
-        Cause::Report(tasks) => {
-            hand_home(hub, &due.side, page, due.question.as_deref(), &reports(hub, &due.side, tasks));
-        }
-        Cause::FollowUp(id) => {
-            fail(hub);
-            hub.routines.drop_group_follow_up(hub, id);
-        }
+    let_go(hub, page, &due.side, &due.why, due.question.as_deref(), false);
+    if let Some(id) = due.question.as_ref().filter(|_| due.why.tasks().is_empty()) {
+        ask::end(hub, id, &End::failed(Reason::NotStarted, team::no_reply::not_started(format!("{error:#}"))));
     }
 }
 
-/// Answers `side`'s fork on `page` won't read go to its chat: one held below Allow as a conclusion at its level, since
-/// the chat itself is never held.
+/// `side` lets go of a turn it had on `page` for `why`, part of answering `question`: it never ran, was stopped or
+/// failed. What it was to read goes to its home, whoever asked for it: the reports, and, where it hadn't `begun`, the
+/// answers. A follow-up that hadn't begun is cancelled.
+pub(super) fn let_go(hub: &Hub, page: &str, side: &str, why: &Cause, question: Option<&str>, begun: bool) {
+    match why {
+        Cause::Report(tasks) => hand_home(hub, side, page, question, &reports(hub, side, tasks)),
+        Cause::Answers if !begun => home_with_answers(hub, page, side, question),
+        Cause::FollowUp(id) if !begun => hub.routines.drop_group_follow_up(hub, id),
+        Cause::User | Cause::Question | Cause::Answers | Cause::FollowUp(_) | Cause::Background => {}
+    }
+}
+
+/// Answers `side`'s fork on `page` won't read go to its chat.
 fn home_with_answers(hub: &Hub, page: &str, side: &str, question: Option<&str>) {
-    let Ok(open) = hub.store.open_questions() else { return };
+    let open = ask::open_questions(hub);
     let unread = ask::to_read(&hub.rounds.locked(), &open, side, page, question);
     for question in unread.iter().filter(|q| !q.waits()) {
-        let reply = BotReply::of(hub, question, side);
-        let over = if reply.hold().access().is_ceiling() {
-            conclusion::answer_home(hub, side, page, &reply)
-        } else {
-            // A chat that took it says so as its turn on it begins.
-            hub.send_cmd(side, Cmd::BotReply(reply)).is_err()
-        };
-        if over {
-            ask::heard(hub, std::slice::from_ref(&question.id), &[]);
-        }
+        ask::to_chat(hub, side, page, BotReply::of(hub, question, side));
     }
 }
 
@@ -166,24 +152,13 @@ fn reports(hub: &Hub, side: &str, tasks: &[String]) -> Vec<Report> {
     tasks.iter().filter_map(|task| work::report_of(&hub.store, side, task)).collect()
 }
 
-/// `reports` go to `side`'s chat, each as a conclusion of its own, the page gets each task's line, and `question` ends
-/// with them when nothing else is left for it.
+/// `reports` go to `side`'s chat ([`speak::hand_home`]), and `question` ends with them when nothing else is left for it.
 fn hand_home(hub: &Hub, side: &str, page: &str, question: Option<&str>, reports: &[Report]) {
-    for report in reports {
-        group::speak::ended_line(hub, side, page, report);
-        if conclusion::report_home(hub, side, Some(page), report) {
-            work::reported(hub, side, std::slice::from_ref(&report.task));
-        }
-    }
+    speak::hand_home(hub, side, page, reports);
     if let Some(question) = question {
         let came = came_to(reports);
         ask::work_over(hub, question, came.as_ref().map(|outcome| (outcome, strictest(reports).ceiling())));
     }
-}
-
-/// [`hand_home`] for `side`'s `tasks`, reports that wait for a turn on `page` which won't come.
-pub(super) fn reports_home(hub: &Hub, page: &str, side: &str, tasks: &[String]) {
-    hand_home(hub, side, page, None, &reports(hub, side, tasks));
 }
 
 /// How a turn its fork takes up stands ([`ready`]).
@@ -396,10 +371,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     let mut pages = hub.rounds.locked();
     let over = pages.all.get_mut(page).map(|state| state.turn_over(side, turn, result, left));
     let (runs, waited) = over.unwrap_or_default();
-    let open = hub.store.open_questions().unwrap_or_else(|error| {
-        tracing::warn!(error = format!("{error:#}"), "couldn't read the open questions");
-        Vec::new()
-    });
+    let open = ask::open_questions(hub);
     let question = of.question.as_ref().and_then(|id| open.iter().find(|q| q.id == *id && q.waits()));
     let fate = question.map(|question| {
         let said = Outcome { result, read, reports: &reports, begun: of.begun, held };
@@ -465,20 +437,14 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
             crate::analytics::errors::host_error!(hub, "couldn't note how a side's turn ended", error: &error, page);
         }
     }
-    if let Cause::FollowUp(id) = &of.why {
+    if matches!(of.why, Cause::FollowUp(_)) {
         hub.routines.end_follow_up(side);
-        if !of.begun {
-            hub.routines.drop_group_follow_up(hub, id);
-        }
     }
     if told {
-        work::reported(hub, side, &reports.iter().map(|r| r.task.clone()).collect::<Vec<_>>());
+        work::reported(hub, side, &speak::task_ids(&reports));
     } else {
-        // It couldn't read them, or a Stop closed its round first: they go home by themselves.
-        hand_home(hub, side, page, None, &reports);
-    }
-    if result.is_err() && !of.begun && of.why == Cause::Answers {
-        home_with_answers(hub, page, side, of.question.as_deref());
+        // It couldn't read them, or a Stop closed its round first.
+        let_go(hub, page, side, &of.why, of.question.as_deref(), of.begun);
     }
     if let Some(question) = waited {
         ask::work_over(hub, &question, None);
@@ -612,13 +578,11 @@ impl Outcome<'_> {
             Ok(Some(text)) => Some(conclusion::outward(text)),
             Ok(None) | Err(_) => None,
         };
-        if pages.live(open, question) {
-            return Fate::Waits;
-        }
-        // A thread waits for its bot's word on its question, not for work that word led to.
-        let works = || ask::asked_on(open, question) || ask::left_for(hub, question, self.read);
-        if question.via != Via::AskChat && works() {
-            return Fate::UnderWay;
+        match pages.coming(hub, open, question, self.read) {
+            Coming::Turn => return Fate::Waits,
+            // A thread waits for its bot's word on its question, not for work that word led to.
+            Coming::Work if question.via != Via::AskChat => return Fate::UnderWay,
+            Coming::Work | Coming::Nothing => {}
         }
         Fate::Over(match (text, original) {
             (Some(text), _) => End::Answered { text, held: self.held, shown: true },

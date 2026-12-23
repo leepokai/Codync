@@ -10,6 +10,7 @@ use crate::hub::{BotStatus, Hub};
 use crate::store::rounds::Via;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 /// What a working task's thread is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,12 +163,17 @@ pub fn decide(f: Facts) -> Option<Phase> {
 
 /// What `task`'s thread does now: none for a task that isn't working, or (a bug) whose thread does nothing.
 pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
+    among(hub, task, &rounds::waiting(hub))
+}
+
+/// [`of`] one of many tasks, by what every thread waits for ([`rounds::waiting`]).
+pub(super) fn among(hub: &Hub, task: &Task, waiting: &HashMap<String, Vec<Via>>) -> Option<Phase> {
     if task.status != Status::Working {
         return None;
     }
     let thread = task.thread.as_deref()?;
     let rt = hub.runtime(thread);
-    let waited = rounds::waited(hub, thread);
+    let waited = waiting.get(thread).map_or(&[][..], Vec::as_slice);
     let from_chat = |via: &Via| *via == Via::AskChat;
     decide(Facts {
         settling: task.settling.is_some(),

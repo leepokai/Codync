@@ -79,21 +79,13 @@ pub(crate) async fn expire_loop(hub: Arc<Hub>) {
     }
 }
 
-/// The questions that are open, or none where they can't be read.
-fn open_questions(hub: &Hub) -> Vec<Question> {
-    hub.store.open_questions().unwrap_or_else(|error| {
-        tracing::warn!(error = format!("{error:#}"), "couldn't read the questions that letters carry");
-        Vec::new()
-    })
-}
-
 /// Ends the requests that waited their full time for an agent that never answered, as failed.
 fn expire(hub: &Hub) {
     let now = now_ms();
     for id in hub.waiting.expired(now) {
         super::assistant::answered(hub, &id, Err(NO_ANSWER.to_owned()));
     }
-    for question in open_questions(hub).iter().filter(|q| q.waits()) {
+    for question in rounds::open_questions(hub).iter().filter(|q| q.waits()) {
         let Some(carrier) = question.letter.as_ref().filter(|c| c.until.is_some_and(|until| until <= now)) else {
             continue;
         };
@@ -135,7 +127,7 @@ pub(in crate::chat) fn look(hub: &Hub) {
         }
     }
     let old = now_ms() - AWAY_MS;
-    for question in open_questions(hub) {
+    for question in rounds::open_questions(hub) {
         if question.waits() {
             if leaves(&question) && !question.begun && question.asked_at <= old {
                 rounds::end(hub, &question.id, &End::failed(Reason::Expired, STAYED_AWAY));
@@ -189,7 +181,7 @@ pub(crate) fn left(hub: &Hub, network: &str) -> Vec<Question> {
             Return::of(&q.back).is_some_and(|back| back.network == network)
         }
     };
-    open_questions(hub).into_iter().filter(there).collect()
+    rounds::open_questions(hub).into_iter().filter(there).collect()
 }
 
 /// The agent elsewhere that `question` is for, as its page keeps it.

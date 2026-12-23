@@ -230,9 +230,9 @@ impl Handed {
 /// `report` of `bot`'s own work comes home without its conversation (in `conversation`, when one was open): its side
 /// session's turn there failed, said nothing or never ran, or the conversation couldn't be opened. It goes to the chat as a
 /// conclusion of its own, the report's words at the level its turn was held to, so it reads as any conclusion does,
-/// and waits in the store until the chat's turn read it. False when it couldn't be kept: the report stays on its task
-/// for the next host start.
-pub fn report_home(hub: &Hub, bot: &str, conversation: Option<&str>, report: &work::Report) -> bool {
+/// and waits in the store until the chat's turn read it. One that couldn't be kept stays on its task for the next host
+/// start.
+pub fn report_home(hub: &Hub, bot: &str, conversation: Option<&str>, report: &work::Report) {
     let conclusion = Conclusion {
         conversation: conversation.unwrap_or_default().to_owned(),
         from: report.title.clone(),
@@ -243,7 +243,9 @@ pub fn report_home(hub: &Hub, bot: &str, conversation: Option<&str>, report: &wo
         failed: report.failed(),
         hops: report.hops,
     };
-    comes_home(hub, bot, &report.task, &conclusion)
+    if comes_home(hub, bot, &report.task, &conclusion) {
+        work::reported(hub, bot, std::slice::from_ref(&report.task));
+    }
 }
 
 /// `reply`, held below Allow, comes home as [`report_home`] has a report do: the fork that was to read it on page
@@ -591,7 +593,7 @@ mod tests {
             level: Some(Level::Ask),
             stayed_done: false,
         };
-        assert!(report_home(&hub, "b1", None, &report));
+        report_home(&hub, "b1", None, &report);
         let shown = hub.store.history("b1", i64::MAX, 10).expect("read");
         assert!(shown.iter().any(|e| e.data["text"] == "Settled with Docs: \"Docs\" did not finish: it was cut off"));
         let capsule = &shown[0].data["conclusion"];
@@ -607,7 +609,7 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         let words = format!("done after all {}", "word ".repeat(300));
         let next = work::Report { outcome: Ok(words.clone()), ..report };
-        assert!(report_home(&hub, "b1", None, &next));
+        report_home(&hub, "b1", None, &next);
         let long = hub.store.history("b1", i64::MAX, 1).expect("read").remove(0).data;
         assert!(
             long["conclusion"]["text"].as_str().is_some_and(|text| text.contains(words.trim())),

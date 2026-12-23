@@ -127,7 +127,7 @@ fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
     let home = outcome == Outcome::Left || matches!(speak.why, Why::Reports(_));
     captured(hub, speak.kind(), outcome, home, 0);
     match speak.why {
-        Why::Reports(reports) => hand_home(hub, &speak.member, group, reports),
+        Why::Reports(reports) => hand_home(hub, &speak.member, group, &reports),
         Why::FollowUp(id) if outcome == Outcome::Left => hub.routines.hand_follow_up(hub, &speak.member, &id),
         Why::FollowUp(id) => hub.routines.drop_group_follow_up(hub, &id),
     }
@@ -135,17 +135,15 @@ fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
 
 /// `reports` go to `bot`'s own chat, each as a conclusion of its own (`team::conclusion::report_home`), and `group`
 /// gets each task's line.
-fn hand_home(hub: &Hub, bot: &str, group: &str, reports: Vec<Report>) {
+pub(in crate::chat) fn hand_home(hub: &Hub, bot: &str, group: &str, reports: &[Report]) {
     for report in reports {
-        ended_line(hub, bot, group, &report);
-        if team::conclusion::report_home(hub, bot, Some(group), &report) {
-            work::reported(hub, bot, std::slice::from_ref(&report.task));
-        }
+        ended_line(hub, bot, group, report);
+        team::conclusion::report_home(hub, bot, Some(group), report);
     }
 }
 
 /// The group's line with how `report`'s task ended, from `bot`.
-pub(in crate::chat) fn ended_line(hub: &Hub, bot: &str, group: &str, report: &Report) {
+fn ended_line(hub: &Hub, bot: &str, group: &str, report: &Report) {
     if report.stayed_done {
         return;
     }
@@ -215,7 +213,7 @@ pub(super) async fn run(
     match speak.why {
         Why::Reports(reports) => match &answer {
             // Its turn failed or never ran: it may never have seen them, so its own chat gets them.
-            _ if outcome == Outcome::Failed => hand_home(hub, &member.id, group_id, reports),
+            _ if outcome == Outcome::Failed => hand_home(hub, &member.id, group_id, &reports),
             // It passed: the room still sees each task end. One overdue still answers in the room, late.
             Ok(Answer::Silent) => {
                 for report in &reports {
@@ -238,7 +236,7 @@ pub(super) async fn run(
     last.unwrap_or_else(|| Reply::of(&member, text)).alert(hub, group_id, source)
 }
 
-fn task_ids(reports: &[Report]) -> Vec<String> {
+pub(in crate::chat) fn task_ids(reports: &[Report]) -> Vec<String> {
     reports.iter().map(|r| r.task.clone()).collect()
 }
 

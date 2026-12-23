@@ -22,8 +22,8 @@ mod tests;
 
 #[cfg(test)]
 pub use ask::count_waiting;
-pub use ask::{Ask, End, ask, asked_of, end, gone, heard, task_over, unheard, waited, waits, work_over};
-pub(crate) use ask::{answer, answering, end_after, refused, took, wait_over};
+pub use ask::{Ask, End, ask, asked_of, end, gone, heard, task_over, unheard, waiting, waits, work_over};
+pub(crate) use ask::{answer, answering, end_after, open_questions, refused, took, wait_over};
 pub use opening::PAGE;
 pub use restart::{restore, sweep, waited_for};
 pub use settle::{forget, stop, submit};
@@ -211,9 +211,30 @@ impl Page {
     }
 }
 
+/// What is still to come before a question that waits can be answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Coming {
+    /// Somebody's turn ([`Pages::live`]).
+    Turn,
+    /// Only work, or an answer that waits for work ([`ask::left_for`]).
+    Work,
+    Nothing,
+}
+
 impl Pages {
     fn page(&mut self, id: &str) -> &mut Page {
         self.all.entry(id.to_owned()).or_default()
+    }
+
+    /// What is still to come for `question` (`open`: every open one), whose turn has the reports of `read` in hand.
+    fn coming(&self, hub: &Hub, open: &[Question], question: &Question, read: &[String]) -> Coming {
+        if self.live(open, question) {
+            Coming::Turn
+        } else if ask::left_for(hub, open, question, read) {
+            Coming::Work
+        } else {
+            Coming::Nothing
+        }
     }
 
     /// Whether anybody still has a turn to take for `question`: on its page, at a computer that has it, or for what
@@ -223,10 +244,9 @@ impl Pages {
         question.waits()
             && (self.all.get(&question.page).is_some_and(|page| page.answers(&question.id))
                 || question.letter.is_some() && question.under_way.is_none()
-                || open.iter().any(|q| {
-                    q.serves.as_deref() == Some(&question.id)
-                        && (self.live(open, q) || (!q.waits() && !q.heard && q.from.is_some()))
-                }))
+                || open
+                    .iter()
+                    .any(|q| q.serves.as_deref() == Some(&question.id) && (self.live(open, q) || q.returns())))
     }
 }
 
@@ -315,18 +335,29 @@ async fn run(hub: &Arc<Hub>, page: &str) {
     settle::settle(hub, page);
 }
 
-/// Joins `page`'s round with something held to `level`, or opens one for `opener`, and gives a side its turn (`due`).
-fn wake(hub: &Hub, page: &str, opener: &str, level: Level, due: Due) -> anyhow::Result<()> {
-    let mut pages = hub.rounds.locked();
-    let (round, opened) = hub.change_rounds(|c| c.join(page, opener, level))?;
-    let by = due.why.word();
-    pages.page(page).add(due);
-    go(hub, &mut pages, page);
-    drop(pages);
-    if opened {
-        opened_by(hub, &round, by);
+/// Joins `page`'s round with something held to `level`, or opens one, and gives `due`'s side its turn. False when it is
+/// no side of that page any more, or the round couldn't be kept.
+fn wake(hub: &Hub, page: &str, level: Level, due: Due) -> bool {
+    if !chats::member_of(hub, page, &due.side) {
+        return false;
     }
-    Ok(())
+    let by = due.why.word();
+    let mut pages = hub.rounds.locked();
+    let joined = hub.change_rounds(|c| c.join(page, &due.side, level));
+    if joined.is_ok() {
+        pages.page(page).add(due);
+        go(hub, &mut pages, page);
+    }
+    drop(pages);
+    match joined {
+        Ok((round, true)) => opened_by(hub, &round, by),
+        Ok((_, false)) => {}
+        Err(error) => {
+            crate::analytics::errors::host_error!(hub, "couldn't open a round", error: &error, page);
+            return false;
+        }
+    }
+    true
 }
 
 /// `round_opened`: what kind of page, what opened it (`Cause::word`), at which level.
@@ -365,30 +396,15 @@ pub fn user_wrote(hub: &Hub, page: &BotConfig) {
     go(hub, &mut hub.rounds.locked(), &page.id);
 }
 
-/// `report`, on work `side` handed out from `page` for `question`, comes back to its fork there. False when it is no
-/// side of that page any more, or the round couldn't be kept.
+/// `report`, on work `side` handed out from `page` for `question`, comes back to its fork there. False when it can't
+/// ([`wake`]): its home takes it.
 pub fn report(hub: &Hub, side: &str, page: &str, question: Option<String>, report: &Report) -> bool {
-    if !chats::member_of(hub, page, side) {
-        return false;
-    }
-    let level = Level::of(report.access());
     let due = Due::new(side, Cause::Report(vec![report.task.clone()]), question);
-    kept(hub, page, &wake(hub, page, side, level, due))
+    wake(hub, page, Level::of(report.access()), due)
 }
 
-/// The follow-up `id` that `side` set on `page` for `question` is due there. False when it is no side of that page any
-/// more: its home takes it.
+/// The follow-up `id` that `side` set on `page` for `question` is due there. False when it can't be ([`wake`]): its home
+/// takes it.
 pub fn follow_up(hub: &Hub, side: &str, page: &str, question: Option<String>, id: String) -> bool {
-    if !chats::member_of(hub, page, side) {
-        return false;
-    }
-    let due = Due::new(side, Cause::FollowUp(id), question);
-    kept(hub, page, &wake(hub, page, side, Level::Allow, due))
-}
-
-fn kept(hub: &Hub, page: &str, woke: &anyhow::Result<()>) -> bool {
-    if let Err(error) = woke {
-        crate::analytics::errors::host_error!(hub, "couldn't open a round", error: error, page);
-    }
-    woke.is_ok()
+    wake(hub, page, Level::Allow, Due::new(side, Cause::FollowUp(id), question))
 }

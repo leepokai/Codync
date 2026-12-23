@@ -3,7 +3,7 @@
 //! ([`tell`]), where they asked: a side's fork, once nothing else it asked for the same thing is still to come; a
 //! bot's chat, a thread or somebody outside, as it ends.
 
-use super::{Due, Pages, go, opened_by, settle};
+use super::{Coming, Due, Pages, go, opened_by, settle};
 use crate::access::Level;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
@@ -19,6 +19,7 @@ use crate::store::{BotConfig, EntryKind, Lane, Put, now_ms};
 use anyhow::{Result, anyhow, bail, ensure};
 use codync_network::Access;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 /// Something to ask on a page.
 pub struct Ask<'a> {
@@ -47,14 +48,28 @@ pub struct Ask<'a> {
     pub cap: Option<usize>,
 }
 
+/// The questions that are open, or none where they can't be read.
+pub(crate) fn open_questions(hub: &Hub) -> Vec<Question> {
+    hub.store.open_questions().unwrap_or_else(|error| {
+        tracing::warn!(error = format!("{error:#}"), "couldn't read the open questions");
+        Vec::new()
+    })
+}
+
+/// What `author` says on a page: `text`, at the level it came at, which holds whoever reads it there later.
+fn message(hub: &Hub, author: &str, text: &str, level: Access) -> Value {
+    let mut data = json!({"text": text, "final": true, "author": author});
+    if level.is_ceiling() {
+        work::level::stamp(&mut data, level);
+    }
+    thread_reply::sign(hub, author, &mut data);
+    data
+}
+
 /// Asks `ask` on its page, in the round that is open there or a new one: its message, a capsule in each side's chat or
 /// thread, and the recipient's turn, unless a letter carries it.
 pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
-    let mut data = json!({"text": ask.text, "final": true, "author": ask.from.id()});
-    if ask.level.is_ceiling() {
-        work::level::stamp(&mut data, ask.level);
-    }
-    thread_reply::sign(hub, ask.from.id(), &mut data);
+    let mut data = message(hub, ask.from.id(), ask.text, ask.level);
     if let Back::Thread(asker) = &ask.back {
         data[work::peer::FROM] = serde_json::to_value(asker)?;
     }
@@ -207,13 +222,7 @@ impl End {
     pub(super) fn line(&self, hub: &Hub, question: &Question) -> Option<(EntryKind, Value)> {
         match self {
             Self::Answered { text, held, shown: false } => {
-                let mut data = json!({"text": text, "final": true, "author": question.recipient});
-                thread_reply::sign(hub, &question.recipient, &mut data);
-                // Whoever reads it there later is held as the turn it came from was.
-                if held.is_ceiling() {
-                    work::level::stamp(&mut data, *held);
-                }
-                Some((EntryKind::Agent, data))
+                Some((EntryKind::Agent, message(hub, &question.recipient, text, *held)))
             }
             Self::Failed { why, .. } => Some((EntryKind::Notice, json!({"text": why, "style": "error"}))),
             Self::Answered { .. } | Self::Passed => None,
@@ -354,9 +363,8 @@ pub(super) fn tell(hub: &Hub, question: &Question) {
     }
 }
 
-/// `bot` asked `question`: its fork where it asked reads how that ended, or its chat. The chat is never held
-/// (docs/features/conversations.md#the-private-chat-is-never-held): an answer from a side below Allow is read by its
-/// fork on the question's own page instead, or, on a page of its thread's, comes home as a conclusion at that level.
+/// `bot` asked `question`: its fork where it asked reads how that ended, or its chat. An answer from a side below Allow
+/// its fork on the question's own page reads for the chat, where it has one ([`to_chat`]).
 fn to_bot(hub: &Hub, bot: &str, question: &Question) {
     let done = || heard(hub, std::slice::from_ref(&question.id), &[]);
     // A deleted bot has nobody to hear it; the page shows it.
@@ -376,15 +384,28 @@ fn to_bot(hub: &Hub, bot: &str, question: &Question) {
     if question.waits() {
         return;
     }
-    if reply.hold().access().is_ceiling() {
-        if chats::member_of(hub, &question.page, bot) {
-            to_fork(hub, bot, &question.page, question, reply.hold());
-        } else if team::conclusion::answer_home(hub, bot, &question.page, &reply) {
-            done();
+    if reply.hold().access().is_ceiling() && chats::member_of(hub, &question.page, bot) {
+        return to_fork(hub, bot, &question.page, question, reply.hold());
+    }
+    to_chat(hub, bot, &question.page, reply);
+}
+
+/// `reply` goes to `bot`'s chat, from `page`. The chat is never held
+/// (docs/features/conversations.md#the-private-chat-is-never-held): one below Allow comes as a conclusion at its level.
+pub(super) fn to_chat(hub: &Hub, bot: &str, page: &str, reply: BotReply) {
+    let id = reply.id().to_owned();
+    let over = if reply.hold().access().is_ceiling() {
+        team::conclusion::answer_home(hub, bot, page, &reply)
+    } else {
+        // A chat that took it says so as its turn on it begins.
+        let sent = hub.send_cmd(bot, Cmd::BotReply(reply));
+        if let Err(error) = &sent {
+            tracing::warn!(bot, error = format!("{error:#}"), "couldn't hand an answer to a bot's chat");
         }
-    } else if let Err(error) = hub.send_cmd(bot, Cmd::BotReply(reply)) {
-        tracing::warn!(bot, error = format!("{error:#}"), "couldn't hand an answer to a bot's chat");
-        done();
+        sent.is_err()
+    };
+    if over {
+        heard(hub, &[id], &[]);
     }
 }
 
@@ -541,7 +562,7 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, chat: &str, text: &str) -
     // Its turn has the reports it reads in hand.
     let turn = hub.store.open_round(&question.page)?.and_then(|round| round.side(&question.recipient).turn);
     let read = turn.as_ref().map(|turn| turn.why.tasks()).unwrap_or_default();
-    if !named && (left_for(hub, question, read) || asked_on(&hub.store.open_questions()?, question)) {
+    if !named && left_for(hub, &hub.store.open_questions()?, question, read) {
         let held = hub.ceilings.answers_at(chat);
         let end = End::Answered { text: text.to_owned(), held, shown: false };
         let line = end.line(hub, question).ok_or_else(gone)?;
@@ -564,15 +585,13 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, chat: &str, text: &str) -
     Ok(json!({"requestId": id, "status": team::RequestStatus::Completed, "note": "Delivered as your reply."}))
 }
 
-/// Whether something asked for `question` in turn is still open, or on its way back (`open`: every open question).
-pub(super) fn asked_on(open: &[Question], question: &Question) -> bool {
+/// Whether something started for `question` still stands between it and its answer: something asked for it in turn that
+/// is open or on its way back (`open`: every open question), a task its recipient handed out for it (or its report on
+/// the way, unless its turn has it in hand: `read`, by task), or a follow-up it set.
+pub(super) fn left_for(hub: &Hub, open: &[Question], question: &Question, read: &[String]) -> bool {
     open.iter().any(|q| q.serves.as_deref() == Some(&question.id))
-}
-
-/// Whether work the user can see still stands between `question` and its answer: a task its recipient handed out for it
-/// (or its report on the way, unless its turn has it in hand: `read`, by task), or a follow-up it set.
-pub(super) fn left_for(hub: &Hub, question: &Question, read: &[String]) -> bool {
-    work::works_for(&hub.store, &question.recipient, &question.id, read) || hub.routines.follow_up_for(&question.id)
+        || work::works_for(&hub.store, &question.recipient, &question.id, read)
+        || hub.routines.follow_up_for(&question.id)
 }
 
 /// The recipient's computer, or the session it went to, has the letter that carries question `id`; `away`: it waits
@@ -617,18 +636,20 @@ pub(crate) fn wait_over(hub: &Hub, id: &str) -> Result<bool> {
     })
 }
 
-/// What `thread`'s task waits for: how each thing it asked was asked, until its answer reaches it.
-pub fn waited(hub: &Hub, thread: &str) -> Vec<Via> {
-    let open = hub.store.open_questions().unwrap_or_else(|error| {
-        tracing::warn!(thread, error = format!("{error:#}"), "couldn't read what a thread waits for");
-        Vec::new()
-    });
-    open.into_iter().filter(|q| q.waiter.as_deref() == Some(thread)).map(|q| q.via).collect()
+/// What each thread's task waits for: how each thing it asked was asked, until its answer reaches it.
+pub fn waiting(hub: &Hub) -> HashMap<String, Vec<Via>> {
+    let mut all: HashMap<String, Vec<Via>> = HashMap::new();
+    for question in open_questions(hub) {
+        if let Some(thread) = question.waiter {
+            all.entry(thread).or_default().push(question.via);
+        }
+    }
+    all
 }
 
 /// Whether `thread`'s task waits for the answer to something it asked.
 pub fn waits(hub: &Hub, thread: &str) -> bool {
-    !waited(hub, thread).is_empty()
+    waiting(hub).contains_key(thread)
 }
 
 /// `thread`'s task is over, so it waits for nothing: an answer to what it asked another reopens it as it comes; what it
@@ -660,12 +681,8 @@ pub fn task_over(hub: &Hub, thread: &str) -> bool {
 /// What others asked `thread` up to `until` (ms) and it hasn't answered: its task is over. Its own bot's questions about
 /// finished work stand, whatever becomes of a later task.
 pub fn asked_of(hub: &Hub, thread: &str, until: i64) -> Vec<Question> {
-    let open = hub.store.open_questions().unwrap_or_else(|error| {
-        tracing::warn!(thread, error = format!("{error:#}"), "couldn't read what a thread was asked");
-        Vec::new()
-    });
     let asked = |q: &Question| q.waits() && q.recipient == thread && q.via != Via::Finished && q.asked_at <= until;
-    open.into_iter().filter(asked).collect()
+    open_questions(hub).into_iter().filter(asked).collect()
 }
 
 /// `id`, a page, a bot or a thread, is about to be deleted: what waits there, or for it, ends.
@@ -673,11 +690,7 @@ pub fn gone(hub: &Hub, id: &str) {
     if conversation::get(&hub.store, id).is_some() {
         return settle::stop(hub, id);
     }
-    let open = hub.store.open_questions().unwrap_or_else(|error| {
-        tracing::warn!(error = format!("{error:#}"), "couldn't read what a deleted bot was asked");
-        Vec::new()
-    });
-    for question in open.into_iter().filter(|q| q.waits() && q.recipient == id) {
+    for question in open_questions(hub).into_iter().filter(|q| q.waits() && q.recipient == id) {
         end(hub, &question.id, &End::cut(&question, Reason::Stopped));
     }
 }
@@ -689,10 +702,10 @@ pub fn work_over(hub: &Hub, id: &str, outcome: Option<(&std::result::Result<Stri
     if hub.routines.stopping() {
         return;
     }
-    let Ok(open) = hub.store.open_questions() else { return };
+    let open = open_questions(hub);
     let Some(question) = open.iter().find(|q| q.id == id && q.waits()) else { return };
-    // A turn of its recipient's, or something asked for it, ends it.
-    if left_for(hub, question, &[]) || asked_on(&open, question) || hub.rounds.locked().live(&open, question) {
+    let coming = hub.rounds.locked().coming(hub, &open, question, &[]);
+    if coming != Coming::Nothing {
         return;
     }
     let how = outcome.map_or_else(|| End::said_last(question), |(outcome, held)| End::of_work(outcome, held));

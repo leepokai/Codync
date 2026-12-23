@@ -5,7 +5,7 @@
 //! look ([`sweep`]) runs with the watchdog's.
 
 use super::ask::{self, End};
-use super::{Due, Left, go, settle, turn};
+use super::{Coming, Due, Left, go, settle, turn};
 use crate::analytics::errors::host_error;
 use crate::chat::group::{self, chats};
 use crate::chat::team::conversation;
@@ -95,7 +95,7 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
     if let Some(question) = &running.question {
         ask::end(hub, question, &End::failed(Reason::Restart, INTERRUPTED));
     }
-    turn::reports_home(hub, &round.page, side, running.why.tasks());
+    turn::let_go(hub, &round.page, side, &running.why, running.question.as_deref(), true);
 }
 
 /// The user's words in `round` that a side they were for never read get its turn.
@@ -162,15 +162,13 @@ fn is_closed(hub: &Hub, question: &Question) -> bool {
 /// and closes the rounds nobody has a turn left in. After a start, none should be there (`question_ended` with `lost`).
 pub fn sweep(hub: &Hub) {
     crate::chat::team::remote::look(hub);
-    let Ok(open) = hub.store.open_questions() else { return };
+    let open = ask::open_questions(hub);
     let lost: Vec<String> = {
         let pages = hub.rounds.locked();
         if pages.held {
             return;
         }
-        let left = |q: &Question| {
-            q.letter.is_some() || pages.live(&open, q) || ask::asked_on(&open, q) || ask::left_for(hub, q, &[])
-        };
+        let left = |q: &Question| q.letter.is_some() || pages.coming(hub, &open, q, &[]) != Coming::Nothing;
         open.iter().filter(|q| q.waits() && !left(q)).map(|q| q.id.clone()).collect()
     };
     for id in lost {
@@ -185,8 +183,8 @@ pub fn sweep(hub: &Hub) {
 /// The tasks whose threads wait for an answer: they keep their session for it (`work::restore`) rather than start their
 /// work over.
 pub fn waited_for(hub: &Hub) -> HashSet<String> {
-    let open = hub.store.open_questions().unwrap_or_default();
-    open.into_iter()
+    ask::open_questions(hub)
+        .into_iter()
         .filter(|question| question.waiter.is_some())
         .filter_map(|question| match question.back {
             Back::Thread(asker) => Some(asker.task_id),

@@ -15,7 +15,7 @@ use crate::chat::work;
 use crate::hub::Hub;
 use crate::remote::push::AlertSource;
 use crate::store::BotConfig;
-use crate::store::rounds::{Cause, Change, Concluded, Question, Reason, Round, RoundState, Said};
+use crate::store::rounds::{Change, Concluded, Question, Reason, Round, RoundState, Said};
 use anyhow::{Result, anyhow, ensure};
 use serde_json::json;
 
@@ -58,7 +58,7 @@ pub(super) fn settle(hub: &Hub, page: &str) {
 fn holds(pages: &Pages, open: &[Question], round: &Round, question: &Question) -> bool {
     let on = question.page == round.page && question.round == round.n;
     let from = question.from.as_ref().is_some_and(|from| from.page == round.page && from.round == round.n);
-    (on || from) && pages.live(open, question) || from && !question.waits() && !question.heard
+    (on || from) && pages.live(open, question) || from && question.returns()
 }
 
 /// A round that just closed.
@@ -143,11 +143,7 @@ pub fn stop(hub: &Hub, page: &str) {
             page.busy.clear();
             std::mem::take(&mut page.due)
         });
-        let open = hub.store.open_questions().unwrap_or_else(|error| {
-            tracing::warn!(page, error = format!("{error:#}"), "couldn't read what waits on a stopped page");
-            Vec::new()
-        });
-        let (mut ended, unheard): (Vec<Question>, Vec<Question>) = open
+        let (mut ended, unheard): (Vec<Question>, Vec<Question>) = ask::open_questions(hub)
             .into_iter()
             .filter(|q| {
                 let from = q.from.as_ref().is_some_and(|from| from.page == page);
@@ -189,11 +185,7 @@ pub fn stop(hub: &Hub, page: &str) {
         ask::over(hub, question);
     }
     for due in due {
-        match &due.why {
-            Cause::Report(tasks) => turn::reports_home(hub, page, &due.side, tasks),
-            Cause::FollowUp(id) => hub.routines.drop_group_follow_up(hub, id),
-            Cause::User | Cause::Question | Cause::Answers | Cause::Background => {}
-        }
+        turn::let_go(hub, page, &due.side, &due.why, due.question.as_deref(), false);
     }
     if let Some(closed) = closed {
         closed.go_home(hub);

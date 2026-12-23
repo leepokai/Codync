@@ -1246,9 +1246,7 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
             return;
         }
     }
-    if conclusion::report_home(hub, bot, page.as_deref(), &report) {
-        reported(hub, bot, std::slice::from_ref(&report.task));
-    }
+    conclusion::report_home(hub, bot, page.as_deref(), &report);
 }
 
 /// The conversation of `bot` with the thread that worked on its `task`.

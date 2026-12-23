@@ -460,6 +460,11 @@ impl Question {
         self.state == State::Waiting
     }
 
+    /// Whether its answer is on its way back to the page it was asked from.
+    pub fn returns(&self) -> bool {
+        self.from.is_some() && !self.waits() && !self.heard
+    }
+
     /// Whether anything about it is still to come: its answer, or whoever asked hearing it.
     pub fn is_open(&self) -> bool {
         self.waits() || !self.heard

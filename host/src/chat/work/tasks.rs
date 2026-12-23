@@ -4,6 +4,7 @@ use super::dispatch::{self, Standing, Wait};
 use super::worktree::{Left, Place, PlaceChoice, Worktree};
 use super::{Failure, Report, phase};
 use crate::LockExt;
+use crate::chat::rounds;
 use crate::chat::team::RequestStatus;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Store, now_ms};
@@ -948,6 +949,8 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
         let just_seen = i.source.is_user() && i.read_at.is_some_and(|at| now - at < RECENT_MS);
         shown || just_seen || super::seen::dot(&hub.store, since, i, i.status).is_some()
     });
+    let works = live.iter().any(|i| i.status == Status::Working);
+    let waiting = if works { rounds::waiting(hub) } else { HashMap::new() };
     live.into_iter()
         .chain(ended)
         .map(|task| {
@@ -964,7 +967,7 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
             let (activity, background) = rt.map(now_doing).unwrap_or_default();
             let activity = if stale { String::new() } else { activity };
             let dot = super::seen::dot(&hub.store, since, &task, status);
-            let phase = phase::of(hub, &task);
+            let phase = phase::among(hub, &task, &waiting);
             Shown { task, status, activity, wait, background, dot, phase }
         })
         .collect()

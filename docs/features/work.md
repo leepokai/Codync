@@ -927,7 +927,9 @@ is the bot's (`data.author`), numbered with the chat's latest turn, and carries 
   card of its own, never a removed or answered one; Android and iOS `waitingCard`, the terminal UI's
   `waiting_card`); an answered card stays where it came. A thread whose turn
   ends while its card is open waits for the choice (`Held::Choice`): its task isn't over, and goes on with it in the
-  same session.
+  same session. A plan rests instead: its turn is over and its actor stopped, its waiting card alone keeps it at
+  `needsYou` (`tasks::asks_user`), and a press works the plan again to take it (`work::reopen_for_answer`), as a
+  message does.
 - **`send_file`** (a voice note too): the file message is the bot's in the chat. The copy is kept in the bot's files,
   so it outlives the thread.
 - **`publish_artifact`, `list_artifacts`**: the artifact is the bot's (its Library), and its card is in the chat.

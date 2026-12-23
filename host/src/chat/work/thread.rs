@@ -12,7 +12,7 @@ use crate::LockExt;
 use crate::chat::decision;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Entry, Store, now_ms};
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, ensure};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -273,6 +273,30 @@ pub(super) fn post(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<En
         crate::chat::messages::hand_on(hub, thread, &entry)?;
     }
     Ok(entry)
+}
+
+/// A press on `option` is on its way to `card`, the question of a plan at rest: its turn ended, so its actor stopped.
+/// The plan works again, as a message would have it, and its actor finds the card open (`Actor::reopen_card`) to take
+/// the press. Any other card is left as it is: the actor that asked waits on it.
+pub fn reopen_for_answer(hub: &Arc<Hub>, card: &Entry, option: &str) -> Result<()> {
+    let bot = |id: &str| Ok::<_, anyhow::Error>(hub.store.bot(id)?.filter(|row| !row.deleted).map(|row| row.config));
+    let Some(mut thread) = bot(&card.bot_id)?.filter(|cfg| cfg.plan) else { return Ok(()) };
+    let owner = bot(thread.owner())?.ok_or_else(|| anyhow!("unknown bot"))?;
+    ensure!(decision::answer_card(card, option, false).is_some(), "no such option on that card");
+    // Under the box's lock, as a message's check and start is (`send`), so the dispatcher can't stop it in between.
+    let reopened = tasks::change(hub, &owner.id, |tasks| {
+        let rests = |task: &&mut Task| task.thread.as_deref() == Some(&thread.id) && task.status.ended();
+        let Some(task) = tasks.iter_mut().find(rests) else { return Ok(false) };
+        reopen(hub, &owner, task, &mut thread)?;
+        if !hub.has_actor(&thread.id) {
+            hub.spawn_bot(thread.clone());
+        }
+        Ok(true)
+    })?;
+    if reopened {
+        super::dispatch(hub, &owner.id);
+    }
+    Ok(())
 }
 
 /// Starts `thread`'s actor for something done to its chat (a rewind) when its task ended and so it stopped. Answers

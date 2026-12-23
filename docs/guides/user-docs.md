@@ -84,7 +84,9 @@ its overview's rows until it has one of its own. *Also read* helps whoever write
 - **`manual-map`**, on every run: each manual page has a row, each page of `docs/features/` is followed or left out with a
   reason, and nothing the tables name is gone.
 - **`manual-behind`**, on a pull request into `dev`: it changes what a followed page says, and none of the manual pages that
-  follow it. Each docs page is asked about by itself. The finding names it, the sections and the manual pages to read. Then
+  follow it. Each docs page is asked about by itself. The finding names it, the sections and the manual pages to read: the
+  whole page, against everything the pull request changes. The sentence that differs only says where to look (#1535
+  changed one label the manual had right already, and left the same manual page describing a row it had replaced). Then
   either
   - change one of those manual pages, in the same pull request; or
   - when nothing in them has to change (it says so already, the change is internal, a typo), write that on a line of its own

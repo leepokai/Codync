@@ -47,7 +47,7 @@ export const CHECKS = [
     name: 'manual-behind',
     described: true,
     run: (src) => manualBehind(src),
-    message: `These docs pages say something else now, and none of the manual pages (codync.dev/docs) that tell users about it changed. Read the manual page named: what a user sees, does or runs into differently goes there, in the same pull request. Nothing to change there (it says so already, it is internal, a typo)? Write that on a line of its own under *Notes* in the pull request's description: \`Manual: N/A: <what changed, and why users needn't read about it>\`. Saving the description runs this check again (${MANUAL_GUIDE}#the-check).`,
+    message: `These docs pages say something else now, and none of the manual pages (codync.dev/docs) that tell users about it changed. Read the whole manual page named against everything this pull request changes, not only the sentence that differs: what a user sees, does or runs into differently goes there, in the same pull request. Nothing to change there (it says so already, it is internal, a typo)? Write that on a line of its own under *Notes* in the pull request's description: \`Manual: N/A: <what changed, and why users needn't read about it>\`. Saving the description runs this check again (${MANUAL_GUIDE}#the-check).`,
   },
   {
     name: 'tracing-error-format',

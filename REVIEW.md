@@ -56,5 +56,6 @@ test or PostHog event, code that will be hard to change safely. Not naming, form
 - Cross-client reach, as in P1 above.
 - Protocol compatibility with older apps and hosts.
 - What each removed line guaranteed, and where the new code still does.
-- A `Manual: N/A: <why>` line in the description, which lets the user manual stay as it is (docs/guides/user-docs.md): a P2
-  when the diff shows users do see or do something differently. Name it and the page of `web/content/docs/` it belongs on.
+- A `Manual: N/A: <why>` line in the description, which lets the user manual stay as it is (docs/guides/user-docs.md): read
+  the manual pages that tell users about what the diff changes. A P2 when users do see or do something differently there:
+  name it and the page of `web/content/docs/` it belongs on.

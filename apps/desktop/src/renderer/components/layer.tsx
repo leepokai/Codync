@@ -43,6 +43,10 @@ export function closeRequest(onClose: () => void, allows: (reason: string) => bo
   }
 }
 
+/** The open layer `el` is in: a panel or menu, else a sheet or dialog. What React renders elsewhere but belongs to
+ * that layer is portaled in there, as Base UI does with its own nested layers, so a press on it isn't one outside. */
+export const layerOf = (el: HTMLElement) => el.closest<HTMLElement>('.anchored, [data-base-ui-portal]') ?? undefined
+
 /** Escape inside a sheet, dialog or menu is that layer's: Base UI closes it from a document listener, after React's
  * handlers have run, so the popup marks the key handled for the layers under it (the artifact viewer, the find bar). */
 export const claimEscape = (e: KeyboardEvent<HTMLElement>) => {

@@ -189,9 +189,11 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
     if (!next) setQuery(null)
   }
   const onContextMenu = (event: ReactMouseEvent) => {
-    event.preventDefault()
     const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('[data-node], [data-edge], button, input, textarea, .workflow-tools, .workflow-zoom, .workflow-minimap, .workflow-search, .workflow-empty, .workflow-chrome-back')) return
+    // A text field keeps its own menu (`TextMenu`).
+    if (target?.closest('input, textarea')) return
+    event.preventDefault()
+    if (target?.closest('[data-node], [data-edge], button, .workflow-tools, .workflow-zoom, .workflow-minimap, .workflow-search, .workflow-empty, .workflow-chrome-back')) return
     setCanvasMenu({ x: event.clientX, y: event.clientY, at: world(event) })
   }
   const canvasItems = (): MenuItem[] => [

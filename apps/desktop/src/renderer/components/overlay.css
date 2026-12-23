@@ -242,6 +242,11 @@ html.overlay-open * {
 .anchored {
   z-index: 300;
 }
+/* A menu that joined another layer: what catches the presses outside it covers that layer too, so one only closes it. */
+.joined-layer {
+  position: relative;
+  z-index: 300;
+}
 .anchored-panel {
   position: relative;
   display: flex;

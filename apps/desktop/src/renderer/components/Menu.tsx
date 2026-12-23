@@ -4,7 +4,7 @@ import { Popover as BasePopover } from '@base-ui/react/popover'
 import { Fragment, useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTr } from '../lib/use-language'
 import { Icon } from './Icon'
-import { claimEscape, closeRequest, SuspendWindowDrag } from './layer'
+import { claimEscape, closeRequest, layerOf, SuspendWindowDrag } from './layer'
 import { HStack, IconSlot } from './Stack'
 import { Text } from './Text'
 
@@ -259,8 +259,11 @@ const panelClass = (className?: string, actions = false) => `anchored-panel${act
  * Presents menu rows (Base UI `Menu`) next to `anchor` (or at `point`, for right-clicks), kept on screen; a click
  * anywhere else or Escape closes it (`.codyncMenu` / `.contextActions`).
  */
-export function AnchoredMenu({ open, onClose, anchor, point, side, items, kind = 'menu', reactions, className, width = 320, search }: Anchoring & {
+export function AnchoredMenu({ open, onClose, anchor, point, side, over, items, kind = 'menu', reactions, className, width = 320, search }: Anchoring & {
   onClose: () => void
+  /** The field the menu is for, when it isn't rendered inside that field's own layer (a dialog, a panel): it joins that
+   * layer, and a press outside it only closes it, moving no focus. */
+  over?: HTMLElement
   items: () => MenuItem[]
   kind?: MenuKind
   reactions?: ReactionPick
@@ -292,7 +295,7 @@ export function AnchoredMenu({ open, onClose, anchor, point, side, items, kind =
   const actions = kind === 'actions'
   const menu = (
     <BaseMenu.Root key={openings} open={open} onOpenChange={closeRequest(onClose)}>
-      <BaseMenu.Portal>
+      <BaseMenu.Portal {...(over && { container: layerOf(over), className: 'joined-layer', onMouseDown: (e) => e.preventDefault() })}>
         <SuspendWindowDrag />
         <BaseMenu.Positioner {...positionerProps(placed, actions)}>
           <BaseMenu.Popup

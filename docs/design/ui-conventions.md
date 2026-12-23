@@ -129,6 +129,26 @@ Every bot lives in a folder of its own, allocated by the host; Settings list the
 
 Desktop menus (`AnchoredMenu` in `Menu.tsx`) scroll vertically when their content exceeds 420 points or the available space beside the trigger. Menus open toward the side with more vertical room; short lists keep their content height. The roster's right-click menu (`kind="actions"`) opens below and after the pointer and shows its submenus beside it, as does a row marked `beside` (a workflow's version history); other submenus replace the rows behind a back row. Menu width is capped at 320 points and constrained to the window, and long option titles remain available through help text. This applies to Agent, Model, and other choice menus on the desktop. On iOS every menu is the system one: `DropdownMenu` and `ChoicePicker` present the native `Menu` (choices as checkmarked toggles) and `.contextActions` the native `contextMenu` (reactions as a palette row), because an overlay anchored by global frame lands in the wrong place inside `.codyncSheet`, scroll views and the composer (the + menu opened mid-screen on iPhone, 2026-09-30). Each computer has its own marketplace; its header names the computer and, with several online, switches between them. With more than one computer that can take a bot, the New bot sheet on iPhone has a Computer dropdown listing them (every computer in the current account that doesn't need an update, including computers hidden by the roster filter and offline computers). Offline choices stay selectable and are labeled; creation waits until the selected computer is online.
 
+### Text fields' right-click menu (desktop)
+
+Every text field of the desktop window has the same right-click menu, rendered once for all of them (`TextMenu.tsx`): on a
+misspelled word its suggestions and Add to dictionary, then Cut, Copy, Paste and Select all, dimmed when there is nothing
+for them to act on. Only the main process hears what the click found, so `main/text-menu.ts` sends it to the window; the
+menu is Codync's own, as system menus are for the menu bar icon alone. It behaves as a system one all the same:
+
+- The field doesn't hear that the menu took the focus (`lib/borrow-focus.ts`): one that saves, closes or selects its text
+  when the focus moves would do so at every right-click.
+- It joins the dialog, sheet or panel the field is in (`AnchoredMenu`'s `over`), and a press outside the menu only closes
+  the menu. A press outside both a panel and the menu closes both, as with any menu in a panel.
+- A suggestion replaces the word as if typed, so one Undo takes it back. macOS and Windows keep an added word in the
+  computer's own dictionary, for every app.
+
+It shows no suggestions where there is no red line: the system's spelling checker marks words on macOS; on Linux and Windows
+the dictionary of the system's language, where there is one, is downloaded on first use. There is none in a terminal, whose
+field only takes its keys, in the remote screen, in embedded pages (the Browser tab, artifacts), in the notch island and in
+a menu's own search field. The phones have the system's text menu, and the terminal UI marks no spelling and leaves the
+clipboard to the terminal.
+
 ### Threads open beside the user
 
 Clicking a thread or a conversation, anywhere in a chat or in the panel beside it, opens it as a tab of that panel. It never

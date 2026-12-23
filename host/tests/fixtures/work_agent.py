@@ -31,7 +31,7 @@ has `PASS`.
 
 A routine run and another bot's request read the same words in the routine's instruction or the request, and also
 `SEND` (a message to the user), `PROGRESS` (saves the routine's progress note), `FOLLOW` (sets a follow-up) and
-`PASS` (nothing to tell).
+`PASS` (nothing to tell). With `REPORTS:<n>` in a request, a side concludes with `n` lines instead of its replies.
 
 What the chat passes on to a working task's thread is a turn of its own unless it joins the running one: it answers
 `Heard <the words>`.
@@ -744,10 +744,6 @@ def prompt(request):
         running -= 1
 
 
-# The scripted side summarizes all its replies in the exchange, as an agent with session history would.
-exchange_replies = {}
-
-
 def respond(request):
     session = request["params"]["sessionId"]
     text = check(request["params"]["prompt"][0]["text"])
@@ -759,11 +755,10 @@ def respond(request):
     # The restart fixture deliberately finishes its interrupted turns without making a new tool call.
     submits = "call report_conclusion" in text and "AWAIT:sideanswer" not in text
     if submits and reply and reply != "(pass)" and not reply.startswith("Heard thread: status please"):
-        # A second task can finish in the same exchange before the first report settles.
-        # The next fork gets its own session and thus starts with no previous submissions.
-        replies = exchange_replies.setdefault(session, [])
-        replies.append(reply)
-        chat_tool("report_conclusion", {"text": "\n\n".join(replies), "topic": "Review"})
+        # Only this turn's words: what the turns before it submitted is the host's to bring along.
+        long = re.search(r"REPORTS:(\d+)", text)
+        lines = [f"Report line {i + 1}: nothing blocks the release." for i in range(int(long.group(1)))] if long else [reply]
+        chat_tool("report_conclusion", {"text": "\n\n".join(lines), "topic": "Review"})
     if cancel.is_set():
         send({"id": request["id"], "result": {"stopReason": "cancelled"}})
         return

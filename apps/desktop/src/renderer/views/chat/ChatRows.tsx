@@ -1,5 +1,5 @@
 import { Action } from '../../components/Primitives'
-import { RoundReports } from './ConversationCapsule'
+import { RoundReports } from './ConclusionCards'
 import { AskingThread } from './AskingThread'
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
 import { ArtifactCard } from '../library/ArtifactCard'

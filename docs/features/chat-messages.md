@@ -162,7 +162,8 @@ A [thread](work.md)'s own transcript never enters the chat. Three things of it d
   `Work · <title>` and answered like any card (`respondPermission` reaches the thread's actor).
 - **Its report**: read by the bot's side session in its (bot, thread) conversation; the conclusion comes to the chat
   as a host-started turn (`HostTurn::Conclusions`) whose reply is the bot's ordinary message, after an info notice
-  `Settled with <title>: …`. The prompt is `from: host`, shows no bubble, and isn't the user's words to memory.
+  `Settled with <title>: …`, which clients draw as the conversation's [capsule](conversations.md#capsule). The prompt is
+  `from: host`, shows no bubble, and isn't the user's words to memory.
 - **A report with no conversation to take it**: the same notice and turn, the report's words as its conclusion
   (`"<title>" finished in the background: …` or `"<title>" did not finish: …`).
 
@@ -206,7 +207,7 @@ summaries shown (`--thinking-display summarized`, through `claudeCode.options.ex
 `agent/bot/launch.rs`). Whether Claude thinks stays the user's Claude Code setting; when it does, a
 short thought's summary arrives in one piece when the thinking ends, a long one's in parts.
 
-A Claude Code bot's subagents show in the steps (the unfolded pill, Full conversation and a task's thread alike):
+A Claude Code bot's subagents show in the steps (the unfolded pill and a task's thread alike):
 each subagent's tool calls sit indented under the call that launched it, and that call carries a quiet second line
 with the subagent's type, the tokens it used and how long it ran once it finished
 (`general-purpose · 42.3k tokens · 6 s`), or `in background` for one launched in the background, which reports no
@@ -258,24 +259,24 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
   holds what the call returned. On the desktop an answered card opens to the request and that output (`LivePermission`
   in `ChatRows.tsx`, which looks among the entries of the card's own chat: a [thread](work.md#approvals)'s card shows
   no output, as its calls are in the thread's transcript). The other clients' answered cards show the request alone;
-  there the output is only in the steps. Codex asks about an MCP call without naming it, so its adapter puts the card
-  on the running call that fits ([Codex](../upstream-agents/codex.md)). When no running call of that tool is still
-  without a card, or several are and none has the request's arguments, the card stands alone and never shows the
-  output.
+  there the output is only in the steps, so only while the turn runs. Codex asks about an MCP call without naming it,
+  so its adapter puts the card on the running call that fits ([Codex](../upstream-agents/codex.md)). When no running
+  call of that tool is still without a card, or several are and none has the request's arguments, the card stands alone
+  and never shows the output.
 - The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
   clients translate too) and the push.
 
-Full conversation opens from the list icon in the chat header on desktop, iPhone and Android.
+On the terminal, with thinking details turned on (`^k` › Show thinking details, kept in
+`tui-thinking-details`), `>` or a click on the working line unfolds the steps under it (their last
+14 lines), and the working line keeps the count of steps so far.
+
+Once a turn is over no client shows its steps, except the terminal on a task's thread page. The host keeps them all the
+same, with what the turn wrote but didn't send and each `(pass)`.
+
 On desktop, hovering over a text message or reaching its action row with the keyboard exposes Copy beside the reaction
 and reply actions. A clicked button keeps the focus, but the row still goes with the pointer.
 More appears for extra actions such as copying an image or its name and deleting a failed message.
 Right-click still copies a selection. The phones keep Copy in the long-press menu.
-Full conversation contains narration, all
-thoughts, tools and previous turns, and follows new steps until the reader scrolls up.
-On the terminal, with thinking details turned on (`^k` › Show thinking details, kept in
-`tui-thinking-details`), `>` or a click on the working line unfolds the steps under it (their last
-14 lines), `t` opens Full conversation, and the working line keeps the count of steps so far;
-once the turn ends, its last message's `↳ N steps` line counts them the same way.
 
 ## Motion and scrolling
 

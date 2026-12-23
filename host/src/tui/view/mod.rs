@@ -8,6 +8,7 @@ mod buffer;
 mod chat;
 pub(super) mod computer_access;
 mod connector;
+mod conversation;
 mod dev_servers;
 mod fallbacks;
 mod forms;
@@ -30,10 +31,10 @@ mod queue;
 mod roster;
 mod sandbox;
 mod skill;
+mod step;
 mod style;
 mod thread;
 mod time;
-mod trace;
 mod transcript;
 mod usage;
 mod whats_new;
@@ -60,7 +61,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 
-use super::app::{App, Click, Focus, TraceMode, Width, WorkStatus};
+use super::app::{App, Click, Focus, Width, WorkStatus};
 use super::md::{truncate, width as w};
 
 use buffer::{fill, vline};
@@ -68,7 +69,6 @@ use chat::chat;
 use overlay::overlays;
 use roster::{compact_roster, roster};
 use style::rgb;
-use trace::trace;
 
 pub fn draw(f: &mut Frame<'_>, app: &mut App) {
     let area = f.area();
@@ -76,8 +76,7 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
     app.width = match area.width {
         0..80 => Width::Narrow,
         80..100 => Width::Mid,
-        100..150 => Width::Wide,
-        _ => Width::Huge,
+        _ => Width::Wide,
     };
     let buf = f.buffer_mut();
     buf.set_style(area, theme().text);
@@ -92,11 +91,7 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
 
     if app.width == Width::Narrow {
         if app.chat_page && app.selected.is_some() {
-            if app.trace == TraceMode::Full {
-                trace(buf, body, app);
-            } else {
-                chat(buf, body, app, true);
-            }
+            chat(buf, body, app, true);
         } else {
             app.chat_page = false;
             if app.focus != Focus::Roster {
@@ -105,8 +100,7 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
             roster(buf, body, app, true);
         }
     } else {
-        let compact =
-            app.compact || app.width == Width::Mid || (app.width == Width::Wide && app.trace == TraceMode::Pane);
+        let compact = app.compact || app.width == Width::Mid;
         let rw: u16 = if compact { 5 } else { 32 };
         let r = Rect::new(body.x, body.y, rw, body.height);
         if compact {
@@ -116,16 +110,7 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
         }
         vline(buf, body.x + rw, body.y, body.height, theme().line);
         let main = Rect::new(body.x + rw + 1, body.y, body.width - rw - 1, body.height);
-        match app.trace {
-            TraceMode::Full => trace(buf, main, app),
-            TraceMode::Pane => {
-                let cw = main.width * 55 / 100;
-                chat(buf, Rect::new(main.x, main.y, cw, main.height), app, false);
-                vline(buf, main.x + cw, main.y, main.height, theme().line);
-                trace(buf, Rect::new(main.x + cw + 1, main.y, main.width - cw - 1, main.height), app);
-            }
-            TraceMode::Off => chat(buf, main, app, false),
-        }
+        chat(buf, main, app, false);
     }
     overlays(f, app);
     let buf = f.buffer_mut();

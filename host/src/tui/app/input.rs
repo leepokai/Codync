@@ -8,7 +8,7 @@ use std::time::Instant;
 use super::editor::move_line;
 use super::{
     After, App, Click, Confirm, ConfirmAct, Editor, Field, Focus, Goto, GroupField, Kind, Mark, NewBotField, Overlay,
-    PendingSend, Status, TraceMode, Width, mismatch_text, page, tilde,
+    PendingSend, Status, Width, mismatch_text, page, tilde,
 };
 
 impl App {
@@ -208,10 +208,6 @@ impl App {
         self.chat_scroll = self.chat_scroll.saturating_add_signed(delta);
     }
 
-    pub(super) fn scroll_trace(&mut self, delta: isize) {
-        self.trace_scroll = self.trace_scroll.saturating_add_signed(delta);
-    }
-
     fn nav_key(&mut self, k: KeyEvent) {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let half = page(self.chat_height) / 2;
@@ -222,8 +218,8 @@ impl App {
         }
         match k.code {
             KeyCode::Char('c') if ctrl => self.flash("q quits"),
-            KeyCode::Char('d') if ctrl => self.scroll_focused(-half),
-            KeyCode::Char('u') if ctrl => self.scroll_focused(half),
+            KeyCode::Char('d') if ctrl => self.scroll_chat(-half),
+            KeyCode::Char('u') if ctrl => self.scroll_chat(half),
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Char('C') => self.open_connection(),
             KeyCode::Char('F') => self.retry_or_continue(),
@@ -304,75 +300,26 @@ impl App {
                 }
             }
             KeyCode::Esc | KeyCode::Backspace => {
-                if self.trace == TraceMode::Full {
-                    self.trace = TraceMode::Off;
-                    self.focus = Focus::Chat;
-                } else if self.reply.is_some() {
+                if self.reply.is_some() {
                     self.reply = None;
                 } else if self.leave_conversation() {
                 } else if narrow && self.chat_page {
                     self.chat_page = false;
                     self.focus = Focus::Roster;
-                } else if self.focus == Focus::Trace {
-                    self.focus = Focus::Chat;
                 }
             }
-            KeyCode::Tab | KeyCode::BackTab => self.cycle_focus(k.code == KeyCode::BackTab),
-            KeyCode::Char('h') | KeyCode::Left => self.focus_side(-1),
-            KeyCode::Char('l') | KeyCode::Right => self.focus_side(1),
+            KeyCode::Tab | KeyCode::BackTab => {
+                self.focus_pane(if self.focus == Focus::Roster { Focus::Chat } else { Focus::Roster });
+            }
+            KeyCode::Char('h') | KeyCode::Left => self.focus_pane(Focus::Roster),
+            KeyCode::Char('l') | KeyCode::Right => self.focus_pane(Focus::Chat),
             KeyCode::Char('j') | KeyCode::Down => self.line(1),
             KeyCode::Char('k') | KeyCode::Up => self.line(-1),
-            KeyCode::PageDown => self.scroll_focused(-page(self.chat_height)),
-            KeyCode::PageUp => self.scroll_focused(page(self.chat_height)),
-            KeyCode::Char('g') | KeyCode::Home => {
-                if self.focus == Focus::Trace {
-                    self.trace_scroll = 0;
-                } else {
-                    self.chat_scroll = usize::MAX / 2;
-                }
-            }
-            KeyCode::Char('G') | KeyCode::End => {
-                if self.focus == Focus::Trace {
-                    self.trace_scroll = usize::MAX / 2;
-                } else {
-                    self.chat_scroll = 0;
-                }
-            }
-            KeyCode::Char('{') => self.step_turn(-1),
-            KeyCode::Char('}') => self.step_turn(1),
+            KeyCode::PageDown => self.scroll_chat(-page(self.chat_height)),
+            KeyCode::PageUp => self.scroll_chat(page(self.chat_height)),
+            KeyCode::Char('g') | KeyCode::Home => self.chat_scroll = usize::MAX / 2,
+            KeyCode::Char('G') | KeyCode::End => self.chat_scroll = 0,
             KeyCode::Char('>') => self.toggle_steps(),
-            KeyCode::Char('t') => {
-                self.trace = if self.trace == TraceMode::Pane { TraceMode::Off } else { TraceMode::Pane };
-                if self.trace == TraceMode::Off && self.focus == Focus::Trace {
-                    self.focus = Focus::Chat;
-                }
-                if self.width == Width::Narrow || self.width == Width::Mid {
-                    self.trace = if self.trace == TraceMode::Off { TraceMode::Off } else { TraceMode::Full };
-                }
-            }
-            KeyCode::Char('T') => {
-                self.trace = if self.trace == TraceMode::Full { TraceMode::Off } else { TraceMode::Full };
-                self.focus = if self.trace == TraceMode::Full { Focus::Trace } else { Focus::Chat };
-            }
-            KeyCode::Char('o') => {
-                let Some(id) = self.selected.clone() else { return };
-                // The newest turn in this lane that did something.
-                self.trace_turn = self
-                    .lane(&id)
-                    .into_iter()
-                    .filter(|e| matches!(e.kind, Kind::Tool | Kind::Plan))
-                    .map(|e| e.turn)
-                    .max();
-                self.trace_scroll = 0;
-                if self.trace == TraceMode::Off {
-                    self.trace = if matches!(self.width, Width::Narrow | Width::Mid) {
-                        TraceMode::Full
-                    } else {
-                        TraceMode::Pane
-                    };
-                }
-                self.focus = Focus::Trace;
-            }
             KeyCode::Char('f') => self.open_workflows(),
             // On a fallback, the chat's own agent again (the key hint says so); else the compact roster.
             KeyCode::Char('b') if !roster_page && self.bot().is_some_and(super::Bot::on_fallback) => {
@@ -466,9 +413,7 @@ impl App {
         match m.kind {
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 let d: isize = if m.kind == MouseEventKind::ScrollUp { -3 } else { 3 };
-                if self.hits.trace.contains(at) {
-                    self.scroll_trace(d);
-                } else if self.hits.chat.contains(at) {
+                if self.hits.chat.contains(at) {
                     self.scroll_chat(-d);
                 } else if self.hits.roster.contains(at) {
                     self.move_bot(d.signum());
@@ -498,7 +443,7 @@ impl App {
                     }
                     Some(Click::Composer) => self.start_typing(),
                     Some(Click::Steps) => self.toggle_steps(),
-                    Some(Click::Conversation(to)) => self.open_exchange(&to),
+                    Some(Click::Capsule(entry)) => self.open_capsule(&entry),
                     Some(Click::ThreadAsk { bot, task }) => self.open_thread_ask(&bot, &task),
                     Some(Click::DevServers) => self.open_dev_servers(),
                     Some(Click::Section(name)) => {
@@ -511,9 +456,7 @@ impl App {
                     }
                     None => {
                         if self.overlays.is_empty() {
-                            if self.hits.trace.contains(at) {
-                                self.focus = Focus::Trace;
-                            } else if self.hits.chat.contains(at) {
+                            if self.hits.chat.contains(at) {
                                 self.focus = Focus::Chat;
                             } else if self.hits.roster.contains(at) {
                                 self.focus = Focus::Roster;

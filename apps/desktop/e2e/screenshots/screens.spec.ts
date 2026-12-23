@@ -79,10 +79,6 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
     await page.locator('.composer .thread-option').first().click()
     await expect(page.locator('.model-picker')).toBeVisible()
   },
-  'chat-full-conversation': async (page) => {
-    await chat('Scout')(page)
-    await button(page, 'Full conversation').click()
-  },
   'chat-message-menu': async (page) => {
     await page.locator('.message.agent').first().click({ button: 'right' })
     await expect(page.getByRole('menu')).toBeVisible()

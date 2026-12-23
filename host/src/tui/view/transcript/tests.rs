@@ -104,7 +104,7 @@ async fn what_a_thread_shares_in_the_chat_says_it_comes_from_the_background() {
     assert!(lines[from[0] - 1].contains("Egan"), "under the bot's name: {lines:?}");
 }
 
-fn app_with_bots() -> App {
+pub(in crate::tui::view) fn app_with_bots() -> App {
     let (tx, _) = tokio::sync::mpsc::unbounded_channel();
     let mut app = App::new(super::super::super::net::Client::new("http://127.0.0.1:1", None), tx, String::new());
     for (id, name) in [("a", "Egan"), ("b", "Owen")] {
@@ -113,7 +113,7 @@ fn app_with_bots() -> App {
     app
 }
 
-fn link_entry(status: &str) -> Entry {
+pub(in crate::tui::view) fn link_entry(status: &str) -> Entry {
     Entry {
         id: "n".into(),
         seq: 1,
@@ -128,117 +128,6 @@ fn link_entry(status: &str) -> Entry {
 }
 
 #[test]
-fn a_request_between_bots_links_to_their_conversation_and_says_how_it_stands() {
-    let mut app = app_with_bots();
-    let render = |app: &App, status: &str| {
-        let mut out = Built::default();
-        conversation_line(&mut out, app, "a", "a", &[&link_entry(status)], 80);
-        out
-    };
-    let line = |out: &Built| out.lines[0].to_string().trim_end().to_owned();
-    let open = render(&app, "sent");
-    assert_eq!(open.lines.len(), 1, "who, never what");
-    assert_eq!(line(&open), " · Messaged Owen · Working ›");
-    assert!(matches!(open.buttons.as_slice(), [(_, 3, _, Click::Conversation(to))] if to.conversation == "c"));
-    assert_eq!(open.messages.len(), 1);
-    assert_eq!(line(&render(&app, "completed")), " · Messaged Owen ›");
-    let failed = render(&app, "failed");
-    assert_eq!(line(&failed), " × Messaged Owen · Failed ›");
-    assert_eq!(failed.lines[0].spans[0].style, theme().red);
-
-    let mut asked = link_entry("completed");
-    asked.data["conversation"]["incoming"] = true.into();
-    let mut out = Built::default();
-    conversation_line(&mut out, &app, "a", "a", &[&asked], 80);
-    assert_eq!(line(&out), " · From Owen ›");
-    let first = link_entry("completed");
-    let mut run = Built::default();
-    conversation_line(&mut run, &app, "a", "a", &[&first, &asked], 80);
-    assert_eq!(line(&run), " · 2 messages with Owen ›");
-
-    // The conversation itself: not in the roster, a card waiting in it shows on the line.
-    app.on_msg(super::super::super::app::Msg::Event(serde_json::json!({"type": "bot", "bot": {"id": "c",
-        "name": "Egan ⇄ Reviewer", "kind": "group", "members": ["a"], "waiting": 1,
-        "conversation": {"level": "ask", "peer": {"id": "reviewer@desk", "name": "Reviewer on desk"}}}})));
-    assert_eq!(line(&render(&app, "sent")), " ◆ Messaged Owen · Waiting for you  Ask ›");
-    assert!(app.roster().iter().all(|b| b.id != "c"), "a conversation isn't listed");
-    assert_eq!(app.author_name(Some("reviewer@desk")), "Reviewer on desk");
-
-    app.show_chat("a", None);
-    app.open_conversation("c");
-    assert_eq!(app.selected.as_deref(), Some("c"));
-    assert!(app.leave_conversation());
-    assert_eq!(app.selected.as_deref(), Some("a"));
-}
-
-#[test]
-fn a_capsule_says_what_was_asked_handed_out_and_settled_on() {
-    let app = app_with_bots();
-    let link = |more: serde_json::Value| {
-        let mut row = link_entry("completed");
-        let to = row.data["conversation"].as_object_mut().expect("a link");
-        to.extend(more.as_object().expect("fields").clone());
-        row
-    };
-    let draw = |run: &[&Entry], width: usize| -> Vec<String> {
-        let mut out = Built::default();
-        conversation_line(&mut out, &app, "a", "a", run, width);
-        assert_eq!(out.messages.len(), 1, "it can be picked");
-        out.lines.iter().map(|l| l.to_string().trim_end().to_owned()).collect()
-    };
-    let name = "Fix login";
-    let asked = link(serde_json::json!({"name": name, "lead": "asked", "incoming": true, "status": "sent",
-        "app": {"label": "Cursor"}}));
-    assert_eq!(draw(&[&asked], 80), [" · Asked by Fix login · Cursor · Working ›"]);
-    let narrow = draw(&[&asked], 38);
-    assert!(narrow[0].ends_with(" · Cursor · Working ›") && w(&narrow[0]) <= 38, "the name gives way: {narrow:?}");
-    let mine = link(serde_json::json!({"name": "Egan", "lead": "asked", "incoming": false}));
-    assert_eq!(draw(&[&mine], 80), [" · Asked Egan · Answered ›"]);
-
-    // Handed out work stands as its task does, whatever came of a question on the way.
-    let handed = link(serde_json::json!({"name": name, "lead": "handedOut", "incoming": false}));
-    let lost = link(serde_json::json!({"name": name, "lead": "asked", "incoming": true, "status": "failed"}));
-    assert_eq!(draw(&[&handed, &lost], 80), [" · Handed out Fix login ›"]);
-    let mut settled = link_entry("completed");
-    settled.data = serde_json::json!({"text": "Settled with Fix login: Done.",
-        "conclusion": {"conversation": "c", "from": name, "text": "Done.", "level": "ask"}});
-    assert_eq!(
-        draw(&[&handed, &settled], 80),
-        [" · Handed out Fix login · Settled  Ask ›", "   Done.", "   From Fix login, at Ask"]
-    );
-    assert_eq!(draw(&[&settled], 80), [" · From Fix login · Settled  Ask ›", "   Done.", "   From Fix login, at Ask"]);
-    settled.data["conclusion"]["conversation"] = "".into();
-    assert_eq!(draw(&[&settled], 80)[0], " · From Fix login · Settled  Ask", "it leads nowhere");
-}
-
-#[test]
-fn a_capsule_in_a_thread_shows_the_mark_of_the_side_it_names() {
-    use serde_json::json;
-    let mut app = app_with_bots();
-    // In thread `t` of Egan, `a`: how each conversation leads to it, and whose mark the capsule has.
-    let mut mark = |members: serde_json::Value, peer: serde_json::Value, link: &serde_json::Value| {
-        app.on_msg(super::super::super::app::Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "A talk",
-            "kind": "group", "members": members, "conversation": {"peer": peer}}})));
-        other_side(&app.bots["c"], &[link], "t", "a").map(str::to_owned)
-    };
-    let (asked, answer, messaged) =
-        (json!({"lead": "asked", "incoming": false}), json!({"incoming": true}), json!({"incoming": false}));
-    let none = serde_json::Value::Null;
-    let mark_of = |id: &str| Some(id.to_owned());
-    assert_eq!(mark(json!(["a", "t"]), none.clone(), &asked), mark_of("a"), "its own bot's chat");
-    assert_eq!(mark(json!(["t", "u"]), none.clone(), &answer), mark_of("u"), "another thread");
-    assert_eq!(mark(json!(["b", "t"]), none.clone(), &messaged), mark_of("b"), "another bot");
-    // Not a side itself: the conversation its task came from, where its own bot answers.
-    assert_eq!(mark(json!(["b", "a"]), none.clone(), &asked), mark_of("a"));
-    assert_eq!(mark(json!(["b", "a"]), none.clone(), &answer), mark_of("a"));
-    assert_eq!(mark(json!(["a", "b"]), none, &messaged), mark_of("b"), "what its bot wrote for it");
-    let app_side = json!({"id": "app:cursor", "name": "Cursor"});
-    assert_eq!(mark(json!(["b"]), app_side, &answer), mark_of("b"), "an outside app's thread");
-    let away = json!({"id": "b2@desk", "name": "Owen on desk"});
-    assert_eq!(mark(json!(["a"]), away, &answer), None, "a bot on another computer has no mark here");
-}
-
-#[test]
 fn a_conversation_names_the_thread_that_asked_and_opens_it() {
     let app = app_with_bots();
     let mut talk = app.bots["a"].clone();
@@ -248,7 +137,7 @@ fn a_conversation_names_the_thread_that_asked_and_opens_it() {
         asked.kind = Kind::Agent;
         asked.data = serde_json::json!({"text": "Is it safe?", "final": true, "author": "a", "fromThread": from});
         let mut out = Built::default();
-        entry_lines(&mut out, &app, &talk, &asked, &HashMap::new(), 80);
+        entry_lines(&mut out, &app, &talk, &asked, 80);
         (out.lines[0].to_string(), out.buttons)
     };
     let (line, buttons) = render(serde_json::json!({"taskId": "t1", "title": "Fix login", "botId": "a"}));
@@ -268,7 +157,7 @@ fn a_conversation_names_the_thread_that_asked_and_opens_it() {
     said.data = serde_json::json!({"text": "Yes.", "final": true, "author": "thread-1",
         "fromThread": {"taskId": "t1", "title": "Fix login", "botId": "a"}});
     let mut out = Built::default();
-    entry_lines(&mut out, &app, &talk, &said, &HashMap::new(), 80);
+    entry_lines(&mut out, &app, &talk, &said, 80);
     assert!(out.lines[0].to_string().starts_with(" Egan "), "{}", out.lines[0]);
 }
 
@@ -279,14 +168,14 @@ fn memory_lines_and_kept_handoffs_stay_out_of_the_chat() {
     line.data =
         serde_json::json!({"text": "Remembered: likes tea", "memory": {"action": "remember", "status": "done"}});
     let mut out = Built::default();
-    entry_lines(&mut out, &app, &app.bots["a"], &line, &HashMap::new(), 80);
+    entry_lines(&mut out, &app, &app.bots["a"], &line, 80);
     assert!(out.lines.is_empty() && out.messages.is_empty());
     line.data = serde_json::json!({"text": "Kept this conversation.", "handoff": {"status": "kept"}});
-    entry_lines(&mut out, &app, &app.bots["a"], &line, &HashMap::new(), 80);
+    entry_lines(&mut out, &app, &app.bots["a"], &line, 80);
     assert!(out.lines.is_empty(), "a kept handoff changed nothing");
     line.data =
         serde_json::json!({"text": "Earlier context was summarized to make room.", "compaction": {"byHost": true}});
-    entry_lines(&mut out, &app, &app.bots["a"], &line, &HashMap::new(), 80);
+    entry_lines(&mut out, &app, &app.bots["a"], &line, 80);
     assert!(out.lines.is_empty(), "a summary keeps the same conversation going");
 }
 
@@ -355,7 +244,7 @@ fn a_reply_shows_the_message_it_answers() {
         data: serde_json::json!({"text": "why?", "replyTo": {"id": "e", "author": "a", "text": "## Plan\n- ready"}}),
     };
     let mut out = Built::default();
-    entry_lines(&mut out, &app, &app.bots["a"], &reply, &HashMap::new(), 80);
+    entry_lines(&mut out, &app, &app.bots["a"], &reply, 80);
     let text: Vec<String> = out.lines.iter().map(ToString::to_string).collect();
     assert_eq!(text[1], " ↳ “Plan”", "{text:?}");
     assert!(text[2].contains("why?"));
@@ -370,7 +259,7 @@ fn a_reply_shows_the_message_it_answers() {
         data: serde_json::json!({"text": "Because.", "final": true, "replyTo": {"id": "u", "author": "user", "text": "why?"}}),
     };
     let mut out = Built::default();
-    entry_lines(&mut out, &app, &app.bots["a"], &answer, &HashMap::new(), 80);
+    entry_lines(&mut out, &app, &app.bots["a"], &answer, 80);
     let text: Vec<String> = out.lines.iter().map(ToString::to_string).collect();
     assert_eq!(text[1], " ↳ “why?”", "{text:?}");
     assert!(text[2].contains("Because."));

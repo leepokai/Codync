@@ -92,7 +92,6 @@ struct AppLanguageTests {
     }
 
     @Test func chatMenuAndMemoryTranslateAsTheirOwnPhrases() {
-        #expect(L10n.tr("Full conversation", preference: .zh, systemIsChinese: false) == "完整对话")
         #expect(L10n.tr("Settings", preference: .zh, systemIsChinese: false) == "设置")
         #expect(L10n.tr("Settings", preference: .zhHant, systemIsChinese: false) == "設定")
         #expect(L10n.tr("Files", preference: .zhHant, systemIsChinese: false) == "檔案")

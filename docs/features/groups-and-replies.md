@@ -86,8 +86,7 @@ quotes itself.
   group); its session goes on across room turns so it remembers the room, and starts over after 60
   room turns (`MAX_TURNS`), between them (never under an overdue reply still running). A turn whose session is
   new (that one, or a reload that failed, or a new agent) reads the room's recent lines, not only those
-  since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it. In a two-bot conversation it starts over with every [round](conversations.md#rounds), as [a fork of the member's own
-  chat](bot-collaboration.md#how-a-conversations-session-begins).
+  since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it. Every new session of it is [a fork of the member's own chat](bot-collaboration.md#how-a-conversations-session-begins) where its agent can make one; in a two-bot conversation it starts over with every [round](conversations.md#rounds).
   It carries the bot's own chat instructions (`context::render_bot`) with the `GROUP` paragraph in place of the
   own chat's "Other conversations" one: it is the bot's chat in one group, beside its own chat; how turns read; who
   sees what; `(pass)`; @-mention, not `send_message` to `bot:<id>`; work and follow-ups come back here; and what to keep in memory

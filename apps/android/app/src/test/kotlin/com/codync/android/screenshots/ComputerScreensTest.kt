@@ -12,13 +12,13 @@ class ComputerScreensTest : Screens() {
     @Test fun `computer-color`() = screen { page(LinkPage.Computers); reach("Mac mini"); hold("Mac mini"); tap("Color") }
     @Test fun `computer-rename`() = screen { page(LinkPage.Computers); reach("Mac mini"); hold("Mac mini"); tap("Rename…") }
     @Test fun `computer-remove`() = screen { page(LinkPage.Computers); reach("Mac mini"); hold("Mac mini"); tap("Remove") }
-    @Test fun network() = screen(1500) { page(LinkPage.Computers); tap("Network") }
-    @Test fun `network-agents`() = screen(2100, twist = { answer("networkView", NETWORK) }) { page(LinkPage.Computers); tap("Network"); tap("Older sessions: 1") }
+    @Test fun network() = screen(1500) { page(LinkPage.Computers); reach("Network"); tap("Network") }
+    @Test fun `network-agents`() = screen(2100, twist = { answer("networkView", NETWORK) }) { page(LinkPage.Computers); reach("Network"); tap("Network"); tap("Older sessions: 1") }
     @Test fun `screen-off`() = screen(twist = { tell(SCREEN.replace("\"capture\": true", "\"capture\": false")) }) { look() }
     @Test fun `screen-failed`() = screen(twist = { control() }) { look() }
     @Test fun `screen-keys`() = screen(twist = { control() }) { look(); tap("Keyboard") }
     @Test fun `screen-watching`() = screen(twist = { control(""", "agentBot": "relay"""") }) { look(watching = "relay") }
-    @Test fun `mcp-access`() = screen(1500) { page(LinkPage.Computers); tap("MCP access") }
+    @Test fun `mcp-access`() = screen(1500) { page(LinkPage.Computers); reach("MCP access"); tap("MCP access") }
     @Test fun `voice-provider`() = screen(1000, twist = { answer("voiceStatus", VOICES); answer("voiceModels", VOICE_MODELS) }) {
         page(LinkPage.Computers); reach("Voice chat"); tap("Voice chat"); tap("Engine: On device"); tap("OpenAI")
     }

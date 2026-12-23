@@ -10,13 +10,24 @@ import { api, attach, openPage, planUnavailable, showView, sidePanel, workBot } 
 interface Task { id: string; title: string; status: string; thread?: string | null }
 const work = async (page: Page, botId: string) => (await api<{ bot: { work: Task[] } }>(page, 'updateBot', { id: botId })).bot.work
 
+// An unanswered card can keep its task alive and block the next spec's host update.
+async function finish(page: Page, botId?: string) {
+  try {
+    if (botId) await api(page, 'deleteBot', { botId })
+  } finally {
+    await page.context().browser()?.close()
+  }
+}
+
 test('a plan thread with a question card waits under Needs you, shows the card last and takes own words on it', async () => {
-  const { browser, page } = await attach()
+  const { page } = await attach()
   const name = `Plan order e2e ${Date.now()}`
   // Its own title on each run: a burn-in repeats the test in the same app.
   const topic = `Order ${Date.now()} PLAN:save PLAN:ask`
+  let created: string | undefined
   try {
     const botId = (await workBot(page, name)).id
+    created = botId
     await api(page, 'send', { botId, text: `/plan ${topic}`, clientNonce: `plan-order-${Date.now()}` })
     const unavailable = await planUnavailable(page, botId)
     if (unavailable) {
@@ -46,16 +57,18 @@ test('a plan thread with a question card waits under Needs you, shows the card l
     await expect(card.locator('.decision-outcome')).toHaveText('Neither, keep it small')
     await expect(page.locator('section[aria-label="Needs you"] .thread-row', { hasText: topic })).toHaveCount(0)
   } finally {
-    await browser.close()
+    await finish(page, created)
   }
 })
 
 test("a task's card from the bot's chat is its thread's last row, under the report that came after it", async () => {
-  const { browser, page } = await attach()
+  const { page } = await attach()
   const name = `Task card order e2e ${Date.now()}`
   const title = `Card order ${Date.now()}`
+  let created: string | undefined
   try {
     const botId = (await workBot(page, name)).id
+    created = botId
     await api(page, 'send', { botId, text: `ADD ${title}|ASK` })
     // It asked (needs you) and its turn went on to its report after the card.
     await expect.poll(async () => (await work(page, botId)).find((t) => t.title === title)?.status).toBe('needsYou')
@@ -65,12 +78,12 @@ test("a task's card from the bot's chat is its thread's last row, under the repo
     await expect(thread.locator('.chat-row', { hasText: 'Asked:' }).first()).toBeVisible()
     await expect(thread.locator('.chat-row').last().locator('.decision-card', { hasText: 'Which?' })).toBeVisible()
   } finally {
-    await browser.close()
+    await finish(page, created)
   }
 })
 
 test("own words on the bot's own card in a thread's Side chat answer it in the chat, not the thread", async () => {
-  const { browser, page } = await attach()
+  const { page } = await attach()
   const name = `Side chat card e2e ${Date.now()}`
   const title = `Side card ${Date.now()}`
   let botId: string | undefined
@@ -91,7 +104,6 @@ test("own words on the bot's own card in a thread's Side chat answer it in the c
     const { entries } = await api<{ entries: { kind: string; data: { text?: string } }[] }>(page, 'history', { botId })
     expect(entries.some((e) => e.kind === 'user' && e.data.text === 'Neither, go up')).toBe(true)
   } finally {
-    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
-    await browser.close()
+    await finish(page, botId)
   }
 })

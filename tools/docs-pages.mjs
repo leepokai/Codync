@@ -58,11 +58,10 @@ const descriptionProblem = (text) => {
 
 const lineCount = (text) => text.replace(/\n$/, '').split('\n').length
 
-const pageProblems = (text) => {
+const sizeProblems = (text) => {
   const tokens = estimateTokens(text)
   const lines = lineCount(text)
   return [
-    descriptionProblem(text),
     tokens >= TOKEN_LIMIT ? `${tokens} tokens (it stays under ${TOKEN_LIMIT})` : undefined,
     lines >= LINE_LIMIT ? `${lines} lines (it stays under ${LINE_LIMIT})` : undefined,
   ].filter(Boolean)
@@ -75,10 +74,14 @@ export const docsPages = (src) => {
   const list = listed(src.exists(LONG_PAGES) ? src.read(LONG_PAGES) : '')
   const findings = src.list(PAGES).flatMap((file) => {
     const text = src.read(file)
-    const problems = pageProblems(text)
-    // Only on a page the change touches: a section that reached dev beside this rule turns no one else's check red.
-    if (!list.has(file) && src.base?.changed(file)) problems.push(...contentsProblems(text))
+    const problems = [descriptionProblem(text)].filter(Boolean)
+    // Sizes and contents only of a page the change touches: two changes that each pass can add up to too much on dev,
+    // and that is for the next one to the page to settle, not for everyone's check.
+    const touched = src.base?.changed(file)
+    if (touched) problems.push(...sizeProblems(text))
+    if (touched && !list.has(file)) problems.push(...contentsProblems(text))
     if (!list.has(file)) return problems.map((problem) => `${file}: ${problem}`)
+    if (!touched) return []
     if (!problems.length) return [`${file}: complies now, so take its line out of ${LONG_PAGES}`]
     const before = src.base?.before(file)
     const [was, is] = [before === undefined ? Infinity : bodyTokens(before), bodyTokens(text)]
@@ -115,52 +118,53 @@ const proseLines = (text) => {
   })
 }
 
-const anchorsOf = (text) => {
+/** A page's headings outside its code blocks, a repeated anchor numbered the way GitHub does. */
+const headingsOf = (text) => {
   const seen = new Map()
-  const anchors = new Set()
-  for (const [, line] of proseLines(text)) {
-    for (const [, id] of line.matchAll(/<a (?:id|name)="([^"]+)"/g)) anchors.add(id)
-    const heading = line.match(/^#{1,6}\s+(.*?)\s*#*$/)?.[1]
-    if (heading === undefined) continue
-    const anchor = anchorOf(heading)
+  return proseLines(text).flatMap(([number, line]) => {
+    const [, marks, title] = line.match(/^(#{1,6})\s+(.*?)\s*#*$/) ?? []
+    if (!marks) return []
+    const anchor = anchorOf(title)
     const count = seen.get(anchor) ?? 0
     seen.set(anchor, count + 1)
-    anchors.add(count ? `${anchor}-${count}` : anchor)
-  }
-  return anchors
+    return [{ number, level: marks.length, title: title.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1'), anchor: count ? `${anchor}-${count}` : anchor }]
+  })
 }
 
-const CONTENTS = '## Contents'
-/** The page's sections (`##`), as `[line number, heading, anchor]`, the contents aside. */
-const sectionsOf = (text) => proseLines(text)
-  .filter(([, line]) => /^## /.test(line) && line.trim() !== CONTENTS)
-  .map(([number, line]) => [number, line.slice(3).trim()])
-  .map(([number, heading]) => [number, heading.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1'), anchorOf(heading)])
+const anchorsOf = (text) => new Set([
+  ...headingsOf(text).map(({ anchor }) => anchor),
+  ...proseLines(text).flatMap(([, line]) => [...line.matchAll(/<a (?:id|name)="([^"]+)"/g)].map(([, id]) => id)),
+])
+
+/** The page's sections (`##`), and the heading of its contents when it has them. */
+const outlineOf = (text) => {
+  const second = headingsOf(text).filter(({ level }) => level === 2)
+  return { sections: second.filter(({ title }) => title !== 'Contents'), contents: second.find(({ title }) => title === 'Contents') }
+}
 
 /** What the contents of a long page lack: themselves, or a section. */
 const contentsProblems = (text) => {
-  const sections = sectionsOf(text)
+  const { sections, contents } = outlineOf(text)
   if (lineCount(text) <= CONTENTS_FROM || !sections.length) return []
-  const lines = text.split('\n')
-  const start = lines.indexOf(CONTENTS)
-  if (start < 0 || start >= sections[0][0]) return [`over ${CONTENTS_FROM} lines and doesn't open with its contents`]
-  const listed = lines.slice(start, sections[0][0] - 1).join('\n')
-  return sections.filter(([, , anchor]) => !listed.includes(`](#${anchor})`)).map(([, heading]) => `its contents lack "${heading}"`)
+  if (!contents || contents.number > sections[0].number) return [`over ${CONTENTS_FROM} lines and doesn't open with its contents`]
+  const links = text.split('\n').slice(contents.number, sections[0].number - 1).join('\n')
+  return sections.filter(({ anchor }) => !links.includes(`](#${anchor})`)).map(({ title }) => `its contents lack "${title}"`)
 }
 
 /** The page with its contents written, or written again, above its first section. */
 export const withContents = (text) => {
-  const sections = sectionsOf(text)
+  const { sections, contents } = outlineOf(text)
   if (!sections.length) return text
   const lines = text.split('\n')
-  const old = lines.indexOf(CONTENTS)
-  if (old >= 0) {
+  let first = sections[0].number - 1
+  if (contents) {
     // Only its links: any other text under the heading is the page's own.
-    const next = lines.findIndex((line, i) => i > old && line.trim() && !/^- \[.*\]\(#/.test(line))
-    lines.splice(old, next - old)
+    const start = contents.number - 1
+    const next = lines.findIndex((line, i) => i > start && line.trim() && !/^- \[.*\]\(#/.test(line))
+    lines.splice(start, next - start)
+    if (start < first) first -= next - start
   }
-  const first = lines.findIndex((line) => /^## /.test(line))
-  lines.splice(first, 0, CONTENTS, '', ...sections.map(([, heading, anchor]) => `- [${heading}](#${anchor})`), '')
+  lines.splice(first, 0, '## Contents', '', ...sections.map(({ title, anchor }) => `- [${title}](#${anchor})`), '')
   return lines.join('\n')
 }
 

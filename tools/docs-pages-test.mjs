@@ -42,18 +42,21 @@ try {
   write('docs/guides/tests.md', `${head}# Tests\n\n## Flaky ones: why?\n\n[Why](#flaky-ones-why)\n\`\`\`\n[not a link](gone.md)\n\`\`\`\n`)
   check(!found('docs-pages').length && !found('docs-links').length, `a short page with a description passes: ${found('docs-pages')} ${found('docs-links')}`)
 
-  for (const [text, problem] of [
+  for (const [text, problem, sized] of [
     ['# Tests\n', 'no frontmatter'],
     ['---\ndescription:\n---\n# Tests\n', 'no frontmatter'],
     ['---\ndescription: About tests.\n---\n', 'when to read'],
     ['---\ndescription: Read when: a test fails.\n---\n', 'YAML'],
     [`---\ndescription: Read when ${'a test fails '.repeat(40)}\n---\n`, 'its description is'],
-    [`${head}${'word '.repeat(4000)}`, 'under 5000'],
-    [`${head}${'測試'.repeat(2500)}`, 'under 5000'],
-    [`${head}${'a\n'.repeat(500)}`, 'under 500)'],
+    [`${head}${'word '.repeat(4000)}`, 'under 5000', true],
+    [`${head}${'測試'.repeat(2500)}`, 'under 5000', true],
+    [`${head}${'a\n'.repeat(500)}`, 'under 500)', true],
   ]) {
     write('docs/guides/tests.md', text)
-    check(found('docs-pages').some((line) => line.startsWith('docs/guides/tests.md') && line.includes(problem)), `flags "${problem}": ${found('docs-pages')}`)
+    const flagged = (options) => found('docs-pages', options).some((line) => line.startsWith('docs/guides/tests.md') && line.includes(problem))
+    check(flagged({ base: start }), `flags "${problem}": ${found('docs-pages', { base: start })}`)
+    // Two pull requests that each pass can add up to a page over a limit: dev stays green, the next change to it splits it.
+    check(flagged() === !sized, `without a change to look at, ${sized ? 'no size is' : `"${problem}" is still`} flagged`)
   }
 
   // On the list a long page passes, until it grows or complies; its new description is no growth.
@@ -122,6 +125,9 @@ try {
   check(written.includes('What they are.\n\nWhere.\n\n## Contents\n\n- [One](#one)\n- [Two: why?](#two-why)\n\n## One\n'), `the contents stand above the first section: ${written.slice(0, 250)}`)
   check(withContents(written) === written, 'writing them again changes nothing')
   check(withContents(written.replace('\n## One\n', '\nMore of it.\n\n## One\n')).includes('Where.\n\nMore of it.\n\n## Contents'), 'text under the contents is kept')
+  const tricky = withContents('# Tests\n\n```sh\n## not a section\n```\n\n## Run\n\n## Run\n')
+  check(tricky === '# Tests\n\n```sh\n## not a section\n```\n\n## Contents\n\n- [Run](#run)\n- [Run](#run-1)\n\n## Run\n\n## Run\n', `code blocks hold no section, and a repeated one has its own link: ${tricky}`)
+  check(withContents(tricky) === tricky, 'writing those again changes nothing')
   write('docs/guides/tests.md', `${written}\n## Three\n`)
   check(found('docs-pages', { base }).join().includes('its contents lack "Three"'), `names a section the contents lack: ${found('docs-pages', { base })}`)
 

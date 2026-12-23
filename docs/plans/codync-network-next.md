@@ -1,5 +1,5 @@
 ---
-description: "Read before you build what is left of the codync-network: relays of our own, or cloud assistants beyond the connector."
+description: "Read before you build what is left of the codync-network: our own relays, account networks, the roster cap, Windows or hardening."
 ---
 
 # codync-network and cloud assistants: what's left

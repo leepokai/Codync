@@ -31,6 +31,7 @@ Anthropic sets the size for the main file only. Holding detail pages to it too i
 
 - **A listed page may not grow** by more than 40 tokens over the whole pull request: room for a link or a corrected word. What you add goes on a detail page in its folder (`features/work/<topic>.md`), linked from the listed page. Its new description doesn't count.
 - `reference/analytics-events.md` and `compatibility.md` may grow: another rule asks for a row there.
+- Sizes are checked on the pages a change touches, so two pull requests that add up to too much turn nobody's check red: the next change to that page splits it.
 - When a listed page complies, take its line out of the list; when it moves, change the line.
 
 ## Splitting a page

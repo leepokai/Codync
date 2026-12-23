@@ -378,8 +378,9 @@ pub(super) fn apply(own: &Path, project: Option<&Path>, record: &mut Record) -> 
             At::Edited(now) => {
                 old.swap_hooks(own, &now, still_wanted)
                     .with_context(|| format!("updating the hooks of {}", old.path))?;
-                // Not wanted anymore, and its hooks gone: the user's.
-                if still_wanted {
+                // Another project's, or none, and its hooks gone: the user's. While this project's file is only gone
+                // for now (another branch checked out), its hooks come back with it.
+                if project.is_some_and(|p| p.join(&old.path) == old.target) {
                     record.links.push(old);
                 }
             }

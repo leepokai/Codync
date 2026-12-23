@@ -78,8 +78,8 @@ in the project. Nothing runs that didn't before: the same hooks, once the user a
 - **An edit in the bot's folder stays there**: an *Always allow* writes its rule into `.claude/settings.local.json`,
   which is then the bot's own file when the project's has hooks (through a link it lands in the project's). Codync no
   longer copies the project's other settings over it, but keeps its hooks in step with the project's (also when those
-  left run no command, or go and come back), and takes them out when the project's settings are turned off, as long as
-  the file still holds the hooks Codync put there. While the project's file can't be read (saved half-edited), the last
+  left run no command, or go and come back, alone or with the project's whole file), and takes them out when the
+  project's settings are turned off, as long as the file still holds the hooks Codync put there. While the project's file can't be read (saved half-edited), the last
   hooks stay in it.
 - **Limits**: on Windows a hook with `args` gets the project's path but starts in the bot's folder. Hooks written in a
   skill's or an agent's own file, and hooks of other agents (Codex, Gemini CLI), still run from the bot's folder.

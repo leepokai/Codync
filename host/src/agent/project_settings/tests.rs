@@ -548,6 +548,14 @@ fn an_edited_settings_file_gets_the_projects_hooks_whatever_they_become() {
     assert_eq!(read(), json!({"permissions": edited["permissions"]}));
     project_becomes(&hooked);
     assert_eq!(read(), edited);
+    // The whole file gone (a branch without it), then back.
+    std::fs::remove_file(&source).unwrap();
+    for _ in 0..2 {
+        sync(&w.hub, &cfg);
+        assert_eq!(read(), json!({"permissions": edited["permissions"]}));
+    }
+    project_becomes(&hooked);
+    assert_eq!(read(), edited);
     // Off: only what was edited in the bot's folder is left.
     set(&w.hub, "t18-a", false, Via::Settings).unwrap();
     assert_eq!(read(), json!({"permissions": edited["permissions"]}));

@@ -554,9 +554,18 @@ async fn an_apps_thread_asks_the_chat_whose_side_is_held_to_the_app_and_the_chat
     // The bot's side of its conversation with the thread heard whose thread it is, in a turn held to Ask, and the chat
     // shows the question as the app's.
     let read = |file: &str| std::fs::read_to_string(host.workspace(&bot).join(file)).unwrap_or_default();
-    let session_of = |words: &str| {
-        let prompt = read("prompts.jsonl").lines().find(|l| l.contains(words)).map(str::to_owned);
-        let prompt = prompt.unwrap_or_else(|| panic!("no prompt has {words}"));
+    // A final from the earlier conversation can satisfy host.reply before the agent has read the chat message.
+    // Wait for the specific prompt and only parse complete JSON lines.
+    let session_of = async |words: &str| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let prompt = loop {
+            let prompts = read("prompts.jsonl");
+            if let Some(line) = prompts.split_inclusive('\n').find(|l| l.ends_with('\n') && l.contains(words)) {
+                break line.to_owned();
+            }
+            assert!(Instant::now() < deadline, "no prompt has {words}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
         assert!(words != "thread_question" || prompt.contains("an outside app the user connected"), "{prompt}");
         serde_json::from_str::<Value>(&prompt).expect("json")["session"].clone()
     };
@@ -565,7 +574,7 @@ async fn an_apps_thread_asks_the_chat_whose_side_is_held_to_the_app_and_the_chat
         let all = all.lines().map(|l| serde_json::from_str::<Value>(l).expect("json"));
         all.filter(|m| m["session"] == *session).map(|m| m["mode"].clone()).collect()
     };
-    let side = session_of("thread_question");
+    let side = session_of("thread_question").await;
     assert_eq!(modes(&side).last(), Some(&json!("default")), "the side's turn was held: {:?}", modes(&side));
     let rows = question_rows(&host, &bot).await;
     assert_eq!(rows.len(), 1, "{rows:?}");
@@ -580,7 +589,7 @@ async fn an_apps_thread_asks_the_chat_whose_side_is_held_to_the_app_and_the_chat
 
     // The bot's own chat was never held: the user's message there runs in the bot's own mode.
     host.reply(&bot, "hello").await;
-    let chat = session_of("hello");
+    let chat = session_of("hello").await;
     assert_ne!(chat, side);
     let chat_modes = modes(&chat);
     assert_eq!(chat_modes.last(), Some(&json!("bypassPermissions")), "{chat_modes:?}");

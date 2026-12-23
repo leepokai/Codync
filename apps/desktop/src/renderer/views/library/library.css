@@ -27,11 +27,11 @@
   content: '';
   position: absolute;
   inset: 2px 2px 0;
-  background: white;
+  background: var(--white);
   border-radius: var(--radius-m) var(--radius-m) 0 0;
 }
 .artifact-card-footer {
-  padding: 12px 14px;
+  padding: var(--space-12) var(--space-14);
   border-top: 1px solid var(--border);
 }
 
@@ -40,7 +40,7 @@
   width: 100%;
   height: 100%;
   border: none;
-  background: white;
+  background: var(--white);
 }
 .artifact-frame.preview {
   position: relative;
@@ -73,7 +73,7 @@
   display: grid;
   place-content: center;
   text-align: center;
-  padding: 60px 24px 0;
+  padding: var(--space-40) var(--space-24) 0;
 }
 .artifact-share {
   width: 32px;
@@ -91,16 +91,16 @@
 .artifact-error {
   max-width: var(--column);
   margin: 0 auto;
-  padding: 0 24px 6px;
+  padding: 0 var(--space-24) var(--space-6);
 }
 
 /* The details panel's Library. */
 .library-empty {
-  padding: 14px 16px;
+  padding: var(--space-14) var(--space-16);
 }
 .library-row {
   min-height: 46px;
-  padding: 4px 6px 4px 14px;
+  padding: var(--space-4) var(--space-6) var(--space-4) var(--space-14);
 }
 .library-row-main {
   min-width: 0;
@@ -114,13 +114,13 @@
 .library-row-open {
   flex: 1;
   min-width: 0;
-  padding: 6px 0;
+  padding: var(--space-6) 0;
   text-align: left;
 }
 .library-row-field {
   flex: 1;
   min-width: 0;
-  padding: 6px 0;
+  padding: var(--space-6) 0;
   font: inherit;
   font-size: var(--text-callout);
   color: var(--text);

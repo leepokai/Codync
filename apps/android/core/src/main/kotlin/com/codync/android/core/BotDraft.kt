@@ -80,6 +80,9 @@ data class BotDraft(
      *  settings decide it, so it isn't sent. */
     val idleCompaction: Boolean? = null,
     val cacheWarming: Boolean? = null,
+    /** Compact while idle's time (minutes) and size (tokens); null, sent as null to a host that has them, is the recommended one. */
+    val idleCompactionAfter: Int? = null,
+    val idleCompactionSize: Long? = null,
 ) {
     /** A saved bot keeps a name; only a new one goes without (the host names it after its first conversations). */
     val isValid: Boolean get() = name.isNotBlank()
@@ -151,9 +154,10 @@ data class BotDraft(
         val normalized = if (backend == "custom") this else copy(command = saved?.command?.takeIf { backend == saved.backend })
         // updateBot merges a patch: null clears model, command or the connector choice, but an unset
         // switch or fallback list must stay out (the host's booleans and lists don't take null). Thread settings' agent goes
-        // as null (off) only to a host that has it.
+        // as null (off) only to a host that has it, and so do Compact while idle's recommended time and size.
         val fields = WireJson.encodeToJsonElement(normalized).jsonObject.filterNot { (key, value) ->
             value == JsonNull && key in UNSET || key == "notificationLevel" && value == JsonNull && saved == null || key == "threadAgent" && threadFallbacks == null ||
+                value == JsonNull && key in IDLE_CHOICES && saved?.idleCompactionAdvice == null ||
                 // A host with projects keeps the bot in its own folder: a project goes in [projects], never [cwd].
                 key == "cwd" && projects != null }
         // No ceiling goes as null, in place of the number the draft holds for it.
@@ -180,6 +184,7 @@ data class BotDraft(
         /** A new bot starts with a random face, like iOS. */
         val AVATAR_COLORS = listOf("black", "brown", "red", "orange", "yellow", "green", "cyan", "blue", "violet", "magenta", "gray")
         private val UNSET = setOf("fastMode", "notify", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants", "compaction", "idleCompaction", "cacheWarming", "maxThreads", "threadWorktrees", "slowNearLimit", "slowNearLimitPercent", "pauseNearLimit", "pauseNearLimitPercent", "agentMessaging", "limits", "threadFallbacks", "projects", "worktreeMode", "sharedFolders", "threadMode", "threadFastMode", "threadCompaction")
+        private val IDLE_CHOICES = setOf("idleCompactionAfter", "idleCompactionSize")
         /** Who reaches a bot and the login profile it runs on belong to its computer, not its setup. */
         private val TEMPLATE_SKIPS =
             setOf("id", "pinned", "hidden", "loginProfile", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants",
@@ -198,6 +203,7 @@ data class BotDraft(
             // One the agent's own settings decide is never sent back as the bot's.
             idleCompaction = bot.idleCompaction.takeIf { bot.idleCompactionFrom == null },
             cacheWarming = bot.cacheWarming.takeIf { bot.cacheWarmingFrom == null },
+            idleCompactionAfter = bot.idleCompactionAfter, idleCompactionSize = bot.idleCompactionSize,
             // A host with projects says where threads work: what tells its bots from an older host's.
             projects = bot.projects.takeIf { bot.worktreeMode != null }, worktreeMode = WorktreeMode.of(bot.worktreeMode),
             sharedFolders = bot.sharedFolders,

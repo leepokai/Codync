@@ -128,12 +128,12 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
     val ended = task.status.ended
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).contextActions(onClick = open) {
         actions.map { action -> MenuItem(action.title, icon = action.symbol, destructive = action.destructive, enabled = enabled) { run(action) } }
-    }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
             if (number == null) WorkMark(task.status)
             else Text("$number", Modifier.widthIn(min = 16.dp), style = Type.footnote.monospacedDigit, color = Palette.tertiary, textAlign = TextAlign.Center)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                     source()
                     Text(task.title, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -171,10 +171,10 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
  */
 @Composable internal fun GroupChatRow(reply: GroupChat, bots: List<Bot>) {
     val group = bots.firstOrNull { it.id == reply.group }
-    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         WorkMark(reply.status)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Symbol("bubble.left.and.bubble.right", size = 13.dp, tint = Palette.secondary, contentDescription = tr(if (group?.conversation != null) "Conversation" else "Group chat"))
                 Text(group?.name ?: tr("Group chat"), style = Type.body, color = Palette.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -196,7 +196,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
 
 /** A thread the bot could still start, among the ones that run: one faint row, so the ceiling is visible. */
 @Composable internal fun FreeRow() {
-    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(10.dp).border(1.5.dp, Palette.border, CircleShape)) }
         Text(tr("Free"), style = Type.body, color = Palette.tertiary)
     }
@@ -221,7 +221,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
  * [text] (the folder or the branch unless said), cut in the middle when it doesn't fit.
  */
 @Composable internal fun WhereLabel(where: WhereLine, modifier: Modifier = Modifier, text: String = whereText(where)) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Symbol(where.kind.symbol, size = 12.dp, tint = Palette.tertiary)
         Text(text, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
     }

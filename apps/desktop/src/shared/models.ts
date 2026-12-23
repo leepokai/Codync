@@ -130,6 +130,11 @@ export interface Bot {
   /** What *Compact while idle* runs: the agent's own compact command (`/compact`), or null where it has none and
    *  Codync starts a new session with a summary. */
   idleCompactionVia: string | null
+  /** The user's own time (minutes) and size (tokens) for *Compact while idle*; null: the recommended ones. */
+  idleCompactionAfter: number | null
+  idleCompactionSize: number | null
+  /** What to show beside them; null where the switch isn't shown, or from a host without them. */
+  idleCompactionAdvice: IdleAdvice | null
   /** *Keep the cache warm*: the agent's own keep-warm pings; null where the agent sends none, or (with
    *  `cacheWarmingFrom` set) where its own config's state is unknown. */
   cacheWarming: boolean | null
@@ -278,6 +283,9 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     idleCompaction: raw.idleCompaction ?? null,
     idleCompactionFrom: raw.idleCompactionFrom === 'agent' ? 'agent' : null,
     idleCompactionVia: typeof raw.idleCompactionVia === 'string' ? raw.idleCompactionVia : null,
+    idleCompactionAfter: raw.idleCompactionAfter ?? null,
+    idleCompactionSize: raw.idleCompactionSize ?? null,
+    idleCompactionAdvice: raw.idleCompactionAdvice ?? null,
     cacheWarming: raw.cacheWarming ?? null,
     cacheWarmingFrom: raw.cacheWarmingFrom === 'agent' ? 'agent' : null,
     memoryRev: raw.memoryRev ?? 0,
@@ -653,6 +661,15 @@ export interface CompactionSizes {
   max: number
   step: number
   presets: number[]
+}
+
+/** What the host says of *Compact while idle*'s time and size, in English. `text` and `tokens` are the recommended ones,
+ *  `reason` why. A time costs what the last of `past` it reaches says, a size smaller than `tokens` what `under` says.
+ *  `minutes` bounds a time of the user's own. */
+export interface IdleAdvice {
+  time: { text: string; reason: string; past: { minutes: number; note: string }[] }
+  size: { tokens: number; reason: string; under: string }
+  minutes: { min: number; max: number; presets: number[] }
 }
 
 /** "Earlier context was summarized": the harness's summary, when it gave one. */
@@ -1391,6 +1408,9 @@ export interface BotDraft {
    *  a value read from that config is never saved as the bot's. Left out, the host keeps what it has. */
   idleCompaction?: boolean
   cacheWarming?: boolean
+  /** *Compact while idle*'s own time and size, null for the recommended ones; left out for a host without them. */
+  idleCompactionAfter?: number | null
+  idleCompactionSize?: number | null
   /** The most threads at once, 1 to 99 or null for no limit; left out for a host before the box. */
   maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
@@ -1447,6 +1467,7 @@ export function draftOf(bot: Bot): BotDraft {
     compaction: bot.compaction ?? undefined,
     ...(bot.idleCompaction === null || bot.idleCompactionFrom ? {} : { idleCompaction: bot.idleCompaction }),
     ...(bot.cacheWarming === null || bot.cacheWarmingFrom ? {} : { cacheWarming: bot.cacheWarming }),
+    ...(bot.idleCompactionAdvice === null ? {} : { idleCompactionAfter: bot.idleCompactionAfter, idleCompactionSize: bot.idleCompactionSize }),
     maxThreads: wireMaxThreads(bot.maxThreads),
     slowNearLimit: bot.slowNearLimit ?? undefined,
     slowNearLimitPercent: bot.slowNearLimitPercent ?? undefined,

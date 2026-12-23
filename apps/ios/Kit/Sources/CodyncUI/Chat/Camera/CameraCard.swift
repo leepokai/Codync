@@ -29,7 +29,7 @@ struct CameraCard: View {
         }
         .aspectRatio(3 / 4, contentMode: .fit)
         .frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
         .task {
             Analytics.shared.capture(.composerCameraOpened)
             await camera.start()
@@ -48,7 +48,7 @@ struct CameraCard: View {
         switch camera.phase {
         case .starting, .live, .capturing:
             ZStack {
-                Color.black
+                Palette.black
                 if let sample = camera.sample {
                     Image(uiImage: sample).resizable().scaledToFill()
                 } else {
@@ -57,12 +57,12 @@ struct CameraCard: View {
                 if let failure {
                     Text(L10n.tr(failure == .tooLarge ? "The photo is larger than 100 MB." : "Couldn't take the photo."))
                         .font(.footnote.weight(.medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.black.opacity(0.55), in: Capsule())
+                        .foregroundStyle(Palette.white)
+                        .padding(.horizontal, Space.s12)
+                        .padding(.vertical, Space.s6)
+                        .background(Palette.shade, in: Capsule())
                         .frame(maxHeight: .infinity, alignment: .top)
-                        .padding(.top, 14)
+                        .padding(.top, Space.s14)
                         .transition(.opacity)
                 }
             }
@@ -78,7 +78,7 @@ struct CameraCard: View {
     }
 
     private func notice(icon: String, title: String, message: String, settings: Bool = false) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Space.s10) {
             Image(systemName: icon)
                 .font(.system(size: 30, weight: .light))
                 .foregroundStyle(Palette.secondary)
@@ -92,10 +92,10 @@ struct CameraCard: View {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
                 .buttonStyle(.secondary)
-                .padding(.top, 6)
+                .padding(.top, Space.s6)
             }
         }
-        .padding(.horizontal, 28)
+        .padding(.horizontal, Space.s24)
         .padding(.bottom, controlSize)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.surface)
@@ -114,15 +114,15 @@ struct CameraCard: View {
                 options
             }
         }
-        .padding(16)
+        .padding(Space.s16)
     }
 
     /// A white disc in a glass ring; held off until the camera runs and while a shot is on its way.
     private var shutter: some View {
         Button(action: shoot) {
             Circle()
-                .fill(.white)
-                .padding(6)
+                .fill(Palette.white)
+                .padding(Space.s6)
                 .frame(width: shutterSize, height: shutterSize)
                 .glass(in: Circle())
                 .contentShape(Circle())

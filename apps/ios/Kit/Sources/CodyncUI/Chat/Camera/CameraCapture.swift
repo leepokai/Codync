@@ -199,8 +199,10 @@ enum CameraStandIn: String {
     static func picture() -> UIImage {
         let size = CGSize(width: 600, height: 800)
         return UIGraphicsImageRenderer(size: size).image { context in
+            // design-value-ok: what the stand-in camera sees, in no design
             UIColor.systemTeal.setFill()
             context.fill(CGRect(origin: .zero, size: size))
+            // design-value-ok: what the stand-in camera sees, in no design
             UIColor.systemOrange.setFill()
             context.cgContext.fillEllipse(in: CGRect(x: 150, y: 250, width: 300, height: 300))
         }

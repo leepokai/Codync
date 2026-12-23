@@ -33,19 +33,13 @@ async fn save_due_every_second(host: &Host, mut routine: Value) -> String {
 
 /// The bot every new host makes, on a scripted agent, and the routine the host gave it, due every second from now on.
 async fn lead_with_its_check_in(host: &Host) -> (String, String) {
-    let mut found = None;
-    common::eventually("the host made its lead bot and its check-in", Duration::from_secs(60), async || {
-        let sync = host.snapshot().await;
-        let bots = sync["bots"].as_array().expect("the bots are a list");
-        let Some(lead) = bots.iter().find(|b| b["lead"] == true).and_then(|b| b["id"].as_str()) else { return false };
-        let routine = host.call("routines", json!({"botId": lead})).await["routines"][0].take();
-        found = routine["id"].is_string().then(|| (lead.to_owned(), routine));
-        found.is_some()
+    let lead = host.scripted_lead("routine_agent.py", "").await;
+    let mut routine = Value::Null;
+    common::eventually("the host gave its lead bot a check-in", Duration::from_secs(60), async || {
+        routine = host.call("routines", json!({"botId": lead})).await["routines"][0].take();
+        routine["id"].is_string()
     })
     .await;
-    let (lead, routine) = found.expect("waited for above");
-    let agent = common::fixture_command("routine_agent.py", "");
-    host.call("updateBot", json!({"id": lead, "backend": "custom", "command": agent})).await;
     let check_in = save_due_every_second(host, routine).await;
     (lead, check_in)
 }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.codync.android.core.CloudComputer
 import com.codync.android.design.*
 
@@ -25,9 +24,9 @@ import com.codync.android.design.*
     AnalyticsOnAppear(AnalyticsEvent.OnboardingStepViewed(OnboardingStep.Choose))
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ScreenHeader(leading)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.s24).padding(bottom = Space.s16),
+            verticalArrangement = Arrangement.spacedBy(Space.s24)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                 Text(tr("Connect a computer"), style = PAGE_TITLE, color = Palette.text)
                 Text(tr("Ask a computer in your account for access, or pair a new one, like a VPS."), style = Type.body, color = Palette.secondary)
             }

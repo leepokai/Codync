@@ -4031,6 +4031,46 @@ async fn plan_tools_are_a_plan_threads_alone_and_plan_opens_from_the_chat() {
     let _ = std::fs::remove_dir_all(project);
 }
 
+/// A plan whose turn ended on a question rests until the user answers: it reads as needing them, and a press on an
+/// option reaches it as its next message (it was refused with "unknown bot", and the plan read as an idle one).
+#[tokio::test]
+async fn a_plan_at_rest_on_its_question_needs_the_user_and_takes_a_press() {
+    let host = sandboxed_host().await;
+    let (bot, project) = plan_bot(&host).await;
+    if let Some(unavailable) = plan_unavailable(&host, &bot).await {
+        eprintln!("skipped: no plan mode on this computer: {unavailable}");
+        return;
+    }
+    let topic = "Tidy the docs PLAN:save PLAN:ask";
+    host.call("send", json!({"botId": bot, "text": format!("/plan {topic}"), "clientNonce": "p1"})).await;
+    let rests = wait_for_row(&host, &bot, topic, |r| !r["endedAt"].is_null()).await;
+    // Its actor stops once its turn is over; the plan still waits on the user then.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let waits = wait_for_row(&host, &bot, topic, |r| r["planDoc"].is_object()).await;
+    assert_eq!((&waits["status"], &waits["planOpen"]), (&json!("needsYou"), &Value::Null), "{waits}");
+
+    let question = async || {
+        let entries = transcript(&host, &bot, &rests).await;
+        entries.into_iter().find(|e| e["data"]["decision"] == true).expect("its card is in the plan thread")
+    };
+    let card = question().await;
+    let unknown = host.refused("respondDecision", json!({"entryId": card["id"], "option": "C"})).await;
+    assert_eq!(unknown, "no such option on that card");
+    assert_eq!(wait_for_row(&host, &bot, topic, |_| true).await["status"], "needsYou", "still at rest");
+    host.call("respondDecision", json!({"entryId": card["id"], "option": "A"})).await;
+    let answered = question().await;
+    assert_eq!((&answered["data"]["status"], &answered["data"]["selected"]), (&json!("answered"), &json!("A")));
+    let went_on = wait_for_row(&host, &bot, topic, |r| {
+        r["status"] == "done" && r["planOpen"] == true && r["endedAt"].as_i64() > rests["endedAt"].as_i64()
+    })
+    .await;
+    let entries = transcript(&host, &bot, &went_on).await;
+    let choice = entries.iter().position(|e| e["data"]["decisionId"] == card["id"]).expect("the choice is a message");
+    assert_eq!((&entries[choice]["kind"], &entries[choice]["data"]["text"]), (&json!("user"), &json!("A")));
+    assert!(entries[choice..].iter().any(|e| e["kind"] == "agent"), "the plan's agent answered it: {entries:?}");
+    let _ = std::fs::remove_dir_all(project);
+}
+
 #[tokio::test]
 async fn a_finished_thread_answers_from_a_fork_even_when_all_seats_are_taken() {
     let host = Host::start().await;

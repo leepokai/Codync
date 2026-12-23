@@ -141,13 +141,13 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     // A thread chat's page: glass Back over the stage, its top edge soft as the chat's.
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
             ScrollEdge(Edge.Top, top + 56.dp)
-            Box(Modifier.padding(top = top + 6.dp, start = 16.dp)) { GlassBackButton(back) }
+            Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { GlassBackButton(back) }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.imePadding().navigationBarsPadding()) {
                 key(shown.computer.id) {
                     ThreadComposer(shown, shownStore, NEW_THREAD_DRAFT, takesFiles = false, placeholder = tr("What should it work on?"),
                         ready = store != null && !sending, accessory = {
                             Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                                 BotChip(bots, bot, pick == null, plain != null, Modifier) { pick = it }
                                 if (target != null) FolderChip(bot?.bot, fallback, folder, remote,
                                     { folder = it.takeUnless { path -> path == fallback }; remote = null }) { browsing = true }
@@ -168,11 +168,11 @@ private const val NEW_THREAD_DRAFT = "thread/new"
                         }
                     }
                 }
-                failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp), style = Type.caption, color = Palette.danger) }
+                failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = Space.s24, end = Space.s24, bottom = Space.s12), style = Type.caption, color = Palette.danger) }
             }
         }) {
             NewThreadIntro(bot, plain?.takeIf { pick == null }, login,
-                Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = top + 50.dp, bottom = with(density) { composerHeight.toDp() }))
+                Modifier.fillMaxSize().padding(start = Space.s24, end = Space.s24, top = top + GLASS_HEADER_HEIGHT, bottom = with(density) { composerHeight.toDp() }))
         }
     val plainStore = plain?.let { accounts.store(it.computer.id) }
     CodyncSheet(choosingModel, { choosingModel = false }) {
@@ -253,7 +253,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
 /** Who it's with, in the page's middle: [bot], or without one the agent [login] runs on [plain]. */
 @Composable private fun NewThreadIntro(bot: WorkingBot?, plain: AppState?, login: Login, modifier: Modifier) {
     val name = bot?.bot?.name ?: plain?.let { backendName(it, login.backend) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s12, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         if (bot != null) BotAvatar(bot.bot, bot.state.bots, 72.dp)
         else if (plain != null) AgentIcon(agentRegistry(plain, login.backend), 56.dp)
         if (name != null) Text(fill(tr("New thread with {name}"), "name" to name), Modifier.semantics { heading() },

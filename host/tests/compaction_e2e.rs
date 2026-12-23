@@ -4,7 +4,9 @@
 
 use common::host::Host;
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::ffi::OsStr;
+use std::path::Path;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// A fixture bot that Codync summarizes for: Early, since by default the agent decides.
 async fn early_bot(host: &Host, name: &str, mode: &str) -> String {
@@ -111,10 +113,11 @@ async fn the_users_threshold_decides_when_the_host_compacts() {
     assert!(host.refused("updateBot", json!({"id": auto, "compaction": 123_456})).await.contains("multiple of"));
 }
 
-/// Waits until the bot offers Summarize long chats, which an ACP agent gets once it reported its window.
+/// Waits until the bot offers sizes to summarize at, which it does once its agent reported its window (an ACP agent gets
+/// *Summarize long chats* itself only then).
 async fn offered(host: &Host, bot: &str) {
     let deadline = Instant::now() + Duration::from_secs(10);
-    while common::bot(&host.snapshot().await, bot)["compaction"].is_null() {
+    while common::bot(&host.snapshot().await, bot)["compactionTokens"].is_null() {
         assert!(Instant::now() < deadline, "the setting never showed");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -413,4 +416,133 @@ async fn a_queued_compaction_runs_only_while_still_due() {
     release(&host, &off);
     reaches_agent(&host, &off, "third").await;
     assert_eq!(compactions(&host, &off), 0);
+}
+
+/// The store in a host's `home`, and the key it records the bot's conversation in its first session under.
+fn record(home: &Path, bot: &str) -> (rusqlite::Connection, String) {
+    let db = rusqlite::Connection::open(home.join("codync.db")).expect("the host's store");
+    (db, format!("compaction.{bot}.s1"))
+}
+
+/// What the host has recorded of the bot's conversation.
+fn conversation(home: &Path, bot: &str) -> Value {
+    let (db, key) = record(home, bot);
+    let found = db.query_row("SELECT v FROM kv WHERE k = ?1", [key], |row| row.get::<_, String>(0));
+    found.map_or(Value::Null, |v| serde_json::from_str(&v).expect("a record"))
+}
+
+fn minutes_ago(minutes: u64) -> u128 {
+    let then = SystemTime::now() - Duration::from_secs(minutes * 60);
+    then.duration_since(UNIX_EPOCH).expect("after 1970").as_millis()
+}
+
+/// A turn that leaves `used` tokens in use, then `minutes` with nobody there: once the host has recorded the turn, its
+/// end is moved back in that record.
+async fn left_alone(host: &Host, bot: &str, used: u64, minutes: u64) {
+    host.reply(bot, &format!("USAGE {used} SIZE 1000000")).await;
+    common::eventually("the turn is recorded", Duration::from_secs(10), async || {
+        let c = conversation(&host.home, bot);
+        c["used"] == used && c["lastTurn"].as_u64().is_some_and(|at| u128::from(at) > minutes_ago(1))
+    })
+    .await;
+    away(&host.home, bot, minutes);
+}
+
+fn away(home: &Path, bot: &str, minutes: u64) {
+    let mut c = conversation(home, bot);
+    c["lastTurn"] = json!(minutes_ago(minutes));
+    let (db, key) = record(home, bot);
+    let moved = db.execute("UPDATE kv SET v = ?2 WHERE k = ?1", [key, c.to_string()]);
+    assert_eq!(moved.expect("the record is moved back"), 1);
+}
+
+/// *Compact while idle* at the time and from the size the user chose: not before either, then once, in an agent started
+/// for it where none runs (the host was off as the time came), and not again however long the chat is left after that.
+#[tokio::test]
+async fn an_idle_chat_is_compacted_once_at_the_users_own_time_and_size() {
+    // The host keeps its own clock, which a test's leaves off, and looks every second whether an idle chat is due.
+    let env = [("CODYNC_BUILT_IN_SCHEDULES", OsStr::new("on")), ("CODYNC_IDLE_STOP_SECS", OsStr::new("1"))];
+    let mut host = Host::start_with(&env).await;
+    host.scripted_lead("instructions_agent.py", "claude").await;
+    // A Claude Code bot, whose compact command is known while its agent isn't running.
+    let command = common::fixture_command("instructions_agent.py", "claude");
+    let claude = json!({"name": "Idle", "backend": "claude", "command": command, "connectors": [], "notify": false});
+    let created = host.call("createBot", claude).await;
+    let bot = created["bot"]["id"].as_str().expect("the new bot").to_owned();
+    host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
+    offered(&host, &bot).await;
+    host.call("updateBot", json!({"id": bot, "idleCompactionAfter": 120, "idleCompactionSize": 80_000})).await;
+
+    left_alone(&host, &bot, 70_000, 130).await;
+    host.reply(&bot, "back").await;
+    assert_eq!(compactions(&host, &bot), 0, "70k is short of the user's 80k");
+    left_alone(&host, &bot, 90_000, 110).await;
+    host.reply(&bot, "back again").await;
+    assert_eq!(compactions(&host, &bot), 0, "110 minutes is short of the user's two hours");
+
+    left_alone(&host, &bot, 90_000, 110).await;
+    let starts = host.requests(&bot, "initialize").len();
+    host.restart(|home| away(home, &bot, 121)).await;
+    let line = notice(&host, &bot, "compaction").await;
+    assert_eq!(line["data"]["compaction"]["byHost"], true);
+    assert_eq!(host.requests(&bot, "initialize").len(), starts + 1, "an agent started for it");
+
+    left_alone(&host, &bot, 30_000, 600).await;
+    reaches_agent(&host, &bot, "much later").await;
+    assert_eq!(compactions(&host, &bot), 1, "{:?}", host.prompts(&bot));
+}
+
+/// The recommended time follows the most exact source there is: what the provider's pages say until a turn of the chat
+/// reports what its cache writes were for, then that, both in the apps' words and in when the chat is compacted.
+#[tokio::test]
+async fn the_recommended_time_follows_what_the_chats_turns_report() {
+    let host = Host::start().await;
+    let command = common::fixture_command("instructions_agent.py", "claude");
+    let claude = json!({"name": "Reports", "backend": "claude", "command": command, "connectors": [], "notify": false});
+    let created = host.call("createBot", claude).await;
+    let bot = created["bot"]["id"].as_str().expect("the new bot").to_owned();
+    let shown = async || common::bot(&host.snapshot().await, &bot)["idleCompactionAdvice"]["time"].clone();
+    // An hour on a plan, five minutes with a key: which one this computer has isn't the test's.
+    let stated = shown().await["reason"].as_str().expect("a reason").to_owned();
+    assert!(stated.starts_with("Anthropic's docs ("), "{stated}");
+
+    let reports = async |time: &str, recommended: &str, reason: &str| {
+        host.reply(&bot, &format!("WROTE {time}")).await;
+        common::eventually("the apps say what the turn reported", Duration::from_secs(10), async || {
+            let time = shown().await;
+            time["text"] == recommended && time["reason"] == reason
+        })
+        .await;
+    };
+    reports("1h", "55 minutes", "Claude Code reports that this chat's cache lasts 1 hour.").await;
+    left_alone(&host, &bot, 150_000, 10).await;
+    reaches_agent(&host, &bot, "back").await;
+    assert_eq!(compactions(&host, &bot), 0, "still cached: {:?}", host.prompts(&bot));
+
+    reports("5m", "When you come back", "Claude Code reports that this chat's cache lasts 5 minutes.").await;
+    left_alone(&host, &bot, 150_000, 10).await;
+    reaches_agent(&host, &bot, "back again").await;
+    assert_eq!(compactions(&host, &bot), 1, "gone by then: {:?}", host.prompts(&bot));
+}
+
+/// An agent that compacts the chat by itself while no turn runs is heard: the chat says so, and Codync doesn't compact
+/// it a second time for the size it had before.
+#[tokio::test]
+async fn a_compaction_the_agent_ran_at_rest_is_not_run_again() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Own idle", "instructions_agent.py", "claude").await;
+    host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
+    offered(&host, &bot).await;
+    host.call("updateBot", json!({"id": bot, "idleCompactionAfter": 30})).await;
+    left_alone(&host, &bot, 150_000, 10).await;
+    std::fs::write(host.workspace(&bot).join("compact"), "").expect("tell the agent to compact");
+    let line = notice(&host, &bot, "compaction").await;
+    assert_eq!(line["data"]["compaction"]["byHost"], false, "the agent's own");
+    common::eventually("the smaller chat is recorded", Duration::from_secs(10), async || {
+        conversation(&host.home, &bot)["used"] != 150_000
+    })
+    .await;
+    away(&host.home, &bot, 60);
+    reaches_agent(&host, &bot, "back").await;
+    assert_eq!(compactions(&host, &bot), 0, "{:?}", host.prompts(&bot));
 }

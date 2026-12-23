@@ -33,7 +33,7 @@ public struct WorkflowsView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Space.s12) {
                 if let error {
                     Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled)
                 }
@@ -41,12 +41,12 @@ public struct WorkflowsView: View {
                     Text(L10n.tr(loaded ? "No workflows yet" : "Loading"))
                         .font(.callout)
                         .foregroundStyle(Palette.secondary)
-                        .padding(.top, 8)
+                        .padding(.top, Space.s8)
                 } else if shown.isEmpty {
                     Text(L10n.tr("No results"))
                         .font(.callout)
                         .foregroundStyle(Palette.secondary)
-                        .padding(.top, 8)
+                        .padding(.top, Space.s8)
                 } else {
                     CardSection(footer: "Hold a workflow to pin it on the bot list.") {
                         ForEach(shown) { workflow in
@@ -55,7 +55,7 @@ public struct WorkflowsView: View {
                     }
                 }
             }
-            .padding(20)
+            .padding(Space.s20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Palette.background)
@@ -129,14 +129,14 @@ public struct WorkflowSummaryLine: View {
     }
 
     public var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Image("workflow")
                 .resizable()
                 .frame(width: 18, height: 18)
                 .foregroundStyle(Palette.text)
                 .frame(width: 32, height: 32)
-                .background(onCard ? Palette.background : Palette.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
+                .background(onCard ? Palette.background : Palette.surface, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(workflow.title).font(.body.weight(.medium)).foregroundStyle(Palette.text).lineLimit(1)
                 WorkflowIdLine(id: workflow.id)
                 Text(subtitle)
@@ -144,7 +144,7 @@ public struct WorkflowSummaryLine: View {
                     .foregroundStyle(subtitleColor)
                     .lineLimit(1)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Palette.tertiary)

@@ -15,6 +15,7 @@ mod find;
 mod folder_trust;
 mod forms;
 mod group_form;
+mod idle;
 mod input;
 mod kofi;
 mod login_profiles;
@@ -51,6 +52,7 @@ pub use bot::{AgentModel, AgentSwitch, Bot, Brake, ModelOption, OwnMemory, press
 pub use chat_items::{Item, Lead, group};
 pub use editor::Editor;
 pub use find::{Find, match_ranges};
+pub use idle::{IdleChoices, IdlePart};
 pub use kofi::KofiSheet;
 pub(in crate::tui) use kofi::URL as KOFI_URL;
 pub use model::{After, Entry, Kind, Mark, Msg, Status};

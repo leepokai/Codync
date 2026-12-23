@@ -13,5 +13,5 @@
 }
 /* A subagent's step, under the call that launched it. */
 .step-nested {
-  margin-left: 24px;
+  margin-left: var(--space-24);
 }

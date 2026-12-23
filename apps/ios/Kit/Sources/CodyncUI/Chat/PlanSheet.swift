@@ -65,23 +65,23 @@ struct PlanSheet: View {
         case .loading:
             Spinner(size: 14)
                 .accessibilityLabel(L10n.tr("Loading"))
-                .padding(.top, 40)
+                .padding(.top, Space.s40)
         case let .loaded(plan):
             ScrollView {
                 MarkdownText(plan.text)
                     .equatable()
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
+                    .padding(.horizontal, Space.s20)
+                    .padding(.vertical, Space.s16)
             }
             .accessibilityIdentifier("plan-text")
         case .noPlan:
             Text(L10n.tr("No plan saved yet"))
                 .font(.footnote)
                 .foregroundStyle(Palette.tertiary)
-                .padding(.top, 40)
+                .padding(.top, Space.s40)
         case let .failed(error):
-            VStack(spacing: 8) {
+            VStack(spacing: Space.s8) {
                 Text(L10n.tr(error))
                     .font(.footnote)
                     .foregroundStyle(Palette.danger)
@@ -93,8 +93,8 @@ struct PlanSheet: View {
                 }
                 .buttonStyle(.secondary)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 40)
+            .padding(.horizontal, Space.s20)
+            .padding(.top, Space.s40)
         }
     }
 
@@ -106,7 +106,7 @@ struct PlanSheet: View {
                 return MenuItem(name, selected: version.version == plan.doc.version, verbatim: true) { picked = version.version }
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.s4) {
                 Text(verbatim: plan.doc.label)
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
             }

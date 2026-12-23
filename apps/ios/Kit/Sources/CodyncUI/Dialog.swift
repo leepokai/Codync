@@ -6,14 +6,18 @@ import UIKit
 
 /// A button in a dialog: a system confirmation or notice, or a text prompt.
 public struct DialogAction: Identifiable {
-    public let id = UUID()
+    /// Its title, unless that changes while the dialog is open or another action of it has the same. Each render of the
+    /// screen behind builds the actions again: one with a new id would take the place of the button under the finger,
+    /// and the tap would be lost.
+    public let id: String
     public var title: String
     public var destructive: Bool
     /// Off while what the dialog asks for isn't valid yet (a field that doesn't read).
     public var enabled: Bool
     public var action: () -> Void
 
-    public init(_ title: String, destructive: Bool = false, enabled: Bool = true, action: @escaping () -> Void) {
+    public init(_ title: String, id: String? = nil, destructive: Bool = false, enabled: Bool = true, action: @escaping () -> Void) {
+        self.id = id ?? title
         self.title = title
         self.destructive = destructive
         self.enabled = enabled
@@ -61,10 +65,10 @@ private struct DialogCard: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.35).ignoresSafeArea()
+            Palette.scrim.ignoresSafeArea()
                 .onTapGesture(perform: cancelled)
-            VStack(spacing: 14) {
-                VStack(spacing: 6) {
+            VStack(spacing: Space.s14) {
+                VStack(spacing: Space.s6) {
                     Text(L10n.tr(title)).font(.headline).foregroundStyle(Palette.text)
                     if let message, !message.isEmpty {
                         Text(L10n.tr(message)).font(.subheadline).foregroundStyle(Palette.secondary)
@@ -79,8 +83,8 @@ private struct DialogCard: View {
                     .submitLabel(.done)
                     .focused($typing)
                     .onSubmit { if let first = actions.first { run(first) } }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
+                    .padding(.horizontal, Space.s14)
+                    .padding(.vertical, Space.s12)
                     .background(Palette.background, in: Capsule())
                     .task { typing = true }
                 DialogButtons(cancelFirst: true) {
@@ -98,12 +102,12 @@ private struct DialogCard: View {
                     }
                 }
             }
-            .padding(18)
+            .padding(Space.s20)
             .frame(maxWidth: 320)
             // The shadow is the card's alone: on the stack it would fall under each button too.
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Palette.bubbleAgent)
-                .shadow(color: .black.opacity(0.25), radius: 24, y: 10))
-            .padding(24)
+            .background(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).fill(Palette.bubbleAgent)
+                .shadow(color: Palette.shadow, radius: 24, y: 10))
+            .padding(Space.s24)
         }
         // One modal container: on the bare stack the trait lands on every element and only the last (Cancel) stays reachable.
         .accessibilityElement(children: .contain)
@@ -137,10 +141,10 @@ private struct DialogButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.medium))
-            .foregroundStyle(destructive ? Color.white : (prominent ? Palette.onAccent : Palette.text))
-            .padding(.vertical, 12)
-            .padding(.horizontal, 14)
-            .background(destructive ? Palette.danger : (prominent ? Palette.accentFill : Palette.bubbleUser), in: Capsule())
+            .foregroundStyle(destructive ? Palette.onDanger : (prominent ? Palette.onAccent : Palette.text))
+            .padding(.vertical, Space.s12)
+            .padding(.horizontal, Space.s14)
+            .background(destructive ? Palette.dangerFill : (prominent ? Palette.accentFill : Palette.bubbleUser), in: Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
             .scaleEffect(configuration.isPressed ? Motion.pressScale : 1)
             .animation(Motion.press, value: configuration.isPressed)
@@ -154,7 +158,7 @@ private struct DialogButtonStyle: ButtonStyle {
 struct DialogButtons: Layout {
     /// The first subview is Cancel: the stack moves it to the bottom.
     let cancelFirst: Bool
-    let spacing: CGFloat = 8
+    let spacing: CGFloat = Space.s8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let natural = subviews.map { $0.sizeThatFits(.unspecified).width }

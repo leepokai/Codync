@@ -125,27 +125,27 @@ struct Composer: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s6) {
             if !queued.isEmpty {
                 QueuedMessages(entries: queued)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Space.s16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if !commands.isEmpty {
                 CommandList(commands: commands, agentName: model.backendName, agentRegistry: model.agentRegistry, pick: run)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Space.s16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if !suggestions.isEmpty {
                 MentionList(members: suggestions, pick: mention)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Space.s16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if camera {
                 CameraCard(attach: { append([$0]) == 1 }, close: { showCamera(false) })
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-                    .padding(.bottom, 16)
+                    .padding(.horizontal, Space.s16)
+                    .padding(.top, Space.s6)
+                    .padding(.bottom, Space.s16)
                     .transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
             } else {
                 field.transition(.opacity)
@@ -170,8 +170,8 @@ struct Composer: View {
             }
             box
         }
-        .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay { RecallFlash(count: recallFlash, shape: RoundedRectangle(cornerRadius: 24, style: .continuous)) }
+        .glass(in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+        .overlay { RecallFlash(count: recallFlash, shape: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)) }
         // Lines, not the text: an animated transaction on every keystroke breaks IME composition.
         .animation(Motion.layout, value: draft.count(where: \.isNewline))
         .animation(Motion.layout, value: files.map(\.id))
@@ -192,9 +192,9 @@ struct Composer: View {
                 photoItems = []
                 Task { await addPhotos(items) }
             }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 16)
+        .padding(.horizontal, Space.s16)
+        .padding(.top, Space.s6)
+        .padding(.bottom, Space.s16)
     }
 
     private enum Trailing: Equatable {
@@ -220,12 +220,12 @@ struct Composer: View {
         case .send: ("arrow.up", "Send", 14)
         }
         let fill: Color = switch state {
-        case .interrupt: Palette.danger
+        case .interrupt: Palette.dangerFill
         case .send: canSend ? Palette.accentFill : Palette.accentDim
         case .stop, .call: Palette.accentFill
         }
         let ink: Color = switch state {
-        case .interrupt: .white
+        case .interrupt: Palette.onDanger
         case .send: canSend ? Palette.onAccent : Palette.tertiary
         case .stop, .call: Palette.onAccent
         }
@@ -298,7 +298,7 @@ struct Composer: View {
     /// Two layers, as on the desktop: the field on top; under it the + for files, what the bot runs on, the mic and
     /// send / stop / call.
     private var box: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             TextField(placeholder, text: $input.text, selection: $input.selection, axis: .vertical)
                 .lineLimit(1...8)
                 .font(.body)
@@ -310,9 +310,9 @@ struct Composer: View {
                 .commandCapsules(capsuleCommands, later: true, text: input.text, agentRegistry: model.agentRegistry)
                 // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
                 .onSubmit(newline)
-                .padding(.horizontal, 10)
-                .padding(.top, 8)
-            HStack(spacing: 8) {
+                .padding(.horizontal, Space.s10)
+                .padding(.top, Space.s8)
+            HStack(spacing: Space.s8) {
                 if canAttach { addButton }
                 Spacer(minLength: 0)
                 // A bot's own chat: a group's bots each run on their own; a thread, on its task's agent, fixed.
@@ -329,7 +329,7 @@ struct Composer: View {
                 }
             }
         }
-        .padding(8)
+        .padding(Space.s8)
         .onChange(of: draftKey, initial: true) {
             dictation.stop()
             draft = model.composerDraft(for: draftKey)
@@ -374,14 +374,14 @@ struct Composer: View {
 
     /// The quoted message, one line, with a way to drop the reply.
     private func quoteBar(_ target: ReplyQuote) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             QuoteLine(text: target.text)
             Spacer(minLength: 0)
             IconButton("Cancel reply", systemImage: "xmark") { replyingTo = nil }
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 6)
-        .padding(.top, 6)
+        .padding(.leading, Space.s16)
+        .padding(.trailing, Space.s6)
+        .padding(.top, Space.s6)
     }
 
     /// The camera, photos, files or the clipboard, from a system menu; dropping files on the box works too. In a bot's own chat on a
@@ -432,7 +432,7 @@ struct Composer: View {
 
     private var fileChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 ForEach(files) { file in
                     ComposerAttachment(file: file) {
                         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
@@ -441,8 +441,8 @@ struct Composer: View {
                     }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
+            .padding(.horizontal, Space.s10)
+            .padding(.top, Space.s8)
         }
     }
 

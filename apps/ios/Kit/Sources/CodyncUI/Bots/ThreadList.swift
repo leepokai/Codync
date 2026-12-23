@@ -34,6 +34,9 @@ public struct ThreadList: View {
     @Environment(\.openURL) private var openURL
 
     private static let shownRecent = 8
+    private static let face: CGFloat = 18
+    /// A group's rows start under its name.
+    private static let indent = face + Space.s8
 
     public init(sections: ThreadSections<RosterItem>, found: [ThreadSections<RosterItem>.Item]? = nil, store: @escaping (RosterItem) -> BotStore?,
                 openDetails: @escaping (RosterItem, DetailsTab) -> Void, openChat: @escaping (RosterItem, WorkTask) -> Void,
@@ -58,8 +61,8 @@ public struct ThreadList: View {
                     sectionRows
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 20)
+            .padding(.horizontal, Space.s20)
+            .padding(.bottom, Space.s20)
         }
         .background(Palette.background)
         // The Bots tab's top edge: the list fades softly under the bar.
@@ -121,14 +124,14 @@ public struct ThreadList: View {
 
     /// A part's heading; `count`, how many rows it has (grouped by status).
     private func label(_ title: String, count: Int? = nil) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s6) {
             Text(L10n.tr(title))
                 .font(.footnote.weight(.semibold))
             if let count { Text("\(count)").font(.footnote) }
         }
         .foregroundStyle(Palette.tertiary)
-        .padding(.top, 18)
-        .padding(.bottom, 4)
+        .padding(.top, Space.s16)
+        .padding(.bottom, Space.s4)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -141,10 +144,10 @@ public struct ThreadList: View {
         let heading = isFolded ? group.folded : nil
         let mark = heading?.mark
         Button { toggle(group.key) } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 switch group.kind {
-                case .bot where !plain: BotAvatar(bot: of.bot, size: 18, animated: false)
-                case .bot: NoBotAvatar(size: 18)
+                case .bot where !plain: BotAvatar(bot: of.bot, size: Self.face, animated: false)
+                case .bot: NoBotAvatar(size: Self.face)
                 case .folder: Image(systemName: "folder").foregroundStyle(Palette.secondary)
                 case .routine: Image(systemName: "clock").foregroundStyle(Palette.secondary)
                 case .computer: Image(systemName: "desktopcomputer").foregroundStyle(Palette.secondary)
@@ -153,7 +156,7 @@ public struct ThreadList: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 if let mark { ThreadMarkView(mark: mark) }
                 Image(systemName: "chevron.down")
                     .font(.footnote.weight(.semibold))
@@ -176,7 +179,7 @@ public struct ThreadList: View {
             if !plans.isEmpty {
                 let plansFolded = folded.contains(group.plansKey)
                 Button { toggle(group.plansKey) } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: Space.s4) {
                         Text(L10n.tr("Plans")).font(.footnote)
                         // Folded, it still says what is new in its plans, as a folded group's heading does.
                         if plansFolded, let mark = group.foldedPlans?.mark { ThreadMarkView(mark: mark) }
@@ -186,17 +189,17 @@ public struct ThreadList: View {
                     }
                     .foregroundStyle(Palette.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 26)
-                    .padding(.vertical, 2)
+                    .padding(.leading, Self.indent)
+                    .padding(.vertical, Space.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityValue(plansFolded ? "Collapsed" : "Expanded")
-                if !plansFolded { rows(plans, in: "group/\(group.key)/plans", indent: 26, planMark: false, label: named) }
+                if !plansFolded { rows(plans, in: "group/\(group.key)/plans", indent: Self.indent, planMark: false, label: named) }
                 // A small gap sets its other threads apart below.
                 if !group.threads.isEmpty { Color.clear.frame(height: 8) }
             }
-            rows(group.threads, in: "group/\(group.key)", indent: 26, label: named)
+            rows(group.threads, in: "group/\(group.key)", indent: Self.indent, label: named)
         }
     }
 
@@ -213,7 +216,7 @@ public struct ThreadList: View {
 
     /// A thread's row: a tap opens it, and its pull request's mark (a button of its own) opens the pull request.
     private func row(_ item: ThreadSections<RosterItem>.Item, label: String?, indent: CGFloat, planMark: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             // The coding agent it runs on; its place kept without one, so titles line up.
             Group {
                 if let agent = item.task.agent(of: item.of.bot) {
@@ -238,7 +241,7 @@ public struct ThreadList: View {
                     .transition(.opacity)
                     .accessibilityLabel(L10n.tr("On a fallback"))
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if let pr = item.task.pr { PullRowMark(pr: pr) }
             if let mark = item.mark { ThreadMarkView(mark: mark) }
         }

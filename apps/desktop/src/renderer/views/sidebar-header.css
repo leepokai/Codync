@@ -1,3 +1,6 @@
+:root {
+  --sidebar-header-height: 54px;
+}
 /* The reference uses lightly outlined circular actions, not bare toolbar glyphs. */
 .sidebar-header {
   position: absolute;
@@ -5,9 +8,9 @@
   inset: 0 0 auto;
 }
 .roster {
-  padding-top: 54px;
-  scroll-padding-top: 54px;
-  padding-bottom: 14px;
+  padding-top: var(--sidebar-header-height);
+  scroll-padding-top: var(--sidebar-header-height);
+  padding-bottom: var(--space-14);
   scroll-timeline: --roster block;
 }
 .sidebar-header .sidebar-header-action {
@@ -16,7 +19,7 @@
   color: var(--text);
 }
 .sidebar-header .sidebar-header-action:hover {
-  background: rgba(var(--text-rgb), 0.05);
+  background: var(--field);
 }
 
 /* The roster's computer summary and filter (ComputerFilterHeader). */
@@ -32,9 +35,9 @@
   transition: background-color var(--hover);
 }
 .computer-filter:hover {
-  background: rgba(var(--text-rgb), 0.05);
+  background: var(--field);
 }
 /* Some computer is filtered out. */
 .computer-filter.on {
-  background: rgba(var(--text-rgb), 0.12);
+  background: var(--field-strong);
 }

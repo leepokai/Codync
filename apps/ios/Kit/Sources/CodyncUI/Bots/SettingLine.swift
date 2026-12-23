@@ -12,9 +12,9 @@ struct SettingLine<Value: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             Text(L10n.tr(label)).font(.subheadline).foregroundStyle(Palette.secondary)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             value
         }
         .frame(minHeight: 32)

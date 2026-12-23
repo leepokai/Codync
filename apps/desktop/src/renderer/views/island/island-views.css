@@ -41,12 +41,12 @@
   top: 4px;
   width: auto;
   height: 16px;
-  padding: 0 4px;
+  padding: 0 var(--space-4);
   border-radius: 8px;
   background: var(--text);
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-2);
 }
 .island-badge.dots i {
   width: 3px;
@@ -64,7 +64,7 @@
 .island-badge.dots.small {
   width: auto;
   height: 7px;
-  padding: 0 2px;
+  padding: 0 var(--space-2);
   gap: 1px;
 }
 .island-badge.dots.small i {
@@ -89,12 +89,12 @@
   background: var(--warning);
 }
 .island-agent-name {
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 600;
   white-space: nowrap;
 }
 .island-agent-subtitle {
-  font-size: 13px;
+  font-size: var(--text-callout);
   color: var(--secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -108,7 +108,7 @@
   display: flex;
   align-items: center;
   gap: 13px;
-  padding: 0 14px 0 19px;
+  padding: 0 var(--space-14) 0 19px;
   text-align: left;
   font: inherit;
 }
@@ -128,7 +128,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 13px;
+  font-size: var(--text-callout);
   color: var(--tertiary);
   min-width: 0;
 }
@@ -142,19 +142,19 @@
   min-width: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--space-8);
   align-content: center;
-  padding: 0 8px;
+  padding: 0 var(--space-8);
 }
 .island-pill {
   height: 34px;
   border-radius: 17px;
-  padding: 0 10px 0 5px;
+  padding: 0 var(--space-10) 0 5px;
   display: flex;
   align-items: center;
   gap: 7px;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-weight: 500;
   min-width: 0;
   transition: filter var(--hover);
@@ -188,8 +188,8 @@
 .island-alert {
   display: flex;
   align-items: center;
-  gap: 24px;
-  padding: 0 20px 0 24px;
+  gap: var(--space-24);
+  padding: 0 var(--space-20) 0 var(--space-24);
 }
 .island-alert-text {
   flex: 1;
@@ -202,17 +202,17 @@
   font-size: 15px;
 }
 .island-alert .island-agent-subtitle {
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .island-code {
   align-self: flex-start;
   max-width: 100%;
   box-sizing: border-box;
-  padding: 8px 12px;
-  border-radius: 10px;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-s);
   background: var(--island-raised);
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--text-callout);
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -223,7 +223,7 @@
   font-weight: 700;
 }
 .island-error {
-  font-size: 13px;
+  font-size: var(--text-callout);
   line-height: 1.4;
   color: var(--danger);
   display: -webkit-box;
@@ -234,16 +234,16 @@
 .island-buttons {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   flex-wrap: wrap;
 }
 .island .styled-button {
   height: 32px;
   border-radius: 16px;
-  padding: 0 14px;
-  font-size: 13px;
+  padding: 0 var(--space-14);
+  font-size: var(--text-callout);
   font-weight: 500;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .island-key {
   min-width: 16px;
@@ -262,21 +262,21 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding-top: 4px;
+  gap: var(--space-6);
+  padding-top: var(--space-4);
 }
 
 /* Codync's own: the plan limits. */
 .island-meter {
   height: 30px;
-  padding: 0 6px;
-  border-radius: 15px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-l);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   background: transparent;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
   transition: background-color var(--hover), color var(--hover);
 }
@@ -297,14 +297,14 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-8);
   padding: 0 18px;
 }
 .island-usage-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 12px;
+  gap: var(--space-10);
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 .island-usage-title {
@@ -351,10 +351,10 @@
   gap: 5px;
 }
 .island-empty .island-title {
-  font-size: 16px;
+  font-size: var(--text-title3);
 }
 .island-subtitle {
-  font-size: 13px;
+  font-size: var(--text-callout);
   line-height: 1.35;
   color: var(--secondary);
 }
@@ -364,7 +364,7 @@
   display: flex;
   align-items: center;
   gap: 22px;
-  padding: 0 18px 0 20px;
+  padding: 0 18px 0 var(--space-20);
 }
 .island-message-body {
   flex: 1;
@@ -376,23 +376,23 @@
 .island-chip {
   height: 26px;
   border-radius: 13px;
-  padding: 0 9px 0 4px;
+  padding: 0 9px 0 var(--space-4);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-weight: 500;
   flex: none;
 }
 .island-field {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   height: 40px;
-  border-radius: 20px;
+  border-radius: var(--radius-xl);
   background: var(--island-raised);
-  padding: 0 5px 0 16px;
+  padding: 0 5px 0 var(--space-16);
   margin: 0;
 }
 .island-field input {
@@ -403,7 +403,7 @@
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-body);
   user-select: text;
 }
 .island-field input::placeholder {
@@ -412,7 +412,7 @@
 .island-send {
   width: 30px;
   height: 30px;
-  border-radius: 15px;
+  border-radius: var(--radius-l);
   display: grid;
   place-items: center;
   background: var(--text);
@@ -424,7 +424,7 @@
 .island-mic {
   width: 30px;
   height: 30px;
-  border-radius: 15px;
+  border-radius: var(--radius-l);
   display: grid;
   place-items: center;
   flex: none;
@@ -437,8 +437,8 @@
 }
 /* How to talk from any app, until the voice input shortcut is first used. */
 .island-hint {
-  padding-left: 16px;
-  font-size: 12px;
+  padding-left: var(--space-16);
+  font-size: var(--text-caption);
   color: var(--island-quiet);
 }
 

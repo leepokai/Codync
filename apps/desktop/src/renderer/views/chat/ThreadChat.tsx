@@ -214,7 +214,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
         header={<>
           {bar.title ? createPortal(<>
             <div className="title-pill" title={task.title}>
-              <HStack as="span" gap={7} className="thread-title">
+              <HStack as="span" gap={8} className="thread-title">
                 {bot.plain ? <AgentIcon registry={store.agentRegistry(agent)} size={18} /> : <BotAvatar bot={bot} size={22} animated={false} />}
                 <Text size="body" weight="medium" tone="text" truncate>{task.title}</Text>
               </HStack>

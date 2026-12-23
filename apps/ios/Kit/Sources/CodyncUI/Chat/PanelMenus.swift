@@ -21,8 +21,8 @@ struct PanelMenus: View {
 
     var body: some View {
         if let locked, compaction != nil || mode != nil {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: Space.s4) {
+                HStack(spacing: Space.s8) {
                     Spacer(minLength: 0)
                     if let compaction {
                         CompactionValue(selection: compaction.wrappedValue, own: bot?.agentCompactSize).fixedSize()
@@ -33,7 +33,7 @@ struct PanelMenus: View {
                 Text(L10n.tr(locked)).font(.caption).foregroundStyle(Palette.secondary)
             }
         } else if compaction != nil || switches || mode != nil || readOnly {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 Spacer(minLength: 0)
                 if compaction != nil || switches {
                     CompactionPicker(selection: compaction, range: bot?.compactionTokens, own: bot?.agentCompactSize,

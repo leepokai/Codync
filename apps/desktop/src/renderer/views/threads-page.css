@@ -1,7 +1,7 @@
 /* The Threads page (ThreadsPage.tsx): a chat app's sidebar of threads in the list column, a thread beside it. */
 /* A small grey label over each part of the list: Needs you, Folders, Routines, Bots, Recent. */
 .thread-label {
-  padding: 14px 10px 4px;
+  padding: var(--space-14) var(--space-10) var(--space-4);
 }
 /* A row: a thread's title and its mark at the end; a group's heading is a row too. */
 .thread-row {
@@ -9,8 +9,8 @@
   min-height: 30px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-10);
   font-size: var(--text-body);
   text-align: left;
   border-radius: var(--radius-s);
@@ -26,29 +26,29 @@
 .thread-row + .thread-row,
 .thread-group + .thread-group,
 .thread-group-rows {
-  margin-top: 2px;
+  margin-top: var(--space-2);
 }
 /* A group's threads sit under its name. */
 .thread-group-rows .thread-row {
-  padding-left: 30px;
+  padding-left: var(--space-32);
 }
 /* A group's plan threads, first and apart above its other threads under a small Plans label (ThreadsPage's groupRows). */
 .thread-plans {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-6);
 }
 .thread-plans-toggle {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   width: 100%;
-  padding: 2px 10px 2px 30px;
+  padding: var(--space-2) var(--space-10) var(--space-2) var(--space-32);
   background: none;
   border: 0;
   cursor: pointer;
 }
 /* A bot's group: a `+` beside its heading shows while the heading is hovered or has the keyboard. */
 .thread-section-heading {
-  padding-right: 4px;
+  padding-right: var(--space-4);
 }
 .thread-section-toggle {
   flex: 1;
@@ -85,7 +85,7 @@
   flex: none;
 }
 .thread-item + .thread-item {
-  margin-top: 1px;
+  margin-top: var(--space-2);
 }
 .thread-more {
   position: absolute;
@@ -106,7 +106,7 @@
 }
 .thread-item:hover .thread-row,
 .thread-item.menu-open .thread-row {
-  padding-right: 32px;
+  padding-right: var(--space-32);
 }
 .thread-item.menu-open .thread-row {
   background: var(--field);

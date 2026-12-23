@@ -63,34 +63,34 @@ struct RunStatusRow: View {
         // One line where the buttons fit beside a few words of the text; else the buttons go under it (one under another
         // where even that line is too narrow), never cut off.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 summary
                 actions
             }
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.s6) {
                 summary
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { actions }
-                    VStack(alignment: .leading, spacing: 6) { actions }
+                    HStack(spacing: Space.s8) { actions }
+                    VStack(alignment: .leading, spacing: Space.s6) { actions }
                 }
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, Space.s8)
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 8)
+        .padding(.leading, Space.s12)
+        .padding(.trailing, Space.s8)
         .frame(minHeight: 44)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.xl))
         // As wide as the model rows under it, its text in line with theirs, and a gap above the list so its fill never
         // touches the one on the model in use.
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
+        .padding(.horizontal, Space.s8)
+        .padding(.vertical, Space.s8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("run-status")
     }
 
     /// The head and the text, which gives way down to a few words (`idealWidth`) before the buttons move under it.
     private var summary: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             if let head { head.accessibilityHidden(true) }
             Text("\(Text(verbatim: text))\(Text(verbatim: detail.map { " · \($0)" } ?? "").foregroundStyle(Palette.tertiary))")
                 .font(.footnote)
@@ -125,16 +125,16 @@ struct RunStatusHead: View {
             .overlay(alignment: .bottomTrailing) {
                 if let badge {
                     Text(verbatim: badge)
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.mini.weight(.bold))
                         .foregroundStyle(Palette.background)
-                        .padding(.horizontal, 2)
+                        .padding(.horizontal, Space.s2)
                         .frame(minWidth: 14, minHeight: 12)
-                        .background(Palette.text, in: RoundedRectangle(cornerRadius: 4))
+                        .background(Palette.text, in: RoundedRectangle(cornerRadius: Radius.xs))
                         .offset(x: 6, y: 4)
                 }
             }
             .opacity(back ? 1 : 0.45)
-            .padding(.trailing, badge == nil ? 0 : 6)
+            .padding(.trailing, badge == nil ? 0 : Space.s6)
     }
 }
 

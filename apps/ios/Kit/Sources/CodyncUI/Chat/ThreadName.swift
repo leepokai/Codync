@@ -22,7 +22,7 @@ struct ThreadName: View {
     }
 
     private func line(opens: Bool) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Space.s4) {
             Text(from.title).font(.subheadline.weight(.medium)).foregroundStyle(color)
             Group {
                 if let small = from.app?.label ?? owner { Text(small).font(.caption) }

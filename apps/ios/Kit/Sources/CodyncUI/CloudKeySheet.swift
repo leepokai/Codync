@@ -38,7 +38,7 @@ struct CloudKeyForm: View {
             // Above the key: the last step says to paste it below. An older cloud sends no steps, only the page.
             CardSection {
                 if let steps = provider.setup.steps, !steps.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: Space.s10) {
                         ForEach(Array(steps.enumerated()), id: \.offset) { step($0.offset + 1, $0.element) }
                     }
                 }
@@ -55,7 +55,7 @@ struct CloudKeyForm: View {
     }
 
     private func step(_ number: Int, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
             Text(verbatim: "\(number).").monospacedDigit().foregroundStyle(Palette.tertiary)
             Text(L10n.tr(text)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
         }
@@ -73,7 +73,7 @@ private struct CloudKeyRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             if let credential = provider.credential, !replacing {
                 saved(credential)
                 if let problem = credential.problem {
@@ -92,15 +92,15 @@ private struct CloudKeyRow: View {
     }
 
     private func saved(_ credential: CloudCredential) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             Image(systemName: "key.fill")
                 .foregroundStyle(credential.problem == nil ? Palette.secondary : Palette.danger)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr("API key")).foregroundStyle(Palette.text).lineLimit(1)
                 Text(verbatim: credential.hint).font(.caption.monospaced()).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if store.working == .removingKey(provider.provider) {
                 Spinner()
             } else {
@@ -114,7 +114,7 @@ private struct CloudKeyRow: View {
     }
 
     private var entry: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             SecureField(L10n.fill(L10n.tr("{provider} API key"), ["provider": provider.name]), text: $key,
                         prompt: Text(verbatim: provider.keyPrompt))
                 .plainTextInput()
@@ -156,7 +156,7 @@ private struct CloudOfferRow: View {
     let offer: CloudProviderOffer
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Text(L10n.tr(offer.detail))
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
@@ -178,7 +178,7 @@ private struct CloudCommandLineRow: View {
     var body: some View {
         Disclosure(isExpanded: $open) {
             // Scrolled sideways rather than wrapped: wrapping hyphenates them into commands that don't exist.
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: Space.s8) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     Text(verbatim: commands)
                         .font(.caption.monospaced())
@@ -192,10 +192,10 @@ private struct CloudCommandLineRow: View {
                     withAnimation(Motion.reduced(Motion.hover, reduceMotion)) { copied = true }
                 }
             }
-            .padding(.vertical, 8)
-            .padding(.leading, 12)
-            .padding(.trailing, 6)
-            .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.vertical, Space.s8)
+            .padding(.leading, Space.s12)
+            .padding(.trailing, Space.s6)
+            .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: Radius.m))
         } label: {
             Text(L10n.tr("Use the command line instead")).foregroundStyle(Palette.text)
         }

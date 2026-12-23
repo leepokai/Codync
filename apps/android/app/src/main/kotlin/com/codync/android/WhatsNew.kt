@@ -22,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -83,7 +82,7 @@ internal object WhatsNew {
         CardForm {
             for (announcement in announcements) {
                 for (feature in announcement.features) FeatureStory(feature)
-                if (announcement.notes.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (announcement.notes.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
                     Text(tr("Also in this release"), Modifier.semantics { heading() }, style = Type.subheadline.semibold, color = Palette.text)
                     for (note in announcement.notes) Text(tr(note), style = Type.subheadline, color = Palette.secondary)
                 }
@@ -96,19 +95,19 @@ internal object WhatsNew {
 @Composable private fun FeatureStory(feature: Announcement.Feature) {
     val uri = LocalUriHandler.current
     val watch = tr("Watch the full video")
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         feature.media?.let { media ->
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(Color.Black)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(Radius.l)).background(Palette.black)) {
                 LoopingClip("$media.mp4", Modifier.fillMaxSize())
                 // Opens the full video, with sound.
                 feature.film?.let { film ->
-                    Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                    Box(Modifier.align(Alignment.BottomEnd).padding(Space.s8).size(32.dp).clip(CircleShape).background(Palette.shade)
                         .plainButton { uri.open(film, OutboundLink.WhatsNewFilm) }.semantics { contentDescription = watch },
-                        contentAlignment = Alignment.Center) { Symbol("play.fill", size = 13.dp, tint = Color.White) }
+                        contentAlignment = Alignment.Center) { Symbol("play.fill", size = 13.dp, tint = Palette.white) }
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             Text(tr(feature.title), Modifier.semantics { heading() }, style = Type.title3.semibold, color = Palette.text)
             if (feature.beta) BetaTag()
         }

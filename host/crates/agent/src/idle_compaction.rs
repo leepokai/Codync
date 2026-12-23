@@ -11,11 +11,14 @@
 //!   <https://code.claude.com/docs/en/settings-reference#idlecompaction>
 //! - oh-my-pi: `compaction.idleEnabled` (default `true`); its SDK, RPC and ACP sessions never run idle work unless the
 //!   embedder asks (`enableIdleMaintenance`). <https://github.com/can1357/oh-my-pi/blob/main/docs/compaction.md>
-//! - Hermes Agent: its cache-edge compaction runs only where the TUI or a messaging gateway polls it, never in its ACP
-//!   adapter; `compression.idle_compact_after_seconds` (default off) compacts on the next message in ACP, not while
-//!   idle. <https://github.com/NousResearch/hermes-agent/tree/main/agent/prompt_cache_lifecycle>
+//! - Hermes Agent: at the end of its keep-warm pings it compacts a chat that grew to half its own threshold, over ACP
+//!   too (its ACP server hands the chat to its gateway, which watches idle ones; 1.0.8), with nothing to configure and
+//!   no message, only the chat's new size. It can't be kept off, so an app has to hear that size while no turn runs.
+//!   `compression.idle_compact_after_seconds` (default off) is a time of the user's own for the same.
+//!   <https://github.com/NousResearch/hermes-agent/tree/main/agent/prompt_cache_lifecycle>
 //! - OpenCode: the experimental `idle_compaction` flag (default off, `experimental.idle_compaction` or
-//!   `OPENCODE_FLAGS`), armed in its core runner at a turn's end, so in ACP too: kept off per process ([`keep_off`]).
+//!   `OPENCODE_FLAGS`; gone since 2.6.7), armed in its core runner at a turn's end, so in ACP too: kept off per process
+//!   ([`keep_off`]).
 
 use crate::project_mcp::ClaudeHome;
 use crate::user_config::{

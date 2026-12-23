@@ -1,10 +1,10 @@
 /* The bot's other computers, under its own computer in the Computer tab (and in its settings): a card per computer. */
 .other-computers-title {
-  padding: 6px 2px 0;
+  padding: var(--space-6) var(--space-2) 0;
 }
 
 .other-computers-note {
-  padding: 12px 14px;
+  padding: var(--space-12) var(--space-14);
 }
 
 /* The Network page's link sits on the note's leading edge, as its words do. */
@@ -13,7 +13,7 @@
 }
 
 .other-computer {
-  padding: 4px 0;
+  padding: var(--space-4) 0;
   font-size: var(--text-body);
   color: var(--text);
 }
@@ -24,7 +24,7 @@
 }
 
 .other-computer-header {
-  padding: 8px 14px;
+  padding: var(--space-8) var(--space-14);
 }
 
 /* A switch without its own label fills its row by default (.switch); here it keeps the track's width, so the
@@ -35,11 +35,11 @@
 }
 
 .other-computer-grant {
-  padding: 8px 14px;
+  padding: var(--space-8) var(--space-14);
 }
 
 .other-computer-list {
-  padding: 6px 14px 8px;
+  padding: var(--space-6) var(--space-14) var(--space-8);
 }
 
 .other-computer-item {
@@ -47,13 +47,13 @@
 }
 
 .other-computer-line {
-  padding: 0 14px 8px;
+  padding: 0 var(--space-14) var(--space-8);
 }
 
 /* Another computer's name beside a tool's name or a folder. */
 .computer-tag {
   flex: none;
-  gap: 4px;
+  gap: var(--space-4);
   max-width: 140px;
-  padding: 1px 6px;
+  padding: var(--space-2) var(--space-6);
 }

@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
                 row { Text(tr(if (status?.onePasswordConnected == true) "Connected" else "Connect a shared vault"), style = Type.body, color = Palette.text) }
                 row { FieldRow("Service account token") { PlainInput(token, { token = it }, "Paste your token", secret = true) } }
                 row {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                         PrimaryButton("Connect", enabled = !busy && token.isNotEmpty()) { save(token) }
                         if (status?.onePasswordConnected == true) SecondaryButton("Disconnect", enabled = !busy) { save("") }
                     }
@@ -116,7 +116,7 @@ import kotlinx.coroutines.launch
     CardSection("Sign-ins", "Bots type these into the matching website or app and never see the password. You can use an op:// reference.") {
         for (login in logins) row {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(login.site, style = Type.body, color = Palette.text)
                     if (login.username.isNotEmpty()) Text(login.username, style = Type.caption, color = Palette.secondary)
                 }

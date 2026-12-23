@@ -32,19 +32,19 @@ internal val LocalLedTo = compositionLocalOf<String?> { null }
  *  next one. */
 @Composable internal fun RoundReports(entry: Entry) {
     val unfolded = LocalLedTo.current == entry.id
-    for (card in entry.conclusionCards) key(card.through) { ConclusionCardView(card, Modifier.padding(top = 6.dp, bottom = 14.dp), unfolded) }
+    for (card in entry.conclusionCards) key(card.through) { ConclusionCardView(card, Modifier.padding(top = Space.s6, bottom = Space.s14), unfolded) }
 }
 
 /** The card of one exchange (iOS `ConclusionCardView`): what it was about, whose conclusion it is, held below Allow whose
  *  words they are too, then its words. [unfolded]: shown whole, however long. */
 @Composable internal fun ConclusionCardView(card: ConclusionCard, modifier: Modifier = Modifier, unfolded: Boolean = false) {
-    Column(modifier.fillMaxWidth().background(Palette.field, RoundedRectangle(18.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(modifier.fillMaxWidth().background(Palette.field, RoundedRectangle(Radius.l)).padding(Space.s16), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
         card.parts.forEachIndexed { i, part ->
             key(part.report.home) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        if (i == 0) Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Symbol(if (card.failed) "exclamationmark.triangle.fill" else "checkmark.circle", Modifier.padding(top = 2.5.dp), size = 17.dp,
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                        if (i == 0) Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+                            Symbol(if (card.failed) "exclamationmark.triangle.fill" else "checkmark.circle", Modifier.padding(top = Space.s2), size = 17.dp,
                                 tint = if (card.failed) Palette.danger else Palette.text)
                             Text(card.topic ?: tr("Conclusion"), Modifier.semantics { heading() }, style = Type.headline, color = Palette.text)
                         }
@@ -61,7 +61,7 @@ internal val LocalLedTo = compositionLocalOf<String?> { null }
  *  title is the topic, so this says that it is the conclusion. */
 @Composable private fun ConclusionLine(part: ConclusionCard.Part, topped: Boolean, failed: Boolean) {
     val report = part.report
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s2), itemVerticalAlignment = Alignment.CenterVertically) {
         if (failed) Text(tr("Failed"), style = Type.footnote, color = Palette.danger)
         report.to?.let { to ->
             val whose = if (report.historyOnly) "$to · ${tr("History only")}" else if (topped) "${tr("Conclusion")} → $to" else "→ $to"
@@ -69,8 +69,8 @@ internal val LocalLedTo = compositionLocalOf<String?> { null }
         }
         part.level?.let { held ->
             val from = report.from
-            if (from == null) HeldLevelMark(held) else Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Symbol(held.symbol, Modifier.padding(top = 3.5.dp), size = 11.dp, tint = Palette.secondary)
+            if (from == null) HeldLevelMark(held) else Row(horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+                Symbol(held.symbol, Modifier.padding(top = Space.s4), size = 11.dp, tint = Palette.secondary)
                 Text(fill(tr("From {name}, at {level}"), "name" to from, "level" to tr(held.label)), style = Type.footnote, color = Palette.secondary)
             }
         }

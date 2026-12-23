@@ -31,8 +31,8 @@ struct SetupTerminalView: View {
                 EmptyView()
             }
             TerminalSurface(session: session) { openURL($0) }
-                .padding(.horizontal, 10)
-                .padding(.top, 6)
+                .padding(.horizontal, Space.s10)
+                .padding(.top, Space.s6)
             signInKeys
             footer
         }
@@ -46,7 +46,7 @@ struct SetupTerminalView: View {
 
     /// A sign-in prints a long link and then asks for the code its page shows: one tap copies the one, one pastes the other.
     private var signInKeys: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Button(action: copyLink) {
                 Label(L10n.tr(copied ? "Copied" : "Copy link"), systemImage: copied ? "checkmark" : "link")
                     .contentTransition(.opacity)
@@ -61,8 +61,8 @@ struct SetupTerminalView: View {
                 .disabled(session.exitCode != nil)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 8)
+        .padding(.horizontal, Space.s10)
+        .padding(.top, Space.s8)
     }
 
     private func copyLink() {
@@ -77,7 +77,7 @@ struct SetupTerminalView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             if let error = session.error {
                 Text(L10n.tr(error)).foregroundStyle(Palette.danger)
             } else if let code = session.exitCode {
@@ -98,7 +98,7 @@ struct SetupTerminalView: View {
         }
         .font(.footnote)
         .lineLimit(2)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, Space.s16)
+        .padding(.vertical, Space.s10)
     }
 }

@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.BotDraft
 import com.codync.android.core.Fallback
@@ -39,7 +38,7 @@ internal fun CardRows.threadSettingsRow(state: AppState, store: AppStore, draft:
                 // While they fold away, they take no edits.
                 val edit = { next: BotDraft -> if (draft.threadAgent != null) change(next) }
                 // One setting with its switch: no lines inside it.
-                Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.padding(top = Space.s16), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
                     val run = if (!state.threadOptions) null else RunControls(shown.threadFastShown, { edit(draft.copy(threadFastMode = it)) },
                         shown.threadModeShown, { edit(draft.copy(threadMode = it)) },
                         // Only where Codync summarizes the bot's chat; the sizes are its agent's.

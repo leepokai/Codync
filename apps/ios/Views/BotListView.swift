@@ -301,7 +301,7 @@ struct BotListView: View {
                 }
                 .onMove(perform: moveLines)
             }
-            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+            .listRowInsets(EdgeInsets(top: 0, leading: Space.s16, bottom: 0, trailing: Space.s16))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         }
@@ -458,7 +458,7 @@ struct BotListView: View {
     @ViewBuilder private func updateCard(_ store: BotStore) -> some View {
         if let mismatch = store.mismatch {
             UpdateNeededCard(store: store, mismatch: mismatch)
-                .padding(.vertical, 8)
+                .padding(.vertical, Space.s8)
                 .transition(.opacity)
         }
     }
@@ -530,7 +530,7 @@ struct BotListView: View {
     private func row(_ item: RosterItem, store: BotStore) -> some View {
         let bot = item.bot
         let line = RosterLine.bot(item, store)
-        let card = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let card = RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
         // The agent's logo marks the avatar only while the computer's bots mix agents.
         // Original picture still names the agent when logos are off: that picture is the face.
         let running = bot.isGroup ? nil : bot.runningAgent
@@ -544,10 +544,10 @@ struct BotListView: View {
         }
         .buttonStyle(.plain)
         // Lifted, it's a rounded card with room around the avatar.
-        .padding(.horizontal, 8)
+        .padding(.horizontal, Space.s8)
         .background(lifted == line.id ? Palette.surface : .clear, in: card)
         .contentShape([.dragPreview, .contextMenuPreview], card)
-        .padding(.horizontal, -8)
+        .padding(.horizontal, -Space.s8)
         .itemProvider { lift(line) }
         .accessibilityLabel(accounts.computers.count > 1 ? "\(name), on \(store.hostName)" : name)
         // The dot, said (Android's `NotificationDot` description).

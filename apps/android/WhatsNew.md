@@ -21,14 +21,14 @@ improvements" line. Delete old sections.
 - 修正多個閃退，減少記憶體用量，改善網路較慢時的載入和語音輸入。
 ### en-US
 - Bots can work on your other computers, in folders you pick.
-- Sandbox (Beta) limits the files a bot can change and its network.
-- Important is default. Reselect All if needed.
-- Threads show pending choices last.
+- Sandbox (Beta) limits file edits and network use.
+- Notifications default to Important. If you used All, pick it again.
 - Bot and thread conversations show as one capsule. Tap to read.
 - Camera in the + menu.
 - Compact while idle sums up long chats to save usage.
-- Mac/Linux updates can run while bots work.
-- Fewer crashes, less memory, better slow networks and voice.
+- Updating a Mac or Linux computer no longer waits for every bot.
+- Fewer crashes. Better memory, voice and slow connections.
+- Threads show pending choices last.
 
 ## 2.64.3
 ### zh-Hant

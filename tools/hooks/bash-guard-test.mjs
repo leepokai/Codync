@@ -153,6 +153,23 @@ check(holdsTooLong('sudo -u root timeout 900 cargo test') && holdsTooLong('gtime
 check(!pollsCi('bash -c "sleep 600" &') && !holdsTooLong('timeout 900 bash -c "cargo test" &'), 'a shell in the background keeps its text there')
 check(!pollsCi('env -S "sleep 600" &') && pollsCi('env -S "sleep 600"'), 'words split from text stay in the background')
 
+// Text a shell reads, and what other programs run.
+const BAD = 'git push --no-verify'
+for (const bad of [
+  `bash <<'EOF'\ncd host\n${BAD}\nEOF`, `sudo -u root bash -s a <<EOF 2>&1 | tail\n${BAD}\nEOF`, `sh <<< "${BAD}"`, `sh <<<"${BAD}" > /tmp/log`,
+  `echo "${BAD}" | sh`, `printf '%s\n' "${BAD}" | bash -s`, `cat <<'EOF' | bash\n${BAD}\nEOF`, `echo "${BAD}" |\n  sh`,
+  `find . -name x -exec ${BAD} \\;`, `find . -execdir sh -c "${BAD}" +`, `su -c "${BAD}"`, `su - root --command "${BAD}"`,
+  'G="git -C /tmp"; $G push --no-verify', 'S="sudo -u root" && ${S} git push --no-verify',
+  `nice -n 10 \\\n  ${BAD}`, `# don't stop here\n${BAD}`, `ls # it's fine\n${BAD}`, `echo "\`${BAD}\`"`, `cat <<EOF\n$(${BAD})\nEOF`,
+  `git commit -m "$(cat <<'EOF'\nfix: don't stop (here\nEOF\n)" && ${BAD}`,
+]) check(skipsHooks(bad), `refuses: ${bad}`)
+for (const ok of [
+  `cat <<'EOF' > notes.md\n${BAD}\nEOF`, `cat <<'EOF'\n$(${BAD})\n\`${BAD}\`\nEOF`, `cat <<EOF\n\\$(${BAD}) \\\`${BAD}\\\`\nEOF`,
+  `python3 - <<'EOF'\n${BAD}\nEOF`, `bash tools/x.sh <<'EOF'\n${BAD}\nEOF`, `echo "${BAD}" | grep push`, `echo "${BAD}" || sh`, `cat <<< "${BAD}"`,
+  `git commit -m "$(cat <<'EOF'\nfix: say don't use ${BAD}\nEOF\n)" && git push`, `find . -name "${BAD}" -print`, `echo a#b; echo $#`, `# ${BAD}`,
+  `git commit -m "docs: name \\\`${BAD}\\\`"`, 'A=\'$A\'; $A push', '$UNKNOWN push --no-verify', 'bash', 'su', 'su -c', 'find . -exec', 'sh <<<', '| sh', 'bash <<EOF',
+]) check(!skipsHooks(ok), `allows: ${ok}: ${skipsHooks(ok)}`)
+
 // CI is waited for by pr-gate.py --watch; nothing polls it from the model or sleeps in the foreground.
 for (const bad of [
   'sleep 30',

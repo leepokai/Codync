@@ -160,8 +160,7 @@ impl Reader {
     /// The background tasks still running, forgotten: Claude Code exited, and whatever it ran went with it (#774).
     pub fn lose_running(&mut self) -> Vec<String> {
         self.unheard = false;
-        let running = std::mem::take(&mut self.running).into_iter();
-        running.filter(|(_, at)| matches!(at, Running::Background)).map(|(id, _)| id).collect()
+        self.running.drain().filter(|(_, at)| matches!(at, Running::Background)).map(|(id, _)| id).collect()
     }
 
     /// Claude Code's whole list of background tasks: one it ran in the background and no longer lists ended with no

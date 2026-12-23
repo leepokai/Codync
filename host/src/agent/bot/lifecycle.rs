@@ -432,8 +432,7 @@ mod tests {
         actor.release_idle().await;
         assert!(actor.conn.is_some(), "stopping it would end the workflow");
 
-        let id = actor.cfg.id.clone();
-        actor.hub.set_runtime(&id, |r| r.background.clear());
+        actor.hub.set_runtime(&actor.cfg.id, |r| r.background.clear());
         idle(actor);
         actor.release_idle().await;
         assert!(actor.conn.is_none(), "nothing left to run");

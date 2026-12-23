@@ -217,13 +217,11 @@ fn compact(asks: &Value, fixture: &str) -> (Vec<Value>, Vec<Value>) {
     let mut adapter = Adapter::start(&fixture, &[]);
     let (_, id) = adapter.send_prompt_asking(asks, "/compact Keep the running jobs");
     let answered = adapter.read_until(Duration::from_secs(10), |l| l["id"] == id);
-    let own = |l: &Value| l["params"]["update"]["asyncTaskId"] == "claude-turn-1";
-    let over = answered.iter().any(|l| own(l) && l["params"]["update"]["state"] == "completed");
-    let after = if over {
-        Vec::new()
-    } else {
-        adapter.read_until(Duration::from_secs(10), |l| own(l) && l["params"]["update"]["state"] == "completed")
+    let over = |l: &Value| {
+        let update = &l["params"]["update"];
+        update["asyncTaskId"] == "claude-turn-1" && update["state"] == "completed"
     };
+    let after = if answered.iter().any(over) { Vec::new() } else { adapter.read_until(Duration::from_secs(10), over) };
     (answered, after)
 }
 

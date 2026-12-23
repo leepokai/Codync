@@ -21,6 +21,12 @@ async fn ends(actor: &mut Actor, id: &str, state: &str) {
     hears(actor, json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": id, "state": state})).await;
 }
 
+/// The user writes `text`, which waits in the queue for its turn.
+fn writes(actor: &mut Actor, text: &str) {
+    let lane = actor.lane.clone();
+    actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: text.into() });
+}
+
 /// The agent's last turn, and the last end of its work, are long enough ago that no turn of its own follows.
 fn quiet(actor: &mut Actor) {
     let past = Instant::now().checked_sub(own_turn_wait() + Duration::from_secs(1)).expect("up that long");
@@ -90,8 +96,7 @@ async fn a_chat_is_compacted_beside_the_work_its_agent_runs_and_what_comes_meanw
     let shown = actor.hub.runtime(&actor.cfg.id);
     assert_eq!((shown.status, shown.activity.as_str()), (BotStatus::Working, SUMMARIZING));
     assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "one at a time");
-    let lane = actor.lane.clone();
-    actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: "how far is it?".into() });
+    writes(actor, "how far is it?");
     actor.next_in_queue(&done_tx).await;
     assert!(actor.turn.is_none() && actor.queue.len() == 1, "the message waits");
 
@@ -141,8 +146,7 @@ async fn a_thread_that_waits_for_its_work_is_compacted_once_a_wait_and_one_that_
     quiet(actor);
     assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "as large again, but in the same wait");
     actor.rebase_input();
-    let id = actor.cfg.id.clone();
-    actor.hub.set_runtime(&id, |r| r.background.clear());
+    actor.hub.set_runtime(&actor.cfg.id, |r| r.background.clear());
     assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "it waits for no work");
 }
 
@@ -173,8 +177,7 @@ async fn a_message_that_waited_is_answered_apart_from_the_work_that_ended_meanwh
     let (done_tx, _done_rx) = mpsc::unbounded_channel();
     let actor = &mut fixture.actor;
     assert!(actor.check_rebase(RebaseCause::IdleTick).await);
-    let lane = actor.lane.clone();
-    actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: "how far is it?".into() });
+    writes(actor, "how far is it?");
     ends(actor, "review", "completed").await;
     hears(actor, compaction("completed")).await;
     answered(actor, &done_tx).await;
@@ -230,9 +233,8 @@ async fn a_failed_one_changes_nothing_and_the_message_behind_it_goes_out_at_once
     let (done_tx, _done_rx) = mpsc::unbounded_channel();
     let actor = &mut fixture.actor;
     assert!(actor.check_rebase(RebaseCause::IdleTick).await);
-    let lane = actor.lane.clone();
     actor.rebase_input();
-    actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: "hello".into() });
+    writes(actor, "hello");
     // Claude Code answers a compaction that failed as done; only its update tells.
     hears(actor, compaction("in_progress")).await;
     hears(actor, compaction("failed")).await;
@@ -320,8 +322,7 @@ async fn a_chat_isnt_started_over_while_work_that_answers_in_it_runs() {
     actor.tend_idle();
     let waiting = |actor: &Actor| crate::chat::handoff::pending(&actor.hub.store, &actor.cfg.id).is_some();
     assert!(!waiting(actor));
-    let id = actor.cfg.id.clone();
-    actor.hub.set_runtime(&id, |r| r.background.clear());
+    actor.hub.set_runtime(&actor.cfg.id, |r| r.background.clear());
     actor.tend_idle();
     assert!(waiting(actor), "with nothing left to answer");
 }

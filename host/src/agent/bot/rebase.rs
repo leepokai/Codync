@@ -133,7 +133,8 @@ impl Actor {
         let rebase = Rebase { patches, ..Rebase::due(cause, &c, &idle, size, now) };
         if let Some(held) = self.rebase_held(cause).await {
             if held == RebaseHeld::Background && size && self.compacts_in_place(&sid) {
-                return self.compact_in_place(Rebase::due(cause, &c, &idle, size, now), &sid).await;
+                // Its patches stay warm: it folds none in.
+                return self.compact_in_place(Rebase { patches: Vec::new(), ..rebase }, &sid).await;
             }
             if !std::mem::replace(&mut c.rebase_held, true) {
                 self.save_conversation(&sid, &c);

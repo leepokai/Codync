@@ -282,7 +282,7 @@ impl CompactionState {
     }
 
     /// ACP's word for it.
-    pub(crate) fn status(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Running => "in_progress",
             Self::Done => "completed",

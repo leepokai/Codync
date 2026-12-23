@@ -64,12 +64,15 @@ impl Actor {
     /// compacted in place, by its own idle time and size.
     pub(super) async fn check_waiting_thread(&mut self, cause: RebaseCause) -> bool {
         let looks = matches!(cause, RebaseCause::IdleTick | RebaseCause::Wake) && self.cfg.in_box();
-        if !looks || !self.at_rest() || self.held() || !self.waits_on_background().await {
+        if !looks || !self.at_rest() || self.held() {
             return false;
         }
         let Some(sid) = self.session_id.clone().filter(|sid| self.compacts_in_place(sid)) else { return false };
         let (c, idle, now) = (self.conversation(&sid), self.idle(), now_ms());
-        idle.due_for_size(&c, false, now) && self.compact_in_place(Rebase::due(cause, &c, &idle, true, now), &sid).await
+        // What it waits on is asked last: telling a command from a server reads every port that listens.
+        idle.due_for_size(&c, false, now)
+            && self.waits_on_background().await
+            && self.compact_in_place(Rebase::due(cause, &c, &idle, true, now), &sid).await
     }
 
     /// Whether the agent can compact session `sid` beside the work it runs: with a command of its own, in a process that
@@ -85,18 +88,17 @@ impl Actor {
     /// Compacts session `sid` beside the work its agent runs ([`Self::compacts_in_place`]), as `rebase` says it is due.
     /// Whether it began: work that ended a moment ago may have the agent begin a turn by itself, which goes first.
     pub(super) async fn compact_in_place(&mut self, rebase: Rebase, sid: &str) -> bool {
-        let Some(conn) = &self.conn else { return false };
+        let (Some(conn), Some(command)) = (&self.conn, self.compact_command()) else { return false };
         let quiet = conn.loaded.get(sid).is_some_and(|used| used.elapsed() >= own_turn_wait());
         if !quiet || self.owes_own_turn() {
             return false;
         }
-        let (acp, Some(command)) = (conn.acp.clone(), self.compact_command()) else { return false };
         // Recorded before it starts: one a wait, whether it goes through or not.
         self.rebase_attempted(sid);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);
         self.compaction_notice = None;
         let beside = WorkBeside { jobs: self.hub.runtime(&self.cfg.id).background.len(), lost: 0 };
-        let sent = acp.session(sid).prompt(json!([{"type": "text", "text": command}])).await;
+        let sent = conn.acp.session(sid).prompt(json!([{"type": "text", "text": command}])).await;
         let (tx, answer) = oneshot::channel();
         match sent {
             Ok(sent) => {
@@ -165,7 +167,8 @@ impl Actor {
             r.started_at = None;
             r.lane = None;
         });
-        self.report_beside(&rebase, if ok { RebaseOutcome::Done } else { RebaseOutcome::Failed }, beside);
+        let outcome = if ok { RebaseOutcome::Done } else { RebaseOutcome::Failed };
+        self.report(&rebase, RebaseVia::InPlace(beside), outcome);
     }
 
     /// The agent begins a turn by itself: the compaction in place is over, though its answer may still be on its way.
@@ -181,7 +184,7 @@ impl Actor {
                 }
                 Err(_) => {
                     if let Some(InPlace { rebase, beside, .. }) = self.in_place.take() {
-                        self.report_beside(&rebase, RebaseOutcome::Skipped(RebaseHeld::Turn), beside);
+                        self.report(&rebase, RebaseVia::InPlace(beside), RebaseOutcome::Skipped(RebaseHeld::Turn));
                     }
                     return;
                 }
@@ -206,10 +209,6 @@ impl Actor {
         if self.in_place.as_ref().is_some_and(|running| Instant::now() >= running.until) {
             self.end_in_place();
         }
-    }
-
-    fn report_beside(&self, rebase: &Rebase, outcome: RebaseOutcome, beside: WorkBeside) {
-        self.report(rebase, RebaseVia::InPlace(beside), outcome);
     }
 }
 

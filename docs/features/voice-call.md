@@ -32,11 +32,10 @@ way open with a sentence or two, read aloud like any reply and part of the call 
   picked under Voice chat → Language (`callLanguage`; empty follows the system's first language a
   recognizer has, from `Locale.preferredLanguages`; `Locale.current` comes last, since it is English in the
   app, whose only bundle localization is English, #321). The first call in a language waits for its speech
-  model: the bar says how much of it is here ("Getting English speech ready… 42%"), and hanging up stops the
-  download. A pause ends an
-  utterance and sends it as the call's message (`BotStore.send` with the call's id), so it takes the normal
-  path: queued while the bot works, folded into its next turn. It and the bot's replies show in the call's
-  conversation, not in the chat (below).
+  model: the bar says how much of it is here ("Getting English (United States) speech ready… 42%"), and
+  hanging up stops the download. A pause ends an utterance and sends it as the call's message
+  (`BotStore.send` with the call's id), so it takes the normal path: queued while the bot works, folded into
+  its next turn. It and the bot's replies show in the call's conversation, not in the chat (below).
 - Each new final reply (`data.final`) is read aloud with `AVSpeechSynthesizer` in the reply's own
   language; markdown and code blocks are dropped (`SpokenText`). The mic pauses while it speaks.
   An approval request is announced, answered in the chat.

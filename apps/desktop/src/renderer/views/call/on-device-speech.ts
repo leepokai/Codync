@@ -16,7 +16,7 @@ export interface SpeechDownload {
 
 const counted = (text: string, { share }: SpeechDownload) => (share === null ? text : `${text} ${Math.floor(share * 100)}%`)
 
-/** A call's line: "Getting English speech ready… 42%". */
+/** A call's line: "Getting English (United States) speech ready… 42%". */
 export const downloadLine = (download: SpeechDownload) =>
   counted(fill(trNow('Getting {language} speech ready…'), { language: languageName(download.language) }), download)
 

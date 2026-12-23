@@ -145,6 +145,15 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
         }
     }
 
+    /// The pill has room for the share alone, so VoiceOver and the message box say what it is of.
+    @Test func aDownloadSaysHowFarItIs() {
+        let words = [SpeechDownload(language: "French", share: nil), SpeechDownload(language: "French", share: 0.429)].map {
+            [$0.percent, $0.label, $0.line]
+        }
+        #expect(words == [["0%", "Getting ready…", "Getting French speech ready…"],
+                          ["42%", "Getting ready… 42%", "Getting French speech ready… 42%"]])
+    }
+
     /// The pill's X stops the download, without a word about it.
     @Test func cancellingStopsTheDownload() async {
         phone.needsModel = true

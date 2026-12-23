@@ -15,7 +15,8 @@ struct RecordingPill: View {
             case .downloading(let download):
                 button("xmark", "Cancel") { dictation.cancelDownload() }
                 Spinner(size: 14)
-                words(download.label)
+                words(download.percent)
+                    .accessibilityLabel(download.label)
             case .transcribing:
                 Spinner(size: 14)
                     .frame(width: height - 8, height: height - 8)

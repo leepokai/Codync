@@ -29,15 +29,18 @@ It pads the root at both ends. It moves what the page pins to its window, or pla
 (`position: absolute`, such as a full-page `main` at `inset: 0`), and measures `vh` and a percentage of the window's
 height by what shows between the two. A bar sticky inside its own scrolling box, or fixed inside a box that holds it (a
 transform, a filter, containment), stays with that box. What the script writes goes back before each recheck, so a later
-class, media query or the page's own value takes effect.
+class, media query or the page's own value takes effect. The style sheet it adds stays among those a page adopts
+(`document.adoptedStyleSheets`) when the page puts others in their place.
 
-**Limits.** A style from another origin can't be read, so a `vh` in it still measures the whole window. A script that
-reads `innerHeight` gets the whole window too (on the iPhone, what is below the bar).
+**Limits.** A `vh` still measures the whole window in a style from another origin, which can't be read, and in a value
+with text or an address in it: the data of a picture or a font written there has a "5vh" in it sooner or later, and would
+break. A script that reads `innerHeight` gets the whole window too (on the iPhone, what is below the bar).
 
 **Tests.** Every kind of page is in [artifact-pages.json](../../reference/fixtures/artifact-pages.json), each with a
 button `#last` at its end that must stay clear, and is run once in each engine: `artifact-layouts.spec.ts` (Chromium) and
 `ArtifactPageTests.swift` (WebKit). `style` goes in before the page's own, `gap` is how far above the box the button ends
-(0 when left out), a `long` page shows its button only once scrolled there, and one with `quirks` has no doctype.
+(0 when left out), a `long` page shows its button only once scrolled there, and one with `quirks` has no doctype. The
+desktop spec also runs one the way an old Android WebView does, which knows neither `lvh` nor `:where`.
 
 ## iPhone
 
@@ -59,3 +62,4 @@ button `#last` at its end that must stay clear, and is run once in each engine: 
 - It has `MATCH_PARENT` layout parameters: with Compose's own, Chromium takes the page's window to have no height, and a
   `height: 100%` page collapses.
 - With the keyboard up, the page ends at the keyboard.
+- A WebView older than Chromium 108 doesn't know `lvh`, so there the script measures by `vh`.

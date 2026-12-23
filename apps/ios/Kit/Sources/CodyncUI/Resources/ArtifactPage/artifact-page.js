@@ -14,7 +14,8 @@
 //   containment), moves with that box. So does an absolutely placed one, unless it is placed from the window: then its
 //   edges move too, except one above the top on purpose (a hidden skip link).
 // - A `vh`, and a percentage of the window's height, measures what shows between the two, so a page as tall as its window
-//   keeps its last row in view. Styles from another origin can't be read, so theirs stay as they are.
+//   keeps its last row in view. Styles from another origin can't be read, so theirs stay as they are, and so does a value
+//   with text or an address in it: the data of a picture or a font written there has a "5vh" in it sooner or later.
 //
 // What this writes over goes back before each recheck, so a later class, media query or the page's own write takes
 // effect; meanwhile transitions are off, or a bar that has one would glide back each time. Checks are batched into one
@@ -22,25 +23,25 @@
 (top, bottom) => {
   const root = document.documentElement
   const sheet = new CSSStyleSheet()
-  // By `lvh`: the iPhone's header, which WebKit was told of, is off it already, but not off a `vh`.
-  // The page's own `scroll-padding` wins over the one here, by `:where`.
+  // The iPhone's header, which WebKit was told of, is off an `lvh` already, but not off a `vh`. An Android WebView may be
+  // too old for the unit. The page's own `scroll-padding` wins over the one here, by `:where`.
+  const whole = CSS.supports('height', '1lvh') ? '100lvh' : '100vh'
   sheet.replaceSync(`
-    :where(html) {
+    html {
       --codync-top: ${top}px;
       --codync-bottom: ${bottom}px;
-      --codync-vh: calc((100lvh - var(--codync-top) - var(--codync-bottom)) / 100);
-      scroll-padding: var(--codync-top) 0 var(--codync-bottom);
-    }
-    html {
+      --codync-vh: calc((${whole} - var(--codync-top) - var(--codync-bottom)) / 100);
       box-sizing: border-box !important;
       padding-top: var(--codync-top) !important;
       padding-bottom: var(--codync-bottom) !important;
+    }
+    :where(html) {
+      scroll-padding: var(--codync-top) 0 var(--codync-bottom);
     }`)
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
   const insets = sheet.cssRules[0].style
   const queued = new Set()
   const own = new WeakMap()
-  const read = new WeakMap()
+  const read = new WeakMap([[sheet, sheet.cssRules.length]])
   const end = document.createElement('div')
   end.style.cssText = 'position:absolute;left:0;width:1px;visibility:hidden;pointer-events:none;transition:none'
   let frame = 0
@@ -80,6 +81,7 @@
     if (!/[0-9][dls]?vh/.test(style.cssText)) return
     for (const prop of [...style]) {
       const value = style.getPropertyValue(prop)
+      if (/["']|url\(/.test(value)) continue
       const fitted = value.replace(/(?<![a-zA-Z0-9_-])(-?[0-9.]+)[dls]?vh(?![a-z])/g, 'calc($1 * var(--codync-vh))')
       if (fitted !== value) style.setProperty(prop, fitted, style.getPropertyPriority(prop))
     }
@@ -91,7 +93,7 @@
     }
   }
   const sheets = () => {
-    for (const sheet of document.styleSheets) {
+    for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
       let list
       try { list = sheet.cssRules } catch { continue }
       if (read.get(sheet) === list.length) continue
@@ -190,4 +192,13 @@
   })
   addEventListener('scroll', later, { passive: true })
   for (const event of ['resize', 'DOMContentLoaded', 'load']) addEventListener(event, all)
+
+  // Stays among the sheets a page adopts, also when it puts others in their place.
+  const adopted = Object.getOwnPropertyDescriptor(Document.prototype, 'adoptedStyleSheets')
+  const adopt = (sheets) => {
+    adopted.set.call(document, [...new Set([...sheets, sheet])])
+    all()
+  }
+  Object.defineProperty(document, 'adoptedStyleSheets', { get: adopted.get, set: adopt, configurable: true })
+  adopt(document.adoptedStyleSheets)
 }

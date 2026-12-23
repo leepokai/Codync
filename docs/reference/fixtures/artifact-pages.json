@@ -57,6 +57,11 @@
       "body": "<header></header><div id=\"app\"><main><div class=\"rows\"></div></main><footer><button id=\"last\">Last</button></footer></div>"
     },
     {
+      "name": "an app below a picture in its style, whose data reads like a length",
+      "style": "body { overflow: hidden } header { content: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAQAAAACCEkxzAAAADnRFWHRDb21tZW50AC0t/5vhQBVTo+8AAAAPSURBVHjaY2AYBaOAfAAAAkAAAeBNHUQAAAAASUVORK5CYII=) } #app { height: calc(100vh - 64px); display: flex; flex-direction: column }",
+      "body": "<header></header><div id=\"app\"><main><div class=\"rows\"></div></main><footer><button id=\"last\">Last</button></footer></div>"
+    },
+    {
       "name": "a height in the element itself",
       "style": "body { overflow: hidden } #last { position: absolute; bottom: 0 }",
       "body": "<div style=\"height: 100vh; position: relative\"><button id=\"last\">Last</button></div>"
@@ -116,6 +121,10 @@
     {
       "name": "a style that arrives later",
       "body": "<div id=\"app\"><main><div class=\"rows\"></div></main><footer><button id=\"last\">Last</button></footer></div><script>addEventListener('load', () => { document.head.append(Object.assign(document.createElement('style'), { textContent: 'body { overflow: hidden } #app { height: 100vh; display: flex; flex-direction: column }' })) })</script>"
+    },
+    {
+      "name": "style sheets the page adopts, and puts others in place of",
+      "body": "<div id=\"app\"><main><div class=\"rows\"></div></main><footer><button id=\"last\">Last</button></footer></div><script>const adopt = (css) => { const sheet = new CSSStyleSheet(); sheet.replaceSync(css); document.adoptedStyleSheets = [sheet] }; adopt('main { flex: 1 }'); addEventListener('load', () => adopt('body { overflow: hidden } #app { height: 100vh; display: flex; flex-direction: column }'))</script>"
     },
     {
       "name": "a page that grows",

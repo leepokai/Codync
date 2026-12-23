@@ -12,6 +12,12 @@ const fixture = JSON.parse(file('docs/reference/fixtures/artifact-pages.json')) 
   pages: { name: string; style?: string; body: string; gap?: number; long?: boolean; quirks?: boolean }[]
 }
 const script = file('apps/ios/Kit/Sources/CodyncUI/Resources/ArtifactPage/artifact-page.js')
+// An old Android WebView knows neither `lvh` (Chromium 108) nor `:where` (88), as no engine knows these.
+const oldEngine = script.replaceAll('lvh', 'zzh').replaceAll(':where', ':zzwhere')
+const pages = [
+  ...fixture.pages.map((page) => ({ ...page, script })),
+  ...fixture.pages.filter((page) => page.name === 'an app of height 100vh').map((page) => ({ ...page, name: `${page.name}, in an old engine`, script: oldEngine })),
+]
 
 // The viewer's script keeps each kind of page clear of its header and message box. In frames of their own inside a real
 // viewer's artifact, where scripts run as they do in it.
@@ -28,7 +34,7 @@ test('every kind of page keeps its end clear of the message box', async () => {
     await page.locator('.artifact-card').last().click()
     const artifact = page.locator('.artifact-layer iframe').contentFrame()
     await expect(artifact.locator('h1')).toHaveText('Weekly report')
-    for (const { name: layout, style = '', body, gap = 0, long = false, quirks = false } of fixture.pages) {
+    for (const { name: layout, style = '', body, gap = 0, long = false, quirks = false, script } of pages) {
       const html = `${quirks ? '' : '<!doctype html>'}${viewerInsetMarkup(script, 60, 66)}<html><head><style>${fixture.style}${style}</style></head><body>${body}</body></html>`
       await artifact.locator('body').evaluate((el, srcdoc) => {
         el.replaceChildren(Object.assign(document.createElement('iframe'), { srcdoc, width: '600', height: '500' }))

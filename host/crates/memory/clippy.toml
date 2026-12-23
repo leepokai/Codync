@@ -1,7 +1,7 @@
 # Tests may unwrap: a panic there is the failure report.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
-doc-valid-idents = ["SQLite", "OpenCode", "JSON-RPC", ".."]
+doc-valid-idents = ["SQLite", "OpenCode", "JSON-RPC", "ChatGPT", ".."]
 
 # A poisoned std mutex still holds good data: one panicking reader must not wedge the store.
 disallowed-methods = [

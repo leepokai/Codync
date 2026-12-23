@@ -33,6 +33,7 @@ Source review, a passing build, local integration tests and production acceptanc
 | Change the composer | [Composer behavior and checks](guides/composer.md) |
 | Ship app and host updates | [Updates](guides/updates.md), [client and host compatibility](reference/compatibility.md) |
 | Add, rotate or remove a key or secret | [Secrets](reference/secrets.md) |
+| Check again what providers say of their prompt caches (times, prices), which *Compact while idle*'s recommended values follow | [Prompt caches](reference/prompt-caches.md) |
 | Plan and build Android | [Android plan](plans/android-app.md), [Android status](../apps/android/README.md) |
 | Test a phone over Cloudflare instead of LAN, or a `cloud/` change on a local Cloudflare Worker | [Cloudflare testing](guides/cloudflare-testing.md) |
 | Test cloud computers (Codync Cloud), isolated per worktree or on the persistent Dev | [Cloud computer testing](guides/cloud-computer-testing.md) |

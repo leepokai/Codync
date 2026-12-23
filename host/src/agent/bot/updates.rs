@@ -59,14 +59,12 @@ impl Actor {
                 self.exit_tail = Some(tail);
                 self.background_lost();
             }
-            Some(Incoming::Update(update)) => {
-                if !self.on_session_wide(&update).await
-                    && update.session.as_deref() == self.turn_session.as_deref()
-                    && self.turn.is_some()
-                {
+            Some(Incoming::Update(update)) if self.turn.is_some() && update.session == self.turn_session => {
+                if !self.on_session_wide(&update).await {
                     self.on_update(update.event);
                 }
             }
+            Some(Incoming::Update(update)) => self.on_update_at_rest(update).await,
             Some(Incoming::Notification { .. }) => {}
             Some(Incoming::Request(request)) if self.turn.is_some() => match request.permission() {
                 Some(permission) => self.on_permission(request, permission).await,
@@ -77,6 +75,17 @@ impl Actor {
             Some(Incoming::Request(request)) => self.answer_outside_turn(request).await,
         }
         self.hold_own_turn().await;
+    }
+
+    /// An update that is no part of a running turn: what is about the agent, and what it did by itself to the context of
+    /// the chat's own session (it compacted an idle chat, or counted it again), as no turn's end records that.
+    pub(super) async fn on_update_at_rest(&mut self, update: Update) {
+        if self.on_session_wide(&update).await {
+            return;
+        }
+        if let Some(sid) = update.session.filter(|sid| self.session_id.as_ref() == Some(sid)) {
+            self.on_context(&sid, update.event);
+        }
     }
 
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed
@@ -207,23 +216,9 @@ impl Actor {
                 self.set_activity(&working);
             }
             Event::ToolUpdated(call) => self.change_tool(*call),
-            Event::Compaction(compaction) => {
-                if let Some(conn) = self.conn.as_mut() {
-                    conn.reports_compaction = true;
-                }
-                // Claude's adapter carries the summary on one of its completed updates.
-                if compaction.done {
-                    self.compacted(&compaction.id, compaction.summary);
-                }
-            }
-            Event::Usage(usage) => {
-                if let Some(info) = &usage.claude_rate_limit {
-                    let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
-                    crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
-                    self.note_overage(info);
-                }
-                if let Some(used) = usage.used {
-                    self.track_usage(used, usage.size.unwrap_or(0));
+            event @ (Event::Compaction(_) | Event::Usage(_) | Event::ModelCall(_)) => {
+                if let Some(sid) = self.turn_session.clone() {
+                    self.on_context(&sid, event);
                 }
             }
             Event::Plan { entries } => {
@@ -239,6 +234,42 @@ impl Actor {
                     }
                 }
             }
+            _ => {}
+        }
+    }
+
+    /// What the agent reports of the context of its session `sid`: that it compacts it, how full it is, or what of it a
+    /// model call found in the cache.
+    fn on_context(&mut self, sid: &str, event: Event) {
+        match event {
+            Event::Compaction(compaction) => {
+                let at_rest = self.turn_in(sid).is_none();
+                let chats = self.session_id.as_deref() == Some(sid);
+                if let Some(conn) = self.conn.as_mut() {
+                    conn.reports_compaction = true;
+                    if !compaction.done && at_rest {
+                        conn.own_compaction = Some(Instant::now());
+                    } else if compaction.done && chats {
+                        // Not a workflow step's, in a session of its own: the chat's may still run then.
+                        conn.own_compaction = None;
+                    }
+                }
+                // Claude's adapter carries the summary on one of its completed updates.
+                if compaction.done {
+                    self.compacted(sid, &compaction.id, compaction.summary);
+                }
+            }
+            Event::Usage(usage) => {
+                if let Some(info) = &usage.claude_rate_limit {
+                    let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
+                    crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
+                    self.note_account(info);
+                }
+                if let Some(used) = usage.used {
+                    self.track_usage(sid, used, usage.size.unwrap_or(0));
+                }
+            }
+            Event::ModelCall(call) => self.note_call(sid, call),
             _ => {}
         }
     }

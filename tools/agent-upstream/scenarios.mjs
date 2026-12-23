@@ -8,7 +8,7 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, LOCKED, put, SKILL, SKILL_WORD } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, put, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed } from "./driver.mjs";
 import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
@@ -984,6 +984,26 @@ const limitFallback = {
   },
 };
 
+// The agents that tell how long the provider keeps what a turn wrote to its prompt cache, and in which field.
+const { agents: CACHES } = JSON.parse(readFileSync(new URL("../../host/crates/memory/src/prompt_caches.json", import.meta.url), "utf8"));
+const TELLS_CACHE_TIME = CACHES.filter((agent) => agent.reports).map((agent) => agent.id);
+
+/** A turn writes its prompt to an hour's cache, as the provider's answer says: the agent passes that on, the chat's
+ * recommended time to compact goes by it, and its reason names the agent. Copilot says it only of Anthropic's answers. */
+const cacheTime = {
+  name: "cache-time",
+  agents: TELLS_CACHE_TIME,
+  model: () => ({ content: "ok", usage: { input_tokens: 12, output_tokens: 3, cache_creation_input_tokens: 6000, cache_creation: { ephemeral_1h_input_tokens: 6000 } } }),
+  async run(t, mark) {
+    const bot = await t.bot(t.backend === "copilot" ? { command: copilotOnAnthropic(t.url) } : {});
+    completed(await t.send(bot.id, `${mark}: hello`).done);
+    await t.idle(bot.id);
+    const { text, reason } = (await t.state(bot.id)).idleCompactionAdvice.time;
+    if (!/ reports that this chat's cache lasts 1 hour\.$/u.test(reason)) throw new Error(`the agent's word on its cache didn't reach the chat: ${text}, ${reason}`);
+    return `${text}: ${reason}`;
+  },
+};
+
 /** A usage reading of an agent with no plan login (the check's mock key): `/usage`, `agy usage` and Grok's quota request
  * find nothing to read, which is a skipped reading, never a failed one (`usage_read_failed`). The failures are looked
  * for in the host's whole log: a reading made before this one (a bot's first poll) may be what this refresh gives back
@@ -1104,6 +1124,7 @@ export const SCENARIOS = [
   citations,
   skill,
   project,
+  cacheTime,
   usage,
   resume,
   limit,

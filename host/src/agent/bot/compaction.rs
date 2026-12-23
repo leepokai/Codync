@@ -4,7 +4,9 @@
 //! it decides.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
+use super::cache_ttl::Turn;
 use super::fallback::context_window;
 use super::rebase::Rebase;
 use super::{Actor, Adapter, Conn, Done, Queued};
@@ -18,6 +20,9 @@ use serde_json::{Value, json};
 
 /// Context use below which a fall isn't read as a compaction: a short session has little to summarize.
 const COMPACTED_FROM: u64 = 20_000;
+/// How long a compaction the agent began by itself at rest is waited for: longer than any summary takes, so one whose
+/// end it never reports doesn't hold Codync's own for good.
+const AGENT_COMPACTS: Duration = Duration::from_mins(10);
 
 /// Whether Codync summarizes the bot's chat ahead of time, so the apps offer the user a [`Threshold`] for it: its
 /// agent is Claude Code or Codex, or any other agent once it has reported its context window (ACP `usage_update`),
@@ -62,7 +67,7 @@ fn command_of(store: &Store, cfg: &BotConfig, adapter: Adapter) -> Option<String
 }
 
 /// The adapter a backend runs, before its agent has answered.
-fn harness_adapter(backend: &str) -> Adapter {
+pub(super) fn harness_adapter(backend: &str) -> Adapter {
     match backend {
         "claude" => Adapter::Claude,
         "codex" => Adapter::Codex,
@@ -194,36 +199,57 @@ impl Actor {
         self.record(&own_size_key(&self.cfg.id), was, own, "couldn't record Claude Code's own size");
     }
 
-    /// The agent reported its context use.
-    pub(super) fn track_usage(&mut self, used: u64, size: u64) {
-        let Some(sid) = self.turn_session.clone() else { return };
+    /// The turn running in session `sid`, if one is: a workflow step's runs in a session of its own, with the chat's at
+    /// rest beside it.
+    pub(super) fn turn_in(&self, sid: &str) -> Option<i64> {
+        self.turn.filter(|_| self.turn_session.as_deref() == Some(sid))
+    }
+
+    /// Whether the agent began a compaction of the chat by itself, at rest, and hasn't said it ended: Codync's own
+    /// waits for it, for a while.
+    pub(super) fn agent_compacts(&self) -> bool {
+        self.conn.as_ref().and_then(|c| c.own_compaction).is_some_and(|since| since.elapsed() < AGENT_COMPACTS)
+    }
+
+    /// The context use and the window the agent last reported of its session `sid`.
+    fn reported_usage(&self, sid: &str) -> Option<(u64, u64)> {
+        self.conn.as_ref()?.usage.get(sid).copied()
+    }
+
+    /// The agent reported the context use of its session `sid`.
+    pub(super) fn track_usage(&mut self, sid: &str, used: u64, size: u64) {
         // A thread's header shows how full its conversation is.
-        if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid.as_str()) {
+        if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid) {
             crate::chat::work::context_use::record(&self.hub, &self.cfg.id, used, size);
         }
         let Some(conn) = self.conn.as_mut() else { return };
-        let inferred = record_usage(&mut conn.usage, &sid, used, size);
+        let inferred = record_usage(&mut conn.usage, sid, used, size);
         if !conn.reports_compaction && inferred {
-            self.compacted(&format!("usage-{}", now_ms()), None);
+            self.compacted(sid, &format!("usage-{}", now_ms()), None);
             // The report that showed the compaction is already from after it.
             if let Some(conn) = self.conn.as_mut() {
-                conn.usage.insert(sid, (used, size));
+                conn.usage.insert(sid.to_owned(), (used, size));
             }
+        }
+        // A turn's readings are recorded as it ends (`after_turn`); at rest nothing else would.
+        if self.turn_in(sid).is_none() && used > 0 {
+            let mut c = self.conversation(sid);
+            c.usage(used, size);
+            self.save_conversation(sid, &c);
         }
     }
 
-    /// The agent summarized its context: the next turn is told again what the summary may have dropped (see
+    /// The agent summarized its session `sid`: the next turn is told again what the summary may have dropped (see
     /// `context`, `memory::compacted`), a harness that got its instructions in its first message gets them again, and
-    /// the chat shows the summary. One Codync didn't start (the agent's own, mid-turn at its limit) is
+    /// the chat shows the summary. One Codync didn't start (the agent's own, mid-turn at its limit, or at rest) is
     /// `context_compacted`; the rebase condition applies once its turn ends.
-    pub(super) fn compacted(&mut self, id: &str, summary: Option<String>) {
-        let Some(sid) = self.turn_session.clone() else { return };
-        match context::bump_epoch(&self.hub.store, self.cfg.owner(), &sid, id) {
+    pub(super) fn compacted(&mut self, sid: &str, id: &str, summary: Option<String>) {
+        match context::bump_epoch(&self.hub.store, self.cfg.owner(), sid, id) {
             Ok(true) => {}
             // The same compaction reported again; Claude's adapter carries the summary on one of its reports.
             Ok(false) => {
                 if let Some(summary) = summary {
-                    self.keep_summary(&sid, &summary);
+                    self.keep_summary(sid, &summary);
                 }
                 return;
             }
@@ -234,32 +260,37 @@ impl Actor {
         }
         // Its last reading is from before the summary: the next one gives what the compaction left.
         if let Some(conn) = self.conn.as_mut() {
-            conn.usage.remove(&sid);
+            conn.usage.remove(sid);
         }
-        if let Err(error) = memory::compacted(&self.hub.store, self.cfg.owner(), &sid) {
+        if let Err(error) = memory::compacted(&self.hub.store, self.cfg.owner(), sid) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the compaction");
         }
-        self.compacted_away.insert(sid.clone());
-        self.fork_compacted(&sid);
-        crate::remote_work::notice::compacted(&self.hub.store, &self.cfg.id, &sid);
-        crate::market::told::compacted(&self.hub.store, &self.cfg.id, &sid);
+        self.compacted_away.insert(sid.to_owned());
+        self.fork_compacted(sid);
+        crate::remote_work::notice::compacted(&self.hub.store, &self.cfg.id, sid);
+        crate::market::told::compacted(&self.hub.store, &self.cfg.id, sid);
+        let turn = self.turn_in(sid);
         if self.compacting.is_none() {
-            crate::analytics::context_compacted(&self.hub, &self.cfg.backend, self.threshold());
+            crate::analytics::context_compacted(&self.hub, &self.cfg.backend, self.threshold(), turn.is_none());
         }
         // The user's own `/compact` is theirs, not the host's: it doesn't count toward the loop guard.
         let by_host = self.compacting.as_ref().is_some_and(|r| r.cause != RebaseCause::Manual);
-        let mut c = self.conversation(&sid);
+        let mut c = self.conversation(sid);
         c.compacted(by_host, now_ms());
-        self.save_conversation(&sid, &c);
+        self.save_conversation(sid, &c);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);
         let data = json!({
             "text": "Earlier context was summarized to make room.",
             "style": "info",
             "compaction": {"summary": Value::Null, "byHost": by_host},
         });
-        self.compaction_notice = self.add(EntryKind::Notice, self.turn.unwrap_or(0), data).map(|e| e.id);
+        let notice = match turn {
+            Some(turn) => self.add(EntryKind::Notice, turn, data),
+            None => self.add_between_turns(EntryKind::Notice, &data),
+        };
+        self.compaction_notice = notice.map(|e| e.id);
         if let Some(summary) = summary {
-            self.keep_summary(&sid, &summary);
+            self.keep_summary(sid, &summary);
         }
     }
 
@@ -285,13 +316,21 @@ impl Actor {
         self.rebase_ended = rebase;
         self.settle_summary(done);
         // The compaction turn itself is no turn of the conversation: its usage says nothing of the cache's TTL.
-        let ttl = match (done, &self.turn_session) {
-            (Ok(answer), Some(sid)) if !compacting && self.in_main_chat() => {
+        let ttl = match &self.turn_session {
+            Some(sid) if !compacting && self.in_main_chat() => {
                 let (sid, c) = (sid.clone(), self.conversation(sid));
-                // The pause before this turn: from the last one's end to this one's start (none on a session's first).
+                // The pause before this turn: from the last one's end to this one's start.
                 let started = self.hub.runtime(&self.id()).started_at;
-                let pause = started.filter(|_| c.last_turn != 0).map(|at| at - c.last_turn);
-                Some(self.learn_ttl(&sid, answer, pause, c.compactions))
+                let turn = Turn {
+                    usage: done.as_ref().map_or(&Value::Null, |answer| &answer["usage"]),
+                    first_call: self.first_call,
+                    pause_ms: started.filter(|_| c.turns_since > 0).map(|at| at - c.last_turn),
+                    before: c.used,
+                    after: self.reported_usage(&sid).map_or(c.used, |(used, _)| used),
+                    tools: !self.tools.is_empty(),
+                    compactions: c.compactions,
+                };
+                Some(self.learn_ttl(&sid, &turn))
             }
             _ => None,
         };
@@ -317,7 +356,7 @@ impl Actor {
         let Some(sid) = self.turn_session.clone() else { return };
         let now = now_ms();
         let mut c = self.conversation(&sid);
-        if let Some(&(used, size)) = self.conn.as_ref().and_then(|conn| conn.usage.get(&sid)) {
+        if let Some((used, size)) = self.reported_usage(&sid) {
             c.usage(used, size);
             // The apps offer the setting once the bot's own agent tells its window, with sizes up to what it holds.
             if self.note_agent_window(size) && login::of(&self.cfg) == login::of(&self.base) {
@@ -354,8 +393,8 @@ impl Actor {
             && !cancelled
             && self.compaction_notice.is_none()
             && self.conn.as_ref().is_some_and(|c| !c.reports_compaction);
-        if unconfirmed {
-            self.compacted(&format!("command-{}", now_ms()), None);
+        if unconfirmed && let Some(sid) = self.turn_session.clone() {
+            self.compacted(&sid, &format!("command-{}", now_ms()), None);
         }
         let failure = match done {
             Err(_) => Some(CompactionFailure::TurnFailed),
@@ -380,19 +419,18 @@ impl Actor {
         }
     }
 
-    /// While the bot is at rest: once the next message should start a new conversation, put the handoff in the chat
-    /// for the user to review.
+    /// While the bot is at rest, and before a message: once the next message should start a new conversation, put the
+    /// handoff in the chat for the user to review.
     pub(super) fn tend_idle(&mut self) {
         let Some(sid) = self.session_id.clone() else { return };
         let c = self.settle_kept(&sid);
         if c.last_turn == 0 {
             return;
         }
-        let now = now_ms();
-        let ttl = self.cache_ttl();
-        let at = self.threshold();
-        if rules::rollover_due(&c, at, ttl, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
-            let reason = if ttl.cold(now - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
+        let (now, idle) = (now_ms(), self.idle());
+        let due = rules::rollover_due(&c, self.threshold(), &idle, now);
+        if due && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
+            let reason = if idle.ttl.cold(now - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
             self.draft_handoff(&sid, reason);
         }
     }
@@ -407,13 +445,13 @@ impl Actor {
         c
     }
 
-    /// The user changed when the chat is summarized: a fresh conversation the new setting doesn't call for is
-    /// withdrawn, and the old one goes on.
+    /// The user changed when the chat is summarized, at its limit or while idle: a fresh conversation the new setting
+    /// doesn't call for is withdrawn, and the old one goes on.
     pub(super) fn threshold_changed(&self) {
         let Some(sid) = &self.session_id else { return };
         let Some((card, _)) = handoff::pending(&self.hub.store, &self.cfg.id) else { return };
         let (c, at, now) = (self.conversation(sid), self.threshold(), now_ms());
-        if !rules::rollover_due(&c, at, self.cache_ttl(), now)
+        if !rules::rollover_due(&c, at, &self.idle(), now)
             && !matches!(rules::at_turn_end(&c, at, now), Decision::Rollover(_))
         {
             handoff::withdraw(&self.hub, &self.cfg.id, &card);
@@ -447,17 +485,7 @@ impl Actor {
     /// handoff to put before the message.
     pub(super) fn take_handoff(&mut self) -> Option<String> {
         // A rollover that came due since the last tick gets its card now, without the chance to edit it.
-        if let Some(sid) = self.session_id.clone()
-            && handoff::pending(&self.hub.store, &self.cfg.id).is_none()
-        {
-            let c = self.settle_kept(&sid);
-            let ttl = self.cache_ttl();
-            if rules::rollover_due(&c, self.threshold(), ttl, now_ms()) {
-                let reason =
-                    if ttl.cold(now_ms() - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
-                self.draft_handoff(&sid, reason);
-            }
-        }
+        self.tend_idle();
         let (id, text) = handoff::pending(&self.hub.store, &self.cfg.id)?;
         handoff::sent(&self.hub, &self.cfg.id, &id);
         self.forget_session();
@@ -548,7 +576,8 @@ mod tests {
         );
         let cold = Conversation { used: 150_000, size: 1_000_000, last_turn: 1, ..Conversation::default() };
         let five = CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Usage);
-        assert!(!rules::rollover_due(&cold, threshold(&store, &cfg, None), five, 2 * 3_600_000));
+        let idle = rules::Idle::recommended(five, rules::LARGE);
+        assert!(!rules::rollover_due(&cold, threshold(&store, &cfg, None), &idle, 2 * 3_600_000));
         std::fs::remove_file(&path).ok();
     }
 }

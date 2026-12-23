@@ -105,6 +105,8 @@ enum StoryCamera {
 
     /// The picture of the windows once nothing on them moves.
     private static func stillPicture(of scene: UIWindowScene) async throws -> UIImage {
+        // A long menu shows its scroll bar as it opens, for a while.
+        for list in scene.windows.flatMap({ $0.descendants(UIScrollView.self) }) { list.showsVerticalScrollIndicator = false }
         // iOS answers in turn: once it has said this, it has also answered the page that asked before.
         _ = await UNUserNotificationCenter.current().notificationSettings()
         var (last, same) = (draw(scene), 1)

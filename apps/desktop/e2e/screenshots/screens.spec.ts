@@ -54,6 +54,13 @@ const settings = (title: string) => async (page: Page) => {
   await rail('settings')(page)
   await button(page, title).click()
 }
+/** *Summarize long chats* in the model panel of Pacer's chat, with `rows` of its menu picked one after the other. */
+const compactionMenu = (...rows: string[]) => async (page: Page) => {
+  await chat('Pacer')(page)
+  await page.locator('.composer .thread-option').first().click()
+  await page.locator('.model-picker-compaction').click()
+  for (const row of rows) await page.locator('.menu-row', { hasText: row }).click()
+}
 /** In a window that shows the whole of a page longer (or wider) than the usual one. */
 const tall = (open: (page: Page) => Promise<void>, height: number, width = 1280) => async (page: Page) => {
   await page.setViewportSize({ width, height })
@@ -78,6 +85,22 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
     await chat('Pacer')(page)
     await page.locator('.composer .thread-option').first().click()
     await expect(page.locator('.model-picker')).toBeVisible()
+  },
+  'compaction-menu': async (page) => {
+    await compactionMenu()(page)
+    await expect(page.locator('.menu-row', { hasText: 'Chat size' })).toBeVisible()
+  },
+  'compaction-idle-time': async (page) => {
+    await compactionMenu('Idle time')(page)
+    await expect(page.locator('.menu-row', { hasText: 'Custom time…' })).toBeVisible()
+  },
+  'compaction-idle-size': async (page) => {
+    await compactionMenu('Chat size')(page)
+    await expect(page.locator('.menu-row', { hasText: 'Custom size…' })).toBeVisible()
+  },
+  'compaction-idle-time-custom': async (page) => {
+    await compactionMenu('Idle time', 'Custom time…')(page)
+    await expect(page.locator('.dialog-field')).toBeVisible()
   },
   'chat-message-menu': async (page) => {
     await page.locator('.message.agent').first().click({ button: 'right' })

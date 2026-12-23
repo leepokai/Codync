@@ -615,10 +615,11 @@ pub fn work_started_late(hub: &Hub, count: usize) {
     capture(hub, Event::WorkStartedLate, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `context_compacted`: a bot's agent summarized its chat by itself (mid-turn, at its context limit), under which of
-/// the user's thresholds. Codync's own compactions are `rebase`s.
-pub fn context_compacted(hub: &Hub, agent: &str, threshold: codync_mem::compaction::Threshold) {
-    let p = json!({"agent": agent, "threshold": threshold.kind()});
+/// `context_compacted`: a bot's agent summarized its chat by itself (mid-turn, at its context limit, or `idle`: with no
+/// turn running, which Codync keeps off in every agent that has a setting for it), under which of the user's
+/// thresholds. Codync's own compactions are `rebase`s.
+pub fn context_compacted(hub: &Hub, agent: &str, threshold: codync_mem::compaction::Threshold, idle: bool) {
+    let p = json!({"agent": agent, "threshold": threshold.kind(), "idle": idle});
     capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
 }
 
@@ -640,6 +641,8 @@ pub enum RebaseCause {
     Wake,
     /// A message came, which waits for the rebase.
     Message,
+    /// Another turn of the chat is about to begin (a follow-up, another bot's reply), which waits for it too.
+    NextTurn,
 }
 
 /// How a rebase folded the conversation in (`rebase`'s `via`).
@@ -659,6 +662,8 @@ pub enum RebaseHeld {
     /// A turn, or a card waiting on the user.
     Turn,
     Queue,
+    /// The agent compacts the chat by itself.
+    Compacting,
     /// Work the agent runs detached.
     Background,
     /// One of the bot's threads works.
@@ -675,6 +680,16 @@ pub enum RebaseOutcome {
     Skipped(RebaseHeld),
 }
 
+/// Whether the time and the size of an idle chat's compaction were the user's own (`rebase`'s `time`, `idle_minutes`
+/// and `size`), so what is recommended shows against what people pick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IdleBy {
+    pub own_time: bool,
+    /// How long the chat was to sit idle.
+    pub minutes: i64,
+    pub own_size: bool,
+}
+
 /// One rebase, as `rebase` reports it: never the patches' text.
 pub struct Rebase<'a> {
     pub agent: &'a str,
@@ -685,6 +700,8 @@ pub struct Rebase<'a> {
     pub patches: &'a [crate::prompt::PatchKind],
     /// The context was past the size alone rebases it for.
     pub size: bool,
+    /// Set for one whose size and idle time made it due.
+    pub idle: Option<IdleBy>,
     pub outcome: RebaseOutcome,
 }
 
@@ -703,6 +720,12 @@ pub fn rebase(hub: &Hub, r: &Rebase<'_>) {
         "reasons": reasons, "outcome": outcome});
     if let RebaseOutcome::Skipped(held) = r.outcome {
         p["held"] = json!(held);
+    }
+    if let Some(IdleBy { own_time, minutes, own_size }) = r.idle {
+        let whose = |own: bool| if own { "own" } else { "recommended" };
+        p["time"] = whose(own_time).into();
+        p["idle_minutes"] = minutes.into();
+        p["size"] = whose(own_size).into();
     }
     capture(hub, Event::Rebase, p.as_object().cloned().unwrap_or_default());
 }
@@ -1091,10 +1114,12 @@ mod tests {
             via: RebaseVia::Compact,
             patches: &patches,
             size: true,
+            idle: Some(IdleBy { own_time: true, minutes: 120, own_size: false }),
             outcome: RebaseOutcome::Done,
         };
         rebase(&hub, &ran);
-        rebase(&hub, &Rebase { cache: Cache::Cold, outcome: RebaseOutcome::Skipped(RebaseHeld::Threads), ..ran });
+        let held = RebaseOutcome::Skipped(RebaseHeld::Threads);
+        rebase(&hub, &Rebase { cache: Cache::Cold, idle: None, outcome: held, ..ran });
         let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
         let mut events = Vec::new();
         while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
@@ -1105,7 +1130,11 @@ mod tests {
             (&events[0]["cause"], &events[0]["via"], &events[0]["outcome"]),
             (&json!("message"), &json!("compact"), &json!("done"))
         );
-        assert!(events[0].get("held").is_none());
+        assert_eq!(
+            (&events[0]["time"], &events[0]["idle_minutes"], &events[0]["size"]),
+            (&json!("own"), &json!(120), &json!("recommended"))
+        );
+        assert!(events[0].get("held").is_none() && events[1].get("time").is_none());
         assert_eq!(
             (&events[1]["cache"], &events[1]["outcome"], &events[1]["held"]),
             (&json!("cold"), &json!("skipped"), &json!("threads"))

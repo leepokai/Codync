@@ -32,6 +32,7 @@ So a five-minute cache, compacted only as a turn comes back, brings one in a thr
 
 - A background subagent's steps read as its thread's turn, so that thread is compacted only once the subagent is done.
 - The computer isn't kept awake for a chat's work, as it is for a thread's.
+- Kimi Code is left alone: it answers its command before it has compacted, and [refuses messages](../../upstream-agents/kimi-code.md) until then.
 - Only Claude Code tells what runs inside its own process. Another agent's workflow or subagent isn't seen, so its idle stop still ends it.
 - Until 2.65.0 a chat's agent stopped after ten idle minutes, and what ran inside it (a workflow, a subagent) was lost.
 

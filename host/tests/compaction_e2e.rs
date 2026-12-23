@@ -467,9 +467,14 @@ async fn host_with_its_clock() -> Host {
 
 /// A Claude Code bot on `tests/fixtures/<fixture>`, whose compact command is known while its agent isn't running.
 async fn claude_bot(host: &Host, fixture: &str, args: &str) -> String {
+    bot_of(host, "claude", fixture, args).await
+}
+
+/// A bot of the agent `backend` on `tests/fixtures/<fixture>`.
+async fn bot_of(host: &Host, backend: &str, fixture: &str, args: &str) -> String {
     let command = common::fixture_command(fixture, args);
-    let claude = json!({"name": "Idle", "backend": "claude", "command": command, "connectors": [], "notify": false});
-    let created = host.call("createBot", claude).await;
+    let bot = json!({"name": "Idle", "backend": backend, "command": command, "connectors": [], "notify": false});
+    let created = host.call("createBot", bot).await;
     created["bot"]["id"].as_str().expect("the new bot").to_owned()
 }
 
@@ -665,4 +670,17 @@ async fn a_thread_that_waits_for_its_work_is_compacted_beside_it_and_then_report
     let told = read["entries"].as_array().expect("entries is a list");
     assert!(told.iter().any(|e| e["data"]["compaction"]["byHost"] == true), "the thread says so: {read}");
     never_stopped(&host, &bot);
+}
+
+/// Kimi Code answers `/compact` before it has compacted and refuses every message until it has
+/// (docs/upstream-agents/kimi-code.md), so its chat isn't compacted beside its work: the message its user comes back
+/// with would be refused.
+#[tokio::test]
+async fn an_agent_that_answers_before_it_has_compacted_still_takes_the_message_its_user_comes_back_with() {
+    let host = Host::start_with(&[("CODYNC_OWN_TURN_WAIT_SECS", OsStr::new("0"))]).await;
+    let bot = bot_of(&host, "kimi", "busy_after_stop_agent.py", "").await;
+    host.call("updateBot", json!({"id": bot, "idleCompactionAfter": 30, "idleCompactionSize": 100_000})).await;
+    host.reply(&bot, "DETACH").await;
+    waits_for_an_hour(&host, &bot).await;
+    host.reply(&bot, "how far is it?").await;
 }

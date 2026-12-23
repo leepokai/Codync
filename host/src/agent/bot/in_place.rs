@@ -84,13 +84,14 @@ impl Actor {
             && self.compact_in_place(Rebase::due(cause, &c, &idle, true, now), &sid).await
     }
 
-    /// Whether the agent can compact session `sid` beside the work it runs: with a command of its own, in a process that
-    /// has the session open and isn't due to be replaced. Not while a thread of the bot's works, whose end the chat
-    /// waits for all the same.
+    /// Whether the agent can compact session `sid` beside the work it runs: with a command of its own whose answer says
+    /// that it is done, as what waited goes out then, in a process that has the session open and isn't due to be
+    /// replaced. Not while a thread of the bot's works, whose end the chat waits for all the same.
     pub(super) fn compacts_in_place(&self, sid: &str) -> bool {
         !self.restart_before_turn
             && self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(sid))
             && self.compact_command().is_some()
+            && codync_agent::compaction::done_when_answered(&self.cfg.backend)
             && !work::threads_working(&self.hub.store, &self.cfg.id)
     }
 

@@ -134,7 +134,7 @@ Before this version a bot could live in a project folder. The first time Codync 
 - **Questions the agent asks you:** when Codex asks you to pick between options, the question waits on a card in the chat, one question at a time, and Codex gets the option you press. A question it marks secret doesn't appear on a card, and Codex goes on without your answer.
 - **A model without Claude Code's Auto mode:** Claude Code works in **Accept edits** instead and says so in the chat.
 - **Another agent:** when you change the bot's agent, it keeps the mode you picked; **Auto** becomes the new agent's Auto mode.
-- **A mode the agent won't switch to, or doesn't have:** the bot doesn't start the turn, and the chat says why. A fallback agent without the bot's mode works in its own closest mode that is no less careful, and the chat says which; with none, or when it won't switch, the next fallback takes over. With **Auto**, each agent carries on in its own Auto mode.
+- **A mode the agent doesn't have, or won't switch to:** an agent without the bot's mode, its own or a fallback, works in its closest mode that is no less careful, and the chat says which. With none, or when it won't switch, the bot's own agent doesn't start the turn and the chat says why; a fallback leaves the turn to the next one. An agent without modes also works for a bot in **Bypass permissions** or **Full access**: what it asks still comes to you. With **Auto**, each agent carries on in its own Auto mode.
 
 With any setting, your agent's own settings still apply: if Claude Code's permission rules block a tool, it stays blocked. In the terminal UI this is the **Permissions** field right after **Fast mode**, and ←/→ goes through the same choices.
 

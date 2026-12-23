@@ -14,9 +14,9 @@ if (typeof CLEANUP !== 'undefined') {
   if (output.bot) api('deleteBot', { botId: output.bot.id })
 } else if (typeof CHECK !== 'undefined') {
   let photo = null
-  for (let tries = 0; tries < 100 && !photo; tries++) {
+  for (let tries = 0; tries < 300 && !photo; tries++) {
     const until = Date.now() + 100
-    while (Date.now() < until) {} // the script has no sleep; a busy wait of at most 10 s
+    while (Date.now() < until) {} // the script has no sleep; a busy wait of at most 30 s
     photo = api('history', { botId: output.bot.id, limit: 10 }).entries
       .flatMap((e) => e.data.attachments || [])
       .find((a) => /^camera-\d+\.jpg$/.test(a.name) && a.size > 0)

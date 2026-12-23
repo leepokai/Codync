@@ -11,7 +11,7 @@ node tools/ui-screenshots/run.mjs desktop --base HEAD   # against the last commi
 
 It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and where the report is: one page with both sides of every changed screen. A click opens a picture large, another swaps before and after in place, and *What differs, lit up* shows only the pixels that changed.
 
-- **Half a minute a side** on a Mac. The base's pictures are kept (`~/Library/Caches/codync-ui-screenshots`, `~/.cache` on Linux), so the next run draws only the change.
+- **Half a minute a side** on a Mac. The base's pictures are kept (`~/Library/Caches/codync-ui-screenshots`, `~/.cache` on Linux), apart for each installed Playwright, so the next run draws only the change.
 - **Nothing is drawn** when no file changed that a picture can show (`sources` and `except` in `tools/ui-screenshots/desktop.mjs`).
 - **Both sides are drawn here, one after the other.** Fonts and graphics differ from one computer to another, so a picture is only ever compared with one from the same computer. That is also why no picture is committed: the base's come from its own code, checked out in a temporary folder.
 

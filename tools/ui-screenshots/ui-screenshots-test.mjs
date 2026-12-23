@@ -262,7 +262,12 @@ export function take(root, out, head) {
   assert.notEqual(take(first).status, 0, 'the change itself must be drawn')
 }
 
-// The desktop's pictures are kept by the browser that drew them.
-assert.match((await import('./desktop.mjs')).drawnBy(), /^playwright-core \d+\.\d+\.\d+/)
+// The desktop's pictures are kept by the browser that drew them: the installed one, not the one its lock file asks for.
+{
+  const head = folder()
+  write(join(head, 'apps/desktop/package-lock.json'), JSON.stringify({ packages: { 'node_modules/playwright-core': { version: '1.66.0' } } }))
+  write(join(head, 'apps/desktop/node_modules/playwright-core/package.json'), JSON.stringify({ version: '1.64.1' }))
+  assert.equal((await import('./desktop.mjs')).drawnBy(head), 'playwright-core 1.64.1')
+}
 
 console.log('ui-screenshots: ok')

@@ -10,13 +10,14 @@ struct QueuedMessages: View {
     @Environment(\.workThread) private var thread
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var edges: Edge.Set = []
+    private enum QueueEnd { case fits, more, end }
+    @State private var queueEnd = QueueEnd.fits
 
     var body: some View {
         VStack(spacing: 0) {
-            if !edges.isEmpty {
+            if queueEnd != .fits {
                 let count = "\(L10n.tr("Queued")) · \(entries.count)"
-                Text(count + (edges.contains(.bottom) ? " ↓" : ""))
+                Text(count + (queueEnd == .more ? " ↓" : ""))
                     .font(.caption)
                     .foregroundStyle(Palette.secondary)
                     .padding(.top, 4)
@@ -40,14 +41,12 @@ struct QueuedMessages: View {
                     }
                     .padding(.vertical, 2)
                 }
-                .onScrollGeometryChange(for: Edge.Set.self) { geometry in
-                    guard geometry.contentSize.height > geometry.containerSize.height + 1 else { return [] }
-                    var hidden: Edge.Set = []
-                    if geometry.visibleRect.minY > 1 { hidden.insert(.top) }
-                    if geometry.visibleRect.maxY < geometry.contentSize.height - 1 { hidden.insert(.bottom) }
-                    return hidden
+                .onScrollGeometryChange(for: QueueEnd.self) { geometry in
+                    let height = geometry.contentSize.height
+                    guard height > geometry.containerSize.height + 1 else { return .fits }
+                    return geometry.visibleRect.maxY < height - 1 ? .more : .end
                 } action: { _, now in
-                    edges = now
+                    queueEnd = now
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)

@@ -32,14 +32,15 @@ export function QueuedMessages({ botId, restoreReply }: { botId: string; restore
   const [edge, setEdge] = useState<'fits' | 'more' | 'end'>('fits')
   useLayoutEffect(() => {
     const el = list.current
-    if (!el) return
+    const content = el?.firstElementChild
+    if (!el || !content) return
     const measure = () => {
       const range = el.scrollHeight - el.clientHeight
       setEdge(range <= 1 ? 'fits' : el.scrollTop < range - 1 ? 'more' : 'end')
     }
     const observer = new ResizeObserver(measure)
     observer.observe(el)
-    observer.observe(el.firstElementChild!)
+    observer.observe(content)
     el.addEventListener('scroll', measure)
     return () => {
       observer.disconnect()

@@ -42,7 +42,7 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         slug: "groups",
         title: "Group chats",
         description:
-          "Put several bots in one chat. They answer in turn, read each other, and each works in its own session with its own tools.",
+          "Put several bots in one chat and choose who answers: one, several at the same time, or all of them. The last one sums up.",
       },
       {
         slug: "teamwork",

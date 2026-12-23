@@ -1,4 +1,4 @@
-A group chat puts several of your bots and you in one conversation. Each member answers in turn, reads what the others said, and does its work with its own agent, folder, tools and approval setting. Use a group when you want bots to discuss a problem, review each other's work, or split work while you watch.
+A group chat puts several of your bots and you in one conversation. You choose who answers: one bot, several, or all of them. Several answer at the same time, and the last one reads the other answers and sums up. Each works with its own agent, folder, tools and approval setting. Use a group when you want bots to discuss a problem, review each other's work, or split work while you watch.
 
 A group has no agent, folder or session of its own. It's a room for bots you already have.
 
@@ -29,33 +29,112 @@ In the editor you can rename the group, add or remove members, and fill in **Wha
 
 ## Who answers
 
-When you send a message, the group runs a round of answers:
+You choose by @-mentioning bots. Say your group has Alice, Bob and Carol, and you ask all three:
 
-1. **Who's asked.** The members you @-mentioned, or whose message you replied to, since your last message. If you mention nobody, or write `@all` or `@everyone`, every member is asked.
-2. **One at a time.** Members answer in order, each after the previous one finished, so each can read the replies before its own. Each round starts with a different member, so the same bot doesn't always go first.
-3. **Passing.** A member with nothing new to add passes, and nothing appears in the chat. A member can also react to a message and pass, to agree without writing.
-4. **More rounds.** A member brings another into the conversation by @-mentioning it: the next round asks only the members another member @-mentioned that haven't answered or passed since that mention (a member's `@all` or `@everyone` names all the others).
-5. **The end.** The exchange stops after a round in which nobody mentions another member. To stop it sooner, turn on **Limit rounds** (3 unless you change it, 1 to 10) or **Limit replies** (10, 2 to 50) in the group's settings under **Limits**; both are off unless you turn them on. When one stops the exchange, the group shows a note saying so.
+> **You:** @Alice @Bob @Carol Release on Friday or wait until Monday?
+>
+> **Alice:** Friday. The code is done and the tests pass.
+>
+> **Bob:** Monday. The code is fine, but nobody is around on Saturday if something breaks.
+>
+> **Carol:** Both say the code is ready. They differ on the weekend, and Bob has a point: I checked, and alerts only go out on weekdays. I'd wait until Monday.
 
-The room sees the messages a member sends, or its final reply. Its approval cards for that turn appear in the group, and so does the line that shows what it's doing, with its steps when **Show thinking details** is on. The member's own chat doesn't show them. In a group a member has the same tools, rules and instructions as in its own chat, with one exception: it can't message other bots privately there, so it @-mentions other members instead and they answer in the room. Files and artifacts it shares go in the room as its messages, and its artifacts are also in its own **Library**.
+Alice and Bob answer at the same time and can't see each other's answer, so neither just follows the other. You mentioned Carol last, so Carol waits, reads both answers and sums up.
+
+Here is what happens for each way to ask. In the pictures, Alice was the last to answer in this group before your question.
+
+### No mention
+
+One bot answers: the last one that answered in this group. In a new group, it's the first one in the member list. If it has nothing to add, or fails, the next one answers instead.
+
+```answers
+You: Release on Friday or wait until Monday?
+Answers: Alice
+(Not asked: Bob, Carol)
+```
+
+### One mention
+
+Only the bot you mention answers.
+
+```answers
+You: @Bob Is anyone around on Saturday?
+Answers: Bob
+(Not asked: Alice, Carol)
+```
+
+### Several mentions
+
+Only the bots you mention answer. The last one you mention waits while the others answer at the same time. Then it reads their answers, gives its own view and sums up: where they agree, where they differ, and which way it would go.
+
+```answers
+You: @Alice @Bob @Carol Release on Friday or wait until Monday?
+Answer at the same time: Alice, Bob
+Then reads both and sums up: Carol
+```
+
+Each answer appears as soon as it's done, so you can start reading before the last one. With two mentions, one bot answers, and the other reads that answer and sums up.
+
+### `@all`
+
+Every bot answers. The last one that answered in this group sums up; in a new group, it's the first one in the member list. `@everyone` works the same way.
+
+```answers
+You: @all Release on Friday or wait until Monday?
+Answer at the same time: Bob, Carol
+Then reads both and sums up: Alice
+```
+
+### `@all` and one name
+
+Every bot answers, and the one you name sums up.
+
+```answers
+You: @all @Bob Release on Friday or wait until Monday?
+Answer at the same time: Alice, Carol
+Then reads both and sums up: Bob
+```
+
+### Choose who sums up
+
+Mention that bot last: in `@Alice @Carol @Bob` and in `@all @Bob`, it's Bob. Pick the one you trust most on the question, because it weighs the other answers against its own view. The decision stays yours.
+
+Two or three bots are usually enough, and each one you ask uses some of its plan. Ask several for views and checks. For a job, ask one bot: several that can't see each other may all start the same work.
+
+### If a bot doesn't answer
+
+- **It has nothing to add.** It passes, and nothing appears in the chat. It can also react to a message and pass, to agree without writing. If every bot passes, the group says so in one line.
+- **It fails.** The group shows the error, and the bot that sums up works with the answers that are there.
+- **It takes longer than 10 minutes.** The bot that sums up starts without it. The late answer still appears in the group when it's done.
+- **The bot that sums up fails.** The other answers stay in the chat. Ask another bot to sum them up, for example `@Alice Sum up the answers above`.
+
+To stop everyone halfway, press [Stop](#stop).
+
+### When bots ask each other
+
+While it answers, a bot can ask one or more of the others. They answer in the group too, and the bot that asked reads their answers and goes on. The exchange ends when nobody has anything left to answer. To stop it sooner, turn on **Limit rounds** (3 unless you change it, 1 to 10) or **Limit replies** (10, 2 to 50) in the group's settings under **Limits**; both are off unless you turn them on. When one stops the exchange, the group shows a note saying so.
+
+### How to mention a bot
+
+Type `@` and its full name, its name without spaces, or its first word, in any letter case. On the desktop, iPhone and Android, typing `@` in a group lists its members. On the desktop, while the caret is at the end of what you're typing, ↑ and ↓ move through the list, Return or Tab picks a member, and Esc hides it. With the caret elsewhere or text selected, the keys edit the message as usual and Return sends it. Return after `@all` or `@everyone` sends the message too.
+
+Replying to a member's message counts as mentioning it. To reply, long-press the message on iPhone, use **Reply** below the message on the desktop, or press `r` in the terminal UI.
+
+### What the group sees
+
+The room sees the messages a member sends, or its final reply. Its approval cards for that turn appear in the group, and so does the line that shows what it's doing, with its steps when **Show thinking details** is on. The member's own chat doesn't show them. In a group a member has the same tools, rules and instructions as in its own chat. A question to a bot that isn't in the group goes to [the conversation those two share](/docs/teamwork#the-conversation-between-two-bots). Files and artifacts it shares go in the room as its messages, and its artifacts are also in its own **Library**.
 
 ## Starting work from a group
 
 Once the group settles on something a member should do, that member can start it as one of its own tasks, the same kind it starts from its own chat. Ask it in the group ("Alice, go ahead and fix it") or let it offer.
 
 - **In the group**, the member posts a short line, "Started: Fix the login redirect". Tap or click it to open the task's thread. The line doesn't start a new round of answers.
-- **When the task ends**, its report comes back to the group, and the member tells the room how it went, on its own, without you writing first. The members it @-mentions then answer once each. If you send a message or press **Stop** before it speaks, the report goes to the member's own chat instead, so nothing is lost.
+- **When the task ends**, its report comes back to the group, and the member tells the room how it went, on its own, without you writing first. If it asks other members about it, they answer there too. If you send a message or press **Stop** before it speaks, the report goes to the member's own chat instead, so nothing is lost.
 - **A "Finished" line** ("Finished: …", or "Couldn't finish: …" / "Stopped: …") appears in the group only when the member said nothing about the result: it passed or failed, its report went to its own chat, or the task ended without a report.
 - **In the member's own chat**, the task appears with its other work, marked **From group** with the group's name.
 - **The task** runs on the member's own agent, settings and folder, and counts toward the threads it runs at once. You can open it, write to it, stop it or try it again like any of its tasks.
 
 A member writes the task's brief itself from what the group decided, so the task stands on its own. It can also check on, change or stop its tasks from the group, as from its own chat. If the member has left the group, or the group was deleted, the report goes to the member's own chat.
-
-### @-mentions
-
-To ask just one bot, mention it: its full name, its name without spaces, or its first word all work, in any letter case. On the desktop, iPhone and Android, typing `@` in a group lists its members. On the desktop, while the caret is at the end of what you're typing, ↑ and ↓ move through the list, Return or Tab picks a member, and Esc hides it. With the caret elsewhere or text selected, the keys edit the message as usual and Return sends it. Return after `@all` or `@everyone` sends the message too.
-
-Replying to a member's message counts as mentioning it. To reply, long-press the message on iPhone, use **Reply** below the message on the desktop, or press `r` in the terminal UI.
 
 ### Reactions and files
 
@@ -67,15 +146,11 @@ Files you attach in a group are available to every member.
 
 Each member answers the group from its own chat in that group, with a session of its own, apart from its one-on-one chat. A member busy in its own chat, or with its own work, still answers the group right away, and a long answer in the group never holds up the member's own chat. A group's answers don't take one of the bot's threads either.
 
-A member that takes longer than 10 minutes counts as a pass and the room moves on; its answer still appears in the group when it's done. If that answer @-mentions another member, that member is asked next, unless you send a new message first. Up to three of these follow-ups come after one message of yours, and none after you press Stop.
-
-If a member fails while answering, the room counts it as a pass and shows the error.
-
 ## Stop
 
-Press **Stop** in the group (the send button turns into Stop while members work; `s` in the terminal UI). It ends the current exchange and stops members working in the group. Stop in a member's own chat only stops that chat.
+Press **Stop** in the group (the send button turns into Stop while members work; `s` in the terminal UI). Every bot that is still answering stops, and the one that would sum up doesn't start. Answers already in the chat stay. Stop in a member's own chat only stops that chat.
 
-Sending a new message also ends the running exchange before the next member is asked, and starts a new one with your message.
+A new message from you doesn't stop anyone. It's answered next, before any bot that hasn't started yet.
 
 ## What each member remembers
 
@@ -86,7 +161,7 @@ Sending a new message also ends the running exchange before the next member is a
 
 ## Notifications
 
-You get one "done" notification per exchange, from the last member that replied ("Alice in Ship room"), one for each extra exchange a late answer's @-mentions start, and one when a member speaks up on its own about a task's result or a follow-up. A member that took longer than 10 minutes answers without a notification of its own. When a member needs your approval, its card appears in the group and you get a "needs you" notification that opens the group.
+You get one "done" notification per exchange, from the last member that replied ("Alice in Ship room"): when several answer, that's the one that sums up. You also get one when a member speaks up on its own about a task's result or a follow-up. A member that took longer than 10 minutes answers without a notification of its own. When a member needs your approval, its card appears in the group and you get a "needs you" notification that opens the group.
 
 Voice calls work in groups too: each reply is read with its speaker's name. See [Voice](/docs/voice).
 

@@ -921,13 +921,15 @@ const { agents: CACHES } = JSON.parse(readFileSync(new URL("../../host/crates/me
 const TELLS_CACHE_TIME = CACHES.filter((agent) => agent.reports).map((agent) => agent.id);
 
 /** A turn writes its prompt to an hour's cache, as the provider's answer says: the agent passes that on, the chat's
- * recommended time to compact goes by it, and its reason names the agent. */
+ * recommended time to compact goes by it, and its reason names the agent. Copilot says it only of Anthropic's answers,
+ * where its Claude models hide the MCP tools the other scenarios call, so here alone its bot runs on that wire. */
 const cacheTime = {
   name: "cache-time",
   agents: TELLS_CACHE_TIME,
   model: () => ({ content: "ok", usage: { input_tokens: 12, output_tokens: 3, cache_creation_input_tokens: 6000, cache_creation: { ephemeral_1h_input_tokens: 6000 } } }),
   async run(t, mark) {
-    const bot = await t.bot();
+    const anthropic = `env COPILOT_PROVIDER_TYPE=anthropic COPILOT_PROVIDER_BASE_URL=${t.url} COPILOT_MODEL=claude-opus-5-5 copilot --acp --stdio`;
+    const bot = await t.bot(t.backend === "copilot" ? { command: anthropic } : {});
     completed(await t.send(bot.id, `${mark}: hello`).done);
     await t.idle(bot.id);
     const { text, reason } = (await t.state(bot.id)).idleCompactionAdvice.time;

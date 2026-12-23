@@ -91,11 +91,10 @@ const AGENTS = {
     return { CODEX_HOME: path.join(home, ".codex"), OPENAI_API_KEY: "aimock" };
   },
 
-  // Copilot's BYOK provider: no GitHub login, and offline so it reaches nothing but the mock. On Anthropic's wire, the
-  // one whose answers have it say how long a cache lasts (the `cache-time` scenario).
+  // Copilot's BYOK provider: no GitHub login, and offline so it reaches nothing but the mock.
   copilot: ({ url }) => ({
-    COPILOT_PROVIDER_BASE_URL: url, COPILOT_PROVIDER_TYPE: "anthropic", COPILOT_PROVIDER_API_KEY: "aimock",
-    COPILOT_MODEL: "claude-opus-5-5", COPILOT_OFFLINE: "true", COPILOT_AUTO_UPDATE: "false",
+    COPILOT_PROVIDER_BASE_URL: `${url}/v1`, COPILOT_PROVIDER_TYPE: "openai", COPILOT_PROVIDER_API_KEY: "aimock",
+    COPILOT_MODEL: "gpt-4.1", COPILOT_OFFLINE: "true", COPILOT_AUTO_UPDATE: "false",
   }),
 
   // Pi reads its providers from ~/.pi/agent/models.json. Pi itself never asks before a command: a gate extension (pi's

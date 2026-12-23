@@ -3,7 +3,7 @@
 //! Codex 0.174.0 running a command).
 
 use super::*;
-use crate::events::{ToolContent, TurnEnd, TurnOutcome};
+use crate::events::{HookFailure, ToolContent, TurnEnd, TurnOutcome};
 use serde_json::json;
 
 const CLAUDE: &str = include_str!("fixtures/claude-2.1.337-tool-permission.jsonl");
@@ -453,12 +453,37 @@ fn a_codex_mcp_call_is_titled_by_its_server_and_tool() {
 }
 
 #[test]
+fn a_claude_hook_that_fails_is_told_and_one_that_refuses_or_passes_is_not() {
+    let hook = |outcome: &str, exit: i64| {
+        json!({"type": "system", "subtype": "hook_response", "hook_id": "h", "hook_name": "PreToolUse:Bash",
+            "hook_event": "PreToolUse", "output": "x", "stdout": "", "stderr": "Cannot find module '/own/x.mjs'",
+            "exit_code": exit, "outcome": outcome, "session_id": "s"})
+    };
+    let mut reader = claude::Reader::default();
+    assert_eq!(
+        reader.read(hook("error", 1)).events,
+        [Event::HookFailed(HookFailure {
+            event: "PreToolUse".to_owned(),
+            exit_code: Some(1),
+            error: "Cannot find module '/own/x.mjs'".to_owned(),
+        })]
+    );
+    assert_eq!(reader.read(hook("error", 2)).events, []);
+    assert_eq!(reader.read(hook("success", 0)).events, []);
+}
+
+#[test]
 fn what_the_adapters_send_reads_back_as_the_same_events() {
     let events = [
         Event::Text { text: "hi".to_owned(), notice: None },
         Event::Thought { text: "hmm".to_owned() },
         Event::UserText { text: "do it".to_owned() },
         Event::ModeChanged { mode: Some("plan".to_owned()) },
+        Event::HookFailed(HookFailure {
+            event: "PreToolUse".to_owned(),
+            exit_code: Some(127),
+            error: "sh: ./guard: not found".to_owned(),
+        }),
         Event::Task(crate::events::Task {
             id: "t1".to_owned(),
             change: crate::events::TaskChange::Ended(crate::events::TaskEnd::Completed),

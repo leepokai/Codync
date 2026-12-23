@@ -56,7 +56,7 @@ What exists and is reused (file refs are the starting points, not the whole chan
 | Choice cards | `request_decision`, `respondDecision`, `work::card_actor` | A thread's card today goes to the bot's chat (`work::mark`); a plan thread's must stay in the plan thread |
 | Permission requests | `Actor::on_permission` (`agent/bot/updates.rs`), `request.rs` (kind, title, `rawInput.command`, locations, options) | No gating by kind, no command classifier; the only deny is `cancelled` |
 | Agent-level config at session start | Claude's session `_meta.settings` (`launch.rs::claude_options`), Codex's `CODEX_CONFIG` (`codex_config`) | Plan-thread settings |
-| Latest-version document | Artifacts (`chat/artifacts.rs`); ACP `plan` entries (the agent's todo list, `EntryKind::Plan`, shown in the trace) | The todo list is not the plan: it is the agent's own steps, rewritten every turn |
+| Latest-version document | Artifacts (`chat/artifacts.rs`); ACP `plan` entries (the agent's todo list, `EntryKind::Plan`, one of the turn's steps) | The todo list is not the plan: it is the agent's own steps, rewritten every turn |
 
 Two traps the research turned up:
 

@@ -38,7 +38,7 @@ fun AppStore.openBot(id: String?) {
         mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
         heldChat = null
     }
-    mutableState.update { it.copy(conversationJump = null, selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },
+    mutableState.update { it.copy(conversationJump = null, selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, callRequest = it.callRequest.takeUnless { leaving },
         detailsRequest = it.detailsRequest.takeUnless { leaving }, cardRequest = it.cardRequest.takeUnless { leaving }) }
     if (id != null) { opened(this); acknowledgeVisible() }
     // The open chat swaps its preview for its window.
@@ -51,8 +51,6 @@ fun AppStore.openBot(id: String?) {
 private fun AppState.backFrom(id: String?): String? =
     if (bots.none { it.id == id && it.conversation != null }) null
     else (if (bots.any { it.id == selectedBot && it.conversation != null }) backTo else selectedBot).takeUnless { it == id }
-
-fun AppStore.showTrace(show: Boolean) { mutableState.update { it.copy(trace = show) } }
 
 /**
  * Starts a call in [botId]'s open chat once this computer is connected (iOS `requestVoiceCall`); the chat takes it
@@ -141,7 +139,7 @@ fun AppStore.takeCallRequest(botId: String): Boolean {
     return true
 }
 
-/** The chat being read (iOS `ReadingConversation`): the open one, still on screen under Full conversation. */
+/** The chat being read (iOS `ReadingConversation`): the open one. */
 internal val AppState.readingChats: List<String> get() = listOfNotNull(selectedBot)
 
 /** What is read now: the open chat, and the threads a thread chat on screen shows (their thread bots' ids, which

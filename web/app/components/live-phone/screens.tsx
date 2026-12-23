@@ -10,7 +10,6 @@ import {
   Desktop,
   FunnelSimple,
   GearSix,
-  ListBullets,
   ListChecks,
   MagnifyingGlass,
   Plus,
@@ -495,7 +494,6 @@ export function Thread({
           </span>
         </div>
         <div aria-hidden className={`flex h-[44px] items-center gap-3 rounded-full px-3 ${glass}`}>
-          <ListBullets size={21} color={palette.text} />
           <MagnifyingGlass size={20} color={palette.text} />
           <Desktop size={24} weight="fill" color={palette.text} />
         </div>

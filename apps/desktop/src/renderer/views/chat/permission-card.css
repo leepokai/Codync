@@ -1,4 +1,4 @@
-/* The approval card in the chat, and the command and diff boxes it shares with the trace. */
+/* The approval card in the chat, and the command and diff boxes it shares with the working line's steps. */
 .permission-card {
   width: fit-content;
   min-width: min(100%, 300px);

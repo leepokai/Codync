@@ -56,9 +56,4 @@ class MessageMenuTest {
         assertFalse(host(null).supportsReplyPart)
         assertFalse("a host below MIN_HOST would drop the part", host("2.48.0").supportsReplyPart)
     }
-
-    @Test fun `a sent message has no Show what it did`() {
-        val menu = MessageMenu(ReactionPick(emptyList(), emptyList()) {}, reply = {})
-        assertEquals(listOf("Copy image", "Copy name", "Reply"), menu.items(imageCopyItems({}, {})).map { it.title })
-    }
 }

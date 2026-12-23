@@ -10,11 +10,12 @@ use super::super::l10n::{self, tr};
 use super::super::md::{truncate, width as w};
 use super::avatar::avatar;
 use super::buffer::{fill, hline, put, put_line, restyle, rput, u};
+use super::conversation::held_word;
 use super::queue::queue_band;
 use super::set_cursor;
 use super::style::{rgb, spin, theme};
 use super::time::elapsed;
-use super::transcript::{Built, build_chat, level_word};
+use super::transcript::{Built, build_chat};
 
 pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let t = theme();
@@ -36,7 +37,6 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         x = put(buf, x, r.y, 2, "‹", t.bold) + 1;
     }
     put_line(buf, x, r.y, 2, &avatar(app, &b));
-    x = put(buf, x + 3, r.y, r.width / 3, &b.name, t.bold) + 2;
     let (status, ss) = match b.mark() {
         Mark::Need => ("◆ needs you".to_owned(), t.amber),
         Mark::Work => (format!("{} working {}", spin(app), elapsed(b.started_at)), t.secondary),
@@ -45,11 +45,17 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     };
     let mut sx = rput(buf, r.right() - 1, r.y, &status, ss.add_modifier(Modifier::BOLD));
     sx = super::dev_servers::in_header(buf, r, sx, app, &b);
+    // What a conversation is held to; no other chat has a level.
+    let held = b.level.as_deref().and_then(held_word);
+    // It is named by its two sides already: only that level follows, so they get the rest.
+    let held_label = held.map(|level| format!(" {} ", tr(level)));
+    let held_width = held_label.as_deref().map_or(0, |label| u(w(label)) + 2);
+    let name_room = if b.conversation { sx.saturating_sub(x + 5 + held_width) } else { r.width / 3 };
+    x = put(buf, x + 3, r.y, name_room, &truncate(&b.name, usize::from(name_room)), t.bold) + 2;
     let room = sx.saturating_sub(x + 2);
-    // A conversation is named by its two sides already: the level held there follows.
     if b.conversation {
-        if let Some(level) = b.level.as_deref().and_then(level_word) {
-            put(buf, x, r.y, room, &format!(" {} ", tr(level)), t.chip());
+        if let Some(label) = held_label {
+            put(buf, x, r.y, room, &label, t.chip());
         }
     } else if b.group {
         let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
@@ -110,7 +116,7 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let rule = if typing { t.text } else { t.line };
     hline(buf, r.x, box_top, r.width, rule);
     // Held below Allow, what the user types in a conversation is held too; the bot's own chat never is.
-    if let Some(level) = b.level.as_deref().and_then(level_word).filter(|level| b.conversation && *level != "Allow") {
+    if let Some(level) = held {
         let held = l10n::fill(&tr("You type at {level} here too"), &[("level", &tr(level))]);
         put(buf, r.x + 2, box_top, r.width.saturating_sub(4), &format!(" {held} · p {} ", tr("Private chat")), t.dim);
     }
@@ -207,16 +213,20 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let total = built.lines.len();
     let h = usize::from(body.height);
     let max = total.saturating_sub(h);
-    // Keep the picked message on screen.
+    // Keep the picked message on screen; one taller than the chat comes on it from its start, then scrolls freely.
     let picked = app.pick.as_ref().and_then(|p| built.messages.iter().find(|m| &m.0 == p)).map(|m| (m.1, m.2));
+    let fresh = app.pick != app.pick_drawn;
     if let Some((from, to)) = picked {
         let start = total.saturating_sub(h + app.chat_scroll);
-        if from < start {
+        let tall = to - from > h;
+        let from_start = if tall { fresh } else { from < start };
+        if from_start {
             app.chat_scroll = total.saturating_sub(h + from);
-        } else if to > start + h {
+        } else if !tall && to > start + h {
             app.chat_scroll = total.saturating_sub(to.max(h));
         }
     }
+    app.pick_drawn.clone_from(&app.pick);
     let hits = find_hits(app, &built);
     if let Some(f) = app.find.as_mut().filter(|f| f.reveal) {
         f.reveal = false;
@@ -498,6 +508,32 @@ mod tests {
             "turn": 1, "data": {"text": "No agent could answer", "resend": {"at": 1, "state": "pending"}}}})));
         let waits = bot(&mut app, json!({}));
         assert_eq!(chip(&app, &waits, false, true), "i to type · s cancels the resend");
+    }
+
+    #[tokio::test]
+    async fn a_conversations_title_has_both_names_whole_and_what_it_is_held_to() {
+        use crate::tui::app::{Msg, test_app};
+        use serde_json::json;
+        let title = |width: u16, level: &str, status: &str| {
+            let mut app = test_app();
+            app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "Release manager ⇄ Reviewer",
+                "kind": "group", "members": [], "status": status, "conversation": {"level": level}}})));
+            app.selected = Some("c".into());
+            let area = Rect::new(0, 0, width, 12);
+            let mut buf = Buffer::empty(area);
+            chat(&mut buf, area, &mut app, false);
+            (0..width).map(|x| buf[(x, 0)].symbol()).collect::<String>().trim_end().to_owned()
+        };
+        let whole = title(50, "allow", "idle");
+        assert!(whole.ends_with("Release manager ⇄ Reviewer"), "Allow isn't written out: {whole}");
+        let held = title(50, "ask", "idle");
+        assert!(held.contains("Release manager ⇄ Reviewer ") && held.ends_with(" Ask"), "{held}");
+        let cut = title(30, "ask", "idle");
+        assert!(cut.contains("Release") && cut.contains('…') && cut.ends_with(" Ask"), "the names give way: {cut}");
+        for width in 18..60 {
+            let waits = title(width, "ask", "needsYou");
+            assert!(waits.ends_with("◆ needs you"), "nothing covers how it stands, at {width}: {waits}");
+        }
     }
 
     #[test]

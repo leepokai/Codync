@@ -27,6 +27,8 @@ current_mode = None
 switches = 0
 # The session this process opened: a fork's has an id of its own.
 session_id = "session"
+# `--steer`: what was steered into the running turn, which says so at its end.
+steered = []
 
 
 def send(value):
@@ -286,7 +288,9 @@ def prompt(request):
             pass
         while command == "ASK_PERMISSION" and not cancel.is_set() and not permission.wait(0.01):
             pass
-        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        if steered:
+            update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Heard: " + steered[-1]}})
+        send({"id": request["id"], "result": {"stopReason": "cancelled" if cancel.is_set() else "end_turn"}})
         return
     # As with CHAIN and ASK: a note can follow the message, and a line naming an app can lead it.
     last = strip_tags(text, "codync_note").split("\n\n")[-1]
@@ -401,7 +405,11 @@ for line in sys.stdin:
         # `--fork`: it can copy a session (`session/fork`).
         if "--fork" in sys.argv:
             caps["sessionCapabilities"] = {"fork": {}}
-        send({"id": request["id"], "result": {"agentCapabilities": caps}})
+        # `--steer`: it takes a message into its running turn (`_session/steering`); `--steer=refuse` answers with an
+        # error, `--steer=next` that the message needs a turn of its own.
+        steers = any(a.startswith("--steer") for a in sys.argv)
+        send({"id": request["id"], "result": {
+            "agentCapabilities": caps, **({"_meta": {"steering": {"supported": True}}} if steers else {})}})
     elif method in ("session/new", "session/load", "session/fork"):
         if method == "session/fork" and request["params"]["sessionId"] == "session":
             home = pathlib.Path("home.jsonl")
@@ -437,8 +445,22 @@ for line in sys.stdin:
     elif method == "session/prompt":
         cancel = threading.Event()
         permission = threading.Event()
+        steered.clear()
         threading.Thread(target=prompt, args=(request,), daemon=True).start()
+    elif method == "_session/steering":
+        text = readable(request["params"]["prompt"][0]["text"])
+        with open("steered.jsonl", "a") as log:
+            log.write(json.dumps(text) + "\n")
+        if "--steer=refuse" in sys.argv:
+            send({"id": request["id"], "error": {"code": -32603, "message": "Can't take that now"}})
+        elif "--steer=next" in sys.argv:
+            send({"id": request["id"], "result": {"outcome": "promptRequired", "reason": "noRunningTurn"}})
+        else:
+            steered.append(text)
+            send({"id": request["id"], "result": {"outcome": "injected"}})
     elif method == "session/cancel":
+        with open("cancels.jsonl", "a") as log:
+            log.write(json.dumps(request) + "\n")
         cancel.set()
     elif method == "session/set_config_option":
         current_mode = request["params"]["value"]

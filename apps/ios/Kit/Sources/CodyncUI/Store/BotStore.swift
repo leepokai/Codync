@@ -407,9 +407,9 @@ public final class BotStore {
     public var plainBox: Bot? { bots.values.first(where: \.plain) }
 
     /// Everything in a bot's or group's chat this device has, oldest first (steps included).
-    /// A chat as the views read it. A message taken back (`unqueue`) stays only in `entries`, for `upsert`'s rev guard
-    /// against a late response.
-    public func chat(_ botId: String) -> [Entry] { (entries[botId] ?? []).filter { $0.data.removed != true } }
+    /// A chat as the views read it (`Entry.isShown`). The rest stays only in `entries`, for `upsert`'s rev guard against
+    /// a late response.
+    public func chat(_ botId: String) -> [Entry] { (entries[botId] ?? []).filter(\.isShown) }
 
     /// Not while everything is fetched again (`refetchAll`): a page would sit below entries about to go.
     public func canLoadOlder(_ botId: String) -> Bool {

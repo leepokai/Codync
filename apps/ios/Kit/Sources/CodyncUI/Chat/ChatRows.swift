@@ -81,6 +81,8 @@ struct ChatRow: View {
                 } reply: { text in
                     // A card in a thread's own transcript (a plan thread's) is answered in that thread.
                     if let thread { model.send(text, to: thread) } else { model.send(text, to: entry.botId) }
+                } sendNow: {
+                    model.steer(entry)
                 }
                 .padding(.top, 12)
             } else if let request = entry.data.connectionRequest {

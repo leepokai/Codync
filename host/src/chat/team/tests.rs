@@ -9,7 +9,7 @@ use std::time::Duration;
 
 pub(super) struct Fixture {
     pub(super) hub: Arc<Hub>,
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
 }
 
 /// `from`'s running turn `turn` asks this computer's bot `to`.
@@ -53,7 +53,7 @@ impl Fixture {
     }
 
     /// `bot`'s agent has a mode careful enough to be held.
-    fn careful(&self, bot: &str) {
+    pub(super) fn careful(&self, bot: &str) {
         let modes =
             json!({"modes": {"currentModeId": "default", "availableModes": [{"id": "default", "name": "Default"}]}});
         std::fs::write(self.dir.join(bot).join("modes.json"), modes.to_string()).unwrap();
@@ -219,12 +219,12 @@ impl Fixture {
 
     /// What `bot`'s agent was prompted with, in order, but the turns that read its conversations' conclusions
     /// ([`Self::conclusions_of`]).
-    fn prompts_of(&self, bot: &str) -> Vec<String> {
+    pub(super) fn prompts_of(&self, bot: &str) -> Vec<String> {
         self.all_prompts_of(bot).into_iter().filter(|p| !p.starts_with("<conclusion")).collect()
     }
 
     /// The turns of `bot`'s chat that read its conversations' conclusions.
-    fn conclusions_of(&self, bot: &str) -> Vec<String> {
+    pub(super) fn conclusions_of(&self, bot: &str) -> Vec<String> {
         self.all_prompts_of(bot).into_iter().filter(|p| p.starts_with("<conclusion")).collect()
     }
 

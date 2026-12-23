@@ -1154,23 +1154,54 @@ async fn a_question_nothing_is_left_to_come_for_ends_and_one_under_way_stays() {
     assert!(talk.hub.store.open_round(page).unwrap().is_none(), "and its round is over");
 }
 
+/// Threads `x` and `y` of Ada, each at work on the plan of the app it is named after; answers their page.
+fn threads_of_two_apps(hub: &Hub) -> String {
+    crate::chat::team::control::clients::let_in(&hub.store, &["x", "y"], &[]);
+    let tasks = ["x", "y"].map(|id| {
+        let thread = BotConfig { id: id.into(), thread_of: Some("a".into()), ..setup(hub, "a") };
+        hub.store.save_bot(&thread).unwrap();
+        json!({"id": id, "title": format!("Plan of {id}"), "brief": "b", "status": "working", "order": 1,
+            "createdAt": 0, "startedAt": 1, "thread": id, "source": {"kind": "user"},
+            "startedBy": {"client": id, "label": id, "level": "allow", "from": format!("app:{id}")}})
+    });
+    hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();
+    page_of(hub, "x", "y")
+}
+
+/// Each side reads of the other by the name it may see: a bot of its thread by the task's title, an app's thread of
+/// another app's by what stands in for it.
+#[tokio::test]
+async fn a_side_reads_of_the_other_by_the_name_it_may_see() {
+    let talk = Talk::new();
+    let hub = &talk.hub;
+    let apps = threads_of_two_apps(hub);
+    for (page, sides) in [(&apps, ["x", "y"]), (&page_of(hub, "a", "x"), ["a", "x"])] {
+        for side in sides {
+            talk.says(page, side, &format!("words of {side}"), Access::Allow);
+        }
+        let row = conversation::get(&hub.store, page).unwrap();
+        user_says(hub, &row, &json!({"text": "words of the user"})).unwrap();
+        for _ in sides {
+            let (me, prompt) = talk.runs(page, Ok(None));
+            let (name, title) = match me.as_str() {
+                "x" if page == &apps => ("y thread y", Some("Plan of y")),
+                "y" => ("x thread x", Some("Plan of x")),
+                "x" => ("Ada", None),
+                _ => ("Plan of x", None),
+            };
+            assert!(prompt.contains(&format!(r#"from="{name}""#)), "{me} reads {name}: {prompt}");
+            assert!(title.is_none_or(|title| !prompt.contains(title)), "{me} never reads {title:?}: {prompt}");
+        }
+    }
+}
+
 /// Where the user closed the way from one app's threads to another's, the fork that way reads none of the other side's
 /// lines, only the user's.
 #[tokio::test]
 async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_lines() {
-    use crate::chat::team::control::clients;
     let talk = Talk::new();
     let hub = &talk.hub;
-    clients::let_in(&hub.store, &["x", "y"], &[]);
-    let tasks = ["x", "y"].map(|id| {
-        let thread = BotConfig { id: id.into(), thread_of: Some("a".into()), ..setup(hub, "a") };
-        hub.store.save_bot(&thread).unwrap();
-        json!({"id": id, "title": id, "brief": "b", "status": "working", "order": 1, "createdAt": 0, "startedAt": 1,
-            "thread": id, "source": {"kind": "user"},
-            "startedBy": {"client": id, "label": id, "level": "allow", "from": format!("app:{id}")}})
-    });
-    hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();
-    let page = page_of(hub, "x", "y");
+    let page = threads_of_two_apps(hub);
     let row = conversation::get(&hub.store, &page).unwrap();
     for (access, reads) in [("allow", true), ("deny", false)] {
         let rows = json!([

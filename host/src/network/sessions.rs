@@ -11,6 +11,7 @@
 //! it temporary.
 
 use crate::LockExt;
+use crate::access::Sender;
 use crate::store::{Limit, Scale, Store, now_ms};
 use anyhow::{Context, Result, bail};
 use codync_network::AgentKind;
@@ -249,6 +250,14 @@ impl Session {
     /// The agent's own id for it; `None` for a temporary one.
     pub fn id(&self) -> Option<&str> {
         if self.temporary { None } else { self.key.split_once(':').map(|(_, id)| id) }
+    }
+
+    /// Who it is to the access rules: a session by its address, a cloud assistant by its client.
+    pub fn sender(&self) -> Sender {
+        match self.id() {
+            Some(client) if self.kind == AgentKind::Cloud => Sender::Cloud(client.to_owned()),
+            _ => Sender::Session(self.address.clone()),
+        }
     }
 }
 

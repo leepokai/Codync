@@ -284,7 +284,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
 - **Bots**: a bot's `list_bots` lists the sessions here too, and its `send_message` to a session's address leaves a
   letter under the request's id, from the bot's id, which no rename or restart changes (`remote::to_local_session`); the request
   waits in the bot's conversation with that session. When the session answers with `replyTo` = that id, the answer ends it and comes back
-  as from another computer: read at the level the access rules give that session, carrying the chain's hops. Only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
+  as from another computer: read at the session's row (`auto` by default), carrying the chain's hops. Only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
   (100) drops unread ends its request as failed. A bot's id or address name wins over a session's saved address that
   happens to equal it (such a session isn't listed to bots). The
   request is checked like any other (the bot's turn, the usage brake) but holds no slot. A bot's request to a

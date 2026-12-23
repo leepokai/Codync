@@ -487,7 +487,8 @@ pub(super) fn to_local_session(
     let session = Some(ToSession { key: to.key.clone(), signed: from.clone(), kind: to.kind });
     // A session may never answer: the question stops waiting after a while.
     let carrier = Carrier { session, until: Some(now_ms() + SESSION_WAIT_MS) };
-    let rule = PeerRule::Sender { from: crate::access::Sender::Session(to.address.clone()).word() };
+    // Its row says how its answer is read.
+    let rule = PeerRule::Sender { from: to.sender().word() };
     let peer = Side::Peer { id: &to.address, name: &to.address, rule: &rule };
     // Either failure is the store refusing a write: one category, `ask_failed`.
     let failed = || crate::analytics::network_session(hub, SessionAction::AskFailed, to.kind);

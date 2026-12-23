@@ -58,7 +58,7 @@ test('many runs at once: never more than the limit, nor two on a phone, a sandbo
     import { takeTurn } from '${join(import.meta.dirname, 'maestro-queue.mjs')}'
     const [file, log, sandbox, phones] = process.argv.slice(2)
     const run = { sandbox, phones: phones.split(','), label: sandbox }
-    const { lanes, leave } = await takeTurn(run, { file, limit: () => 3, say: () => {} })
+    const { lanes, leave } = await takeTurn(run, { file, limit: 3, say: () => {} })
     const note = (event) => appendFileSync(log, JSON.stringify({ event, ...run, lanes }) + '\\n')
     note('start')
     // sleep-ok: how long this run holds its phones.
@@ -88,13 +88,13 @@ test('an entry is dropped once its process is gone, a later one with its pid inc
   // This process's own pid, but from an hour before it started.
   leftBy(process.pid, performance.timeOrigin - 3_600_000)
   leftBy(999_999_999, Date.now())
-  const { lanes, leave } = await takeTurn(mine, { file, limit: () => 1 })
+  const { lanes, leave } = await takeTurn(mine, { file, limit: 1 })
   assert.deepEqual(lanes, [0])
   leave()
   // One whose process still runs stays, however long its Node took to come up.
   leftBy(process.pid, performance.timeOrigin + 60_000)
   const said = []
-  await assert.rejects(takeTurn(mine, { file, limit: () => 1, say: (line) => said.push(line), signal: AbortSignal.timeout(300) }), { name: 'TimeoutError' })
+  await assert.rejects(takeTurn(mine, { file, limit: 1, say: (line) => said.push(line), signal: AbortSignal.timeout(300) }), { name: 'TimeoutError' })
   assert.deepEqual(said, ['Waiting for another run of left to end.'])
   assert.equal(db.prepare('SELECT count(*) n FROM runs').get().n, 1, 'a run that stops waiting takes itself out')
 })

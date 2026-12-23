@@ -18,9 +18,11 @@ on:
       - "apps/shared/**"
       - "host/**"
       - "tools/maestro*"
+      - "!tools/maestro*-test.mjs"
       - "tools/android-emulator.mjs"
       - "tools/sandbox-phones.mjs"
       - "tools/test-phone.mjs"
+      - "tools/until.mjs"
       - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
@@ -36,9 +38,11 @@ on:
       - "apps/shared/**"
       - "host/**"
       - "tools/maestro*"
+      - "!tools/maestro*-test.mjs"
       - "tools/android-emulator.mjs"
       - "tools/sandbox-phones.mjs"
       - "tools/test-phone.mjs"
+      - "tools/until.mjs"
       - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
@@ -336,9 +340,7 @@ jobs:
           JOB_STATUS: ${{ job.status }}
           ARTIFACT: android-e2e-shard-${{ matrix.id }}
           BURN_IN: ${{ matrix.burnIn && '1' || '' }}
-        run: |
-          node tools/ci-e2e-summary.mjs ${BURN_IN:+--burn-in} --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
-          if grep -qs '"ok":false' "$RUNNER_TEMP/maestro-results.jsonl"; then echo "failed=true" >> "$GITHUB_OUTPUT"; fi
+        run: node tools/ci-e2e-summary.mjs ${BURN_IN:+--burn-in} --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
       # Not in the script above: a cancelled or failed job never finishes it, and its account would stay in Clerk.
       - name: Delete the test account
         if: always() && matrix.id == '1'

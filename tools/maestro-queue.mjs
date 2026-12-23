@@ -111,7 +111,7 @@ const readRuns = (db) => db.prepare('SELECT * FROM runs ORDER BY id').all()
  * Waits until this run may use `phones` (their serials) and `sandbox`'s host; `label` names it to the runs that wait for
  * it. Resolves to its `lanes`, a number per phone that no run beside it has, and `leave`, which gives its place back.
  */
-export async function takeTurn({ sandbox, phones, label }, { limit = phoneLimit, file = join(maestroCache(), 'queue.db'), signal, say = console.log } = {}) {
+export async function takeTurn({ sandbox, phones, label }, { limit = phoneLimit(), file = join(maestroCache(), 'queue.db'), signal, say = console.log } = {}) {
   const db = open(file)
   const id = Number(db.prepare('INSERT INTO runs (pid, started, sandbox, phones, label) VALUES (?, ?, ?, ?, ?)')
     .run(process.pid, performance.timeOrigin, sandbox, JSON.stringify(phones), label).lastInsertRowid)
@@ -127,9 +127,12 @@ export async function takeTurn({ sandbox, phones, label }, { limit = phoneLimit,
     return false
   }
   const look = () => alone(db, () => {
-    for (const run of readRuns(db)) if (gone(run)) db.prepare('DELETE FROM runs WHERE id = ?').run(run.id)
-    const runs = readRuns(db)
-    if (!nextRuns(runs, limit()).includes(id)) return { waiting: waitsFor(runs, id, limit()) }
+    const runs = readRuns(db).filter((run) => {
+      if (!gone(run)) return true
+      db.prepare('DELETE FROM runs WHERE id = ?').run(run.id)
+      return false
+    })
+    if (!nextRuns(runs, limit).includes(id)) return { waiting: waitsFor(runs, id, limit) }
     const lanes = freeLanes(runs, phones.length)
     db.prepare('UPDATE runs SET lanes = ? WHERE id = ?').run(JSON.stringify(lanes), id)
     return { lanes }

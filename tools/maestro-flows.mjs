@@ -56,19 +56,18 @@ export function repeated(runs, value = '1') {
  */
 export function planRuns(flows) {
   const runs = []
-  const shared = () => ({ flows: [], env: {}, clearsState: false, alone: false, setup: null })
+  const plan = (planned, more) => runs.push({ flows: planned, env: {}, clearsState: false, alone: false, setup: null, ...more })
   const own = (flow) => Object.fromEntries(Object.entries(flow.env).filter(([, v]) => v !== null))
   for (const flow of flows.filter((f) => !f.clearsState && !f.alone && !f.setup)) {
     const fits = (run) => Object.entries(flow.env).every(([k, v]) => v === null || run.env[k] === undefined || run.env[k] === v)
-    let run = runs.find(fits)
-    if (!run) runs.push((run = shared()))
+    const run = runs.find(fits) ?? runs[plan([]) - 1]
     run.flows.push(flow)
     for (const [k, v] of Object.entries(flow.env)) if (v !== null) run.env[k] = v
   }
-  for (const flow of flows.filter((f) => f.setup && !f.clearsState)) runs.push({ flows: [flow], env: own(flow), clearsState: false, alone: false, setup: flow.setup })
-  for (const flow of flows.filter((f) => f.alone && !f.clearsState && !f.setup)) runs.push({ flows: [flow], env: own(flow), clearsState: false, alone: true, setup: null })
+  for (const flow of flows.filter((f) => f.setup && !f.clearsState)) plan([flow], { env: own(flow), setup: flow.setup })
+  for (const flow of flows.filter((f) => f.alone && !f.clearsState && !f.setup)) plan([flow], { env: own(flow), alone: true })
   const clearing = flows.filter((f) => f.clearsState)
-  if (clearing.length) runs.push({ flows: clearing, env: {}, clearsState: true, alone: false, setup: null })
+  if (clearing.length) plan(clearing, { clearsState: true })
   return runs
 }
 

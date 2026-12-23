@@ -15,7 +15,7 @@ const REDUCE_MOTION = ['com.apple.Accessibility', 'ReduceMotionEnabled']
 /** Where iOS keeps its answers to "Open in …?": who hands it the link (simctl, which Maestro's `openLink` runs) and the link's scheme, then the app that may have it. */
 const LINK_ANSWER = ['com.apple.launchservices.schemeapproval', 'com.apple.CoreSimulator.CoreSimulatorBridge-->codync-dev', IOS_APP]
 /** The first port of Maestro's iPhone drivers: below the ones the system hands out, away from the sandboxes' own. */
-const DRIVER_PORT = 28_100
+export const DRIVER_PORT = 28_100
 
 const run = promisify(execFile)
 const simctl = (...args) => run('xcrun', ['simctl', ...args], { encoding: 'utf8' })
@@ -54,17 +54,17 @@ const ADB_REACH = 300_000
 async function adbReachesAll(signal) {
   let silent = []
   await until(async () => {
-    signal?.throwIfAborted()
+    signal.throwIfAborted()
     const { stdout } = await run(adbPath(), ['devices'], { encoding: 'utf8' })
     silent = stdout.split('\n').slice(1).filter((line) => /\t(?!device$)/.test(line.trim())).map((line) => line.trim().replace('\t', ' '))
     return !silent.length
   }, { timeout: ADB_REACH, every: 500 }).catch((error) => {
-    throw silent.length && !signal?.aborted ? new Error(`adb doesn't reach ${silent.join(', ')}, and Maestro finds no phone at all until it does: stop or unplug that one.`) : error
+    throw silent.length && !signal.aborted ? new Error(`adb doesn't reach ${silent.join(', ')}, and Maestro finds no phone at all until it does: stop or unplug that one.`) : error
   })
 }
 
 /**
- * What points Maestro at this phone alone: its `--device` and the options with it. `lane` is a number no other run's
+ * What points Maestro at this phone alone: the options beside its `--device`. `lane` is a number no other run's
  * phone has.
  *
  * iPhone: the simulators share the Mac's network, so each driver gets a port of its own. A driver still there from a
@@ -79,10 +79,10 @@ export async function reach({ kind, id }, lane, signal) {
   if (kind === 'ios') {
     let port = DRIVER_PORT + lane
     while (await inUse(port)) port += 100
-    return { device: id, options: ['--driver-host-port', String(port)] }
+    return ['--driver-host-port', String(port)]
   }
   await adbReachesAll(signal)
-  return { device: id, options: ['--host', 'localhost'] }
+  return ['--host', 'localhost']
 }
 
 /**

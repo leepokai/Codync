@@ -67,10 +67,10 @@ export function runMaestro(bin, args, mark, signal) {
     }
     signal.addEventListener('abort', stop, { once: true })
     child.once('error', reject)
-    child.once('close', (code) => done({ passed: code === 0, up }))
-    child.once('close', () => {
+    child.once('close', (code) => {
       clearTimeout(killer)
       signal.removeEventListener('abort', stop)
+      done({ passed: code === 0, up })
     })
   }).finally(() => rmSync(home, { recursive: true, force: true }))
 }

@@ -15,8 +15,9 @@
 //
 // - Start as many of these as you like: each waits for its turn (maestro-queue.mjs) while another run is on its phones
 //   or its sandbox's host, or as many phones run flows as this computer carries.
-// - Each phone gets a Maestro process of its own, with its own port, home folder (sessions, driver files) and output
-//   folder in ~/.maestro/tests, so phones side by side share nothing. It is the Maestro tools/maestro.json names.
+// - Each phone gets a Maestro process of its own, with its own home folder (sessions, driver files) and output folder in
+//   ~/.maestro/tests, and on an iPhone its own driver port, so phones side by side share nothing. It is the Maestro
+//   tools/maestro.json names.
 // - Every flow gets the sandbox's HOST_PORT and HOST_TOKEN, and the stand-in agents its header names
 //   (`# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`): one Maestro `-e` holds one value for every
 //   flow of a run, so flows naming the same variable for different scripts (FIXTURE_AGENT) go in runs of their own.
@@ -85,31 +86,31 @@ export function outcomes(files, report, passed) {
   return named.map(({ flow }) => ({ flow, ok: false, unreported: true }))
 }
 
-/** How often Maestro may start before its driver counts as gone: a phone nobody reached yet isn't a flow that failed. */
+/** How often Maestro may start without getting to the phone: no flow ran, so none of them failed. */
 const STARTS = 3
 
 const shown = (args) => `maestro ${args.map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`
 
 /**
- * One Maestro on a phone for `files`. Resolves to whether they all `passed`, whether its driver came `up` at all, and its
+ * One Maestro on a phone for `files`. Resolves to whether they all `passed`, whether it got to the phone (`up`), and its
  * JUnit `report` (null when it wrote none).
  */
 async function maestroOn({ phone, lane, mark }, files, envArgs, { sandbox, bin, signal }) {
   signal.throwIfAborted()
   mustStillRun(phone)
-  const { device, options } = await reach(phone, lane, signal)
-  await endLeftover(device)
+  const options = await reach(phone, lane, signal)
+  await endLeftover(phone.id)
   await answerLinks(phone)
   const output = outputFolder(sandbox, phone)
   const report = join(output, 'report.xml')
-  const args = ['--device', device, ...options, 'test', '--debug-output', output, '--flatten-debug-output', '--format', 'junit', '--output', report, ...envArgs, ...files]
+  const args = ['--device', phone.id, ...options, 'test', '--debug-output', output, '--flatten-debug-output', '--format', 'junit', '--output', report, ...envArgs, ...files]
   console.log(`${mark}${shown(args)}`)
   const { passed, up } = await runMaestro(bin, args, mark, signal)
   // A stopped run's flows neither passed nor failed.
   signal.throwIfAborted()
   if (!passed) {
     console.log(`${mark}Maestro's log, report and screenshots: ${output}`)
-    await endLeftover(device)
+    await endLeftover(phone.id)
   }
   const text = existsSync(report) ? readFileSync(report, 'utf8') : null
   return { passed, up: up || text !== null, report: text }
@@ -126,7 +127,7 @@ async function drive(seat, files, envArgs, options) {
     // No flow ran, so that was none of their tries. The phone isn't booted again for it: a simulator that had only just
     // booted is what kept the driver from coming up (CI, 2026-12-22).
     for (let start = 2; !ended.up && start <= STARTS; start += 1) {
-      console.log(`\n${seat.mark}== Maestro's driver never came up: starting it again (${start} of ${STARTS})`)
+      console.log(`\n${seat.mark}== Maestro never got to the phone: starting it again (${start} of ${STARTS})`)
       ended = await maestroOn(seat, files, envArgs, options)
     }
     const { passed, report } = ended
@@ -137,9 +138,7 @@ async function drive(seat, files, envArgs, options) {
     // every run after it, pairing included) or one saying so. A fresh boot gives the next attempt or run a working one.
     if (needsReboot(left, reached, report)) await bootAgain(seat.phone)
     if (!left) return false
-    const failed = report ? failedFlows(report) : []
-    const again = files.filter((file) => failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml')))
-    if (again.length) files = again
+    files = files.filter((_, i) => !reached[i].ok)
     console.log(`\n${seat.mark}== Retrying ${files.map((f) => basename(f)).join(', ')}`)
   }
 }

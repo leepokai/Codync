@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileS
 import { createServer } from 'node:net'
 import { basename, dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
-import { reach, reduceMotionBack } from './maestro-phones.mjs'
+import { DRIVER_PORT, reach, reduceMotionBack } from './maestro-phones.mjs'
 import { driverLost, failedFlows, minuteLimit, needsReboot, outcomes, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
 import { computer, root, sandbox, skip } from './phone-stand-ins.mjs'
 import { until } from './until.mjs'
@@ -64,7 +64,7 @@ test('Reduce Motion goes back to what it was, unset included', () => {
 /** Holds a driver's port on a lane past those of real runs on this computer, and past one another copy of this test holds. */
 async function holdPort() {
   for (let lane = 10; ; lane += 1) {
-    const holder = createServer().listen(28_100 + lane, '127.0.0.1')
+    const holder = createServer().listen(DRIVER_PORT + lane, '127.0.0.1')
     if (await once(holder, 'listening').then(() => true, () => false)) return { lane, holder }
   }
 }
@@ -72,7 +72,7 @@ async function holdPort() {
 test('a port a killed driver still holds is passed over', async () => {
   const { lane, holder } = await holdPort()
   try {
-    assert.deepEqual(await reach({ kind: 'ios', id: 'udid' }, lane), { device: 'udid', options: ['--driver-host-port', String(28_200 + lane)] })
+    assert.deepEqual(await reach({ kind: 'ios', id: 'udid' }, lane), ['--driver-host-port', String(DRIVER_PORT + 100 + lane)])
   } finally {
     holder.close()
   }
@@ -192,13 +192,13 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     assert.match(said, /^\[android emulator-5554\] \[Passed\] flow/m)
   })
 
-  test('runs on different sandboxes go side by side, on ports of their own', async () => {
+  test('runs on different sandboxes go side by side, each iPhone on a port of its own', async () => {
     const mac = lab(['a', 'b', 'c'])
     const runs = [['a', 'ios'], ['b', 'ios'], ['c', 'android']].map(([name, phone]) => mac.run([...FLOW, '--name', name, '--phones', phone], HELD))
     await mac.started(3)
     mac.letGo()
     await Promise.all(runs.map(passes))
-    assert.equal(new Set(mac.runs().map((r) => r.port)).size, 3)
+    assert.equal(new Set(mac.runs().flatMap((r) => r.port ?? [])).size, 2)
   })
 
   test('a second run on a sandbox waits for the first, on its other phone too', async () => {

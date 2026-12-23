@@ -109,11 +109,11 @@ What still takes from the five: each push to `dev` that touches the host builds 
 Both phones' suites are split by how long each flow took before, and nobody edits a number.
 
 - **The split.** The job that builds the app plans it once per run (`tools/ci-burn-in.mjs`, `split` in `tools/maestro-times.mjs`): the longest flow first, each to the shard with the least so far. Each shard gets its flows by name, so all of them come from one plan and "Re-run failed jobs" repeats the same flows.
-- **The times.** `maestro-run.mjs --results` writes each flow's seconds, and after the shards the `times` job adds them to a small file, `flow-times.json`, in GitHub's cache (`flow-times-ios-…`, `flow-times-android-…`). It keeps the last five runs and only what passed; a flow counts with its median, so one slow machine doesn't move it. The nightly, pushes to `dev` and manual runs save it, pull requests only read it.
+- **The times.** `maestro-run.mjs --results` writes each flow's seconds, and after the shards the `times` job adds them to those of the runs before and uploads one small file, `flow-times.json` (artifact `flow-times-ios`, `flow-times-android`, kept 30 days). The next run's plan reads the newest from `dev`, `main` or its own branch (`tools/ci-e2e-times.sh`). The file keeps the last five runs and only what passed; a flow counts with its median, so one slow machine doesn't move it. The nightly, pushes to `dev` and manual runs write it, pull requests only read it.
 - **A new flow** counts as a middling one until a run has timed it.
-- **No times** (the cache is empty, evicted after a week without a run, or unreadable): the flows are dealt out in turn and the whole suite runs.
+- **No times** (no artifact yet, or an unreadable one): the flows are dealt out in turn and the whole suite runs.
 
-A cache and not an artifact of the last runs: reading another run's artifacts takes the `actions: read` permission, and a called workflow that asks for more than `main`'s nightly file grants stops the whole night at startup.
+An artifact and not GitHub's cache: the repository's 10 GB of caches fill up so fast that one saved at 19:53 UTC was gone by 22:00 (2026-12-23). The job's token reads it without the `actions: read` permission as long as the repository is public; asking for that permission would stop the whole night at startup, since `main`'s nightly file doesn't grant it.
 
 **What a split can't even out**: a flow that fails runs once more, after the simulator boots again. `tasks.yaml` alone takes 20 minutes on an iPhone, so its retry made one shard last 100 minutes on 2026-12-23. When a shard is late, look for a retry in its log first.
 

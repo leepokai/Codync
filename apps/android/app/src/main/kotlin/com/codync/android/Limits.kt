@@ -91,8 +91,8 @@ private fun CardRows.threadsRow(state: AppState, draft: BotDraft, change: (BotDr
     val count = draft.maxThreads ?: return
     val specific = count != UNLIMITED_THREADS
     row {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s12)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Text(tr("Threads at once"), style = Type.body, color = Palette.text)
                 Text(tr(if (specific) "At most this many run at once; the rest wait" else "Every task starts as soon as it's handed over"),
                     style = Type.caption, color = Palette.secondary)
@@ -159,7 +159,7 @@ internal fun CardRows.limitRow(spec: LimitSpec, limit: Limit, set: (Limit) -> Un
             SwitchRow(spec.title, spec.detail, limit.on, { set(limit.copy(on = it)) })
             AnimatedVisibility(limit.on, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
                 exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-                ValueRow(spec.label, Modifier.padding(top = 16.dp).semantics { testTagsAsResourceId = true }.testTag("limit-${spec.key}")) {
+                ValueRow(spec.label, Modifier.padding(top = Space.s16).semantics { testTagsAsResourceId = true }.testTag("limit-${spec.key}")) {
                     val at = limit.at.coerceIn(spec.min, spec.max)
                     Stepper(at / spec.step, spec.min / spec.step..spec.max / spec.step, { set(limit.copy(at = it * spec.step)) },
                         label = { limitValue(spec, it * spec.step) })
@@ -187,7 +187,7 @@ private fun CardRows.brakeRow(tag: String, title: String, detail: String, on: Bo
             SwitchRow(title, detail, on, setOn)
             if (percent != null) AnimatedVisibility(on, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
                 exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-                ValueRow("Starts at", Modifier.padding(top = 16.dp).semantics { testTagsAsResourceId = true }.testTag(tag)) {
+                ValueRow("Starts at", Modifier.padding(top = Space.s16).semantics { testTagsAsResourceId = true }.testTag(tag)) {
                     Stepper(percent / BRAKE_STEP, BRAKE_PERCENTS.first / BRAKE_STEP..BRAKE_PERCENTS.last / BRAKE_STEP,
                         { setPercent(it * BRAKE_STEP) }, label = { "${it * BRAKE_STEP}%" })
                 }

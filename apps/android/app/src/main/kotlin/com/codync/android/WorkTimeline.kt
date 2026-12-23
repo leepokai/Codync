@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.WorkTask
 import com.codync.android.core.workSections
@@ -38,12 +37,12 @@ import com.codync.android.design.*
                 openChat(reply.group)
             }) { GroupChatRow(reply, state.bots) }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s32)) {
             if (work.showsThreads(bot.groupChats.isNotEmpty())) {
                 val seats = work.threads.isNotEmpty() || work.free > 0
                 // Two cards under the one heading: the seats, then what runs beside them, dashed (each card only with
                 // rows; with no seats to list, the heading's own card is the dashed one).
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                     CardSection("Threads", style = if (seats) LocalCardStyle.current else CardStyle.Dashed, accessory = { Count("${work.inUse} / ${work.atOnce ?: "∞"}") }) {
                         if (seats) {
                             rows(work.threads, WorkRowList.Plain)

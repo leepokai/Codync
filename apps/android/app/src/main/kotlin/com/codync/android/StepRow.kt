@@ -81,23 +81,23 @@ internal fun subagentLine(d: JsonObject, tr: (String) -> String): String? {
     val d = entry.data
     var expanded by rememberSaveable { mutableStateOf(true) }
     when (entry.kind) {
-        "agent" -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        "agent" -> Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(tr("Said"), style = Type.caption2.bold, color = Palette.tertiary)
             MarkdownText(entry.text)
         }
         "thought" -> Disclosure(expanded, { expanded = !expanded }, label = {
             ThinkingOrb(size = 16.dp, color = Palette.secondary, animated = false)
-            Text(tr("Thinking"), Modifier.padding(start = 8.dp), style = Type.subheadline, color = Palette.secondary)
+            Text(tr("Thinking"), Modifier.padding(start = Space.s8), style = Type.subheadline, color = Palette.secondary)
         }) { SelectionContainer { Text(entry.text, style = Type.footnote, color = Palette.secondary) } }
         "tool" -> ToolRow(d)
-        "plan" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        "plan" -> Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 Symbol("checklist", size = 16.dp, tint = Palette.text)
                 Text(tr("Plan"), style = Type.subheadline.bold, color = Palette.text)
             }
             for (item in (d["entries"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }) {
                 val status = item.text("status")
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                     Symbol(when (status) { "completed" -> "checkmark.circle.fill"; "in_progress" -> "circle.dotted"; else -> "circle" }, size = 15.dp,
                         tint = if (status == "completed") Palette.accent else Palette.tertiary)
                     Text(item.text("content").orEmpty(), style = Type.footnote.copy(textDecoration = if (status == "completed") TextDecoration.LineThrough else null),
@@ -124,10 +124,10 @@ internal fun subagentLine(d: JsonObject, tr: (String) -> String): String? {
     val labeled = d.toolLabel?.let { tr(it.title) }
     val title = labeled ?: d.text("title") ?: "Tool"
     val label: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) { ToolMark(d, 15.dp, icon) }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                     Text(if (labeled == null && title == "Tool") tr("Tool") else title, Modifier.weight(1f, fill = false), style = Type.subheadline,
                         color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     RemoteComputerTag(d, Type.subheadline)
@@ -143,7 +143,7 @@ internal fun subagentLine(d: JsonObject, tr: (String) -> String): String? {
     }
     if (output.isEmpty() && diffs.isEmpty() && params == null) label()
     else Disclosure(expanded, { expanded = !expanded }, label = { label() }) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
             params?.let { ParamRows(it) }
             for (diff in diffs) DiffView(diff)
             if (output.isNotEmpty()) CodeBox(output)

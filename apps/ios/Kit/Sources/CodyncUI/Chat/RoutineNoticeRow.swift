@@ -10,13 +10,13 @@ struct RoutineNoticeRow: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Button {
                 Analytics.shared.capture(.routineNoticeOpened(count: count))
                 open()
             } label: {
                 Label { title } icon: { Image(systemName: "clock.arrow.circlepath") }
-                    .font(.footnote).foregroundStyle(Palette.secondary).padding(.vertical, 10)
+                    .font(.footnote).foregroundStyle(Palette.secondary).padding(.vertical, Space.s10)
             }
             .buttonStyle(.plain)
             if entry.data.retry == true {

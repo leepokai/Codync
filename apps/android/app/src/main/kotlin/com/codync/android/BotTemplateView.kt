@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.codync.android.core.BotDraft
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
@@ -34,15 +33,15 @@ import com.kyant.shapes.RoundedRectangle
     var copied by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ModalHeader("Create template")
-        Column(Modifier.weight(1f).padding(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Column(Modifier.weight(1f).padding(start = Space.s24, end = Space.s24, bottom = Space.s24), verticalArrangement = Arrangement.spacedBy(Space.s20)) {
             Text(draft.name, style = Type.subheadline, color = Palette.secondary)
             Text(tr("Copy this bot’s settings to reuse as a template. Conversation history and conversation ID are excluded."),
                 style = Type.callout, color = Palette.secondary)
-            SelectionContainer(Modifier.weight(1f).fillMaxWidth().clip(RoundedRectangle(12.dp)).background(Palette.surface)
-                .verticalScroll(rememberScrollState()).padding(16.dp)) {
-                Text(template, style = Type.system(12f).monospaced, color = Palette.text)
+            SelectionContainer(Modifier.weight(1f).fillMaxWidth().clip(RoundedRectangle(Radius.m)).background(Palette.surface)
+                .verticalScroll(rememberScrollState()).padding(Space.s16)) {
+                Text(template, style = Type.caption.monospaced, color = Palette.text)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
                 Text(tr("Includes workspace preferences and agent configuration."), Modifier.weight(1f), style = Type.caption, color = Palette.secondary)
                 PrimaryButton(if (copied) "Copied" else "Copy template") {
                     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(draft.name, template))

@@ -44,7 +44,7 @@ import com.kyant.shapes.Capsule
     var asked by remember { mutableStateOf<WorkTask?>(null) }
     ComposerCapsule(capsuleLabel(bot.work, translator()), modifier, end = 5.dp) { words ->
         Row(Modifier.weight(1f).plainButton(action = open).semantics(mergeDescendants = true) {},
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             WorkMark(words.mark)
             CapsuleLine(tr("Work"), words.text, Modifier.weight(1f, fill = false))
             words.since?.let { Elapsed(it) }
@@ -71,9 +71,9 @@ import com.kyant.shapes.Capsule
     AnimatedVisibility(label != null, modifier, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
         val words = shown ?: return@AnimatedVisibility
-        Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().glass(Capsule())
-            .padding(start = 14.dp, end = end, top = 5.dp, bottom = 5.dp).heightIn(min = 36.dp).then(row),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { content(words) }
+        Row(Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s8).fillMaxWidth().glass(Capsule())
+            .padding(start = Space.s14, end = end, top = Space.s4, bottom = Space.s4).heightIn(min = 36.dp).then(row),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) { content(words) }
     }
 }
 

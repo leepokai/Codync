@@ -58,7 +58,7 @@ function AttachmentCard({ file, menu }: { file: Attachment; menu?: MessageMenu }
     <>
       <HStack gap={8} className="attachment-file" onContextMenu={context.onContextMenu}>
         <Icon name={attachmentSymbol(file.name)} size={16} color="var(--secondary)" />
-        <VStack gap={1} shrink>
+        <VStack gap={2} shrink>
           <Text size="subheadline" tone="text" truncate className="attachment-file-name">{file.name}</Text>
           <Text size="caption2" tone="tertiary">{byteCount(file.size)}</Text>
         </VStack>

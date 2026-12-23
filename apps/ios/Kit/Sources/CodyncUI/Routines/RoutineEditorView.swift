@@ -101,7 +101,7 @@ struct RoutineEditorView: View {
     /// Three groups, as on the desktop: what it does, when it runs (with the host's reading of it under the group),
     /// and how a run works.
     private var form: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: Space.s24) {
             CardSection {
                 TextField("Name", text: $name, prompt: Text(L10n.tr("Name")).foregroundStyle(Palette.tertiary))
                     .textFieldStyle(.plain).font(.body.weight(.medium)).focused($typing)
@@ -110,13 +110,13 @@ struct RoutineEditorView: View {
                           axis: .vertical)
                     .textFieldStyle(.plain).lineLimit(3...8).focused($typing)
             }
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Space.s10) {
                 CardSection("When to run") {
                     SegmentedChoice(selection: $schedule.kind, options: options.map { (id: $0.0, label: $0.1) })
                     if loaded { triggerRows }
                     else { Label(L10n.tr("Loading schedule…"), systemImage: "clock").foregroundStyle(Palette.secondary) }
                 }
-                if loaded { triggerNote.padding(.horizontal, 2) }
+                if loaded { triggerNote.padding(.horizontal, Space.s2) }
             }
             CardSection("Run settings") {
                 if model.hello?.routineFolder == true { folderRow }
@@ -127,18 +127,18 @@ struct RoutineEditorView: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 4)
-        .padding(.bottom, 20)
+        .padding(.horizontal, Space.s16)
+        .padding(.top, Space.s4)
+        .padding(.bottom, Space.s20)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The folder its runs work in, each in a thread of its own: the bot's own unless one is chosen.
     private var folderRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Button { pickingFolder = true } label: {
                 ValueRow("Folder", detail: folder ?? "Each run works here in a thread of its own.") {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Space.s6) {
                         Text(folder?.folderName ?? L10n.tr("Bot's folder")).lineLimit(1)
                         Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.tertiary)
                     }
@@ -151,7 +151,7 @@ struct RoutineEditorView: View {
                 IconButton("Use the bot's folder", systemImage: "xmark.circle") {
                     withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { folder = nil }
                 }
-                .padding(.trailing, -8)
+                .padding(.trailing, -Space.s8)
                 .transition(.opacity)
             }
         }
@@ -257,7 +257,7 @@ struct RoutineEditorView: View {
 
     /// Cron written directly, with its five fields' order under it.
     private var cronRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s6) {
             TextField("Cron", text: $schedule.expression, prompt: Text(verbatim: "0 9 * * 1-5").foregroundStyle(Palette.tertiary))
                 .textFieldStyle(.plain).font(.body.monospaced()).autocorrectionDisabled().plainTextInput().focused($typing)
             Text(L10n.tr("minute  hour  day  month  weekday")).font(.caption.monospaced()).foregroundStyle(Palette.tertiary)
@@ -267,7 +267,7 @@ struct RoutineEditorView: View {
     private var zoneRow: some View {
         Button { pickingZone = true } label: {
             ValueRow("Time zone") {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s6) {
                     Text(schedule.zone).lineLimit(1).truncationMode(.middle)
                     Text(TimeZones.offset(schedule.zone)).foregroundStyle(Palette.tertiary)
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.tertiary)
@@ -285,7 +285,7 @@ struct RoutineEditorView: View {
             Text(previewError).font(.caption).foregroundStyle(Palette.danger)
                 .fixedSize(horizontal: false, vertical: true)
         } else if let preview {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr(preview.summary)).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text)
                 if let next = preview.nextRunAt {
                     Text(scheduleNextLine(next)).font(.caption).monospacedDigit().foregroundStyle(Palette.tertiary)
@@ -302,7 +302,7 @@ struct RoutineEditorView: View {
     }
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s12) {
             if previewError != nil {
                 Button(L10n.tr("Check schedule again")) { Task { await checkSchedule() } }
                     .buttonStyle(.plain).disabled(model.isOffline)
@@ -327,11 +327,11 @@ struct RoutineEditorView: View {
                 Text(L10n.tr("Enter a name and instruction above to save."))
                     .font(.caption).foregroundStyle(Palette.secondary)
             }
-            HStack(spacing: 16) { routineActions; saveButton }
+            HStack(spacing: Space.s16) { routineActions; saveButton }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 28)
+        .padding(.horizontal, Space.s16)
+        .padding(.top, Space.s12)
+        .padding(.bottom, Space.s24)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.background)
     }
@@ -354,7 +354,7 @@ struct RoutineEditorView: View {
 
     private var saveButton: some View {
         Button(action: save) {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 if busy { Spinner() }
                 Text(L10n.tr(busy ? "Saving…" : routine == nil ? "Create routine" : "Save changes"))
                     .fixedSize(horizontal: false, vertical: true)

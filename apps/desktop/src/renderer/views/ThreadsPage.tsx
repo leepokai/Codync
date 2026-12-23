@@ -108,7 +108,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   )
   // Grouped by status, each heading also counts its threads.
   const byStatus = grouping === 'status'
-  const label = (title: string, count?: number) => <HStack gap={5} className="thread-label">
+  const label = (title: string, count?: number) => <HStack gap={6} className="thread-label">
     <Text size="caption" tone="tertiary" grow>{tr(title)}</Text>
     {count === undefined ? null : <Text size="caption" tone="tertiary" tabular>{count}</Text>}
   </HStack>

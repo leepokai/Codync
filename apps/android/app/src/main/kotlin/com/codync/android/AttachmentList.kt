@@ -39,12 +39,12 @@ import kotlinx.coroutines.withContext
  *  has no bubble to carry the menu). */
 @Composable internal fun AttachmentList(attachments: List<Attachment>, botId: String, menu: MessageMenu, state: AppState, store: AppStore) {
     var viewing by remember { mutableStateOf<Attachment?>(null) }
-    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         for (file in attachments) {
             // The tap is the picture's own button: the chat's tap-to-dismiss-keyboard takes a tap the menu's hold would leave.
             if (file.isImage) Box(Modifier.contextActions(reactions = menu.reactions) { menu.items(imageCopyItems(store, file.imageSource(botId, store))) }) {
                 AttachmentImage(file, botId, 720, state, store, Modifier.sizeIn(maxWidth = 220.dp, maxHeight = 280.dp)
-                    .clip(RoundedRectangle(16.dp)).plainButton { viewing = file }.semantics { contentDescription = file.name })
+                    .clip(RoundedRectangle(Radius.l)).plainButton { viewing = file }.semantics { contentDescription = file.name })
             } else AttachmentCard(file, menu)
         }
     }
@@ -53,11 +53,11 @@ import kotlinx.coroutines.withContext
 
 @Composable private fun AttachmentCard(file: Attachment, menu: MessageMenu) {
     val context = LocalContext.current
-    Row(Modifier.clip(RoundedRectangle(16.dp)).contextActions(reactions = menu.reactions) { menu.items(listOf(nameCopyItem(context, file.name))) }
+    Row(Modifier.clip(RoundedRectangle(Radius.l)).contextActions(reactions = menu.reactions) { menu.items(listOf(nameCopyItem(context, file.name))) }
         .background(Palette.bubbleUser).semantics(mergeDescendants = true) { }
-        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        .padding(horizontal = Space.s12, vertical = Space.s8), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Symbol(AttachmentIcon.symbol(file.name), size = 19.dp, tint = Palette.secondary)
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(file.name, style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             Text(formatBytes(file.size), style = Type.caption2, color = Palette.tertiary)
         }
@@ -106,7 +106,7 @@ internal fun SharedFile.imageSource(entryId: String, store: AppStore) = ImageSou
 
 /** Where a picture shows until it's here. */
 @Composable internal fun ImagePlaceholder(modifier: Modifier = Modifier) {
-    Box(modifier.size(160.dp, 120.dp).clip(RoundedRectangle(16.dp)).background(Palette.bubbleUser), contentAlignment = Alignment.Center) {
+    Box(modifier.size(160.dp, 120.dp).clip(RoundedRectangle(Radius.l)).background(Palette.bubbleUser), contentAlignment = Alignment.Center) {
         Symbol("photo", size = 20.dp, tint = Palette.tertiary)
     }
 }

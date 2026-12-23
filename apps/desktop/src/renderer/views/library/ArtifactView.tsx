@@ -116,7 +116,7 @@ function ArtifactTitle({ artifact, onError, onDone }: { artifact: Artifact; onEr
   }
   return (
     <Action className="title-pill" title={tr('Rename artifact')} onClick={() => setEditing(true)}>
-      <HStack as="span" gap={7}>
+      <HStack as="span" gap={8}>
         <Icon name="chart.bar.doc.horizontal" size={16} color="var(--secondary)" />
         <Text size="body" weight="medium" tone="text" truncate>{artifact.title}</Text>
       </HStack>

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type ComponentPropsWithRef, type CSSProperties, type ReactNode } from 'react'
+import { space, type Space } from '../lib/design-values'
 import './page-frame.css'
 
 // The one way to build a page whose content scrolls under a header (docs/guides/desktop-styles.md#pages): what scrolls
@@ -60,10 +61,10 @@ export function ListFrame({ width, header, children }: { width: number; header: 
 export function ScrollPage({ as = 'div', className, gap, align, ...rest }: {
   as?: 'div' | 'pre'
   className: string
-  gap?: number
+  gap?: Space
   align?: CSSProperties['alignItems']
 } & Omit<ComponentPropsWithRef<'div'>, 'className' | 'style'>) {
   // The element only changes the tag; the props are a div's either way.
   const Tag = as as 'div'
-  return <Tag className={`${gap === undefined ? '' : 'vstack '}${className} scroll-edges`} style={{ gap, alignItems: align }} {...rest} />
+  return <Tag className={`${gap === undefined ? '' : 'vstack '}${className} scroll-edges`} style={{ gap: gap && space(gap), alignItems: align }} {...rest} />
 }

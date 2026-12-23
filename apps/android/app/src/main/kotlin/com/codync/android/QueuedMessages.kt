@@ -66,14 +66,14 @@ internal val AppState.supportsQueueActions: Boolean
     AnimatedVisibility(entries.isNotEmpty(), modifier, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
         // A long queue scrolls, so every row stays in reach and the chat keeps its room.
-        Column(Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(Palette.surface).animateContentSize(Motion.layoutSize),
+        Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).animateContentSize(Motion.layoutSize),
             horizontalAlignment = Alignment.CenterHorizontally) {
             if (scroll.canScrollForward || scroll.canScrollBackward) {
                 val count = "${tr("Queued")} · ${shown.size}"
-                Text(if (scroll.canScrollForward) "$count ↓" else count, Modifier.padding(top = 4.dp),
+                Text(if (scroll.canScrollForward) "$count ↓" else count, Modifier.padding(top = Space.s4),
                     style = Type.caption, color = Palette.secondary)
             }
-            Column(Modifier.heightIn(max = 190.dp).verticalScroll(scroll).padding(vertical = 2.dp)) {
+            Column(Modifier.heightIn(max = 190.dp).verticalScroll(scroll).padding(vertical = Space.s2)) {
                 for (entry in shown) key(entry.id) {
                     QueuedRow(entry, actions, steering = queuedKey(entry) in state.busy || entry.isSteering, steer = { steer(entry) }, remove = { remove(entry) },
                         edit = edits?.let { { it(entry) } })
@@ -85,14 +85,14 @@ internal val AppState.supportsQueueActions: Boolean
 
 @Composable private fun QueuedRow(entry: Entry, actions: Boolean, steering: Boolean, steer: () -> Unit, remove: () -> Unit,
     edit: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = Space.s14, end = Space.s4), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
         val files = entry.attachments
         // Its files show as a symbol, and by name when it has no words.
         if (files.isNotEmpty()) Symbol(if (files.all { it.isImage }) "photo" else "doc", size = 13.dp, tint = Palette.secondary,
-            modifier = Modifier.padding(end = 4.dp))
+            modifier = Modifier.padding(end = Space.s4))
         val text = entry.replyQuote.text.ifEmpty { files.joinToString(", ") { it.name } }
-        Text(messagePreview(text), Modifier.weight(1f).padding(vertical = if (actions) 0.dp else 9.dp),
+        Text(messagePreview(text), Modifier.weight(1f).padding(vertical = if (actions) 0.dp else Space.s8),
             style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (actions) {
             if (edit != null) IconButton("Edit", "pencil", enabled = !steering, action = edit)

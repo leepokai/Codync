@@ -19,7 +19,7 @@ struct StepRow: View {
         let d = entry.data
         switch entry.kind {
         case "agent":
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Space.s4) {
                 Text(L10n.tr("Said")).font(.caption2.bold()).foregroundStyle(Palette.tertiary)
                 MarkdownText(d.text ?? "")
             }
@@ -34,7 +34,7 @@ struct StepRow: View {
         case "tool":
             ToolRow(data: d)
         case "plan":
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.s6) {
                 Label(L10n.tr("Plan"), systemImage: "checklist").font(.subheadline.bold())
                 ForEach(Array((d.entries ?? []).enumerated()), id: \.offset) { _, item in
                     Label {
@@ -87,7 +87,7 @@ private struct ToolRow: View {
     var body: some View {
         if hasBody {
             Disclosure(isExpanded: $expanded) {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Space.s8) {
                     if let params = data.toolParams { ToolParams(params: params) }
                     ForEach(data.diffs ?? [], id: \.self) { DiffView(diff: $0) }
                     if let out = data.output, !out.isEmpty { CodeBox(text: out) }
@@ -100,10 +100,10 @@ private struct ToolRow: View {
 
     private var label: some View {
         let title = ToolLabels.title(data) ?? data.title ?? "Tool"
-        return HStack(spacing: 8) {
+        return HStack(spacing: Space.s8) {
             ToolMark(data: data, fallback: icon, size: 14).frame(width: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.s2) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s6) {
                     Text(title == "Tool" ? L10n.tr("Tool") : title).font(.subheadline).foregroundStyle(Palette.text).lineLimit(2)
                     // A remote tool's call names the other computer it ran on.
                     if let computer = data.remoteComputer {
@@ -114,7 +114,7 @@ private struct ToolRow: View {
                     Text(line).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
                 }
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: Space.s4)
             switch data.status {
             case "completed": Image(systemName: "checkmark").foregroundStyle(Palette.accent)
             case "failed": Image(systemName: "xmark").foregroundStyle(Palette.danger)

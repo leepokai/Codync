@@ -32,7 +32,7 @@ struct PullIndicator: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(8)
+        .padding(Space.s8)
         .opacity(pull.refreshing ? 1 : min(1, pull.progress * 2))
         .allowsHitTesting(false)
     }

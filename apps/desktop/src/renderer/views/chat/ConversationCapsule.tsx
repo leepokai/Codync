@@ -76,13 +76,13 @@ export function ConversationHeader({ conversation }: { conversation: Bot }) {
   const name = (text: string) => <Text size="body" weight="medium" tone="text" truncate title={text}>{text}</Text>
   const [left, right] = sides ?? []
   return (
-    <HStack as="span" gap={7} className="conversation-header">
+    <HStack as="span" gap={8} className="conversation-header">
       {left && right ? (
         <span className="conversation-sides">
-          <HStack as="span" gap={7}>{left.bot ? <PartyMark bot={left.bot} size={18} /> : null}{name(left.name)}</HStack>
+          <HStack as="span" gap={8}>{left.bot ? <PartyMark bot={left.bot} size={18} /> : null}{name(left.name)}</HStack>
           <Text size="body" tone="tertiary">⇄</Text>
           {/* Both of one bot: its avatar is there already. */}
-          <HStack as="span" gap={7}>{right.bot && right.bot !== left.bot ? <PartyMark bot={right.bot} size={18} /> : null}{name(right.name)}</HStack>
+          <HStack as="span" gap={8}>{right.bot && right.bot !== left.bot ? <PartyMark bot={right.bot} size={18} /> : null}{name(right.name)}</HStack>
         </span>
       ) : name(conversation.name)}
       <LevelMark level={conversation.conversation?.level} />

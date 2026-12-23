@@ -70,7 +70,7 @@ function ScreenPreview({ store, bot }: { store: BotStore; bot: Bot }) {
   const live = session?.phase.kind === 'live'
   usePauseWhenIdle(live, () => setPrompt('paused'), 'bot_computer')
   return (
-    <div ref={area} className="computer-tab-screen">
+    <div ref={area} className="computer-tab-screen on-black">
       <video ref={video} className="screen-viewer-video" autoPlay muted playsInline hidden={!session?.video} />
       {asking ? <ScreenPrompt compact kind={asking} onClick={() => setPrompt(null)} /> : null}
       {notice ? <Notice {...notice} compact /> : null}

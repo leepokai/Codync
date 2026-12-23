@@ -315,7 +315,7 @@ function Note({ icon, title, detail }: { icon: string; title: string; detail: st
     <CardSection>
       <HStack gap={12} align="flex-start" className="routine-note">
         <Icon name={icon} size={13} color="var(--secondary)" className="routine-note-icon" />
-        <VStack gap={3}>
+        <VStack gap={2}>
           <Text size="callout" weight="medium" tone="text">{title}</Text>
           <Text size="callout" tone="secondary">{detail}</Text>
         </VStack>

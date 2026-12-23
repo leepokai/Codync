@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.Fallback
 import com.codync.android.core.Login
@@ -18,7 +17,7 @@ import com.codync.android.design.*
     run: RunControls? = null, chooseAgent: (Login) -> Unit) {
     val rest = bot?.restOf(agent.login)
     Field(title) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             AgentModelPicker(state, store::agentModels, agent.backend, agent.model, agent.modelOptions, run?.fast == true, null,
                 { model, options -> edit(agent.copy(model = model, modelOptions = options)) }, run?.setFast, agents = pickerSeats(agentBackends(state), agent.login),
                 chooseAgent = chooseAgent, mode = run?.mode, setMode = run?.setMode, compaction = run?.compaction,

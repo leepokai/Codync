@@ -6,16 +6,16 @@ struct CallSearchView: View {
     let result: CallSearchResult
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             Text(L10n.tr("Google Search")).font(.caption.weight(.semibold))
             if !result.text.isEmpty {
                 ScrollView { Text(result.text).font(.footnote).frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxHeight: 100)
             }
-            SearchSuggestionsHTML(html: result.html).frame(height: 120).clipShape(RoundedRectangle(cornerRadius: 8))
+            SearchSuggestionsHTML(html: result.html).frame(height: 120).clipShape(RoundedRectangle(cornerRadius: Radius.s))
         }
-        .padding(12)
-        .background(Palette.background, in: RoundedRectangle(cornerRadius: 16))
+        .padding(Space.s12)
+        .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.l))
     }
 }
 

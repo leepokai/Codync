@@ -4,7 +4,7 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 8px 4px 0 10px;
+  padding: var(--space-8) var(--space-4) 0 var(--space-10);
 }
 .terminal-tab-surface {
   flex: 1;
@@ -20,6 +20,6 @@
 .terminal-tab-ended {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 6px 10px 0;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-6) var(--space-10) 0;
 }

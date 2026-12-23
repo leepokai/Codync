@@ -1,3 +1,7 @@
+---
+description: "Read before you add, rotate or delete a key, or when one leaks or is lost: where it lives and what it does."
+---
+
 # Secrets
 
 Every key the project uses: where it lives, what it does, and what to do when it leaks or is lost. The repository is
@@ -5,6 +9,18 @@ public, so this page holds names and purposes only. Values, where backups are ke
 cloud computer never go here: they stay in the git-ignored `.env.<env>` files (as values or comments) or the owner's
 password manager. Publishable keys (Clerk `pk_…`) and the public halves of signing keys are configuration, not
 secrets.
+
+## Contents
+
+- [Rules](#rules)
+- [Cloud: Cloudflare Worker (`cloud/`)](#cloud-cloudflare-worker-cloud)
+- [Push relay (`relay/`)](#push-relay-relay)
+- [Discord Cloudflare Worker (`discord/`)](#discord-cloudflare-worker-discord)
+- [GitHub Actions (`leepokai/Codync`)](#github-actions-leepokaicodync)
+- [GitHub environments `dev` and `main`](#github-environments-dev-and-main)
+- [GitHub environment `agent-upstream`](#github-environment-agent-upstream)
+- [Sign-in providers (in Clerk)](#sign-in-providers-in-clerk)
+- [Local files](#local-files)
 
 ## Rules
 

@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Doubao misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Doubao
 
 Rules: [README](README.md).

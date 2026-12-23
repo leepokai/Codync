@@ -1,3 +1,7 @@
+---
+description: Read on 2026-12-27, for the checklist that decides what the review flow keeps, or when you ask why the flow is as it is.
+---
+
 # Review flow: retrospective on 2026-12-27
 
 Written 2026-12-13. The review flow runs as it is for two weeks. On **2026-12-27**, go through the checklist below and

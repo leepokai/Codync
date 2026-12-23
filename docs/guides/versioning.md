@@ -1,3 +1,7 @@
+---
+description: Read before you bump the version, or when you ask whether a change needs a bump and which one.
+---
+
 # Versioning
 
 When a change bumps the version, which bump, and how. How a release then goes out: [GitHub releases](development.md#github-releases).

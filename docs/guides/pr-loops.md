@@ -1,3 +1,7 @@
+---
+description: Read when you ask what a pull request into `dev` goes through until it merges, which jobs run when, and who decides each step.
+---
+
 # Pull request loops: review, then the final gate
 
 How a pull request into `dev` goes from open to merged: an inner loop of reviews, round after round until no real finding is left, then an outer loop, the final gate, which runs the slow jobs once on the settled head. This page is the model. The [after-code-change](after-code-change.md) workflow, its [Codex skill](../../.agents/skills/after-code-change/SKILL.md), the merge gate (`tools/pr-gate.py`) and the CI workflows implement it as written here. A release pull request into `main` is outside it: it runs everything on every push ([GitHub releases](development.md#github-releases)).
@@ -23,6 +27,14 @@ flowchart TD
     result -- "failed again, or a fast check failed" --> realfix["Fix it, push once:<br/>the push takes the label off"]
     realfix --> inner
 ```
+
+## Contents
+
+- [Why](#why)
+- [The inner loop: review](#the-inner-loop-review)
+- [The outer loop: final gate](#the-outer-loop-final-gate)
+- [Which jobs run when](#which-jobs-run-when)
+- [Who decides each step](#who-decides-each-step)
 
 ## Why
 

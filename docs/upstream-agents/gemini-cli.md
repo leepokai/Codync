@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Gemini CLI misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Gemini CLI
 
 Rules: [README](README.md).

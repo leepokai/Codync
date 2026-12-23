@@ -1,3 +1,7 @@
+---
+description: Read before you change artifacts or the Library, or when a bot's HTML page doesn't open, update or show in an app.
+---
+
 # Artifacts and the Library
 
 An artifact is a self-contained HTML document a bot makes for the user to read as a whole or come back to: a report,
@@ -5,6 +9,12 @@ a plan, a comparison, a tracker, a dashboard (Grok Bot's Pages, on the user's ow
 the host keeps it; every app shows it as a card in the chat and opens it full size. A chat's **Library** (Grok Bot's)
 holds everything made or shared there: its artifacts, the files and images the bot shared, and the ones the user sent.
 Asked to change an artifact, the bot publishes it again under the same id, and every open copy shows the new one.
+
+## Contents
+
+- [Bots](#bots)
+- [Host](#host)
+- [Apps](#apps)
 
 ## Bots
 

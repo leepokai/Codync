@@ -1,23 +1,30 @@
 // The shape of `docs/` (docs/guides/writing-docs.md): every page opens with a frontmatter `description` that says when
-// to read it, stays within TOKEN_LIMIT, and is linked from the page above it; every link into `docs/` finds its page and
-// heading. Read from the text alone, so repo-lint checks it on every pull request and commit.
+// to read it, stays under TOKEN_LIMIT and LINE_LIMIT, opens with its contents when it is long, and is linked from the page
+// above it; every link into `docs/` finds its page and heading. Read from the text alone, so repo-lint checks it on every
+// pull request and commit. The numbers are the ones Anthropic publishes for Agent Skills (the guide has the sources).
+//
+//   node tools/docs-pages.mjs --contents [page…]   # writes the contents of these long pages, or of every one
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { posix } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-/** The most tokens a page holds, its frontmatter included. */
-export const TOKEN_LIMIT = 1000
+/** A page stays under this many tokens, its frontmatter included, and under this many lines. */
+export const TOKEN_LIMIT = 5000
+export const LINE_LIMIT = 500
 /** The most tokens of a `description`: one is read for every page of a folder. */
-const DESCRIPTION_LIMIT = 50
+const DESCRIPTION_LIMIT = 100
+/** A page with more lines than this opens with its contents, so that a reader who takes only its first lines sees all of it. */
+const CONTENTS_FROM = 100
 /** The pages that broke the rules when they came in. The list only gets shorter. */
 export const LONG_PAGES = 'tools/docs-long-pages.txt'
 /** What a listed page may gain: a link to the new page that holds the addition, or a corrected link or word. */
 const ROOM_FOR_A_LINK = 40
 /** Listed pages that may still grow: tables another rule asks for a row in, in the change that makes it true. */
-const MAY_GROW = [
-  /^docs\/reference\/analytics-events\.md$/, // A new event (`analytics-catalogue`).
-  /^docs\/reference\/compatibility\.md$/, // A raised `MIN_APP` or `MIN_HOST`.
-  /^docs\/reference\/secrets\.md$/, // A new key.
-  /^docs\/upstream-agents\//, // An agent's bug (host/AGENTS.md).
-]
+const MAY_GROW = new Set([
+  'docs/reference/analytics-events.md', // A new event (`analytics-catalogue`).
+  'docs/reference/compatibility.md', // A raised `MIN_APP` or `MIN_HOST`.
+])
 const PAGES = ['docs/**/*.md']
 
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u
@@ -49,9 +56,16 @@ const descriptionProblem = (text) => {
   return tokens > DESCRIPTION_LIMIT ? `its description is ${tokens} tokens (limit ${DESCRIPTION_LIMIT})` : undefined
 }
 
+const lineCount = (text) => text.replace(/\n$/, '').split('\n').length
+
 const pageProblems = (text) => {
   const tokens = estimateTokens(text)
-  return [descriptionProblem(text), tokens > TOKEN_LIMIT ? `${tokens} tokens (limit ${TOKEN_LIMIT})` : undefined].filter(Boolean)
+  const lines = lineCount(text)
+  return [
+    descriptionProblem(text),
+    tokens >= TOKEN_LIMIT ? `${tokens} tokens (it stays under ${TOKEN_LIMIT})` : undefined,
+    lines >= LINE_LIMIT ? `${lines} lines (it stays under ${LINE_LIMIT})` : undefined,
+  ].filter(Boolean)
 }
 
 const listed = (text) => new Set((text ?? '').split('\n').filter((line) => line && !line.startsWith('#')))
@@ -62,11 +76,13 @@ export const docsPages = (src) => {
   const findings = src.list(PAGES).flatMap((file) => {
     const text = src.read(file)
     const problems = pageProblems(text)
+    // Only on a page the change touches: a section that reached dev beside this rule turns no one else's check red.
+    if (!list.has(file) && src.base?.changed(file)) problems.push(...contentsProblems(text))
     if (!list.has(file)) return problems.map((problem) => `${file}: ${problem}`)
     if (!problems.length) return [`${file}: complies now, so take its line out of ${LONG_PAGES}`]
     const before = src.base?.before(file)
     const [was, is] = [before === undefined ? Infinity : bodyTokens(before), bodyTokens(text)]
-    return is > was + ROOM_FOR_A_LINK && !MAY_GROW.some((page) => page.test(file)) ? [`${file}: grew from ${was} to ${is} tokens (${ROOM_FOR_A_LINK} are left for a link)`] : []
+    return is > was + ROOM_FOR_A_LINK && !MAY_GROW.has(file) ? [`${file}: grew from ${was} to ${is} tokens (${ROOM_FOR_A_LINK} are left for a link)`] : []
   })
   const all = new Set(src.tree(PAGES))
   for (const file of list) if (!all.has(file)) findings.push(`${LONG_PAGES}: ${file} is gone, so take out its line`)
@@ -112,6 +128,40 @@ const anchorsOf = (text) => {
     anchors.add(count ? `${anchor}-${count}` : anchor)
   }
   return anchors
+}
+
+const CONTENTS = '## Contents'
+/** The page's sections (`##`), as `[line number, heading, anchor]`, the contents aside. */
+const sectionsOf = (text) => proseLines(text)
+  .filter(([, line]) => /^## /.test(line) && line.trim() !== CONTENTS)
+  .map(([number, line]) => [number, line.slice(3).trim()])
+  .map(([number, heading]) => [number, heading.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1'), anchorOf(heading)])
+
+/** What the contents of a long page lack: themselves, or a section. */
+const contentsProblems = (text) => {
+  const sections = sectionsOf(text)
+  if (lineCount(text) <= CONTENTS_FROM || !sections.length) return []
+  const lines = text.split('\n')
+  const start = lines.indexOf(CONTENTS)
+  if (start < 0 || start >= sections[0][0]) return [`over ${CONTENTS_FROM} lines and doesn't open with its contents`]
+  const listed = lines.slice(start, sections[0][0] - 1).join('\n')
+  return sections.filter(([, , anchor]) => !listed.includes(`](#${anchor})`)).map(([, heading]) => `its contents lack "${heading}"`)
+}
+
+/** The page with its contents written, or written again, above its first section. */
+export const withContents = (text) => {
+  const sections = sectionsOf(text)
+  if (!sections.length) return text
+  const lines = text.split('\n')
+  const old = lines.indexOf(CONTENTS)
+  if (old >= 0) {
+    // Only its links: any other text under the heading is the page's own.
+    const next = lines.findIndex((line, i) => i > old && line.trim() && !/^- \[.*\]\(#/.test(line))
+    lines.splice(old, next - old)
+  }
+  const first = lines.findIndex((line) => /^## /.test(line))
+  lines.splice(first, 0, CONTENTS, '', ...sections.map(([, heading, anchor]) => `- [${heading}](#${anchor})`), '')
+  return lines.join('\n')
 }
 
 /** The relative links of a page, as `[line number, target]`. */
@@ -186,3 +236,20 @@ export const docsLinks = (src) => {
   }
   return [...new Set(findings)]
 }
+
+const main = () => {
+  const [flag, ...pages] = process.argv.slice(2)
+  if (flag !== '--contents') {
+    console.error('usage: node tools/docs-pages.mjs --contents [page…]')
+    process.exit(2)
+  }
+  const list = listed(existsSync(LONG_PAGES) ? readFileSync(LONG_PAGES, 'utf8') : '')
+  const all = () => execFileSync('git', ['ls-files', ...PAGES.map((path) => `:(glob)${path}`)], { encoding: 'utf8' }).split('\n')
+    .filter((file) => file && !list.has(file) && contentsProblems(readFileSync(file, 'utf8')).length)
+  for (const file of pages.length ? pages : all()) {
+    writeFileSync(file, withContents(readFileSync(file, 'utf8')))
+    console.log(file)
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main()

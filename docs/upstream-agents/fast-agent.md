@@ -1,3 +1,7 @@
+---
+description: Read when a bot on fast-agent misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # fast-agent
 
 | Defect | Codync's patch | Upstream | Drop when |

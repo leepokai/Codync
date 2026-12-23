@@ -1,6 +1,19 @@
+---
+description: Read before you test the relay, account approval or anything else that goes through Cloudflare, or when that path fails.
+---
+
 # Testing the Cloudflare path
 
 The remote channel, account approval and relay implementation exist. You can begin testing the **development** path after the prerequisites below. A successful iOS build/install is not an end-to-end relay result. See [environments](environments-and-deployment.md).
+
+## Contents
+
+- [Which cloud a change is tested on](#which-cloud-a-change-is-tested-on)
+- [Prerequisites](#prerequisites)
+- [Prove traffic uses the relay](#prove-traffic-uses-the-relay)
+- [Scenario checklist](#scenario-checklist)
+- [Repeatable local integration](#repeatable-local-integration)
+- [Troubleshooting](#troubleshooting)
 
 ## Which cloud a change is tested on
 

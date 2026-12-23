@@ -1,3 +1,7 @@
+---
+description: Read before you plan from the roadmap, or give an issue or pull request its priority, record or owner.
+---
+
 # Roadmap, issue and PR maintenance
 
 Status: planning practice, 2026-11-13. This guide makes the [roadmap](../roadmap.md) actionable.

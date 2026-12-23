@@ -1,3 +1,7 @@
+---
+description: Read when a bot on OpenCode misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # OpenCode
 
 Rules: [README](README.md).

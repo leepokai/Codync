@@ -101,6 +101,12 @@ const elementScreenshot = {
   message: 'Use shoot(locator, path) from e2e/sandbox.ts: locator.screenshot() resizes the app to an element that does not fit the window, and a stuck capture leaves it that size for the next specs (docs/guides/test-stack.md#flaky-specs).',
 }
 
+// A picture of another size than the window has Chromium resize the page to it first.
+const clippedScreenshot = {
+  selector: "CallExpression[callee.property.name='screenshot'] Property[key.name='clip']",
+  message: 'Use shoot(locator, path) from e2e/sandbox.ts: a clip resizes the page to the part it shows, and a capture that then gets no frame never returns (docs/guides/test-stack.md#flaky-specs).',
+}
+
 export default defineConfig([
   { ignores: ['out/**', 'dist/**', 'release/**', 'node_modules/**', 'test-results/**'] },
   {
@@ -120,7 +126,7 @@ export default defineConfig([
     languageOptions: { parser: tseslint.parser },
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     rules: {
-      'no-restricted-syntax': ['error', fixedSleep, elementScreenshot],
+      'no-restricted-syntax': ['error', fixedSleep, elementScreenshot, clippedScreenshot],
     },
   },
   {

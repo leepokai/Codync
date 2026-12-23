@@ -69,7 +69,8 @@ test("a panel's tabs scroll and reorder independently with + in sight", async ({
   const { browser, page } = await attach()
   const cdp = await page.context().newCDPSession(page)
   const name = `Panel tabs e2e ${Date.now()}`
-  const title = 'Many tabs'
+  // Its own title on each run: a try cut short leaves its thread in the list, and the retry clicks by title.
+  const title = `Many tabs ${Date.now()}`
   const tabs = ['details', 'library', 'memory', 'computer', 'browser:e2e1', 'settings', 'terminal:e2e1']
   const restore = await withPrefs(page, { listHidden: false, detailsPanelWidth: 400, panelLayout: [{ tabs, shown: 'details' }] })
   let botId: string | undefined

@@ -3276,6 +3276,10 @@
        "pacer"
       ],
       "conversation": {
+       "counterparts": {
+        "scout": "Pacer",
+        "pacer": "Scout"
+       },
        "peer": null,
        "level": "allow",
        "threads": []
@@ -3436,6 +3440,10 @@
       ],
       "conversation": {
        "topic": "Release 1.4",
+       "counterparts": {
+        "relay": "Draft the 1.4 release notes",
+        "thread-notes": "Relay"
+       },
        "peer": null,
        "level": "allow",
        "threads": [
@@ -3603,6 +3611,10 @@
       ],
       "conversation": {
        "topic": "Sync and chart units",
+       "counterparts": {
+        "thread-chart": "Offline sync",
+        "thread-plan-sync": "Add a weekly pace chart"
+       },
        "peer": null,
        "level": "allow",
        "threads": [

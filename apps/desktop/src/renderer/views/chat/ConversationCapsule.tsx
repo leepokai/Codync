@@ -3,7 +3,6 @@ import { useContext, useState, type ReactNode } from 'react'
 import { heldLevel } from '@shared/agent-mode'
 import { fill } from '@shared/fill'
 import type { Bot, Entry } from '@shared/models'
-import { BotAvatar } from '../../components/Avatar'
 import { Reveal } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
@@ -13,9 +12,10 @@ import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { Conclusion } from './ConclusionCards'
-import { anchorOf, capsule, cardOf, otherSide } from './conversation-state'
+import { anchorOf, capsule, cardOf, otherSide, sideBot, sidesOf } from './conversation-state'
 import { LevelMark } from './LevelMark'
 import { OpenBeside } from './panel-opener'
+import { PartyMark } from './PartyMark'
 
 /** A conversation in a chat or a thread of the bot `owner`, from the run of its messages there: who it is with, how it
  * stands and what it is held to, then what it was about; never what was said. Opens it, at the card of what it settled
@@ -29,6 +29,7 @@ export function ConversationCapsule({ owner, entries }: { owner: string; entries
   const conversation = id ? store.bots.get(id) : undefined
   const { lead, count, name, app, topic, state, attention, failed, working, level, conclusion } = capsule(entries, conversation)
   const other = conversation && otherSide(entries, conversation, owner)
+  const face = other && sideBot(conversation, other, store.bots)
   const { label, place } = conversation?.conversation?.peer ?? {}
   const inPlace = conversation ? null : conclusion
   return (
@@ -48,7 +49,7 @@ export function ConversationCapsule({ owner, entries }: { owner: string; entries
         }}
       >
         {failed ? <Icon name="exclamationmark.triangle.fill" size={10} color="var(--danger)" /> : null}
-        <SideMark id={other} conversation={conversation} />
+        {face ? <PartyMark bot={face} size={18} /> : null}
         {lead ? <Text size="footnote">{fill(tr(lead), { count: String(count) })}</Text> : null}
         <Text size="footnote" weight="semibold" tone={failed ? 'danger' : 'text'} truncate className="conversation-name">{label ?? name}</Text>
         {place ? <Text size="footnote" tone="secondary">{fill(tr('on {computer}'), { computer: place })}</Text> : null}
@@ -67,15 +68,24 @@ export function ConversationCapsule({ owner, entries }: { owner: string; entries
   )
 }
 
-/** The same capsule, larger, at the top of the conversation itself: both sides and what it is held to. What each exchange
- * was about is on its conclusion. */
+/** At the top of the conversation itself: both sides on one line, with as much room each, and what it is held to. What
+ * each exchange was about is on its conclusion. */
 export function ConversationHeader({ conversation }: { conversation: Bot }) {
-  const { name, members, conversation: talk } = conversation
+  const store = useStore()
+  const sides = sidesOf(conversation, store.bots)
+  const name = (text: string) => <Text size="body" weight="medium" tone="text" truncate title={text}>{text}</Text>
+  const [left, right] = sides ?? []
   return (
     <HStack as="span" gap={7} className="conversation-header">
-      <HStack as="span" gap={0} className="conversation-pair">{members.map((id) => <SideMark key={id} id={id} conversation={conversation} />)}</HStack>
-      <Text size="body" weight="medium" tone="text" truncate>{name}</Text>
-      <LevelMark level={talk?.level} />
+      {left && right ? (
+        <span className="conversation-sides">
+          <HStack as="span" gap={7}>{left.bot ? <PartyMark bot={left.bot} size={18} /> : null}{name(left.name)}</HStack>
+          <Text size="body" tone="tertiary">⇄</Text>
+          {/* Both of one bot: its avatar is there already. */}
+          <HStack as="span" gap={7}>{right.bot && right.bot !== left.bot ? <PartyMark bot={right.bot} size={18} /> : null}{name(right.name)}</HStack>
+        </span>
+      ) : name(conversation.name)}
+      <LevelMark level={conversation.conversation?.level} />
     </HStack>
   )
 }
@@ -92,13 +102,4 @@ export function HeldCaption({ conversation, home }: { conversation: Bot; home?: 
       {home ? <Action className="press" onClick={home}><Text size="caption" tone="secondary">· {tr('Private chat')} ›</Text></Action> : null}
     </HStack>
   )
-}
-
-/** The other side's face: a bot's avatar, a thread's mark, nothing for one that isn't on this computer. */
-function SideMark({ id, conversation }: { id: string | undefined; conversation: Bot | undefined }) {
-  const store = useStore()
-  const bot = id ? store.bots.get(id) : undefined
-  if (bot) return <BotAvatar bot={bot} size={18} animated={false} />
-  if (!conversation?.conversation?.threads.some((t) => t.id === id)) return null
-  return <Icon name="text.bubble" size={12} color="var(--secondary)" />
 }

@@ -7,7 +7,7 @@ use super::updates::permission_card;
 use codync_agent::acp::Permission;
 use codync_agent::events::{ToolCall, ToolContent};
 use codync_network::Access;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 /// The approval card of a request that is on no entry of the bot's own (a side agent's, `chat::side`): its data, and
 /// whether some of the request didn't fit.
@@ -26,13 +26,15 @@ pub(super) fn complete(card: &mut Value, tool: &ToolCall, running: Option<&Value
     }
     let mut shown = json!({"output": "", "diffs": []});
     let mut cut = merge_tool_content(&mut shown, tool.content.as_deref(), tool_input::MAX_CARD);
-    let from_entry = |key: &str| running.map(|r| r[key].clone()).unwrap_or_default();
-    if shown["diffs"].as_array().is_none_or(Vec::is_empty) && from_entry("diffs").is_array() {
-        shown["diffs"] = from_entry("diffs");
+    let from_entry = |key: &str| running.map(|entry| &entry[key]);
+    if shown["diffs"].as_array().is_none_or(Vec::is_empty)
+        && let Some(diffs) = from_entry("diffs").filter(|diffs| diffs.is_array())
+    {
+        shown["diffs"] = diffs.clone();
     }
     let (input, input_cut) = match &tool.input {
         Some(input) => tool_input::whole(input),
-        None => (Some(from_entry("input")).filter(|input| !input.is_null()), false),
+        None => (from_entry("input").filter(|input| !input.is_null()).cloned(), false),
     };
     cut |= input_cut;
     let input = input.map(|input| without_shown(input, card["command"].as_str(), tool, &shown["diffs"]));
@@ -50,7 +52,7 @@ pub(super) fn complete(card: &mut Value, tool: &ToolCall, running: Option<&Value
 
 /// The arguments that say more than the command and the changes on the card.
 fn without_shown(input: Value, command: Option<&str>, tool: &ToolCall, diffs: &Value) -> Value {
-    let Value::Object(map) = input else { return input };
+    let Value::Object(mut map) = input else { return input };
     let shown = |value: &str| {
         command == Some(value)
             || diffs.as_array().into_iter().flatten().any(|d| d["path"] == value)
@@ -58,15 +60,15 @@ fn without_shown(input: Value, command: Option<&str>, tool: &ToolCall, diffs: &V
                 matches!(item, ToolContent::Diff { old_text, new_text, .. } if value == old_text || value == new_text)
             })
     };
-    let words = |value: &Value| match value {
-        Value::String(text) => Some(text.clone()),
+    map.retain(|_, value| match value {
+        Value::String(text) => !shown(text),
         // A command as its words (`Permission::parse` joins them).
-        Value::Array(words) => words.iter().map(Value::as_str).collect::<Option<Vec<_>>>().map(|words| words.join(" ")),
-        _ => None,
-    };
-    Value::Object(
-        map.into_iter().filter(|(_, value)| !words(value).is_some_and(|text| shown(&text))).collect::<Map<_, _>>(),
-    )
+        Value::Array(words) => {
+            !words.iter().map(Value::as_str).collect::<Option<Vec<_>>>().is_some_and(|words| shown(&words.join(" ")))
+        }
+        _ => true,
+    });
+    Value::Object(map)
 }
 
 /// Whether the request's own text only says its arguments again: as their JSON, fenced or not, or one of them.

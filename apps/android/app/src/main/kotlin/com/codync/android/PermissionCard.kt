@@ -107,13 +107,12 @@ internal val Entry.takesOwnWords: Boolean
         }
         // A connection's headline says it all: it waits for the answer.
         if (network == null) Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val command = d.text("command")?.takeIf(String::isNotEmpty)
             if (tool != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToolMark(d, 15.dp, "terminal")
                 Text(tr(tool.title), Modifier.weight(1f, fill = false), style = Type.body.medium, color = Palette.text)
                 RemoteComputerTag(d, Type.body)
             } else d.ownTitle?.let { Text(it, style = Type.subheadline, color = Palette.secondary) }
-            command?.let { CodeBox(it) }
+            d.text("command")?.takeIf(String::isNotEmpty)?.let { CodeBox(it) }
             for (diff in diffs) DiffView(diff)
             d.toolParams?.let { ParamRows(it) }
             requestDetail(d.text("detail"))?.let { CodeBox(it) }

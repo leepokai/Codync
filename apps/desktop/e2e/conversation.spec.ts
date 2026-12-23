@@ -163,6 +163,21 @@ test('once two bots settle, their capsule is one line that opens at the conclusi
     await link.click()
     await expect(settled.locator('.round-report')).toBeHidden()
     await expect(jump).toBeHidden()
+
+    // Once it is open, the chat goes on following its end: a narrower window makes the card taller, with nothing opened.
+    await link.click()
+    // It begins to unfold a few frames after the click. Brought to the end before it is done, the chat stops there again.
+    await expect(settled.locator('.reveal')).toHaveClass(/shown/)
+    await animationsDone(settled)
+    await expect(jump).toBeVisible()
+    await chat.locator('.transcript').evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
+    await expect(jump).toBeHidden()
+    const tall = (await settled.boundingBox())!.height
+    await setViewport(cdp, 820, 2000)
+    await expect.poll(async () => (await settled.boundingBox())!.height).toBeGreaterThan(tall)
+    await animationsDone(chat)
+    await expect.poll(() => chat.locator('.transcript').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(8)
+    await expect(jump).toBeHidden()
   } finally {
     await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
     for (const botId of bots) {

@@ -82,7 +82,9 @@ function drawing({ suite = true, batch = false, env = {} } = {}) {
   write('simulators.json', JSON.stringify([{ name: 'Codync Some-work', udid: 'WALK', state: 'Booted' }, { name: 'Codync Some-work-pictures', udid: 'OLD', state: 'Booted' }]))
   write('log', '')
   write('tmp/.keep', '')
-  const take = `const { take } = await import(${JSON.stringify(join(import.meta.dirname, 'ios.mjs'))}); await take(process.env.WORK, process.env.OUT, process.env.WORK, { resetTimeout: process.env.FAIL === 'reset' ? 100 : 60000 })`
+  const take = `const { take } = await import(${JSON.stringify(join(import.meta.dirname, 'ios.mjs'))}); const running = new AbortController()
+    process.on('SIGTERM', () => { process.exitCode = 143; running.abort() })
+    try { await take(process.env.WORK, process.env.OUT, process.env.WORK, { signal: running.signal, resetTimeout: process.env.FAIL === 'reset' ? 100 : 60000 }) } catch (error) { if (!running.signal.aborted) throw error }`
   const lock = join(home, 'maestro.lock')
   if (batch) {
     mkdirSync(lock)

@@ -93,12 +93,28 @@ try {
   check(changeBase(repo, { env: {} }) === base, 'the base is the merge base with origin/dev')
   check(changeBase(repo, { env: { GITHUB_ACTIONS: 'true', GITHUB_BASE_REF: 'main' } }) === undefined, 'a release has no base')
   check(changeBase(repo, { env: { GITHUB_ACTIONS: 'true', GITHUB_BASE_REF: 'dev' } }) === start, 'in CI the base is the first parent')
+  const unrelated = git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit-tree', '-m', 'x', 'HEAD^{tree}').trim()
+  git('update-ref', 'refs/remotes/origin/dev', unrelated)
+  check(changeBase(repo, { env: {} }) === undefined, 'no base without a common commit (a shallow clone)')
   git('update-ref', '-d', 'refs/remotes/origin/dev')
+
+  // A table that another rule asks for a row in may grow.
+  const table = 'docs/upstream-agents/pi.md'
+  write(table, long)
+  write(LONG_PAGES, `docs/guides/tests.md\n${table}\n`)
+  git('add', '-A')
+  const listedTable = commit()
+  write(table, long + 'more '.repeat(40))
+  check(!found('docs-pages', { base: listedTable }).join().includes(`${table}: grew`), `an upstream page takes a row: ${found('docs-pages', { base: listedTable })}`)
+  rmSync(join(repo, table))
 
   // Links: every one finds its page and heading, from other files too, and every page has one leading to it.
   rmSync(join(repo, 'docs/guides/new.md'))
   rmSync(join(repo, LONG_PAGES))
-  write('docs/guides/tests.md', `${head}## 6.7 推播（host → 手機）\n## Twice\n## Twice\n[a](#67-推播host--手機) [b](#twice-1) [c](https://x.dev/gone.md#y)\n`)
+  write('docs/guides/tests.md', `${head}## 6.7 推播（host → 手機）\n## Twice\n## Twice\n[a](#67-推播host--手機) [b](#twice-1) [c](https://x.dev/gone.md#y) [d](../README.md?plain=1#x) [e](../100%.md)\n`)
+  write('docs/100%.md', `${head}# 100%\n`)
+  write('docs/README.md', `${head}# x\n[Tests](guides/tests.md) [colors](design/visual-language.md) [all](100%.md)\n`)
+  write('host/tests/a.rs', 'let page = "docs/guides/made-up.md";\n')
   write('web/x.ts', '// docs/guides/tests.md#twice, docs/guides/tests.md#67-推播host--手機, https://github.com/a/b/docs/guides/gone.md, main:docs/guides/gone.md\n')
   check(!found('docs-links').length, `finds headings in any language and repeated ones: ${found('docs-links')}`)
   write('web/x.ts', '// docs/guides/tests.md#gone, docs/guides/gone.md\n')

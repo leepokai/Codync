@@ -3,12 +3,12 @@ description: Read to find a plan, by whether it is open, partly built or kept as
 ---
 # Plans
 
-Each page opens with its status, which counts over this list.
+The status a page gives itself counts over this list.
 
 ## Open
 
 - [Unified conversations](unified-conversations.md): approved, not built
-- [Host handoff state](host-handoff-state.md): approved, phases 0 to 2 built
+- [Host handoff state](host-handoff-state.md): approved, phases 0 to 3 built
 - [Trust domains](trust-domains.md): being built
 - [Other computers, and groups across them](remote-computers-and-groups.md): part A built, part B being built
 - [Personal agent](personal-agent-experience.md): the roadmap's first milestone, in progress
@@ -21,9 +21,9 @@ Each page opens with its status, which counts over this list.
 - [Bot messaging limits](bot-messaging-limits.md): stage 1 built
 - [Cloud assistants on the Network](cloud-assistant-addresses.md): A to C built
 - [codync-network: what's left](codync-network-next.md), [network requests: what's left](network-request-trust.md)
-- [Harness memory](harness-memory.md), [error tracking detail](error-tracking-detail.md): partly built
+- [Error tracking detail](error-tracking-detail.md): partly built
 - [Codync Cloud](codync-cloud.md): released, some parts open; [providers](codync-cloud-providers.md)
-- [Cloud agent infra](cloud-agent-infra.md), [web client](web-client.md), [roster sections](roster-sections.md): proposed
+- [Cloud agent infra](cloud-agent-infra.md), [web client](web-client.md): proposed
 - [Windows remote screen](windows-remote-screen.md): planned
 
 ## Records of what was built
@@ -32,6 +32,7 @@ Each page opens with its status, which counts over this list.
 - [Warm patch and rebase](cold-rebase.md), [computer use split](computer-use-split.md)
 - [Require sign-in](require-sign-in.md), changed by [optional sign-in](optional-sign-in.md)
 - [Voice calls owned by the host](voice-architecture.md), which replaced [call transcripts](voice-call-transcripts.md)
+- [Roster sections](roster-sections.md), [harness memory](harness-memory.md)
 - [Learning from DeepSeek's Super-agent](superagent-lessons.md)
 
 ## Kept, not built or taken out

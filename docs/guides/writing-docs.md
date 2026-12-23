@@ -20,7 +20,7 @@ An agent pays for every line it opens, so a page is read only by someone who nee
 `tools/docs-long-pages.txt` lists the pages that broke the rule when it came in. The list only gets shorter.
 
 - **A listed page may not grow** by more than 40 tokens over the whole pull request: room for a link or a corrected word. What you add goes on a new page in its folder (`features/work/<topic>.md`), linked from the listed page. Its new description doesn't count.
-- `reference/analytics-events.md` may grow: another check wants a row there for every new event.
+- Tables where another rule asks for a row may grow: `reference/analytics-events.md`, `compatibility.md`, `secrets.md` and `upstream-agents/`.
 - When a listed page complies, take its line out of the list; when it moves, change the line.
 
 ## Splitting a page

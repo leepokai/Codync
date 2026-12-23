@@ -11,11 +11,13 @@ const DESCRIPTION_LIMIT = 50
 export const LONG_PAGES = 'tools/docs-long-pages.txt'
 /** What a listed page may gain: a link to the new page that holds the addition, or a corrected link or word. */
 const ROOM_FOR_A_LINK = 40
-/** Listed pages that may still grow, each with the reason. */
-const MAY_GROW = new Set([
-  // `analytics-catalogue` asks for a row here for every new event.
-  'docs/reference/analytics-events.md',
-])
+/** Listed pages that may still grow: tables another rule asks for a row in, in the change that makes it true. */
+const MAY_GROW = [
+  /^docs\/reference\/analytics-events\.md$/, // A new event (`analytics-catalogue`).
+  /^docs\/reference\/compatibility\.md$/, // A raised `MIN_APP` or `MIN_HOST`.
+  /^docs\/reference\/secrets\.md$/, // A new key.
+  /^docs\/upstream-agents\//, // An agent's bug (host/AGENTS.md).
+]
 const PAGES = ['docs/**/*.md']
 
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u
@@ -64,7 +66,7 @@ export const docsPages = (src) => {
     if (!problems.length) return [`${file}: complies now, so take its line out of ${LONG_PAGES}`]
     const before = src.base?.before(file)
     const [was, is] = [before === undefined ? Infinity : bodyTokens(before), bodyTokens(text)]
-    return is > was + ROOM_FOR_A_LINK && !MAY_GROW.has(file) ? [`${file}: grew from ${was} to ${is} tokens (${ROOM_FOR_A_LINK} are left for a link)`] : []
+    return is > was + ROOM_FOR_A_LINK && !MAY_GROW.some((page) => page.test(file)) ? [`${file}: grew from ${was} to ${is} tokens (${ROOM_FOR_A_LINK} are left for a link)`] : []
   })
   const all = new Set(src.tree(PAGES))
   for (const file of list) if (!all.has(file)) findings.push(`${LONG_PAGES}: ${file} is gone, so take out its line`)
@@ -118,6 +120,12 @@ const linksOf = (text) => proseLines(text).flatMap(([number, line]) =>
     .map(([, target]) => [number, target])
     .filter(([, target]) => !/^([a-z][a-z+.-]*:|\/|<)/i.test(target)))
 
+/** The file a link's address names: without its query, and with `%20` read as a space where it is an escape. */
+const pathOf = (address) => {
+  const path = address.split('?')[0]
+  return /%(?![0-9a-f]{2})/i.test(path) ? path : decodeURI(path)
+}
+
 /** The page whose table must lead to `file`: `docs/a/b/c.md` → `docs/a/b.md`, else a README.md on the way up. */
 const pageAbove = (file, all) => {
   for (let folder = posix.dirname(file); folder !== '.'; folder = posix.dirname(folder)) {
@@ -129,7 +137,7 @@ const pageAbove = (file, all) => {
 /** Mentions of a page of ours in code, comments and messages; not the end of a URL, of another repository's path or of `<commit>:docs/…`. */
 const MENTION = /(?<![\w./:-])docs\/[\w./-]+\.md(?:#[\p{L}\p{N}\p{M}_-]+)?/gu
 /** Where a mention is made up (a test's fixtures) or built from another file. */
-const NOT_OURS = /-test\.\w+$|^web\/public\//
+const NOT_OURS = /-test\.\w+$|\.test\.\w+$|Tests?\.\w+$|^host\/tests\/|^web\/public\//
 
 /** repo-lint's `docs-links`: links and mentions with no page or heading behind them, and pages nothing leads to. */
 export const docsLinks = (src) => {
@@ -151,8 +159,9 @@ export const docsLinks = (src) => {
   const linked = new Map()
   for (const file of src.list(['**/*.md'])) {
     for (const [number, target] of linksOf(src.read(file))) {
-      const [path, anchor] = target.split('#')
-      const to = path ? posix.normalize(posix.join(posix.dirname(file), decodeURIComponent(path))).replace(/\/$/, '') : file
+      const [address, anchor] = target.split('#')
+      const path = pathOf(address)
+      const to = path ? posix.normalize(posix.join(posix.dirname(file), path)).replace(/\/$/, '') : file
       linked.set(file, (linked.get(file) ?? new Set()).add(to))
       const wrong = to.startsWith('..') ? undefined : problem(to, anchor)
       if (wrong) findings.push(`${file}:${number}: ${target}: ${wrong}`)

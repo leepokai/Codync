@@ -554,21 +554,23 @@ export const lint = (cwd, { staged = false, base, only } = {}) => {
 /**
  * The commit a change into `dev` starts from. In CI the first parent of the pull request's merge commit; here where the
  * branch left `origin/dev`, and in a merge of `dev` the commit merged in. None for a release into `main`, a push, or a
- * clone without `origin/dev`: nothing to compare with there.
+ * clone without `origin/dev` or too shallow to hold where the two met: nothing to compare with there.
  */
 export const changeBase = (cwd, { staged = false, env = process.env } = {}) => {
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   if (env.GITHUB_ACTIONS) return env.GITHUB_BASE_REF === 'dev' ? git('rev-parse', '--verify', 'HEAD^1') : undefined
-  const known = (ref) => {
+  const found = (...args) => {
     try {
-      return git('rev-parse', '-q', '--verify', ref)
-    } catch {
-      return undefined // No such ref here.
+      return git(...args)
+    } catch (error) {
+      if (error.status === 1) return undefined // No such ref, or no common commit.
+      throw error
     }
   }
+  const known = (ref) => found('rev-parse', '-q', '--verify', ref)
   if (!known('origin/dev') || !known('HEAD')) return undefined
   const merged = staged && known('MERGE_HEAD')
-  const base = git('merge-base', merged || 'HEAD', 'origin/dev')
+  const base = found('merge-base', merged || 'HEAD', 'origin/dev')
   return merged && base !== merged ? undefined : base
 }
 

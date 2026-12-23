@@ -67,6 +67,28 @@ onFlowComplete:
       VERIFY: answered
       EXPECTED_CHOICE: "Neither, go up"
       EXPECTED_REPLIES: "2"
+# Pressed while the turn that asked still runs, on an agent that takes nothing into it: the card says that the answer
+# waits, no queue shows it (a queued message has Remove), and Send now hands it over.
+- runScript:
+    file: decision.js
+    env:
+      SEND: "ASK_HOLD Busy choice?|Left|Right"
+- assertVisible: "Busy choice?"
+- tapOn:
+    id: decision-option-1
+- assertVisible:
+    id: decision-waits
+- assertNotVisible: "Remove"
+- tapOn:
+    id: decision-send-now
+- assertNotVisible:
+    id: decision-waits
+- runScript:
+    file: decision.js
+    env:
+      VERIFY: answered
+      EXPECTED_CHOICE: Right
+      EXPECTED_REPLIES: "3"
 - runScript:
     file: decision.js
     env:
@@ -83,4 +105,4 @@ onFlowComplete:
     file: decision.js
     env:
       VERIFY: expired
-      EXPECTED_REPLIES: "2"
+      EXPECTED_REPLIES: "3"

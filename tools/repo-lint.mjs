@@ -5,7 +5,7 @@
 // pre-commit hook runs it that way, CI over the whole tree.
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
@@ -29,7 +29,7 @@ export const CHECKS = [
     // `error = %e`, `err = ?e`, and the shorthand `%error` / `?e` as a macro argument.
     pattern: String.raw`(^|[^A-Za-z_])(error|err|e) = (%|\?[A-Za-z_])|[(,]\s*[%?](e|err|error)\s*[,)]`,
     paths: ['host/*.rs'],
-    message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (AGENTS.md, language & style; docs/guides/logging.md).',
+    message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (host/AGENTS.md, Rust; docs/guides/logging.md).',
   },
   {
     name: 'screen-linux-crates-stand-alone',
@@ -99,6 +99,11 @@ export const CHECKS = [
     message: 'AGENTS.md holds only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (AGENTS.md, keeping this file short).',
   },
   {
+    name: 'agent-file-size',
+    run: (src) => agentFileSizes(src),
+    message: 'Every session of every agent carries AGENTS.md, and Codex cuts the files from the root down to a folder at 32 KiB together: move a rule for one part of the repository into that folder\'s AGENTS.md, and reference detail into docs/ with a one-line pointer (AGENTS.md, keeping this file short).',
+  },
+  {
     name: 'no-claude-md',
     run: (src) => src.list(['CLAUDE.md', '**/CLAUDE.md']),
     message: 'Write agent rules in AGENTS.md, not CLAUDE.md: Claude Code and Codex both read AGENTS.md, and a CLAUDE.md in a folder makes Claude Code ignore the AGENTS.md beside it (AGENTS.md, keeping this file short).',
@@ -143,7 +148,7 @@ export const CHECKS = [
     staged: true,
     run: (src) => src.stagedDiff(['apps/project.yml', '*.pbxproj'])
       .filter((line) => /^[+-](?![+-]{2} ).*CURRENT_PROJECT_VERSION/.test(line)),
-    message: 'Leave CURRENT_PROJECT_VERSION alone: Xcode Cloud sets the iOS build number. Bump the version with tools/bump-version.py (AGENTS.md, versioning).',
+    message: 'Leave CURRENT_PROJECT_VERSION alone: Xcode Cloud sets the iOS build number. Bump the version with tools/bump-version.py (docs/guides/versioning.md).',
   },
 ]
 
@@ -442,6 +447,21 @@ const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
   const lines = src.read(file).split('\n').length - 1
   return lines > limit ? [`${file}: ${lines} lines (limit ${limit})`] : []
 })
+
+/** The root AGENTS.md's most bytes: about 5,000 tokens, which every session pays for. */
+const ROOT_AGENT_FILE_MAX = 12_800
+/** The most bytes Codex reads of the AGENTS.md files from the root down to a folder (`project_doc_max_bytes`). */
+const AGENT_FILES_MAX = 32 * 1024
+
+const agentFileSizes = (src) =>
+  src.list(['AGENTS.md', '**/AGENTS.md']).flatMap((file) => {
+    const folders = dirname(file).split('/').filter((part) => part !== '.')
+    const chain = folders.map((_, i) => `${folders.slice(0, i + 1).join('/')}/AGENTS.md`)
+    const files = [...new Set(['AGENTS.md', ...chain])].filter((path) => src.exists(path))
+    const bytes = files.reduce((sum, path) => sum + src.size(path), 0)
+    const limit = file === 'AGENTS.md' ? ROOT_AGENT_FILE_MAX : AGENT_FILES_MAX
+    return bytes > limit ? [`${files.join(' + ')}: ${bytes} bytes (limit ${limit})`] : []
+  })
 
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. */
 const source = (cwd, staged) => {

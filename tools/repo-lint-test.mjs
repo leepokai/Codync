@@ -275,6 +275,18 @@ try {
     check(names().join() === 'no-claude-md,suppress-reason,tracing-error-format', `flags ${what}: ${names()}`)
     for (const path of ['CLAUDE.md', 'web/CLAUDE.md']) rmSync(join(repo, path), { force: true })
   }
+  // The root file has a byte limit of its own, and a folder's counts with every file above it, as Codex reads them.
+  const agentSizes = () => lint(repo).find(([check]) => check.name === 'agent-file-size')?.[1].join('; ') ?? ''
+  write('AGENTS.md', 'r'.repeat(12_800))
+  write('web/AGENTS.md', 'r'.repeat(10_000))
+  write('web/app/AGENTS.md', 'r'.repeat(9_968))
+  check(agentSizes() === '', `files at their limits pass: ${agentSizes()}`)
+  write('web/app/AGENTS.md', 'r'.repeat(9_969))
+  check(agentSizes() === 'AGENTS.md + web/AGENTS.md + web/app/AGENTS.md: 32769 bytes (limit 32768)', `adds up a folder's chain: ${agentSizes()}`)
+  rmSync(join(repo, 'web/app/AGENTS.md'))
+  write('AGENTS.md', 'r'.repeat(12_801))
+  check(agentSizes() === 'AGENTS.md: 12801 bytes (limit 12800)', `measures the root file: ${agentSizes()}`)
+  write('web/AGENTS.md', 'rule\n')
   write('AGENTS.md', 'rule\n'.repeat(111))
   check(names().join() === 'agent-file-length,suppress-reason,tracing-error-format', `the working tree, new files too: ${names()}`)
   check(names({ staged: true }).length === 0, `staged reads the index, not the working tree: ${names({ staged: true })}`)

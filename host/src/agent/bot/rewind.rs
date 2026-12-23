@@ -211,6 +211,9 @@ impl Actor {
             work::unhear(&self.hub, &self.cfg, &user.map(|e| work::written(&e.data)).collect::<Vec<_>>());
         }
         self.drop_open_card_if(|card| gone.contains(&card));
+        for waited in removed.iter().filter(|e| e.data["status"] == "queued") {
+            self.answer_taken_back(waited);
+        }
         self.tell_threads_cards_taken_back(&removed);
         self.forget_session();
         self.drop_parked();

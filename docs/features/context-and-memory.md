@@ -544,7 +544,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   (`requeue_unheard`, [Codex's row](../upstream-agents/codex.md)). The turn's end waits for the agent's answer,
   at most 15 seconds, so a late `injected` still counts as joined and the bot stays working until then. Until the agent answers, the entry carries `steering`, and
   the clients grey that message's Edit, Send now and Remove. Another agent's turn in the user's chat stops for it,
-  with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine it goes first in line. *Remove* (`unqueue`) takes it back: it
+  with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine it goes first in line. The answer to a
+  choice card is handed over by itself, and no turn stops for it ([choice cards](chat-messages.md#choice-cards)). *Remove* (`unqueue`) takes a message back: it
   never goes out, its files are deleted and the chat hides it (`removed`). *Edit* (`recallQueued {botId, entryId,
   taskId?}`) takes it out the same way for the user's message box but keeps its files for the message sent again: the
   bot's actor decides (a message in `steers_in_flight` answers `refused: sending`, one already sent `sent`, one not

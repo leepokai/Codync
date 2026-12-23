@@ -602,8 +602,9 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** Has a queued message handled now (`steer`): the computer's update takes it out of the queue. One in a
-   *  `thread` is named by its bot and task, never by its own id. */
+  /** Has a queued message handled now (`steer`), or the answer a choice card waits with: the computer's update takes it
+   *  out of the queue, or the wait off its card. A message in a `thread` is named by its bot and task, never by its own
+   *  id. */
   steer(entry: Entry, thread?: ThreadRef) {
     this.answer(entry, 'steer', (c) => c.call('steer', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }))
   }

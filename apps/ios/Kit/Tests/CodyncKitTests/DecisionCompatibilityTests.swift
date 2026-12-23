@@ -31,6 +31,14 @@ import Testing
     #expect(forUser.decisionOutcome == "B · \(L10n.tr("Answered for you"))")
     let pressed = try decode(#"{"decision":true,"status":"answered","selected":"B"}"#)
     #expect(pressed.decisionOutcome == "B")
+    #expect(pressed.answerWaits == nil)
+}
+
+/// Whatever the reason the computer gives, one this app doesn't know included: the card only says that the answer waits.
+@Test func aCardWhoseAnswerWaitsKeepsItsOutcome() throws {
+    let waits = try JSONDecoder().decode(EntryData.self, from: Data(#"{"decision":true,"status":"answered","selected":"B","answerWaits":"later"}"#.utf8))
+    #expect(waits.answerWaits != nil)
+    #expect(waits.decisionOutcome == "B")
 }
 
 /// The last host's card, whose question the agent asked again after a restart, points to its new card.

@@ -9,6 +9,7 @@ use super::external::Asked;
 use super::tasks::{self, Source, Status, Task};
 use super::{prompts, worktree};
 use crate::LockExt;
+use crate::chat::decision;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Entry, Store, now_ms};
 use anyhow::{Result, anyhow};
@@ -63,14 +64,30 @@ pub(super) fn carry(store: &Store, task: &mut Task, thread: &str) {
     // ponytail: a waiting message's files stay behind (only their names go); move them to the new thread if users
     // miss them.
     for entry in waiting(store, thread).into_iter().filter(|e| e.data["from"] != "host") {
-        note(&mut task.notes, &carried(&entry.data));
+        note(&mut task.notes, &carried(store, &entry.data));
     }
 }
 
-/// A waiting message as the task that starts again keeps it: its words and the names of the files left behind.
-fn carried(data: &Value) -> String {
+/// A waiting message as the task that starts again keeps it: its words, the names of the files left behind, and for the
+/// answer to a card, what that asked, which the new session doesn't know.
+fn carried(store: &Store, data: &Value) -> String {
     let left = data["attachments"].as_array().is_some_and(|a| !a.is_empty());
-    format!("{}{}", written(data), if left { " (those files stayed behind)" } else { "" })
+    let asked = decision::answered_card(store, data)
+        .and_then(|card| Some(format!(" (answers your card: {})", card.data["question"].as_str()?)));
+    let files = if left { " (those files stayed behind)" } else { "" };
+    format!("{}{}{files}", written(data), asked.unwrap_or_default())
+}
+
+/// The answers to cards that waited in `thread` went with its task ([`carry`]), whose cards stay answered: the Stop that
+/// closes the thread now finds none to drop.
+pub(super) fn answers_left(hub: &Hub, thread: &str) {
+    for mut answer in waiting(&hub.store, thread) {
+        if decision::answered_card(&hub.store, &answer.data).is_some() {
+            answer.data["status"] = json!(crate::chat::team::RequestStatus::Cancelled);
+            hub.set_entry(&answer.id, &answer.data);
+            decision::answer_waits(hub, &answer.data, None);
+        }
+    }
 }
 
 /// One message the user wrote to a thread, as its task keeps it: the words, and the names of the files sent with them.
@@ -404,9 +421,10 @@ mod tests {
         assert_eq!(written(&json!({"text": "", "attachments": files})), "(sent files: shot.png, log.txt)");
         assert_eq!(written(&json!({"text": " see ", "attachments": files})), "see (sent files: shot.png, log.txt)");
         assert_eq!(written(&json!({"text": "see", "attachments": []})), "see");
-        let carried_files = carried(&json!({"text": "see", "attachments": files}));
+        let hub = hub();
+        let carried_files = carried(&hub.store, &json!({"text": "see", "attachments": files}));
         assert_eq!(carried_files, "see (sent files: shot.png, log.txt) (those files stayed behind)");
-        assert_eq!(carried(&json!({"text": "see"})), "see");
+        assert_eq!(carried(&hub.store, &json!({"text": "see"})), "see");
     }
 
     #[tokio::test]

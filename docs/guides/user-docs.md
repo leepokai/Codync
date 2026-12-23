@@ -85,9 +85,9 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
   reason, and nothing the tables name is gone.
 - **`manual-behind`**, on a pull request into `dev`: it changes what a followed page says, and none of the manual pages that
   follow it. Each docs page is asked about by itself. The finding names it, the sections and the manual pages to read: the
-  whole page, against everything the pull request changes. The sentence that differs only says where to look (#1535
-  changed one label the manual had right already, and left the same manual page describing a row it had replaced). Then
-  either
+  whole page, against everything the pull request changes. The sentence that differs only says where to look (#1535, as
+  first opened, changed one label the manual had right already, and left the same manual page describing a row it had
+  replaced). Then either
   - change one of those manual pages, in the same pull request; or
   - when nothing in them has to change (it says so already, the change is internal, a typo), write that on a line of its own
     under *Notes* in the description: `Manual: N/A: <what changed, and why users needn't read about it>`. An empty

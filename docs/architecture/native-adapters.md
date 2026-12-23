@@ -46,7 +46,7 @@ The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_ag
 After the answer to `session/new`, `load`, `resume` or `fork` has gone out, the session's `/` commands follow
 (`Agent::answered`), so the client files them under a session it knows. A `load` or `resume` of a session the CLI
 doesn't have answers `-32002` (Claude Code's `startup_failure_reason: resume_target_not_found`). Claude Code's own
-turns (with no prompt waiting, to answer what background work reported) go out as a `turn` task, announced before
+turns (with no prompt waiting, or a `/compact` it hasn't begun, to answer what background work reported) go out as a `turn` task, announced before
 the prompt's answer when that work ended after the turn's last model request began (the turn of its own follows
 for sure; [work](../features/work.md#background-work-its-agent-reports)). A client that asks only for them
 (`clientCapabilities._meta.codync.ownTurns`, a bot's own chat) gets each as it begins, after the prompt's answer, with

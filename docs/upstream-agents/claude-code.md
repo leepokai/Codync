@@ -100,7 +100,8 @@ and `-unheard.jsonl` show both; `host/tests/native_claude_e2e.rs` drives the ada
 During `/compact` (2.1.354, 2026-12-23) that work goes on and keeps its ids. The model reads what ends meanwhile only
 after the summary, in a turn Claude Code begins about 20 ms after the `result`. It tells the compacted session of the
 commands and workflows still running, not of a subagent: the summary has to
-([compacted beside its work](../features/context-and-memory/compact-beside-work.md)).
+([compacted beside its work](../features/context-and-memory/compact-beside-work.md)). An `interrupt` ends its
+background workflows and subagents besides what it stops; shell commands go on (2.1.354).
 
 ## Prompt cache across a reopen
 

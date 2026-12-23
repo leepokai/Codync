@@ -463,7 +463,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   message waits) or another turn about to begin in the chat (a follow-up, another bot's reply, a watchdog's), and the
   idle tick. It holds when *Compact while idle* is on; the bot is at rest (no turn, card, queued work, background job,
   working thread, agent taken over from the last host still to replace, or compaction the agent runs by itself); and
-  either of two has come (`codync_mem::compaction::Idle`):
+  either of two has come:
   - a warm patch other than memory waits, and the cache is about to expire (past `warmFor` minus five minutes, read
     at most an hour, where `warmFor` is at least 30 minutes) or certainly gone (past `coldAfter`);
   - the context is past the [idle size](#idle-time-and-chat-size) and not thrashing, and the chat has been idle for the
@@ -471,7 +471,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     only its longest life known) the recommended one is once it is gone and a turn is about to begin, never while
     nobody needs the chat.
 
-  A rollover that is due goes first.
+  A due rollover goes first, except [beside work](context-and-memory/compact-beside-work.md).
   A stopped agent is started for it. One tried (or found held) isn't tried again until a new input
   (`Conversation::rebase_tried`, `rebase_held`), so a failed one doesn't loop. A [test host](../guides/dev-app.md#worktree-sandboxes)
   checks it neither on waking nor on the idle tick.

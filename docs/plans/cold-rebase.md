@@ -218,7 +218,7 @@ Compaction and rebase are one operation (2026-12-20). Every compaction Codync tr
 
 - the user's manual compaction (the button, or `/compact` typed in the chat);
 - the *Summarize long chats* threshold at a turn's end (`codync_mem::compaction::at_turn_end`);
-- the idle one, by [the rule](#the-rule), at rest.
+- the idle one, by [the rule](#the-rule), [at rest](#at-rest).
 
 *Cost*: the extra over a plain compaction is writing tools and system once more (a few thousand tokens), small next
 to the compaction itself, and it folds every pending warm patch. The compactions Codync can't make a rebase are the
@@ -431,10 +431,10 @@ Consumers:
 ## Analytics
 
 - `warm_patch`: `agent`, `kind`. Sent once per patch that went out.
-- `rebase`: `agent`, `cache` (`warm`: before expiry, `cold`: after it), `cause` (what started it: `manual` (the
+- `rebase`: `agent`, `cache` (`warm`: before expiry, `cold`: after it), `cause` (`manual` (the
   user's `/compact`), `threshold` (*Summarize long chats* at a turn's end), or what made the condition hold:
   `idle_tick`, `turn_end`, `background_end`, `thread_end`, `patch`, `wake`, `message`, `next_turn`), `via` (`compact`: the agent's own command, `fresh`: a new session with
-  a summary), `reasons` (the patch kinds folded in, plus `size` when the context was past the idle-compaction size),
+  a summary, `in_place`: beside its work), `reasons` (the patch kinds folded in, plus `size` when the context was past the idle-compaction size),
   `outcome` (`done`/`failed`/`skipped`), with `skipped` `held`
   (`turn`/`queue`/`compacting`/`background`/`threads`/`adopted`), and for one its size made due whose time and size it
   ran by (`time`, `idle_minutes`, `size`).
@@ -555,8 +555,8 @@ Decisions of 2026-12-19:
    something to fold (a warm patch other than memory, or a large context), and the cache about to expire or already
    gone. No separate fallback: the same check, run on every change and every message, covers a missed moment.
 3. *(Dropped 2026-12-20.)* It said a rebase always rebuilds the prompt while the agent's own compaction at its limit
-   is not one. Now **every compaction Codync triggers is a rebase** ([below](#every-compaction-is-a-rebase)),
-   so there is no "compact without rebuilding" state left to decide.
+   is not one. Now **every compaction Codync triggers is a rebase** ([below](#every-compaction-is-a-rebase));
+   since 2.65.0 one beside [running work](#at-rest) isn't.
 4. **Two new per-bot settings** ([settings](#settings)): *Compact while idle* switches the rebase, on by default; the
    agents' own keep-warm pings, off by default. The user's own agent config comes first.
 

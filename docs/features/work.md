@@ -545,7 +545,8 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   and a dev server alone lets the task end with the turn's last message; once only servers are left, the work counts as
   ended (`Actor::awaits_background`). What listens is read again at each such decision (a turn's end, a command's
   end), never kept: a server starts listening after the turn or stops before the command beside it.
-  A thread whose task ended doesn't stay for what still runs.
+  A thread whose task ended doesn't stay for what still runs. A long wait has the thread
+  [compacted beside its work](context-and-memory/compact-beside-work.md).
 - **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). With no turn of
   the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message
@@ -564,7 +565,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   its words, not a "still running, will report" line, are the report; an own turn that ends with such news unheard
   goes on the same way. If Claude Code doesn't begin it within 30 s (`own_turn_start`) it ends with nothing more
   said. Before this, the host took that line as the report and stopped the agent as its own turn began.
-- **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::at_rest`), and once the last of
+- **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::release_idle`), and once the last of
   it ends the idle stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be hours
   past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_own_turn`), the
   host asks for the report (`settling`, `background_ended`); while the thread still seems to wait on its work then,
@@ -583,8 +584,8 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - **Work Claude Code drops.** The adapter keeps what it reported running: a task Claude Code no longer lists in its
   `system/background_tasks_changed` (dropped without an end as its session went on, #774), and everything when its
   Claude Code process exits, ends `lost` (`TaskEnd::Lost`): the agent hears nothing of it, so the thread is asked for
-  its report as for a stop (`background_stopped`). A foreground command is a task only while its tool call runs
-  (`is_backgrounded: false`), and isn't ended by the list until it goes to the background. A paused one (its
+  its report as for a stop (`background_stopped`). A foreground command or subagent
+  (`is_backgrounded: false`) is reported only once it goes to the background. A paused one (its
   `task_updated` says `paused`, and it leaves the list) ends as stopped, not lost.
 - **Its agent stops.** However it stops (it quits or crashes, or the host stops it: a cancel it ignored, a restart
   for a new model, a fallback; `Actor::kill_agent`), the list goes with it (`background_lost`): a turn the agent

@@ -140,7 +140,7 @@ test('a call says why it gave up, and what to do about it', async () => {
 })
 
 test('a call takes the helper back from another window, unless that keeps happening', async () => {
-  const { engine, say } = await call()
+  const { engine, events, say } = await call()
   say(started)
   say({ type: 'stopped' })
   assert.deepEqual(asked, ['start null 1.5', 'start null 1.5'])
@@ -148,4 +148,5 @@ test('a call takes the helper back from another window, unless that keeps happen
   say({ type: 'stopped' })
   assert.equal(engine.phase, 'failed')
   engine.end()
+  assert.deepEqual(events, [{ ...done, outcome: 'failed', error: 'recognition' }], 'analytics hears that it gave up')
 })

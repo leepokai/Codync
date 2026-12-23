@@ -173,7 +173,11 @@ export class OnDeviceEngine extends VoiceEngine {
   /** Another window took the helper: it's taken back, unless that keeps happening. */
   private listenAgain() {
     this.recognizing = false
-    if (Date.now() - this.lastRestart < 1000) return this.giveUp('recognition')
+    if (Date.now() - this.lastRestart < 1000) {
+      // The helper said no reason of its own: analytics hears this one.
+      this.report.event({ type: 'error', kind: 'recognition' })
+      return this.giveUp('recognition')
+    }
     this.lastRestart = Date.now()
     this.listen()
   }

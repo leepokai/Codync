@@ -3,20 +3,23 @@ import CodyncSpeech
 @preconcurrency import Speech
 import os
 
-// macOS 14 to 25 have no SpeechAnalyzer: SFSpeechRecognizer hears there, on the Mac itself where it can. It asks the
-// user for Speech Recognition, needs Siri or Dictation on, and has no model to download.
-extension Recognizers {
-    static let beforeMacOS26 = Recognizers(
-        catalog: SpeechCatalog([
-            SpeechCatalog.Recognizer(.speechRecognizer, locales: { Array(SFSpeechRecognizer.supportedLocales()) },
-                                     match: { SFSpeechRecognizer(locale: $0)?.locale }),
-        ]),
-        allowed: {
-            await withCheckedContinuation { done in
-                SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0 == .authorized) }
-            }
-        },
-        recognize: { language in { sound in recognize(sound, in: language.locale) } })
+/// SFSpeechRecognizer: hears everything before macOS 26, which has no SpeechAnalyzer, and since then the languages that one
+/// lacks on a Mac with Intel. It hears on the Mac itself where it can, else at Apple's servers; it asks the user for Speech
+/// Recognition, needs Siri or Dictation on, and has no model to download.
+enum OlderRecognizer {
+    static let languages = SpeechCatalog.Recognizer(.speechRecognizer, locales: { Array(SFSpeechRecognizer.supportedLocales()) },
+                                                    match: { SFSpeechRecognizer(locale: $0)?.locale })
+
+    /// Whether the user lets the app use Speech Recognition, asked the first time.
+    static func allowed() async -> Bool {
+        await withCheckedContinuation { done in
+            SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0 == .authorized) }
+        }
+    }
+
+    static func recognize(in locale: Locale) -> SpeechListener.Recognize {
+        { sound in recognize(sound, in: locale) }
+    }
 
     private static func recognize(_ sound: AsyncStream<Data>, in locale: Locale) -> AsyncThrowingStream<SpeechResult, any Error> {
         AsyncThrowingStream { results in

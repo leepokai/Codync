@@ -42,9 +42,9 @@ way open with a sentence or two, read aloud like any reply and part of the call 
 - Gear: voice engine (below), and for On device the pause length before sending (1 / 1.5 / 2.5 s) and reading speed; kept on the phone.
 - Ending the call calls `endCall` (older apps `logCall`); the call's line is described below.
 - The host receives recognized text; the Cloudflare transport sees encrypted channel frames.
-  Codync does not forward microphone audio to the host. The iPhone, and the Mac from macOS 26, recognize
-  all of it on the device; before macOS 26 Apple's servers may hear a language the Mac can't recognize
-  itself. `UIBackgroundModes: audio` permits
+  Codync does not forward microphone audio to the host. The iPhone, and a Mac with Apple silicon from
+  macOS 26, recognize all of it on the device; before macOS 26 or on a Mac with Intel, Apple's servers may
+  hear a language the Mac can't recognize itself. `UIBackgroundModes: audio` permits
   background microphone capture and speech playback during an active call.
 - While a call is listening or speaking, it retains the computer's transport across
   foreground/background transitions. Ending or failing the last call releases that

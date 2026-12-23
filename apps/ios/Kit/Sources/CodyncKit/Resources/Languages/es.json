@@ -1714,6 +1714,7 @@
   "Allow Speech Recognition for Codync in Settings to talk to your bots.": "Permite el reconocimiento de voz para Codync en Ajustes para hablar con tus bots.",
   "The microphone isn't available.": "El micrófono no está disponible.",
   "Speech recognition isn't available for this language right now.": "El reconocimiento de voz no está disponible para este idioma en este momento.",
+  "This device can't recognize this language by itself. Pick OpenAI or Gemini for voice.": "Este dispositivo no puede reconocer este idioma por sí solo. Elige OpenAI o Gemini para la voz.",
   "Speech for this language has to be downloaded once. Connect to the internet, then try again.": "El reconocimiento de voz de este idioma se tiene que descargar una vez. Conéctate a internet e inténtalo de nuevo.",
   "Couldn't download speech for this language. Try again in a few minutes.": "No se pudo descargar el reconocimiento de voz de este idioma. Inténtalo de nuevo en unos minutos.",
   "Speech recognition stopped working. Try again, or pick OpenAI or Gemini for voice.": "El reconocimiento de voz ha dejado de funcionar. Inténtalo de nuevo o elige OpenAI o Gemini para la voz.",

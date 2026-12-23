@@ -1,8 +1,9 @@
 # On-device speech on the iPhone (docs/features/on-device-speech.md): dictated words go after what was typed and out with
 # it; dictation and a call show a language's speech model on its way until that's stopped; a call sends what's said;
-# without internet both say what to do. The Simulator has none of Apple's recognizers, so the app is launched with a
-# stand-in (`-speechStandIn`, SpeechStandIn.swift), which says and hears one sentence. iPhone only: Android's recognition
-# is the system's own. Dictation with a provider is `dictation-send`, whose script makes the bot here too.
+# without internet both say what to do, and so does a language the phone can't hear. The Simulator has none of Apple's
+# recognizers, so the app is launched with a stand-in (`-speechStandIn`, SpeechStandIn.swift), which says and hears one
+# sentence. iPhone only: Android's recognition is the system's own. Dictation with a provider is `dictation-send`, whose
+# script makes the bot here too.
 # The phone must already be signed in or paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes); run it apart from `welcome`, whose clearState undoes the pairing:
 #   maestro --device "<simulator udid>" test -e HOST_PORT=<sandbox port> \
@@ -111,4 +112,20 @@ onFlowComplete:
       - assertVisible: "Speech for this language has to be downloaded once\\. .*"
       - takeScreenshot: on-device-speech-call-offline
       - tapOn: "End call"
+      - assertVisible: "Dictate"
+      # A language the phone can't hear: other voices can.
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+            "-speechStandIn": "language"
+      - extendedWaitUntil:
+          visible: ${output.bot.name}
+          timeout: 60000
+      - tapOn: ${output.bot.name}
+      - tapOn: "Dictate"
+      - assertVisible: "Couldn't dictate"
+      - assertVisible: "This device can't recognize this language by itself\\. .*"
+      - takeScreenshot: on-device-speech-language
+      - tapOn: "OK"
       - assertVisible: "Dictate"

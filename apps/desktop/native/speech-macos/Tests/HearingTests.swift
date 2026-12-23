@@ -17,7 +17,7 @@ import Testing
     private(set) lazy var hearing = Hearing(
         Recognizers(
             catalog: SpeechCatalog([SpeechCatalog.Recognizer(.speechTranscriber, locales: { [Locale(identifier: "en_US")] }, match: { _ in Locale(identifier: "en_US") })]),
-            allowed: { await self.allowsSpeech },
+            allowed: { _ in await self.allowsSpeech },
             prepare: { _, downloading in try await self.prepare(downloading) },
             recognize: { _ in Self.recognize }),
         Microphone(allowed: { self.allowsMicrophone },
@@ -96,6 +96,13 @@ import Testing
         await mac.hearing.start(in: "en-US", pause: 1)
         #expect(mac.told == ["error \(kind)"])
         #expect(mac.ended && !mac.isOpen)
+    }
+}
+
+/// Only the older recognizer needs the user to allow Speech Recognition: the newer ones hear without asking.
+@Test func theNewerRecognizersNeedNoSpeechRecognition() async {
+    for engine in [SpeechEngine.speechTranscriber, .dictationTranscriber] {
+        #expect(await Recognizers.installed.allowed(SpeechLanguage(id: "en-US", engine: engine)))
     }
 }
 

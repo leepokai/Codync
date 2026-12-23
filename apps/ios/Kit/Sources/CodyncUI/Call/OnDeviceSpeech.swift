@@ -53,11 +53,13 @@ struct OnDeviceSpeech {
         capture(.onDeviceSpeech(use, engine: engine?.rawValue, failure: failure?.rawValue))
     }
 
-    /// The call settings' languages: the system's, then every one the phone hears, by name; and which of them `saved` is
-    /// heard as, the system's when none is.
+    /// The call settings' languages: the system's, then every one the phone hears, by name; and which of them is `saved`,
+    /// the system's when nothing hears that anymore. One that takes a newer iPhone is listed only while it's the saved one.
     static func languages(saved: String, in catalog: SpeechCatalog = .analyzer) async -> (options: [(id: String, label: String)], picked: String) {
-        let named = await catalog.languages().map(option).sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
-        return ([option("")] + named, await catalog.listed(saved) ?? "")
+        let picked = await catalog.listed(saved)
+        let ids = Set(await catalog.languages()).union([picked].compactMap(\.self))
+        let named = ids.map(option).sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        return ([option("")] + named, picked ?? "")
     }
 
     /// The settings' row for a language ("": the system's).
@@ -99,7 +101,7 @@ extension SpeechFailure {
         case .microphoneAccess where use == .call: "Allow the microphone for Codync in Settings to talk to your bots."
         case .microphoneAccess: "Allow microphone access in Settings to dictate."
         case .microphone: "The microphone isn't available."
-        case .language: "Speech recognition isn't available for this language right now."
+        case .language: "This device can't recognize this language by itself. Pick OpenAI or Gemini for voice."
         case .offline: "Speech for this language has to be downloaded once. Connect to the internet, then try again."
         case .download: "Couldn't download speech for this language. Try again in a few minutes."
         case .recognition: "Speech recognition stopped working. Try again, or pick OpenAI or Gemini for voice."

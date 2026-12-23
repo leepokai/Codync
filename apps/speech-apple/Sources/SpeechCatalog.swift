@@ -34,26 +34,37 @@ public struct SpeechCatalog: Sendable {
             self.match = match
         }
 
-        /// SpeechTranscriber writes Traditional Chinese by swapping its Simplified characters one by one, which gets those
-        /// with two forms wrong (隻是, 字典裏). Its Simplified twin hears the same words, and `SpeechScript` converts them.
+        /// Chinese in Traditional characters, and the same speech in Simplified ones.
         private static let twins = ["zh-TW": "zh-CN", "zh-HK": "yue-CN"]
 
-        /// `heard` is one of the recognizer's own locales.
-        fileprivate func language(_ heard: Locale) async -> SpeechLanguage {
-            let id = heard.identifier(.bcp47)
-            guard engine == .speechTranscriber else { return SpeechLanguage(id: id, engine: engine, locale: heard, script: nil) }
-            if let simplified = Self.twins[id] {
-                // Only a locale the recognizer names itself is safe to ask for: any other ends the process.
-                let twin = await match(Locale(identifier: simplified))
-                let locale = twin?.identifier(.bcp47) == simplified ? twin : nil
-                return SpeechLanguage(id: id, engine: engine, locale: locale ?? heard, script: .traditionalChinese)
+        /// The languages it hears, as `SpeechLanguage.id`s.
+        fileprivate func languages() async -> Set<String> {
+            let own = Set(await locales().map { $0.identifier(.bcp47) })
+            return own.union(Self.twins.filter { own.contains($0.value) }.keys)
+        }
+
+        /// `asked` as this recognizer hears it, nil when it hasn't the language.
+        fileprivate func language(_ asked: Locale) async -> SpeechLanguage? {
+            // Where a recognizer hasn't Taiwan's Chinese (DictationTranscriber on a Mac with Intel), Apple's match for it may
+            // be the other one in Traditional characters: `zh-HK`, which is Cantonese.
+            let taiwans = asked.isTaiwansChinese ? "zh-TW" : nil
+            guard let heard = await match(taiwans.map(Locale.init(identifier:)) ?? asked) else { return nil }
+            let id = taiwans ?? heard.identifier(.bcp47)
+            let hasIt = heard.identifier(.bcp47) == id
+            // SpeechTranscriber writes Traditional Chinese by swapping its Simplified characters one by one, which gets
+            // those with two forms wrong (隻是, 字典裏): its Simplified twin hears the same words, for SpeechScript to convert.
+            if engine == .speechTranscriber || !hasIt, let twin = await twin(of: id) {
+                return SpeechLanguage(id: id, engine: engine, locale: twin, script: .traditionalChinese)
             }
-            let script: SpeechScript? = switch heard.language.languageCode {
-            case .chinese, .cantonese: .simplifiedChinese
-            case .japanese: .japanese
-            default: nil
-            }
+            guard hasIt else { return nil }
+            let script = engine == .speechTranscriber ? SpeechScript(writtenIn: heard) : nil
             return SpeechLanguage(id: id, engine: engine, locale: heard, script: script)
+        }
+
+        /// Only a locale the recognizer names itself is safe to ask for: any other ends the process.
+        private func twin(of id: String) async -> Locale? {
+            guard let simplified = Self.twins[id], let twin = await match(Locale(identifier: simplified)) else { return nil }
+            return twin.identifier(.bcp47) == simplified ? twin : nil
         }
     }
 
@@ -77,35 +88,64 @@ public struct SpeechCatalog: Sendable {
         ])
     }
 
+    /// Asks `other` for the languages these recognizers lack.
+    public func then(_ other: Recognizer) -> SpeechCatalog {
+        SpeechCatalog(recognizers + [other])
+    }
+
     /// The language to hear: the one picked in the call settings (`setting`, empty for the system's), else the first of
     /// the system's that a recognizer has. `Locale.current` comes last: an app whose only bundle localization is English
-    /// has it English on any device (#321).
+    /// has it English on any device (#321). Nil when it's one that takes a newer device.
     public func language(setting: String?, preferred: [String] = Locale.preferredLanguages) async -> SpeechLanguage? {
         let picked = [setting].compactMap(\.self).filter { !$0.isEmpty }
         for id in picked + preferred + [Locale.current.identifier] {
             if let language = await language(heardAs: id) { return language }
+            // Heard as the next language, it would come out as nonsense.
+            if Self.takesNewerDevice(id) { return nil }
         }
         return nil
     }
 
-    /// The one of `languages()` that a saved setting is heard as, however it's written (`zh_TW`); nil for the system's
-    /// language: an empty setting, or one no recognizer has anymore.
+    /// How the settings show a saved language: as the one of `languages()` it's heard as, however it's written (`zh_TW`),
+    /// or as itself when it takes a newer device. Nil for the system's language: an empty setting, or one no recognizer
+    /// has anymore.
     public func listed(_ setting: String) async -> String? {
-        setting.isEmpty ? nil : await language(heardAs: setting)?.id
+        if setting.isEmpty { return nil }
+        if let language = await language(heardAs: setting) { return language.id }
+        return Self.takesNewerDevice(setting) ? Locale(identifier: setting).identifier(.bcp47) : nil
     }
 
     private func language(heardAs id: String) async -> SpeechLanguage? {
         for recognizer in recognizers {
-            guard let heard = await recognizer.match(Locale(identifier: id)) else { continue }
-            return await recognizer.language(heard)
+            if let language = await recognizer.language(Locale(identifier: id)) { return language }
         }
         return nil
     }
 
-    /// Every language a recognizer has, as `SpeechLanguage.id`s.
+    /// Every language a recognizer has, as `SpeechLanguage.id`s: one that an earlier recognizer hears as another of its
+    /// own isn't one to pick (`en-PH`, heard as `en-US`).
     public func languages() async -> [String] {
         var ids = Set<String>()
-        for recognizer in recognizers { ids.formUnion(await recognizer.locales().map { $0.identifier(.bcp47) }) }
+        for recognizer in recognizers {
+            for id in await recognizer.languages().subtracting(ids) where await language(heardAs: id)?.id == id { ids.insert(id) }
+        }
         return ids.sorted()
+    }
+
+    /// The languages that DictationTranscriber has only on a device that also has SpeechTranscriber: a Mac with Intel lacks
+    /// them, whatever its system. The recognizer before both, SFSpeechRecognizer, had them everywhere.
+    private static let onNewerDevices: Set<Locale.LanguageCode> = [
+        "ca", "cs", "da", "el", "fi", "he", "hi", "hr", "hu", "id", "ms", "nb", "nl", "no", "pl", "ro", "sk", "sv", "th", "uk", "vi",
+    ]
+
+    private static func takesNewerDevice(_ id: String) -> Bool {
+        Locale(identifier: id).language.languageCode.map(onNewerDevices.contains) ?? false
+    }
+}
+
+private extension Locale {
+    /// Mandarin in Traditional characters, wherever it's asked for (`zh-Hant-US`): in Hong Kong and Macao they're Cantonese.
+    var isTaiwansChinese: Bool {
+        language.languageCode == .chinese && language.script == .hanTraditional && region != .hongKong && region != .macao
     }
 }

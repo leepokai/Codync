@@ -53,7 +53,7 @@ Under **Engine**, pick one. The choice is kept on this device. Changed during a 
 
 ### On device
 
-- You speak in the language set under **Language** (by default, your device's first language).
+- You speak in the language set under **Language** (by default, your device's first language). Some older devices recognize fewer languages: if yours can't recognize the one you speak, the app says so; pick OpenAI or Gemini instead.
 - A pause ends what you said and sends it to the bot as part of the call. If the bot is busy, it's queued like any other message. Set the pause under **Send after a pause of** (1 s, 1.5 s or 2.5 s).
 - Each reply is read aloud in the language it's written in, skipping code blocks and formatting. Set **Reading speed** to Slower, Normal or Faster. The microphone pauses while a reply is read.
 - When the bot asks for approval or asks you to choose, the call tells you what it asks; answer it in the chat. When the question comes from a [thread](/docs/conversations#work), the call names its task. If it runs into a problem, the call tells you that too.
@@ -102,7 +102,7 @@ The key is stored encrypted in Codync's vault on the computer (with the system k
 
 | You use | Your audio | Your key |
 | --- | --- | --- |
-| On device | Stays on your device. Only the recognized text goes to the computer, as a message. The iPhone, and a Mac with macOS 26 or later, always recognize it themselves; on an older macOS, Apple's servers may be used when the Mac can't recognize your language itself. On Android, calls are always recognized on the phone; dictation uses the phone's speech service when the phone can't recognize your language itself, and that service may use its provider's servers (Google's on most phones). | Not needed |
+| On device | Stays on your device. Only the recognized text goes to the computer, as a message. The iPhone, and a Mac with Apple silicon and macOS 26 or later, always recognize it themselves; on an older macOS or a Mac with Intel, Apple's servers may be used when the Mac can't recognize your language itself. On Android, calls are always recognized on the phone; dictation uses the phone's speech service when the phone can't recognize your language itself, and that service may use its provider's servers (Google's on most phones). | Not needed |
 | Realtime | Streams directly between your device and the provider (OpenAI over WebRTC, Gemini over a WebSocket). It doesn't pass through your computer or the relay. The written transcript of the call is kept on your computer. | Stays on the computer, which gives your device a short-lived credential for each call |
 | Speech mode, or dictation with a provider | Recordings go to your computer over the encrypted connection, and the computer sends them to the provider, or to the [server of your own](#use-your-own-speech-server) you set for the OpenAI engine, with the names of the bots on the computer as spelling hints. The spoken replies come back the same way. | Stays on the computer, which sends it with each request |
 

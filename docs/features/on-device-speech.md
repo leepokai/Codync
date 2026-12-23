@@ -8,25 +8,37 @@ terminal UI has no microphone.
 | --- | --- |
 | `apps/speech-apple/` | `CodyncSpeech`, the Swift package both use: which recognizer hears a language, its model, sound to words, pauses, Chinese and Japanese script |
 | `apps/ios/Kit/Sources/CodyncUI/Call/OnDeviceSpeech.swift` | The iPhone's use of it, for `Chat/Dictation.swift` and `Call/OnDeviceEngine.swift` |
-| `apps/desktop/native/speech-macos/` | `codync-speech`, the Mac's helper: the microphone, and the recognizer before macOS 26 |
+| `apps/desktop/native/speech-macos/` | `codync-speech`, the Mac's helper: the microphone, and Apple's older recognizer |
 | `apps/desktop/src/main/speech.ts` | Runs the helper for one window at a time |
 
 ## Which recognizer
 
 `SpeechCatalog` picks, by one rule on both: `SpeechTranscriber` where the device has it and it has the language, else
 `DictationTranscriber` (the system dictation's models). Both come with iOS 26 and macOS 26 (`SpeechAnalyzer`), run
-entirely on the device, and need the microphone's permission only, not Speech Recognition's. In December 2026 an
-iPhone 18 Pro Max and a Mac on macOS 27.2 had the same 68 languages: 45 with `SpeechTranscriber`, 23 more with
-`DictationTranscriber`. The language setting (`callLanguage`) lists all of them.
+entirely on the device, and need the microphone's permission only, not Speech Recognition's. The language setting
+(`callLanguage`) lists what they hear, which depends on the device more than on its system (December 2026):
+
+| Device | `SpeechTranscriber` | `DictationTranscriber` | Together |
+| --- | --- | --- | --- |
+| iPhone 18 Pro Max on iOS 27, a Mac with M6 on macOS 27.2 | 45 | 54 | 68 |
+| A Mac with Apple silicon on macOS 26.5 (a published list) | 30 | the same 54 | 54 |
+| A Mac with Intel, or a virtual one, on macOS 26 or 27 | – | 20 | 21, with `zh-TW` (below) |
+
+An iPhone 11 or SE (2nd generation) has no `SpeechTranscriber` either; how many languages the other one has there
+wasn't measured.
 
 - A saved setting is matched however it was written (`zh_TW`, `zh-Hant-TW` and `zh-TW` are one language). One no
   recognizer has follows the system's languages, first to last. Shanghainese (`wuu-CN`) is the only one Apple's older
-  `SFSpeechRecognizer` had and these lack.
+  `SFSpeechRecognizer` had and these lack everywhere.
+- **A language only newer devices have** (Dutch, Polish, Thai and 17 more: `SpeechCatalog.onNewerDevices`) isn't heard
+  as the next one, which would write nonsense. The iPhone says it can't recognize it and to pick OpenAI or Gemini, and
+  the settings keep showing it; the Mac hears it with its older recognizer.
 - `SpeechTranscriber(locale:)` ends the process for a locale it doesn't have, so only locales it named itself are asked for.
-- **Before macOS 26** there is no `SpeechAnalyzer`: the helper brings `SFSpeechRecognizer` (`BeforeMacOS26.swift`), and
-  nothing outside the helper can tell, except by `engine` in the analytics. It asks for Speech Recognition, needs Siri
-  or Dictation on, uses Apple's servers for a language it can't recognize on the Mac, and has no model to download.
-  After a pause it starts its transcript over with no final result; `SpeechSegments` keeps the words before.
+- **The Mac's older recognizer**, `SFSpeechRecognizer` (`OlderRecognizer.swift`), hears everything before macOS 26, which
+  has no `SpeechAnalyzer`, and since then what a Mac without `SpeechTranscriber` lacks. Nothing outside the helper can
+  tell, except by `engine` in the analytics. It asks for Speech Recognition, needs Siri or Dictation on, uses Apple's
+  servers for a language it can't recognize on the Mac, and has no model to download. After a pause it starts its
+  transcript over with no final result; `SpeechSegments` keeps the words before.
 
 ## The language's model
 
@@ -66,7 +78,8 @@ change), `said` (all of them) and `failed`.
   those with two forms wrong (隻是, 字典裏). Codync asks for the Simplified twin (`zh-CN` for `zh-TW`, `yue-CN` for
   `zh-HK`), which hears the same words, and converts them (`SpeechScript`): the system's conversion, which goes by
   phrase, plus rules for what it still gets wrong. On 25,000 sentences about 5 characters in 10,000 stay wrong, against
-  16 with the system's conversion alone.
+  16 with the system's conversion alone. A device whose `DictationTranscriber` has no `zh-TW` gets it the same way:
+  Apple's own match for it there is sometimes `zh-HK`, which is Cantonese.
 
 ## How it compares
 
@@ -105,7 +118,7 @@ It runs on macOS 14 and later as one universal binary: what needs macOS 26 is li
 | Apple's recognizers, on speech the Mac says into a file | The same run (`AppleRecognizerTests`), on a Mac with macOS 26 that has them; it skips on others, a virtual Mac included |
 | The Mac app's screens: words, a model on its way, no internet, a call | `apps/desktop/e2e/on-device-speech.spec.ts`, on a stand-in for the helper (`speech-helper-stand-in.mjs`) |
 | The Mac app on Apple's recognizers, with a recording for a microphone | Start the app with `CODYNC_SPEECH_AUDIO=<file>` in its environment: the helper hears that file, then silence, each time it starts. In a call with a real bot it answers itself for ever: use a scripted agent |
-| The iPhone app's screens, the same ones | `apps/maestro/on-device-speech.yaml`. The Simulator has none of the recognizers, so the flow launches the app with a stand-in, Debug builds only (`-speechStandIn words`, `download` or `offline`: `SpeechStandIn.swift`) |
+| The iPhone app's screens, the same ones | `apps/maestro/on-device-speech.yaml`. The Simulator has none of the recognizers, so the flow launches the app with a stand-in, Debug builds only (`-speechStandIn words`, `download`, `offline` or `language`: `SpeechStandIn.swift`) |
 | Apple's recognizers on a real iPhone, with nobody speaking | Below |
 | The helper as the released app has it | `speech-macos.yml`, on a [release pull request](../guides/test-stack.md#macos-only-on-release-pull-requests): the two packages' tests and the universal build with the release's Xcode, whose Swift can refuse what a newer one takes, then that build started on macOS 15, where it must list the older recognizer's languages |
 

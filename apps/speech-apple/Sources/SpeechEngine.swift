@@ -4,7 +4,8 @@ public enum SpeechEngine: String, Sendable {
     case speechTranscriber = "speech_transcriber"
     /// `DictationTranscriber`: the system dictation's models, for the languages `SpeechTranscriber` lacks.
     case dictationTranscriber = "dictation_transcriber"
-    /// `SFSpeechRecognizer`, before macOS 26 (the Mac's speech helper brings it).
+    /// `SFSpeechRecognizer`: before macOS 26, and for what a Mac with Intel can't hear with the others (the Mac's speech
+    /// helper brings it).
     case speechRecognizer = "speech_recognizer"
 }
 
@@ -23,9 +24,9 @@ public enum SpeechFailure: String, Error, Sendable {
     /// Recognition kept stopping right after it started.
     case recognition
     #if os(macOS)
-    /// Before macOS 26, whose recognizer asks for it: the user doesn't let the app use Speech Recognition.
+    /// `speechRecognizer` asks for it: the user doesn't let the app use Speech Recognition.
     case speechAccess = "speech_access"
-    /// Before macOS 26, whose recognizer needs one of them: Siri and Dictation are both off.
+    /// `speechRecognizer` needs one of them: Siri and Dictation are both off.
     case dictationOff = "dictation_off"
     #endif
 }

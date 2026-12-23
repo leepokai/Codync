@@ -2,8 +2,8 @@
 import CodyncSpeech
 import Foundation
 
-/// What UI tests put in place of the microphone and Apple's recognizers (`-speechStandIn words|download|offline` at
-/// launch, Debug builds only): the Simulator runs none of the recognizers, and the Mac under it may have no microphone.
+/// What UI tests put in place of the microphone and Apple's recognizers (`-speechStandIn words|download|offline|language`
+/// at launch, Debug builds only): the Simulator runs none of the recognizers, and the Mac under it may have no microphone.
 enum SpeechStandIn: String {
     /// Someone says `said` when the microphone first opens.
     case words
@@ -11,6 +11,8 @@ enum SpeechStandIn: String {
     case download
     /// The model isn't here, and there's no internet to get it.
     case offline
+    /// The phone can't hear the language.
+    case language
 
     static let current = UserDefaults.standard.string(forKey: "speechStandIn").flatMap(SpeechStandIn.init(rawValue:))
 
@@ -22,10 +24,10 @@ enum SpeechStandIn: String {
 
     var speech: OnDeviceSpeech {
         OnDeviceSpeech(
-            language: { SpeechLanguage(id: "en-US", engine: .speechTranscriber) },
+            language: { self == .language ? nil : SpeechLanguage(id: "en-US", engine: .speechTranscriber) },
             prepare: { _, downloading in
                 switch self {
-                case .words: break
+                case .words, .language: break
                 case .offline: throw SpeechFailure.offline
                 case .download:
                     downloading(0.42)

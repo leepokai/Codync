@@ -1714,6 +1714,7 @@
   "Allow Speech Recognition for Codync in Settings to talk to your bots.": "봇과 대화하려면 설정에서 Codync의 음성 인식을 허용하세요.",
   "The microphone isn't available.": "마이크를 사용할 수 없습니다.",
   "Speech recognition isn't available for this language right now.": "지금은 이 언어의 음성 인식을 사용할 수 없습니다.",
+  "This device can't recognize this language by itself. Pick OpenAI or Gemini for voice.": "이 기기 자체로는 이 언어를 인식할 수 없습니다. 음성에 OpenAI 또는 Gemini를 선택하세요.",
   "Speech for this language has to be downloaded once. Connect to the internet, then try again.": "이 언어의 음성 인식은 처음 한 번 다운로드해야 합니다. 인터넷에 연결한 후 다시 시도하세요.",
   "Couldn't download speech for this language. Try again in a few minutes.": "이 언어의 음성 인식을 다운로드하지 못했습니다. 몇 분 후에 다시 시도하세요.",
   "Speech recognition stopped working. Try again, or pick OpenAI or Gemini for voice.": "음성 인식이 작동을 멈췄습니다. 다시 시도하거나 음성에 OpenAI 또는 Gemini를 선택하세요.",

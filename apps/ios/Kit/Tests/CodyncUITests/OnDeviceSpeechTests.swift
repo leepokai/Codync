@@ -356,14 +356,14 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
 // MARK: settings
 
 /// The call settings list the system's language and every one the phone hears, and show the saved one however an earlier
-/// version wrote it; one nothing hears anymore shows as the system's.
-@Test(arguments: [("", ""), ("zh_TW", "zh-TW"), ("en-US", "en-US"), ("wuu-CN", "")])
+/// version wrote it, also when it takes a newer iPhone (Dutch); one nothing hears anymore shows as the system's.
+@Test(arguments: [("", ""), ("zh_TW", "zh-TW"), ("en-US", "en-US"), ("nl_NL", "nl-NL"), ("wuu-CN", "")])
 func theSettingsShowTheLanguageHeard(saved: String, picked: String) async {
     let locales = ["en_US", "zh_TW"].map(Locale.init(identifier:))
     let catalog = SpeechCatalog([.init(.dictationTranscriber, locales: { locales }, match: { asked in
         locales.first { $0.language.languageCode == asked.language.languageCode }
     })])
     let languages = await OnDeviceSpeech.languages(saved: saved, in: catalog)
-    #expect(languages.options.map(\.id).sorted() == ["", "en-US", "zh-TW"] && languages.options.first?.label == "System")
+    #expect(Set(languages.options.map(\.id)) == ["", "en-US", "zh-TW", picked] && languages.options.first?.label == "System")
     #expect(languages.picked == picked)
 }

@@ -2,7 +2,7 @@ import AVFoundation
 import CodyncSpeech
 import Foundation
 
-/// One dictation, or a call's listening from one reply to the next: the user's permission, the language and its model,
+/// One dictation, or a call's listening from one reply to the next: the language, the user's permission and the model,
 /// then the microphone, whose words it writes as events (apps/desktop/src/shared/speech.ts, `SpeechEvent`):
 ///   {"type":"preparing","engine":"speech_transcriber","language":"zh-TW","share":0.42}  the model is on its way; no
 ///                                          share until that's known
@@ -31,8 +31,8 @@ final class Hearing {
     func start(in setting: String?, pause: TimeInterval?) async {
         do {
             guard await microphone.allowed() else { throw SpeechFailure.microphoneAccess }
-            guard await recognizers.allowed() else { throw SpeechFailure.speechAccess }
             guard let language = await recognizers.catalog.language(setting: setting) else { throw SpeechFailure.language }
+            guard await recognizers.allowed(language) else { throw SpeechFailure.speechAccess }
             try await prepare(language)
             listen(to: language, pause: pause)
         } catch let failure as SpeechFailure {

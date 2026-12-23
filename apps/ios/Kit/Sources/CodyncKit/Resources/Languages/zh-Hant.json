@@ -1714,6 +1714,7 @@
   "Allow Speech Recognition for Codync in Settings to talk to your bots.": "請在設定中允許 Codync 使用語音辨識，才能與你的 Bot 對話。",
   "The microphone isn't available.": "麥克風無法使用。",
   "Speech recognition isn't available for this language right now.": "目前無法辨識這個語言的語音。",
+  "This device can't recognize this language by itself. Pick OpenAI or Gemini for voice.": "這台裝置無法自行辨識這個語言。請改用 OpenAI 或 Gemini 語音。",
   "Speech for this language has to be downloaded once. Connect to the internet, then try again.": "這個語言的語音辨識要先下載一次。請連上網路，再試一次。",
   "Couldn't download speech for this language. Try again in a few minutes.": "無法下載這個語言的語音辨識。請過幾分鐘再試一次。",
   "Speech recognition stopped working. Try again, or pick OpenAI or Gemini for voice.": "語音辨識停止運作了。請再試一次，或改用 OpenAI 或 Gemini 語音。",

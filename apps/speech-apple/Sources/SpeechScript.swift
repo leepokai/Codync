@@ -8,6 +8,16 @@ enum SpeechScript {
     case traditionalChinese
     case japanese
 
+    /// What `SpeechTranscriber` writes in `locale` needs, nil for nothing.
+    init?(writtenIn locale: Locale) {
+        switch (locale.language.languageCode, locale.language.script) {
+        case (.chinese, .hanTraditional), (.cantonese, .hanTraditional): self = .traditionalChinese
+        case (.chinese, _), (.cantonese, _): self = .simplifiedChinese
+        case (.japanese, _): self = .japanese
+        default: return nil
+        }
+    }
+
     func written(_ text: String) -> String {
         switch self {
         case .simplifiedChinese: Self.chinese.reduce(text) { $1.applied(to: $0) }

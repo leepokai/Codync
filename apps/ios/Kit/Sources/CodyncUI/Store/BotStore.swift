@@ -92,6 +92,7 @@ public final class BotStore {
         didSet {
             chatRows.changed(to: entries)
             chatEntries.changed(to: entries)
+            chatPages.changed(to: entries)
         }
     }
     /// Threads' transcripts as they come in, by thread id: never part of a chat, and gone with the thread.
@@ -99,6 +100,10 @@ public final class BotStore {
     @ObservationIgnored private let botsById = ObservedByKey<Bot, Bot?> { $0 }
     @ObservationIgnored private let chatRows = ObservedByKey<[Entry], [Entry]> { ($0 ?? []).filter { $0.isShown && $0.isChat } }
     @ObservationIgnored private let chatEntries = ObservedByKey<[Entry], [Entry]> { ($0 ?? []).filter(\.isShown) }
+    /// Whether the computer can be asked for what came before: it needs an entry the computer numbered, a step's too.
+    @ObservationIgnored private let chatPages = ObservedByKey<[Entry], Bool> {
+        ($0 ?? []).contains { $0.isShown && $0.seq > 0 && $0.seq != Int64.max }
+    }
     @ObservationIgnored private let transcripts = ObservedByKey<[Entry], [Entry]> { $0 ?? [] }
     /// Ended threads older than the bots' `work` carries, as far as the Threads list paged them (`BotStore+OlderThreads`).
     public internal(set) var olderThreads = OlderThreadList()
@@ -432,7 +437,7 @@ public final class BotStore {
 
     /// Not while everything is fetched again (`refetchAll`): a page would sit below entries about to go.
     public func canLoadOlder(_ botId: String) -> Bool {
-        refetched == nil && !historyComplete.contains(botId) && messages(botId).contains { $0.seq > 0 && $0.seq != Int64.max }
+        refetched == nil && !historyComplete.contains(botId) && chatPages.read(botId, in: _entries)
     }
 
     /// A group's bots that still exist.

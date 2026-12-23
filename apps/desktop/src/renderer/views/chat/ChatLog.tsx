@@ -15,6 +15,10 @@ const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHei
 const topOf = (el: HTMLElement, row: Element) =>
   el.scrollTop + row.getBoundingClientRect().top - el.getBoundingClientRect().top - parseFloat(getComputedStyle(el).scrollPaddingTop)
 
+/** Whether something in `row` still unfolds or folds away (`.message-fold`, `.reveal`). */
+const folds = (row: Element) => row.getAnimations({ subtree: true })
+  .some((moving) => moving instanceof CSSTransition && ['max-height', 'grid-template-rows'].includes(moving.transitionProperty))
+
 /**
  * A conversation's rows, a chat's or a thread's: the newest page first and earlier ones as the reader nears the top,
  * brought to the newest as it changes while the reader is at the bottom.
@@ -57,8 +61,9 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   const lastScrollTop = useRef(0)
   /** The first row as last drawn, and where it was. */
   const firstRow = useRef<{ row: HTMLElement; at: number } | null>(null)
-  /** The row the reader opens or closes something in (`data-toggles-row`), and its height so far. */
-  const toggled = useRef<{ row: HTMLElement; height: number } | null>(null)
+  /** The row the reader opens or closes something in (`data-toggles-row`), its height so far and whether it moves yet;
+   *  null once that is done. */
+  const toggled = useRef<{ row: HTMLElement; height: number; moves: boolean } | null>(null)
   const last = items[items.length - 1]
   const jump = usePresence(!following && items.length > 0, 200)
   const arrivals = useRowArrivals(items, following)
@@ -74,8 +79,13 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     const el = scroller.current
     if (!el || el.clientHeight === 0) return
     const row = toggled.current
-    const start = row && row.row.offsetHeight > row.height ? topOf(el, row.row) : Infinity
-    if (row) row.height = row.row.offsetHeight
+    const height = row?.row.offsetHeight ?? 0
+    const start = row && height > row.height ? topOf(el, row.row) : Infinity
+    if (row) {
+      const moves = folds(row.row)
+      // Once it is done, its row grows for other reasons (a narrower window, the text size), and a follower follows on.
+      toggled.current = moves || (!row.moves && height === row.height) ? { ...row, height, moves } : null
+    }
     if (!followingRef.current) {
       if (atEnd(el)) setFollowing(true)
     } else if (start < el.scrollHeight - el.clientHeight) {
@@ -183,8 +193,10 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
         aria-label={tr('Messages')}
         onClickCapture={(e) => {
           const row = (e.target as Element).closest('[data-toggles-row]')?.closest<HTMLElement>('[data-entry-id]')
-          if (row) toggled.current = { row, height: row.offsetHeight }
+          if (row) toggled.current = { row, height: row.offsetHeight, moves: false }
         }}
+        // Its last step may change no height, which the observer wouldn't tell.
+        onTransitionEnd={() => { if (toggled.current) keepEnd() }}
         onScroll={(e) => {
           const el = e.currentTarget
           if (atEnd(el)) setFollowing(true)

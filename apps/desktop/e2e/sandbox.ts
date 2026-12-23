@@ -58,6 +58,14 @@ export function sandbox() {
 /** The sandbox host's bearer header, for its loopback API. */
 export const hostAuth = () => ({ Authorization: `Bearer ${readFileSync(join(sandbox().home, 'token'), 'utf8').trim()}` })
 
+/** The records of a JSON Lines log a scripted agent writes, none while it has written nothing (no file yet). Only lines
+ * that end in a newline count: the agent opens the file before it writes, so a read in between finds it empty or a line
+ * half written, which `JSON.parse` throws on, and a throw inside `expect.poll` ends the poll instead of retrying it. */
+export function jsonLines<T = any>(path: string): T[] {
+  if (!existsSync(path)) return []
+  return readFileSync(path, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as T)
+}
+
 /** Runs `run` on the sandbox host's own store (its SQLite database), opened for it alone. The running host writes there
  * too: `run` waits its turn instead of failing with "database is locked". */
 export function hostStore<T>(run: (db: DatabaseSync) => T): T {

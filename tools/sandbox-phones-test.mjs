@@ -1,7 +1,7 @@
-// A sandbox's two test phones, held to the same cases: their tools, stop-port.mjs and maestro-run.mjs against stand-ins
-// (phone-stand-ins.mjs): node tools/sandbox-phones-test.mjs
+// A sandbox's two test phones, held to the same cases: their tools, stop-port.mjs, maestro-run.mjs and phone-account.mjs
+// against stand-ins (phone-stand-ins.mjs): node tools/sandbox-phones-test.mjs
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { computer, root, sandbox, skip } from './phone-stand-ins.mjs'
@@ -117,6 +117,36 @@ test('a computer without simulators says so, and still stops the emulator', { sk
   sandbox(linux.home, 'a', dirname(linux.home))
   assert.equal(stop(linux).stdout, 'Stopped Android emulator codync-a\n')
 })
+
+/** Clerk, for the helper's own requests: the sandbox's account exists, and its next token is `ticket-1`. */
+const CLERK = `data:text/javascript,globalThis.fetch = async (url) => Response.json(url.endsWith('/sign_in_tokens') ? { token: 'ticket-1' } : [{ id: 'user_1' }])`
+
+for (const [kind, data] of Object.entries({ ios: 'tmp', android: 'files' })) {
+  const signIn = (says) => {
+    const mac = computer(running)
+    sandbox(mac.home, 'a', root)
+    // What an earlier sign-in left.
+    mkdirSync(join(mac.home, data))
+    writeFileSync(join(mac.home, data, 'dev-sign-in-outcome'), 'earlier@example.com')
+    const result = mac.node(['--import', CLERK, join(root, 'apps/desktop/tools/phone-account.mjs'), `--${kind}`, '--name', 'a'], { CODYNC_CLERK_SECRET_KEY: 'sk_test_x', SAYS: says })
+    return { ...result, log: mac.log(kind) }
+  }
+
+  test(`${kind}: signing the sandbox's phone in ends once its app is in the account`, { skip }, () => {
+    const { status, stdout, stderr, log } = signIn('sandbox-a+clerk_test@example.com')
+    assert.equal(status, 0, stderr)
+    assert.equal(stdout, `Signed the ${phones[kind].kind} ${a[kind].serial} into sandbox-a+clerk_test@example.com (sandbox a).\n`)
+    assert.deepEqual(log, ['token ticket-1'])
+  })
+
+  test(`${kind}: a phone whose app didn't get into the account fails with what the app says`, { skip }, () => {
+    for (const says of ["Couldn't sign in to the test account: the ticket expired", 'someone@example.com']) {
+      const { status, stdout, stderr } = signIn(says)
+      assert.deepEqual([status, stdout], [1, ''])
+      assert.ok(stderr.includes(`isn't in sandbox-a+clerk_test@example.com. Its app says: ${says}\n`), stderr)
+    }
+  })
+}
 
 test('npm run dev names a running phone and its serial, else the command that starts it', { skip }, () => {
   const mac = computer({ ios: [a.ios, { name: 'Codync off', serial: 'UDID-OFF', on: false }], android: [a.android] })

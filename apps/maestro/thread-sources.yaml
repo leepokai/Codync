@@ -24,10 +24,15 @@ onFlowComplete:
 - tapOn: ".*Keep it ${output.run}.*Done.*"
 # Their conversation: the question is the thread's, whose name leads on to it.
 - extendedWaitUntil:
-    visible: ".*From thread Keep it ${output.run}.*"
+    visible:
+      text: "Keep it ${output.run}"
+      below: "Today.*"
     timeout: 20000
 - takeScreenshot: thread-sources-conversation
-- tapOn: ".*From thread Keep it ${output.run}.*"
+# Not the page's title, which names it too.
+- tapOn:
+    text: "Keep it ${output.run}"
+    below: "Today.*"
 - extendedWaitUntil:
     visible: ".*From,? ${output.bot.name}.*"
     timeout: 20000

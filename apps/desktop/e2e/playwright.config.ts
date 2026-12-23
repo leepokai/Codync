@@ -9,8 +9,9 @@ useRunTmp()
 export default defineConfig({
   testDir: '.',
   testMatch: '**/*.spec.ts',
-  // Runs without a sandbox, on CI only (own-host/playwright.config.ts).
-  testIgnore: 'own-host/**',
+  // Each has a config of its own and needs no sandbox: own-host/ runs on CI only, screenshots/ through
+  // tools/ui-screenshots.
+  testIgnore: ['own-host/**', 'screenshots/**'],
   workers: 1,
   // One retry in CI: a spec that passes on it is reported as flaky and the run passes, as the host's tests do.
   retries: process.env.CI ? 1 : 0,

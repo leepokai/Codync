@@ -128,6 +128,23 @@ updates:
     commit-message:
       prefix: build
       include: scope
+  - package-ecosystem: npm
+    directory: /tools/ui-screenshots
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Taipei
+    cooldown:
+      default-days: 7
+    groups:
+      minor:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
   - package-ecosystem: bun
     directory: /marketing/app-store-screenshots
     target-branch: dev

@@ -15,12 +15,19 @@ after(() => homes.forEach((home) => rmSync(home, { recursive: true })))
 /** What both stand-ins share: `devices` is the file's list ({ name, serial, on }), `log` notes a change made to one. */
 const STAND_IN = `#!${process.execPath}
 const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs')
+const { spawn, spawnSync } = require('node:child_process')
 const args = process.argv.slice(2)
 const file = process.env.HOME + '/' + KIND + '.json'
 const devices = JSON.parse(readFileSync(file, 'utf8'))
 const save = (list) => writeFileSync(file, JSON.stringify(list))
 const log = (what) => appendFileSync(process.env.HOME + '/' + KIND + '.log', what + '\\n')
 const fail = (why) => { console.error(why); process.exit(2) }
+// The app, opened with this token: it leaves what came of its sign-in in its data.
+const openApp = (token, folder) => {
+  log('token ' + token)
+  // sleep-ok: how long that sign-in takes, which phone-account has to wait out.
+  spawn('/bin/sh', ['-c', 'sleep 1; printf %s "$SAYS" > ' + folder + '/dev-sign-in-outcome'], { cwd: process.env.HOME, detached: true, stdio: 'ignore' }).unref()
+}
 `
 
 const XCRUN = STAND_IN.replaceAll('KIND', "'ios'") + `
@@ -33,6 +40,8 @@ else if (command === 'create') { log('made ' + args[2]); save([...devices, { nam
 else if (command === 'bootstatus') { console.log('Monitoring boot status'); device.on = true; save(devices) }
 else if (command === 'shutdown') { if (!device.on) fail('Unable to shutdown device in current state: Shutdown'); log('stopped ' + args[2]); device.on = false; save(devices) }
 else if (command === 'delete') save(devices.filter((d) => d !== device))
+else if (command === 'get_app_container') console.log(process.env.HOME)
+else if (command === 'launch') openApp(process.env.SIMCTL_CHILD_CODYNC_DEV_SIGN_IN_TICKET, 'tmp')
 else if (command === 'terminate') fail('found nothing to terminate')
 else if (command === 'keychain') log('emptied the Keychain of ' + args[2])
 else if (command === 'spawn' && args[4] === 'read') fail('The domain/default pair does not exist')
@@ -56,7 +65,11 @@ if (args[0] === 'devices') {
   if (process.env.FAIL === 'kill') fail('emu kill broke')
   log('stopped ' + args[1]); device.on = false; save(devices)
 } else if (command === 'shell getprop sys.boot_completed') console.log('1')
-else fail('unexpected: ' + args.join(' '))
+else if (command.startsWith('shell run-as ')) {
+  // As on the phone, a shell of the app's own reads the rest, in the folder of its data.
+  process.exitCode = spawnSync('/bin/sh', ['-c', args.slice(5).join(' ')], { cwd: process.env.HOME, stdio: 'inherit' }).status
+} else if (command.startsWith('shell am start ')) openApp(readFileSync(process.env.HOME + '/files/dev-sign-in-ticket', 'utf8'), 'files')
+else if (!command.startsWith('shell am force-stop ')) fail('unexpected: ' + args.join(' '))
 `
 
 const EMULATOR = STAND_IN.replaceAll('KIND', "'android'") + `

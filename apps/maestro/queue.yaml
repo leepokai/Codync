@@ -49,7 +49,7 @@ onFlowComplete:
 - tapOn: "Remove"
 - assertNotVisible: "Remove"
 # A long queue scrolls: its oldest message and the box both stay on screen, and every row can be reached.
-# Swipes start on the second row under the bot's status: the iPhone reports rows scrolled out of the box at their places
+# Start inside the scroller, below its fixed count. The iPhone reports rows scrolled out of the box at their places
 # up and down the screen, where a swipe down from the first one pulls down Notification Center.
 # They last 3 s: CI's emulator takes about a second per frame here, so of Maestro's own 400 ms the list saw hardly any
 # movement (0 to 2 rows a swipe, where the finger went 5).
@@ -59,6 +59,7 @@ onFlowComplete:
       FILL: "25"
 - assertVisible: "Waiting 1"
 - assertVisible: "Queue a message for.*"
+- assertVisible: "Queued · 25 ↓"
 - takeScreenshot: queue-long
 - repeat:
     while:
@@ -68,7 +69,7 @@ onFlowComplete:
       - swipe:
           from:
             text: "Waiting .*"
-            below: "Writing a reply.*"
+            below: "Queued · 25.*"
             index: 1
           direction: UP
           duration: 3000
@@ -81,7 +82,7 @@ onFlowComplete:
       - swipe:
           from:
             text: "Waiting .*"
-            below: "Writing a reply.*"
+            below: "Queued · 25.*"
             index: 1
           direction: DOWN
           duration: 3000
@@ -91,3 +92,5 @@ onFlowComplete:
 - inputText: "typed here"
 - tapOn: "Send"
 - assertVisible: "typed here"
+- assertVisible: "Queued · 26"
+- assertNotVisible: "Queued · 26 ↓"

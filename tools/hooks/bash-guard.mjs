@@ -168,13 +168,13 @@ WRAPPERS.set('gtimeout', WRAPPERS.get('timeout'))
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh'])
 const SHELL_OPTIONS = { letters: 'Oo', values: ['--rcfile', '--init-file'] }
 
-/** How many words the option `word` takes, its value included. */
+/** How many words the option `word` (`-x…`, `+x…`, `--x…`) takes, its value included. */
 const optionWords = (word, { letters = '', values = [] }) => {
   if (values.includes(word)) return 2
-  if (/^(--|[^-+])/.test(word)) return 1
+  if (word.startsWith('--')) return 1
   // In a cluster the first letter with a value takes the rest of the word, or the next one when nothing is left.
   const at = [...word].findIndex((letter, i) => i > 0 && letters.includes(letter))
-  return at > 0 && at === word.length - 1 ? 2 : 1
+  return at === word.length - 1 ? 2 : 1
 }
 
 /**
@@ -192,10 +192,11 @@ const programsOf = (words, vars) => {
   const inText = (text = '') => programs(text, own).map((one) => ({ ...one, background: one.background || words.background, limit: one.limit ?? limit }))
   for (;;) {
     for (; k < words.length; k++) {
-      const [, name, value] = words[k].match(ASSIGNMENT) ?? []
-      if (name) own[name] = value
-      else if (!REDIRECT.test(words[k])) break
-      else if (!words[k].match(REDIRECT)[1]) k++
+      const assignment = words[k].match(ASSIGNMENT)
+      const redirect = words[k].match(REDIRECT)
+      if (assignment) own[assignment[1]] = assignment[2]
+      else if (!redirect) break
+      else if (!redirect[1]) k++
     }
     const wrapper = basename(words[k] ?? '')
     const takes = WRAPPERS.get(wrapper)
@@ -204,8 +205,9 @@ const programsOf = (words, vars) => {
     while (words[k]?.startsWith('-')) {
       const split = takes.splits && words[k].match(takes.splits)
       if (split) {
-        const [text, rest] = split[1] ? [split[1], k + 1] : [words[k + 1] ?? '', k + 2]
-        words = Object.assign([...parse(text).flat(), ...words.slice(rest)], { background: words.background })
+        const text = split[1] || (words[k + 1] ?? '')
+        const rest = words.slice(k + (split[1] ? 1 : 2))
+        words = Object.assign([...parse(text).flat(), ...rest], { background: words.background })
         k = 0
         continue
       }

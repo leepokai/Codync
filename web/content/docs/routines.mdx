@@ -82,14 +82,14 @@ The routine list also shows what each routine is doing, such as Queued, Running,
 
 ### How a run works
 
-- **Away from the chat.** A run is a [task](/docs/conversations#work) of the bot: a thread of the bot does it, so the chat stays free and you can keep writing to the bot while a routine runs. The thread's session is a new one each time and doesn't see your conversation with the bot: it knows the bot's instructions, its memory and the routine's own prompt, and what a routine carries from one run to the next is its [progress note](#progress-from-one-run-to-the-next). When the run ends, its session and the agent started for it stop.
+- **Away from the chat.** A run is a [task](/docs/conversations#work) of the bot: a thread of the bot does it, so the chat stays free and you can keep writing to the bot while a routine runs. The thread's session is a new one each time. Like the bot's other threads, it begins as a [copy of the bot's chat](/docs/conversations#work), so besides the bot's instructions, its memory and the routine's own prompt it knows what you talked about there. What a routine carries from one run to the next is its [progress note](#progress-from-one-run-to-the-next). When the run ends, its session and the agent started for it stop.
 - **Its turn in the event box.** A run waits for a free thread like the bot's other tasks (**Threads at once** in the bot's **Settings**), so several routines of one bot can run side by side. In the bot's **Details** you can stop a run, drop one that waits, and try a failed one again. **Stop** in the chat doesn't stop a run.
 - **No backlog.** Runs that came due while the host couldn't run them don't pile up. The routine runs once, then keeps its schedule.
 - **Approvals.** A run follows the bot's **Permissions**: what needs your approval waits for you on a card in the chat, within its timeout.
 
 ### Progress from one run to the next
 
-Because each run starts fresh, a routine keeps a short progress note: where its runs stand and what's left. Every run reads it first, and a run that did part of a job rewrites it before it ends. That lets a routine work through something in parts ("ten issues each hour until the backlog is empty") and pick up where the last run stopped.
+Because each run has a session of its own, a routine keeps a short progress note: where its runs stand and what's left. Every run reads it first, and a run that did part of a job rewrites it before it ends. That lets a routine work through something in parts ("ten issues each hour until the backlog is empty") and pick up where the last run stopped.
 
 - The bot keeps the note itself; there's nothing to set up. To see it or start over, ask the bot in its chat ("where is the backlog routine up to?", "start that routine from the beginning").
 - Each save replaces the whole note, and it holds at most 2,000 tokens (about 8,000 English characters, or 2,000 Chinese ones), so it stays a position rather than a history. What each run reported stays in the chat.

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -22,6 +23,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -34,6 +36,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import com.codync.android.core.MarkdownBlocks
@@ -192,10 +195,28 @@ private fun children(node: Node): List<Node> = buildList {
     while (child != null) { add(child); child = child.next }
 }
 
-/** A monospaced box for commands and output (iOS `CodeBox`). */
+/** A command, or what a call returned: wrapped, never cut (iOS `CodeBox`). */
 @Composable fun CodeBox(text: String, style: TextStyle = Type.caption.monospaced) {
-    Box(Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedRectangle(Radius.s)).background(Palette.codeBackground)
-        .horizontalScroll(rememberScrollState())) {
-        SelectionContainer { Text(text, Modifier.padding(Space.s8), style = style, color = Palette.text, softWrap = false) }
+    WholeBox { SelectionContainer { Text(text, style = style, color = Palette.text) } }
+}
+
+/** The most of a [WholeBox] that shows at once, the iPhone's and the desktop's too. */
+private val WholeBoxLimit = 320.dp
+
+/** Text in a well as tall as it needs, up to a limit past which it scrolls and says so: whatever it holds can be read
+ *  (iOS `WholeBox`). Settled in the layout itself, so its row doesn't grow once it is drawn. */
+@Composable internal fun WholeBox(fill: Color = Palette.codeBackground, content: @Composable () -> Unit) {
+    Layout({
+        Box(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.s10, vertical = Space.s8)) { content() }
+        Text(tr("Scroll to see all of it"), Modifier.padding(horizontal = Space.s10, vertical = Space.s6), style = Type.caption, color = Palette.tertiary)
+    }, Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.s)).background(fill)) { (text, note), constraints ->
+        val limit = WholeBoxLimit.roundToPx()
+        val whole = text.maxIntrinsicHeight(constraints.maxWidth)
+        val box = text.measure(Constraints.fixed(constraints.maxWidth, minOf(whole, limit)))
+        val more = if (whole > limit) note.measure(constraints.copy(minWidth = 0, minHeight = 0)) else null
+        layout(constraints.maxWidth, box.height + (more?.height ?: 0)) {
+            box.place(0, 0)
+            more?.place(0, box.height)
+        }
     }
 }

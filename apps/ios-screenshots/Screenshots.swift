@@ -34,7 +34,6 @@ final class Screenshots: XCTestCase {
         .screen("chat-message-menu", "Ship room, *", .hold("Ship it once *"), shows: "Select Text"),
         .page("chat-select-text", .then, "Select Text", shows: "select-text"),
         .page("chat-approval", "Pacer, *", shows: "Yes, allow all edits *"),
-        .page("chat-approval-details", .then, "Details", shows: "pace.js"),
         .page("chat-model-picker", "Pacer, *", "Model", shows: "effort-slider"),
         .screen("chat-agent-menu", .then, .tap("Claude Code", at: 1), shows: "Add login profile"),
         .screen("compaction-menu", "Pacer, *", "Model", "Summarize long chats*", shows: "Compact while idle, *"),

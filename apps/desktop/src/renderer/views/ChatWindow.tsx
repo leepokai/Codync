@@ -62,6 +62,7 @@ export { EmptyState } from './HostStateView'
 import { RefreshIndicator } from './RefreshIndicator'
 import { MainPrompts } from './MainPrompts'
 import { PairingRequestPrompt } from './PairingRequestPrompt'
+import { TextMenu } from './TextMenu'
 import { OpenVoiceSettings } from './call/CallView'
 import { moveToSectionItems, sectionHeaderItems } from './section-menus'
 import { makeLeadItems, offersDelete, voiceTarget } from './lead-menus'
@@ -199,6 +200,7 @@ export function ChatWindow() {
         {approval ? <ApprovalSheet key={approval.id} approval={approval} /> : null}
       </Sheet>
       <PairingRequestPrompt />
+      <TextMenu />
     </div>
   )
 }

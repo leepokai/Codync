@@ -63,6 +63,7 @@ the account's computers (`GET /v1/computers`), each attached through `channel` o
 | `updates.*` | `supported: false`: a reload serves the latest deploy |
 | `artifacts.show/openInBrowser`, `previews.*` | Artifact HTML and PDFs in a sandboxed `<iframe sandbox>` with a `blob:` URL (no `allow-same-origin`), so they never run on the app's origin |
 | `files.begin/write/finish/cancel` | Downloads through the File System Access API where present, else a `Blob` + `<a download>` |
+| `textMenu.*` | No-ops, as in the website's demo: a browser opens its own menu on a text field |
 | `app.attended/onAttended` | `document.visibilityState` + focus (keeps the channel rule: open only while someone looks) |
 | `app.reportError` | Straight to PostHog error tracking (no host to relay it), under this browser's own analytics setting ([PostHog events](#posthog-events)) |
 | `app.openExternal`, `app.copy` | `window.open(url, '_blank', 'noopener')`, `navigator.clipboard.writeText` |

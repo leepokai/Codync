@@ -3,11 +3,13 @@
 // the app calling itself 9.0.0 until the next one.
 import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { constants, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { sandboxName } from '../../apps/desktop/src/shared/dev-sandbox.ts'
 import { iosSimulator } from '../ios-simulator.mjs'
+import { command as drive } from './command.mjs'
+import { until } from '../until.mjs'
 import { lockInTurn } from '../maestro-lock.mjs'
 
 /**
@@ -40,27 +42,40 @@ export function drawnBy() {
   return JSON.stringify([said('xcodebuild', '-version'), runtimes.map((runtime) => runtime.buildversion), tools])
 }
 
+/** First boot can reset accessibility after bootstatus returns. Wait for the reset and check both writes. */
+async function steady(udid, signal, timeout) {
+  const defaults = (action, key, ...args) => promisify(execFile)('xcrun',
+    ['simctl', 'spawn', udid, 'defaults', action, 'com.apple.Accessibility', key, ...args], { signal, timeout: 10_000 })
+  const enabled = async (key) => (await defaults('read', key)).stdout.trim() === '1'
+  const reset = 'AXSDidResetD22Preferences'
+  await until(async () => {
+    try {
+      return await enabled(reset)
+    } catch (error) {
+      if (error.code !== 1) throw error
+      return false // defaults read exits 1 while the preference is missing.
+    }
+  }, { timeout, what: reset })
+  const settings = ['ReduceMotionEnabled', 'PrefersNonBlinkingCursorIndicator']
+  for (const key of settings) await defaults('write', key, '-bool', 'true')
+  for (const key of settings) if (!await enabled(key)) throw new Error(`${key} is off after setting it`)
+}
+
 /** Writes the pictures of the checkout at `root` to `out`; `head`, the checkout of the change, names the simulator. */
-export async function take(root, out, head) {
+export async function take(root, out, head, { signal = new AbortController().signal, resetTimeout = 120_000 } = {}) {
   if (!existsSync(join(root, 'apps/ios-screenshots'))) return
   const problem = iosSimulator.problem()
   if (problem) throw new Error(problem)
 
   const own = mkdtempSync(join(tmpdir(), 'ui-screenshots-ios-'))
   const simulator = `${iosSimulator.prefix}${sandboxName(basename(head))}-pictures`
-  const running = new AbortController()
-  let signal, release
-  const end = (name) => {
-    signal = name
-    running.abort()
-  }
-  process.on('SIGINT', end).on('SIGTERM', end)
+  let release
   const run = async (command, args, env) => {
     try {
-      await promisify(execFile)(command, args, { cwd: root, maxBuffer: 1 << 28, signal: running.signal, env: { ...process.env, ...env } })
+      await drive(command, args, { cwd: root, maxBuffer: 1 << 28, signal, env: { ...process.env, ...env } })
     } catch (error) {
-      const said = [error.stdout, error.stderr].join('\n')
-      if (!running.signal.aborted) console.error(said.match(/^.*error: .*$/gm)?.join('\n') ?? said)
+      const said = (error.output || error.message)
+      if (!signal.aborted) console.error(said.match(/^.*error: .*$/gm)?.join('\n') ?? said)
       throw new Error(`${command} ${args.join(' ')} failed in ${root}`)
     }
   }
@@ -69,26 +84,24 @@ export async function take(root, out, head) {
     await run('xcrun', ['--sdk', 'iphonesimulator', 'clang', '-target', 'arm64-apple-ios26.0-simulator', '-dynamiclib', '-framework', 'CoreFoundation', '-lobjc', '-o', clock, CLOCK])
     const tests = await build(root, run)
     // The simulator runs only once there is something to draw, and only while no other run drives a phone here.
-    release = await lockInTurn(running.signal)
+    release = await lockInTurn(signal)
     // Made new, so nothing an earlier run or anyone else did to it is in a picture.
     iosSimulator.remove(simulator)
     const udid = iosSimulator.start(simulator, STEADY)
     // A call shows what it says without the microphone, instead of iOS asking for it.
     await run('xcrun', ['simctl', 'privacy', udid, 'revoke', 'microphone', APP])
-    for (const setting of ['ReduceMotionEnabled', 'PrefersNonBlinkingCursorIndicator']) await run('xcrun', ['simctl', 'spawn', udid, 'defaults', 'write', 'com.apple.Accessibility', setting, '-bool', 'true'])
+    await steady(udid, signal, resetTimeout)
     await run('xcodebuild', ['test-without-building', '-xctestrun', tests, '-destination', `id=${udid}`, '-parallel-testing-enabled', 'NO', '-resultBundlePath', join(own, 'result.xcresult')], {
       TEST_RUNNER_CODYNC_SCREENSHOTS_DIR: out,
       TEST_RUNNER_CODYNC_UI_STORY: join(root, 'docs/reference/fixtures/ui-story.json'),
       TEST_RUNNER_CODYNC_STORY_CLOCK: clock,
     })
   } finally {
-    running.abort()
-    if (release) iosSimulator.remove(simulator)
-    release?.()
-    rmSync(own, { recursive: true, force: true })
-    process.off('SIGINT', end).off('SIGTERM', end)
-    // Ends as one the signal stopped does, but what the caller has to do on `exit` is still done.
-    if (signal) process.exit(128 + constants.signals[signal])
+    try {
+      if (release) iosSimulator.remove(simulator)
+    } finally {
+      try { release?.() } finally { rmSync(own, { recursive: true, force: true }) }
+    }
   }
 }
 

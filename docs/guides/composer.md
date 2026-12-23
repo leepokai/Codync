@@ -16,7 +16,9 @@ the client.
   ([commands](../features/marketplace.md#commands)) that copies as its `/<name>`. Drawing a
   capsule replaces the element's children, which the browser's undo can't follow, so the
   field keeps its own undo and redo (`composer-history.ts`: ⌘Z / Ctrl+Z, ⇧⌘Z,
-  Ctrl+Shift+Z / Ctrl+Y and the Edit menu; letters typed in a row are one step).
+  Ctrl+Shift+Z / Ctrl+Y and the Edit menu; letters typed in a row are one step). Its
+  right-click menu, with the spelling suggestions, is the one of
+  [every desktop text field](../design/ui-conventions.md#text-fields-right-click-menu-desktop).
 - The call, send, stop and interrupt actions share one button. Its symbol and
   colors transition without replacing the button or losing keyboard focus.
 - Attachment rows, mention suggestions and the conversation inspector animate

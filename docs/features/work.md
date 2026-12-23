@@ -970,8 +970,7 @@ and the bot doesn't see it (its box summary, `work_status` and `recall_task` lea
 and `send_message` to `thread:<taskId>` refuse it, `users`). A [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) is
 the exception: it is the user's too, but it opens from the bot's chat, so the bot sees and talks to it
 (`Task::seen_by_bot`). Its thread opens with that message as the
-user's own (no `from: "host"`), in a new session that is told it is a thread the user opened and who the bot is, and
-gets nothing of the chat. It is the bot's own work for the user everywhere else: it takes messages ([talking to a
+user's own (no `from: "host"`), in [a session that knows the chat](#how-a-threads-session-begins) and is told it is a thread the user opened and who the bot is. It is the bot's own work for the user everywhere else: it takes messages ([talking to a
 thread](#talking-to-a-thread)), can be steered, stopped and tried again, and on the wire it has no `source`. **Its
 result takes no turn of the bot's**: the user reads it in the thread. Only a bot starts one (not a group, not a
 thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host that has the method.
@@ -1001,7 +1000,7 @@ worktree there by the same rule as in the bot's.
 
 A run of one of the bot's routines is a task in the bot's box (`sources.rs`), so the chat stays free while it works
 and it waits for a free thread under `maxThreads` like anything else. Its task's `source` is `routine` with the
-routine's id. It starts, like every task, in a new session that knows nothing of the chat; it is told who the bot is
+routine's id. It starts, like every task, in a session that knows the chat; it is told who the bot is
 ([how a thread's session begins](#how-a-threads-session-begins)) and the routine's own prompt, not a task's brief, and
 **its result takes no turn of the bot's**: when a thread takes it, the run begins as it did in the chat (the latest
 instruction and progress note, the `Routine · <name>` line). Its last message is posted in the chat as the bot's

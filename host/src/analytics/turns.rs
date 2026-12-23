@@ -530,6 +530,8 @@ pub enum ProjectWithheld {
     Unsupported,
     /// A project isn't a folder on this computer (moved or deleted).
     Missing,
+    /// The agent takes the agent settings of every folder it is given, and the user hasn't turned the project's on.
+    SettingsOff,
 }
 
 /// `project_folder_withheld`: a bot's `agent` session started without one of the bot's projects, and why.
@@ -976,13 +978,15 @@ mod tests {
         let sent = crate::analytics::tests::queued(|hub| {
             project_folder_withheld(hub, "antigravity", ProjectWithheld::Unsupported);
             project_folder_withheld(hub, "claude", ProjectWithheld::Missing);
+            project_folder_withheld(hub, "antigravity", ProjectWithheld::SettingsOff);
         });
         let props: Vec<_> = sent
             .iter()
             .filter(|e| e["event"] == "project_folder_withheld")
             .map(|e| (e["properties"]["agent"].clone(), e["properties"]["reason"].clone()))
             .collect();
-        assert_eq!(props, [(json!("antigravity"), json!("unsupported")), (json!("claude"), json!("missing"))]);
+        let expected = [("antigravity", "unsupported"), ("claude", "missing"), ("antigravity", "settings_off")];
+        assert_eq!(props, expected.map(|(agent, reason)| (json!(agent), json!(reason))));
     }
 
     #[test]

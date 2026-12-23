@@ -90,6 +90,29 @@ pub const ITEMS: &[Item] = &[
     item(".dsh/skills", "dsh", Kind::Entries, Category::Skills),
 ];
 
+/// What Antigravity reads its config from in every folder it works in, one it was given besides its own included
+/// (<https://antigravity.google/docs/customization-discovery>; 1.5.32 did).
+pub(crate) const ANTIGRAVITY: &[&str] = &["AGENTS.md", "GEMINI.md", ".agents", ".agent", "_agents", "_agent"];
+
+/// Where any agent keeps config in a project: [`ITEMS`], Antigravity's, and what else OpenCode and Copilot read there.
+pub(crate) fn any_agents() -> Vec<&'static str> {
+    let more = [".opencode", "opencode.jsonc", ".github/copilot-instructions.md"];
+    ITEMS.iter().map(|item| item.path).chain(ANTIGRAVITY.iter().copied()).chain(more).collect()
+}
+
+/// Whether `folder` holds one of `paths`, or a folder above it in the same repository does: where an agent looks for
+/// config from a folder it works in. Blocking.
+pub(crate) fn reaches(folder: &Path, paths: &[&str]) -> bool {
+    let holds = |dir: &Path, names: &[&str]| names.iter().any(|name| dir.join(name).exists());
+    let looks_from = |folder: &Path| {
+        // Outside a repository, only in the folder itself.
+        let root = folder.ancestors().find(|dir| holds(dir, &[".git", ".jj"])).unwrap_or(folder);
+        folder.ancestors().take_while(|dir| dir.starts_with(root)).any(|dir| holds(dir, paths))
+    };
+    // A linked folder has two sets of folders above it.
+    looks_from(folder) || std::fs::canonicalize(folder).is_ok_and(|real| real != folder && looks_from(&real))
+}
+
 /// The item at `path`.
 pub fn item_at(path: &str) -> Option<&'static Item> {
     ITEMS.iter().find(|item| item.path == path)
@@ -191,5 +214,29 @@ mod tests {
         );
         assert_eq!(find(&project.join("missing")), [] as [Found; 0]);
         std::fs::remove_dir_all(project).expect("cleanup");
+    }
+
+    #[test]
+    fn config_is_looked_for_up_to_the_repositorys_root() {
+        let above = std::env::temp_dir().join(format!("codync-agent-reaches-{}", uuid::Uuid::new_v4()));
+        let app = above.join("repo/packages/app");
+        std::fs::create_dir_all(&app).expect("folders");
+        std::fs::write(above.join("AGENTS.md"), "x").expect("a file above the repository");
+        let reads = |folder: &Path| reaches(folder, ANTIGRAVITY);
+        assert!(reads(&above), "in the folder itself");
+        assert!(!reads(&app), "outside a repository, only there");
+        std::fs::create_dir(above.join("repo/.git")).expect("a repository");
+        assert!(!reads(&app), "never above the repository");
+        std::fs::write(app.join("CLAUDE.md"), "x").expect("another agent's file");
+        assert!(!reads(&app), "not what this agent leaves");
+        std::fs::create_dir(above.join("repo/.agents")).expect("the repository's config");
+        assert!(reads(&app), "at the repository's root");
+        #[cfg(unix)]
+        {
+            let link = above.join("linked");
+            std::os::unix::fs::symlink(&app, &link).expect("a link to the folder");
+            assert!(reads(&link), "above the folder a link leads to");
+        }
+        std::fs::remove_dir_all(above).expect("cleanup");
     }
 }

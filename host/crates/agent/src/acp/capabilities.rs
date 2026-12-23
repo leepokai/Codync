@@ -1,7 +1,9 @@
 //! What an agent said it can do when it started (its `initialize` answer), and which adapter it is where adapters
 //! differ.
 
+use crate::{backends::antigravity, project_config};
 use serde_json::Value;
+use std::path::Path;
 
 /// An agent's capabilities, from its `initialize` answer.
 // Each flag is one capability the agent advertised, independent of the others.
@@ -16,7 +18,7 @@ pub struct Capabilities {
     pub close: bool,
     /// ACP `systemPrompt`: instructions on `session/new` and `load` that the agent keeps at system level.
     pub system_prompt: bool,
-    /// ACP `additionalDirectories`: folders outside `cwd` the agent may work in.
+    /// ACP `additionalDirectories`: folders outside `cwd` the agent may work in (see [`Self::takes_config_from`]).
     pub additional_directories: bool,
     /// `_session/steering` (not in ACP v1 yet, in Claude's, Codex's and omp's adapters' `_meta`): a message joins the
     /// running turn ([`Session::steer`](super::Session::steer)).
@@ -58,6 +60,20 @@ impl Capabilities {
     /// transcript and drops the history `load` replays; `load` where it has no `resume`.
     pub fn reopen(&self) -> Option<Reopen> {
         if self.resume { Some(Reopen::Resume) } else { self.load.then_some(Reopen::Load) }
+    }
+
+    /// Whether the agent, given `folder` besides the one it starts in (`additionalDirectories`), takes the agent config
+    /// there or above it in its repository (instructions, rules, skills) into the session. Blocking.
+    pub fn takes_config_from(&self, folder: &Path) -> bool {
+        match self.adapter {
+            // Claude Code gets the folder for its files alone (`native::claude::launch`); Codex's adapter takes none.
+            Adapter::Claude | Adapter::Codex => false,
+            Adapter::Other if self.name.as_deref().is_some_and(antigravity::is_server) => {
+                project_config::reaches(folder, project_config::ANTIGRAVITY)
+            }
+            // What another agent takes isn't known, so any agent's files count.
+            Adapter::Other => project_config::reaches(folder, &project_config::any_agents()),
+        }
     }
 
     /// An OpenCode older than 2 retries a model call its provider refused forever (a used-up free quota, a bad key), so
@@ -166,6 +182,25 @@ mod tests {
         assert!(kilo.answers_early_stops_late() && !opencode("2.2.6").answers_early_stops_late());
         assert!(!Capabilities::from_initialize(&json!({})).never_ends_refused_turns());
         assert!(opencode("2.2.6").drops_servers() && !opencode("1.19.5").drops_servers() && !kilo.drops_servers());
+    }
+
+    /// A folder is given to Claude Code for its files alone; Antigravity takes its own config from it, and an agent
+    /// nothing is known of counts as taking any.
+    #[test]
+    fn only_some_agents_take_config_from_a_folder_they_are_given() {
+        let folder = std::env::temp_dir().join(format!("codync-agent-given-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(folder.join(".claude/skills")).expect("Claude Code's skills");
+        let agent = |init: Value| Capabilities::from_initialize(&init);
+        let named = |name: &str| agent(json!({"agentInfo": {"name": name}}));
+        let claude = agent(json!({"agentCapabilities": {"_meta": {"claudeCode": {}}}}));
+        let antigravity = [named("Antigravity ACP Server"), named("antigravity-acp")];
+        assert!(!claude.takes_config_from(&folder));
+        assert!(named("Another").takes_config_from(&folder));
+        assert!(antigravity.iter().all(|a| !a.takes_config_from(&folder)), "Claude Code's files aren't its own");
+        std::fs::write(folder.join("AGENTS.md"), "x").expect("instructions");
+        assert!(!claude.takes_config_from(&folder));
+        assert!(antigravity.iter().all(|a| a.takes_config_from(&folder)));
+        std::fs::remove_dir_all(folder).expect("cleanup");
     }
 
     #[test]

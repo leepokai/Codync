@@ -157,24 +157,24 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "Planning · Tidy the docs PLAN:save PLAN:ask"
           timeout: 20000
-      # Android can carry the chat keyboard into the thread, pushing "From the chat" above the viewport.
-      - runFlow:
-          when:
-            platform: Android
-          commands:
-            - hideKeyboard
-            - waitForAnimationToEnd
       - tapOn: "Planning · Tidy the docs PLAN:save PLAN:ask"
       - extendedWaitUntil:
           visible: "Planning · read only"
+          timeout: 10000
+      # The keyboard can leave the first row above the viewport. Scroll to it, then back to the card.
+      # hideKeyboard on Android can navigate back if the keyboard is already down.
+      - scrollUntilVisible:
+          element: "From the chat"
+          direction: UP
           timeout: 10000
       - assertVisible: "From the chat"
       - takeScreenshot: plan-from-chat
       # Its question card waits as the thread's last row; own words on it go to the thread and answer it
       # (docs/features/work.md, "Asking and sharing from a thread").
-      - extendedWaitUntil:
-          visible:
+      - scrollUntilVisible:
+          element:
             id: decision-own
+          direction: DOWN
           timeout: 20000
       - tapOn:
           id: decision-own

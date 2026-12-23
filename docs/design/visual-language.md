@@ -10,14 +10,15 @@ module; this page says how to use them. Placement rules (which control, which me
 
 1. **One ink, three strengths.** Text is `text`, `secondary` or `tertiary`; nothing else carries meaning by color.
 2. **Fill steps, not lines.** A surface is set off by a fill a step from what is behind it: the page, the bubble
-   (`bubble-agent`), then tints of the ink over it (`group` 4 %, `field` 6 %, hover/pressed about 9 %). Fill **or**
-   border, never both; only floating layers (sheets, dialogs, menus, the message box) get the 1px `outline`. A
+   (`bubble-agent`), then tints of the ink over it: `group`, `field`, and `field-strong` for what is pressed or chosen.
+   Fill **or** border, never both; only floating layers (sheets, dialogs, menus, the message box) get the 1px `outline`. A
    dashed outline marks a card that isn't counted like its neighbours: a bot's threads outside the limit, in a card of
    their own under **Threads** a small gap below its seats, each row with an info button
    ([work](../features/work.md#in-the-apps)), and what is there only until it happens, its follow-ups under **Later**
    ([follow-ups](../features/follow-ups.md)).
 3. **Three levels of type per block.** A card or row uses at most a headline, the body and a caption.
-4. **One radius scale, one spacing grid.** No value outside the tokens below.
+4. **One radius scale, one spacing scale.** No value outside the tokens below; on the desktop a lint checks it
+   ([what is checked](#what-is-checked)).
 5. **Every element has a job.** If its job can't be said in one sentence, or the same fact is already shown elsewhere
    on screen, it goes ([no unexplained elements](#review)).
 
@@ -29,8 +30,11 @@ module; this page says how to use them. Placement rules (which control, which me
 | Supporting words: a request quoted, a hint, an inactive control | `secondary` |
 | Metadata: where, when, counts | `tertiary` |
 | The one thing that must be done next | `accent-fill` (black / white), at most one per screen, never inside a card |
-| Needs you | `warning` / `attention` (amber): the status mark only, never a fill or a whole line |
-| Error, destructive | `danger` (red): error text and the destructive confirm button only |
+| A well, a text field; a hovered row or button, the chosen row of a list | `field` |
+| Pressed; a chosen control; hovered where the ground is a `field` already | `field-strong` |
+| Needs you | `warning` / `attention` (amber): the status mark only, never a fill or a whole line. The words Find matched are the one amber ground (`find-match`) |
+| Error, destructive | `danger` (red): error text and the destructive confirm button only. `danger-tint` lies behind an error in the conversation, nowhere else |
+| What must not follow the theme | `white`, `black`, `shade`: paper under a QR code or a web page, a knob, a screen and what lies on a picture |
 | Identity | the bot's own color, on its avatar only; an agent's brand colors, on its logo only ([agent logos](#agent-logos)) |
 
 No green or blue in UI chrome (diff `added`/`removed` and a pull request's state glyph, `--pr-*`, excepted), no gradients (an agent's own logo excepted), no status dots beside every row, no
@@ -39,8 +43,8 @@ tinted backgrounds for emphasis. Both themes are designed, not inverted: each to
 The desktop palette is a quiet neutral set (`styles/theme.css`): light ground `#ffffff`, list column `#f6f6f6`, ink
 `#1a1c1f`; dark ground `#181818`, list column `#141414`, ink `#dfdfdf`, menus `#2d2d2d`, sheets `#363636`. `secondary`
 and `tertiary` are the ink at about 70% and 50%; hairlines are the ink at 8% (`border`) and 12–16% (`stroke-strong`,
-the line around a text field); hover and chosen fills are the ink at 5–8% (`field`). The primary button is an ink
-pill (`accent-fill`) with the ground's color as its text.
+the line around a text field); `field` is the ink at 5% (dark 8%) and `field-strong` at 11% (dark 15%). The primary
+button is an ink pill (`accent-fill`) with the ground's color as its text.
 
 The phones' palette (`Palette` in iOS `Theme.swift` and Android `Palette.kt`, the same values in both) is starker: light
 ground `#ffffff`, `surface` `#f4f4f4`, ink `#141414`; dark ground `#0a0a0a`, `surface` `#141414`, ink `#f2f2f2`. The
@@ -58,10 +62,11 @@ in, about 1.04:1 light and 1.11:1 dark, so the block's edge barely shows; its te
 
 ## Type
 
-The ramp is the platform's (macOS / iOS text styles; desktop `--text-*`, scaled by the user's text size; on the desktop body 14, callout and menus 13, caption 12, section titles 16–18, page titles 20, body weight 430):
+The ramp is the platform's (macOS / iOS text styles; desktop `--text-*`, scaled by the user's text size; on the desktop body 14, callout and menus 13, caption 12, section titles 16–18, page titles 20, body weight 430). A size is always a step of it, never a number:
 
 | Role | Style | Weight |
 |---|---|---|
+| A code compared between two devices | `display` (48) | semibold, monospace |
 | Page title | `title` / `largeTitle` | semibold |
 | A card's question, a section's heading | `headline` | semibold |
 | Messages, answers, row titles | `body` | regular; medium only for the chosen or first answer |
@@ -76,12 +81,27 @@ The ramp is the platform's (macOS / iOS text styles; desktop `--text-*`, scaled 
 
 ## Spacing
 
-A 4-point grid: **2, 4, 8, 12, 16, 24, 32**.
+Every padding, margin and gap is a step of one scale. A step is named by its value (desktop `--space-8` and
+`gap={8}`) and has a job that repeats on every client:
 
-- Inside a group (a title and its caption, a question and its context): 2–4.
-- Between groups in a card (the question block, the answers): 12.
-- Card padding: 14 on the desktop, 16 on the phones; rows run 8 wider than the card's text so their badges line up
-  under it.
+| Step | Its job |
+|---|---|
+| 2 | A title and the note under it, a mark in its pill |
+| 4 | What reads as one thing: a symbol and its word in a chip, the parts of a line |
+| 6 | A small icon and its label, the sides of a small pill, the rim of a menu |
+| 8 | Controls in a row, an icon and its text, a row's top and bottom |
+| 10 | An avatar or a logo and its name, a heading and its card, a bubble's or a field's top and bottom |
+| 12 | Groups in a card (the question, the answers), a row's sides |
+| 14 | A desktop card's padding, the sides of a button or a field |
+| 16 | A phone card's padding, a bubble's sides, one card and the next in a list |
+| 20 | The sides of a sheet, a dialog and a phone's page |
+| 24 | One section of a page and the next |
+| 32 | The sides of a desktop page, parts of a page that stand apart |
+| 40 | The free side of a bubble or a card in the chat, the room above an empty page |
+
+- A number between two steps goes to the one whose job it does. A step joins the scale only for a job that repeats on
+  every client and that no neighbour does.
+- A card's rows run 8 wider than its text, so their badges line up under it.
 - Between cards in a conversation: the transcript's own gap; never extra margins on a card.
 - Pages take the whole width beside the rail. A scrolling page or panel blurs and fades what scrolls past its top or
   bottom edge into the ground, only while there is more that way. Every edge (under a header, the panel's tabs, the
@@ -93,10 +113,33 @@ A 4-point grid: **2, 4, 8, 12, 16, 24, 32**.
 
 ## Shape
 
-`radius-xs` 6 (badges, keys; desktop 7.5) · `radius-s` 10 (rows, wells, fields) · `radius-m` 12 (desktop 12.5: a bordered
-list box) · `radius-l` 16 (a settled, folded card; desktop 15: bubbles, sheets, dialogs and menu rows) · 18 (the phones'
-chat bubbles) · `radius-xl` 22 (cards; desktop 20: menus) · pill (chips, the message box). A shape nested in another
-uses the smaller step. Shadows only on what floats (`shadow-s` … `shadow-xl`); nothing in the page casts one.
+One scale of corners, the same on every client:
+
+| Token | Radius | Used for |
+|---|---|---|
+| `radius-xs` | 6 | Badges, keys, the command capsule |
+| `radius-s` | 10 | Rows, wells, tabs, a field inside a card |
+| `radius-m` | 12 | A field on the page, a bordered list box, a list's selected row |
+| `radius-l` | 16 | A settled, folded card, a file; on the desktop bubbles, sheets, dialogs and menu rows |
+| `radius-xl` | 22 | Cards that ask; on the desktop menus and the message box |
+| `radius-pill` | half its height | Chips and buttons |
+
+- The phones' chat bubble is 18, a corner of its own. An icon's or a logo's tile has 28 % of its size, as an app icon
+  has.
+- A shape nested in another uses the smaller step: the outer corner less the padding between them (a menu's 22 and its
+  rim of 6 give its rows 16).
+- Shadows only on what floats (`shadow-s` … `shadow-xl`); nothing in the page casts one.
+
+## What is checked
+
+On the desktop a padding, margin or gap, a corner radius, a type size and a color outside the tokens above fail the lint,
+whose message names the token to use ([lint rules](../guides/clean-code.md#lint-rules), [desktop
+styles](../guides/desktop-styles.md#the-lint)). The page and the stylesheet are compared too: a step that is in one and
+not in the other fails.
+
+Not on a scale, so not checked: a width or height, an offset (`top`, `left`), safe areas, a 1px line, a length that is
+measured (the height of the header above, the width of the icon beside; it has a name that says what it measures), and
+what is drawn rather than laid out: icons, rings, the orb, the island and the workflow canvas.
 
 ## The card
 
@@ -116,7 +159,8 @@ two cards next to each other read as one family:
 
 - Icon-only wherever an icon is unambiguous, with a tooltip / accessibility label; words only for answers and choices,
   and for a failed message's **Try again** link ([ui conventions](ui-conventions.md)).
-- Hover and press are fills (`field`), never outlines or color shifts; disabled is 40 % opacity.
+- Hover is a fill (`field`) and so are press and a chosen control (`field-strong`), never an outline or a color shift;
+  disabled is 40 % opacity.
 - Every tap that shows or hides something animates with `Motion` (`layout` for size, `fade` for appearance); nothing
   moves on its own (no pulses, shimmers or loops beyond a spinner while waiting).
 - Every loading state is `Spinner`, which draws the app's own thinking orb (working, `secondary` ink), never a
@@ -143,7 +187,7 @@ not the [command capsule](#slash-commands), which is smaller and stands in text.
 
 Every `/` command shows as a **capsule** (a `field` pill: its source's symbol and its name; no line) wherever it
 acts: in the `/` list's row icon, in the message box and in a sent bubble, the same symbol in all three and on every
-client. The shape is the desktop's `.command-capsule` everywhere: corner radius 7.5, 5 of side padding, 3 between the
+client. The shape is the desktop's `.command-capsule` everywhere: corner radius 6, 6 of side padding, 4 between the
 14 symbol and the name, medium weight. A capsule means "this does something here", so it is drawn where the command acts: any command leading the
 message, and a skill (Codync's, or the agent's own with `skill`) anywhere. The one exception: a command that only runs
 at the start (`/plan`, an agent's `/compact`) written later in the text stays plain text. Rules and behavior:

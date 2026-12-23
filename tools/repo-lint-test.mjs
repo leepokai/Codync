@@ -45,6 +45,12 @@ try {
     android: ['apps/android/app/src/main/kotlin/com/codync/android/AgentIcon.kt', () => '"claude-acp" to AgentBrand(0xFFD97757),\n"gemini" to AgentBrand(0xFF9178C7, listOf(0xFF4796E3, 0xFF9178C7, 0xFFC96673)),\n'],
   }
   for (const [path, text] of Object.values(brands)) write(path, text('top right'))
+  const scale = {
+    page: ['docs/design/visual-language.md', '## Color\n\n| 3 | Not a step |\n\n## Spacing\n\n| Step | Its job |\n|---|---|\n| 2 | A note |\n| 8 | A row |\n\n## Shape\n\n| `radius-s` | 10 | Rows |\n| `radius-pill` | half its height | Chips |\n'],
+    theme: ['apps/desktop/src/renderer/styles/theme.css', ':root {\n  --space-2: 2px;\n  --space-8: 8px;\n  --radius-s: 10px;\n  --radius-pill: 999px;\n}\n'],
+    type: ['apps/desktop/src/renderer/lib/design-values.ts', 'export type Space = 0 | 2 | 8\n'],
+  }
+  for (const [path, text] of Object.values(scale)) write(path, text)
   write('host/src/prompt/tag.rs', '    Handoff => "handoff",\n    CodyncNote => "codync_note",\n')
   write('host/src/prompt/element.rs', 'format!("<{name}>[Codync: x]")\n')
   // Rust slices and paths, other markup and comments aren't prompt text.
@@ -135,6 +141,12 @@ try {
   write(brands.desktop[0], brands.desktop[1]('bottom'))
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
   write(brands.desktop[0], brands.desktop[1]('top right'))
+  // The page's spacing steps and corner radii are the tokens'.
+  for (const [[path, text], from, to] of [[scale.page, '| 8 |', '| 9 |'], [scale.theme, '--space-8: 8px', '--space-8: 9px'], [scale.type, '| 8', '| 8 | 12'], [scale.theme, '--radius-s: 10px', '--radius-s: 9px']]) {
+    write(path, text.replace(from, to))
+    check(names().join() === 'design-scale,tracing-error-format', `flags ${to} in ${path}: ${names()}`)
+    write(path, text)
+  }
   write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
   // A sleep in e2e code fails unless a `sleep-ok:` reason sits on its line or the line above; other code may sleep.
   write('tools/ci-e2e-x.sh', 'until curl -sf "$url"; do\n  sleep 1\ndone\n')

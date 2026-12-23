@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { canRecall, canRecallStopped } from '../src/shared/recall.ts'
-import { api, attach, steerBot, typeMessage } from './sandbox.ts'
+import { api, attach, shoot, steerBot, typeMessage } from './sandbox.ts'
 
 type History = { entries: { kind: string; data: { text?: string; status?: string; removed?: boolean; attachments?: { id: string }[] } }[] }
 
@@ -38,6 +38,7 @@ test('a long queue scrolls, with its oldest message in reach', async () => {
     await expect(row('Waiting 1')).toBeInViewport()
     await expect(row('Waiting 40')).not.toBeInViewport()
 
+    await shoot(page.locator('.queued-tray'), test.info().outputPath('queue-long.png'))
     await list.hover()
     await page.mouse.wheel(0, 2000)
     await expect(row('Waiting 40')).toBeInViewport()

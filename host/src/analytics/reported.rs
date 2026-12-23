@@ -116,6 +116,10 @@ pub enum Reported {
     LinkOpened {
         link: Link,
     },
+    /// No app opened a link the desktop app handed to the system.
+    LinkOpenFailed {
+        link: Link,
+    },
     ScreenViewed {
         screen: Screen,
     },
@@ -384,6 +388,10 @@ pub enum Reported {
     },
     /// The desktop's Codync Cloud computer stayed behind its `minHost` for the whole wait for its update (#802).
     CloudUpdateStalled,
+    /// The desktop's channel to a Codync Cloud computer gave up on its relay socket (#1459).
+    RelaySocketDropped {
+        cause: RelaySocketDrop,
+    },
     /// A change waited over 5 s for the desktop window to take it in (once per run): the window can't keep up, or hung.
     /// Bots writing faster than it drew left it answering nothing until 2.64.0. A connection's catch-up and a sleep
     /// don't count from 2.65.0, which adds `catch_up`: the change came in while a catch-up was still being taken in.
@@ -741,6 +749,8 @@ pub enum Link {
     PullRequest,
     /// A web or mail link in a chat reply's Markdown.
     Markdown,
+    /// A web address written out bare in a chat reply.
+    BareUrl,
     #[serde(other)]
     Other,
 }
@@ -889,6 +899,8 @@ pub enum Screen {
 pub enum PreviewFrom {
     Address,
     DevServer,
+    /// A reply's link, from its menu.
+    Link,
     #[serde(other)]
     Other,
 }
@@ -1231,6 +1243,17 @@ pub enum VersionNeeds {
     Other,
 }
 
+/// Why the desktop gave up on a relay socket: `silent`, nothing heard past its heartbeat's limit; `wake`, dropped when
+/// the computer woke from sleep, in case it was half-open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelaySocketDrop {
+    Silent,
+    Wake,
+    #[serde(other)]
+    Other,
+}
+
 /// What the apps do with a dev server on their own (the host's methods report the rest).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1445,6 +1468,8 @@ mod tests {
             ),
             (json!({"event": "link_opened", "app": "desktop", "link": "install_command"}), Event::LinkOpened),
             (json!({"event": "link_opened", "app": "desktop", "link": "markdown"}), Event::LinkOpened),
+            (json!({"event": "link_opened", "app": "desktop", "link": "bare_url"}), Event::LinkOpened),
+            (json!({"event": "preview_opened", "app": "desktop", "from": "link"}), Event::PreviewOpened),
             (json!({"event": "dev_server_action", "app": "desktop", "action": "open"}), Event::DevServerAction),
             (json!({"event": "voice_note_played", "app": "desktop", "outcome": "played"}), Event::VoiceNotePlayed),
             (
@@ -1588,6 +1613,8 @@ mod tests {
                 Event::ChannelVersionRefused,
             ),
             (json!({"event": "cloud_update_stalled", "app": "desktop"}), Event::CloudUpdateStalled),
+            (json!({"event": "relay_socket_dropped", "app": "desktop", "cause": "silent"}), Event::RelaySocketDropped),
+            (json!({"event": "relay_socket_dropped", "app": "desktop", "cause": "wake"}), Event::RelaySocketDropped),
             (json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12}), Event::WindowFellBehind),
             (
                 json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12, "catch_up": false}),
@@ -1667,6 +1694,14 @@ mod tests {
             assert_eq!(name, event.name(), "the catalog name");
             assert_eq!(read_json(&body), Some((event, expected)), "{body}");
         }
+    }
+
+    #[test]
+    fn a_link_no_app_opened_is_reported_with_its_kind() {
+        let body = json!({"event": "link_open_failed", "app": "desktop", "link": "bare_url"});
+        let (event, properties) = read_json(&body).expect("a known event");
+        assert_eq!(event.name(), "link_open_failed");
+        assert_eq!(properties, json!({"app": "desktop", "link": "bare_url"}));
     }
 
     /// The desktop's plan panel reported these from 2.59.0 on, and the host refused both as unknown events.

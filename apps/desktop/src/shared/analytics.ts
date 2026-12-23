@@ -40,7 +40,7 @@ export type Screen =
 /** Outbound links, by what they lead to. */
 /** Which settled approval line: one request's own, or the folded line of several that ended alike. */
 export type ApprovalRow = 'single' | 'grouped'
-export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown'
+export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown' | 'bare_url'
 
 /** What was done in the full-size picture viewer. */
 export type ImageAction = 'zoom' | 'copy_image' | 'copy_name' | 'download'
@@ -84,6 +84,8 @@ export type VoiceFailure = 'none' | 'microphone' | 'connection' | 'provider'
 
 /** What came of a window whose page crashed: it loaded again, or crashed too often and stays down. */
 export type WindowRecoveryOutcome = 'reloaded' | 'gave_up'
+/** `silent`: nothing heard past the heartbeat's limit; `wake`: dropped when the computer woke from sleep, in case it was half-open. */
+export type RelaySocketDrop = 'silent' | 'wake'
 /** How the ask before Reach from anywhere turns on ended. */
 export type ReachOutcome = 'added' | 'own_relay' | 'cancelled' | 'failed'
 /** Why a computer couldn't be added to the account: the cloud couldn't be reached, it refused, or the host failed. */
@@ -120,6 +122,8 @@ export type AnalyticsEvent =
   | { event: 'secret_not_kept'; kind: SecretKind; reason: SecretNotKept }
   | { event: 'star_prompt_answered'; ask: 'first' | 'second'; starred: boolean }
   | { event: 'link_opened'; link: Link }
+  /** No app opened a link (`openExternal` answered false): a reply's bare address, since its links became clickable. */
+  | { event: 'link_open_failed'; link: Link }
   /** An agent's install or sign-in terminal gave up (`start`: no answer; `refused`; `outdated_host`; `reconnect`: 30 s of
    * failed reattaching while the computer was reachable; `gone`: the computer no longer has it). */
   | { event: 'setup_terminal_failed'; reason: SetupTerminalFailure }
@@ -201,7 +205,7 @@ export type AnalyticsEvent =
    * beside it, or `no_tab` when the panel had no tab for it (it showed the empty chooser before 2.59.0). */
   | { event: 'plan_tab_opened'; outcome: 'shown' | 'no_tab' }
   | { event: 'panel_maximized'; on: boolean }
-  | { event: 'preview_opened'; from: 'address' | 'dev_server' }
+  | { event: 'preview_opened'; from: 'address' | 'dev_server' | 'link' }
   | { event: 'list_layout_changed'; list: 'bots' | 'threads'; option: 'folder' | 'bot' | 'computer' | 'status' | 'activity'; on: boolean }
   /** A folded Threads heading showed a coral mark, once per app session: whose thread gave it, and whether bot
    * threads' status shows on its computer (`bot` with it off is the folded-heading bug, always 0 since its fix). */
@@ -227,6 +231,8 @@ export type AnalyticsEvent =
   | { event: 'notifications_blocked'; hresult: BlockedHresult }
   /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
   | { event: 'channel_version_refused'; needs: 'host' | 'app' }
+  /** The channel to a cloud computer gave up on its relay socket (#1459). */
+  | { event: 'relay_socket_dropped'; cause: RelaySocketDrop }
   /** A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (#802), once per wait. */
   | { event: 'cloud_update_stalled' }
   /** A bot's change waited over 5 s for the window to take it in (once per run): the window can't keep up, or hung. */

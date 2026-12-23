@@ -1,10 +1,10 @@
 import AVFoundation
 import CodyncKit
-import Speech
+import CodyncSpeech
 import SwiftUI
 
-/// What dictating with a provider needs from outside `Dictation`: the provider picked beside the
-/// mic, whether the computer has the user's key for it, the microphone, and a recording's transcript.
+/// What dictating needs from outside `Dictation`: the provider picked beside the mic, whether the computer has the
+/// user's key for it, the microphone, a recording's transcript, and on-device speech.
 struct DictationService {
     var picked: @MainActor () -> VoiceProvider?
     var hasKey: @MainActor (VoiceProvider, BotStore) async throws -> Bool
@@ -13,6 +13,7 @@ struct DictationService {
     /// Starts `engine`'s microphone, handing `heard` 16 kHz mono PCM16 and its level, 0…1; false when it can't be used.
     var openMic: @MainActor (_ engine: AVAudioEngine, _ heard: @escaping @Sendable (Data, Float) -> Void) -> Bool
     var transcribe: @MainActor (Data, VoiceProvider, BotStore) async throws -> String
+    var speech = OnDeviceSpeech.live
     /// The open microphone's first sound took this many ms, `Dictation.soundLateMs` or more.
     var soundLate: @MainActor (Int) -> Void = { Analytics.shared.capture(.dictationSoundLate($0)) }
     var now: @Sendable () -> Date = { .now }
@@ -27,7 +28,7 @@ struct DictationService {
                 return status.configured(provider)
             },
             allowMic: { await AVAudioApplication.requestRecordPermission() },
-            openMic: { engine, heard in Dictation.openMic(engine, bufferSize: 2048) { MicTap.pcm16k(from: $0, out: heard) } },
+            openMic: { Dictation.openMic($0, heard: $1) },
             transcribe: { pcm, provider, model in
                 let said = try await Dictation.transcribe(pcm, provider: provider, on: model)
                 VoiceUsage.add(seconds: pcm.count / MicTap.bytesPerSecond, for: provider)
@@ -36,18 +37,25 @@ struct DictationService {
     }
 }
 
-/// Dictation into the message box. With on-device speech the words appear as they're recognized,
-/// after what was already typed (words after a pause go after the ones before), and the recording
-/// pill's stop, or the recognizer finishing, stops it; it uses the call's language setting. With a
-/// provider picked beside the mic, it records, and the pill's stop has the computer transcribe all
+/// Dictation into the message box. With on-device speech the words appear as they're recognized, after what was already
+/// typed, until the recording pill's stop; it uses the call's language setting, whose speech model is downloaded the
+/// first time. With a provider picked beside the mic, it records, and the pill's stop has the computer transcribe all
 /// of it with the user's key; the transcript goes after what's in the box by then.
 @MainActor @Observable
 final class Dictation {
-    private(set) var listening = false {
-        didSet { if listening != oldValue { CallAudioSession.dictating = listening } }
+    /// What the recording pill shows.
+    enum Phase: Equatable {
+        case idle
+        /// The language's speech model is on its way; nothing is heard yet.
+        case downloading(SpeechDownload)
+        case listening
+        /// Recorded for a provider, waiting for its transcript.
+        case transcribing
     }
-    /// Recorded for a provider, waiting for its transcript.
-    private(set) var transcribing = false
+
+    private(set) var phase = Phase.idle {
+        didSet { if (phase == .listening) != (oldValue == .listening) { CallAudioSession.dictating = phase == .listening } }
+    }
     /// When it started listening, for the recording pill's time.
     private(set) var startedAt = Date.now
     /// The microphone's level while listening, 0…1.
@@ -57,21 +65,25 @@ final class Dictation {
     var failure: String?
     var needsKey = false
     @ObservationIgnored private lazy var engine = AVAudioEngine()
-    @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
-    @ObservationIgnored private var task: SFSpeechRecognitionTask?
+    @ObservationIgnored private var events: AudioSessionEvents?
+    /// Where the open microphone's sound goes.
+    @ObservationIgnored private var heard: (@Sendable (Data, Float) -> Void)?
+    /// Gets on-device speech ready. `stop()` leaves it to finish: the next dictation needs the same model.
+    @ObservationIgnored private var preparing: Task<SpeechLanguage, any Error>?
+    /// On-device speech, and which recognizer it is.
+    @ObservationIgnored private var speech: (listener: SpeechListener, engine: SpeechEngine)?
     /// Recording for a provider: what the microphone heard (16 kHz mono PCM16), and whose computer transcribes it.
     @ObservationIgnored private var recording: (provider: VoiceProvider, model: BotStore, pcm: Data)?
     /// Changes the box's text: on-device words replace what follows `before`; a transcript goes after the box as it is then.
     @ObservationIgnored private var edit: (((String) -> String) -> Void)?
     /// The box when dictation started.
     @ObservationIgnored private var before = ""
-    /// What the on-device recognizer heard since then.
-    @ObservationIgnored private var segments = SpeechSegments()
-    /// A recording's transcription; `stop()` cancels it so no more pieces go out on the user's key.
-    @ObservationIgnored private var transcription: Task<Void, Never>?
-    /// Runs once the transcript is in the box (a send while dictating); dropped on a failure or a stop.
+    /// After the pill's stop, brings the words still on their way: a recording's transcript, or on-device speech's last
+    /// ones. `stop()` cancels it, so no more pieces go out on the user's key.
+    @ObservationIgnored private var lastWords: Task<Void, Never>?
+    /// Runs once those are in the box (a send while dictating); dropped on a failure or a stop.
     @ObservationIgnored private var done: (() -> Void)?
-    /// Bumped per start and stop, so a start still waiting (key check, permission) or a late
+    /// Bumped per start and stop, so a start still waiting (key check, permission, download) or a late
     /// result from an earlier recognition is dropped.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private let service: DictationService
@@ -98,7 +110,6 @@ final class Dictation {
         needsKey = false
         generation += 1
         before = draft
-        segments = SpeechSegments()
         if let provider = service.picked() {
             await record(provider, model: model, generation: generation, edit: edit)
         } else {
@@ -106,104 +117,128 @@ final class Dictation {
         }
     }
 
-    /// Listening, or waiting for a recording's transcript.
-    var busy: Bool { listening || transcribing }
+    /// The pill shows: it's getting ready, listening, or waiting for a recording's transcript.
+    var busy: Bool { phase != .idle }
 
-    /// The pill's stop, or a send while dictating: on-device speech has already typed its words; a recording gets
-    /// transcribed. `done` runs once the words are in the box, not after a failure.
+    /// The pill's stop, or a send while dictating: on-device speech gives its last words; a recording gets transcribed.
+    /// `done` runs once the words are in the box, not after a failure.
     func finish(then done: (() -> Void)? = nil) {
-        // Still transcribing: `done` waits for it too, so a second send doesn't go before the words.
-        if transcribing {
+        // Already waiting for them: `done` waits too, so a second send doesn't go before the words.
+        if lastWords != nil {
             if let done { self.done = done }
-            return
-        }
-        guard let recording else {
+        } else if let speech {
+            engine.stopMicrophone()
+            let generation = generation
+            self.done = done
+            lastWords = Task {
+                await speech.listener.finish()
+                guard generation == self.generation else { return }
+                let done = self.done
+                lastWords = nil
+                stop()
+                done?()
+            }
+        } else if let recording, recording.pcm.count >= Self.minBytes {
+            transcribe(recording, then: done)
+        } else {
             stop()
             done?()
-            return
         }
+    }
+
+    private func transcribe(_ recording: (provider: VoiceProvider, model: BotStore, pcm: Data), then done: (() -> Void)?) {
         let edit = edit
         stop()
-        guard recording.pcm.count >= Self.minBytes else {
-            done?()
-            return
-        }
         let generation = generation
-        transcribing = true
+        phase = .transcribing
         self.done = done
-        transcription = Task {
+        lastWords = Task {
             do {
                 let said = try await service.transcribe(recording.pcm, recording.provider, recording.model)
                 guard generation == self.generation else { return }
-                edit? { SpeechSegments.join($0, said) }
+                edit? { $0.joined(with: said) }
             } catch {
                 guard generation == self.generation else { return }
                 failure = error.localizedDescription
                 self.done = nil
             }
-            transcribing = false
+            phase = .idle
+            lastWords = nil
             let done = self.done
             self.done = nil
             done?()
         }
     }
 
+    /// The pill's X while the speech model downloads: the download stops too.
+    func cancelDownload() {
+        preparing?.cancel()
+        stop()
+    }
+
     /// Stops now and drops anything still on its way.
-    func stop() {
+    func stop() { stop(failed: nil) }
+
+    private func stop(failed failure: SpeechFailure?) {
         generation += 1
-        transcription?.cancel()
-        transcription = nil
+        lastWords?.cancel()
+        lastWords = nil
         done = nil
-        task?.cancel()
-        task = nil
-        request?.endAudio()
-        request = nil
+        if let speech {
+            speech.listener.cancel()
+            service.speech.ended(.dictation, by: speech.engine, failure)
+        }
+        speech = nil
         recording = nil
-        transcribing = false
         edit = nil
-        // Only a running engine: touching `inputNode` starts the audio system (on every send and chat change), and on
-        // a busy simulator its start can time out and abort the process. A tap left on a stopped engine is replaced
-        // when the microphone opens again.
-        if listening {
-            if engine.isRunning {
-                engine.inputNode.removeTap(onBus: 0)
-                engine.stop()
-            }
+        heard = nil
+        events?.stop()
+        events = nil
+        if phase == .listening {
+            engine.stopMicrophone()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
-        listening = false
+        phase = .idle
         level = 0
     }
 
+    /// On-device speech couldn't start, or gave up: the words so far stay in the box.
+    private func fail(_ failure: SpeechFailure) {
+        if speech == nil { service.speech.ended(.dictation, by: nil, failure) }
+        stop(failed: failure)
+        self.failure = failure.message(in: .dictation)
+    }
+
     private func recognize(generation: Int, edit: @escaping ((String) -> String) -> Void) async {
-        let micAllowed = await AVAudioApplication.requestRecordPermission()
+        let allowed = await service.allowMic()
         guard generation == self.generation else { return }
-        guard micAllowed else {
-            failure = "Allow microphone access in Settings to dictate."
-            return
+        guard allowed else { return fail(.microphoneAccess) }
+        let preparing = Task { [speech = service.speech] in
+            try await speech.ready { [weak self] in if generation == self?.generation { self?.phase = .downloading($0) } }
         }
-        let speechAllowed = await OnDeviceSpeech.authorized()
+        self.preparing = preparing
+        let ready = await preparing.result
         guard generation == self.generation else { return }
-        guard speechAllowed else {
-            failure = "Allow Speech Recognition in Settings to dictate."
-            return
+        do {
+            let language = try ready.get()
+            let listener = SpeechListener(language, recognize: service.speech.recognize(language)) { [weak self] in
+                if generation == self?.generation { self?.recognized($0) }
+            }
+            speech = (listener, language.engine)
+            guard openMic({ listener.hear($0, level: $1) }) else { return fail(.microphone) }
+            self.edit = edit
+        } catch {
+            fail(error as? SpeechFailure ?? .download)
         }
-        guard let recognizer = OnDeviceSpeech.recognizer(), recognizer.isAvailable else {
-            failure = OnDeviceSpeech.unavailable
-            return
+    }
+
+    private func recognized(_ event: SpeechListener.Event) {
+        switch event {
+        case .started: break
+        case .level(let level): self.level = level
+        case .heard(let words), .said(let words): edit? { [before] _ in before.joined(with: words) }
+        case .failed(let failure): fail(failure)
         }
-        let request = OnDeviceSpeech.request(for: recognizer)
-        guard Self.openMic(engine, bufferSize: 1024, tap: { _ in OnDeviceEngine.tap(request) { [weak self] level in
-            Task { @MainActor in if self?.listening == true { self?.level = level } }
-        } }) else {
-            failure = "The microphone isn't available."
-            return
-        }
-        self.edit = edit
-        self.request = request
-        startedAt = .now
-        listening = true
-        task = recognizer.recognitionTask(with: request, resultHandler: Self.results(self, generation: generation))
     }
 
     /// Records for `provider` once the computer has its key, so nothing said is lost to a missing one.
@@ -222,21 +257,19 @@ final class Dictation {
         let allowed = await service.allowMic()
         guard generation == self.generation else { return }
         guard allowed else {
-            failure = "Allow microphone access in Settings to dictate."
+            failure = SpeechFailure.microphoneAccess.message(in: .dictation)
             return
         }
-        guard service.openMic(engine, { [weak self, now = service.now] pcm, level in
+        guard openMic({ [weak self, now = service.now] pcm, level in
             // Taken here, on the audio thread: a busy main thread isn't a late microphone.
             let heardAt = now()
             Task { @MainActor in self?.recorded(pcm, level: level, at: heardAt, generation: generation) }
         }) else {
-            failure = "The microphone isn't available."
+            failure = SpeechFailure.microphone.message(in: .dictation)
             return
         }
         self.edit = edit
         recording = (provider, model, Data())
-        startedAt = service.now()
-        listening = true
     }
 
     private func recorded(_ pcm: Data, level: Float, at heardAt: Date, generation: Int) {
@@ -249,23 +282,40 @@ final class Dictation {
         self.level = level
     }
 
-    /// The call's audio session (a recording tap on a `.record` session fails on some routes) and
-    /// `tap` on `engine`'s microphone. False, with everything let go, when the microphone can't be used.
-    fileprivate static func openMic(_ engine: AVAudioEngine, bufferSize: AVAudioFrameCount, tap: (AVAudioFormat) -> AVAudioNodeTapBlock) -> Bool {
+    /// Listens to the microphone from here on, `heard` taking its sound; false when it can't be used.
+    private func openMic(_ heard: @escaping @Sendable (Data, Float) -> Void) -> Bool {
+        guard service.openMic(engine, heard) else { return false }
+        self.heard = heard
+        startedAt = service.now()
+        phase = .listening
+        events = AudioSessionEvents(engine: engine, interrupted: { [weak self] in self?.interrupted($0) },
+                                    reconfigured: { [weak self] in self?.reopenMic() })
+        return true
+    }
+
+    /// Another app that takes the audio (a phone call, Siri) ends it as the pill's stop does.
+    func interrupted(_ change: AudioInterruption) {
+        if case .began = change { finish() }
+    }
+
+    /// A route change (AirPods) stopped the microphone: it goes on with the new one, or ends with what was said so far.
+    private func reopenMic() {
+        guard let heard, lastWords == nil, !engine.isRunning, !service.openMic(engine, heard) else { return }
+        failure = SpeechFailure.microphone.message(in: .dictation)
+        finish()
+    }
+
+    /// The call's audio session (a recording tap on a `.record` session fails on some routes) and `engine`'s microphone.
+    /// False, with everything let go, when the microphone can't be used.
+    fileprivate static func openMic(_ engine: AVAudioEngine, heard: @escaping @Sendable (Data, Float) -> Void) -> Bool {
         let audio = AVAudioSession.sharedInstance()
         do {
             try audio.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers])
             try audio.setActive(true)
-            let input = engine.inputNode
-            let format = try MicTap.format(of: input)
-            input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: bufferSize, format: format, block: tap(format))
-            engine.prepare()
-            try engine.start()
+            try PhoneMicrophone.start(on: engine, heard)
             return true
         } catch {
-            engine.inputNode.removeTap(onBus: 0)
-            if engine.isRunning { engine.stop() }
+            engine.stopMicrophone()
             try? audio.setActive(false, options: .notifyOthersOnDeactivation)
             return false
         }
@@ -295,30 +345,6 @@ final class Dictation {
             for try await done in group { keep(done) }
             return texts
         }
-        return VoiceSettings.inReadersScript(texts.filter { !$0.isEmpty }.reduce("", SpeechSegments.join))
-    }
-
-    private func recognized(_ text: String, final: Bool, ends: Bool, generation: Int) {
-        guard generation == self.generation else { return }
-        let said = SpeechSegments.join(before, segments.heard(text, ends: ends))
-        edit? { _ in said }
-        if final { stop() }
-    }
-
-    private nonisolated static func results(_ dictation: Dictation, generation: Int) -> @Sendable (SFSpeechRecognitionResult?, (any Error)?) -> Void {
-        { result, error in
-            let text = result?.bestTranscription.formattedString
-            let final = result?.isFinal ?? false
-            let ends = result?.endsSegment ?? false
-            // Silence just ends it; any other failure says why instead of ending without a word.
-            let failure = error.flatMap { OnDeviceSpeech.isSilence($0) ? nil : OnDeviceSpeech.unheard }
-            let failed = error != nil
-            Task { @MainActor in
-                if let text { dictation.recognized(text, final: final, ends: ends, generation: generation) }
-                guard failed, generation == dictation.generation else { return }
-                dictation.failure = failure
-                dictation.stop()
-            }
-        }
+        return VoiceSettings.inReadersScript(texts.filter { !$0.isEmpty }.reduce("") { $0.joined(with: $1) })
     }
 }

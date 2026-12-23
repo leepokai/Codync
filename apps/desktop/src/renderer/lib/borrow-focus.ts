@@ -6,14 +6,14 @@ const focusEvents = ['blur', 'focusout', 'focus', 'focusin'] as const
  * something else takes the focus instead of giving it back, the field hears that it lost it.
  */
 export function borrowFocus(field: HTMLElement, menu: string) {
-  const over = () => focusEvents.forEach((type) => window.removeEventListener(type, hear, true))
+  const end = () => focusEvents.forEach((type) => window.removeEventListener(type, hear, true))
   const hear = (event: Event) => {
     if (event.target === field) {
       event.stopImmediatePropagation()
       // The last event of the focus coming back.
-      if (event.type === 'focusin') over()
+      if (event.type === 'focusin') end()
     } else if (event.type === 'focusin' && event.target instanceof Element && !event.target.closest(menu)) {
-      over()
+      end()
       field.dispatchEvent(new FocusEvent('blur'))
       field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
     }

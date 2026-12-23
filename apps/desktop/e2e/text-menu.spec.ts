@@ -13,6 +13,9 @@ const copy = (page: Page, text: string) => page.evaluate((text) => window.codync
 /** A click held as a finger holds it: a menu closes as the button goes down, so the release finds what was under it. */
 const press = (page: Page, x: number, y: number) => page.mouse.click(x, y, { delay: 100 })
 
+/** Presses the window's left edge, beside any dialog or menu. */
+const pressEdge = (page: Page) => press(page, 8, 400)
+
 /** Waits until the menu has faded out: before that, a press lands on what it still covers. */
 const closed = (page: Page) => expect(page.locator('.text-menu')).toHaveCount(0)
 
@@ -25,6 +28,11 @@ async function openMenu(field: Locator) {
 async function choose(page: Page, name: string) {
   await row(page, name).click()
   await closed(page)
+}
+
+async function openAndChoose(field: Locator, name: string) {
+  await openMenu(field)
+  await choose(field.page(), name)
 }
 
 async function escape(page: Page) {
@@ -106,23 +114,17 @@ test('Cut, Copy, Paste and Select all act on the field, and are dimmed with noth
     await choose(page, 'Paste')
     await expect(box).toHaveAttribute('data-value', 'pasted')
 
-    await openMenu(box)
-    await choose(page, 'Select all')
+    await openAndChoose(box, 'Select all')
     await page.keyboard.type('draft')
     await expect(box).toHaveAttribute('data-value', 'draft')
 
     // Over the selection, which the right-click keeps.
-    await openMenu(box)
-    await choose(page, 'Select all')
-    await openMenu(box)
-    await choose(page, 'Copy')
-    await openMenu(box)
-    await choose(page, 'Paste')
+    await openAndChoose(box, 'Select all')
+    await openAndChoose(box, 'Copy')
+    await openAndChoose(box, 'Paste')
     await expect(box, 'Copy put the draft on the clipboard').toHaveAttribute('data-value', 'draft')
-    await openMenu(box)
-    await choose(page, 'Select all')
-    await openMenu(box)
-    await choose(page, 'Cut')
+    await openAndChoose(box, 'Select all')
+    await openAndChoose(box, 'Cut')
     await expect(box).toHaveAttribute('data-value', '')
   })
 })
@@ -138,11 +140,10 @@ test('a number that is saved once the focus leaves its field stays as typed whil
     // Losing the focus with no number to save would bring back the old one.
     await openMenu(field)
     await expect(field).toHaveValue('')
-    await press(page, 8, 400)
+    await pressEdge(page)
     await closed(page)
     await expect(field, 'the press that closed the menu took no focus either').toHaveValue('')
-    await openMenu(field)
-    await choose(page, 'Paste')
+    await openAndChoose(field, 'Paste')
     await expect(field).toHaveValue('7')
     expect(await saved()).toBe(4)
     await page.keyboard.press('Enter')
@@ -157,10 +158,9 @@ test('closing the menu over a dialog leaves the dialog open with what was typed'
     await page.getByRole('menuitem', { name: 'New section…', exact: true }).click()
     const field = page.getByRole('alertdialog').getByRole('textbox')
     await field.fill('Half a name')
-    const pressBesideDialog = () => press(page, 8, 400)
 
     await openMenu(field)
-    await pressBesideDialog()
+    await pressEdge(page)
     await closed(page)
     await expect(field).toHaveValue('Half a name')
     await expect(field).toBeFocused()
@@ -172,7 +172,7 @@ test('closing the menu over a dialog leaves the dialog open with what was typed'
     await expect(field, 'typed while the menu was still fading out').toHaveValue('Whole name')
     await closed(page)
 
-    await pressBesideDialog()
+    await pressEdge(page)
     await expect(field, 'without a menu that press closes the dialog').toHaveCount(0)
   })
 })
@@ -191,8 +191,7 @@ test('the menu works on a one-line field in a sheet, and in a panel over it with
     await editor.locator('.zone-button').click()
     const search = page.locator('.zone-picker input')
     await copy(page, 'Taipei')
-    await openMenu(search)
-    await choose(page, 'Paste')
+    await openAndChoose(search, 'Paste')
     await expect(search).toHaveValue('Taipei')
     await openMenu(search)
     const { x, y, width } = (await search.boundingBox())!

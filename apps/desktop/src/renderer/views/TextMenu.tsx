@@ -36,7 +36,7 @@ export function TextMenu() {
     await Promise.resolve()
     field.focus({ preventScroll: true })
   }
-  const use = async (action: TextMenuAction, act: () => boolean | Promise<boolean>) => {
+  const pick = async (action: TextMenuAction, act: () => boolean | Promise<boolean>) => {
     await giveFocusBack()
     const done = document.activeElement === field && (await act())
     analytics.track({ event: 'text_menu_used', action, outcome: done ? 'done' : 'failed' })
@@ -52,9 +52,9 @@ export function TextMenu() {
       over={field}
       className="text-menu"
       items={() => textMenuItems(target, {
-        replace: (word) => void use('suggestion', () => replaceSelected(target.misspelled, word)),
-        learn: () => void use('learn', () => window.codync.textMenu.learn(target.misspelled)),
-        edit: (command) => void use(command, () => {
+        replace: (word) => void pick('suggestion', () => replaceSelected(target.misspelled, word)),
+        learn: () => void pick('learn', () => window.codync.textMenu.learn(target.misspelled)),
+        edit: (command) => void pick(command, () => {
           window.codync.textMenu.edit(command)
           return true
         }),

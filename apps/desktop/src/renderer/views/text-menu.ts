@@ -1,7 +1,7 @@
 import type { TextEdit, TextMenuTarget } from '../../shared/ipc.ts'
 import type { MenuItem } from '../components/Menu'
 
-export interface TextMenuActions {
+interface TextMenuActions {
   /** Puts this suggestion in the misspelled word's place. */
   replace: (word: string) => void
   /** Adds the misspelled word to the spelling dictionary. */

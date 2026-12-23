@@ -150,9 +150,9 @@ behaves as a system one all the same:
 
 It shows no suggestions where there is no red line. On macOS and Windows the system's spelling checker marks the words
 (Windows measured in US English). On Linux Electron downloads a dictionary, by its documentation for the system's language,
-else US English (the app sets none). Chromium tries once per run,
-so `main/spelling.ts` retries a failed download (30 s, doubling to 30 min): marks can come that late. A field that sets `spellCheck={false}`, such as a
-dialog's, a search box's or a key's, is never marked.
+else US English (the app sets none). Chromium tries once per run, so `main/spelling.ts` retries a failed download (30 s,
+doubling to 30 min): marks can come that late. A field with `spellCheck={false}`, such as a dialog's, a search box's or a
+key's, is never marked.
 
 The menu doesn't open in a terminal, whose field only takes its keys, on the remote screen, in embedded pages (the Browser
 tab's, artifacts), in the notch island, or in a menu's own search field. The phones have the system's text menu, and the

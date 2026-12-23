@@ -261,8 +261,11 @@ mod tests {
         let env = [
             ("XDG_CONFIG_HOME".to_owned(), dir.to_string_lossy().into_owned()),
             ("MODEL_SERVER".to_owned(), "http://192.168.1.20:8000".to_owned()),
+            // Empty, so the ones this computer may have set don't count.
+            ("OPENCODE_CONFIG".to_owned(), String::new()),
+            ("OPENCODE_CONFIG_CONTENT".to_owned(), String::new()),
         ];
-        let named = |config: Value| {
+        let named = |config: serde_json::Value| {
             std::fs::write(dir.join("opencode/opencode.json"), config.to_string()).expect("write");
             config_urls("opencode", &env)
         };
@@ -272,11 +275,18 @@ mod tests {
             }},
             "lan": {"settings": {"baseURL": "{env:MODEL_SERVER}/v1"}},
             "unset": {"settings": {"baseURL": "{env:CODYNC_TEST_UNSET}"}},
+            "unclosed": {"settings": {"baseURL": "https://{env:MODEL_SERVER"}},
             "anthropic": {"settings": {"cache": {"ttl": "5m"}}},
         }});
         let mut urls = named(now.clone());
         urls.sort_unstable();
-        let theirs = ["", "http://192.168.1.20:8000/v1", "http://localhost:11434/v1", "https://gw.corp.example/v1"];
+        let theirs = [
+            "",
+            "http://192.168.1.20:8000/v1",
+            "http://localhost:11434/v1",
+            "https://gw.corp.example/v1",
+            "https://{env:MODEL_SERVER",
+        ];
         assert_eq!(urls, theirs);
         let before = json!({"provider": {
             "ollama": {"options": {"baseURL": "http://localhost:11434/v1"}},
@@ -294,14 +304,6 @@ mod tests {
         let theirs = [("192.168.1.20", 8000), ("gw.corp.example", 443), ("localhost", 11434)];
         assert_eq!(open, theirs.map(|(host, port)| (host.to_owned(), port)));
         std::fs::remove_dir_all(dir).expect("cleanup");
-    }
-
-    #[test]
-    fn a_variable_is_filled_in_where_the_url_names_it() {
-        let env = [("GW".to_owned(), "gw.corp.example".to_owned())];
-        assert_eq!(filled("https://{env:GW}/v1", &env), "https://gw.corp.example/v1");
-        assert_eq!(filled("https://{env:GW", &env), "https://{env:GW", "not closed");
-        assert_eq!(filled("https://a.example", &env), "https://a.example");
     }
 
     #[test]

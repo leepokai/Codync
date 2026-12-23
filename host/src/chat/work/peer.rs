@@ -5,7 +5,7 @@
 //! its own session, so its own turn goes on untouched, and that answer comes back to the teller as words, which its task
 //! waits for as for another bot's (`thread_reply`). Once the conversation settles, the side session's conclusion goes
 //! home to the thread told (`team::conclusion`). Both threads show a capsule that leads to it
-//! (`team::conversation::open`). Every working thread of one bot takes part, whoever started it (the bot, the user, an outside app over
+//! (`team::conversation::capsules`). Every working thread of one bot takes part, whoever started it (the bot, the user, an outside app over
 //! MCP, a routine's run); never a plan thread, another bot's thread or a thread without a bot ([`takes_part`]). A
 //! message carries its sender's level (`super::level`), which holds the side session that answers it
 //! (`docs/plans/trust-domains.md`).

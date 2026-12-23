@@ -549,7 +549,8 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). With no turn of
   the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message
-  is the report when nothing else still runs. One that begins while a turn runs, or just as it ends (reported before
+  is the report when nothing else still runs. It may message other bots and threads like any turn, as many rounds into
+  its chain as the turn before it (`Requests::start_own_turn`). One that begins while a turn runs, or just as it ends (reported before
   the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
   when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
   Codync's adapter puts why an own turn failed on its end (`error` on `async_task_state_update`), so a usage limit

@@ -156,6 +156,14 @@ try {
   write('docs/other/g.md', 'gh run watch\n')
   check(!names().includes('ci-polling'), `lets the gate's --watch, a reasoned line and other docs pass: ${names()}`)
   for (const path of ['.claude/workflows/w.js', '.agents/skills/a/SKILL.md', 'docs/guides/g.md', 'docs/other/g.md']) rmSync(join(repo, path))
+  // What may take longer than 4 minutes is run by tools/run-long.py, never under a long foreground timeout.
+  for (const long of ['timeout 300 npm test', 'timeout 1200 npm run e2e', 'timeout ${seconds} npm run e2e']) {
+    write('.claude/workflows/w.js', `const step = \`run \\\`${long}\\\`\`\n`)
+    check(names().includes('long-wait'), `flags ${long} in a workflow: ${names()}`)
+  }
+  write('.claude/workflows/w.js', "const step = 'timeout 120 node plan.mjs, timeout 240 npm test, python3 tools/run-long.py --limit 1200 -- npm test, --timeout 5000'\n")
+  check(!names().includes('long-wait'), `lets a short timeout and run-long.py pass: ${names()}`)
+  rmSync(join(repo, '.claude/workflows/w.js'))
   // A Maestro flow that waits for a passing notice, or waits under 10 s for something to show, fails; a probe
   // (`optional`), a reasoned short wait, a wait for something to go and a comment naming the notice pass.
   write('apps/maestro/a.yaml', '- runFlow:\n    commands:\n      - assertVisible: "Copied"\n')
@@ -199,6 +207,19 @@ try {
   write('tools/a-test.py', 'for name in [n for n in os.environ if n.startswith("GIT_")]:\n    del os.environ[name]\nsubprocess.run(["git", "-C", repo, "init"])\n')
   check(!names().includes('tool-test-git'), `a cleared environment and a per-command identity pass: ${names()}`)
   for (const path of ['tools/a-test.mjs', 'tools/a-test.py']) rmSync(join(repo, path))
+  // A check on package code turned off, in a workflow, a script or a guide.
+  for (const [file, text] of [
+    ['.github/workflows/k.yml', 'run: xcodebuild test -skipPackagePluginValidation -scheme Kit\n'],
+    ['apps/ci_scripts/ci_post_clone.sh', 'defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES\n'],
+    ['docs/guides/x.md', 'Run `swift build -c release --disable-sandbox`.\n'],
+  ]) {
+    write(file, text)
+    check(names().includes('package-checks-off'), `flags ${text.trim()}: ${names()}`)
+    git('add', '-f', file)
+    check(names({ staged: true }).includes('package-checks-off'), `flags it staged: ${names({ staged: true })}`)
+    git('rm', '-q', '--cached', file)
+    rmSync(join(repo, file))
+  }
   // Images and videos: only in the asset folders of media-policy.json, under its size limit.
   write('docs/shot.png', 'x')
   check(names().includes('committed-media'), `flags a screenshot: ${names()}`)
@@ -226,6 +247,18 @@ try {
     check(names().join() === 'no-claude-md,suppress-reason,tracing-error-format', `flags ${what}: ${names()}`)
     for (const path of ['CLAUDE.md', 'web/CLAUDE.md']) rmSync(join(repo, path), { force: true })
   }
+  // The root file has a byte limit of its own, and a folder's counts with every file above it, as Codex reads them.
+  const agentSizes = () => lint(repo).find(([check]) => check.name === 'agent-file-size')?.[1].join('; ') ?? ''
+  write('AGENTS.md', 'r'.repeat(12_800))
+  write('web/AGENTS.md', 'r'.repeat(10_000))
+  write('web/app/AGENTS.md', 'r'.repeat(9_968))
+  check(agentSizes() === '', `files at their limits pass: ${agentSizes()}`)
+  write('web/app/AGENTS.md', 'r'.repeat(9_969))
+  check(agentSizes() === 'AGENTS.md + web/AGENTS.md + web/app/AGENTS.md: 32769 bytes (limit 32768)', `adds up a folder's chain: ${agentSizes()}`)
+  rmSync(join(repo, 'web/app/AGENTS.md'))
+  write('AGENTS.md', 'r'.repeat(12_801))
+  check(agentSizes() === 'AGENTS.md: 12801 bytes (limit 12800)', `measures the root file: ${agentSizes()}`)
+  write('web/AGENTS.md', 'rule\n')
   write('AGENTS.md', 'rule\n'.repeat(111))
   check(names().join() === 'agent-file-length,suppress-reason,tracing-error-format', `the working tree, new files too: ${names()}`)
   check(names({ staged: true }).length === 0, `staged reads the index, not the working tree: ${names({ staged: true })}`)

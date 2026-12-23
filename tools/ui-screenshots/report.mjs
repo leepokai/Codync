@@ -28,7 +28,7 @@ function screens({ changed, added, removed }) {
 
 export const headline = ({ platform, same, changed, added, removed }) => {
   const parts = [[changed, 'changed'], [added, 'new'], [removed, 'gone']].filter(([list]) => list.length).map(([list, what]) => `${list.length} ${what}`)
-  return `${platforms[platform]} screens: ${parts.length ? `${parts.join(', ')}, ` : 'none changed, '}${same} the same`
+  return `${platforms[platform]} screens: ${parts.length ? `${parts.join(', ')}, ` : 'none changed, '}${plain(same)} the same`
 }
 
 /** What changed on a platform, as a table: the job's summary, and a part of the pull request's comment. */

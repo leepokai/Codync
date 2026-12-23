@@ -4,7 +4,7 @@ import { expect, test as base, type Page } from '@playwright/test'
 import { NOW } from '../../src/renderer/demo/screens-chats.ts'
 import type { WindowCommand } from '../../src/shared/ipc.ts'
 
-const build = resolve(__dirname, '../../out/screenshots')
+const build = resolve(__dirname, '../../test-results/screenshots-build')
 // The committed copies of the SF Symbols: making them (`npm run icons`) needs a Mac.
 const symbols = resolve(__dirname, '../../../../web/public/demo/desktop/symbols')
 
@@ -60,6 +60,8 @@ export async function visit(page: Page, start?: 'welcome' | 'access' | 'no-host'
     }
     return document.fonts.ready
   })
+  // A step starts on a full window, whichever computer answered first.
+  await settled(page)
 }
 
 /** What picking an item of the menu bar sends the window. */

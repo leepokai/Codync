@@ -35,7 +35,7 @@ const base = git('rev-parse', '--verify', `${values.base ?? git('merge-base', 'H
  */
 async function basePictures(fresh) {
   const files = git('ls-tree', '-r', base, '--', ...sources)
-  const key = createHash('sha256').update(JSON.stringify([files, process.platform, release(), process.arch, drawnBy()])).digest('hex').slice(0, 24)
+  const key = createHash('sha256').update(JSON.stringify([files, process.platform, release(), process.arch, drawnBy(root)])).digest('hex').slice(0, 24)
   const kept = join(cache, key)
   if (existsSync(kept)) {
     utimesSync(kept, new Date(), new Date())

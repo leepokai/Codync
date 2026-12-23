@@ -8,9 +8,11 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 # Quoted for Xcode's list parsing, so a path with spaces stays one entry.
 maps="\"$root=/^wt\""
 
-# -skipPackagePluginValidation: package build-tool plugins (SwiftTerm's) run without the Xcode
-# trust prompt a command-line build can't answer; docs/guides/dependency-updates.md#package-plugins.
-exec xcodebuild -skipPackagePluginValidation "$@" \
+# A build that stops at "Validate plug-in …" met a package plugin nobody reviewed, or one whose package moved:
+# docs/guides/dependency-updates.md#package-plugins.
+python3 "$root/tools/trust-swift-plugins.py"
+
+exec xcodebuild "$@" \
   COMPILATION_CACHE_ENABLE_CACHING=YES \
   COMPILATION_CACHE_CAS_PATH="${CODYNC_CAS_PATH:-$HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex}" \
   COMPILATION_CACHE_LIMIT_SIZE="${CODYNC_CAS_LIMIT:-40G}" \

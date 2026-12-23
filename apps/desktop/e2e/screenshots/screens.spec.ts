@@ -8,7 +8,11 @@ import { menuCommand, picture, settled, test, visit } from './demo.ts'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const menuItem = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true })
 const botRow = (page: Page, name: string) => page.locator('.bot-row', { hasText: name }).first()
-const rail = (id: string) => (page: Page) => page.locator(`.nav-rail-entry[data-page="${id}"]`).click()
+/** A page of the rail, once it is full: while answers still come in, a click on it can miss, or scroll to where things no longer are. */
+const rail = (id: string) => async (page: Page) => {
+  await page.locator(`.nav-rail-entry[data-page="${id}"]`).click()
+  await settled(page)
+}
 const chat = (name: string) => (page: Page) => botRow(page, name).click()
 /** The panel beside a chat, as it opens. */
 const details = async (page: Page) => {
@@ -35,6 +39,16 @@ const create = (item: string) => async (page: Page) => {
 const extensions = (tab: string) => async (page: Page) => {
   await rail('extensions')(page)
   await page.getByRole('tab', { name: tab, exact: true }).click()
+}
+/** The canvas fits itself once, as it opens, which may be before a card has grown to hold what the host answers: fitted again. */
+const workflows = async (page: Page) => {
+  await rail('workflows')(page)
+  await expect(page.getByText('Every Monday at 9:00 AM')).toBeVisible()
+  await settled(page)
+  // It learns that a card has grown when it is next drawn, so the first click may still fit the smaller one.
+  const fit = button(page, 'Zoom to fit')
+  await fit.click()
+  await fit.click()
 }
 const settings = (title: string) => async (page: Page) => {
   await rail('settings')(page)
@@ -163,14 +177,8 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
     await page.locator('.new-thread [title="Workspace"]').click()
     await menuItem(page, 'Browse other folders').click()
   },
-  workflows: rail('workflows'),
-  workflow: tall(async (page) => {
-    await rail('workflows')(page)
-    // The canvas fits itself once, as it opens, which may be before a card has grown to hold what the host answers.
-    await expect(page.getByText('Every Monday at 9:00 AM')).toBeVisible()
-    await settled(page)
-    await button(page, 'Zoom to fit').click()
-  }, 1200, 2700),
+  workflows,
+  workflow: tall(workflows, 1200, 2700),
   computers: tall(rail('computers'), 1600),
   network: tall(rail('network'), 1400),
   'network-rule': async (page) => {
@@ -223,7 +231,11 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
   'settings-access': settings('Computer access'),
   'settings-updates': settings('Updates'),
   welcome: (page) => visit(page, 'welcome'),
-  'computer-access': (page) => visit(page, 'access'),
+  'computer-access': async (page) => {
+    await visit(page, 'access')
+    // It first asks before there is a host to answer, then every two seconds.
+    await expect(button(page, 'Continue')).toBeVisible()
+  },
   'no-host': (page) => visit(page, 'no-host'),
 }
 

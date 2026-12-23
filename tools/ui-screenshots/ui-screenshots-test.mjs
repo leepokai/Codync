@@ -74,6 +74,7 @@ assert.deepEqual(compared({ 'light/a': drawn(10, 10) }, { 'light/a': drawn(10, 2
   assert.ok(!text.includes('<details>'))
   const many = compared({}, Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`light/s${i}`, drawn(2, 2)])))
   assert.ok(markdown(many.report).includes('<details>'))
+  assert.ok(!/[<>@]/.test(markdown({ ...report, same: '<b>@someone</b>' }).split('\n')[0]), 'a count that is no number is plain words too')
 }
 
 // A pair is cut to what changed with half of each side around it at least, and shows a whole side where most of it changed.
@@ -121,8 +122,8 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
 
 // CI's comment: none while nothing changed, one when something did, and the same one brought up to date after.
 {
-  const env = { REPO: 'o/r', NUMBER: '7', DESKTOP_PAGE: 'https://example.com/page' }
-  const comment = (report, comments) => run('comment.mjs', [], comments ? { comments: JSON.stringify([comments]) } : {}, { ...env, DESKTOP_REPORT: report ? JSON.stringify(report) : '' })
+  const env = { REPO: 'o/r', NUMBER: '7', DESKTOP_PAGE: 'https://github.com/o/r/actions/runs/3/artifacts/4' }
+  const comment = (report, comments, more) => run('comment.mjs', [], comments ? { comments: JSON.stringify([comments]) } : {}, { ...env, ...more, DESKTOP_REPORT: report ? JSON.stringify(report) : '' })
   const written = ({ calls }) => calls.filter((call) => call.args.includes('--method')).map(({ args, input }) => [args[args.indexOf('--method') + 1], JSON.parse(input).body])
   assert.deepEqual(written(comment(same)), [])
   assert.deepEqual(written(comment(null)), [])
@@ -136,6 +137,9 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   assert.equal(again, 'PATCH')
   assert.match(now, /^<!-- ui-screenshots -->\nNo screen changed\.$/m)
   assert.notEqual(comment({ ...one.report, digest: '-->' }).status, 0)
+  const elsewhere = comment(one.report, null, { DESKTOP_PAGE: `${env.DESKTOP_PAGE}) @someone` })
+  assert.notEqual(elsewhere.status, 0)
+  assert.deepEqual(written(elsewhere), [], 'an address that is no artifact of the repository writes nothing')
 }
 
 // The reasons: every changed screen needs one, and a pattern may give many the same.
@@ -195,6 +199,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { PNG } from './png.mjs'
 export const sources = ['app']
 export const except = ['app/*.test']
+export const drawnBy = () => process.env.DRAWN_BY ?? ''
 export function take(root, out, head) {
   if (root !== head && process.env.MEANWHILE) execFileSync(process.execPath, process.argv.slice(1), { env: { ...process.env, MEANWHILE: '', GITHUB_OUTPUT: '' } })
   appendFileSync(process.env.TAKEN, (root === head ? 'after' : 'before') + '\\n')
@@ -232,6 +237,7 @@ export function take(root, out, head) {
   assert.deepEqual(drew.report.changed.map(({ name }) => name), ['light/screen'])
   assert.equal(git('worktree', 'list').split('\n').length, 1, 'the base\'s checkout is removed')
   assert.deepEqual(take(first).taken, ['after'], 'the base\'s pictures are kept')
+  assert.deepEqual(take(first, { DRAWN_BY: 'another browser' }).taken, ['after', 'before'], 'kept pictures of another browser are not these')
   assert.deepEqual(readdirSync(join(cacheHome, 'codync-ui-screenshots/desktop')).filter((name) => name.startsWith('.')), [])
 
   const page = join(tools, 'out/desktop/desktop.html')
@@ -254,6 +260,14 @@ export function take(root, out, head) {
   assert.deepEqual(take(broken).taken, ['after', 'before'], 'a broken base isn\'t kept')
   write(join(repo, 'app/screen'), 'broken again')
   assert.notEqual(take(first).status, 0, 'the change itself must be drawn')
+}
+
+// The desktop's pictures are kept by the browser that drew them: the installed one, not the one its lock file asks for.
+{
+  const head = folder()
+  write(join(head, 'apps/desktop/package-lock.json'), JSON.stringify({ packages: { 'node_modules/playwright-core': { version: '1.66.0' } } }))
+  write(join(head, 'apps/desktop/node_modules/playwright-core/package.json'), JSON.stringify({ version: '1.64.1' }))
+  assert.equal((await import('./desktop.mjs')).drawnBy(head), 'playwright-core 1.64.1')
 }
 
 console.log('ui-screenshots: ok')

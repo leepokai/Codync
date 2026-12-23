@@ -1251,3 +1251,38 @@ fn put(hub: &Hub, mut question: Question, edit: impl FnOnce(&mut Question)) {
     edit(&mut question);
     hub.change_rounds(|c| c.save(&question)).expect("saved");
 }
+/// Nor does a record of an earlier round say what the other side asked or handed on there, or how it named that.
+#[tokio::test]
+async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_words_in_a_record() {
+    let talk = Talk::new();
+    let hub = &talk.hub;
+    let page = threads_of_two_apps(hub);
+    let row = conversation::get(&hub.store, &page).unwrap();
+    let open_to_x = |access: &str| {
+        let rows = json!([
+            {"from": "app:y", "to": "app:x", "access": access}, {"from": "app:*", "to": "*", "access": "allow"},
+        ]);
+        hub.store.kv_set(crate::access::KV, &rows.to_string()).unwrap();
+    };
+    open_to_x("allow");
+    talk.asks("asked by y", "y", "x", &With::default());
+    talk.asks("asked by x", "x", "y", &With::default());
+    talk.runs(&page, Ok(Some("Yes.")));
+    let (side, turn) = talk.begins(&page);
+    talk.hands_on(&page, &side, "handed on by y").unwrap();
+    talk.ends(&side, &turn, Ok(Some("Sure.")), false);
+    assert!(talk.settles(&page));
+    for (access, reads) in [("allow", true), ("deny", false)] {
+        open_to_x(access);
+        user_says(hub, &row, &json!({"text": "And now?"})).unwrap();
+        let (side, prompt) = talk.runs(&page, Ok(None));
+        assert_eq!(side, "x");
+        assert!(prompt.contains("<record") && prompt.contains("asked by x"), "{access}: {prompt}");
+        for words in ["asked by y", "handed on by y", "The shop"] {
+            assert_eq!(prompt.contains(words), reads, "{access}: {words}: {prompt}");
+        }
+        assert!(talk.runs(&page, Ok(None)).1.contains("asked by y"), "the other way stays open");
+        assert!(talk.settles(&page));
+    }
+}
+

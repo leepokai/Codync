@@ -9,7 +9,7 @@ use crate::chat::team::{self, BotReply, Hold, conversation};
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag};
-use crate::store::rounds::{Cause, Question, Reason, Round, SideState, State};
+use crate::store::rounds::{Cause, Concluded, Question, Reason, Round, SideState, State};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::Result;
 use codync_agent::acp::truncate;
@@ -129,7 +129,7 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold) -> R
     let mut out = Vec::new();
     if whole {
         out.push(opening(hub, talk, me, &name, &with));
-        out.extend(records(hub, talk, me, hold)?);
+        out.extend(records(hub, talk, me, hold, closed)?);
     } else {
         out.push(format!("This is your conversation with {with}, as before."));
     }
@@ -219,8 +219,10 @@ fn opening(hub: &Hub, talk: &BotConfig, me: &BotConfig, name: &str, with: &str) 
 }
 
 /// The last rounds here, oldest first, each as one `<record>`: what was asked and what became of it, and what each side
-/// handed on. Words held further than `hold` are only said to be there.
-fn records(hub: &Hub, talk: &BotConfig, me: &BotConfig, hold: Hold) -> Result<Option<String>> {
+/// handed on. Words held further than `hold` are only said to be there. `closed`: the user closed the way from the other
+/// side, whose words are left out, as its messages are.
+fn records(hub: &Hub, talk: &BotConfig, me: &BotConfig, hold: Hold, closed: bool) -> Result<Option<String>> {
+    let open_to_me = |by: &str| !closed || by == me.id;
     let rounds = hub.store.rounds_over(&talk.id, RECORDS)?;
     let mut records = Vec::new();
     let mut withheld = 0;
@@ -235,19 +237,20 @@ fn records(hub: &Hub, talk: &BotConfig, me: &BotConfig, hold: Hold) -> Result<Op
         };
         let mut record = Element::new(Tag::Record).attr("round", round.n.to_string());
         // Whoever handed something on named it.
-        if let Some(topic) = round.topic.as_ref().filter(|_| round.conclusions.iter().all(|c| hold.reads(c.level))) {
+        let named = |c: &Concluded| hold.reads(c.level) && open_to_me(&c.by);
+        if let Some(topic) = round.topic.as_ref().filter(|_| round.conclusions.iter().all(named)) {
             record = record.attr("topic", topic);
         }
         record = record.attr("state", round.state.word());
-        for question in hub.store.questions_of(&talk.id, round.n)? {
+        for question in hub.store.questions_of(&talk.id, round.n)?.iter().filter(|q| open_to_me(&q.asker)) {
             let Some(entry) = hub.store.entry(&question.entry) else { continue };
             let asked = truncate(entry.data["text"].as_str().unwrap_or_default(), QUOTE_BYTES);
             let named = |id: &str| conversation::seen(hub, talk, me, id);
             let (from, to) = (named(&question.asker), named(&question.recipient));
             let asked = read(&asked, group::held_at(&entry));
-            record = record.data(&format!("{from} asked {to}: \"{asked}\" ({})", became(&question)));
+            record = record.data(&format!("{from} asked {to}: \"{asked}\" ({})", became(question)));
         }
-        for concluded in &round.conclusions {
+        for concluded in round.conclusions.iter().filter(|c| open_to_me(&c.by)) {
             let by = conversation::seen(hub, talk, me, &concluded.by);
             record = record.data(&format!("{by} handed on: {}", read(&concluded.text, concluded.level)));
         }

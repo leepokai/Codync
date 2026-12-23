@@ -4,13 +4,16 @@ mod into_rounds;
 
 use super::Store;
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use std::path::Path;
 use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
 pub const SCHEMA: i64 = 22;
+
+/// How far [`Store::open`] brings an older database.
+const OPENED: i64 = 21;
 
 /// 3: authorized devices (keys, not push tickets) with their push and Live Activity
 /// tickets. The old ticket-only `devices` table is dropped; phones re-register on connect.
@@ -34,11 +37,11 @@ pub const SCHEMA: i64 = 22;
 /// 19: a conversation that holds words with a level of their own keeps it as its floor (see [`floor_conversations`]).
 /// 20: a bot's guessed cache lifetime (`cache.life.<bot>`) goes; each session keeps its own TTL (`cache.<bot>.<session>`).
 /// 21: a mode that is one of pi's thinking levels goes, and so do pi's kept model lists (see [`thinking_levels_out`]).
-/// 22: the pages of two sides run in rounds, one page for each pair (see [`into_rounds`]).
+///
+/// 22 is the serving host's step ([`take_over`]).
 fn migrate(c: &Connection) -> Result<()> {
-    let version: i64 =
-        c.query_row("SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'", [], |r| r.get(0)).optional()?.unwrap_or(0);
-    if version >= SCHEMA {
+    let version = version(c)?;
+    if version >= OPENED {
         return Ok(());
     }
     if version < 3 {
@@ -93,10 +96,24 @@ fn migrate(c: &Connection) -> Result<()> {
     if version < 21 {
         thinking_levels_out(c)?;
     }
-    if version < 22 {
-        into_rounds::migrate(c)?;
+    // A new database has nothing the later steps would move.
+    let reached = if version == 0 { SCHEMA } else { OPENED };
+    c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [reached.to_string()])?;
+    Ok(())
+}
+
+fn version(c: &Connection) -> Result<i64> {
+    let row = "SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'";
+    Ok(c.query_row(row, [], |r| r.get(0)).optional()?.unwrap_or_default())
+}
+
+/// The steps that move what an older host uses while it serves, so this host takes them once it alone does
+/// ([`Store::take_over`]).
+/// 22: the pages of two sides run in rounds, one page for each pair (see [`into_rounds`]).
+pub(super) fn take_over(tx: &Transaction<'_>) -> Result<()> {
+    if version(tx)? < 22 {
+        into_rounds::migrate(tx)?;
     }
-    c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [SCHEMA.to_string()])?;
     Ok(())
 }
 
@@ -599,6 +616,7 @@ mod tests {
         }
         drop(s);
         let s = Store::open(&path).unwrap();
+        s.take_over().unwrap();
         let held = |id: &str| s.entry(&format!("said-{id}")).unwrap().data["level"].as_str().map(str::to_owned);
         let levels = ["free", "asked", "mixed", "brought", "odd", "ruled"].map(held);
         let words = [None, Some("auto"), Some("ask"), Some("ask"), Some("ask"), None];
@@ -692,7 +710,7 @@ mod tests {
         let s = Store::open(&db).unwrap();
         let chat: Vec<String> = s.history("b", i64::MAX, 10).unwrap().into_iter().map(|e| e.id).collect();
         assert_eq!(chat, ["info"]);
-        assert_eq!(s.kv_get("schema"), Some(SCHEMA.to_string()));
+        assert_eq!(s.kv_get("schema"), Some(OPENED.to_string()));
     }
 
     #[test]
@@ -750,7 +768,7 @@ mod tests {
         let file = s.entry("file").unwrap().data;
         assert!(file["thread"]["id"] == "task-1" && file["task"].is_null() && file.get("item").is_none(), "{file}");
         assert_eq!(s.entry("own").unwrap().data, serde_json::json!({"text": "hi", "final": true}));
-        assert_eq!(s.kv_get("schema"), Some(SCHEMA.to_string()));
+        assert_eq!(s.kv_get("schema"), Some(OPENED.to_string()));
     }
 
     #[test]
@@ -779,7 +797,7 @@ mod tests {
         drop(s);
         let s = Store::open(&db).unwrap();
         assert!(s.bot("on").unwrap().expect("the bot").config.slow_near_limit);
-        assert_eq!(s.kv_get("schema"), Some(SCHEMA.to_string()));
+        assert_eq!(s.kv_get("schema"), Some(OPENED.to_string()));
     }
 
     #[test]
@@ -868,7 +886,7 @@ mod tests {
         assert_eq!((parked["mode"].as_str(), parked.get("permission")), (Some(codync_agent::modes::APPROVE), None));
         let archived: serde_json::Value = serde_json::from_str(&archived).unwrap();
         assert_eq!(archived["setup"]["approval"], serde_json::json!({"mode": codync_agent::modes::APPROVE}));
-        assert_eq!(s.kv_get("schema"), Some(SCHEMA.to_string()));
+        assert_eq!(s.kv_get("schema"), Some(OPENED.to_string()));
     }
 
     #[test]

@@ -151,11 +151,15 @@ fn read<D: Durable>(version: u32, text: &str) -> Result<D, Reason> {
 }
 
 impl Store {
-    /// Takes over an older host's kv records ([`import_kv`]). The serving host runs it as it starts, never
-    /// [`Store::open`]: `codync-host install` of a new version opens the database while the older host still serves,
-    /// and that host goes on reading its own records until it stops.
-    pub(crate) fn import_kv(&self) -> Result<()> {
-        self.with_immediate(|tx| import_kv(tx))
+    /// Takes over what an older host left: its kv records ([`import_kv`]) and its pages of two sides
+    /// (`schema::into_rounds`). The serving host runs it as it starts, never [`Store::open`]: `codync-host install` of a
+    /// new version opens the database while the older host still serves, and that host goes on reading and writing its own
+    /// records until it stops.
+    pub(crate) fn take_over(&self) -> Result<()> {
+        self.with_immediate(|tx| {
+            import_kv(tx)?;
+            super::schema::take_over(tx)
+        })
     }
 }
 
@@ -265,7 +269,7 @@ mod tests {
         Store::open(&db).expect("a store").kv_set("turn.inflight.b", "42").expect("a kv row");
         let s = Store::open(&db).expect("opened again");
         assert_eq!(s.kv_get("turn.inflight.b").as_deref(), Some("42"));
-        s.import_kv().expect("imported as the new host starts");
+        s.take_over().expect("imported as the new host starts");
         assert_eq!(s.kv_get("turn.inflight.b"), None);
         assert_eq!(
             s.db.locked().query_row("SELECT value FROM durable", [], |r| r.get::<_, String>(0)).ok(),
@@ -284,7 +288,7 @@ mod tests {
         ] {
             s.kv_set(k, v).expect("a kv row");
         }
-        s.import_kv().expect("imported");
+        s.take_over().expect("imported");
         let rows: Vec<(String, String, u32, String)> =
             s.db.locked()
                 .prepare("SELECT kind, key, version, value FROM durable ORDER BY kind")

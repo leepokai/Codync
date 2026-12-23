@@ -1,6 +1,6 @@
 //! Step 22: the pages of two sides run in rounds (`store::rounds`, docs/features/conversations.md#rounds). A host before
 //! kept a request on its message, whose turn it was in memory, and a page of its own for each level a pair was held to.
-//! In one transaction:
+//! In one transaction, once that host stopped (`Store::take_over`):
 //!
 //! - every message of a page that was held as a whole keeps that level by itself, and a pair's pages become one, so what
 //!   is read there later is read no more freely than before ([`hold_messages`], [`merge`]);
@@ -75,6 +75,8 @@ struct Page {
     /// The level the page was held to as a whole.
     floor: Option<Access>,
     made: i64,
+    /// A side of it is in a turn its agent's shim runs on with.
+    speaks: bool,
 }
 
 struct Peer {
@@ -117,29 +119,29 @@ fn pages(c: &Connection) -> Result<Vec<Page>> {
         });
         let mut members: Vec<String> = serde_json::from_value(config["members"].clone()).unwrap_or_default();
         members.sort();
+        let speaks = !speaking(c, &id, &members)?.is_empty();
         Ok(Page {
             id,
             members,
             peer,
             floor: talk["floor"].as_str().map(|word| level(Some(word))),
             made: config["createdAt"].as_i64().unwrap_or_default(),
+            speaks,
         })
     };
     rows.into_iter().map(page).collect()
 }
 
 /// Moves every page of two sides of the database to rounds.
-pub(super) fn migrate(c: &Connection) -> Result<()> {
-    let tx = c.unchecked_transaction()?;
-    let before = pages(&tx)?;
+pub(super) fn migrate(tx: &Transaction<'_>) -> Result<()> {
+    let before = pages(tx)?;
     let all: HashSet<String> = before.iter().map(|page| page.id.clone()).collect();
     for page in &before {
-        hold_messages(&tx, page)?;
-        forget_settled(&tx, page)?;
+        hold_messages(tx, page)?;
     }
     let mut speaking = HashSet::new();
-    for page in merge(&tx, before)? {
-        speaking.extend(go_on(&tx, &page)?);
+    for page in merge(tx, before)? {
+        speaking.extend(go_on(tx, &page)?);
     }
     // A thread's question to its bot was in the last host's memory alone.
     tx.execute(
@@ -148,9 +150,8 @@ pub(super) fn migrate(c: &Connection) -> Result<()> {
              AND json_extract(data, '$.conversation.status') IN ('queued', 'sent')",
         [],
     )?;
-    drop_old(&tx, &all, &speaking)?;
+    drop_old(tx, &all, &speaking)?;
     tx.execute("INSERT INTO kv(k, v) VALUES('schema', '22') ON CONFLICT(k) DO UPDATE SET v = '22'", [])?;
-    tx.commit()?;
     Ok(())
 }
 
@@ -173,20 +174,8 @@ fn hold_messages(c: &Connection, page: &Page) -> Result<()> {
     Ok(())
 }
 
-/// What a side of `page` still had ready though its talk was over without it is over too.
-fn forget_settled(c: &Connection, page: &Page) -> Result<()> {
-    let covered = kept_at(c, &format!("conversation.boundary.{}", page.id))?.and_then(|seq| seq.parse::<i64>().ok());
-    for member in &page.members {
-        c.execute(
-            "DELETE FROM kv WHERE k = ?1 AND json_valid(v) AND json_extract(v, '$.boundary') <> ?2
-               AND json_extract(v, '$.through') <> ?2",
-            params![format!("conversation.ready.{}", fork_of(&page.id, member)), covered.unwrap_or_default()],
-        )?;
-    }
-    Ok(())
-}
-
-/// One page for each set of participants: the one that wasn't held as a whole, else the oldest, takes the others in.
+/// One page for each set of participants takes the others in: one a side still speaks on, since its agent's shim knows
+/// that side by its page, else the one that wasn't held as a whole, else the oldest.
 fn merge(c: &Connection, pages: Vec<Page>) -> Result<Vec<Page>> {
     let mut sets: Vec<Vec<Page>> = Vec::new();
     let of = |page: &Page| (page.members.clone(), page.peer.as_ref().map(|p| (p.id.clone(), p.through.clone())));
@@ -198,7 +187,7 @@ fn merge(c: &Connection, pages: Vec<Page>) -> Result<Vec<Page>> {
     }
     let mut kept = Vec::new();
     for mut set in sets {
-        set.sort_by_key(|page| (page.floor.is_some(), page.made));
+        set.sort_by_key(|page| (!page.speaks, page.floor.is_some(), page.made));
         let main = set.remove(0);
         for other in &set {
             move_into(c, &other.id, &main.id)?;
@@ -228,6 +217,11 @@ fn move_into(c: &Connection, from: &str, to: &str) -> Result<()> {
         let named = format!("UPDATE {table} SET {column} = replace({column}, ?1, ?2) WHERE instr({column}, ?1) > 0");
         c.execute(&named, [from, to])?;
     }
+    // A side may have something ready on both.
+    c.execute(
+        "UPDATE kv SET k = replace(k, ?1, ?2) || '#' || rowid WHERE k GLOB 'conversation.ready.*' AND instr(k, ?1) > 0",
+        [from, to],
+    )?;
     for (table, column) in [("entries", "id"), ("kv", "k")] {
         let named =
             format!("UPDATE OR IGNORE {table} SET {column} = replace({column}, ?1, ?2) WHERE instr({column}, ?1) > 0");
@@ -314,11 +308,12 @@ enum Delivery {
     Reply(String),
 }
 
-fn speaking(c: &Connection, page: &Page) -> Result<BTreeMap<String, Speaking>> {
+/// The turns of `page`'s sides, by member.
+fn speaking(c: &Connection, page: &str, members: &[String]) -> Result<BTreeMap<String, Speaking>> {
     let mut sides = BTreeMap::new();
-    for member in &page.members {
+    for member in members {
         let row = "SELECT value FROM durable WHERE kind = 'actor' AND version = 6 AND key = ?1";
-        let row: Option<String> = c.query_row(row, [fork_of(&page.id, member)], |r| r.get(0)).optional()?;
+        let row: Option<String> = c.query_row(row, [fork_of(page, member)], |r| r.get(0)).optional()?;
         let kept = row.and_then(|text| serde_json::from_str::<Value>(&text).ok());
         let side = kept.and_then(|kept| serde_json::from_value(kept["side"].clone()).ok());
         if let Some(side) = side {
@@ -332,28 +327,33 @@ fn speaking(c: &Connection, page: &Page) -> Result<BTreeMap<String, Speaking>> {
 /// is still in (`turn`). None when there is neither.
 fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>) -> Result<Option<SideState>> {
     let fork = fork_of(&page.id, member);
-    let read = |key: &str| -> Result<Option<Value>> {
-        Ok(kept_at(c, &format!("conversation.{key}.{fork}"))?.and_then(|text| serde_json::from_str(&text).ok()))
-    };
     let word = |of: &Value| of.as_str().map(str::to_owned);
     let said = |text: &Value, topic: &Value, held, hops| {
         let said = Said::of(word(text).unwrap_or_default(), held, hops)?;
         Some(Said { topic: word(topic), ..said })
     };
     let mut side = SideState::default();
-    if let Some(ready) = read("ready")? {
+    let ready = format!("conversation.ready.{fork}");
+    // Its own, and those of the pages that went into this one ([`move_into`]).
+    let own = |key: &str| key.strip_prefix(&ready).is_some_and(|rest| rest.is_empty() || rest.starts_with('#'));
+    for (_, text) in kept(c, &ready)?.iter().filter(|(key, _)| own(key)) {
+        let Ok(ready) = serde_json::from_str::<Value>(text) else { continue };
         let hops = ready["hops"].as_u64().and_then(|hops| u8::try_from(hops).ok()).unwrap_or_default();
         let words = said(&ready["text"][0], &ready["topic"], level(ready["held"].as_str()), hops);
         // Else a report's own words, or an answer's, stand in.
         if ready["text"][1] == true {
             side.said.extend(words);
-        } else {
-            side.owed = words;
+        } else if let Some(words) = words {
+            side.owed = Some(words.after(side.owed.take()));
         }
-        side.reported = word(&ready["title"]).map(|title| Reported { title, failed: ready["failed"] == true });
+        if let Some(title) = word(&ready["title"]) {
+            side.reported = Some(Reported { title, failed: ready["failed"] == true });
+        }
     }
     if let Some(turn) = turn {
-        if let Some(draft) = read("draft")?.filter(|draft| draft["started"] == turn.started) {
+        let draft = kept_at(c, &format!("conversation.draft.{fork}"))?;
+        let draft = draft.and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        if let Some(draft) = draft.filter(|draft| draft["started"] == turn.started) {
             let of = &draft["submission"];
             side.said.extend(said(&of["text"], &of["topic"], turn.read.ceiling(), turn.hops));
         }
@@ -395,7 +395,7 @@ fn go_on(tx: &Transaction<'_>, page: &Page) -> Result<Vec<String>> {
     for (entry, request) in &elsewhere {
         nobody_waits(&mut c, page, entry, request)?;
     }
-    let speaking = speaking(tx, page)?;
+    let speaking = speaking(tx, &page.id, &page.members)?;
     let sides = sides(tx, page, &speaking)?;
     if asked.is_empty() && sides.is_empty() {
         return Ok(vec![]);
@@ -723,17 +723,21 @@ mod tests {
             self.run(row, [fork_of(page, bot), json!({ "side": side }).to_string()])
         }
 
-        /// The next host opens it.
+        /// The next host starts on it.
         fn opened(self) -> Store {
-            self.run("UPDATE kv SET v = '21' WHERE k = 'schema'", []);
-            let Self(path, store) = self;
-            drop(store);
-            open(&path)
+            self.run("UPDATE kv SET v = '21' WHERE k = 'schema'", []).stops()
+        }
+
+        /// The host before stops, and the next one starts.
+        fn stops(&self) -> Store {
+            start(&self.0)
         }
     }
 
-    fn open(path: &Path) -> Store {
-        Store::open(path).expect("upgraded")
+    fn start(path: &Path) -> Store {
+        let store = Store::open(path).expect("opened");
+        store.take_over().expect("upgraded");
+        store
     }
 
     fn said(text: &str) -> Value {
@@ -907,23 +911,81 @@ mod tests {
         assert_eq!((lines(PAGE), lines(HELD)), (1, 2), "each page says so");
     }
 
+    /// What a side's turn ended with, ready for its home once its page was quiet. `more`: what else that says of it.
+    fn ready(text: &str, submitted: bool, more: &Value) -> Value {
+        let mut ready = json!({"topic": null, "title": null, "through": 1, "text": [text, submitted],
+            "submissions": 1, "held": "allow", "hops": 1, "report": !submitted, "failed": false});
+        ready.as_object_mut().expect("fields").extend(more.as_object().expect("fields").clone());
+        ready
+    }
+
     #[test]
     fn what_a_side_had_ready_waits_in_an_open_round_for_its_home() {
         let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
         db.say("m", PAGE, ("agent", 1), &said("hi"));
-        let ready = |text: &Value, boundary: i64| {
-            json!({"topic": "Build", "boundary": boundary, "through": boundary + 1, "text": text, "held": "auto",
-                "hops": 3, "report": false, "title": "Export", "failed": true})
-        };
-        db.keep(&format!("conversation.boundary.{PAGE}"), &json!(7))
-            .keep(&format!("conversation.ready.{}", fork_of(PAGE, "a")), &ready(&json!(["Green.", true]), 7))
-            .keep(&format!("conversation.ready.{}", fork_of(PAGE, "b")), &ready(&json!(["Stale.", true]), 3));
+        let green = json!({"topic": "Build", "held": "auto", "hops": 3, "title": "Export", "failed": true});
+        db.keep(&format!("conversation.ready.{}", fork_of(PAGE, "a")), &ready("Green.", true, &green));
         let store = db.opened();
         let round = store.open_round(PAGE).expect("read").expect("open");
-        assert_eq!(round.sides.len(), 1, "what a talk ended without is over");
+        assert_eq!(round.sides.len(), 1);
         let side = round.side("a");
         assert_eq!(side.said, [Said { topic: Some("Build".into()), ..words("Green.", Access::Auto, 3) }]);
         assert_eq!(side.reported, Some(Reported { title: "Export".into(), failed: true }), "the report it read");
+    }
+
+    /// A pair's pages each settled by themselves: what a side had ready on more than one of them all goes home.
+    #[test]
+    fn what_a_side_had_ready_on_each_page_of_its_pair_is_kept() {
+        let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
+        let db = db.page(HELD, 2, &["a", "b"], &json!({"floor": "auto"}));
+        let on = |page: &str, side: &str| format!("conversation.ready.{}", fork_of(page, side));
+        db.keep(&on(PAGE, "a"), &ready("Green.", true, &json!({})))
+            .keep(&on(HELD, "a"), &ready("Blue.", true, &json!({"held": "auto"})))
+            .keep(&on(PAGE, "b"), &ready("Built: 42.", false, &json!({"title": "Build"})))
+            .keep(&on(HELD, "b"), &ready("Bo replied: 7.", false, &json!({"held": "auto"})));
+        let store = db.opened();
+        let round = store.open_round(PAGE).expect("read").expect("open");
+        assert_eq!(round.side("a").said, [words("Green.", Access::Allow, 1), words("Blue.", Access::Auto, 1)]);
+        let side = round.side("b");
+        assert_eq!(side.owed, Some(words("Built: 42.\n\nBo replied: 7.", Access::Auto, 1)));
+        assert_eq!(side.reported.map(|report| report.title).as_deref(), Some("Build"));
+        assert_eq!(store.kv_prefix("conversation.ready."), [""; 0]);
+    }
+
+    /// An agent's shim knows its side by the page: the page a turn runs on takes its pair's others in, held or not.
+    #[test]
+    fn a_page_with_a_turn_under_way_takes_its_pairs_others_in() {
+        let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
+        let db = db.page(HELD, 2, &["a", "b"], &json!({"floor": "auto"}));
+        db.say("free", PAGE, ("agent", 1), &said("free"))
+            .say("asks", HELD, ("agent", 1), &asked("asks", "sent", &json!({})))
+            .speaks(HELD, "b", &json!({"Request": "asks"}));
+        let store = db.opened();
+        let row = |id: &str| store.bot(id).expect("read");
+        assert!(row(PAGE).expect("a page").deleted && !row(HELD).expect("a page").deleted);
+        assert!(row(&fork_of(HELD, "b")).is_some(), "its fork is there for its agent");
+        let turn = store.open_round(HELD).expect("read").expect("open").side("b").turn.expect("a turn");
+        assert_eq!((turn.why, turn.question.as_deref()), (Cause::Question, Some("asks")));
+        assert!(store.question("asks").expect("read").expect("asked").waits());
+        let rows = store.history(HELD, i64::MAX, 20).expect("read");
+        let levels: Vec<_> = rows.iter().map(|e| (e.id.as_str(), e.data[FIELD].as_str())).collect();
+        assert_eq!(levels, [("free", None), ("asks", Some("auto"))], "each held as it was");
+    }
+
+    /// `codync-host install` opens the database while the host before still serves: what that one writes until it stops
+    /// is moved too.
+    #[test]
+    fn what_the_host_before_writes_until_it_stops_is_moved_too() {
+        let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({"floor": "auto"}));
+        db.say("m", PAGE, ("agent", 1), &said("hi")).run("UPDATE kv SET v = '21' WHERE k = 'schema'", []);
+        drop(Store::open(&db.0).expect("opened by the installer"));
+        db.say("late", PAGE, ("agent", 2), &said("late"))
+            .keep(&format!("conversation.ready.{}", fork_of(PAGE, "a")), &ready("Green.", true, &json!({})));
+        let store = db.stops();
+        assert_eq!(found(&store, "late").data[FIELD], "auto");
+        let side = store.open_round(PAGE).expect("read").expect("open").side("a");
+        assert_eq!(side.said, [words("Green.", Access::Allow, 1)]);
+        assert_eq!(store.kv_get("schema").as_deref(), Some("22"));
     }
 
     fn words(text: &str, level: Access, hops: u8) -> Said {
@@ -977,7 +1039,7 @@ mod tests {
             db.keep(&format!("conversation.fork.{fork}"), &json!("sid"))
                 .keep(&format!("group.chat.turns.{fork}"), &json!("2"));
         }
-        for old in ["started", "settled", "boundary", "ceiling"] {
+        for old in ["started", "settled", "boundary", "ceiling", "draft"] {
             db.keep(&format!("conversation.{old}.x"), &json!("1"));
         }
         db.keep(&format!("context.{rests}.sid"), &json!("told"))
@@ -1031,7 +1093,7 @@ mod tests {
             (floors, was)
         };
         let started = std::time::Instant::now();
-        let store = open(&path);
+        let store = start(&path);
         println!("upgraded in {:?}: {} pages, {} messages", started.elapsed(), before.len(), was.len());
         for (id, held) in &was {
             let now = level(found(&store, id).data[FIELD].as_str());

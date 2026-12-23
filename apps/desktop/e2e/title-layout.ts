@@ -17,19 +17,19 @@ export const titleProblems = (page: Page, bar = '.window-bar') => page.locator(b
   const pieces: Piece[] = []
 
   const add = (el: Element, what: string, full: Box, picture = false) => {
-    let box: Box = { left: full.left, right: full.right, top: full.top, bottom: full.bottom }
+    let box = full
     let ellipsis = false
     const holders: Element[] = []
     for (let holder: Element | null = el; holder; holder = holder === root ? null : holder.parentElement) {
       const style = getComputedStyle(holder)
       if (style.display === 'contents') continue
-      if (holder !== el || !picture) holders.push(holder)
+      holders.push(holder)
       if (style.overflowX === 'visible') continue
       const cut = both(box, holder.getBoundingClientRect())
       if (shows(box) && wide(cut) < wide(box) - SLACK) {
-        // Hidden whole is a choice (the chevron before a hover); a part of it is not.
-        if (shows(cut) && style.textOverflow !== 'ellipsis' && !ellipsis) found.push(`${what} is cut off by ${(wide(box) - wide(cut)).toFixed(1)}`)
         ellipsis ||= style.textOverflow === 'ellipsis'
+        // Hidden whole is a choice (the chevron before a hover); a part of it is not.
+        if (shows(cut) && !ellipsis) found.push(`${what} is cut off by ${(wide(box) - wide(cut)).toFixed(1)}`)
       }
       box = cut
     }
@@ -51,8 +51,7 @@ export const titleProblems = (page: Page, bar = '.window-bar') => page.locator(b
   }
   // A button of an icon alone counts whole: that is where a click lands.
   for (const el of [...root.querySelectorAll('button, svg, img, canvas')].filter((el) => !el.textContent?.trim())) {
-    const picture = !el.matches('button')
-    add(el, el.getAttribute('aria-label') ?? el.closest('[aria-label]')?.getAttribute('aria-label') ?? el.tagName.toLowerCase(), el.getBoundingClientRect(), picture)
+    add(el, el.closest('[aria-label]')?.getAttribute('aria-label') ?? el.tagName.toLowerCase(), el.getBoundingClientRect(), !el.matches('button'))
   }
 
   for (const [i, a] of pieces.entries()) for (const b of pieces.slice(i + 1)) {

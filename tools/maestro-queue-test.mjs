@@ -91,9 +91,8 @@ test('an entry is dropped once its process is gone, a later one with its pid inc
   const { lanes, leave } = await takeTurn(mine, { file, limit: () => 1 })
   assert.deepEqual(lanes, [0])
   leave()
-  // One whose process still runs stays.
-  leftBy(process.ppid, 0)
-  db.prepare('UPDATE runs SET pid = ?, started = ?').run(process.pid, performance.timeOrigin)
+  // One whose process still runs stays, however long its Node took to come up.
+  leftBy(process.pid, performance.timeOrigin + 60_000)
   const said = []
   await assert.rejects(takeTurn(mine, { file, limit: () => 1, say: (line) => said.push(line), signal: AbortSignal.timeout(300) }), { name: 'TimeoutError' })
   assert.deepEqual(said, ['Waiting for another run of left to end.'])

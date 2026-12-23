@@ -73,10 +73,13 @@ function exists(pid) {
   }
 }
 
-/** Whether the process that has the run's pid started at another time than the run: pids come round again. */
+/**
+ * Whether the process that has the run's pid started after the run: pids come round again. One that started well before
+ * it is the run's own: on a busy computer Node comes up a while after its process starts.
+ */
 function someoneElse({ pid, started }) {
   const ps = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } })
-  return ps.status === 0 && Math.abs(Date.parse(ps.stdout.trim()) - started) > 10_000
+  return ps.status === 0 && Date.parse(ps.stdout.trim()) - started > 10_000
 }
 
 /** `work` with the queue to itself: another process looking meanwhile waits for it. */

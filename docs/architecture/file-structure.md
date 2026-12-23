@@ -43,8 +43,10 @@ Codync/
 │   │       │       ├── Marketplace/
 │   │       │       ├── Routines/
 │   │       │       ├── Usage/
+│   │       │       ├── Story/    # Debug builds only: the app on made-up computers, taking its own pictures
 │   │       │       └── Resources/
 │   │       └── Tests/         # CodyncKitTests and CodyncUITests
+│   ├── ios-screenshots/       # The UI test that asks the iPhone app for those pictures
 │   ├── desktop/               # Electron app for macOS, Linux and Windows (see desktop-app.md)
 │   │   ├── src/main/          # Host service, tray, account, updates, SSH, screen, speech
 │   │   ├── src/preload/       # window.codync bridge
@@ -83,6 +85,7 @@ Codync/
 - `apps/screen-macos-tests/` — native helper tests: socket lifecycle, candidate rules and the protocol it shares with the host (`swift test --package-path apps/screen-macos-tests --scratch-path build/dd/screen-macos-tests`)
 - `apps/screen-linux/` — `codync-screen` (Rust, GStreamer + xdg portals, or `ximagesrc` + XTest on a plain X display: `control/`, `x11/`; viewers in `viewer/`), the Linux Remote screen helper
 - `Widgets` (`apps/ios/Widgets/`) — usage widget + bot Live Activity (bundle id `com.pokai.Codync.ios.LiveActivity`)
+- `Screenshots` (`apps/ios-screenshots/`) — the UI test behind the iPhone's pictures: the way to each main screen ([UI screenshots](../guides/ui-screenshots.md))
 - `apps/android/` — Android app (`com.pokai.Codync.android`, Dev `.dev`; Gradle modules `app`, `core`, `design`; CI `.github/workflows/android.yml`)
 - `CodyncKit` (`apps/ios/Kit/`) — the iPhone app's Swift package: `CodyncKit` + `CodyncUI` libraries (tests: `../../../tools/xcodebuild.sh test -scheme CodyncKit-Package` from `apps/ios/Kit` on an iOS simulator)
 

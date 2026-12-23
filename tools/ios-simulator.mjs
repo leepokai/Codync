@@ -10,9 +10,9 @@ const MODEL = 'iPhone 17'
 /** How long one `xcrun` may take: a boot takes minutes on a busy Mac, and just after one even `simctl list` took over one. */
 const PATIENCE = 360_000
 
-function xcrun(args) {
+function xcrun(args, env) {
   try {
-    return execFileSync('xcrun', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: PATIENCE }).trim()
+    return execFileSync('xcrun', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: PATIENCE, env: { ...process.env, ...env } }).trim()
   } catch (e) {
     throw new Error(`xcrun ${args.join(' ')}: ${e.stderr?.trim() || e.message}`)
   }
@@ -24,9 +24,24 @@ const runs = (device) => device.state !== 'Shutdown'
 const named = (simulator) => Object.values(JSON.parse(xcrun(['simctl', 'list', 'devices', '--json'])).devices).flat()
   .filter((device) => device.name === simulator).sort((a, b) => runs(b) - runs(a))
 
-function startSimulator(simulator, { window = false } = {}) {
+/** Has a part of iOS not run from now on, and stops it when it does. */
+function switchOff(udid, job) {
+  const launchctl = (...args) => xcrun(['simctl', 'spawn', udid, 'launchctl', ...args])
+  launchctl('disable', `user/foreground/${job}`)
+  if (launchctl('list').includes(job)) launchctl('bootout', `user/foreground/${job}`)
+}
+
+/**
+ * Two more for one that doesn't run yet: `env`, variables for all that runs in it, iOS included, and `without`, the parts
+ * of iOS (launchd jobs) it does without.
+ */
+function startSimulator(simulator, { window = false, env = {}, without = [] } = {}) {
   mustBeOurs(iosSimulator, simulator)
   const udid = named(simulator)[0]?.udid ?? xcrun(['simctl', 'create', simulator, MODEL])
+  const variables = Object.entries(env).map(([name, value]) => [`SIMCTL_CHILD_${name}`, value])
+  // `bootstatus` would boot it too, but hands no variables on and only returns once everything runs.
+  if (variables.length || without.length) xcrun(['simctl', 'boot', udid], Object.fromEntries(variables))
+  for (const job of without) switchOff(udid, job)
   // Boots it unless it runs, and returns once iOS has booted.
   xcrun(['simctl', 'bootstatus', udid, '-b'])
   // Xcode 27 shows simulators in Device Hub; it has no Simulator app any more.

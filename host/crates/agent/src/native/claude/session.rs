@@ -134,6 +134,14 @@ impl Turn {
         id
     }
 
+    /// At a `result` [`take_waiting`](Self::take_waiting) left the prompt waiting at: the turn that ended was one Claude
+    /// Code began by itself as the prompt was sent, when its words passed for the prompt's answer. Its task's id, unless
+    /// it was told as it began.
+    fn untold_own(&mut self) -> Option<String> {
+        let unread = self.waiting.as_ref().is_some_and(|w| self.unread.contains(&w.message));
+        (unread && self.own.is_none()).then(|| self.begin_own())
+    }
+
     /// The turn of its own Claude Code owes for background work that ended unheard: the one that ran goes on, or a
     /// new one begins.
     fn owe_own(&mut self) -> Owed {
@@ -446,12 +454,17 @@ impl Session {
     async fn turn_ended(self: &Arc<Self>, end: TurnEnd, result: &Value, unheard: bool) {
         self.fast_mode_reported(result).await;
         let unheard_done = unheard && self.tasks == Tasks::All && end.outcome == TurnOutcome::Completed;
-        let (waiting, own, owed) = {
+        let (waiting, untold, own, owed) = {
             let mut turn = self.turn.lock().await;
             let waiting = turn.take_waiting();
+            let untold = turn.untold_own();
             let goes_on = unheard_done && waiting.as_ref().is_none_or(|(_, cancelled)| !cancelled);
-            if goes_on { (waiting, None, Some(turn.owe_own())) } else { (waiting, turn.own.take(), None) }
+            let (own, owed) = if goes_on { (None, Some(turn.owe_own())) } else { (turn.own.take(), None) };
+            (waiting, untold, own, owed)
         };
+        if let Some(id) = untold {
+            self.task(id, own_turn_started()).await;
+        }
         if let Some(id) = own {
             let ended = if end.outcome == TurnOutcome::Failed { TaskEnd::Failed } else { TaskEnd::Completed };
             // Why it failed, as a prompt's answer says it: the host moves to another agent on it.

@@ -278,6 +278,34 @@ fn a_turn_claude_owed_goes_before_a_compaction_as_its_own() {
     assert_eq!(course(&answered), expected);
 }
 
+/// A message that reaches Claude Code as it answers a job that just ended (one that waited for a compaction goes out
+/// just then) is answered after that turn, which is told as Claude's own at its end, so the host doesn't run the two
+/// answers together.
+#[test]
+fn a_message_sent_as_claudes_own_turn_begins_is_answered_apart_from_it() {
+    if common::python_missing() {
+        return;
+    }
+    let own_first = capture("crates/agent/src/native/fixtures/claude-2.1.354-compact-own-turn-first.jsonl");
+    let own_first = std::fs::read_to_string(own_first).expect("the capture");
+    let lines: Vec<&str> = own_first.lines().collect();
+    let said = lines.iter().position(|l| l.contains(r#""type":"stream_event""#)).expect("the own turn's words");
+    let over = lines.iter().position(|l| l.contains(r#""type":"result""#)).expect("the own turn's result");
+    let read = json!({"type": "user", "message": {"role": "user", "content": "go"}, "isReplay": true,
+        "uuid": "11111111-1111-4111-8111-111111111111"});
+    let answer = lines[said..=over].join("\n").replace("HEARD the job", "ANSWER");
+    let file = std::env::temp_dir().join(format!("own-turn-apart-{}.jsonl", std::process::id()));
+    std::fs::write(&file, format!("{}\n{read}\n{answer}", lines[..=over].join("\n"))).expect("write the capture");
+
+    for asks in [as_a_chat(), as_a_thread()] {
+        let mut adapter = Adapter::start(&file, &[]);
+        let (_, id) = adapter.send_prompt_asking(&asks, "go");
+        let answered = adapter.read_until(Duration::from_secs(10), |l| l["id"] == id);
+        let apart = ["shell began", "shell ended", "HEARD the job", "turn began", "turn ended", "ANSWER"];
+        assert_eq!(course(&answered), apart);
+    }
+}
+
 /// Claude Code 2.1.354 answers a `/compact` that failed with a successful `result` and says why in a line of the
 /// command's own: the compaction is told as failed, and that line begins no turn of Claude's.
 #[test]

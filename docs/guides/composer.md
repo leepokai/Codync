@@ -79,7 +79,8 @@ so the chat keeps showing that one. An option pressed on a choice card that wait
 *Send now* ([choice cards](../features/chat-messages.md#choice-cards)).
 
 A long queue stays bounded, so the chat keeps its room. The desktop's tray stops at about four and a half rows and the
-phones' card at 190 pt/dp, and they scroll, staying where they are with the oldest row (next to go) in view, except
+phones' scrolling area at 190 pt/dp. When the rows overflow, a caption above them shows the total and a down arrow
+while more rows are below. At the end only the total remains. The oldest row (next to go) stays in view except
 that a message sent from that device scrolls to its new row. The terminal shows at most three rows and counts the rest.
 
 Each row has icon-only Edit (`pencil`), Send now (`arrow.turn.down.right`) and Remove (`trash`); the terminal has `S`

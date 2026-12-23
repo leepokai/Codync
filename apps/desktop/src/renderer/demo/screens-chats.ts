@@ -17,7 +17,7 @@ const bots: SeedBot[] = [
 ]
 
 const chart = { id: 'file-chart', name: 'weekly-pace.png', size: 1075, sha256: '401de44e49461b05ecebbef1bd46e4e139b8febc16062de5428cb83b06441518' }
-const table = { id: 'file-totals', name: 'weekly-totals.csv', size: 57, sha256: '3cbb4e277ff5b13c6234effebad31995e08cd32966d0bdc2aa4ebd3f6d338284' }
+const table = { id: 'file-totals', name: 'weekly-totals.csv', size: 57, sha256: '3cbb4e277ff5b13c6234effebad31995e08cd32966d0bdc2aa4ebd3f6d338284', preview: 'text' }
 
 const user = (id: string, botId: string, at: number, text: string, more: EntryData = {}): SeedEntry => ({ id, botId, kind: 'user', at, data: { text, status: 'sent', ...more } })
 const agent = (id: string, botId: string, at: number, text: string, more: EntryData = {}): SeedEntry => ({ id, botId, kind: 'agent', at, data: { text, final: true, author: botId, ...more } })

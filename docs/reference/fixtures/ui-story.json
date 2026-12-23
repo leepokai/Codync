@@ -1361,7 +1361,8 @@
          "id": "file-totals",
          "name": "weekly-totals.csv",
          "size": 57,
-         "sha256": "3cbb4e277ff5b13c6234effebad31995e08cd32966d0bdc2aa4ebd3f6d338284"
+         "sha256": "3cbb4e277ff5b13c6234effebad31995e08cd32966d0bdc2aa4ebd3f6d338284",
+         "preview": "text"
         },
         {
          "id": "file-spec",
@@ -4491,7 +4492,7 @@
      "method": "credentialStatus",
      "body": {},
      "result": {
-      "provider": "",
+      "provider": "Keychain",
       "onePasswordConnected": false
      }
     },
@@ -4811,6 +4812,13 @@
      "body": {},
      "result": {
       "requests": []
+     }
+    },
+    {
+     "method": "rewindPoint",
+     "body": {},
+     "result": {
+      "folder": false
      }
     },
     {
@@ -7090,7 +7098,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [
        {
@@ -7622,6 +7631,70 @@
      }
     },
     {
+     "method": "memoryFile",
+     "body": {
+      "file": "codync/feedback/merge-via-pr.md"
+     },
+     "result": {
+      "file": "codync/feedback/merge-via-pr.md",
+      "shared": false,
+      "content": "---\ndescription: How changes reach dev; read before merging\n---\n\n- Open a pull request into dev and let CI run. Why: a local merge skips the checks.\n",
+      "hash": "demo",
+      "description": null,
+      "body": null,
+      "path": "",
+      "versions": []
+     }
+    },
+    {
+     "method": "memoryFile",
+     "body": {
+      "file": "projects/release.md"
+     },
+     "result": {
+      "file": "projects/release.md",
+      "shared": false,
+      "content": "---\ndescription: Release steps and where the checklist lives\n---\n\n- A version bump on main is the only release trigger.\n",
+      "hash": "demo",
+      "description": null,
+      "body": null,
+      "path": "",
+      "versions": []
+     }
+    },
+    {
+     "method": "memoryFile",
+     "body": {
+      "file": "pace/decisions.md"
+     },
+     "result": {
+      "file": "pace/decisions.md",
+      "shared": false,
+      "content": null,
+      "hash": null,
+      "description": null,
+      "body": null,
+      "path": "",
+      "versions": []
+     }
+    },
+    {
+     "method": "memoryFile",
+     "body": {
+      "file": "release.md"
+     },
+     "result": {
+      "file": "release.md",
+      "shared": false,
+      "content": null,
+      "hash": null,
+      "description": null,
+      "body": null,
+      "path": "",
+      "versions": []
+     }
+    },
+    {
      "method": "threadEntries",
      "body": {
       "threadId": "thread-chart"
@@ -7702,6 +7775,13 @@
      }
     },
     {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-chart"
+     },
+     "result": {}
+    },
+    {
      "method": "threadEntries",
      "body": {
       "threadId": "thread-nightly"
@@ -7724,6 +7804,13 @@
        }
       ]
      }
+    },
+    {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-nightly"
+     },
+     "result": {}
     },
     {
      "method": "threadEntries",
@@ -7761,6 +7848,13 @@
        }
       ]
      }
+    },
+    {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-plan-sync"
+     },
+     "result": {}
     },
     {
      "method": "threadEntries",
@@ -7801,6 +7895,13 @@
      }
     },
     {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-notes"
+     },
+     "result": {}
+    },
+    {
      "method": "threadEntries",
      "body": {
       "threadId": "thread-readme"
@@ -7839,6 +7940,13 @@
      }
     },
     {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-readme"
+     },
+     "result": {}
+    },
+    {
      "method": "threadEntries",
      "body": {
       "threadId": "thread-flaky"
@@ -7861,6 +7969,13 @@
        }
       ]
      }
+    },
+    {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-flaky"
+     },
+     "result": {}
     },
     {
      "method": "threadEntries",
@@ -7887,6 +8002,13 @@
      }
     },
     {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-deploy"
+     },
+     "result": {}
+    },
+    {
      "method": "threadEntries",
      "body": {
       "threadId": "thread-watch"
@@ -7911,6 +8033,13 @@
      }
     },
     {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-watch"
+     },
+     "result": {}
+    },
+    {
      "method": "readPlan",
      "body": {
       "taskId": "task-thread-plan-sync"
@@ -7927,6 +8056,20 @@
         "savedAt": 1781688240000
        }
       ]
+     }
+    },
+    {
+     "method": "routineWebhook",
+     "body": {
+      "botId": "scout",
+      "id": "release-check"
+     },
+     "result": {
+      "url": "https://codync.example.com/v1/hooks/macbook/release-check",
+      "needsAccount": false,
+      "localUrl": "http://127.0.0.1:19222/hooks/routines/release-check",
+      "key": "made-up-key",
+      "connected": true
      }
     },
     {
@@ -8003,6 +8146,51 @@
      },
      "result": {
       "markdown": "# webapp-testing\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "webapp-testing"
+     },
+     "result": {
+      "markdown": "# webapp-testing\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "pdf"
+     },
+     "result": {
+      "markdown": "# pdf\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "xlsx"
+     },
+     "result": {
+      "markdown": "# xlsx\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "frontend-design"
+     },
+     "result": {
+      "markdown": "# frontend-design\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "mcp-builder"
+     },
+     "result": {
+      "markdown": "# mcp-builder\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
      }
     },
     {
@@ -8558,6 +8746,169 @@
      }
     },
     {
+     "method": "workflowRun",
+     "body": {
+      "runId": "flow-run-12"
+     },
+     "result": {
+      "run": {
+       "id": "flow-run-12",
+       "number": 12,
+       "source": "schedule",
+       "status": "approval",
+       "startedAt": 1781686800000,
+       "graph": {
+        "nodes": [
+         {
+          "id": "start",
+          "kind": "trigger",
+          "at": {
+           "x": 80,
+           "y": 160
+          },
+          "locked": false,
+          "fields": {
+           "trigger": "schedule"
+          },
+          "schedule": {
+           "type": "cron",
+           "expression": "0 9 * * 1",
+           "timeZone": "UTC"
+          }
+         },
+         {
+          "id": "notes",
+          "kind": "agent",
+          "at": {
+           "x": 440,
+           "y": 140
+          },
+          "locked": false,
+          "fields": {
+           "botId": "relay",
+           "task": "Write the notes from what changed since the last release."
+          }
+         },
+         {
+          "id": "tests",
+          "kind": "condition",
+          "at": {
+           "x": 860,
+           "y": 150
+          },
+          "locked": false,
+          "fields": {
+           "op": "contains",
+           "value": "all tests pass"
+          }
+         },
+         {
+          "id": "ship",
+          "kind": "approval",
+          "at": {
+           "x": 1260,
+           "y": 60
+          },
+          "locked": false,
+          "fields": {
+           "question": "Ship it?"
+          }
+         },
+         {
+          "id": "told",
+          "kind": "output",
+          "at": {
+           "x": 1260,
+           "y": 300
+          },
+          "locked": false,
+          "fields": {
+           "target": "chat",
+           "botId": "scout"
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "start>notes:text",
+          "from": "start",
+          "to": "notes",
+          "type": "text"
+         },
+         {
+          "id": "notes>tests:text",
+          "from": "notes",
+          "to": "tests",
+          "type": "text"
+         },
+         {
+          "id": "tests.yes>ship:text",
+          "from": "tests",
+          "to": "ship",
+          "type": "text",
+          "branch": "yes"
+         },
+         {
+          "id": "tests.no>told:text",
+          "from": "tests",
+          "to": "told",
+          "type": "text",
+          "branch": "no"
+         }
+        ],
+        "strokes": []
+       },
+       "steps": [
+        {
+         "id": "step-notes",
+         "nodeId": "notes",
+         "kind": "agent",
+         "title": "Relay",
+         "attempt": 1,
+         "requestId": "",
+         "status": "done",
+         "input": "",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": 1781686980000,
+         "botId": "relay",
+         "output": "Weekly totals first, then the New Year week fix. All tests pass."
+        },
+        {
+         "id": "step-tests",
+         "nodeId": "tests",
+         "kind": "condition",
+         "title": "Condition",
+         "attempt": 1,
+         "requestId": "",
+         "status": "done",
+         "input": "",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": 1781686980000,
+         "branch": "yes"
+        },
+        {
+         "id": "step-ship",
+         "nodeId": "ship",
+         "kind": "approval",
+         "title": "Ship it?",
+         "attempt": 1,
+         "requestId": "",
+         "status": "approval",
+         "input": "Weekly totals first, then the New Year week fix. All tests pass.",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": null
+        }
+       ]
+      }
+     }
+    },
+    {
      "method": "readUpload",
      "body": {
       "uploadId": "file-chart"
@@ -8634,6 +8985,45 @@
        "createdAt": 1781686560000,
        "updatedAt": 1781686560000
       }
+     }
+    },
+    {
+     "method": "callEntries",
+     "body": {
+      "callId": "call-1"
+     },
+     "result": {
+      "entries": [
+       {
+        "id": "call-1-1",
+        "botId": "quill",
+        "kind": "user",
+        "seq": 1,
+        "rev": 1,
+        "turn": 1,
+        "data": {
+         "text": "Where does the chart start?",
+         "call": "call-1"
+        },
+        "createdAt": 1781686620001,
+        "updatedAt": 1781686620001
+       },
+       {
+        "id": "call-1-2",
+        "botId": "quill",
+        "kind": "agent",
+        "seq": 2,
+        "rev": 2,
+        "turn": 1,
+        "data": {
+         "text": "Twelve weeks ago, in kilometers.",
+         "call": "call-1",
+         "final": true
+        },
+        "createdAt": 1781686620002,
+        "updatedAt": 1781686620002
+       }
+      ]
      }
     }
    ]
@@ -10212,6 +10602,13 @@
      }
     },
     {
+     "method": "rewindPoint",
+     "body": {},
+     "result": {
+      "folder": false
+     }
+    },
+    {
      "method": "routineSchedule",
      "body": {},
      "result": {
@@ -11214,6 +11611,38 @@
      }
     },
     {
+     "method": "memoryFile",
+     "body": {
+      "file": "codync/feedback/merge-via-pr.md"
+     },
+     "result": {
+      "file": "codync/feedback/merge-via-pr.md",
+      "shared": false,
+      "content": "---\ndescription: How changes reach dev; read before merging\n---\n\n- Open a pull request into dev and let CI run. Why: a local merge skips the checks.\n",
+      "hash": "demo",
+      "description": null,
+      "body": null,
+      "path": "",
+      "versions": []
+     }
+    },
+    {
+     "method": "memoryFile",
+     "body": {
+      "file": "projects/release.md"
+     },
+     "result": {
+      "file": "projects/release.md",
+      "shared": false,
+      "content": "---\ndescription: Release steps and where the checklist lives\n---\n\n- A version bump on main is the only release trigger.\n",
+      "hash": "demo",
+      "description": null,
+      "body": null,
+      "path": "",
+      "versions": []
+     }
+    },
+    {
      "method": "connectorDetails",
      "body": {
       "id": "github"
@@ -11287,6 +11716,51 @@
      },
      "result": {
       "markdown": "# webapp-testing\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "webapp-testing"
+     },
+     "result": {
+      "markdown": "# webapp-testing\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "pdf"
+     },
+     "result": {
+      "markdown": "# pdf\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "xlsx"
+     },
+     "result": {
+      "markdown": "# xlsx\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "frontend-design"
+     },
+     "result": {
+      "markdown": "# frontend-design\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "mcp-builder"
+     },
+     "result": {
+      "markdown": "# mcp-builder\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
      }
     }
    ]

@@ -274,7 +274,7 @@ impl Actor {
             crate::analytics::context_compacted(&self.hub, &self.cfg.backend, self.threshold(), turn.is_none());
         }
         // The user's own `/compact` is theirs, not the host's: it doesn't count toward the loop guard.
-        let by_host = self.compacting.as_ref().is_some_and(|r| r.cause != RebaseCause::Manual);
+        let by_host = self.compacts_unasked();
         let mut c = self.conversation(sid);
         c.compacted(by_host, now_ms());
         self.save_conversation(sid, &c);
@@ -379,6 +379,11 @@ impl Actor {
             Decision::Compact => self.queue.push_back(Queued::Rebase(Rebase::new(RebaseCause::Threshold, Cache::Warm))),
             Decision::Keep => {}
         }
+    }
+
+    /// Whether the running turn is a compaction the user didn't ask for.
+    pub(super) fn compacts_unasked(&self) -> bool {
+        self.compacting.as_ref().is_some_and(|rebase| rebase.cause != RebaseCause::Manual)
     }
 
     /// Settles the host's compaction turn that just ended, if this was one, and returns its rebase with whether it went

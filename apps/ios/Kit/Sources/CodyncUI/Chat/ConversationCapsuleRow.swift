@@ -51,7 +51,7 @@ struct ConversationCapsuleRow: View {
         return HStack(spacing: Space.s6) {
             if capsule.failed { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger) }
             if let conversation, let other = ConversationCapsule.otherSide(entries, in: conversation, owner: owner) {
-                ConversationSide(id: other, conversation: conversation)
+                PartyMark(bot: conversation.sideBot(other))
             }
             if let lead = capsule.lead { Text(L10n.fill(L10n.tr(lead), ["count": String(capsule.count)])).foregroundStyle(quiet).layoutPriority(2) }
             Text(capsule.name).fontWeight(.semibold).foregroundStyle(capsule.failed ? Palette.danger : Palette.text).layoutPriority(1)
@@ -98,18 +98,36 @@ struct ConversationCapsuleRow: View {
     }
 }
 
-/// The face of a side: a bot's avatar, a thread's mark, nothing for one that isn't on this computer.
-struct ConversationSide: View {
-    let id: String
-    let conversation: Bot?
+/// The mark of a bot or one of its threads as a side: always the bot's avatar, so a thread shows whose it is; nothing for
+/// one that isn't on this computer.
+struct PartyMark: View {
+    let bot: String
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        if let bot = model.bots[id] {
-            CharacterAvatar(bot: bot, size: 18, animated: false)
-        } else if conversation?.conversation?.threads?.contains(where: { $0.id == id }) == true {
-            Image(systemName: "text.bubble")
+        if let bot = model.bots[bot] { CharacterAvatar(bot: bot, size: 18, animated: false).accessibilityHidden(true) }
+    }
+}
+
+/// Both sides of a conversation on one line, each under its bot's avatar. They get the same room, and what a short name
+/// leaves goes to the other.
+struct ConversationTitle: View {
+    let sides: [ConversationSide]
+
+    var body: some View {
+        HStack(spacing: Space.s6) {
+            ForEach(sides.indices, id: \.self) { index in
+                let side = sides[index]
+                if index > 0 { Text(verbatim: "⇄").foregroundStyle(Palette.tertiary).layoutPriority(1) }
+                HStack(spacing: Space.s6) {
+                    // Both of one bot: its avatar is there already.
+                    if let bot = side.bot, index == 0 || bot != sides[0].bot { PartyMark(bot: bot) }
+                    Text(side.name)
+                }
+            }
         }
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
     }
 }
 

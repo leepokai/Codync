@@ -274,7 +274,8 @@ every client, and the user adjusts the look on the built apps, so no further des
 - A fork that can't be one (another agent or login than its home is on now, or an agent without `session/fork`) is told
   its home's chat first, the recap its home's own next agent would get. **Built** in 2.65.0
   ([how](../features/agent-fallback.md#a-session-that-cant-be-a-fork)); it is told once, so a compaction may still drop
-  it, as above.
+  it, as above. The same holds for every session this plan adds: it runs on the one fallback chain and hands its
+  context over ([every place an agent runs](../features/agent-fallback.md#every-place-an-agent-runs)).
 - Messages of the round are shown whole. The 2,000-character clip goes; an older excerpt that is shortened says so.
 
 One text for every page (a draft, tuned with real agents):

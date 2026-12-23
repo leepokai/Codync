@@ -3,6 +3,7 @@
 //! so they start where `/side` has picked one ([`ask`]).
 
 use super::*;
+use crate::chat::oneshot;
 use codync_agent::backends::TestSearchPath;
 use codync_agent::modes::BYPASS;
 use codync_agent::turbo::SKIP_PERMISSIONS;
@@ -12,7 +13,7 @@ use codync_network::Access;
 /// one command, and asks first unless it was launched with Turbo's flag. Its answer says how it ran: `turbo` (whether it
 /// got the flag), `mode` and `switches` (the mode the host put it in, and how often it did), `asked` (`never`, or what
 /// its request was answered). `HOLD` in the question: first it leaves `working` in its folder, says nothing until
-/// `release` is there, 10 seconds at most, and leaves `went-on`.
+/// `release` is there, 10 seconds at most, and leaves `went-on`. Run with `limited`, it is out of usage.
 const AGENT: &str = r#"
 import json, pathlib, sys, time
 turbo = "--dangerously-skip-permissions" in sys.argv
@@ -43,6 +44,10 @@ for line in sys.stdin:
         result = {"sessionId": "side", "modes": {"currentModeId": mode, "availableModes": modes}}
     elif method == "session/set_mode":
         mode, switches = params["modeId"], switches + 1
+    elif method == "session/prompt" and "limited" in sys.argv:
+        limit = {"code": -32603, "message": "You've hit your limit", "data": {"errorKind": "rate_limit"}}
+        send({"id": rid, "error": limit})
+        continue
     elif method == "session/prompt":
         if "HOLD" in params["prompt"][0]["text"]:
             pathlib.Path("working").touch()
@@ -121,7 +126,7 @@ impl Agy {
             }
         };
         tokio::select! {
-            answer = ask(&self.hub, &self.cfg, Profile::Off, question, None) => answer,
+            answer = ask(&self.hub, &self.cfg, |_| Ok(Profile::Off), question, None) => answer.map(|answer| answer.text),
             () = allowing => unreachable!("it goes on until the question ends"),
         }
     }
@@ -232,11 +237,32 @@ async fn a_ceiling_no_stricter_than_at_its_start_lets_a_side_question_go_on() {
     assert_eq!(answer.await.unwrap(), "turbo: False mode: default switches: 0 asked: allow");
 }
 
+/// Out of usage, the question goes on no freer than its chat is held: past an agent with no mode careful enough, which
+/// is given nothing, to one that asks, though the bot's mode is Turbo and the agent has the flag for it.
+#[tokio::test]
+async fn a_side_question_that_moves_on_stays_under_the_chats_ceiling() {
+    let mut agy = Agy::new(Some(BYPASS), Some("limited"));
+    let modeless = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relay_agent.py");
+    let modeless = crate::store::Fallback {
+        backend: "fixture".into(),
+        command: Some(format!("{} modeless", codync_agent::shell::python(&modeless))),
+        ..Default::default()
+    };
+    let official = crate::store::Fallback { backend: "antigravity".into(), ..Default::default() };
+    agy.cfg.fallbacks = vec![modeless, official];
+    agy.hub.ceilings.set("a", Access::Ask);
+    let answer = agy.ask("what's done?").await.unwrap();
+    assert_eq!(answer, "turbo: False mode: default switches: 0 asked: allow");
+    let asked = std::fs::read_to_string(agy.dir.join("a/modeless.jsonl")).unwrap();
+    assert!(asked.contains("session/new") && !asked.contains("session/prompt"), "{asked}");
+}
+
 /// Codync's own background jobs run on the same agent and refuse all it asks: Turbo would let it act unasked.
 #[tokio::test]
 async fn a_background_job_of_a_bot_in_turbo_never_runs_in_turbo() {
     let agy = Agy::new(Some(BYPASS), None);
-    let answer = crate::chat::oneshot::one_shot(&agy.hub, &agy.cfg, "Name this chat.", "hello").await.unwrap();
-    assert_eq!(answer, "turbo: False mode: default switches: 0 asked: cancelled");
+    let jobs = fallback::jobs::Jobs::of(&agy.cfg);
+    let answer = oneshot::one_shot(&agy.hub, &jobs, "name", "Name this chat.", "hello").await.unwrap();
+    assert_eq!(answer.text, "turbo: False mode: default switches: 0 asked: cancelled");
     assert!(agy.cards().is_empty() && agy.launches().is_empty());
 }

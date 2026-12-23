@@ -31,6 +31,16 @@ export const CHECKS = [
     message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (host/AGENTS.md, Rust; docs/guides/logging.md).',
   },
   {
+    name: 'agent-outside-fallback',
+    // `start_agent(`, not `restart_agent(`.
+    pattern: String.raw`(^|[^A-Za-z_])start_agent\(|Acp::spawn(_shimmed)?\(`,
+    // Where the two ways down the chain start their agents, the start itself, the sign-in and model checks (an
+    // exception the page below names), and tests that start a fake agent on its own.
+    paths: ['host/src/*.rs', ':(exclude)host/src/agent/bot/session.rs', ':(exclude)host/src/chat/oneshot.rs', ':(exclude)host/src/agent/bot/launch.rs',
+      ':(exclude)host/src/agent/auth/agent.rs', ':(exclude)host/src/agent/auth/proxied.rs', ':(exclude)host/src/agent/bot/mod.rs', ':(exclude)host/src/agent/bot/updates.rs'],
+    message: 'Run the agent on the bot\'s fallback chain, never by starting it here: a turn of a bot, a thread or a side session through its actor (`Cmd`), a one-shot job through `chat::oneshot::one_shot` with `fallback::jobs::Jobs`. A new exception needs a reason on docs/features/agent-fallback.md#every-place-an-agent-runs.',
+  },
+  {
     name: 'screen-linux-crates-stand-alone',
     pattern: '^[^#]*workspace[[:space:]]*=[[:space:]]*true',
     paths: ['host/crates/computer/Cargo.toml', 'host/crates/screen-protocol/Cargo.toml'],

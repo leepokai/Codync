@@ -140,6 +140,14 @@ try {
     check(names().includes('tracing-error-format'), `flags ${shorthand}`)
   }
   rmSync(join(repo, 'host/src/c.rs'))
+  // An agent started past the bot's fallback chain; restarting a bot's own isn't one.
+  write('host/src/d.rs', 'self.restart_agent().await;\n')
+  check(!names().includes('agent-outside-fallback'), 'leaves restart_agent alone')
+  for (const start of ['let conn = start_agent(backend, server).await?;', 'let (acp, rx) = Acp::spawn(&command, &cwd, &[])?;']) {
+    write('host/src/d.rs', `${start}\n`)
+    check(names().includes('agent-outside-fallback'), `flags ${start}`)
+  }
+  rmSync(join(repo, 'host/src/d.rs'))
   // The brand tables agree on the gradient's direction, written each platform's way.
   write(brands.desktop[0], brands.desktop[1]('bottom'))
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)

@@ -43,6 +43,7 @@ Full rules: [clean code](docs/guides/clean-code.md).
 
 - **Host owns the logic**: anything heavy or needed by more than one client runs in the Rust host; clients render host state, send intents and keep only UI state and device-only work. A client that lacks something gets a new host method, never its own copy ([ownership](docs/architecture/overview.md#host-owns-the-logic)).
 - **Guide agents, don't fence them**: what Codync asks of an agent is prompt guidance, never a hard limit, except safety boundaries (permissions, data isolation, security): [why](docs/architecture/overview.md#guide-agents-dont-fence-them).
+- **Wherever Codync runs a bot or an agent, it runs on the one fallback chain and hands its context over**: [every place, and the exceptions](docs/features/agent-fallback.md#every-place-an-agent-runs).
 - Never call a provider API with agent credentials (Cursor's dashboard is the one exception): [usage limits](docs/features/usage-limits.md).
 - One computer is the target: keep the multi-computer structure, don't extend or polish it unless asked.
 - Secrets live in git-ignored `.env.<env>` files, one key per job, a key deleted with its code: [secrets](docs/reference/secrets.md).

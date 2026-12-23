@@ -347,6 +347,40 @@ async fn a_side_agent_works_in_the_bots_own_mode() {
     }
 }
 
+/// Out of usage, the bot's next agent answers the side question, and a line above the answer says who did and why.
+#[tokio::test]
+async fn a_side_question_out_of_usage_moves_on_and_says_who_answered() {
+    let dir = temp();
+    let cwd = dir.join("a");
+    std::fs::create_dir_all(&cwd).unwrap();
+    std::fs::write(cwd.join("own.limit"), "").unwrap();
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relay_agent.py");
+    let mut cfg = bot(&cwd, "a");
+    let next = cfg.command.replace(format!("{} own", codync_agent::shell::python(&agent)));
+    cfg.fallbacks = vec![crate::store::Fallback { backend: "fixture".into(), command: next, ..Default::default() }];
+    let hub = hub(&dir, &cfg);
+    let ask = json!({"botId": "a", "text": "/side what's done?"});
+    crate::api::dispatch(&hub, &Caller::Local, "send", ask).await.unwrap();
+    let notices = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let mut entries = hub.store.history("a", i64::MAX, 100).unwrap();
+            entries.retain(|e| e.kind == "notice" && e.data["side"] == true);
+            if entries.len() == 2 {
+                break entries;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the line and the answer land in the chat");
+    let text = |n: usize| notices[n].data["text"].as_str().unwrap();
+    assert!(text(0).contains("reached its usage limit"), "{}", text(0));
+    assert!(text(0).ends_with("answered this side question."), "{}", text(0));
+    assert!(text(1).contains("reply:"), "{}", text(1));
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// Where the OS sandbox can't hold the bot's agent, side questions don't run: the notice and `sideUnavailable` say
 /// why, and no agent starts. (The unit tests' host never runs the sandbox; only the fixture agent stands in.)
 #[tokio::test]

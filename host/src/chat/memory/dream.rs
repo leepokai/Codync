@@ -1,6 +1,7 @@
 //! Dreaming in the host: when a bot's run starts, what it reads, and running its model on the bot's own harness.
 //! What a run may change is the crate's decision (`codync_mem::dream`).
 
+use crate::agent::fallback::jobs::{Jobs, Waits};
 use crate::chat::naming;
 use crate::chat::oneshot::{self, JobModel};
 use crate::hub::Hub;
@@ -277,9 +278,9 @@ fn failed(hub: &Hub, bot: &str, error: &anyhow::Error, failures: u32) {
     crate::analytics::dream_failed(hub, &dreams_on(hub, bot), error, failures);
 }
 
-/// The agent `bot` dreams on (`fallback::dreaming`), for analytics.
+/// The agent `bot` dreams on first (`Jobs::dreaming`), for analytics.
 fn dreams_on(hub: &Hub, bot: &str) -> String {
-    let backend = hub.store.bot(bot).ok().flatten().map(|b| crate::agent::fallback::dreaming(&b.config).0.backend);
+    let backend = hub.store.bot(bot).ok().flatten().map(|b| Jobs::dreaming(&b.config).chain().backend.clone());
     codync_agent::backends::agent_id(&backend.unwrap_or_default()).into()
 }
 
@@ -357,37 +358,43 @@ fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
+/// The run waits for its agents, as `report` says.
+fn waited(hub: &Hub, report: &mut serde_json::Value, waits: Waits) -> Ran {
+    report["outcome"] = "waited".into();
+    report["waited"] = match waits {
+        Waits::Rest => "rest",
+        Waits::NearLimit => {
+            let properties = serde_json::Map::from_iter([("work".into(), "dream".into())]);
+            crate::analytics::capture(hub, crate::analytics::Event::BackgroundWaited, properties);
+            "near_limit"
+        }
+    }
+    .into();
+    Ran::Later
+}
+
 /// One run. `report` gets what analytics hears of it (`dream_ran`): its outcome and counts, never what it read.
 async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::Value) -> Result<Ran> {
     let Some(cfg) = dreaming_config(&hub.store, bot_id)? else {
         report["outcome"] = "skipped".into();
         return Ok(Ran::Done { more: false });
     };
-    // The agent and model it runs on, which its usage brake and failures are about too.
-    let (mut job, model) = crate::agent::fallback::dreaming(&cfg);
-    // The agent's login rests after a turn found it at its limit (`fallback::rest`): a run now would only fail.
-    let waits = super::dream_rest::rests(&hub.store, &mut job, model, crate::store::now_ms());
-    report["agent"] = codync_agent::backends::agent_id(&job.backend).into();
+    let jobs = Jobs::dreaming(&cfg);
+    report["agent"] = codync_agent::backends::agent_id(&jobs.chain().backend).into();
     report["rule"] =
         if cfg.dream_agent.is_some() { "fixed".into() } else { serde_json::to_value(cfg.dream_model_rule)? };
+    // Every agent it could run on rests, or is near its limit (dreaming never spends the user's last headroom): a run
+    // now would only fail, so nothing is read for one.
+    let (job, model) = match jobs.ready(hub) {
+        Ok(ready) => ready,
+        Err(waits) => return Ok(waited(hub, report, waits)),
+    };
+    report["agent"] = codync_agent::backends::agent_id(&job.backend).into();
     report["model"] = match model {
         JobModel::Cheapest => "cheapest",
         JobModel::AsSet => job.model.as_deref().filter(|m| !m.is_empty()).unwrap_or("default"),
     }
     .into();
-    if waits {
-        report["outcome"] = "waited".into();
-        report["waited"] = "rest".into();
-        return Ok(Ran::Later);
-    }
-    // Dreaming never spends the user's last headroom.
-    if crate::usage::background_waits(hub, &job) {
-        let properties = serde_json::Map::from_iter([("work".into(), "dream".into())]);
-        crate::analytics::capture(hub, crate::analytics::Event::BackgroundWaited, properties);
-        report["outcome"] = "waited".into();
-        report["waited"] = "near_limit".into();
-        return Ok(Ran::Later);
-    }
     let shared = super::shared(&cfg);
     let _turn = if shared { Some(SHARED.lock().await) } else { None };
     let after = bookmark(&hub.store, bot_id);
@@ -417,8 +424,16 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         material = format!("{line}\n\n{material}");
     }
     report["inputChars"] = (system.chars().count() + material.chars().count()).into();
-    let raw = oneshot::one_shot_on(hub, &job, &system, &material, model).await?;
-    let plan = dream::parse(&raw).ok_or(NoPlan)?;
+    let answer = match oneshot::one_shot(hub, &jobs, "dream", &system, &material).await {
+        Ok(answer) => answer,
+        // They began to rest while it read.
+        Err(error) => match error.downcast_ref::<Waits>() {
+            Some(waits) => return Ok(waited(hub, report, *waits)),
+            None => return Err(error),
+        },
+    };
+    report["agent"] = codync_agent::backends::agent_id(&answer.on.backend).into();
+    let plan = dream::parse(&answer.text).ok_or(NoPlan)?;
     let (mut kept, mut rejected) = dream::audit(&snapshot, &messages, plan);
     rejected.extend(keep_rooms_add_only(&mut kept, &messages, read, bot_id));
     let (edits, dropped) = hub.store.memory_read(|c| dream::edits(c, &snapshot, &kept, &messages))?;

@@ -4,6 +4,7 @@
 //! name, at the end of a turn. The user renaming it, or asking the bot to rename itself
 //! (`profile`), ends this. The description stays the user's: it holds standing instructions.
 
+use crate::agent::fallback::jobs::Jobs;
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
 use crate::store::Store;
@@ -47,8 +48,8 @@ pub async fn observe(hub: &Arc<Hub>, bot_id: &str, turn: Turn) -> Result<()> {
     if turns.len() < NAME_AFTER {
         return Ok(());
     }
-    let raw = crate::chat::oneshot::one_shot(hub, &cfg, SYSTEM_PROMPT, &user_prompt(&turns)).await?;
-    let Some(name) = parse(&raw) else {
+    let raw = crate::chat::oneshot::one_shot(hub, &Jobs::of(&cfg), "name", SYSTEM_PROMPT, &user_prompt(&turns)).await?;
+    let Some(name) = parse(&raw.text) else {
         tracing::info!(bot = %bot_id, "purpose not clear yet; naming later");
         return Ok(());
     };
@@ -94,6 +95,21 @@ fn parse(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_bot_whose_agent_is_out_of_usage_is_named_by_its_next_one() {
+        use crate::agent::fallback::jobs::tests::{asked, limited};
+        let hub = crate::chat::calls::context::tests::hub();
+        let (mut cfg, [own, next]) = limited("named", "name: Build Watcher");
+        cfg.auto_name = true;
+        hub.store.save_bot(&cfg).expect("save the bot");
+        for _ in 0..NAME_AFTER {
+            let turn = Turn { user: "Is the build green?".into(), agent: "Yes.".into() };
+            observe(&hub, "named", turn).await.expect("named");
+        }
+        assert_eq!(hub.store.bot("named").expect("read").expect("the bot").config.name, "Build Watcher");
+        assert_eq!((asked(&own), asked(&next)), (1, 1));
+    }
 
     #[test]
     fn names_are_parsed() {

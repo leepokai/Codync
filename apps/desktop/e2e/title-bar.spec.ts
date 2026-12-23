@@ -97,6 +97,15 @@ test('the title keeps off the buttons whatever a bot, its servers or a group are
     await rosterRow(page, names.served).click()
     await expect(title).toContainText(SERVER, { timeout: 30_000 })
     await expectWindowBarFits(page, cdp, 'a server')
+
+    // The chevron under the pointer is whole even where both texts are cut: they make its room, it gives none.
+    const chevron = () => title.locator('.title-pill-chevron').evaluate((el) => el.getBoundingClientRect().width)
+    await title.hover()
+    await expect(title.locator('.title-pill-chevron')).toHaveCSS('opacity', '1')
+    const full = await chevron()
+    await setViewport(cdp, chatWindowMinWidth, 760)
+    await title.hover()
+    await expect.poll(chevron, { message: "the chevron's width at the window's narrowest" }).toBeCloseTo(full, 1)
   })
 })
 

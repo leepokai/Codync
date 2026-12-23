@@ -132,7 +132,7 @@ The iPhone extensions inherit the parent environment. Electron Dev stores its br
 
 Remote SSH lookup in Dev accepts the host bundled in `/Applications/Codync Dev.app` or `~/.local/bin/codync-dev-host`; it does not fall back to Homebrew's production host. The desktop's missing-host instructions therefore ask for a Dev build. iOS has no SSH installer or local host to manage. The terminal pairing screen names Codync Dev when it emits a Dev pairing link.
 
-Stop only the variant being replaced. Avoid `pkill codync-host`, generic bundle lookups, or commands that stop both variants. macOS Dev's host can be stopped with `launchctl bootout gui/$(id -u)/com.pokai.codync.dev.host`; its app is **Codync Dev**. Keep each worktree's Apple build products under its own `build/dd`.
+Stop only the variant being replaced. Avoid `pkill codync-host`, generic bundle lookups, or commands that stop both variants. macOS Dev's host can be stopped with `launchctl bootout gui/$(id -u)/com.pokai.codync.dev.host`; stop its installed desktop app with `tools/stop-desktop.sh "/Applications/Codync Dev.app"`. Never stop by name because the simulator uses the same name. Keep each worktree's Apple build products under its own `build/dd`.
 
 ## Accounts, callbacks and notifications
 

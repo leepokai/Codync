@@ -66,11 +66,18 @@ internal val AppState.supportsQueueActions: Boolean
     AnimatedVisibility(entries.isNotEmpty(), modifier, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
         // A long queue scrolls, so every row stays in reach and the chat keeps its room.
-        Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).animateContentSize(Motion.layoutSize)
-            .heightIn(max = 190.dp).verticalScroll(scroll).padding(vertical = Space.s2)) {
-            for (entry in shown) key(entry.id) {
-                QueuedRow(entry, actions, steering = queuedKey(entry) in state.busy || entry.isSteering, steer = { steer(entry) }, remove = { remove(entry) },
-                    edit = edits?.let { { it(entry) } })
+        Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).animateContentSize(Motion.layoutSize),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            if (scroll.canScrollForward || scroll.canScrollBackward) {
+                val count = "${tr("Queued")} · ${shown.size}"
+                Text(if (scroll.canScrollForward) "$count ↓" else count, Modifier.padding(top = Space.s4),
+                    style = Type.caption, color = Palette.secondary)
+            }
+            Column(Modifier.heightIn(max = 190.dp).verticalScroll(scroll).padding(vertical = Space.s2)) {
+                for (entry in shown) key(entry.id) {
+                    QueuedRow(entry, actions, steering = queuedKey(entry) in state.busy || entry.isSteering, steer = { steer(entry) }, remove = { remove(entry) },
+                        edit = edits?.let { { it(entry) } })
+                }
             }
         }
     }

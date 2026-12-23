@@ -53,7 +53,13 @@ function open(dir) {
   for (const name of [...report.changed.map((change) => change.name), ...report.added, ...report.removed]) {
     if (typeof name !== 'string' || !/^(light|dark)\/[\w-]+$/.test(name)) throw new Error(`${dir} names a picture '${name}', not <theme>/<screen>`)
   }
-  return { ...report, dir }
+  if (typeof report.digest !== 'string' || !/^[0-9a-f]{12}$/.test(report.digest)) throw new Error(`${dir} has an invalid digest`)
+  // Only local code supplies the words attached to a change in the public comment.
+  const changed = report.changed.map(({ name, share, box }) => {
+    if (!Number.isFinite(share) || share <= 0 || share > 1 || !box) throw new Error(`${dir} has an invalid change`)
+    return { name, share, box }
+  })
+  return { ...report, changed, dir }
 }
 
 const read = (file) => PNG.sync.read(readFileSync(file))

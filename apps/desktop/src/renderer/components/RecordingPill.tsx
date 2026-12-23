@@ -21,24 +21,38 @@ function useElapsed(startedAt: number) {
 
 /**
  * Dictation in progress, in place of the mic: stop, the time since it started, and dots that
- * follow the microphone's level; `transcribing` once a recording waits for its transcript.
+ * follow the microphone's level. Before it listens, `downloading` the language's speech model:
+ * cancel, and how far that is (`download`). `transcribing` once a recording waits for its transcript.
  * `color` defaults to the text color.
  */
-export function RecordingPill({ startedAt, sample, onStop, transcribing = false, color, className = '' }: {
+export function RecordingPill({ phase, download, startedAt, sample, onStop, onCancel, color, className = '' }: {
+  phase: 'downloading' | 'listening' | 'transcribing'
+  download: string | null
   startedAt: number
   sample: () => LevelSample
   onStop: () => void
-  transcribing?: boolean
+  onCancel: () => void
   color?: string
   className?: string
 }) {
   const tr = useTr()
   const elapsed = useElapsed(startedAt)
-  if (transcribing) {
+  if (phase === 'transcribing') {
     return (
       <HStack as="span" gap={6} className={`recording-pill transcribing ${className}`}>
         <Spinner size={12} />
         <Text tone="secondary">{tr(`Transcribing…`)}</Text>
+      </HStack>
+    )
+  }
+  if (phase === 'downloading') {
+    return (
+      <HStack as="span" gap={6} className={`recording-pill ${className}`}>
+        <Action type="button" className="recording-stop" aria-label={tr('Cancel')} title={tr('Cancel')} onClick={onCancel}>
+          <Icon name="xmark" size={11} weight="semibold" scaled={false} />
+        </Action>
+        <Spinner size={12} />
+        <Text tabular tone="secondary">{download}</Text>
       </HStack>
     )
   }

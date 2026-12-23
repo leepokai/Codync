@@ -108,9 +108,10 @@ const bridge: CodyncBridge = {
   },
   speech: {
     available: ipcRenderer.sendSync('speech:available') as boolean,
-    locales: () => ipcRenderer.sendSync('speech:locales') as string[],
-    start: (locale) => ipcRenderer.send('speech:start', locale),
+    languages: (setting) => ipcRenderer.invoke('speech:languages', setting),
+    start: (locale, pause) => ipcRenderer.send('speech:start', locale, pause),
     stop: () => ipcRenderer.send('speech:stop'),
+    cancelDownload: () => ipcRenderer.send('speech:cancelDownload'),
     onEvent: (cb) => listen('speech:event', cb),
     shortcut: () => ipcRenderer.invoke('voice:shortcut'),
     setShortcut: (shortcut) => ipcRenderer.invoke('voice:setShortcut', shortcut),

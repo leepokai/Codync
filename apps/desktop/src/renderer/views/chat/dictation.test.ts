@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { SpeechEvent } from '../../../shared/ipc.ts'
+import type { AnalyticsEvent } from '../../../shared/analytics.ts'
+import type { SpeechEvent } from '../../../shared/speech.ts'
 import { Dictation, SOUND_LATE_MS, type DictationPlatform } from './dictation.ts'
 import { MIN_SAMPLES, PIECE_SAMPLES } from './dictation-pieces.ts'
 
@@ -9,11 +10,13 @@ function setup(over: Partial<DictationPlatform> = {}) {
   let listener: ((e: SpeechEvent) => void) | null = null
   let feed: ((pcm: Int16Array, level: number) => void) | null = null
   const log: string[] = []
+  const events: AnalyticsEvent[] = []
   const pending: { piece: Int16Array; answer: (text: string) => void; fail: (e: Error) => void }[] = []
   const platform: DictationPlatform = {
     speech: {
       start: () => void log.push('speech.start'),
       stop: () => void log.push('speech.stop'),
+      cancelDownload: () => void log.push('speech.cancelDownload'),
       onEvent: (l) => {
         listener = l
         return () => void (listener = null)
@@ -32,7 +35,7 @@ function setup(over: Partial<DictationPlatform> = {}) {
     },
     transcribe: (_, piece) => new Promise((answer, fail) => pending.push({ piece, answer, fail })),
     count: (seconds) => void log.push(`count ${seconds}`),
-    soundLate: (delay, pillShown) => void log.push(`late ${delay} ${pillShown}`),
+    track: (event) => void events.push(event),
     report: (message) => void log.push(`report ${message}`),
     shortcutTap: () => 'send',
     ...over,
@@ -42,6 +45,7 @@ function setup(over: Partial<DictationPlatform> = {}) {
   return {
     dictation,
     log,
+    events,
     pending,
     box: () => box,
     type: (text: string) => void (box += text),
@@ -51,32 +55,79 @@ function setup(over: Partial<DictationPlatform> = {}) {
 }
 
 const settle = () => new Promise((done) => setTimeout(done, 0))
+const started: SpeechEvent = { type: 'started', engine: 'speech_transcriber' }
 
 test('on-device words go after the draft, and finish waits for the last of them', () => {
   const s = setup()
   s.dictation.start(s.box())
-  assert.equal(s.dictation.listening, true)
-  s.say({ type: 'partial', text: 'in the' })
+  assert.equal(s.dictation.phase, 'idle', 'nothing is heard yet')
+  s.say(started)
+  assert.equal(s.dictation.phase, 'listening')
+  s.say({ type: 'heard', text: 'in the' })
   assert.equal(s.box(), 'Fix the bug in the')
-  s.say({ type: 'final', text: 'in the parser' })
+  s.say({ type: 'heard', text: 'in the parser. Then' })
   let sent = false
   s.dictation.finish(() => (sent = true))
+  assert.equal(s.dictation.phase, 'idle')
   assert.equal(sent, false)
-  s.say({ type: 'final', text: 'today' })
+  s.say({ type: 'said', text: 'in the parser. Then run the tests.' })
   s.say({ type: 'stopped' })
-  assert.equal(s.dictation.listening, false)
-  assert.equal(s.box(), 'Fix the bug in the parser today')
+  assert.equal(s.box(), 'Fix the bug in the parser. Then run the tests.')
   assert.equal(sent, true)
   assert.equal(s.dictation.busy, false)
+  assert.deepEqual(s.events, [{ event: 'on_device_speech', use: 'dictation', engine: 'speech_transcriber', outcome: 'done' }])
+})
+
+test('a speech model on its way shows how much of it is here, and listening waits for it', () => {
+  const s = setup()
+  s.dictation.start(s.box())
+  s.say({ type: 'preparing', engine: 'speech_transcriber', language: 'zh-TW' })
+  assert.equal(s.dictation.phase, 'downloading')
+  assert.deepEqual(s.dictation.download, { language: 'zh-TW', share: null })
+  s.say({ type: 'preparing', engine: 'speech_transcriber', language: 'zh-TW', share: 0.42 })
+  assert.deepEqual(s.dictation.download, { language: 'zh-TW', share: 0.42 })
+  assert.equal(s.dictation.startedAt, 0)
+  s.say(started)
+  assert.equal(s.dictation.phase, 'listening')
+  assert.equal(s.dictation.download, null)
+  assert.ok(s.dictation.startedAt > 0)
+})
+
+test("the X stops the speech model's download, and that is no error", () => {
+  const s = setup()
+  s.dictation.start(s.box())
+  s.say({ type: 'preparing', engine: 'speech_transcriber', language: 'zh-TW' })
+  s.dictation.cancelDownload()
+  assert.equal(s.log[1], 'speech.cancelDownload')
+  assert.equal(s.dictation.busy, false)
+  assert.equal(s.dictation.error, null)
+  assert.deepEqual(s.events, [{ event: 'speech_model_download', engine: 'speech_transcriber', outcome: 'cancelled', seconds: 0 }])
+})
+
+test('a send while it gets ready goes at once, and what was on its way brings no pill back', () => {
+  for (const late of [started, { type: 'preparing', engine: 'speech_transcriber', language: 'zh-TW', share: 0.5 } as const]) {
+    const s = setup()
+    s.dictation.start(s.box())
+    s.say({ type: 'preparing', engine: 'speech_transcriber', language: 'zh-TW' })
+    let sent = false
+    s.dictation.finish(() => (sent = true))
+    s.say(late)
+    assert.equal(s.dictation.phase, 'idle', late.type)
+    s.say({ type: 'stopped' })
+    assert.equal(sent, true, late.type)
+    assert.equal(s.box(), 'Fix the bug')
+    assert.ok(!s.log.includes('speech.cancelDownload'), 'the next dictation needs the same model')
+  }
 })
 
 test('a finish without a send keeps the send already waiting for the last on-device words', () => {
   const s = setup()
   s.dictation.start(s.box())
+  s.say(started)
   let sent = false
   s.dictation.finish(() => (sent = true))
   s.dictation.finish()
-  s.say({ type: 'final', text: 'today' })
+  s.say({ type: 'said', text: 'today' })
   s.say({ type: 'stopped' })
   assert.equal(sent, true)
   assert.equal(s.box(), 'Fix the bug today')
@@ -89,7 +140,8 @@ test("the voice input shortcut's tap sends, or set to stop, only stops and keeps
     const send = () => void (sent = true)
     assert.equal(s.dictation.shortcutKey('double', send), true)
     s.dictation.start(s.box(), true)
-    s.say({ type: 'final', text: 'in the parser' })
+    s.say(started)
+    s.say({ type: 'heard', text: 'in the parser' })
     assert.equal(s.dictation.shortcutKey('tap', send), false)
     s.say({ type: 'stopped' })
     assert.equal(s.dictation.busy, false)
@@ -102,30 +154,44 @@ test('cancel drops words still on their way', () => {
   const s = setup()
   s.dictation.start(s.box())
   s.dictation.cancel()
-  s.say({ type: 'final', text: 'late' })
+  s.say({ type: 'said', text: 'late' })
   assert.equal(s.box(), 'Fix the bug')
   assert.deepEqual(s.log, ['speech.start', 'speech.stop'])
 })
 
-test('a speech error ends it and reports it; a send already asked for goes with the words so far', () => {
+test('a speech error ends it and says what helps; a send already asked for goes with the words so far', () => {
   const s = setup()
   s.dictation.start(s.box())
-  s.say({ type: 'final', text: 'in the parser' })
+  s.say(started)
+  s.say({ type: 'heard', text: 'in the parser' })
   let sent = false
   s.dictation.finish(() => (sent = true))
-  s.say({ type: 'error', message: 'Speech recognition is off.' })
-  assert.equal(s.dictation.error, 'Speech recognition is off.')
-  assert.ok(s.log.includes('report Speech recognition is off.'))
+  s.say({ type: 'error', kind: 'recognition' })
+  const told = 'Speech recognition stopped working. Try again, or pick OpenAI or Gemini for voice.'
+  assert.equal(s.dictation.error, told)
+  assert.ok(s.log.includes(`report ${told}`))
   assert.equal(s.dictation.busy, false)
   assert.equal(sent, true)
   assert.equal(s.box(), 'Fix the bug in the parser')
+  assert.deepEqual(s.events, [
+    { event: 'on_device_speech', use: 'dictation', engine: 'speech_transcriber', outcome: 'failed', error: 'recognition' },
+  ])
+})
+
+test('without the internet, dictating in a new language says to connect', () => {
+  const s = setup()
+  s.dictation.start(s.box())
+  s.say({ type: 'error', kind: 'offline' })
+  assert.equal(s.dictation.error, 'Speech for this language has to be downloaded once. Connect to the internet, then try again.')
+  assert.equal(s.dictation.phase, 'idle')
+  assert.deepEqual(s.events, [{ event: 'on_device_speech', use: 'dictation', outcome: 'failed', error: 'offline' }])
 })
 
 test('without on-device speech or a provider, the mic says what to pick', () => {
   const s = setup({ speech: null })
   s.dictation.start(s.box())
   assert.equal(s.dictation.error, 'No speech here. Pick OpenAI or Gemini beside the mic.')
-  assert.equal(s.dictation.listening, false)
+  assert.equal(s.dictation.phase, 'idle')
 })
 
 test('a provider without a key opens settings without an error or microphone', async () => {
@@ -144,18 +210,18 @@ test('with a provider it shows listening only once the open microphone delivers 
   const s = setup({ provider: () => 'openai', microphone: (out) => new Promise((done) => { open = done; hear = out }) })
   s.dictation.start(s.box())
   await settle()
-  assert.equal(s.dictation.listening, false)
+  assert.equal(s.dictation.phase, 'idle')
   assert.equal(s.dictation.startedAt, 0)
   assert.equal(s.dictation.busy, true)
   open(() => {})
   await settle()
-  assert.equal(s.dictation.listening, false, 'open, and silent so far')
+  assert.equal(s.dictation.phase, 'idle', 'open, and silent so far')
   hear(new Int16Array(2048), 0.5)
-  assert.equal(s.dictation.listening, true)
+  assert.equal(s.dictation.phase, 'listening')
   assert.ok(s.dictation.startedAt > 0)
   s.dictation.cancel()
   hear(new Int16Array(2048), 0.5)
-  assert.equal(s.dictation.listening, false, 'a late sound starts nothing')
+  assert.equal(s.dictation.phase, 'idle', 'a late sound starts nothing')
 })
 
 test('a first sound that comes late is reported once, with whether the pill already ran', async (t) => {
@@ -169,9 +235,9 @@ test('a first sound that comes late is reported once, with whether the pill alre
     t.mock.timers.tick(wait)
     s.hear(2048)
     s.dictation.cancel()
-    return s.log.filter((line) => line.startsWith('late'))
+    return s.events
   }
-  assert.deepEqual(await late(SOUND_LATE_MS), [`late ${SOUND_LATE_MS} false`])
+  assert.deepEqual(await late(SOUND_LATE_MS), [{ event: 'dictation_sound_late', delay_ms: SOUND_LATE_MS, pill_shown: false }])
   assert.deepEqual(await late(SOUND_LATE_MS - 1), [])
 })
 
@@ -186,7 +252,7 @@ test('stopped or cancelled while the microphone opens, it lets the microphone go
     open(() => (closed = true))
     await settle()
     assert.equal(closed, true, end)
-    assert.equal(s.dictation.listening, false, end)
+    assert.equal(s.dictation.phase, 'idle', end)
     assert.equal(s.dictation.busy, false, end)
     assert.equal(s.pending.length, 0, end)
   }
@@ -202,7 +268,7 @@ test("a provider's transcript lands after what's in the box by then, in order, t
   let sent = false
   s.dictation.finish(() => (sent = true))
   assert.ok(s.log.includes('mic.close'))
-  assert.equal(s.dictation.transcribing, true)
+  assert.equal(s.dictation.phase, 'transcribing')
   await settle()
   assert.equal(s.pending.length, 2)
   s.pending[1]!.answer('second')
@@ -211,7 +277,7 @@ test("a provider's transcript lands after what's in the box by then, in order, t
   assert.equal(s.box(), 'Fix the bug in the parser first second')
   assert.ok(s.log.includes(`count ${(PIECE_SAMPLES * 1.5) / 16000}`))
   assert.equal(sent, true)
-  assert.equal(s.dictation.transcribing, false)
+  assert.equal(s.dictation.phase, 'idle')
 })
 
 test('Send again while transcribing still waits for the transcript', async () => {
@@ -271,25 +337,4 @@ test('a failed transcription reports it and sends nothing', async () => {
   assert.equal(s.dictation.error, 'Host error 500')
   assert.equal(sent, false)
   assert.equal(s.dictation.busy, false)
-})
-
-test('words after a pause go after the words before it (the recognizer starts over without a final)', (t) => {
-  t.mock.timers.enable({ apis: ['Date'] })
-  const s = setup()
-  s.dictation.start(s.box())
-  s.say({ type: 'partial', text: 'I fixed' })
-  s.say({ type: 'partial', text: 'I fixed the parser' })
-  // A pause: on-device recognition (macOS 15+, iOS 18+) restarts its transcript, still not final.
-  t.mock.timers.tick(3000)
-  s.say({ type: 'partial', text: 'now' })
-  s.say({ type: 'partial', text: 'now run the tests' })
-  assert.equal(s.box(), 'Fix the bug I fixed the parser now run the tests')
-})
-
-test('the end marker closes what was said, so the next words go after it even right away', () => {
-  const s = setup()
-  s.dictation.start(s.box())
-  s.say({ type: 'partial', text: 'I fixed the parser', ends: true })
-  s.say({ type: 'partial', text: 'now run all the tests' })
-  assert.equal(s.box(), 'Fix the bug I fixed the parser now run all the tests')
 })

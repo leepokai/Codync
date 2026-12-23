@@ -163,7 +163,7 @@ struct AuthorLabel: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        let bot = botId.flatMap { model.bots[$0] } ?? from?.botId.flatMap { model.bots[$0] }
+        let bot = botId.flatMap(model.bot) ?? from?.botId.flatMap(model.bot)
         HStack(spacing: Space.s8) {
             if let bot { CharacterAvatar(bot: bot, size: Self.face, animated: false) }
             let color = bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary
@@ -252,7 +252,7 @@ struct UserBubble: View {
     /// A command with no bot to read it from shows as text: what this bubble once did in a thread. Counted once per
     /// message, so a later version shows whether it still happens.
     private func reportUnresolved() {
-        guard entry.data.text?.hasPrefix("/") == true, model.bots[SlashCommands.botId(of: entry, in: thread)] == nil,
+        guard entry.data.text?.hasPrefix("/") == true, model.bot(SlashCommands.botId(of: entry, in: thread)) == nil,
               Self.unresolvedReported.insert(entry.id).inserted else { return }
         Analytics.shared.capture(.commandBubbleUnresolved(thread == nil ? .chat : .thread))
     }
@@ -562,7 +562,7 @@ struct ReactionsRow: View {
     var body: some View {
         let mine = entry.data.reactions ?? []
         let theirs = entry.data.botReactionGroups
-            .map { (emoji: $0.emoji, bots: $0.bots.compactMap { model.bots[$0] }) }
+            .map { (emoji: $0.emoji, bots: $0.bots.compactMap(model.bot)) }
             .filter { !$0.bots.isEmpty }
         if !mine.isEmpty || !theirs.isEmpty {
             HStack(spacing: Space.s4) {

@@ -139,7 +139,7 @@ struct ThreadChatView: View {
     var body: some View {
         let task = current
         let live = task.status.isLive
-        let entries = (fetched ?? []).mergingThreadEntries(task.thread.flatMap { model.threadEntries[$0] } ?? [])
+        let entries = (fetched ?? []).mergingThreadEntries(task.thread.map(model.transcript) ?? [])
         let transcript = entries.threadTranscript
         ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task), following: $following)
             .background(Palette.background)
@@ -193,7 +193,7 @@ struct ThreadChatView: View {
             .tracked(.screenViewed(.thread))
     }
 
-    private var bot: Bot? { model.bots[botId] }
+    private var bot: Bot? { model.bot(botId) }
 
     /// Its pull request: what the last look answered while the task's own `pr` is still what it was when asked (so a
     /// late answer never replaces a newer one; an older thread, past `work`, gets it only so), else the task's.
@@ -208,7 +208,7 @@ struct ThreadChatView: View {
     /// The task as it reads now: the bot's own copy while its `work` carries it, else its older thread as paged (which a
     /// rename names), else as the page was opened with.
     private var current: WorkTask {
-        model.bots[botId]?.work.first { $0.id == task.id } ?? model.olderThreads.task(task.id, of: botId) ?? task
+        model.bot(botId)?.work.first { $0.id == task.id } ?? model.olderThreads.task(task.id, of: botId) ?? task
     }
 
     /// The bar's right side, in one capsule: Try again once it failed or was stopped, the ring of how much of its plan
@@ -305,7 +305,7 @@ struct ThreadChatView: View {
     /// The thread's chat rows (`ChatItem.thread`) with the state above them and the working line under them.
     private func rows(_ transcript: ThreadTranscript, steps: [Entry], of task: WorkTask) -> [ConversationRow] {
         let live = task.status.isLive
-        let items = ChatItem.thread(transcript, chat: model.chat(botId), threadId: task.thread, cardId: task.card?.id, working: live)
+        let items = ChatItem.thread(transcript, chat: model.messages(botId), threadId: task.thread, cardId: task.card?.id, working: live)
         var rows: [ConversationRow] = []
         if error != nil || fetched == nil || items.isEmpty {
             rows.append(ConversationRow("state") { state.frame(maxWidth: .infinity).padding(.vertical, Space.s14) })
@@ -457,7 +457,7 @@ private struct ThreadStatusLine: View {
             if let started = task.startedByLine() {
                 Text(started).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
-            if let group = task.groupLine(conversation: task.group.flatMap { model.bots[$0.id] }?.isConversation == true) {
+            if let group = task.groupLine(conversation: task.group.flatMap { model.bot($0.id) }?.isConversation == true) {
                 Text(group).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
             if showsWhere { WhereCopy(task: task) }

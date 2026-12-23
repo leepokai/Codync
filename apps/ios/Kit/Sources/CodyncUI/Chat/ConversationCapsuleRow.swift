@@ -15,7 +15,7 @@ struct ConversationCapsuleRow: View {
     @State private var shown = false
 
     var body: some View {
-        let conversation = entries.last?.conversationId.flatMap { model.bots[$0] }
+        let conversation = entries.last?.conversationId.flatMap(model.bot)
         let capsule = ConversationCapsule(entries, conversation: conversation)
         let inPlace = conversation == nil ? capsule.conclusion : nil
         VStack(spacing: Space.s10) {
@@ -105,7 +105,7 @@ struct PartyMark: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        if let bot = model.bots[bot] { CharacterAvatar(bot: bot, size: 18, animated: false).accessibilityHidden(true) }
+        if let bot = model.bot(bot) { CharacterAvatar(bot: bot, size: 18, animated: false).accessibilityHidden(true) }
     }
 }
 

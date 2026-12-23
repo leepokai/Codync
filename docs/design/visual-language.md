@@ -166,9 +166,10 @@ two cards next to each other read as one family:
 5. **Settled**: the card folds to one line, `radius-l`: the question's subject and how it ended, in `secondary`.
 
 A card that asks (a choice, an approval, another computer's request) is as wide as the chat leaves the agent's side, up
-to 560 at the default text size and growing with the text, so a question of a few sentences reads whole:
-`.permission-card` on the desktop, `askingCard` on the iPhone and Android, where only a tablet reaches that width. A
-sign-in's card stays a small form, up to 400.
+to 560 at the default text size and growing with the text, so a question of a few sentences reads whole where there is
+room ([how much of it shows](../features/chat-messages.md#choice-cards)): `.permission-card` on the desktop, `askingCard`
+on the iPhone and Android, where only a tablet or an open foldable reaches that width. The terminal draws these cards
+across the whole chat. A sign-in's card stays a small form, up to 400.
 
 ## Controls
 

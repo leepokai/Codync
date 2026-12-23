@@ -46,6 +46,7 @@ enum StoryCamera {
     private static func answer(_ request: Request, folder: URL, reopen: () -> AccountStore) async throws {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
               let window = scene.keyWindow ?? scene.windows.first else { return UIStory.report("No picture: the app has no window") }
+        guard UIAccessibility.isReduceMotionEnabled else { return UIStory.report("No picture: Reduce Motion is off") }
         guard purgeRenderServer != nil else { return UIStory.report("No picture: this iOS has no CARenderServerPurgeServer") }
         switch request {
         case .reopen, .new:
@@ -119,7 +120,11 @@ enum StoryCamera {
         return last
     }
 
+    private enum CaptureError: Error { case reduceMotionDisabled }
+
     private static func write(_ picture: UIImage, to file: URL) throws {
+        // One page request can span several captures, each separated by awaits.
+        guard UIAccessibility.isReduceMotionEnabled else { throw CaptureError.reduceMotionDisabled }
         try picture.pngData()?.write(to: file, options: .atomic)
     }
 

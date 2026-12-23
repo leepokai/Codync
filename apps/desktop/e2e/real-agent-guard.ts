@@ -6,7 +6,7 @@ import { sandbox } from './sandbox.ts'
 // The sandbox host refuses every real agent's registry build and install script, and notes each refusal in this file
 // (`CODYNC_REFUSE_REAL_AGENTS`, set by tools/dev.mjs --cdp; host/crates/agent/src/real_agents.rs), one
 // `<agent>\t<what>` line each. This reporter fails the run, naming the spec that caused each one: a spec starts only the
-// scripted agents, never a real agent (docs/guides/test-stack.md#agents-on-this-computer).
+// scripted agents, never a real agent (docs/guides/test-stack/real-agents.md#agents-on-this-computer).
 const REFUSED_FILE = 'refused-real-agents.log'
 
 type Refusal = { spec: string; lines: string[] }
@@ -29,7 +29,7 @@ export default class RealAgentGuard implements Reporter {
     // A refusal the last spec's background work made after it ended.
     this.take('after the last spec')
     if (!this.refusals.length) return undefined
-    console.error('\nThe sandbox host refused a real agent (a spec must run a stand-in: docs/guides/test-stack.md#agents-on-this-computer):')
+    console.error('\nThe sandbox host refused a real agent (a spec must run a stand-in: docs/guides/test-stack/real-agents.md#agents-on-this-computer):')
     for (const { spec, lines } of this.refusals) console.error(`  ${spec}: ${lines.join(', ')}`)
     return { status: result.status === 'interrupted' ? 'interrupted' : 'failed' }
   }

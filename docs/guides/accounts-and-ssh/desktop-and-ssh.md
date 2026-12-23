@@ -43,6 +43,9 @@ resolve the target, `ssh-keygen -F` against `~/.ssh/known_hosts` and
 from `ssh-keyscan`, on Windows from `ssh` itself, since its `ssh-keyscan` can't negotiate with current servers),
 `codync-host info --json` for the identity and loopback token, then
 `ssh -N -L 127.0.0.1:<free port>:127.0.0.1:<remote port>` with keepalive and backoff.
+The tunnel counts as open once `/health` answers through it (`waitForTunnel` in `main/ssh-tunnel-wait.ts`): up to
+60 s for ssh to sign in and listen, each probe allowed 10 s, since on a slow link one probe crosses it twice (channel
+open, then request and reply) and a 1 s probe never got through.
 A changed host key or a different computer ID blocks the connection. Sign-in is key or
 ssh-agent only (`BatchMode`: nothing prompts for a password or passphrase); a refused key
 stops with a message instead of retrying. The remote command searches Homebrew,

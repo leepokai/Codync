@@ -430,7 +430,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   `coldAfter` until its turns show one. Each turn's cached read and write tokens are logged (`turn usage`; Codex's
   writes too, `cacheWriteInputTokens`).
 - **Every compaction Codync starts is the rebase** (`agent/bot/rebase.rs`, [warm patch and rebase](../plans/cold-rebase.md#the-rebase)),
-  in the bot's own chat only (never threads, rooms, routines or bot requests): the user's own `/compact` (typed or
+  in the bot's own chat only (never threads, rooms, routines or bot requests), but for the one that runs
+  [beside a chat's or thread's own work](context-and-memory/compact-beside-work.md): the user's own `/compact` (typed or
   picked; a bare one takes the keep-list), the threshold's at the end of a turn (past three quarters of the window or
   200k tokens, whichever is less, under Early; run only if still due when its turn comes), and the one condition's.
   One sequence for every agent:
@@ -587,9 +588,9 @@ agent's own config turned it on.
 - **Later than the cache lasts**, the summary reads the whole chat at full price. The menu says so before it is picked.
 - **No process waits for it.** The agent stops when idle as always and is started again for the compaction. A computer
   that slept past the moment catches up as it wakes, once.
-- **Threads and group chats have neither.** Most of a thread's idle time is a wait for work of its own in the
-  background, when its agent can't be restarted, and few finished threads are opened again
-  ([measured](../reference/prompt-caches.md#held-against-real-use)).
+- **A thread goes by its bot's** only while it waits for work of its own in the background
+  ([beside its work](context-and-memory/compact-beside-work.md)): few finished threads are opened again
+  ([measured](../reference/prompt-caches.md#held-against-real-use)). A group chat has neither.
 - PostHog: `bot_updated` says which value was picked (or `recommended`), `rebase` whose time and size a compaction ran
   by and how it ended.
 

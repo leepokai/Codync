@@ -189,7 +189,8 @@ writes its new front (tools + instructions + a ~5k summary) once. Reload first: 
 
 Compaction and rebase are one operation: every compaction Codync triggers runs the sequence above, whoever starts it:
 the user's manual one (`/compact`, typed or picked from the commands), the *Summarize long chats* threshold at a turn's end, and the idle
-one ([section 7](#7-when-the-rebase-runs-one-condition)). There is no "compact without rebuilding" state.
+one ([section 7](#7-when-the-rebase-runs-one-condition)). Only a chat or thread whose agent still runs work is compacted
+without rebuilding, [beside it](../features/context-and-memory/compact-beside-work.md): the stop would end that work.
 
 *Why*: the extra over a plain compaction is writing tools and system once more, a few thousand tokens, small next to
 the compaction, and it folds every pending warm patch. *Example*: the user compacts a 100k chat by hand. The summary

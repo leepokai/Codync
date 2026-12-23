@@ -511,8 +511,8 @@ therefore still rolls over sooner than needed. A compaction Claude Code reports 
   "conversations being compacted over and over" in 2.1.301.
 - One issue reported 211 compactions in a single session.
 
-Group rooms and routines are never compacted early. Most are not revisited, so the cost isn't spent ahead
-of time.
+Group rooms and routines are never compacted early, but for a routine's thread
+[beside its own work](../features/context-and-memory/compact-beside-work.md): most are not revisited.
 
 **Before a host-initiated compaction:**
 
@@ -532,8 +532,9 @@ How the keep-list is passed:
 The keep-list:
 
 - **Verbatim:** the last user request, and every "don't / 不要".
-- **Exact identifiers:** paths, URLs and ids (OpenClaw keeps "exact opaque identifiers").
-- **Kept:** decisions with reasons, pending tasks with the next step, and who said what in rooms.
+- **Exact identifiers:** paths, URLs, ids (OpenClaw keeps "exact opaque identifiers"), worktree, branch and PR.
+- **Kept:** each background job with its id and what to do when it ends, decisions with reasons, pending tasks with
+  the next step, and who said what in rooms.
 - **Left out:** what Codync's `codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`
   and `warm_patch` tags hold, because the host gives them again after the summary
   (`chat::context::keep_list`, built from `prompt::Tag`). Guidance, not a guarantee: the profile sent again still

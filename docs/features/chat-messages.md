@@ -204,10 +204,11 @@ off by default). In the bot's own chat that turn is one of the chat's (`agent/bo
 `HostTurn::Own`): the bot reads as working, its steps are in the trace, its approvals are cards, Stop ends it, and
 its last message is a reply that alerts like any other, unless it is `(pass)`. It may message other bots as any turn
 does, as many rounds into its chain as the turn before it (`Requests::start_own_turn`). A message the user sends
-meanwhile waits for it. One that begins before the running turn is over goes on as part of that turn.
+meanwhile waits for it. One that begins before the running turn is over goes on as part of that turn, its words a
+paragraph of their own.
 
-- The chat's agent is asked only for these turns (`Background::OwnTurns`, `_meta.codync.ownTurns`), not for the list of
-  its background work: that is a thread's ([work](work.md#background-work-its-agent-reports)), whose task waits on it.
+- The chat's agent is asked for these turns (`Background::OwnTurns`, `_meta.codync.ownTurns`) and what work it runs, so
+  its idle stop waits for that; only a thread's is listed ([work](work.md#background-work-its-agent-reports)).
 - When such a turn fails, the chat says why; no fallback agent takes it over, since there is no message to send again.
 - `thread_agent_turn` (`chat: bot`) counts them; `own_turn_unshown` is one no chat showed, because it began in another
   of the bot's sessions (a routine's run) or while a turn of another session ran.

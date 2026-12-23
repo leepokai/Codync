@@ -49,8 +49,8 @@ doesn't have answers `-32002` (Claude Code's `startup_failure_reason: resume_tar
 turns (with no prompt waiting, to answer what background work reported) go out as a `turn` task, announced before
 the prompt's answer when that work ended after the turn's last model request began (the turn of its own follows
 for sure; [work](../features/work.md#background-work-its-agent-reports)). A client that asks only for them
-(`clientCapabilities._meta.codync.ownTurns`, a bot's own chat) gets each as it begins, after the prompt's answer, and
-nothing about the background work; `session/cancel` interrupts one as it does a prompt's. A background task Claude Code stops
+(`clientCapabilities._meta.codync.ownTurns`, a bot's own chat) gets each as it begins, after the prompt's answer, with
+the background work as it starts and ends, subagents too; `session/cancel` interrupts one as it does a prompt's. A background task Claude Code stops
 listing, or every one when it exits, ends `lost`; its compaction
 summary as the compaction's `summary`: the user line the `compact_boundary` names as its kept messages' anchor
 (`compact_metadata.preserved_segment.anchor_uuid`; Claude Code 2.1.345 streams it as a plain synthetic user line), else

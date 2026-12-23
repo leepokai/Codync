@@ -131,8 +131,9 @@ The existing hold set, and a compaction of the agent's own:
 
 - the bot's `at_rest()` (minus the turn a message is about to start): no other turn running, nothing queued
   ahead of it, no open approval or question, no group or workflow turn active, no cancel pending;
-- no detached background work in its agent (`background_work`, `runs_in_background`, the check
-  `restart_when_free` already does). On Windows, which has no sessions, the job's processes are judged by what they
+- no background work in its agent (`background_work`, `runs_in_background`, the check
+  `restart_when_free` already does; a large context is then
+  [compacted beside it](../features/context-and-memory/compact-beside-work.md)). On Windows, which has no sessions, the job's processes are judged by what they
   are: the process Codync started and the agent its `cmd.exe` runs never count, anything else that starts nothing
   does (a dev server, alive or orphaned), so the rebase never stops a user's dev server (#1343). An agent behind a
   launcher of its own (`cmd` → `node` → `codex.exe`) whose MCP servers have all gone still counts as busy and waits
@@ -186,7 +187,7 @@ carried as an appended note. *Prefix* names what the change touches in the cache
 | 24 | A compaction | the conversation layer | messages | patches sent again after it | every compaction Codync triggers (manual, threshold, idle) is a rebase ([every compaction](#every-compaction-is-a-rebase)); the agent's own mid-turn compaction at its limit can't be: patches sent again after it, as today, and the condition applies once the turn ends |
 | 25 | Rollover (a large conversation gone cold, or long away) | a new session from a handoff | all | handoff card | unchanged, and it goes before a rebase |
 | 26 | *New session*, `/new` | a new session | all | fresh render | unchanged |
-| 27 | A thread's or group chat's session, a workflow step's | each has its own snapshot | as above | as above | the same rule per session, with its own TTL clock ([live TTL](#live-ttl)) |
+| 27 | A thread's or group chat's session, a workflow step's | each has its own snapshot | as above | as above | no rebase; a thread is [compacted beside its work](../features/context-and-memory/compact-beside-work.md) |
 | 28 | A host update changes Codync's own MCP tool descriptions or server instructions | tools | tools | the next process start loads them; on a warm reopen (after the idle stop) a cache write on agents that load tools upfront | unavoidable, since the old host's servers are gone: a host update counts as a cold point for the rule, and the next rebase folds whatever else waits |
 | 29 | The project's `.mcp.json` edited on disk | MCP set | tools | read again on every reopen (`project_settings::session_servers`) | warm reopen keeps the recorded set (above); warm patch `connectors`; folded in |
 | 30 | A server renamed to avoid a clash with the agent's own config (`mcp_names::avoid_clashes`) | MCP names | tools | renamed again on every reopen | warm reopen keeps the recorded names; folded in |
@@ -217,7 +218,7 @@ Compaction and rebase are one operation (2026-12-20). Every compaction Codync tr
 
 - the user's manual compaction (the button, or `/compact` typed in the chat);
 - the *Summarize long chats* threshold at a turn's end (`codync_mem::compaction::at_turn_end`);
-- the idle one, by [the rule](#the-rule).
+- the idle one, by [the rule](#the-rule), at rest.
 
 *Cost*: the extra over a plain compaction is writing tools and system once more (a few thousand tokens), small next
 to the compaction itself, and it folds every pending warm patch. The compactions Codync can't make a rebase are the

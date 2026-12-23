@@ -524,7 +524,7 @@ thread that still waits comes first (`thread::unheard`).
 
 A thread's Claude session asks its adapter to report the work it runs apart from its turn (`Background::Reported`
 in `agent/bot/launch.rs`: `_meta.jetbrains.air` with `asyncTasks` in `initialize`'s `clientCapabilities._meta`, so
-once for the agent's process; a chat's agent doesn't ask, so it reads as before). The adapter then sends `async_task_*` updates, which the `codync-agent` crate reads as
+once for the agent's process; a chat's asks for [less](chat-messages.md#turns-the-agent-begins-by-itself)). The adapter then sends `async_task_*` updates, which the `codync-agent` crate reads as
 `Event::Task` (`events/task.rs`): a command sent to the background, a workflow (Claude's `Workflow` tool), a
 monitor, and a turn the agent begins by itself to answer what such work said as it ended. In this mode the adapter
 leaves out what a tool call's later updates said before (`_meta.claudeCode`) and a permission request's kind and
@@ -533,8 +533,8 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - **The list.** What runs shows in the thread's `runtime.background` (`hub::BackgroundTask`: id, kind, name,
   activity, since when) and on its task's wire row (`background`); a workflow's progress updates its activity
   (`Count: two`). Every client shows it as a capsule over the thread's composer (`Background · <name> · <activity>`,
-  or the names of several, with the time). Background subagents aren't in the list: the adapter holds the turn
-  that launched them open until they finish, so their steps nest in that turn's as before.
+  or the names of several, with the time). A background subagent is listed too (`other`); its first step after the
+  turn that launched it opens one of the agent's own (below), which lasts until it is done.
 - **The task waits.** A turn that ends while something in the list runs ends `Outcome::Waiting`
   (`Actor::left_running`, `Left::Reported`): its last message is kept, no report goes out, the task stays working
   (its thread counts as busy, `dispatch::thread_state`, so the hourly look doesn't take it for lost) and the thread
@@ -594,7 +594,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   it, so a compaction leaves the session and its instructions as they are
   ([context](context-and-memory.md#instruction-snapshot-hostsrcchatcontextrs)). A reopen that does happen drops the replayed history but
   keeps the ends of background work in it, so nothing stays listed after it is gone.
-- Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped, `lost`, `reloaded`
+- Analytics: `thread_background` (`agent`, `chat`, `kind`, `outcome`: started, completed, failed, stopped, `lost`, `reloaded`
   (listed work met a `session/load`; should stay at zero), `gave_up` (still ran after 4 hours); `other` for
   what a turn left running detached) and `thread_agent_turn` (`agent`, `afterEnd`: its task had already ended, a
   progress line taken as the report; `endedBy`: how that task ended, `done`, `stopped` or `failed_<failure>`).

@@ -8,7 +8,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 
-/** The computer's side of one encrypted channel (docs/architecture/remote-relay.md §6.2), for a test that plays the computer. */
+/** The computer's side of one encrypted channel (docs/reference/remote-relay.md §6.2), for a test that plays the computer. */
 class HostSide(private val seed: ByteArray) {
     val signKey: ByteArray = RelayCrypto.signingPublic(seed)
     val computerId: String = RelayCrypto.computerId(signKey)

@@ -2,7 +2,7 @@ name: iOS Kit
 
 # The iPhone app's Swift package (apps/ios/Kit): models, client, stores and screens. On every release pull request
 # (dev into main), whatever it changed, where tools/pr-gate.py requires it, and every night on dev: a change developed
-# on a Mac runs these on its own simulator (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os), so pull
+# on a Mac runs these on its own simulator (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os), so pull
 # requests into dev don't wait for a macOS runner. A schedule only runs once this file is on `main`.
 on:
   pull_request:

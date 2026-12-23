@@ -1,4 +1,4 @@
-import type { AccountState, CallError, CodyncBridge, HostSnapshot, SpeechEvent, UpdateState, WindowCommand } from '@shared/ipc'
+import type { AccountState, CallError, CodyncBridge, HostSnapshot, SpeechEvent, TextMenuTarget, UpdateState, WindowCommand } from '@shared/ipc'
 import type { SSHState } from '@shared/ssh'
 import { FakeHost } from './fake-host'
 import { demoOnly } from './notice'
@@ -70,11 +70,11 @@ const speech: Pick<CodyncBridge['speech'], 'available' | 'locales' | 'start' | '
   },
 }
 
-/** The menu bar's commands, which a screenshot sends as an event (e2e/screenshots/demo.ts). */
-function menuCommands(listener: (command: WindowCommand) => void) {
-  const heard = (event: Event) => listener((event as CustomEvent<WindowCommand>).detail)
-  addEventListener('menu-command', heard)
-  return () => removeEventListener('menu-command', heard)
+/** What the main process tells the window, which a screenshot sends as the event `name` (e2e/screenshots/demo.ts). */
+const told = <T>(name: string) => (cb: (detail: T) => void) => {
+  const hear = (e: Event) => cb((e as CustomEvent<T>).detail)
+  addEventListener(name, hear)
+  return () => removeEventListener(name, hear)
 }
 
 const bridge: CodyncBridge = {
@@ -173,6 +173,7 @@ const bridge: CodyncBridge = {
   artifacts: { show: async () => {}, openInBrowser: () => notice(undefined) },
   previews: { show: () => notice(''), hide: async () => {} },
   files: { begin: () => notice(null), write: async () => {}, finish: async () => {}, cancel: async () => {} },
+  textMenu: { onOpen: screenshots ? told<TextMenuTarget>('text-menu') : none, edit() {}, learn: async () => false },
   app: {
     attended: async () => true,
     onAttended: none,
@@ -191,7 +192,7 @@ const bridge: CodyncBridge = {
     readClipboardFiles: async () => [],
     setTraySummary() {},
     showWindow() {},
-    onCommand: screenshots ? menuCommands : none,
+    onCommand: screenshots ? told<WindowCommand>('menu-command') : none,
     resetAllData: async () => {},
     setLaunchAtLogin: async () => false,
     appearance: async () => 'system',

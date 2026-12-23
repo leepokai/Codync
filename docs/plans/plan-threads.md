@@ -38,7 +38,7 @@ Sources of truth this builds on (read them first; this page only says what chang
    threads (30 days after they last ended), and kept while a working thread started from them still exists.
 10. A command outside the read-only list is denied with no card. Web fetches are allowed. Memory is read only.
 11. Browsing works (2026-12-07): ego-browser's guide and
-    its browser scripts run once [the script check](#browser-scripts) passes them, and the `computer` server is given
+    its browser scripts run inside [the sandbox](#read-only-enforcement), and the `computer` server is given
     (when the bot's `computer` is on) with only the tools that look.
 
 ## What the research found

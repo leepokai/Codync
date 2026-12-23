@@ -6,6 +6,8 @@ How a bot's work turns into what the user reads, copied from Grok Bot.
 
 When the user should pick among a few ways forward, a bot sends a card instead of listing them: `request_decision {question, options, recommended?}` on its `chat` server (two to twelve different options). The card shows the question, a numbered button per option (the suggested one marked) and a last row for the user's own words (marked with a pencil, since a typed number picks an option), in the bot's chat on the phone, the computer and the terminal UI (where the message box takes the own words); clients that don't draw the card yet still show its text (the question, the options, and the suggestion).
 
+On the desktop, the iPhone and Android the question shows its first 4 lines, and when there is more an arrow beside it (**Expand**) opens the rest. The terminal wraps it whole while the card waits, and cuts it to 60 columns in the line a decided card leaves. How much 4 lines hold follows the card's width ([the card](../design/visual-language.md#the-card)). On the desktop a question of about 250 characters shows whole where the chat has room for the card's full width, which grows with the text (walked at text sizes 12 and 16), and is still cut in the narrowest window (688) at the largest text size. A phone's chat is narrower than that full width, so a question that long is cut there too.
+
 The card is a `notice` entry with optional additive data: `decision: true`, `question`, `choices` (strings), `recommended` (an index or null), `status` `pending`/`answered`/`expired`, and `selected`. `text` always holds the full question, numbered choices and suggestion. It does not reuse permission `options`, whose elements remain objects for older phone decoders. Older clients already render notices. Any message the user writes in the chat (or the thread) where the card waits answers it: an exact option, its one-based number, or else the message itself as the user's own words, which the agent reads as it likes (a message with files and no text answers with the files' names). Exact labels take priority, including numeric labels. Only `/` commands (skills and agent commands, which must reach the agent as typed) and speech from a call are ordinary messages that expire the waiting card; a call's own transcript can still name an option or its number. What the host, the bot or an outside app writes never answers it with words. The card's own-words row sends an ordinary message, so it needs no host method and degrades to a plain message on an older host.
 
 The call is [asynchronous](../architecture/conversation-runtime.md): it puts the card up and returns at once (`{asked: true, decisionId, note}`), so nothing holds the bot's turn while the user decides. The card stays `pending` as the actor's open card (one per chat) past the turn that asked it, and past a host restart too: it is marked `asker: tool`, `expire_pending_but` leaves it, and the next actor takes it back (`Actor::reopen_card`); a thread no actor starts for at host start (its task cut off or ended) has its card expired there (`decision::expire_idle`). The bot shows as needing the user while the asking turn runs, and the usual response-needed notification goes out; between turns its chat reads idle (every client takes `needsYou` for a running turn), a thread's task as needing the user. A press marks it answered and posts the choice as the user's next message (`from: decision`, `decisionId`, `replyTo` quoting the question); the user's next message answers it under the typed rules above (it goes to the bot as their next message, with `decisionId`, `decisionChoice` and the same `replyTo`, plus a `<decision_answer>` (`Selected:` and the option) when they typed an option or its number; a message that quotes something else keeps its own `replyTo` and adds a `<decision_answer>` `Answers your card:` with the question), or expires it when it's a `/` command. One question a turn: a second `request_decision` in the turn that asked is refused; one in a later turn (a thread's, say) replaces the open card (`asked_again`). Stop or a new card expires it; a thread's card also expires when its task ends. A thread's card is answered by a press in the bot's chat, where what the user types is for the bot, or by the user's message in the thread itself; either way the answer becomes the thread's next message ([work](work.md#asking-and-sharing-from-a-thread)). Answers and expiry clear the waiting state unless a permission card still waits.
@@ -202,8 +204,9 @@ Claude Code begins a turn with no message from the host when work it left in the
 the user's sessions messages it ([its own session messaging](bot-collaboration.md#the-agents-own-session-messaging),
 off by default). In the bot's own chat that turn is one of the chat's (`agent/bot/background_tasks.rs`,
 `HostTurn::Own`): the bot reads as working, its steps are in the trace, its approvals are cards, Stop ends it, and
-its last message is a reply that alerts like any other, unless it is `(pass)`. A message the user sends meanwhile waits
-for it. One that begins before the running turn is over goes on as part of that turn.
+its last message is a reply that alerts like any other, unless it is `(pass)`. It may message other bots as any turn
+does, as many rounds into its chain as the turn before it (`Requests::start_own_turn`). A message the user sends
+meanwhile waits for it. One that begins before the running turn is over goes on as part of that turn.
 
 - The chat's agent is asked only for these turns (`Background::OwnTurns`, `_meta.codync.ownTurns`), not for the list of
   its background work: that is a thread's ([work](work.md#background-work-its-agent-reports)), whose task waits on it.
@@ -282,22 +285,7 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
   `••••`, strings cut at 400 characters, 24 items and 4 levels deep, and at most about 6 KB in all (past it, only
   the top level, briefly) (`agent/bot/tool_input.rs`). Opening a call shows them as name and value rows above its
   output; an approval card shows them instead of the raw request.
-- **An approval card shows the whole request** while it waits: the command, each file's patch and the arguments, with
-  credentials hidden as above but nothing else shortened (`agent/bot/approval_request.rs`; a part the agent put only on
-  the running call is taken from there). The card keeps them as `arguments`, without what its command and changes
-  already say; `input` stays the shortened one a step has, for older apps. What the request's own text (`detail`) says
-  too shows once, where older apps read it: in the arguments of a call with a label, in the text of any other. The one limit is 64 KB a part (`MAX_CARD`); past it the part ends in how many
-  lines or characters are left out, and `approval_cut` is sent. A step's own output and patches stay cut at 6,000 bytes,
-  and say so. Clients cut nothing: a part taller than 320 points scrolls inside the card with a note under it, and the
-  terminal draws the card in full, with a line over the answers that counts what is above.
-- **An approval's output:** an approval card carries the id of the call it asks about (`toolCallId`), whose tool entry
-  holds what the call returned. On the desktop an answered card opens to the request and that output (`LivePermission`
-  in `ChatRows.tsx`, which looks among the entries of the card's own chat: a [thread](work.md#approvals)'s card shows
-  no output, as its calls are in the thread's transcript). The other clients' answered cards show the request alone;
-  there the output is only in the steps, so only while the turn runs. Codex asks about an MCP call without naming it,
-  so its adapter puts the card on the running call that fits ([Codex](../upstream-agents/codex.md)). When no running
-  call of that tool is still without a card, or several are and none has the request's arguments, the card stands alone
-  and never shows the output.
+- **An approval card** shows [the whole request, and once answered what the call returned](chat-messages/approval-cards.md).
 - The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
   clients translate too) and the push.
 

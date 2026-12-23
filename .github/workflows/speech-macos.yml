@@ -1,0 +1,59 @@
+name: macOS speech helper
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+# Release pull requests only, as every macOS job (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/speech-apple/**"
+      - "apps/desktop/native/speech-macos/**"
+      - "apps/desktop/tools/native-speech.mjs"
+      - ".github/workflows/speech-macos.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    timeout-minutes: 25
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test what the iPhone and the Mac share
+        run: swift test --package-path apps/speech-apple
+
+      - name: Test the helper
+        run: swift test --package-path apps/desktop/native/speech-macos
+
+      - name: Build the helper as the app ships it
+        run: node apps/desktop/tools/native-speech.mjs
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codync-speech
+          path: apps/desktop/build/native/codync-speech
+          retention-days: 1
+
+  # One binary for every Mac: it must also start where there is no SpeechAnalyzer, and use the older recognizer there.
+  before-macos-26:
+    needs: build
+    timeout-minutes: 10
+    runs-on: macos-15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: codync-speech
+
+      - name: List the older recognizer's languages
+        run: |
+          chmod +x codync-speech
+          ./codync-speech --languages wuu-CN < /dev/null > languages.json
+          cat languages.json
+          jq --exit-status '.picked == "wuu-CN" and (.ids | contains(["en-US", "zh-TW"]))' languages.json

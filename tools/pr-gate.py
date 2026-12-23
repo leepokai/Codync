@@ -645,6 +645,8 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
     # A rename counts by its old path too: moving a sensitive file away is a change to it.
     paths = [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
     touched = sensitive(paths)
+    # Without a run on the head, nothing a picture can show is left in the diff: the list of changed screens is an older head's.
+    pictured = any(r["name"] == "UI screenshots" for r in runs)
     now = datetime.datetime.now(datetime.timezone.utc)
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
          "ci": checks, "failing": failing, "failing_jobs": failing_jobs(view["statusCheckRollup"], failing), "infra_failing": infra_failing(view["statusCheckRollup"], failing),
@@ -658,7 +660,7 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
          "greptile": {**greptile(comments, head), "out_of_credits": None, "note": None}, "codex_pending": codex_pending(comments),
          "waited_out": waited_out(runs, now),
          "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
-         "unhandled": unhandled(threads, comments), "pictures": unexplained(comments)}
+         "unhandled": unhandled(threads, comments), "pictures": unexplained(comments) if pictured else []}
     # Only when it can decide something: the notice may lie pages back in the repository's comments.
     if finished(s) and not approved and not s["greptile"]["current"]:
         pushes = [e["createdAt"] for p in pulls for e in p["timelineItems"]["nodes"]]

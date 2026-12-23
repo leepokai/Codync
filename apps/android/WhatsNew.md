@@ -20,10 +20,10 @@ improvements" line. Delete old sections.
 - 更新 Mac 或 Linux 電腦時，不用再等每個工作中的 Bot。
 - 修正多個閃退，減少記憶體用量，改善網路較慢時的載入和語音輸入。
 ### en-US
-- Pick folders for bots on your other computers.
+- Bots can work on your other computers, in folders you pick.
 - Sandbox (Beta) limits the files a bot can change and its network.
-- Notifications default to Important. If you used All, pick it again.
-- Pending choices stay last in threads.
+- Important is default. Reselect All if needed.
+- Threads show pending choices last.
 - Bot and thread conversations show as one capsule. Tap to read.
 - Camera in the + menu.
 - Compact while idle sums up long chats to save usage.

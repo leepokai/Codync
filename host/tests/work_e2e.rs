@@ -3312,9 +3312,12 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
     host.reply(&bot, "ADD Deploy|CHATQ:which branch?;").await;
 
     // The call returns at once; the bot's side of its conversation with the thread answers with its reply, which is
-    // the thread's next message, a turn of its own whose last message is the report. The conclusion carries both.
-    let concluded = said_in_chat(&host, &bot, "Relayed: Heard Chat: which branch?").await;
-    assert!(concluded.starts_with("Chat: which branch?"), "the answer, then the report: {concluded}");
+    // the thread's next message, a turn of its own whose last message is the report. The chat gets each once.
+    said_in_chat(&host, &bot, "Relayed: Heard Chat: which branch?").await;
+    let came = conclusions(&host, &bot).await;
+    assert_eq!(came.len(), 2, "the answer, then the report: {came:?}");
+    assert_eq!(came[0], "Chat: which branch?");
+    assert!(came[1].contains("Heard ") && !came[1].starts_with("Chat:"), "without the answer again: {came:?}");
     let asked = chat_asked(&host, &bot);
     assert_eq!(asked[0]["asked"], true, "{asked:?}");
     let prompts = logged(&host.workspace(&bot), "prompts.jsonl");
@@ -3333,7 +3336,9 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
     let answer = thread.iter().find(|e| e["data"]["text"] == "Chat: which branch?").expect("the answer");
     assert_leads_to(answer, &id, "Mika", question);
     let chat = history(&host, &bot).await;
-    assert!(!chat.iter().any(|e| e["data"]["text"] == "Chat: which branch?"), "{chat:?}");
+    // There the words are the chat's own reply to the conclusion, which the fixture repeats.
+    let words: Vec<_> = chat.iter().filter(|e| e["data"]["text"] == "Chat: which branch?").collect();
+    assert!(words.len() == 1 && words[0]["kind"] == "agent" && words[0]["data"]["final"] == true, "{chat:?}");
 
     // The chat shows the task it handed out and that it was asked, each a capsule leading to their conversation.
     let shown = |lead| capsules(&chat, lead);

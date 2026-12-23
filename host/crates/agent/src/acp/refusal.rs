@@ -63,7 +63,7 @@ pub struct LimitNotice {
 }
 
 fn is_antigravity(backend: &str, adapter: Option<&str>) -> bool {
-    backend == "antigravity" || matches!(adapter, Some(crate::backends::antigravity::SERVER_NAME | "antigravity-acp"))
+    backend == "antigravity" || adapter.is_some_and(crate::backends::antigravity::is_server)
 }
 
 fn strip_warning_prefix(text: &str) -> &str {

@@ -33,7 +33,7 @@ import Testing
     #expect((choice.selected.label, choice.selected.icon, choice.selected.listed) == ("Turbo", "exclamationmark.shield", true))
     #expect(choice.all.map(\.id) == ["auto", "bypassPermissions"], "the shared list with the scoped answer's Turbo")
     let unlisted = ModeChoice.choices(mode: "bypassPermissions", catalog: shared.modeCatalog).selected
-    #expect((unlisted.label, unlisted.listed) == ("bypassPermissions", false), "without botId Turbo is not offered locally")
+    #expect((unlisted.label, unlisted.listed) == ("Not available", false), "without botId Turbo is not offered locally")
 
     // Live updates to the shared catalog show immediately through `scoped.catalog` while preserving scoped modes.
     let updated = try JSONDecoder().decode(AgentModels.self, from: Data(#"{"models":[{"id":"gemini","name":"Gemini"}],"modes":[{"id":"auto","name":"Auto"}]}"#.utf8))

@@ -18,7 +18,7 @@ export function SearchResultView({ result }: { result: SearchResult }) {
           if (!anchor) return
           click.preventDefault()
           const url = searchLink(anchor.getAttribute('href') ?? '')
-          if (url) window.codync.app.openExternal(url)
+          if (url) void window.codync.app.openExternal(url)
         }, true)
       }} />
   </section>

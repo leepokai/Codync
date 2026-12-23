@@ -1,8 +1,10 @@
 """ACP agent that sends `tool_call` twice for one call, as WorkBuddy does: once as its arguments start to stream, once when
-they are whole. It then uses the same id for another call, after the first one ended."""
+they are whole. It then uses the same id for another call, after the first one ended. Asked with `HOLD-TURN`, it stays
+on the turn a few seconds after its calls, so the working line's steps can be read (apps/desktop/e2e/repeated-tool-call.spec.ts)."""
 
 import json
 import sys
+import time
 
 
 def send(value):
@@ -34,6 +36,8 @@ for line in sys.stdin:
         output = [{"type": "content", "content": text("beta")}]
         update({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "content": output})
         update({**call, "title": "printf gamma", "status": "completed"})
+        if "HOLD-TURN" in json.dumps(message["params"]["prompt"]):
+            time.sleep(6)
         update({"sessionUpdate": "agent_message_chunk", "content": text("done")})
         send({"id": message["id"], "result": {"stopReason": "end_turn"}})
     else:

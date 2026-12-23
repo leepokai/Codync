@@ -74,6 +74,9 @@ pub enum Event {
     /// The agent's own report that a turn ended (Claude Code's `result`, Codex's `turn/completed`). Over ACP the
     /// answer to `session/prompt` says it instead, so no ACP update reads as this.
     TurnEnded(TurnEnd),
+    /// A hook of the user's or the project's failed without a say in what the agent does (`hook_failed`, Codync's
+    /// Claude Code adapter, when the session asks for `include-hook-events`).
+    HookFailed(HookFailure),
     /// An update this crate doesn't know: as sent.
     Other(Value),
 }
@@ -106,6 +109,11 @@ impl Event {
             "available_commands_update" => Self::Commands(
                 u["availableCommands"].as_array().into_iter().flatten().filter_map(Command::parse).collect(),
             ),
+            "hook_failed" => Self::HookFailed(HookFailure {
+                event: u["event"].as_str().unwrap_or_default().to_owned(),
+                exit_code: u["exitCode"].as_i64(),
+                error: u["error"].as_str().unwrap_or_default().to_owned(),
+            }),
             kind if kind.starts_with("async_task_") => {
                 Task::parse(u).map_or_else(|| Self::Other(u.clone()), Self::Task)
             }
@@ -163,6 +171,17 @@ impl ToolCall {
             sources: Sources::parse(&u["_meta"]["codync"]["sources"]),
         }
     }
+}
+
+/// A hook that failed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HookFailure {
+    /// The event it ran on, by the agent's name (`PreToolUse`).
+    pub event: String,
+    pub exit_code: Option<i64>,
+    /// What it wrote to stderr, cut short.
+    pub error: String,
 }
 
 /// How a turn ended, in the agent's own report.

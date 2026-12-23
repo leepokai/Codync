@@ -229,7 +229,7 @@ the user's or cite a message that never said it.
 
 **One way to write, for every harness.** The `memory` MCP server is the same everywhere: `read_memory`,
 `edit_memory` (`append`, `old`/`new`, `content`, `delete`), `search_memory` and `search_history`. Agents that take
-ACP `additionalDirectories` (Claude, Codex) also get the folders and may use their own Read and Edit. Both paths
+ACP `additionalDirectories` (Claude Code, Antigravity, OpenCode 2.x) also get the folders and may use their own Read and Edit. Both paths
 meet in the same rules:
 
 - `edit_memory` checks before writing and answers with the refusal, so the bot can correct itself.

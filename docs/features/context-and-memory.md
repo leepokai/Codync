@@ -168,7 +168,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     when every reply may need it. Dreaming is the backstop for what the bot missed. A thread on a handed-out task is
     told the same in its own words (`context::TASK`): a problem's cause and fix, or how the user wants work done,
     goes into its task's topic folder (add-only there), never the task's progress.
-  - Agents that take ACP `additionalDirectories` (Claude, Codex) get both folders on every session request and may
+  - Agents that take ACP `additionalDirectories` (Claude Code, Antigravity, OpenCode 2.x) get both folders on every session request and may
     use their own file tools instead. A tool call that changes a file there (an edit, delete or move, or one with
     diffs, naming the path) is noted with the turn it came in; a change no tool call named (a shell command) is
     still the bot's when it turns up during a turn of the bot that ran a tool able to write files (an edit,

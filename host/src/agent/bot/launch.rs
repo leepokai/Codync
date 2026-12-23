@@ -56,7 +56,12 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
     if !crate::agent::session_messaging::open(cfg) {
         acp::claude::refuse_peer_sessions(&mut settings);
     }
-    json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
+    let mut options = json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}});
+    if crate::agent::project_settings::linked(cfg).is_some() {
+        // Claude Code says how each hook ended, so a project's that fails here is counted.
+        options["extraArgs"]["include-hook-events"] = Value::Null;
+    }
+    options
 }
 
 /// Codex's `CODEX_CONFIG`: its `/compact` takes no instructions, so the keep-list is its config's `compact_prompt`;
@@ -838,5 +843,16 @@ mod tests {
         let options = &claude_options(&cfg, false);
         assert_eq!(options["extraArgs"]["thinking-display"], "summarized");
         assert!(options.get("thinking").is_none(), "whether Claude thinks stays Claude Code's");
+    }
+
+    #[test]
+    fn claude_reports_its_hooks_where_the_projects_settings_are_used() {
+        let mut cfg: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/bots/a", "projects": ["/code/app"]}),
+        )
+        .unwrap();
+        assert!(claude_options(&cfg, false)["extraArgs"].get("include-hook-events").is_none());
+        cfg.project_settings = Some(crate::store::ProjectChoice { project: "/code/app".into(), on: true });
+        assert_eq!(claude_options(&cfg, false)["extraArgs"].get("include-hook-events"), Some(&Value::Null));
     }
 }

@@ -67,6 +67,7 @@ pub enum Event {
     PhoneConnected,
     StarPromptAnswered,
     LinkOpened,
+    LinkOpenFailed,
     ScreenViewed,
     RemoteScreenPaused,
     ImagePreviewOpened,
@@ -390,6 +391,9 @@ pub enum Event {
     /// `send_message` to a bot was refused because too many requests already waited to start (`queue`:
     /// `chat::team::requests::Full`, `agent`).
     BotMessageQueueFull,
+    /// `send_message` to a bot was refused as sent outside a turn, though its sender's turn runs (`agent`): must stay
+    /// zero (Bug fixes dashboard).
+    BotMessageTurnLost,
     /// A bot's `save_progress` ended (`outcome`).
     RoutineProgressSaved,
     /// A bot's `follow_up` ended (`outcome`).
@@ -438,6 +442,10 @@ pub enum Event {
     LoginProfileSetupFailed,
     /// A server of a project's `.mcp.json` didn't start for a bot's chat (`stage`: `start` | `exit`).
     ProjectMcpFailed,
+    /// A Claude Code hook failed in the chat of a bot that uses its project's settings (`event`: Claude Code's name for
+    /// what it ran on; `reason`: `bot_folder`, it looked for a file in the bot's folder, the bug fixed in 2.65.0;
+    /// `not_found`; `other`; `project_settings::hook_failed`).
+    ProjectHookFailed,
     /// A connector a bot has on went without in its chat (`stage`: `missing`, its command isn't on this computer;
     /// `credentials` | `start`, `codync-host mcp local` couldn't start it; `runtime`: `docker` | `npx` | `uvx` | `dnx`
     /// | `custom`; on `missing`, `program`: `name` | `path` | `drive_relative`, the last a Windows command split with
@@ -497,6 +505,9 @@ pub enum Event {
     /// A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (10 minutes while
     /// connected, #802): the app stopped showing it as updating. Desktop through `track`, iOS and Android themselves.
     CloudUpdateStalled,
+    /// The desktop's channel to a Codync Cloud computer gave up on its relay socket (`cause`: `silent`, nothing heard
+    /// past its heartbeat's limit; `wake`, dropped when the computer woke from sleep, #1459). Desktop through `track`.
+    RelaySocketDropped,
     /// The desktop window took in a change over 5 s after it came (`seconds`).
     WindowFellBehind,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
@@ -849,6 +860,7 @@ impl Event {
             Self::PhoneConnected => "phone_connected",
             Self::StarPromptAnswered => "star_prompt_answered",
             Self::LinkOpened => "link_opened",
+            Self::LinkOpenFailed => "link_open_failed",
             Self::ScreenViewed => "screen_viewed",
             Self::RemoteScreenPaused => "remote_screen_paused",
             Self::ImagePreviewOpened => "image_preview_opened",
@@ -1000,6 +1012,7 @@ impl Event {
             Self::ConclusionLost => "conclusion_lost",
             Self::MainChatHeld => "main_chat_held",
             Self::BotMessageQueueFull => "bot_message_queue_full",
+            Self::BotMessageTurnLost => "bot_message_turn_lost",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
             Self::FollowUpFired => "follow_up_fired",
@@ -1022,6 +1035,7 @@ impl Event {
             Self::ProjectSettingsLinkFailed => "project_settings_link_failed",
             Self::LoginProfileSetupFailed => "login_profile_setup_failed",
             Self::ProjectMcpFailed => "project_mcp_failed",
+            Self::ProjectHookFailed => "project_hook_failed",
             Self::ConnectorUnavailable => "connector_unavailable",
             Self::ConnectorSignInEnded => "connector_sign_in_ended",
             Self::ConnectorHealthChanged => "connector_health_changed",
@@ -1041,6 +1055,7 @@ impl Event {
             Self::PushTrimmed => "push_trimmed",
             Self::ChannelVersionRefused => "channel_version_refused",
             Self::CloudUpdateStalled => "cloud_update_stalled",
+            Self::RelaySocketDropped => "relay_socket_dropped",
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",

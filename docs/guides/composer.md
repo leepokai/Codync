@@ -79,7 +79,8 @@ so the chat keeps showing that one. An option pressed on a choice card that wait
 *Send now* ([choice cards](../features/chat-messages.md#choice-cards)).
 
 A long queue stays bounded, so the chat keeps its room. The desktop's tray stops at about four and a half rows and the
-phones' card at 190 pt/dp, and they scroll, staying where they are with the oldest row (next to go) in view, except
+phones' scrolling area at 190 pt/dp. When the rows overflow, a caption above them shows the total and a down arrow
+while more rows are below. At the end only the total remains. The oldest row (next to go) stays in view except
 that a message sent from that device scrolls to its new row. The terminal shows at most three rows and counts the rest.
 
 Each row has icon-only Edit (`pencil`), Send now (`arrow.turn.down.right`) and Remove (`trash`); the terminal has `S`
@@ -118,6 +119,13 @@ SharedStore defaults with a separate map per computer. Start over and Delete acc
 these values with the rest of the account data; signing out keeps them. Retired desktop/iOS stores cannot
 write late edits over a newly opened store.
 
+The iPhone's box (`Chat/Composer.swift`) owns its text, the store keeps a copy, and each follows the other. When the
+text changes, one watcher takes out a command that Backspace cut into and saves the box as it then is, in the same
+step; another puts a draft saved from elsewhere (a rewind's message, a recalled queued message) into the box. Never
+save the text the change came with: that is the command less its last letter (`/pd`), which the second watcher puts
+back into the box while the emptied box is saved in turn, and so on until SwiftUI stops them. Android has no such
+loop: `CommandEdits` (`MessageComposer.kt`) doesn't save the edit that took a command out, only the text it leaves.
+
 The terminal saves text under `CODYNC_HOME` (normally `~/.codync`), in a private,
 atomically replaced `tui-drafts-<URL hash>.json` file for each host endpoint.
 Its existing send flow keeps a draft until delivery succeeds and preserves newer
@@ -152,6 +160,9 @@ retired stores, and send acknowledgements arriving after new text is entered.
 
 The desktop's `e2e/command-capsules.spec.ts` walks the `/` list mid-text, picking, stepping over
 and removing a capsule, undo, Shift-Return, sending and `/plan`'s capsule in the box and the bubble.
+On the iPhone, `ComposerCapsuleTests.swift` puts the real box in a window and presses Backspace twice after `/new `:
+the first takes the space, the second the whole command, out of the box and its saved draft. On both phones the
+`command-chip` Maestro flow picks a skill, erases it, picks it again and sends it with words after it.
 
 For a host-free visual check using the actual Electron renderer components:
 

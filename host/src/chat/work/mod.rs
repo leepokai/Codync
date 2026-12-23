@@ -522,9 +522,16 @@ fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
 
+/// The task thread `cfg` works on, or worked on last (in its bot's box, else the archive), which its conversation
+/// stands for.
+fn shown_task(store: &Store, cfg: &BotConfig) -> Option<Task> {
+    let owner = cfg.thread_of.as_deref()?;
+    let task = tasks::display_task(&tasks::load(store, owner), &cfg.id).cloned();
+    task.or_else(|| archive::last_of(store, owner, &cfg.id))
+}
+
 pub fn conversation_task(store: &Store, cfg: &BotConfig) -> Option<(String, String)> {
-    let tasks = tasks::load(store, cfg.thread_of.as_deref()?);
-    tasks::display_task(&tasks, &cfg.id).map(|t| (t.id.clone(), t.title.clone()))
+    shown_task(store, cfg).map(|task| (task.id, task.title))
 }
 
 /// What a thread is called: its task's title (its row carries its bot's name); any other bot's own name.
@@ -537,11 +544,14 @@ pub fn side_name(store: &Store, cfg: &BotConfig) -> String {
     }
 }
 
-/// A report already in flight belongs to an earlier delegation if the user has reopened the
-/// thread. Waiting for the direct reply would strand that report: no new report will follow.
+/// Whether thread `cfg` keeps its conversation with its bot open: its turn runs (`running`), it works on a task, or the
+/// report of one is on its way there and takes along what waits. Not once a report is in hand (`report`): that
+/// ends what it was handed, though it may already work on the next task, whose report can be hours away.
 pub fn holds_conclusion(store: &Store, cfg: &BotConfig, running: bool, report: bool) -> bool {
-    let Some(task) = task_of(store, cfg) else { return running };
-    (running || !task.status.ended()) && !(report && task.reply_to == tasks::ReplyTo::Thread)
+    let brings = |task: &Task| {
+        task.thread.as_deref() == Some(&cfg.id) && (task.status == Status::Working || task.report.is_some())
+    };
+    !report && (running || tasks::load(store, cfg.owner()).iter().any(brings))
 }
 
 /// The task of thread `cfg` when it works in a folder on another computer: its id, its title and that folder.

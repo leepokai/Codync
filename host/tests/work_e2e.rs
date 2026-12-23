@@ -98,6 +98,20 @@ async fn relayed(host: &Host, bot: &str) -> Vec<String> {
     texts.filter(|t| t.starts_with("Relayed:")).collect()
 }
 
+/// What the chat relayed of its threads, a report each, oldest first. One message can hold several: reports that wait
+/// together are one turn of the chat (`Relayed: A | B`), and one can follow another in it (`Relayed: A`, then
+/// `Relayed: B`). Count these, never the messages.
+async fn reports(host: &Host, bot: &str) -> Vec<String> {
+    let said = relayed(host, bot).await;
+    let each = said.iter().flat_map(|t| t.split("Relayed: ")).flat_map(|t| t.split(" | ")).map(str::trim);
+    each.filter(|report| !report.is_empty()).map(str::to_owned).collect()
+}
+
+/// [`reports`] once there are `count` of them.
+async fn all_reports(host: &Host, bot: &str, count: usize) -> Vec<String> {
+    wait(&format!("{count} reports"), async || Some(reports(host, bot).await).filter(|all| all.len() == count)).await
+}
+
 /// The prompts the bot's threads got for `title`, oldest first.
 fn task_prompts(host: &Host, bot: &str, title: &str) -> Vec<Value> {
     task_prompts_in(&host.workspace(bot), title)
@@ -801,11 +815,7 @@ async fn a_thread_waiting_on_the_user_keeps_its_seat_so_the_ceiling_holds_and_bo
     task(&host, &bot, "Next", "working").await;
     release(&host, &bot, "next");
     task(&host, &bot, "Next", "done").await;
-    let reports = wait("both reports", async || {
-        let relayed = relayed(&host, &bot).await.join(" | ");
-        (relayed.matches("Report ").count() == 2).then_some(relayed)
-    })
-    .await;
+    let reports = all_reports(&host, &bot, 2).await.join(" | ");
     assert!(reports.contains("Report Asks:") && reports.contains("Report Next:"), "{reports}");
 }
 
@@ -947,8 +957,7 @@ async fn tasks_wait_their_turn_in_order_and_one_moved_first_starts_first() {
     task(&host, &bot, "Two", "working").await;
     release(&host, &bot, "two");
     release(&host, &bot, "three");
-    wait("every report", async || (relayed(&host, &bot).await.join(" ").matches("Report ").count() == 4).then_some(()))
-        .await;
+    all_reports(&host, &bot, 4).await;
 }
 
 #[tokio::test]
@@ -977,10 +986,13 @@ async fn a_task_that_could_not_start_anyway_cuts_nothing_out() {
     release(&host, &bot, "slow");
     let joined = task(&host, &bot, "More", "working").await;
     assert_eq!(joined["thread"], slow["thread"], "in the same session, as it asked");
+    // One thread, one conversation: each report comes home as it is told, the first while the thread works on.
+    all_reports(&host, &bot, 1).await;
     release(&host, &bot, "more");
-    // One thread, one conversation: its conclusion carries both reports.
-    let reports = async || relayed(&host, &bot).await.join(" ").matches("Report ").count();
-    wait("both reports", async || (reports().await == 2).then_some(())).await;
+    all_reports(&host, &bot, 2).await;
+    let chat = history(&host, &bot).await;
+    let named: Vec<&str> = chat.iter().filter_map(|e| e["data"]["conclusion"]["from"].as_str()).collect();
+    assert_eq!(named, ["Slow", "More"], "each under its own task's title");
 }
 
 #[tokio::test]
@@ -1001,9 +1013,7 @@ async fn a_task_that_follows_unfinished_work_cuts_in_beside_it_in_a_thread_of_it
     assert_eq!(task(&host, &bot, "Slow", "working").await["thread"], slow["thread"], "nothing gave way");
     release(&host, &bot, "slow");
     release(&host, &bot, "more");
-    // They end together: the chat may read both reports in one turn.
-    let reports = async || relayed(&host, &bot).await.join(" ").matches("Report ").count();
-    wait("both reports", async || (reports().await == 2).then_some(())).await;
+    all_reports(&host, &bot, 2).await;
 }
 
 #[tokio::test]
@@ -1034,10 +1044,9 @@ async fn a_task_cuts_in_and_the_one_that_gave_way_starts_again_in_a_new_thread()
     let again = task(&host, &bot, "Slow", "working").await;
     assert_ne!(again["thread"], slow["thread"]);
     release(&host, &bot, "slow");
-    wait("both reports", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
     assert_eq!(
-        relayed(&host, &bot).await,
-        ["Relayed: Report Urgent: briefed; no chat", "Relayed: Report Slow: briefed; no chat; again"]
+        all_reports(&host, &bot, 2).await,
+        ["Report Urgent: briefed; no chat", "Report Slow: briefed; no chat; again"]
     );
     let prompts = task_prompts(&host, &bot, "Slow");
     assert_eq!(prompts.len(), 2);
@@ -1073,10 +1082,9 @@ async fn a_replaced_brief_is_what_the_task_starts_from_waiting_or_working() {
 
     // A working one: its thread's work is closed and it starts again from the new brief, ahead of the waiting.
     host.reply(&bot, "STEER replace|Working|just say so").await;
-    wait("both reports", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
     assert_eq!(
-        relayed(&host, &bot).await,
-        ["Relayed: Report Working: briefed; no chat", "Relayed: Report Waiting: briefed; no chat"]
+        all_reports(&host, &bot, 2).await,
+        ["Report Working: briefed; no chat", "Report Waiting: briefed; no chat"]
     );
     let again = task(&host, &bot, "Working", "done").await;
     assert_ne!(again["thread"], working["thread"]);
@@ -1116,10 +1124,9 @@ async fn the_chat_passes_words_on_to_a_task_and_its_one_report_comes_after_them(
     release(&host, &bot, "working");
     task(&host, &bot, "Working", "done").await;
     task(&host, &bot, "Waiting", "done").await;
-    wait("both reports", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
     assert_eq!(
-        relayed(&host, &bot).await,
-        ["Relayed: Heard and the tests", "Relayed: Report Waiting: briefed; no chat"],
+        all_reports(&host, &bot, 2).await,
+        ["Heard and the tests", "Report Waiting: briefed; no chat"],
         "one report a task: the last turn's"
     );
     let heard = logged(&host.workspace(&bot), "prompts.jsonl");
@@ -1137,14 +1144,12 @@ async fn with_thread_settings_tasks_run_on_the_threads_agent() {
     let worker = common::fixture_command("work_agent.py", "as=worker");
     host.call("updateBot", json!({"id": bot, "threadAgent": {"backend": "custom", "command": worker}})).await;
     host.reply(&bot, "ADD Fix|x").await;
-    wait("its report", async || (relayed(&host, &bot).await.len() == 1).then_some(())).await;
-    assert_eq!(relayed(&host, &bot).await, ["Relayed: Report Fix: briefed; no chat; on worker"]);
+    assert_eq!(all_reports(&host, &bot, 1).await, ["Report Fix: briefed; no chat; on worker"]);
 
     // Off: the chat's own agent again.
     host.call("updateBot", json!({"id": bot, "threadAgent": null})).await;
     host.reply(&bot, "ADD Again|x").await;
-    wait("its report", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
-    assert_eq!(relayed(&host, &bot).await[1], "Relayed: Report Again: briefed; no chat");
+    assert_eq!(all_reports(&host, &bot, 2).await[1], "Report Again: briefed; no chat");
 }
 
 #[tokio::test]
@@ -1158,9 +1163,7 @@ async fn a_task_that_follows_another_runs_in_its_session_when_it_is_done() {
     assert_eq!(task(&host, &bot, "Second", "waiting").await["wait"], json!({"kind": "after"}));
 
     release(&host, &bot, "first");
-    wait("every report", async || (relayed(&host, &bot).await.join(" ").matches("Report ").count() == 3).then_some(()))
-        .await;
-    let reports = relayed(&host, &bot).await.join(" | ");
+    let reports = all_reports(&host, &bot, 3).await.join(" | ");
     assert!(reports.contains("Report First: briefed; no chat"), "{reports}");
     assert!(reports.contains("Report Second: next; no chat"), "{reports}");
 
@@ -1295,7 +1298,7 @@ async fn a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once() 
     assert!(!report.contains("Codync restarted"), "{report}");
     assert_eq!(task(&host, &bot, "Long one", "done").await["thread"], long["thread"]);
     task(&host, &bot, "Next", "done").await;
-    let reports = relayed(&host, &bot).await.into_iter().filter(|t| t.contains("Report Long one:")).count();
+    let reports = reports(&host, &bot).await.into_iter().filter(|t| t.starts_with("Report Long one:")).count();
     assert_eq!(reports, 1);
 }
 
@@ -2629,7 +2632,7 @@ async fn a_queued_user_turn_stays_local_and_only_the_delegation_reports() {
     assert_eq!((&done["status"], &done["thread"]), (&json!("done"), &slow["thread"]));
     let relayed_once = reply(&host, &bot, "Relayed:").await;
     assert_eq!(relayed_once, "Relayed: Report Slow: briefed; no chat");
-    assert_eq!(relayed(&host, &bot).await.len(), 1);
+    assert_eq!(reports(&host, &bot).await.len(), 1);
 
     let prompts = thread_prompts(&host, &bot);
     assert_eq!(prompts.len(), 1);
@@ -2755,8 +2758,7 @@ async fn the_chat_tells_an_ended_thread_to_go_on_in_its_own_session() {
         (&over["result"], &over["status"], &over["thread"]),
         (&json!("Heard CI is green: merge it"), &json!("done"), &done["thread"])
     );
-    wait("its second report", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
-    assert_eq!(relayed(&host, &bot).await[1], "Relayed: Heard CI is green: merge it");
+    assert_eq!(all_reports(&host, &bot, 2).await[1], "Heard CI is green: merge it");
     let heard = host.log(&bot, "prompts.jsonl");
     let relay = heard
         .iter()
@@ -2823,7 +2825,7 @@ async fn a_user_reopens_a_task_without_waking_the_chat_until_the_bot_delegates_a
         relayed(&host, &bot).await.iter().any(|r| r.contains("Heard check once more")).then_some(())
     })
     .await;
-    let reports = relayed(&host, &bot).await;
+    let reports = reports(&host, &bot).await;
     assert_eq!(reports.len(), 3, "{reports:?}");
     assert!(reports.iter().all(|r| !r.contains("one more thing")), "{reports:?}");
     assert_eq!(thread_prompts(&host, &bot)[0]["session"], task_prompts(&host, &bot, "Quick")[0]["session"]);
@@ -3365,6 +3367,33 @@ async fn a_thread_that_asks_twice_brings_its_chat_one_conclusion_after_its_repor
         history(&host, &bot).await.into_iter().filter(|e| e["data"]["conclusion"].is_object()).collect();
     assert_eq!(notices.len(), 1, "one conclusion: {notices:?}");
     assert!(notices[0]["data"]["conclusion"]["text"].as_str().unwrap().contains("Relayed: "), "after the report");
+}
+
+/// A thread is stopped before the report that would have taken along what its bot submitted on its question: that comes
+/// home by itself, once.
+#[tokio::test]
+async fn what_a_bot_told_a_thread_that_is_stopped_comes_home_once() {
+    let host = Host::start().await;
+    // Its thread takes the answer into its running turn, and works on.
+    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
+    host.reply(&bot, "ADD Stops|CHATQ:which branch?;HOLD:stops").await;
+    let working = task(&host, &bot, "Stops", "working").await;
+    wait("the answer in the thread", async || {
+        let thread = history(&host, working["thread"].as_str()?).await;
+        thread.iter().any(|e| e["data"]["text"] == "Chat: which branch?").then_some(())
+    })
+    .await;
+    let conclusions = async || {
+        let chat = history(&host, &bot).await;
+        chat.into_iter().map(|e| e["data"]["conclusion"].clone()).filter(Value::is_object).collect::<Vec<_>>()
+    };
+    assert_eq!(conclusions().await, Vec::<Value>::new(), "it waits for the report");
+    host.call("stopWork", json!({"botId": bot, "taskId": id(&working)})).await;
+    said_in_chat(&host, &bot, "Chat: which branch?").await;
+    host.reply(&bot, "hello").await;
+    let came = conclusions().await;
+    assert_eq!(came.len(), 1, "{came:?}");
+    assert_eq!(came[0]["text"], "Chat: which branch?");
 }
 
 #[tokio::test]
@@ -4044,7 +4073,7 @@ async fn a_fork_answer_never_joins_a_reopened_thread_or_replays_after_restart() 
     host.restart(|_| {}).await;
     host.reply(&bot, "TELL Ship|check again|resume").await;
     result(&host, &bot, "Ship", "Heard check again").await;
-    wait("normal report", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
+    all_reports(&host, &bot, 2).await;
     let thread = done["thread"].as_str().unwrap();
     assert_eq!(concluded(&host, thread).await.len(), 0);
     assert!(!json!(history(&host, thread).await).to_string().contains("status please"));

@@ -13,7 +13,7 @@ private func message(_ id: String, kind: String, final: Bool? = nil, text: Strin
 @Test func onlyMessagesTheComputerHasCanBeQuoted() {
     #expect(message("u", kind: "user").isReplyable)
     #expect(message("a", kind: "agent", final: true).isReplyable)
-    #expect(!message("a", kind: "agent", final: false).isReplyable, "narration is trace")
+    #expect(!message("a", kind: "agent", final: false).isReplyable, "narration is a step, not a message")
     #expect(!message("n", kind: "notice").isReplyable)
     #expect(!message("local-x", kind: "user").isReplyable, "not on the computer yet")
     #expect(message("a", kind: "agent", final: true).replyQuote == ReplyQuote(id: "a", author: "b1", text: "Hello"))

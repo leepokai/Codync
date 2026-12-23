@@ -50,7 +50,7 @@ export function withOldCli(backend, env, dir) {
 }
 
 /** `text` at `home`/`relative`, folders made. */
-function put(home, relative, text) {
+export function put(home, relative, text) {
   const file = path.join(home, relative);
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, text);

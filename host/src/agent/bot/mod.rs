@@ -3,9 +3,9 @@
 //!
 //! Chat model (from Grok Bot): the chat only shows user messages, the *final*
 //! agent message of each turn, permission cards and notices. Narration between
-//! tool calls, thoughts, tool calls and plans are trace entries shown in the
-//! "full conversation" sheet, and surface live as the activity line and the
-//! working steps a chat unfolds.
+//! tool calls, thoughts, tool calls and plans are trace entries: kept but never
+//! shown as messages. They surface live as the activity line and the working
+//! steps a chat unfolds.
 //!
 //! Context (from Grok Bot too): the bot's instructions and memory are a frozen
 //! snapshot per session and compaction epoch (`context`), finished turns feed
@@ -924,10 +924,24 @@ impl Actor {
                 },
             }
         }
+        self.shut_down().await;
+    }
+
+    /// The actor's end: its agent stays in its shim for the next host, or stops here with what waits on it.
+    async fn shut_down(&mut self) {
         // First: what is let go below (its cards' requests) mustn't reach an agent that stays.
         let kept = self.leave_running().await;
+        if !kept {
+            // Before its conversation hears that the turn failed: a row there says that the next host goes on with it
+            // (`group::speak`).
+            self.forget_row();
+        }
         self.files.cancel();
-        self.hub.end_turn(&self.cfg.id);
+        // What its turn held goes with it. Not once the thread runs again already: the user wrote to its thread as this
+        // actor was on its way out, and the turn there by now is the next actor's.
+        if self.turn.is_some() || !self.hub.has_actor(&self.cfg.id) {
+            self.hub.end_turn(&self.cfg.id);
+        }
         self.complete_group(Err(anyhow!("bot shut down")));
         // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it. A kept agent's stay
         // open: its requests come back to them on the next host, and its calls wait on theirs across the restart.
@@ -941,9 +955,6 @@ impl Actor {
         }
         if let Some(c) = self.conn.take() {
             c.acp.kill().await;
-        }
-        if !kept {
-            self.forget_row();
         }
         // Unless the thread runs again already: the user wrote to its thread as this actor was on its way out.
         if self.cfg.is_thread() && !self.hub.has_actor(&self.cfg.id) {

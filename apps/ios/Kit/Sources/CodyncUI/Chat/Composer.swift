@@ -335,8 +335,11 @@ struct Composer: View {
             draft = model.composerDraft(for: draftKey)
         }
         .onChange(of: input.text) { old, new in
-            guard let place = input.edited(from: old, commands: capsuleCommands) else { return }
-            Analytics.shared.capture(.skillChipRemoved(place, old.count - new.count > 1 ? .several : .one))
+            let place = input.edited(from: old, commands: capsuleCommands)
+            // Saved in the same step, as the box is now. Saved as `new`, a capsule's rest (`/pd`) came back into the box
+            // from the store, which took the empty box in turn, and so on until SwiftUI stopped them.
+            model.setComposerDraft(draft, for: draftKey)
+            if let place { capsuleTaken(place, deleted: old.count - new.count > 1 ? .several : .one, rest: new) }
         }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }
@@ -345,7 +348,6 @@ struct Composer: View {
             dictation.stop()
             starting?.cancel()
         }
-        .onChange(of: draft) { _, value in model.setComposerDraft(value, for: draftKey) }
         // A queued message brought back here: its quote returns, and the box's outline flashes once.
         .onChange(of: model.lastRecall) { _, recall in
             guard let recall, recall.draftKey == draftKey else { return }
@@ -358,6 +360,15 @@ struct Composer: View {
         // Starting a command (a `/` that opens the list): list the computer's skills again.
         .onChange(of: slash?.query.isEmpty == true) { _, opened in
             if opened { Task { await model.refreshPlugins() } }
+        }
+    }
+
+    /// Reports a capsule Backspace took out whole, once the update is over: `rest` is the box's text as the key alone left it.
+    private func capsuleTaken(_ place: AnalyticsEvent.ChipPlace, deleted: AnalyticsEvent.ChipDeletion, rest: String) {
+        let key = draftKey
+        Task {
+            let cameBack = [draft, model.composerDraft(for: key)].contains(rest)
+            Analytics.shared.capture(.skillChipRemoved(place, deleted, cameBack ? .cameBack : .gone))
         }
     }
 

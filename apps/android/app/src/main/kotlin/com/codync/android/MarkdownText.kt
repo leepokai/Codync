@@ -40,6 +40,8 @@ import com.codync.android.core.MarkdownBlocks
 import com.codync.android.core.MarkdownBlocks.Block
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
+import org.commonmark.ext.autolink.AutolinkExtension
+import org.commonmark.ext.autolink.AutolinkType
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.node.Code
@@ -113,17 +115,28 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
     }
 }
 
-private val inlineParser = Parser.builder().extensions(listOf(StrikethroughExtension.create()))
+// Bare addresses become links through commonmark's autolink extension (addresses with a scheme only: no `www.` guesses
+// or mail), which leaves out trailing punctuation and unbalanced closing brackets, and nothing in code or a link's label.
+private val inlineParser = Parser.builder()
+    .extensions(listOf(StrikethroughExtension.create(), AutolinkExtension.builder().linkTypes(AutolinkType.URL).build()))
     .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
 
+/** What a tap on a reply's link does: one for a Markdown link, one for an address written out bare. */
+internal class MarkdownLinks(val markdown: LinkInteractionListener, val bare: LinkInteractionListener)
+
 /**
- * Opens a reply's link and records `link_opened` as `markdown` (iOS `trackedLinks(.markdown)`). With
- * no app for the link (no browser or mail app) the tap does nothing instead of crashing.
+ * Opens a reply's link and records `link_opened` as `markdown`, or `bare_url` for a bare address (iOS
+ * `MarkdownText`'s links). With no app for the link (no browser or mail app) the tap records
+ * `link_open_failed` instead of crashing.
  */
-@Composable private fun markdownLinks(): LinkInteractionListener {
+@Composable private fun markdownLinks(): MarkdownLinks {
     val uriHandler = LocalUriHandler.current
     return remember(uriHandler) {
-        LinkInteractionListener { val _ = runCatching { uriHandler.open((it as LinkAnnotation.Url).url, OutboundLink.Markdown) } }
+        fun opening(link: OutboundLink) = LinkInteractionListener {
+            val _ = runCatching { uriHandler.open((it as LinkAnnotation.Url).url, link) }
+                .onFailure { Analytics.capture(AnalyticsEvent.LinkOpenFailed(link)) }
+        }
+        MarkdownLinks(opening(OutboundLink.Markdown), opening(OutboundLink.BareUrl))
     }
 }
 
@@ -132,12 +145,12 @@ private fun isWebLink(destination: String) =
     listOf("http://", "https://", "mailto:").any { destination.startsWith(it, ignoreCase = true) }
 
 /**
- * Inline Markdown: links underlined (the theme is monochrome), inline code on a soft tint. Only web
- * and mail links stay links: a path on the computer can't open on the phone (#779).
+ * Inline Markdown: links and bare web addresses underlined (the theme is monochrome), inline code on
+ * a soft tint. Only web and mail links stay links: a path on the computer can't open on the phone (#779).
  */
-internal fun inline(source: String, codeTint: Color, onLink: LinkInteractionListener?): AnnotatedString {
+internal fun inline(source: String, codeTint: Color, onLink: MarkdownLinks?): AnnotatedString {
     // Inline only: indentation would otherwise read as a code block.
-    val inlineSource = source.lines().joinToString("\n") { it.trimStart() }
+    val inlineSource = MarkdownBareLinks.protect(source.lines().joinToString("\n") { it.trimStart() })
     val document = inlineParser.parse(inlineSource)
     if ("**" in inlineSource) MarkdownStrong.recover(document, inlineSource)
     return buildAnnotatedString {
@@ -151,7 +164,11 @@ internal fun inline(source: String, codeTint: Color, onLink: LinkInteractionList
             }
             if (style != null) pushStyle(style)
             val link = (node as? Link)?.destination?.takeIf(::isWebLink)
-            if (link != null) pushLink(LinkAnnotation.Url(link, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)), onLink))
+            if (link != null) {
+                // The autolink extension's link starts at the address itself, a Markdown one at its `[` or `<`.
+                val bare = node.sourceSpans.firstOrNull()?.let { inlineSource.startsWith("http", it.inputIndex, ignoreCase = true) } == true
+                pushLink(LinkAnnotation.Url(link, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)), if (bare) onLink?.bare else onLink?.markdown))
+            }
             when (node) {
                 is org.commonmark.node.Text -> append(node.literal)
                 is Code -> append(node.literal)

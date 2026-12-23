@@ -15,9 +15,9 @@ A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads the 
 
 ## Keeping the five runners busy
 
-The five are shared by every label: the iPhone's `xcode-27` runners and the `macos-*` ones were never more than five together, and with five at work the next job waits, whichever label it asks for. Waiting jobs get a runner in the order they were queued. So at night and on a release pull request:
+The five are shared by every label: the iPhone's `xcode-27` runners and the `macos-*` ones were never more than five together, and with five at work the next job waits, whichever label it asks for. GitHub picks among the waiting jobs in no order we can set (on 2026-12-23 a desktop shard went before iPhone shards that had waited ten minutes longer). So at night and on a release pull request:
 
-- **The nightly suites start together** (19:00 UTC). The builds, `iphone-reconnect`, the Kit tests and the desktop's host build take the five first, the iPhone's shards follow as each one ends, and the desktop's two shards fill the end. Two hours apart, as until 2026-12-23, three runners stood idle under the desktop suite and all five until the iPhone's began.
+- **The nightly suites start together** (19:00 UTC). The builds, `iphone-reconnect`, the Kit tests and the desktop's host build take the five first, and the shards of both suites follow as each one ends. Two hours apart, as until 2026-12-23, three runners stood idle under the desktop suite and all five until the iPhone's began.
 - **The iPhone's shards end together**: [split by measured time](phones-in-ci/even-shards.md).
 - **No more shards than that.** On the times of December 2026, 6 to 10 iPhone shards end the night or the release no sooner: each adds its setup, and the runners are full anyway.
 

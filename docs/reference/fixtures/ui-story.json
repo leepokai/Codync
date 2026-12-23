@@ -114,7 +114,39 @@
     "chatModel": true,
     "notificationLevels": true,
     "credentialsReset": true,
-    "mcpAccess": true
+    "mcpAccess": true,
+    "screen": {
+     "permissionApp": "Codync Screen",
+     "enabled": true,
+     "connected": true,
+     "platform": "macos",
+     "capture": true,
+     "input": true,
+     "userControl": true,
+     "agentBot": null,
+     "computerUse": true,
+     "viewers": 0,
+     "capabilities": [
+      {
+       "feature": "computerUse",
+       "level": "full",
+       "backend": "driver"
+      },
+      {
+       "feature": "remoteScreen",
+       "level": "full"
+      }
+     ],
+     "displays": [
+      {
+       "id": 1,
+       "name": "Built-in Retina Display",
+       "width": 3024,
+       "height": 1964,
+       "main": true
+      }
+     ]
+    }
    },
    "events": [
     {
@@ -178,7 +210,38 @@
        }
       ]
      },
-     "screen": null,
+     "screen": {
+      "permissionApp": "Codync Screen",
+      "enabled": true,
+      "connected": true,
+      "platform": "macos",
+      "capture": true,
+      "input": true,
+      "userControl": true,
+      "agentBot": null,
+      "computerUse": true,
+      "viewers": 0,
+      "capabilities": [
+       {
+        "feature": "computerUse",
+        "level": "full",
+        "backend": "driver"
+       },
+       {
+        "feature": "remoteScreen",
+        "level": "full"
+       }
+      ],
+      "displays": [
+       {
+        "id": 1,
+        "name": "Built-in Retina Display",
+        "width": 3024,
+        "height": 1964,
+        "main": true
+       }
+      ]
+     },
      "network": {
       "joined": true,
       "networks": [
@@ -372,7 +435,9 @@
      "chatModel": true,
      "notificationLevels": true,
      "credentialsReset": true,
-     "mcpAccess": true
+     "mcpAccess": true,
+     "minApp": "0.0.0",
+     "catchUp": 83
     },
     {
      "type": "entry",
@@ -1288,13 +1353,13 @@
        "status": "sent",
        "attachments": [
         {
-         "id": "file-chart",
+         "id": "00000000-0000-4000-8000-000000000001",
          "name": "weekly-pace.png",
          "size": 1075,
          "sha256": "401de44e49461b05ecebbef1bd46e4e139b8febc16062de5428cb83b06441518"
         },
         {
-         "id": "up-notes",
+         "id": "00000000-0000-4000-8000-000000000003",
          "name": "notes.md",
          "size": 2140
         }
@@ -1352,27 +1417,27 @@
        "author": "atlas",
        "files": [
         {
-         "id": "file-chart",
+         "id": "00000000-0000-4000-8000-000000000001",
          "name": "weekly-pace.png",
          "size": 1075,
          "sha256": "401de44e49461b05ecebbef1bd46e4e139b8febc16062de5428cb83b06441518"
         },
         {
-         "id": "file-totals",
+         "id": "00000000-0000-4000-8000-000000000002",
          "name": "weekly-totals.csv",
          "size": 57,
          "sha256": "3cbb4e277ff5b13c6234effebad31995e08cd32966d0bdc2aa4ebd3f6d338284",
          "preview": "text"
         },
         {
-         "id": "file-spec",
+         "id": "00000000-0000-4000-8000-000000000004",
          "name": "pace-format.pdf",
          "size": 184320,
          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
          "preview": "pdf"
         },
         {
-         "id": "file-talk",
+         "id": "00000000-0000-4000-8000-000000000005",
          "name": "summary.mp3",
          "size": 912384,
          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -4911,6 +4976,14 @@
      }
     },
     {
+     "method": "startCall",
+     "body": {},
+     "result": {
+      "instructions": "",
+      "tools": []
+     }
+    },
+    {
      "method": "usage",
      "body": {},
      "result": {
@@ -5537,7 +5610,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -5908,7 +5982,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -6263,7 +6338,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -6571,7 +6647,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -6823,7 +6900,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -7498,7 +7576,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -8909,9 +8988,172 @@
      }
     },
     {
+     "method": "workflowRun",
+     "body": {
+      "runId": "flow-run-11"
+     },
+     "result": {
+      "run": {
+       "id": "flow-run-12",
+       "number": 12,
+       "source": "schedule",
+       "status": "approval",
+       "startedAt": 1781686800000,
+       "graph": {
+        "nodes": [
+         {
+          "id": "start",
+          "kind": "trigger",
+          "at": {
+           "x": 80,
+           "y": 160
+          },
+          "locked": false,
+          "fields": {
+           "trigger": "schedule"
+          },
+          "schedule": {
+           "type": "cron",
+           "expression": "0 9 * * 1",
+           "timeZone": "UTC"
+          }
+         },
+         {
+          "id": "notes",
+          "kind": "agent",
+          "at": {
+           "x": 440,
+           "y": 140
+          },
+          "locked": false,
+          "fields": {
+           "botId": "relay",
+           "task": "Write the notes from what changed since the last release."
+          }
+         },
+         {
+          "id": "tests",
+          "kind": "condition",
+          "at": {
+           "x": 860,
+           "y": 150
+          },
+          "locked": false,
+          "fields": {
+           "op": "contains",
+           "value": "all tests pass"
+          }
+         },
+         {
+          "id": "ship",
+          "kind": "approval",
+          "at": {
+           "x": 1260,
+           "y": 60
+          },
+          "locked": false,
+          "fields": {
+           "question": "Ship it?"
+          }
+         },
+         {
+          "id": "told",
+          "kind": "output",
+          "at": {
+           "x": 1260,
+           "y": 300
+          },
+          "locked": false,
+          "fields": {
+           "target": "chat",
+           "botId": "scout"
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "start>notes:text",
+          "from": "start",
+          "to": "notes",
+          "type": "text"
+         },
+         {
+          "id": "notes>tests:text",
+          "from": "notes",
+          "to": "tests",
+          "type": "text"
+         },
+         {
+          "id": "tests.yes>ship:text",
+          "from": "tests",
+          "to": "ship",
+          "type": "text",
+          "branch": "yes"
+         },
+         {
+          "id": "tests.no>told:text",
+          "from": "tests",
+          "to": "told",
+          "type": "text",
+          "branch": "no"
+         }
+        ],
+        "strokes": []
+       },
+       "steps": [
+        {
+         "id": "step-notes",
+         "nodeId": "notes",
+         "kind": "agent",
+         "title": "Relay",
+         "attempt": 1,
+         "requestId": "",
+         "status": "done",
+         "input": "",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": 1781686980000,
+         "botId": "relay",
+         "output": "Weekly totals first, then the New Year week fix. All tests pass."
+        },
+        {
+         "id": "step-tests",
+         "nodeId": "tests",
+         "kind": "condition",
+         "title": "Condition",
+         "attempt": 1,
+         "requestId": "",
+         "status": "done",
+         "input": "",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": 1781686980000,
+         "branch": "yes"
+        },
+        {
+         "id": "step-ship",
+         "nodeId": "ship",
+         "kind": "approval",
+         "title": "Ship it?",
+         "attempt": 1,
+         "requestId": "",
+         "status": "approval",
+         "input": "Weekly totals first, then the New Year week fix. All tests pass.",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": null
+        }
+       ]
+      }
+     }
+    },
+    {
      "method": "readUpload",
      "body": {
-      "uploadId": "file-chart"
+      "uploadId": "00000000-0000-4000-8000-000000000001"
      },
      "result": {
       "data": "iVBORw0KGgoAAAANSUhEUgAAAeAAAAEYCAIAAAALd7K2AAAD+klEQVR4Ae3Bwa0TBwAFwMfT3tyROwLRgCtwAxF05I4Wccwp90Txogd/Zj6dP34GgD0NAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQjAH+E++PM9V7PW36VBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWDSEWDA/XHmeq/nLfw+GgAmNQBMagCY1AAwqQFgUgPApAaASUcA/oX748z1Xs9b+EcDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwv90fZ673et4CH0kDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwAdwfZ673et4C79MAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkIx/e/XHmeq/nLQD/RQPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADDpCPPujzPXez1vAZY0AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCMXuz/OXO/1vAXgz9IAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6dP542fe4fu3vwJA8vnL17zDkTf5/OVrAHifBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6W9bliRGO3U2jAAAAABJRU5ErkJggg==",
@@ -8921,7 +9163,7 @@
     {
      "method": "readUpload",
      "body": {
-      "uploadId": "up-notes"
+      "uploadId": "00000000-0000-4000-8000-000000000003"
      },
      "result": {
       "data": "QSBtYWRlLXVwIGZpbGUu",
@@ -8931,7 +9173,7 @@
     {
      "method": "readFile",
      "body": {
-      "fileId": "file-chart"
+      "fileId": "00000000-0000-4000-8000-000000000001"
      },
      "result": {
       "data": "iVBORw0KGgoAAAANSUhEUgAAAeAAAAEYCAIAAAALd7K2AAAD+klEQVR4Ae3Bwa0TBwAFwMfT3tyROwLRgCtwAxF05I4Wccwp90Txogd/Zj6dP34GgD0NAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQjAH+E++PM9V7PW36VBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWDSEWDA/XHmeq/nLfw+GgAmNQBMagCY1AAwqQFgUgPApAaASUcA/oX748z1Xs9b+EcDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwv90fZ673et4CH0kDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwAdwfZ673et4C79MAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkIx/e/XHmeq/nLQD/RQPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADDpCPPujzPXez1vAZY0AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCMXuz/OXO/1vAXgz9IAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6dP542fe4fu3vwJA8vnL17zDkTf5/OVrAHifBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6W9bliRGO3U2jAAAAABJRU5ErkJggg==",
@@ -8941,7 +9183,7 @@
     {
      "method": "readFile",
      "body": {
-      "fileId": "file-totals"
+      "fileId": "00000000-0000-4000-8000-000000000002"
      },
      "result": {
       "data": "d2VlayxkaXN0YW5jZSx0aW1lCjIwMjYtVzIzLDQyLjEsMzozMQoyMDI2LVcyNCwzOC42LDM6MTIK",
@@ -8951,7 +9193,7 @@
     {
      "method": "readFile",
      "body": {
-      "fileId": "file-spec"
+      "fileId": "00000000-0000-4000-8000-000000000004"
      },
      "result": {
       "data": "QSBtYWRlLXVwIGZpbGUu",
@@ -8961,7 +9203,7 @@
     {
      "method": "readFile",
      "body": {
-      "fileId": "file-talk"
+      "fileId": "00000000-0000-4000-8000-000000000005"
      },
      "result": {
       "data": "QSBtYWRlLXVwIGZpbGUu",
@@ -9141,7 +9383,39 @@
     "chatModel": true,
     "notificationLevels": true,
     "credentialsReset": true,
-    "mcpAccess": true
+    "mcpAccess": true,
+    "screen": {
+     "permissionApp": "Codync Screen",
+     "enabled": true,
+     "connected": true,
+     "platform": "macos",
+     "capture": true,
+     "input": true,
+     "userControl": true,
+     "agentBot": null,
+     "computerUse": true,
+     "viewers": 0,
+     "capabilities": [
+      {
+       "feature": "computerUse",
+       "level": "full",
+       "backend": "driver"
+      },
+      {
+       "feature": "remoteScreen",
+       "level": "full"
+      }
+     ],
+     "displays": [
+      {
+       "id": 1,
+       "name": "Built-in Retina Display",
+       "width": 3024,
+       "height": 1964,
+       "main": true
+      }
+     ]
+    }
    },
    "events": [
     {
@@ -9205,7 +9479,38 @@
        }
       ]
      },
-     "screen": null,
+     "screen": {
+      "permissionApp": "Codync Screen",
+      "enabled": true,
+      "connected": true,
+      "platform": "macos",
+      "capture": true,
+      "input": true,
+      "userControl": true,
+      "agentBot": null,
+      "computerUse": true,
+      "viewers": 0,
+      "capabilities": [
+       {
+        "feature": "computerUse",
+        "level": "full",
+        "backend": "driver"
+       },
+       {
+        "feature": "remoteScreen",
+        "level": "full"
+       }
+      ],
+      "displays": [
+       {
+        "id": 1,
+        "name": "Built-in Retina Display",
+        "width": 3024,
+        "height": 1964,
+        "main": true
+       }
+      ]
+     },
      "network": {
       "joined": true,
       "networks": [
@@ -9399,7 +9704,9 @@
      "chatModel": true,
      "notificationLevels": true,
      "credentialsReset": true,
-     "mcpAccess": true
+     "mcpAccess": true,
+     "minApp": "0.0.0",
+     "catchUp": 13
     },
     {
      "type": "entry",
@@ -10698,6 +11005,14 @@
      }
     },
     {
+     "method": "startCall",
+     "body": {},
+     "result": {
+      "instructions": "",
+      "tools": []
+     }
+    },
+    {
      "method": "usage",
      "body": {},
      "result": {
@@ -11297,7 +11612,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -11550,7 +11866,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,

@@ -82,8 +82,8 @@ class DetailScreensTest : Screens() {
     private companion object {
         val LIBRARY = """{"items": [
             {"kind": "artifact", "at": 1781686560000, "artifact": {"id": "pace-report", "botId": "atlas", "title": "Weekly pace report", "size": 18420}},
-            {"kind": "attachment", "at": 1781686200000, "entryId": "a1", "file": {"id": "${fileId("file-chart")}", "name": "weekly-pace.png", "size": 1041}},
-            {"kind": "file", "at": 1781599260000, "entryId": "a3", "file": {"id": "${fileId("file-totals")}", "name": "weekly-totals.csv", "size": 57, "sha256": ""}}]}"""
+            {"kind": "attachment", "at": 1781686200000, "entryId": "a1", "file": {"id": "00000000-0000-4000-8000-000000000001", "name": "weekly-pace.png", "size": 1041}},
+            {"kind": "file", "at": 1781599260000, "entryId": "a3", "file": {"id": "00000000-0000-4000-8000-000000000002", "name": "weekly-totals.csv", "size": 57, "sha256": ""}}]}"""
         const val MEMORIES = """{"sources": [{"folder": "/Users/demo/code/pace", "memory": "- Weeks are in UTC.", "notes": [
             {"file": "release.md", "description": "Release steps and where the checklist lives", "tokens": 140, "as": "projects/release.md"},
             {"file": "runner.md", "type": "user", "description": "Runs in the evening", "tokens": 60, "as": "user/runner.md", "imported": true}]}]}"""

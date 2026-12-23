@@ -16,8 +16,10 @@ const bots: SeedBot[] = [
   { id: 'pilot', name: 'Pilot', description: 'Runs the long jobs', avatarColor: 'brown', avatarShape: 'pebble', backend: 'codex', model: null, status: 'working', activity: 'Running npm test', startedAt: NOW - 6 * 60_000, unread: 0 },
 ]
 
-const chart = { id: 'file-chart', name: 'weekly-pace.png', size: 1075, sha256: '401de44e49461b05ecebbef1bd46e4e139b8febc16062de5428cb83b06441518' }
-const table = { id: 'file-totals', name: 'weekly-totals.csv', size: 57, sha256: '3cbb4e277ff5b13c6234effebad31995e08cd32966d0bdc2aa4ebd3f6d338284', preview: 'text' }
+/** A file's id, a UUID as the host gives it: the phones read no other. */
+const fileId = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`
+const chart = { id: fileId(1), name: 'weekly-pace.png', size: 1075, sha256: '401de44e49461b05ecebbef1bd46e4e139b8febc16062de5428cb83b06441518' }
+const table = { id: fileId(2), name: 'weekly-totals.csv', size: 57, sha256: '3cbb4e277ff5b13c6234effebad31995e08cd32966d0bdc2aa4ebd3f6d338284', preview: 'text' }
 
 const user = (id: string, botId: string, at: number, text: string, more: EntryData = {}): SeedEntry => ({ id, botId, kind: 'user', at, data: { text, status: 'sent', ...more } })
 const agent = (id: string, botId: string, at: number, text: string, more: EntryData = {}): SeedEntry => ({ id, botId, kind: 'agent', at, data: { text, final: true, author: botId, ...more } })
@@ -55,9 +57,9 @@ console.log(weeks['2026-W24'].distance)
 That is the whole format.`
 
 const atlas: SeedEntry[] = [
-  user('a1', 'atlas', 50, 'Write up the pace format, with this chart.', { attachments: [chart, { id: 'up-notes', name: 'notes.md', size: 2_140 }] }),
+  user('a1', 'atlas', 50, 'Write up the pace format, with this chart.', { attachments: [chart, { id: fileId(3), name: 'notes.md', size: 2_140 }] }),
   agent('a2', 'atlas', 49, guide, { reactions: ['👍'], botReactions: [{ bot: 'scout', emoji: '🎉' }, { bot: 'relay', emoji: '🎉' }] }),
-  agent('a3', 'atlas', 47, 'The chart as I drew it, and the numbers behind it.', { files: [chart, table, { id: 'file-spec', name: 'pace-format.pdf', size: 184_320, sha256: 'a'.repeat(64), preview: 'pdf' }, { id: 'file-talk', name: 'summary.mp3', size: 912_384, sha256: 'b'.repeat(64), playsInChat: true }] }),
+  agent('a3', 'atlas', 47, 'The chart as I drew it, and the numbers behind it.', { files: [chart, table, { id: fileId(4), name: 'pace-format.pdf', size: 184_320, sha256: 'a'.repeat(64), preview: 'pdf' }, { id: fileId(5), name: 'summary.mp3', size: 912_384, sha256: 'b'.repeat(64), playsInChat: true }] }),
   agent('a4', 'atlas', 45, 'And the page itself.', { artifact: { id: 'pace-report', title: 'Weekly pace report', updatedAt: 0 } }),
   user('a5', 'atlas', 12, 'Say what happens to a bad date.', { replyTo: { id: 'a2', author: 'atlas', text: 'A bad date throws.', part: true } }),
   agent('a6', 'atlas', 11, 'It throws a `RangeError` with the date in it.'),
@@ -118,8 +120,8 @@ export const computers: [DemoComputer, DemoComputer] = [
 
 /** The bytes of a file in these chats, as the host reads it out. */
 export const files: Record<string, string> = {
-  'file-chart': 'iVBORw0KGgoAAAANSUhEUgAAAeAAAAEYCAIAAAALd7K2AAAD+klEQVR4Ae3Bwa0TBwAFwMfT3tyROwLRgCtwAxF05I4Wccwp90Txogd/Zj6dP34GgD0NAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQjAH+E++PM9V7PW36VBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWDSEWDA/XHmeq/nLfw+GgAmNQBMagCY1AAwqQFgUgPApAaASUcA/oX748z1Xs9b+EcDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwv90fZ673et4CH0kDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwAdwfZ673et4C79MAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkIx/e/XHmeq/nLQD/RQPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADDpCPPujzPXez1vAZY0AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCMXuz/OXO/1vAXgz9IAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6dP542fe4fu3vwJA8vnL17zDkTf5/OVrAHifBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6W9bliRGO3U2jAAAAABJRU5ErkJggg==',
-  'file-totals': 'd2VlayxkaXN0YW5jZSx0aW1lCjIwMjYtVzIzLDQyLjEsMzozMQoyMDI2LVcyNCwzOC42LDM6MTIK',
+  [chart.id]: 'iVBORw0KGgoAAAANSUhEUgAAAeAAAAEYCAIAAAALd7K2AAAD+klEQVR4Ae3Bwa0TBwAFwMfT3tyROwLRgCtwAxF05I4Wccwp90Txogd/Zj6dP34GgD0NAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQjAH+E++PM9V7PW36VBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWDSEWDA/XHmeq/nLfw+GgAmNQBMagCY1AAwqQFgUgPApAaASUcA/oX748z1Xs9b+EcDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwv90fZ673et4CH0kDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwAdwfZ673et4C79MAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkIx/e/XHmeq/nLQD/RQPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADDpCPPujzPXez1vAZY0AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCMXuz/OXO/1vAXgz9IAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6dP542fe4fu3vwJA8vnL17zDkTf5/OVrAHifBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6W9bliRGO3U2jAAAAABJRU5ErkJggg==',
+  [table.id]: 'd2VlayxkaXN0YW5jZSx0aW1lCjIwMjYtVzIzLDQyLjEsMzozMQoyMDI2LVcyNCwzOC42LDM6MTIK',
 }
 
 /** The artifact's page, and its SHA-256, which the app checks. */

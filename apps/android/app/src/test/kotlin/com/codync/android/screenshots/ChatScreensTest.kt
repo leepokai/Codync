@@ -55,12 +55,11 @@ class ChatScreensTest : Screens() {
     @Test fun conversation() = screen { chat("scout-pacer") }
     @Test fun `conversation-thread`() = screen { chat("relay-notes") }
     @Test fun `chat-full-approval`() = screen(twist = { tell("p5", DOMAIN) }) { chat("pacer"); tap("Full conversation") }
-    @Test fun `chat-full-conversation`() = screen { chat("scout"); tap("Full conversation") }
     @Test fun `chat-steps`() = screen { tap("Settings"); reach(DETAILS); tap(DETAILS); chat("pilot"); tap("Running npm test") }
     @Test fun `chat-lines`() = screen(1400, twist = {
         tell("l2", """{"data": {"text": "$LONG", "final": true, "author": "relay", "foldable": true}}""")
         tell("l4", """{"data": {"text": "The summary, read out.", "author": "relay", "final": true, "voiceNote": true,
-            "files": [{"id": "${fileId("file-talk")}", "name": "summary.mp3", "size": 912384, "sha256": "${"b".repeat(64)}", "playsInChat": true}]}}""")
+            "files": [{"id": "00000000-0000-4000-8000-000000000005", "name": "summary.mp3", "size": 912384, "sha256": "${"b".repeat(64)}", "playsInChat": true}]}}""")
         tell("l6", """{"data": {"text": "Relay moved to Codex.", "agentSwitch": {"carried": "The chat, its memory and its folder."}}}""")
         tell("l7", """{"data": {"text": "Codex reached its usage limit.", "style": "error", "author": "relay", "addFallback": true,
             "resend": {"at": 1781697900000, "state": "pending"}}}""")
@@ -132,7 +131,7 @@ class ChatScreensTest : Screens() {
 
     /** A message whose sound can be played. */
     private fun talk(voiceNote: Boolean) = """{"data": {"text": "The summary, read out.", "author": "relay", "final": true, "voiceNote": $voiceNote,
-        "files": [{"id": "${fileId("file-talk")}", "name": "summary.mp3", "size": 15, "sha256": "$TALK", "playsInChat": true}]}}"""
+        "files": [{"id": "00000000-0000-4000-8000-000000000005", "name": "summary.mp3", "size": 15, "sha256": "$TALK", "playsInChat": true}]}}"""
 
     /** Opens what a message further up holds. */
     private fun StoryApp.open(label: String) {

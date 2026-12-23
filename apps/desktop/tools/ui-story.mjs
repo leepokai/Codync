@@ -11,7 +11,7 @@ const load = async (path) => (await runnerImport(join(root, path), { root, confi
 
 /** Every method a phone reads with, once per thing it can ask it about. */
 const questions = ({ bots, threads, plans, files, notes, hooks, connectors, skills, offered, workflows, runs }) => [
-  ...['accessRequests', 'agentGear', 'botComputers', 'cloudStatus', 'composioStatus', 'composioToolkits', 'connectors', 'credentialLogins', 'credentialStatus', 'devices', 'lastPlainThread', 'listDirs', 'marketConnectors', 'marketSkills', 'mcpClients', 'memoryImportSources', 'networkView', 'olderThreads', 'pairingRequests', 'rewindPoint', 'routineSchedule', 'screenStatus', 'skills', 'usage', 'voiceStatus', 'workflows'].map((method) => [method, {}]),
+  ...['accessRequests', 'agentGear', 'botComputers', 'cloudStatus', 'composioStatus', 'composioToolkits', 'connectors', 'credentialLogins', 'credentialStatus', 'devices', 'lastPlainThread', 'listDirs', 'marketConnectors', 'marketSkills', 'mcpClients', 'memoryImportSources', 'networkView', 'olderThreads', 'pairingRequests', 'rewindPoint', 'routineSchedule', 'screenStatus', 'skills', 'startCall', 'usage', 'voiceStatus', 'workflows'].map((method) => [method, {}]),
   ...['claude', 'codex'].flatMap((backend) => ['agentInstall', 'agentMcp', 'agentModels'].map((method) => [method, { backend }])),
   ...bots.filter((bot) => bot.kind !== 'group').flatMap(({ id }) => [['botSandbox', { botId: id }], ['library', { botId: id }], ['memory', { botId: id }], ['routines', { botId: id }]]),
   ...bots.map(({ id }) => ['history', { botId: id }]),
@@ -55,7 +55,7 @@ async function story() {
       const events = await said(host)
       const bots = events.flatMap((event) => (event.type === 'bot' ? [event.bot] : []))
       const tasks = bots.flatMap((bot) => bot.work)
-      const ids = async (method, list = 'items', key = 'id') => (await host.call(method, {}))[list].map((item) => item[key])
+      const ids = async (method, list = 'items', key = 'id', body = {}) => (await host.call(method, body))[list].map((item) => item[key])
       const memories = await Promise.all(bots.filter((bot) => bot.kind !== 'group').map(({ id }) => host.call('memory', { botId: id })))
       const routines = (await host.call('routines', {})).routines.filter(({ botId }) => bots.some(({ id }) => id === botId))
       const workflows = await ids('workflows', 'workflows')
@@ -71,12 +71,14 @@ async function story() {
         offered: await ids('marketSkills', 'items', 'source'),
         workflows,
         // One run is told in full: the one waiting for the user.
-        runs: workflows.length ? [(await host.call('workflowRun', {})).run.id] : [],
+        runs: (await Promise.all(workflows.map((id) => ids('workflowRuns', 'runs', 'id', { id })))).flat(),
       })
       const answers = []
       for (const [method, body] of asked) answers.push({ method, body, result: await host.call(method, body) })
-      // A phone is never too old for this host.
-      computers.push({ hello: { ...(await host.call('hello', {})), minApp: '0.0.0' }, events, answers })
+      // What only the phones read. They are never too old for this host.
+      const hello = { minApp: '0.0.0', screen: await host.call('screenStatus', {}) }
+      for (const { method, result } of answers) if (method === 'memory') result.files.cap = 2_000
+      computers.push({ hello: { ...(await host.call('hello', {})), ...hello }, events: events.map((event) => (event.type === 'hello' ? { ...event, ...hello, catchUp: events.length - 1 } : event)), answers })
     }
     return { now: screens.NOW, computers }
   } finally {

@@ -7,7 +7,6 @@ import com.codync.android.core.PlayedComputer
 import com.codync.android.text
 import java.io.File
 import java.util.Base64
-import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -31,9 +30,6 @@ internal object Story {
     }
 }
 
-/** The id the story's file [name] has here. */
-internal fun fileId(name: String) = UUID.nameUUIDFromBytes(name.toByteArray()).toString()
-
 /** For [StoryComputer.tell]: a bot whose own agent is at its limit, so it answers on its first fallback. */
 internal const val ON_FALLBACK = """{"agentStep": {"step": 1, "agent": "codex", "since": 1781688000000, "reason": "usageLimit",
     "headRest": {"until": 1781697900000, "reason": "usageLimit"}}, "resting": [{"agent": "claude", "until": 1781697900000, "reason": "usageLimit"}]}"""
@@ -46,19 +42,11 @@ internal const val SCREEN = """{"screen": {"enabled": true, "connected": true, "
 /** A host method the app called, and what with. */
 internal data class Question(val method: String, val body: JsonObject)
 
-/**
- * One computer of the story as the app's encrypted channel meets it: an id and a key that belong together, and UUIDs for its
- * files (the app takes no others), in place of the story's plain words.
- */
+/** The computer and its test key must have matching ids. */
 internal class StoryComputer(story: JsonObject, override val seed: ByteArray) : PlayedComputer {
     private val side = HostSide(seed)
     private val said = run {
-        val files = story.getValue("answers").jsonArray.mapNotNull { answer ->
-            val body = answer.jsonObject.getValue("body").jsonObject
-            body.text("uploadId") ?: body.text("fileId")
-        }
-        val ids = files.associate { JsonPrimitive(it) to JsonPrimitive(fileId(it)) } +
-            (story.getValue("hello").jsonObject.getValue("computerId") to JsonPrimitive(side.computerId))
+        val ids = mapOf(story.getValue("hello").jsonObject.getValue("computerId") to JsonPrimitive(side.computerId))
         story.mapValues { (_, value) -> value.replacing(ids) }
     }
     private var hello = JsonObject(said.getValue("hello").jsonObject + mapOf(

@@ -5,6 +5,7 @@
 //   problem()                         why this computer can't run it, else null
 //   exists(device), serialOf(device)  whether it was made; its adb serial or udid while it runs, else null
 //   start(device, { window })         boots it, made first when missing, and returns its serial once it has booted
+//                                     (the iPhone's also takes what its iOS runs with: startSimulator)
 //   stop(device), remove(device)      false when there was nothing to stop or delete
 // A `device` is the phone's own name for a sandbox's: the prefix, then the sandbox's name.
 import { realpathSync } from 'node:fs'

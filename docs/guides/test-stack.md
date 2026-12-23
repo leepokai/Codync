@@ -300,6 +300,8 @@ a hostile author: that is the [security check](security-check.md)'s job. `pr-gat
 PR, and `--require-proven` (the [review shortcut](issue-pr-review.md#merging-a-pull-request-itself)) accepts only a proven one.
 `node tools/pr-prove-test.mjs` tests the script.
 
+**A fix inside a pull request that isn't titled `fix:`** is one the check never sees: from 2026-12-16 to 12-23 at least 6 of 81 `feat`, `refactor` and `perf` pull requests carried a fix of a bug already on `dev`, and two of them had such a fix with no test CI runs before a merge (#1382, #1497). Such a fix gets a `fix:` pull request of its own; when it can't stand alone, the pull request's Evidence has a row "Also fixes: <bug>" with the test that fails without it, or why no test can.
+
 ### macOS only on release pull requests
 
 macOS runners are scarce (five at once, queues of an hour or more) and [after-code-change](after-code-change.md) already walks a change on a Mac, so a pull request into `dev`, ours or a contributor's, runs Linux and Windows jobs only, except the iPhone's unit tests on its [final run](pr-loops.md#the-iphones-unit-tests-at-the-final-gate). A release pull request into `main` (the `release-pr` workflow's, [GitHub releases](development.md#github-releases)) runs everything, macOS included, so some macOS breakage shows only there. No label turns it on earlier. What a pull request into `dev` no longer runs:

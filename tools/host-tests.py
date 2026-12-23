@@ -15,6 +15,7 @@ tree has no record: --check SHA exits 0 when it has one or SHA changes nothing u
 """
 
 import argparse
+import os
 import pathlib
 import re
 import shutil
@@ -148,6 +149,9 @@ def main():
         return
     if not shutil.which("cargo-nextest") and subprocess.run(["cargo", "nextest", "--version"], capture_output=True).returncode:
         sys.exit("host-tests: cargo-nextest is missing: cargo install cargo-nextest --locked")
+    # Its turn with this computer's other heavy work; its place is free again when this process ends.
+    queue = pathlib.Path(__file__).resolve().with_name("work-queue.mjs")
+    subprocess.run(["node", "--disable-warning=ExperimentalWarning", queue, "take", "--for", str(os.getpid()), "--label", "host tests"], cwd=ROOT, check=True)
     code = subprocess.run(cmd, cwd=ROOT / "host").returncode
     if code:
         sys.exit(code)

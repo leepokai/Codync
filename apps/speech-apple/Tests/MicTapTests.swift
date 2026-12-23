@@ -1,6 +1,6 @@
 import AVFoundation
 import Testing
-@testable import CodyncUI
+@testable import CodyncSpeech
 
 /// A microphone tap runs at the rate the hardware runs at: after the route changed while a reply was read aloud,
 /// the node still names the old rate, and a tap at it ends the app. Formats only, no audio engine or session

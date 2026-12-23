@@ -33,24 +33,22 @@ extension SpeechLanguage {
         let analyzer = SpeechAnalyzer(modules: [module], options: .init(priority: .userInitiated, modelRetention: .lingering))
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module], considering: MicTap.format)
         else { throw SpeechFailure.language }
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { try await Self.read(module, heard) }
-            group.addTask {
-                let (inputs, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
-                try await analyzer.prepareToAnalyze(in: format)
-                try await analyzer.start(inputSequence: inputs)
-                let converter = format == MicTap.format ? nil : AVAudioConverter(from: MicTap.format, to: format)
-                for await pcm in sound {
-                    guard let heard = MicTap.buffer(pcm), let buffer = converter == nil ? heard : converter?.converted(heard)
-                    else { continue }
-                    input.yield(AnalyzerInput(buffer: buffer))
-                }
-                input.finish()
-                if Task.isCancelled { return await analyzer.cancelAndFinishNow() }
-                try await analyzer.finalizeAndFinishThroughEndOfInput()
-            }
-            try await group.waitForAll()
+        try await runTogether(reading: { try await Self.read(module, heard) }, feeding: { try await Self.feed(sound, to: analyzer, in: format) })
+    }
+
+    private static func feed(_ sound: AsyncStream<Data>, to analyzer: SpeechAnalyzer, in format: AVAudioFormat) async throws {
+        let (inputs, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        try await analyzer.prepareToAnalyze(in: format)
+        try await analyzer.start(inputSequence: inputs)
+        let converter = format == MicTap.format ? nil : AVAudioConverter(from: MicTap.format, to: format)
+        for await pcm in sound {
+            guard let heard = MicTap.buffer(pcm), let buffer = converter == nil ? heard : converter?.converted(heard)
+            else { continue }
+            input.yield(AnalyzerInput(buffer: buffer))
         }
+        input.finish()
+        if Task.isCancelled { return await analyzer.cancelAndFinishNow() }
+        try await analyzer.finalizeAndFinishThroughEndOfInput()
     }
 
     private static func read(_ module: some SpeechModule, _ heard: @Sendable (SpeechResult) -> Void) async throws {
@@ -62,5 +60,16 @@ extension SpeechLanguage {
             }
             heard(SpeechResult(text: String(text.characters), isFinal: result.isFinal))
         }
+    }
+}
+
+/// Reads a recognizer's results to their end while its sound is fed. Once the results end, or one of the two fails, the
+/// other stops at once: sound comes for as long as the microphone is open.
+func runTogether(reading: @escaping @Sendable () async throws -> Void, feeding: @escaping @Sendable () async throws -> Void) async throws {
+    try await withThrowingTaskGroup(of: Bool.self) { group in
+        group.addTask { try await reading(); return true }
+        group.addTask { try await feeding(); return false }
+        while let isOver = try await group.next(), !isOver {}
+        group.cancelAll()
     }
 }

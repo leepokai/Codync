@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { hidingCalls } from '@shared/calls'
 import { canRecall } from '@shared/recall'
 import { isWorking, quoteOf, type Entry, type ReplyQuote } from '@shared/models'
@@ -8,6 +8,7 @@ import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { afterExit } from '../../lib/exit-delay'
 import { messagePreview } from '../../lib/message-preview'
+import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { ComposerReveal } from './Composer'
 import { waitingMessages } from './queued-messages'
@@ -27,17 +28,43 @@ export function QueuedMessages({ botId, restoreReply }: { botId: string; restore
   const rows = useLeaving(waiting)
   const list = useRevealSent(waiting.at(-1), store.lastSentNonce)
   const tray = usePresence(waiting.length > 0, EXIT_MS)
+  const tr = useTr()
+  const [edge, setEdge] = useState<'fits' | 'more' | 'end'>('fits')
+  useLayoutEffect(() => {
+    const el = list.current
+    if (!el) return
+    const measure = () => {
+      const range = el.scrollHeight - el.clientHeight
+      setEdge(range <= 1 ? 'fits' : el.scrollTop < range - 1 ? 'more' : 'end')
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    observer.observe(el.firstElementChild!)
+    el.addEventListener('scroll', measure)
+    return () => {
+      observer.disconnect()
+      el.removeEventListener('scroll', measure)
+    }
+  }, [list, tray.mounted])
+  const count = `${tr('Queued')} · ${waiting.length}`
   const actions = store.hostSupported
   const edits = canRecall(store.hostVersion?.version)
   if (!tray.mounted) return null
   return (
     <div className={`queued-tray ${tray.shown ? 'shown' : ''}`} inert={waiting.length === 0}>
       <div>
-        <div ref={list} className="queued-list" role="list" aria-label="Queued messages">
-          {rows.map(({ entry, leaving }) => (
-            <QueuedRow key={entry.id} entry={entry} leaving={leaving} actions={actions}
-              edit={edits ? () => store.recallQueued(entry, { draftKey: botId, restoreReply }) : null} />
-          ))}
+        {edge !== 'fits' && (
+          <HStack justify="center" className="queued-count" aria-hidden>
+            <Text size="caption" tone="secondary">{count}{edge === 'more' ? ' ↓' : ''}</Text>
+          </HStack>
+        )}
+        <div ref={list} className="queued-list">
+          <div role="list" aria-label={count}>
+            {rows.map(({ entry, leaving }) => (
+              <QueuedRow key={entry.id} entry={entry} leaving={leaving} actions={actions}
+                edit={edits ? () => store.recallQueued(entry, { draftKey: botId, restoreReply }) : null} />
+            ))}
+          </div>
         </div>
       </div>
     </div>

@@ -73,6 +73,7 @@ onFlowComplete:
       FILL: "25"
 - assertVisible: "Waiting 1"
 - assertVisible: "Queue a message for.*"
+- assertVisible: "Queued · 25 ↓"
 - takeScreenshot: queue-long
 - repeat:
     while:
@@ -105,3 +106,5 @@ onFlowComplete:
 - inputText: "typed here"
 - tapOn: "Send"
 - assertVisible: "typed here"
+- assertVisible: "Queued · 26"
+- assertNotVisible: "Queued · 26 ↓"

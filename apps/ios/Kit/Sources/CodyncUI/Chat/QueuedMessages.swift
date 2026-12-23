@@ -10,7 +10,25 @@ struct QueuedMessages: View {
     @Environment(\.workThread) private var thread
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var edges: Edge.Set = []
+
     var body: some View {
+        VStack(spacing: 0) {
+            if !edges.isEmpty {
+                let count = "\(L10n.tr("Queued")) · \(entries.count)"
+                Text(count + (edges.contains(.bottom) ? " ↓" : ""))
+                    .font(.caption)
+                    .foregroundStyle(Palette.secondary)
+                    .padding(.top, 4)
+            }
+            list
+        }
+        .background(Palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: entries.map(\.id))
+    }
+
+    private var list: some View {
         // A long queue scrolls, so every row stays in reach and the chat keeps its room.
         ScrollViewReader { proxy in
             CappedHeight(max: 190) {
@@ -22,6 +40,15 @@ struct QueuedMessages: View {
                     }
                     .padding(.vertical, 2)
                 }
+                .onScrollGeometryChange(for: Edge.Set.self) { geometry in
+                    guard geometry.contentSize.height > geometry.containerSize.height + 1 else { return [] }
+                    var hidden: Edge.Set = []
+                    if geometry.visibleRect.minY > 1 { hidden.insert(.top) }
+                    if geometry.visibleRect.maxY < geometry.contentSize.height - 1 { hidden.insert(.bottom) }
+                    return hidden
+                } action: { _, now in
+                    edges = now
+                }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
             }
@@ -31,9 +58,6 @@ struct QueuedMessages: View {
                 withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { proxy.scrollTo(newest.id, anchor: .bottom) }
             }
         }
-        .background(Palette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .animation(Motion.reduced(Motion.layout, reduceMotion), value: entries.map(\.id))
     }
 
     private func row(_ entry: Entry) -> some View {

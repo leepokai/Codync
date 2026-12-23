@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { drawnFrom } from './changed.mjs'
+import { drawnFrom, git } from './changed.mjs'
 import { pair } from './pair.mjs'
 import { PNG } from './png.mjs'
 import { different, headline, marked, marker, platforms, screenOf, themeOf } from './report.mjs'
@@ -33,7 +33,7 @@ const pairs = join(out, 'pairs')
 rmSync(out, { recursive: true, force: true })
 mkdirSync(pairs, { recursive: true })
 
-const head = gh('pr', 'view', pr, '--json', 'headRefOid', '--jq', '.headRefOid')
+const { headRefOid: head, baseRefOid: base } = JSON.parse(gh('pr', 'view', pr, '--json', 'headRefOid,baseRefOid'))
 
 /** The folders of the reports CI made of the pull request's head. */
 function fromCi() {
@@ -64,11 +64,15 @@ function open(dir) {
   })
   return { ...report, changed, dir }
 }
-/** A report made here, which answers for its platform by what it was drawn from: that must be what the head has. */
+/** A report made here, which answers for its platform by what it was drawn from: both sides must match the PR. */
 async function made(dir) {
   const report = open(dir)
-  const from = drawnFrom(await import(`./${report.platform}.mjs`), head)
+  const app = await import(`./${report.platform}.mjs`)
+  const from = drawnFrom(app, head)
   if (report.from !== from) throw new Error(`${dir} was drawn from other files than the pull request's: commit, push, then run.mjs ${report.platform} again`)
+  if (!/^[a-f0-9]{40}$/.test(report.before) || drawnFrom(app, report.before) !== drawnFrom(app, git('merge-base', head, base))) {
+    throw new Error(`${dir} was drawn against another base: fetch origin, then run.mjs ${report.platform} again`)
+  }
   return { ...report, digest: from }
 }
 

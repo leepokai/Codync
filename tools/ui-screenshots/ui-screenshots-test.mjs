@@ -97,7 +97,7 @@ const args = process.argv.slice(2), line = args.join(' '), dir = process.env.GH_
 const input = args.includes('--input') ? readFileSync(0, 'utf8') : undefined
 appendFileSync(dir + '/calls.jsonl', JSON.stringify({ args, input }) + '\\n')
 const answer = (name, otherwise) => process.stdout.write(existsSync(dir + '/' + name) ? readFileSync(dir + '/' + name, 'utf8') : otherwise)
-if (args[0] === 'pr' && args[1] === 'view') answer('head', 'a'.repeat(40))
+if (args[0] === 'pr' && args[1] === 'view') answer('head', JSON.stringify({ headRefOid: 'a'.repeat(40) }))
 else if (args[0] === 'pr' && args[1] === 'comment' && args.includes('--attach') && process.env.NO_UPLOAD) process.exit(1)
 else if (args[0] === 'pr' && args[1] === 'comment') answer('url', 'https://github.com/o/r/pull/7#issuecomment-9')
 else if (args[0] === 'run' && args[1] === 'download') cpSync(dir + '/' + args[args.indexOf('--name') + 1], args[args.indexOf('--dir') + 1], { recursive: true })
@@ -192,11 +192,12 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
 
   // A report made here answers by what it was drawn from, also when no screen changed, and only while the head has the same.
   const head = execFileSync('git', ['-C', import.meta.dirname, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-  const commits = { from: drawnFrom(await import('./desktop.mjs'), head) }
+  const commits = { before: head, from: drawnFrom(await import('./desktop.mjs'), head) }
   const made = (after, more = commits) => compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(400, 400, after) }, { commits: more }).out
-  const here = (...args) => run('post.mjs', ['7', '--from', ...args], { head })
+  const here = (...args) => run('post.mjs', ['7', '--from', ...args], { head: JSON.stringify({ headRefOid: head, baseRefOid: head }) })
   assert.match(here(made([[1, 1]])).stdout, /1 screens changed/)
   assert.match(here(made([[1, 1]], { from: null })).stderr, /was drawn from other files than the pull request's/)
+  assert.match(here(made([], { ...commits, before: '4b825dc642cb6eb9a060e54bf8d69288fbee4904' })).stderr, /another base/)
   for (const [out, args, says] of [[made([[1, 1]]), ['--meant', '*: new sides'], /new sides[^]*Desktop screens: 1 changed, 0 the same/], [made([]), [], /No screen changed[^]*Desktop screens: none changed, 1 the same/]]) {
     const { calls } = here(out, ...args)
     const call = calls.find(({ args }) => args[0] === 'pr' && args[1] === 'comment').args

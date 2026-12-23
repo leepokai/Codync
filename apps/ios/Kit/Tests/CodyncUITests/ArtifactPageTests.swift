@@ -31,10 +31,13 @@ private let homeIndicator: CGFloat = 34
 @MainActor private final class Viewer {
     static let height = 844.0
     let page = ArtifactPage()
+    private let coordinator = ArtifactWebView.Coordinator()
     private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: height))
 
     init(under cover: ArtifactPage.Cover?) {
         page.cover = cover
+        page.navigationDelegate = coordinator
+        coordinator.origin = ArtifactWebView.origin("test")?.host
         let controller = UIViewController()
         controller.view = page
         controller.additionalSafeAreaInsets.bottom = homeIndicator
@@ -146,6 +149,16 @@ private extension ArtifactPage.Cover {
     viewer.page.cover = .init(bottom: 144, keyboard: 280)
     #expect(await until { await viewer.number(place) == whole - 44 - 280 })
     #expect(viewer.page.scrollView.adjustedContentInset.bottom == 0, "no room left of the field's")
+}
+
+/// A picture that is slow to come holds up a page's load, and the page is told of the box all the same.
+@MainActor @Test(.timeLimit(.minutes(1))) func aPageStillLoadingKeepsClearOfTheMessageBox() async throws {
+    let viewer = Viewer(under: .folded)
+    try await viewer.load("", style: "")
+    viewer.page.load("<!doctype html><style>#last { position: fixed; bottom: 0 }</style><button id=last>Last</button><img src='https://192.0.2.1/'>",
+                     at: ArtifactWebView.origin("test"))
+    viewer.page.cover = .open
+    #expect(await viewer.shows("last", 144))
 }
 
 /// By `env()` a page that asks for the whole screen (`viewport-fit=cover`) keeps clear of its Home indicator, which the

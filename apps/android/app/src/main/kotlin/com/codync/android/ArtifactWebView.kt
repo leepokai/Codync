@@ -74,8 +74,8 @@ private class ArtifactView(context: Context, id: String, interactive: Boolean, o
                 return true
             }
 
-            // What the page was told while it still loaded went nowhere.
-            override fun onPageFinished(view: WebView, url: String?) = tellCovered()
+            // What was said before the page came went nowhere.
+            override fun onPageCommitVisible(view: WebView, url: String?) = tellCovered()
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 gone()

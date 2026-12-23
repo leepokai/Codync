@@ -42,8 +42,8 @@ final class ArtifactPage: WKWebView {
         loadHTMLString(html, baseURL: origin)
     }
 
-    /// Says to the page how much of its end to keep clear: as that changes, and once the page has loaded, since what it was
-    /// told while it still loaded went nowhere.
+    /// Says to the page how much of its end to keep clear: as that changes, and as a page comes, since what was said before
+    /// went to the one it replaces.
     func tellBottom() {
         guard cover != nil else { return }
         evaluateJavaScript("postMessage('codync-bottom:\(bottom)', '*')")

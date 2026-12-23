@@ -51,7 +51,7 @@ struct ArtifactWebView: UIViewRepresentable {
             decisionHandler(policy(for: action))
         }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation?) {
             (webView as? ArtifactPage)?.tellBottom()
         }
 

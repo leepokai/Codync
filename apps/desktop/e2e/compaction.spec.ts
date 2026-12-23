@@ -333,6 +333,10 @@ test('under Compact while idle its time and size are the recommended ones with t
     // The size the same way, in the sizes the window has; a small one says it doesn't pay.
     await size.click()
     await expect(recommended).toContainText(advice.size.reason)
+    // This menu is longer than its room: it scrolls, and still draws the lines around its sizes.
+    const sizes = page.locator('.menu-panel').filter({ has: page.locator('.menu-row', { hasText: 'Custom size…' }) })
+    expect(await sizes.evaluate((el) => el.scrollHeight > el.clientHeight), 'the menu scrolls').toBe(true)
+    expect(await sizes.locator('.menu-divider').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height > 0))).toEqual([true, true])
     await menuRow(page, /^200K$/).click()
     await expect.poll(own).toEqual([5, 200_000])
     await menu.click()

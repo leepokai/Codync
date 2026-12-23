@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, typeMessage } from './sandbox.ts'
+import { api, attach, jsonLines, openDetails, typeMessage } from './sandbox.ts'
 
 // A scripted agent that answers `initialize` the way Claude's adapter does and reports the context use a message names
 // (host/tests/fixtures/instructions_agent.py). Playwright loads specs as CommonJS here, so `__dirname` is defined.
@@ -311,8 +311,7 @@ async function chatWith(page: Page, name: string, mode: 'claude' | 'codex') {
       await typeMessage(page, text)
       await expect.poll(replies, { timeout: 20_000 }).toBe(before + 1)
     },
-    sent: (method: string) => readFileSync(join(bot.cwd, 'requests.jsonl'), 'utf8').trim().split('\n')
-      .map((line) => JSON.parse(line) as { method: string; params: { prompt?: { text: string }[] } })
+    sent: (method: string) => jsonLines<{ method: string; params: { prompt?: { text: string }[] } }>(join(bot.cwd, 'requests.jsonl'))
       .filter((r) => r.method === method).map((r) => r.params.prompt?.[0].text ?? ''),
   }
 }
@@ -386,10 +385,9 @@ test("a Claude bot's opening and its /compact leave out Codync's own tags, as wr
     botId = chat.id
     await api(page, 'updateBot', { id: botId, compaction: 'early' })
     await chat.say('USAGE 200974 SIZE 1000000')
-    const opened = readFileSync(join(chat.cwd, 'requests.jsonl'), 'utf8').trim().split('\n')
-      .filter((line) => (JSON.parse(line) as { method: string }).method === 'session/new')
+    const opened = jsonLines<{ method: string }>(join(chat.cwd, 'requests.jsonl')).filter((r) => r.method === 'session/new')
     expect(opened).toHaveLength(1)
-    expect(opened[0], 'the opening names the tags unescaped').toContain(LEAVE_OUT)
+    expect(JSON.stringify(opened[0]), 'the opening names the tags unescaped').toContain(LEAVE_OUT)
     await expect.poll(() => chat.sent('session/prompt').filter((p) => p.startsWith('/compact')), { timeout: 20_000 }).toHaveLength(1)
     const compact = chat.sent('session/prompt').find((p) => p.startsWith('/compact'))!
     expect(compact, "Claude's /compact carries the keep-list").toMatch(/^\/compact When your context is summarized, keep word for word/)

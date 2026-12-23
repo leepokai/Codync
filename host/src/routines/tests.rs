@@ -224,3 +224,32 @@ async fn add_task_needs_a_turn_in_the_bots_own_chat() {
     assert_eq!(add().await.unwrap()["status"], "waiting");
     let _ = std::fs::remove_dir_all(dir);
 }
+#[tokio::test]
+async fn a_stored_cron_croner_5_rejects_is_paused_at_host_start_with_a_notice() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let cron = |expression: &str| Trigger::Cron { expression: expression.into(), time_zone: "UTC".into() };
+    let unreadable = Routine { triggers: vec![cron("0 9 * * jan")], ..routine() };
+    let readable = Routine { id: "kept".into(), triggers: vec![cron("5/15 9 * * *")], ..routine() };
+    let state = json!({"routines": [unreadable, readable], "runs": []});
+    hub.store.kv_set(STATE_KEY, &state.to_string()).unwrap();
+
+    let paused = hub.routines.restore(&hub.store).unwrap();
+    assert_eq!(
+        paused.iter().map(|(r, why)| (r.id.as_str(), *why)).collect::<Vec<_>>(),
+        [("routine", "illegal_characters")]
+    );
+    {
+        let state = hub.routines.state.locked();
+        assert!(!state.routines[0].enabled);
+        assert_eq!(state.routines[0].last_error.as_deref(), Some(UNREADABLE_SCHEDULE));
+        assert!(state.routines[1].enabled, "a schedule croner 3 read keeps running");
+    }
+    // The pause is stored, so the next start doesn't report it again.
+    assert!(Routines::default().restore(&hub.store).unwrap().is_empty());
+
+    report_paused(&hub, paused);
+    let notices = hub.store.entries_since(0, 100).unwrap();
+    let notice = notices.iter().find(|e| e.kind == "notice" && e.data["routineId"] == "routine").expect("a notice");
+    assert_eq!(notice.bot_id, "bot");
+    assert_eq!(notice.data["text"], format!("Paused routine: Check · {UNREADABLE_SCHEDULE}"));
+}

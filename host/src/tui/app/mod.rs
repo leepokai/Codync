@@ -39,6 +39,7 @@ mod section_order;
 pub mod setups;
 mod slash;
 mod steps;
+mod thread_items;
 mod thread_keep;
 mod thread_options;
 mod ui;
@@ -47,7 +48,7 @@ mod whats_new;
 mod work;
 
 pub use bot::{AgentModel, AgentSwitch, Bot, Brake, ModelOption, OwnMemory, pressed};
-pub use chat_items::{Item, group};
+pub use chat_items::{Item, Lead, group};
 pub use editor::Editor;
 pub use find::{Find, match_ranges};
 pub use kofi::KofiSheet;
@@ -64,16 +65,17 @@ pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
 pub use sandbox::{Folder as SandboxFolder, network_label};
 pub use slash::SlashAction;
 pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
+pub use thread_items::{ThreadItem, picks};
 pub use thread_keep::palette_label;
 pub use ui::{
     ACTIONS, Action, BothOn, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode,
     FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay, PairCode, Runs,
-    SHAPES, Scope, Toast, Toggle, TraceMode, Width,
+    SHAPES, Scope, Toast, Toggle, Width,
 };
 pub use whats_new::WhatsNew;
 pub use work::{
     Background, BotWork, Folder, GroupChat, MAX_THREADS, Origin, PLAN_HOLD, Permissions, PlanDoc, Sections, Source,
-    Threads, WorkStatus, WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
+    Threads, WorkStatus, WorkTask, can_cut_in, counts, is_shared, threads_at_once, waiting_card, word,
 };
 
 use crate::tui::l10n::tr;
@@ -173,10 +175,6 @@ pub struct App {
     sends: HashMap<String, PendingSend>,
     /// Lines scrolled up from the bottom of the chat (0 = follow new messages).
     pub chat_scroll: usize,
-    pub trace_scroll: usize,
-    pub trace: TraceMode,
-    /// Turn shown in the trace; `None` follows the latest.
-    pub trace_turn: Option<i64>,
     /// The bot and turn whose working steps are unfolded.
     pub steps_open: Option<(String, i64)>,
     pub compact: bool,
@@ -187,7 +185,7 @@ pub struct App {
     pub quit: bool,
     pub hits: Hits,
     pub width: Width,
-    /// Chat/trace viewport heights from the last draw, for page scrolling.
+    /// The chat's viewport height from the last draw, for page scrolling.
     pub chat_height: usize,
     pub chat_top: bool,
     /// The message the next one sent replies to (`r` on a picked message; esc cancels).
@@ -198,12 +196,18 @@ pub struct App {
     pub sandbox_saving: bool,
     /// A message picked to act on: reply, react, copy, save its files (`r`, then j/k and ↵).
     pub pick: Option<String>,
+    /// The pick the chat last drew: another one, or none here, is brought on screen from its start.
+    pub pick_drawn: Option<String>,
     /// The chat the conversation of two bots on screen was opened from: where `esc` goes back to.
     pub came_from: Option<String>,
     /// Find in the open conversation (`/` or ^f).
     pub find: Option<Find>,
     /// Chat lines showing their full text: a handoff (`o` on the picked line).
     pub unfolded: HashSet<String>,
+    /// Messages whose conclusions show whole, and the capsules that show theirs under them.
+    pub open_cards: HashSet<String>,
+    /// The capsule whose conversation was just opened, until the message it leads to is loaded and picked.
+    pub led_to: Option<Lead>,
     /// Roster sections showing their label alone (`z`); this run only.
     pub folded: HashSet<String>,
     /// The roster's Hidden section shows its bots (`z` on it, a click on its label); folded by default, this run only.
@@ -330,9 +334,6 @@ impl App {
             pasted: HashMap::new(),
             sends: HashMap::new(),
             chat_scroll: 0,
-            trace_scroll: 0,
-            trace: TraceMode::Off,
-            trace_turn: None,
             steps_open: None,
             esc_at: None,
             compact: false,
@@ -347,9 +348,12 @@ impl App {
             chat_top: false,
             reply: None,
             pick: None,
+            pick_drawn: None,
             came_from: None,
             find: None,
             unfolded: HashSet::new(),
+            open_cards: HashSet::new(),
+            led_to: None,
             folded: HashSet::new(),
             hidden_open: false,
             folded_project_agents: HashSet::new(),
@@ -436,8 +440,7 @@ impl App {
         // line when the call ends, or when its app went away. A file or an artifact the bot sent stays, to be opened.
         let opens = |e: &Entry| e.artifact().is_some() || e.data["files"].as_array().is_some_and(|f| !f.is_empty());
         v.retain(|e| e.kind == Kind::Notice || e.call().is_none() || opens(e));
-        // A queued message the user took back (`unqueue`).
-        v.retain(|e| e.data["removed"] != true);
+        v.retain(|e| !e.hidden());
         // A message sent mid-turn belongs after that turn's reply.
         v.sort_by_key(|e| (e.turn, e.seq));
         v
@@ -494,14 +497,6 @@ impl App {
         .unwrap_or_else(|| "A deleted bot".into())
     }
 
-    /// The chat's turns, oldest first: the trace steps through these.
-    pub fn lane_turns(&self, bot: &str) -> Vec<i64> {
-        let mut v: Vec<i64> = self.lane(bot).iter().map(|e| e.turn).collect();
-        v.sort_unstable();
-        v.dedup();
-        v
-    }
-
     /// Whether every older entry of this bot is loaded.
     pub fn history_complete(&self, id: &str) -> bool {
         self.history_done.contains(id)
@@ -514,7 +509,7 @@ impl App {
     }
 
     pub fn chat_visible(&self) -> bool {
-        self.selected.is_some() && (self.width != Width::Narrow || self.chat_page) && self.trace != TraceMode::Full
+        self.selected.is_some() && (self.width != Width::Narrow || self.chat_page)
     }
 
     pub fn animating(&self) -> bool {
@@ -533,8 +528,6 @@ impl App {
             self.reply = None;
             self.pick = None;
             self.chat_scroll = 0;
-            self.trace_scroll = 0;
-            self.trace_turn = None;
         }
     }
 

@@ -8,7 +8,7 @@ import { readSealed, writeSealed } from './sealed-file'
 
 /**
  * The Codync cloud's user-facing `/v1` API (§8.4) with this install's device key (§3.2): an
- * Ed25519 key per account, kept encrypted with the OS keychain, that signs `Codync-Sig` (§5).
+ * Ed25519 key per account, kept only sealed with the OS's encryption (`sealed-file`), that signs `Codync-Sig` (§5).
  */
 
 const b64url = (b: Buffer) => b.toString('base64url')
@@ -27,7 +27,7 @@ export async function identity(userId: string): Promise<Identity> {
   const cached = identities.get(userId)
   if (cached) return cached
   const path = keyPath(userId)
-  const sealed = await readSealed(path, 'the cloud device key, making a new one')
+  const sealed = await readSealed(path, 'device_key')
   const seed = sealed === null ? null : Buffer.from(sealed, 'base64url')
   let key: KeyObject
   if (seed?.length === 32) {
@@ -35,7 +35,7 @@ export async function identity(userId: string): Promise<Identity> {
   } else {
     key = generateKeyPairSync('ed25519').privateKey
     const d = (key.export({ format: 'jwk' }) as { d: string }).d
-    await writeSealed(path, d)
+    await writeSealed(path, d, 'device_key')
   }
   const publicKey = (key.export({ format: 'jwk' }) as { x: string }).x
   const made = { key, publicKey }

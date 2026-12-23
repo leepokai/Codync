@@ -171,12 +171,12 @@ extension View {
     }
 }
 
-/// iOS owns save/export destinations through its native share sheet.
+/// iOS owns save/export destinations through its native share sheet; a picture also gets Save Image (`FileExportItems`).
 struct FileExportSheet: UIViewControllerRepresentable {
     let url: URL
     let completed: () -> Void
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: FileExportItems.items(url), applicationActivities: nil)
         controller.completionWithItemsHandler = { _, _, _, _ in completed() }
         return controller
     }

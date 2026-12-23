@@ -262,14 +262,18 @@ a channel of `Incoming`:
   permission). **Dropped unanswered, it answers by itself**: a permission as `cancelled`, a question
   (`elicitation/create`) as `cancel`, anything else as not supported, so an agent never waits on a request no one
   holds. It holds no agent alive, and its answer is written on a task of its own, so it goes out from a thread
-  outside the runtime (a UI dropping a card) too. `Permission::parse` gives the call, the command line it runs and
-  the options; `Permission::allow` picks the option that allows it once.
+  outside the runtime (a UI dropping a card) too. `Permission::parse` gives the call, the command line it runs, the
+  options and, from Codync's Codex adapter, why an approval is on no running call (`UnmatchedApproval`,
+  [Codex](../upstream-agents/codex.md)); `Permission::allow` picks the option that allows it once.
 - **The inbox is unbounded on purpose**: `session/load` replays a whole history as notifications before its answer,
   while the app waits for that answer. A bounded queue would stall the reader, and the answer with it.
 - **What an agent can do** (`acp/capabilities.rs`, from its `initialize` answer): `load`, `resume`, `close`, `fork`,
   `delete`, `system_prompt`, `additional_directories`, `steering`, `tasks` (it reports its background work), its
   name and version, and which `Adapter` it is where the host treats one apart (`Claude`, `Codex`, `Other`).
-  `reopen()` says how a session it isn't holding opens again (`resume` first, else `load`). Three quirks are
+  `reopen()` says how a session it isn't holding opens again (`resume` first, else `load`), and
+  `takes_config_from(folder)` whether it would take agent config (instructions, skills) from a folder given to it in
+  `additionalDirectories`: through Codync's adapter Claude Code gets one for its files alone, Antigravity reads its own
+  there, and an agent the crate doesn't know counts as reading any. Three quirks are
   facts here too: `never_ends_refused_turns` (OpenCode before 2), `drops_servers` (OpenCode 2.x) and
   `answers_early_stops_late` (Kilo).
 - **Failures by kind**: `FailureKind` (`NotSetUp`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
@@ -335,6 +339,7 @@ terms; defaults, filters and where it shows are the host's (`agent/bot/updates.r
 | `ModeChanged` | `current_mode_update` | the mode |
 | `Commands` | `available_commands_update` | the `/` commands offered |
 | `Task` | `async_task_*` (Claude's adapter) | background work that began, moved on or ended: a command, a workflow, a monitor, a turn the agent began by itself |
+| `HookFailed` | `hook_failed` (Codync's Claude Code adapter, when the session asks for `include-hook-events`) | a hook that failed, not one that refused a call (exit 2): the event it ran on, its exit code, the start of its stderr |
 | `Other` | anything else | the update as sent |
 
 `Event::Other` is why a newer adapter never breaks reading: an unknown kind is still delivered. Claude's adapter adds
@@ -422,7 +427,7 @@ Two agents lose servers an app asks for, and the crate gets them through.
   The same extension reports the error pi ended a turn in, which pi-acp drops (it answers `end_turn`):
   `turn_error_text` and `turn_result` turn it back into a failed turn, `rate_limit` for a 429 and `overloaded` for a
   5xx.
-- **A project's own config** (`project_config.rs`, `project_mcp.rs`), for an app that starts the agent outside the
+- **A project's own config** (`project_config.rs`, `project_mcp.rs`, `project_hooks.rs`), for an app that starts the agent outside the
   project: `project_config::find` lists the files and folder entries each agent reads from the folder it starts in
   (`CLAUDE.md`, `.claude/skills/*`, `AGENTS.md`, `.codex/config.toml`…), with where a second copy layers under the
   folder's own, which file stands in for another (`stands_in_for`: Claude Code reads `AGENTS.md` only where there is
@@ -430,7 +435,10 @@ Two agents lose servers an app asks for, and the crate gets them through.
   commands, rules; serialized lowercase) and `Found::name()` gives an entry's name within it (`review` for
   `.claude/skills/review`), for an app that groups them; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
   servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers
-  the user turned off (`disabledMcpjsonServers`). Codync's use: [project agent settings](project-agent-settings.md).
+  the user turned off (`disabledMcpjsonServers`). `project_hooks::in_project` gives a Claude Code settings file with
+  each command hook run in the project, since Claude Code runs hooks where the session started (`Item::hooks` marks the
+  files that can hold them); `hooks` and `with_hooks` read and replace that section alone. Codync's use:
+  [project agent settings](project-agent-settings.md).
 - **An agent's skill files** (`skill_files.rs`): `skill_files::find(agent, project, home, name)` gives the
   `SKILL.md` of a skill the agent lists as a `/` command, from the folders that agent reads and in its own order
   (Claude Code: `~/.claude/skills` before the project's, never `.agents/skills`; others: the project's first, with
@@ -452,6 +460,30 @@ be:
 `shared(id)` names the two that keep **one memory for all their sessions that can't be turned off** (Gemini CLI's
 `~/.gemini/GEMINI.md`, Hermes Agent's `~/.hermes/memories`). Whether a bot keeps its harness's memory on is the
 host's (`agent/own_memory.rs`; [harness memory](../plans/harness-memory.md)).
+
+## The agent's own MCP servers
+
+`own_servers.rs`: an app whose sessions must reach only the servers it sends leaves the harness's own out of a launch:
+the ones in its config files, its plugins' and its account's connectors, by the harness's own switch for one run.
+`configured(id, env, cwd)` reads the servers in its config files where they go by name, and `turn_off` applies the
+switch:
+
+| Agent | How | What stays |
+|---|---|---|
+| Claude Code | `--strict-mcp-config` through the session's options (`claude_options_off`) | none |
+| Codex | `features.apps`, `features.plugins` and each configured server, in `CODEX_CONFIG`, with a stand-in for its command or address: `configured` also finds servers in files Codex may not load, and Codex [won't start](../upstream-agents/codex.md) on an override for one of those that has neither | none |
+| OpenCode, Kilo | each configured server, in the inline config | one OpenCode gets from an organization's remote or managed config |
+| Copilot | `--disable-builtin-mcps`, `--disable-mcp-server` for each | a plugin's |
+| Grok, Mistral Vibe | variables | the ones in their own `config.toml` |
+| oh-my-pi | nothing to do: over ACP it starts none of its own | the ones its own `mcp.acpServers` names |
+| Cursor, Antigravity, Hermes Agent, pi | no switch that keeps the app's | all |
+
+Checked on the real CLI (macOS, December 2026) by the servers each session lists: Claude Code 2.1.354, Codex 0.167.0
+(its latest version again in every run of the [upstream check](../guides/test-stack.md#upstream-agents), `test-host`) and
+Copilot 1.0.129. OpenCode 1.19.5 and Kilo 7.8.40 list each server as disabled (`mcp list`) with the inline config a
+launch gets; no session was started on them. The other rows rest on each agent's documentation, Grok's and Mistral
+Vibe's launches checked on scripted stand-ins. The agents not in the table weren't looked at. Codync's use:
+[a test's host](../guides/test-stack.md#what-a-real-agent-on-a-test-host-reaches) (`agent/own_servers.rs` in the host).
 
 ## Accounts
 
@@ -546,12 +578,15 @@ The protocol, what the host leaves running and how the next host takes a turn ov
 - **One install of a kind at a time**: a large archive download holds up another archive agent's first start, and a
   long npm install another npm agent's (`registry.rs`).
 - **Codex profiles' MCP servers aren't read**: a server under `[profiles.<name>.mcp_servers]` that clashes isn't
-  renamed (`mcp_names.rs`).
+  renamed (`mcp_names.rs`), nor is one there turned off with [Codex's own](#the-agents-own-mcp-servers).
 - **Registry-only agents** have no install command, sign-in command, sign-in check, accounts or usage reader: Codync
   installs their build and the user signs in.
 - **A package changed under the same version** (the registry's entry names another package, its version unchanged) is
   installed again into the same folder, which an agent started from it may still be running from.
 - **Own memory** can be turned off for five agents only; Gemini CLI and Hermes Agent share one that can't be.
+- **Own MCP servers** all stay on in Cursor, Antigravity, Hermes Agent and pi, and some in Copilot, Grok and Mistral
+  Vibe. Where they go by name (Codex, Copilot, OpenCode, Kilo), one set in a file `own_servers::configured` doesn't
+  read stays on.
 - **A Python agent and a CIDR bypass**: a system bypass entry that is a range is passed on in `no_proxy`, which
   Python matches by name only, so such an agent sends that address to the proxy.
 - **No shim on Windows**: a restart there resumes the turn the old way.
@@ -563,7 +598,8 @@ The protocol, what the host leaves running and how the next host takes a turn ov
 - In the host: `agent/mod.rs` (`init_runtime`), `agent/bot/launch.rs` (candidates, the handshake, shims),
   `agent/bot/updates.rs` (events), `agent/bot/modes.rs`, `agent/bot/session.rs` (MCP names, pi),
   `agent/bot/adopt.rs` (attach), `agent/auth.rs` and `agent/auth/` (sign-in, models), `agent/login_profiles/`
-  (accounts), `agent/own_memory.rs`, `usage/` (which agents are read; `usage/reading.rs` is its `usage::App`).
+  (accounts), `agent/own_memory.rs`, `agent/own_servers.rs`, `usage/` (which agents are read; `usage/reading.rs` is its
+  `usage::App`).
 - `cargo test -p codync-agent --features usage` in `host/` runs the crate's tests against fake agents
   (`tests/fixtures/`: Python scripts that answer as an agent, and captures of an ACP agent reporting its
   background work; `src/native/fixtures/`: lines Claude Code and Codex wrote in their own protocols). No test compiles the README's examples: check them by hand after changing one (`rustdoc

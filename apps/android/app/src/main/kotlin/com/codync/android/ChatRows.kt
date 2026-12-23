@@ -93,8 +93,9 @@ private const val HOUR_MS = 3_600_000L
 /** Chat-visible entries plus time separators (gaps over an hour) and author grouping. Requests in a row in one
  *  conversation between bots are one line, and so are one routine's runs in a row however far apart: the line stands
  *  where its latest run would, with that run's separator before it. While the bot is [busy], queued
- *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. */
-internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false): List<ChatItem> {
+ *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. The
+ *  entry [lastId] (the card a thread waits on) is the last of the entries, wherever it came. */
+internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false, lastId: String? = null): List<ChatItem> {
     val out = mutableListOf<ChatItem>()
     var last: Long? = null
     var author: String? = null
@@ -103,7 +104,10 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
     val shown = if (busy) entries.filterNot(Entry::isQueued) else entries
     val slots: List<Pair<Long, Any>> = shown.map { it.createdAt to it } +
         pending.filter { send -> entries.none { it.clientNonce == send.nonce } }.map { it.createdAt to it }
-    for ((at, slot) in slots.sortedBy { it.first }) {
+    // [lastId] goes after every entry, at the latest one's moment: a send on its way still comes after it.
+    val lastAt = shown.maxOfOrNull { it.createdAt } ?: 0
+    val isLast = { slot: Any -> lastId != null && (slot as? Entry)?.id == lastId }
+    for ((at, slot) in slots.sortedWith(compareBy({ (at, slot) -> if (isLast(slot)) lastAt else at }, { (_, slot) -> isLast(slot) }))) {
         val id = when (slot) { is Entry -> slot.clientNonce?.takeIf { slot.kind == "user" && it.isNotEmpty() }?.let { "user-$it" } ?: slot.id
             else -> "user-" + (slot as PendingSend).nonce }
         val previous = out.lastOrNull() as? ChatItem.Message
@@ -168,7 +172,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                 // The other side of a conversation may not be a bot of this computer.
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f, fill = false)) {
-                        AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name, entry.askingThread, openAsker)
+                        AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name, entry.askingThread, chat.hasTwoBots, openAsker)
                     }
                     if (chat.conversation != null) Text(RelativeTime.clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
                 }
@@ -178,14 +182,15 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             RoundReports(entry)
         }
         "permission" -> Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (group) AuthorLabel(entry.data.text("author"), state, from = entry.askingThread, openAsker = openAsker)
+            if (group) AuthorLabel(entry.data.text("author"), state, from = entry.askingThread, owned = chat.hasTwoBots, openAsker = openAsker)
             PermissionCard(entry, state.hostName, answering = "permission:" + entry.id in state.busy) {
                 store.respond(entry, it)
             }
         }
         else -> if (entry.isDecision) Box(Modifier.padding(top = 12.dp)) {
             DecisionCard(entry, answering = "decision:" + entry.id in state.busy, respond = { store.decide(entry, it) },
-                reply = { store.sendText(entry.botId, it) })
+                reply = LocalInThread.current?.reply ?: { store.sendText(entry.botId, it) },
+                sending = queuedKey(entry) in state.busy, sendNow = { store.steer(entry) })
         } else if (entry.data["connectionRequest"] is JsonObject) Box(Modifier.padding(top = 12.dp)) {
             ConnectionRequestCard(entry, state, store, connect.openApp, connect.install)
         } else if (entry.data["newSession"]?.jsonPrimitive?.booleanOrNull == true) Box(Modifier.padding(top = 10.dp)) {
@@ -224,32 +229,20 @@ internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Un
 internal fun AppState.authorName(id: String?, fallback: String? = null): String =
     bots.firstOrNull { it.id == id }?.name ?: fallback ?: "A deleted bot"
 
-/** Who wrote a message: their avatar and name in their color, or [name] for a bot on another computer; then, in a
- *  conversation, the thread of theirs that wrote it ([from]), which isn't a bot of its own. */
+/** Who wrote a message: their avatar and name in their color, or [name] for a bot on another computer. A thread ([from])
+ *  is named by its title under its bot's avatar, with its bot's name after it where [owned]: a page with two bots'. */
 @Composable internal fun AuthorLabel(botId: String?, state: AppState, name: String? = null, from: AskingThread? = null,
-    openAsker: ((String, String) -> Unit)? = null) {
+    owned: Boolean = true, openAsker: ((String, String) -> Unit)? = null) {
     val bot = state.bots.firstOrNull { it.id == botId } ?: state.bots.firstOrNull { it.id == from?.botId }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (bot != null) CharacterAvatar(bot.avatarShape, bot.avatarColor, 26.dp, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
-        Text(state.authorName(bot?.id ?: botId, name), style = Type.subheadline.medium, color = bot?.let { AvatarPalette.tint(it.avatarColor) } ?: Palette.secondary, maxLines = 1)
-        if (from != null) AskingThreadLine(from, state, openAsker)
-    }
-}
-
-@Composable private fun RoundReports(entry: Entry) {
-    (entry.data["reports"] as? JsonArray)?.forEach { item ->
-        val report = item as? JsonObject ?: return@forEach
-        val target = report.text("to") ?: return@forEach
-        val body = report.text("text") ?: return@forEach
-        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(Palette.field, RoundedRectangle(18.dp)).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Symbol("checkmark.circle", size = 16.dp, tint = Palette.text)
-                Text(if (report.text("delivery") == "history") "${tr("Conclusion")} · $target · ${tr("History only")}" else "${tr("Conclusion")} → $target", Modifier.weight(1f, fill = false), style = Type.subheadline.medium, color = Palette.text)
-                ConversationLevel.of(report.text("level"))?.let { ConversationLevelMark(it) }
-            }
-            if (body.trim() == entry.text.trim()) Text("↑ ${tr("Same as the message above")}", style = Type.footnote, color = Palette.secondary)
-            else SelectionContainer { Text(body, style = Type.body, color = Palette.text) }
+        val color = bot?.let { AvatarPalette.tint(it.avatarColor) } ?: Palette.secondary
+        val title = from?.title
+        if (title != null) ThreadName(title, from, bot?.name.takeIf { owned }, color, state, openAsker)
+        else {
+            Text(state.authorName(bot?.id ?: botId, name), style = Type.subheadline.medium, color = color, maxLines = 1)
+            // Its title is hidden: words that say nothing of it.
+            if (from != null) Text(from.source(translator()), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -680,7 +673,7 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
     }
     Column(Modifier.padding(top = 12.dp).heightIn(max = 280.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (steps.isEmpty()) Text(tr("Nothing yet."), style = Type.body, color = Palette.tertiary)
-        for ((entry, depth) in nestedSteps(steps)) key(entry.id) { Box(Modifier.nested(depth)) { TraceRow(entry, unfolded = true) } }
+        for ((entry, depth) in nestedSteps(steps)) key(entry.id) { Box(Modifier.nested(depth)) { StepRow(entry) } }
     }
 }
 

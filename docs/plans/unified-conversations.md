@@ -201,8 +201,10 @@ same record in four places:
 
 Decided 2026-12-22, the same on every client:
 
-- **The capsule stands alone.** It shows who, the topic, the state and the level, and no text of the conclusion. Tapping
-  it opens the page at that round.
+- **The capsule stands alone.** It shows who, the topic and the state, and no text of the conclusion. Tapping it opens the
+  page at that round.
+- **Allow is never written out.** It is the normal level: the capsule, a page's title and a card name only Auto and Ask,
+  which mean something is held back. Where a level is chosen, in settings, all of them stay.
 - **Up to three names fit in one capsule**, each with its own state. From four on it shows a count, such as 3/4. On a
   phone three are faces only, so the topic keeps its room.
 - **An outcome that comes later moves its capsule** to the newest spot. No second one appears.

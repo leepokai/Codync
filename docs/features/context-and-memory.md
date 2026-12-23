@@ -168,7 +168,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     when every reply may need it. Dreaming is the backstop for what the bot missed. A thread on a handed-out task is
     told the same in its own words (`context::TASK`): a problem's cause and fix, or how the user wants work done,
     goes into its task's topic folder (add-only there), never the task's progress.
-  - Agents that take ACP `additionalDirectories` (Claude, Codex) get both folders on every session request and may
+  - Agents that take ACP `additionalDirectories` (Claude Code, Antigravity, OpenCode 2.x) get both folders on every session request and may
     use their own file tools instead. A tool call that changes a file there (an edit, delete or move, or one with
     diffs, naming the path) is noted with the turn it came in; a change no tool call named (a shell command) is
     still the bot's when it turns up during a turn of the bot that ran a tool able to write files (an edit,
@@ -232,8 +232,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   limit, or the model the run would use there with no next model of its family free; a model resting alone gives way to
   the next, as a turn does, `chat/memory/dream_rest.rs`), and a model its agent no longer offers gives way to the agent's
   default, as the bot's own turn does (`model_refused`; the turn, not dreaming, clears the stored model).
-  **Failures** back off from ten minutes, doubling up to 160, and are never silent: the last one (`at`, `error`
-  cut to 500 characters, `failures` in a row) is kept in kv `memory.dream.failure.<bot>` until a run goes through,
+  **Failures** back off from twice the bot's quiet time (40 minutes by default), doubling up to 32 times it, and are
+  never silent: the last one (`at`, `error` cut to 500 characters, `failures` in a row) is kept in kv
+  `memory.dream.failure.<bot>` until a run goes through,
   carries its count across a host restart (the next failure waits as long as the run after it would have), moves `memoryRev`, and is sent as the `memory` method's `dreamFailure`
   (null otherwise), which every app shows above the dream log; PostHog gets `dream_failed`. A run that failed for
   want of a sign-in or an installed agent (`sign_in`, `not_installed`) isn't retried until the bot finishes a
@@ -241,6 +242,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   user typed worth reading; `waited`: the agent rests, or near the usage limit; `nothing`, `wrote`, `conflict`; `settings_changed`:
   memory, remembering the user or the shared memory switched while it ran, so nothing is written; `failed`), what
   it wrote, dropped and read, `inputChars` and `ms` (the agent reports no tokens to a background job).
+  **On a test host** (a [worktree's sandbox](../guides/dev-app.md#worktree-sandboxes), an end-to-end test's host)
+  time alone starts no run: no daily time review, none for a changed `MEMORY.md`, no new try of a failed one. A full
+  batch of messages, a new session, a compaction or a call's end does; after a failed run, not before its retry
+  time.
   **Keeping it in order** (`codync_mem::dream::organize`), on every run, so the user never tidies by hand:
   - A bot's own `MEMORY.md` keeps its lines under `## <topic>` headings. Each `add` names its `topic` (a topic
     folder's name, or empty for what holds across topics) and goes to the end of that section, made when missing.
@@ -448,7 +453,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   and not thrashing); and the cache is about to expire (past `warmFor` minus five minutes, read at most an hour,
   where `warmFor` is at least 30 minutes) or certainly gone (past `coldAfter`). A rollover that is due goes first.
   A stopped agent is started for it. One tried (or found held) isn't tried again until a new input
-  (`Conversation::rebase_tried`, `rebase_held`), so a failed one doesn't loop.
+  (`Conversation::rebase_tried`, `rebase_held`), so a failed one doesn't loop. A [test host](../guides/dev-app.md#worktree-sandboxes)
+  checks it neither on waking nor on the idle tick.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
   reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no end-of-turn compaction or rollover from the host, only the rebase of
   *Compact while idle*; the harness compacts on its
@@ -544,7 +550,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   (`requeue_unheard`, [Codex's row](../upstream-agents/codex.md)). The turn's end waits for the agent's answer,
   at most 15 seconds, so a late `injected` still counts as joined and the bot stays working until then. Until the agent answers, the entry carries `steering`, and
   the clients grey that message's Edit, Send now and Remove. Another agent's turn in the user's chat stops for it,
-  with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine it goes first in line. *Remove* (`unqueue`) takes it back: it
+  with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine it goes first in line. The answer to a
+  choice card is handed over by itself, and no turn stops for it ([choice cards](chat-messages.md#choice-cards)). *Remove* (`unqueue`) takes a message back: it
   never goes out, its files are deleted and the chat hides it (`removed`). *Edit* (`recallQueued {botId, entryId,
   taskId?}`) takes it out the same way for the user's message box but keeps its files for the message sent again: the
   bot's actor decides (a message in `steers_in_flight` answers `refused: sending`, one already sent `sent`, one not
@@ -606,8 +613,11 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   the bot (`from: voice`) are context only ([voice call](voice-call.md#the-call-on-the-host)). In a group room, the
   user's words feed each member's dreaming (add-only, as from any turn outside its own chat; `Store::conversation_since`
   reads the member's groups), with the member's own replies there as context; teammates' replies don't.
-- `search_history` covers the bot's own chat, not group chats it took part in. It finds messages by words, or
-  reads back from a message id (`from`, then each page's `next`); `search_memory` gives each `MEMORY.md` line's
+- `search_history` covers the bot's own chat, not group chats it took part in; a thread's covers its own messages too,
+  never another thread's ([work](work.md#memory)). It finds messages by words, or
+  reads back from a message id (`from`, then each page's `next`), and says who wrote each: `you`, `user`, `host` for
+  what Codync wrote in the user's place (a thread's brief among it), `app` for an [outside app's](mcp-access.md)
+  message or choice, or `voice` for a call's voice. `search_memory` gives each `MEMORY.md` line's
   source message, so a bot can check where a memory came from.
 - A bot told by something it read in the user's own turn (a web page, a file) can still change or take out
   memory; routines, its chats in groups and other bots can't.

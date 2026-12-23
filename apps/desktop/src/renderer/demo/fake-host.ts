@@ -17,6 +17,12 @@ import { changedSandbox, demoSandbox } from './sandbox'
 
 const TYPING_MS = 1500
 
+/** More than the demo has: what the host also says it can do, and answers that come before the demo's own. */
+export interface MoreStory {
+  hello: object
+  answer(computer: story.DemoComputer, method: string, body: Record<string, unknown>): object | null
+}
+
 export class FakeHost {
   private rev = 0
   private seq = 0
@@ -40,6 +46,8 @@ export class FakeHost {
   constructor(
     readonly version: string,
     private readonly computer: story.DemoComputer,
+    /** What the UI screenshots add to the demo (screens.ts); null on the website. */
+    private readonly more: MoreStory | null = null,
     now = Date.now(),
   ) {
     // A change goes out as the host's `network` event, like a member's presence would.
@@ -65,15 +73,16 @@ export class FakeHost {
       if (!bot) continue
       const startedAt = now - t.at * 60_000
       const [task] = normalizeWork([{
-        id: `task-${t.id}`, title: t.title, status: t.status, thread: t.id, createdAt: startedAt, startedAt, endedAt: startedAt + t.ran * 60_000,
+        id: `task-${t.id}`, title: t.title, status: t.status, thread: t.id, createdAt: startedAt, startedAt, endedAt: t.ran ? startedAt + t.ran * 60_000 : null,
         result: t.result ?? '', talk: t.origin === 'user' || Boolean(t.routine), source: t.routine ? { kind: 'routine', id: t.routine } : null, origin: t.origin, dot: t.dot ?? null,
         ...(t.plan ? { kind: 'plan', hold: 'sandbox', seat: false, planDoc: { version: 1, title: t.plan.title, savedAt: startedAt + 60_000 }, ...(t.status === 'done' ? { planOpen: true } : {}) } : {}),
+        ...t.row,
       }])
       if (task) bot.work = [...bot.work, task]
       if (t.plan) this.plans.set(`task-${t.id}`, { ...t.plan, savedAt: startedAt + 60_000 })
-      t.said.forEach((line, at) => {
+      t.said.forEach(({ kind, ...line }, at) => {
         const time = startedAt + at * 60_000
-        this.threadEntries.push({ id: `${t.id}-${at}`, botId: t.id, kind: line.kind, data: line.kind === 'notice' ? { style: 'info', text: '', conversation: line.conversation } : { text: line.text, ...(line.kind === 'agent' ? { final: true } : { from: at === 0 && !t.plan ? 'host' : undefined }) }, seq: ++this.seq, rev: ++this.rev, turn: 1, createdAt: time, updatedAt: time })
+        this.threadEntries.push({ id: `${t.id}-${at}`, botId: t.id, kind, data: 'text' in line ? { text: line.text, ...(kind === 'agent' ? { final: true } : { from: at === 0 && !t.plan ? 'host' : undefined }) } : { style: 'info', text: '', ...line }, seq: ++this.seq, rev: ++this.rev, turn: 1, createdAt: time, updatedAt: time })
       })
     }
   }
@@ -90,7 +99,7 @@ export class FakeHost {
       ...[...this.bots.values()].filter((b) => b.rev > since).map((b) => ({ rev: b.rev, line: { type: 'bot', rev: b.rev, bot: this.botJSON(b) } })),
       ...this.entries.filter((e) => e.rev > since).map((e) => ({ rev: e.rev, line: { type: 'entry', rev: e.rev, entry: e } })),
     ].sort((a, b) => a.rev - b.rev)
-    const hello = { type: 'hello', hostId: this.hostId, computerId: this.computer.id, rev: this.rev, usage: story.usage(Date.now()), screen: null, network: this.network.current }
+    const hello = { type: 'hello', hostId: this.hostId, computerId: this.computer.id, rev: this.rev, usage: story.usage(Date.now()), screen: null, network: this.network.current, ...this.more?.hello }
     let open = true
     const listener = (line: string) => open && onData(line)
     setTimeout(() => {
@@ -220,7 +229,7 @@ export class FakeHost {
 
   async call(method: string, b: Record<string, unknown>): Promise<unknown> {
     const str = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
-    const answered = this.network.call(method, b) ?? this.mcpClients.call(method, b) ?? catalog.call(method, b)
+    const answered = this.more?.answer(this.computer, method, b) ?? this.network.call(method, b) ?? this.mcpClients.call(method, b) ?? catalog.call(method, b)
     if (answered) return answered
     switch (method) {
       case 'hello':
@@ -231,6 +240,7 @@ export class FakeHost {
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, agentMcp: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, agentMcp: true, command: 'codex', installHint: '' },
           ],
+          ...this.more?.hello,
         }
       case 'accessRequests':
       case 'pairingRequests':

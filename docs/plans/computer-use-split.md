@@ -240,7 +240,7 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 
 **2. The crate (Built).** `host/crates/computer` has `session`, `cua`, `atspi` and `uia`; `input` and `portal` come with the phases that need them. The host keeps `session(bot)`, the policy and, on macOS, the relay: its `Screen` implements the crate's `Driver` trait over screen.sock. The trait has the two calls a driver answers (`list`, `call`) instead of one method with free parameters, so the crate needs no protocol type and a daemon and a relay look the same to it. No file under `apps/screen-macos/` changed.
 
-- Security checks and their tests after the move: both ends of screen.sock (`screen/peer.rs`, `apps/screen-linux/src/peer.rs`, `apps/screen-macos-tests`); the driver's endpoint, only this user's (`cua/daemon.rs`); **Use the computer** and plan threads (`screen/computer.rs`); takeover and one bot at a time (`screen/lock.rs`); `type_login`'s site and password-field checks (`screen/login.rs`) and what makes a field unreadable (`atspi/tree.rs`).
+- Security checks and their tests after the move: both ends of screen.sock (`screen/peer.rs`, `apps/screen-linux/src/peer.rs`, `apps/screen-macos-tests`); the driver's endpoint, only this user's (`cua/daemon.rs`); **Use the computer** and plan threads (`screen/computer.rs`); takeover and one bot at a time (`screen/lock.rs`); `type_login`'s site and password-field checks (`screen/login.rs`) and what makes a field unreadable (`atspi/focus.rs`, `atspi/page.rs`, `atspi/tree.rs`).
 
 **3. Capability model (Built).** Host computes and sends `capabilities`; all clients and the TUI show the two rows; user manual updated.
 
@@ -258,7 +258,7 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 - 5a (Built): releases build `codync-screen` on `ubuntu-22.04` and `ubuntu-22.04-arm` with gstreamer-webrtc's `v1_20`, and `screen-linux.yml` tests it on 22.04 and 24.04. `send_string` replaced the one 1.22 call, so a failed reply on the data channel is no longer logged; the test of the selected pair is skipped below 1.22.
 - 5b (Built): `install.sh` runs the installed helper's `--check` and says what Remote screen lacks here (the package, GStreamer itself, or a newer system) without failing (`tools/install-sh-test.mjs`); Homebrew says it in its caveats; an update already went on without a helper in the archive or one it couldn't replace. Skipping the install where it can't run, the first idea, would have hidden the reason from the apps and needed a second install once GStreamer is there.
 
-**6. Crate release**, once the API has settled: `.github/workflows/computer-crate.yml` like `sandbox-crate.yml`, the mirror, [crate releases](../guides/development.md#crate-releases), `AGENTS.md`; and the last doc pass: [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md) take over what stands, this page stays as the record.
+**6. Crate release**, once the API has settled: `.github/workflows/computer-crate.yml` like `sandbox-crate.yml`, the mirror, [crate releases](../guides/development.md#crate-releases), the crates [versioning](../guides/versioning.md#which-bump) and `host/AGENTS.md` list; and the last doc pass: [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md) take over what stands, this page stays as the record.
 
 ## Phase 0: what the spike found
 

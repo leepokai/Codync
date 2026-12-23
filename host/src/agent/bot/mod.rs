@@ -3,9 +3,9 @@
 //!
 //! Chat model (from Grok Bot): the chat only shows user messages, the *final*
 //! agent message of each turn, permission cards and notices. Narration between
-//! tool calls, thoughts, tool calls and plans are trace entries shown in the
-//! "full conversation" sheet, and surface live as the activity line and the
-//! working steps a chat unfolds.
+//! tool calls, thoughts, tool calls and plans are trace entries: kept but never
+//! shown as messages. They surface live as the activity line and the working
+//! steps a chat unfolds.
 //!
 //! Context (from Grok Bot too): the bot's instructions and memory are a frozen
 //! snapshot per session and compaction epoch (`context`), finished turns feed
@@ -17,6 +17,7 @@
 //! workflow step talks in its chat from a session of its own (see `session`).
 
 mod adopt;
+mod answers;
 mod background_tasks;
 mod background_work;
 mod cache_ttl;
@@ -80,7 +81,9 @@ pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use inflight::{running_row, running_since};
 pub(crate) use kept_cards::expire_kept_cards;
 pub(crate) use launch::{Background, launch_commands, resolve_candidate, start_agent, start_first, system_prompt};
-pub(crate) use modes::{antigravity_cli_usable, configured_mode, mode_request, running_mode};
+pub(crate) use modes::{
+    Pick, add_turbo_flag, antigravity_cli_usable, configured_mode, mode_request, pick, running_mode, turbo_launched,
+};
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
 pub use rewind::{Rewound, point as rewind_point};
@@ -213,6 +216,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         kept_cards: kept_cards::KeptCards::default(),
         asked: HashMap::new(),
         open_card: None,
+        asked_in_vain: false,
         stop_requested: false,
         stopped_for_message: false,
         cancel_deadline: None,
@@ -668,6 +672,10 @@ struct Actor {
     /// message.
     #[handoff(derived = "the bot's open `request_decision` card in its chat (`Actor::reopen_card`)")]
     open_card: Option<decisions::OpenCard>,
+    /// A rewind of its bot's chat took back the question this thread asked while its turn runs: that turn's end tells
+    /// it no answer comes (`end_task`, #847).
+    #[handoff(derived = "not handed over: a turn a restarted host took over ends its task with what it says")]
+    asked_in_vain: bool,
     #[handoff(live = "a stop the agent hasn't answered ties it to the host and unmarks the turn (`Tie::Cancel`)")]
     stop_requested: bool,
     /// Send now stopped the turn for a waiting message (`steer`): that message going out says so, not a `Stopped.`
@@ -908,10 +916,24 @@ impl Actor {
                 },
             }
         }
+        self.shut_down().await;
+    }
+
+    /// The actor's end: its agent stays in its shim for the next host, or stops here with what waits on it.
+    async fn shut_down(&mut self) {
         // First: what is let go below (its cards' requests) mustn't reach an agent that stays.
         let kept = self.leave_running().await;
+        if !kept {
+            // Before its conversation hears that the turn failed: a row there says that the next host goes on with it
+            // (`group::speak`).
+            self.forget_row();
+        }
         self.files.cancel();
-        self.hub.end_turn(&self.cfg.id);
+        // What its turn held goes with it. Not once the thread runs again already: the user wrote to its thread as this
+        // actor was on its way out, and the turn there by now is the next actor's.
+        if self.turn.is_some() || !self.hub.has_actor(&self.cfg.id) {
+            self.hub.end_turn(&self.cfg.id);
+        }
         self.complete_group(Err(anyhow!("bot shut down")));
         // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it. A kept agent's stay
         // open: its requests come back to them on the next host, and its calls wait on theirs across the restart.
@@ -925,9 +947,6 @@ impl Actor {
         }
         if let Some(c) = self.conn.take() {
             c.acp.kill().await;
-        }
-        if !kept {
-            self.forget_row();
         }
         // Unless the thread runs again already: the user wrote to its thread as this actor was on its way out.
         if self.cfg.is_thread() && !self.hub.has_actor(&self.cfg.id) {
@@ -1267,6 +1286,7 @@ for line in sys.stdin:
             kept_cards: super::kept_cards::KeptCards::default(),
             asked: std::collections::HashMap::new(),
             open_card: None,
+            asked_in_vain: false,
             stop_requested: false,
             stopped_for_message: false,
             cancel_deadline: None,

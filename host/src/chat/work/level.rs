@@ -182,9 +182,9 @@ pub fn between(hub: &Hub, from: Option<&StartedBy>, to: Option<&StartedBy>) -> L
 }
 
 /// Whether `by`'s outside app has the `allThreads` scope on this host.
-pub fn has_all_threads(hub: &Hub, by: &StartedBy) -> bool {
-    let Some(Sender::App(id)) = by.sender(&hub.store) else { return false };
-    clients::has_scope(&hub.store, &id, Scope::AllThreads)
+pub fn has_all_threads(store: &Store, by: &StartedBy) -> bool {
+    let Some(Sender::App(id)) = by.sender(store) else { return false };
+    clients::has_scope(store, &id, Scope::AllThreads)
 }
 
 /// What trust domain `by` belongs to, for `cross_domain_message` analytics.

@@ -63,6 +63,13 @@ internal sealed class AnalyticsEvent(val name: String) {
     }
     data object ComputerFoundOnNetwork : AnalyticsEvent("computer_found_on_network")
     /**
+     * The phone's copy of a computer started over ([cause]) on connecting or in the middle of the event stream ([during]).
+     * Until 2.65.0 one in the stream left the Bots list empty until the app reconnected (#1391).
+     */
+    data class MirrorStartedOver(val cause: MirrorReset, val during: MirrorResetMoment) : AnalyticsEvent("mirror_started_over") {
+        override val properties get() = mapOf("cause" to cause.json, "during" to during.json)
+    }
+    /**
      * A roster read the fixed 20 s limit before 2.65.0 failed (#967): one that [RosterReadOutcome.Finished] after
      * [seconds] anyway, or one the computer [RosterReadOutcome.Stalled] on.
      */
@@ -185,7 +192,12 @@ internal sealed class AnalyticsEvent(val name: String) {
     }
     /** The What's new window is on screen after an update (iOS `whatsNewShown`). */
     data object WhatsNewShown : AnalyticsEvent("whats_new_shown")
+    data object SettingsUndoPreserved : AnalyticsEvent("settings_undo_preserved")
     data class LinkOpened(val link: OutboundLink) : AnalyticsEvent("link_opened") {
+        override val properties get() = mapOf("link" to link.json)
+    }
+    /** No app on the phone opened a link (no browser or mail app). */
+    data class LinkOpenFailed(val link: OutboundLink) : AnalyticsEvent("link_open_failed") {
         override val properties get() = mapOf("link" to link.json)
     }
     data class VoiceCallStarted(val engine: VoiceEngineKind) : AnalyticsEvent("voice_call_started") {
@@ -355,9 +367,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
     }
-    /** A tap on a request's row: the conversation between the two bots, [found] false while this phone doesn't have it. */
-    data class ConversationOpened(val found: Boolean) : AnalyticsEvent("conversation_opened") {
-        override val properties get() = mapOf("found" to JsonPrimitive(found))
+    /** A tap on a request's row: the conversation between the two bots, [found] false while this phone doesn't have it.
+     *  [concluded]: it had settled, so it opened at its conclusion (in place when not [found]). */
+    data class ConversationOpened(val found: Boolean, val concluded: Boolean) : AnalyticsEvent("conversation_opened") {
+        override val properties get() = mapOf("found" to JsonPrimitive(found), "concluded" to JsonPrimitive(concluded))
     }
     /** A member's line about a task it started in a group was tapped: whether its thread was still there to open (iOS `groupTaskOpened`). */
     data class GroupTaskOpened(val found: Boolean) : AnalyticsEvent("group_task_opened") {
@@ -451,6 +464,12 @@ internal enum class SignInProvider(override val wire: String) : CatalogValue { A
 /** The signed-out pairings' keys at sign-in: [Moved] with them, or listed to be scanned again ([Rescan]). */
 /** Which side a version refusal asks to update (`channel_version_refused`'s `needs`). */
 internal enum class UpdateSide(override val wire: String) : CatalogValue { Host("host"), App("app") }
+
+/** Why the phone's copy of a computer started over (`mirror_started_over`'s `cause`): another host database, or its revision went back. */
+internal enum class MirrorReset(override val wire: String) : CatalogValue { OtherHost("other_host"), HostRewound("host_rewound") }
+
+/** When it did (`mirror_started_over`'s `during`): on the link's hello, or in the event stream. */
+internal enum class MirrorResetMoment(override val wire: String) : CatalogValue { Connect("connect"), Stream("stream") }
 
 /** How a slow roster read ended (`roster_read_slow`'s `outcome`): it finished, or the computer stopped sending. */
 internal enum class RosterReadOutcome(override val wire: String) : CatalogValue { Finished("finished"), Stalled("stalled") }
@@ -633,7 +652,7 @@ internal enum class PhoneSetting(override val wire: String) : CatalogValue { Pus
 /** What an outbound link leads to (`install_command`: an install command copied; `install_link`: the website link copied). */
 internal enum class OutboundLink(override val wire: String) : CatalogValue {
     Github("github"), Issues("issues"), AppStore("app_store"), Demo("demo"), Tailscale("tailscale"), Privacy("privacy"), InstallCommand("install_command"),
-    InstallLink("install_link"), WhatsNewFilm("whats_new_film"), Docs("docs"), PullRequest("pull_request"), Markdown("markdown"),
+    InstallLink("install_link"), WhatsNewFilm("whats_new_film"), Docs("docs"), PullRequest("pull_request"), Markdown("markdown"), BareUrl("bare_url"),
 }
 
 internal enum class LayoutList(override val wire: String) : CatalogValue { Bots("bots"), Threads("threads") }
@@ -718,7 +737,7 @@ internal enum class ConnectFailure(override val wire: String) : CatalogValue { I
 
 /** `screen_viewed` values (the catalog's *Screens* table, iOS/Android column). */
 internal enum class AnalyticsScreen(override val wire: String) : CatalogValue {
-    Bots("bots"), State("state"), Chat("chat"), Trace("trace"), BotDetails("bot_details"), Memory("memory"),
+    Bots("bots"), State("state"), Chat("chat"), BotDetails("bot_details"), Memory("memory"),
     Routines("routines"), Marketplace("marketplace"), Settings("settings"), Computers("computers"), Usage("usage"),
     Account("account"), Pairing("pairing"), VoiceSettings("voice_settings"), RemoteScreen("remote_screen"),
     Library("library"), Artifact("artifact"), Network("network"), BotComputer("bot_computer"), Thread("thread"), AllWork("all_work"), ThreadUsage("thread_usage"),

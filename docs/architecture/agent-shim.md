@@ -115,8 +115,9 @@ Windows the agent's job ends with the host, so there is no record.
 
 ## The actor row, written as it changes
 
-`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 4: `running` marks a row written
-while the host ran, version 1 upgrades with `running: false`, and version 2 with no limit notice held back) is written while the host runs, not
+`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 6: `running` marks a row written
+while the host ran; version 1 upgrades with `running: false`, version 2 with no limit notice held back, version 3 with
+no model, and version 4 with no sandbox, so an agent that needs one starts again) is written while the host runs, not
 only as it stops, so the next host takes the agent over however this one ended:
 
 - at every flush point (each 300 ms tick, when something changed), when a prompt is sent or a turn finishes (before the
@@ -131,12 +132,16 @@ only as it stops, so the next host takes the agent over however this one ended:
 - a prompt's answer that arrived before the turn's end went through holds back only its own line: earlier updates are
   still recorded and confirmed, while the prompt answer stays held in the shim until `finish_turn` clears the turn;
 - while something ties the agent to this host (`shim::Tie`: a stop the agent hasn't answered, a steer, a compaction, a
-  turn of the agent's own, a group or workflow turn, a switch, keeper grants, a plan thread's sandbox, a ceiling over an
+  turn of the agent's own, a group or workflow turn or another that a restart doesn't resume, a switch, keeper grants,
+  a plan thread's sandbox, on Linux any sandbox with locked files to put back, a limited network, a ceiling over an
   idle agent, a prompt not out yet) there is no row: the next host stops the agent as one no row names, and resumes
   its turn the old way if it is marked. A prompt going out clears the row first and writes it back with the prompt's id
   once sent. A Stop unmarks the turn and deletes the row before the cancel goes out, so a stopped turn never comes back
   after a crash.
-- When the agent goes (stopped, restarted, exited) the row is deleted.
+- When the agent goes (stopped, restarted, exited) the row is deleted; as the host stops, before the agent's conversation
+  hears that the turn failed (`Actor::shut_down`), since a row there says that the next host goes on with that turn.
+- A host update reads it too: it waits only for a turn, or a thread whose task waits between turns, with no row, which
+  the restart would cut off ([what an update waits for](../guides/updates.md#what-an-update-waits-for)).
 
 Writes: one row write per tick only while the agent says something (the shim's `ack` moves) or the actor's state
 changes, plus one per entry-making line; an idle agent that says nothing writes nothing. Each lookup is by its key.
@@ -150,17 +155,21 @@ reported (`turn_kept` `failed`, `error`: the same name). An agent that runs with
 with the host (`unshimmed`). A plan thread's agent always stops with the host (`sandbox`): it runs in the OS sandbox, which
 the next host couldn't tell, nor put back the locked files it changed (Linux); and a host never takes over a plan
 thread's agent another host left (`plan_thread`: an older one may have run it outside the sandbox), so its turn
-resumes in a new sandboxed start. Nor does it take over a turn this computer's own access row now holds lower than its
-agent runs (`row_lowered`): that turn resumes in a new start too. A plan thread idle while its task still works (on a background subagent) has no
+resumes in a new sandboxed start. On Linux every agent in [Codync's sandbox](../features/codync-sandbox.md) stops with
+the host too (`sandbox`), since this process puts its locked files back, and on macOS and Linux one whose bot's network
+is limited (`network`), since the proxy it goes out through runs in this process. Nor does the next host take over a
+turn this computer's own access row now holds lower than its agent runs (`row_lowered`): that turn resumes in a new
+start too. A plan thread idle while its task still works (on a background subagent) has no
 turn to resume: its task ends as cut off by the restart (`work::pick_up`), as any thread's whose agent stopped.
 
 - **Local conversation turns** (`agent/bot/side_turn.rs`): a local `send_message` to `bot:<id>` request or reply keeps its delivery,
-  conversation, hops, read position, start and hold in the actor row only. A host starts these side actors by id,
+  conversation, hops, read position, start, hold and the reply's words in the actor row only. A stopping host that leaves
+  a reply's turn running hands that reply to nobody else: the turn's end does. A host starts these side actors by id,
   then `team::restart` restores the requests they took and skips replies they already read. Only then can a side
   replay agent output. Its rule and floor must still give it the same hold. Otherwise the agent stops before
   the request fails or an undelivered reply goes back to the queue. No ordinary chat resume prompt goes to a side.
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)
-  is left running when nothing tying it to this process would be lost: no routine run, compaction, joined steer or
+  is left running when nothing tying it to this process would be lost: no compaction, joined steer or
   turn of the agent's own, no stop the user (or a rewind) asked for that the agent hasn't answered yet (`cancel`: the
   next host wouldn't know of it and would let the turn go on, so the agent stops with this host), no prompt still to go out (`opening`), no switch waiting for the turn to end (`restart_after_turn`: another agent, model or
   folder, or a stale process that can't reopen its session), and no keeper grants. The actor flushes what it streamed, detaches (`ack`: the line before
@@ -171,7 +180,7 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
   left: it ends here. The record is written after the detach; a failed save stops the agent.
 - **An idle agent** (no turn runs) is left the same way, in the bot's own session, when nothing waits on this process:
-  no request, group or routine turn, network rule's ceiling over the work it goes on with
+  no group turn or workflow step, network rule's ceiling over the work it goes on with
   (`ceiling`: the ceiling lives in memory, so the next host would answer its requests under the bot's own mode),
   compaction, steer, turn of the agent's own, unanswered stop (`cancel`), session still opening (`opening`), and no
   restart it is due for (`restart_before_turn` / `restart_after_turn`, or a spent session). Its record has no prompt or turn. A thread's idle agent is
@@ -214,7 +223,13 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   takes it writes its own, so a host that crashes during the take-over leaves it to the next.
 
 Codync's own MCP servers (`codync-host mcp …`, started by the agent) wait up to two minutes for a host that isn't
-listening before a call fails (`mcp::host_call`), so a tool call made during the restart lands on the new host.
+listening before a call fails (`mcp::host_call`), and a host that is still starting holds the calls it gets until its
+API is ready (`api::startup`), so a tool call made during the restart lands on the new host. The second half is the
+host's, as an agent an update left running still calls through the earlier version's servers. The time a call is held
+counts toward its own limit (`mcp::send`: 30 s for most tools), which the wait for a host that isn't listening doesn't.
+One whose limit passes before the host is ready is never made, but its server can't know that: the agent is told, as for
+any call left unanswered, that it may have been done and how to check, or to call again when it only reads
+([messages](../features/chat-messages.md#messages-are-sent-not-streamed)).
 
 `turn_kept` (analytics) counts each agent left (`left`), taken over (`adopted`) or not (`failed`, with why in `error`:
 an `Unkept` or `shim::Tie` name, see [analytics events](../reference/analytics-events.md)), with `idle` for an agent no
@@ -241,8 +256,9 @@ agent with nothing in the background starting again before its next turn, a Bypa
 taking its next turn in that mode, from a record with its modes or without), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
 `host/tests/orphan_agents_e2e.rs` (Claude Code's and Codex's adapter killed, too slow to stop its agent when its shim is
 told to, or killed with the host and the shim: the agent and its command stop, and the turn resumes only then),
-`host/tests/handoff_e2e.rs` (a queued message, a stopped turn and Codync's own approval cards, each through a clean
-restart and a crash), `mcp`'s `host_call` tests, plus
+`host/tests/handoff_e2e.rs` (a call made while the next host starts answered by it; a queued message, a stopped turn and
+Codync's own approval cards, each through a clean restart and a crash), `mcp`'s `host_call` tests, `api::startup`'s unit
+tests (a held call answered once the API is ready, one given up on never made), plus
 `work_e2e`'s `a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once`,
 `a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_restart` and
 `a_thread_still_waiting_beside_its_server_keeps_its_agent_across_a_host_restart`.

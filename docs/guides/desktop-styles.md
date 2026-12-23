@@ -16,7 +16,7 @@ How the desktop renderer (`apps/desktop/src/renderer/`) styles its views. Views 
 | --- | --- |
 | Plain action or toggle | `Action`, `ToggleAction` and `ToolRow` from `Primitives.tsx`. Prefer `Button` and `IconButton` for standard actions. `CardAction` uses a non-native Base UI button root for a single keyboard stop that contains pointer controls. |
 | Text, multiline, form, fieldset | `TextInput`, `TextArea`, `EntryForm`, `FieldGroup`. Use explicit submit buttons. File and time fields keep the native input type. |
-| Filtered options | `FilterList`, `FilterInput`, `Results` and `Result` for an inline Base UI combobox. The composer keeps its own slash and mention lists because these complete a token at the caret inside a contenteditable document. |
+| Filtered options | `FilterList`, `FilterInput`, `Results` and `Result` for an inline Base UI combobox; `PaletteList` in place of `FilterList` where nothing is selected, so Enter opens the first row from the start. The composer keeps its own slash and mention lists because these complete a token at the caret inside a contenteditable document. |
 | Tabs, choices, audio seeking and hints | `TabStrip`, `Tab`, `Options`, `Option`, `SeekBar` and `Tip` in `Choices.tsx`. The arrow keys, Home and End pick in a `TabStrip` and in `TabChoice` (`Controls.tsx`); in a `SegmentedChoice` they only move the focus and Enter or Space picks, so use it for a value that is saved. A view in a `TabStrip` that focuses itself when it mounts checks `arrowsOnTab()` (`lib/arrows-on-tab.ts`) first. The draggable splitter, spinner and drawn rings retain their app-specific geometry. |
 | Text in a type style and color | `<Text size="caption" tone="secondary" weight="semibold" mono as="div">` (`Text.tsx`). With `size` the weight defaults to regular (bold for `headline`); without it, size and weight come from around it. `truncate` ends one line with an ellipsis and is never wider than its box (so it truncates in a column that doesn't stretch it), `lines={n}` clamps to n lines, `grow` takes a stack's free space, `tabular` lines digits up |
 | A row / a column | `<HStack gap={8}>` (centered vertically; `align="stretch"` or `"baseline"` otherwise) / `<VStack gap={8}>` (`Stack.tsx`); `grow` takes the free space, `shrink` lets it shrink so text inside can truncate; `justify`, `wrap`, `as` |
@@ -27,8 +27,22 @@ How the desktop renderer (`apps/desktop/src/renderer/`) styles its views. Views 
 | Reorder by dragging | `pointerDrag` (`lib/pointer-drag.ts`), not native drag and drop: the pointer holds a closed hand, and a roster row lifts as a smaller, translucent copy that settles into its slot |
 | A sheet's content | `<SheetPage>` with a `ModalHeader` (`Overlay.tsx`); `ModalHeader` takes an `icon` (an SF Symbol name on a tile, or a logo element), a title that wraps to two lines, a `subtitle` (up to two lines, the rest in its tooltip), and `onClose` when it heads a panel instead of a modal. A `Sheet` without `height` fits its content up to `maxHeight` (and the window); `FormSheet` does that unless `fixed` (content that fills the card or slides in pages that do: a terminal, an agent sheet) |
 | One line with an ellipsis on an element that isn't `Text` | `.truncate` |
-| Content that blurs and fades out where it scrolls under chrome or past a scroll view's edge | One treatment in `controls.css`: `.scroll-edges` on a scroll container (both edges, shown only while there is more past them; every page scroller carries the class), or a `.scroll-edge.top` / `.bottom` element a view places over its chrome (it sets the box and `--edge-solid`, how far from the chrome's side the fill stays whole: the sidebar header, the chat's top, the composer). `--edge-fill` is the fill it sits on, over the page's `--background` (`.card-section-rows` sets it); `--edge-size` (`theme.css`) is a scroll view's fade length |
+| A page whose content scrolls under a header or a message box | `PageFrame`, `ListFrame` or `ScrollPage` (`PageFrame.tsx`): [pages](#pages) |
 | Controls | `Controls.tsx`, `Overlay.tsx`, `Menu.tsx`, `Icon.tsx`; `Hairline`, `Pill`, `Switch` and `ProgressBar` take a `className` for a view's own sizing, a menu beside an anchor is an `AnchoredMenu` (rows from `items`) and a panel of its own an `AnchoredPanel` (`children`), both in `Menu.tsx` |
+
+## Pages
+
+What scrolls blurs and fades out where it meets chrome, on every page. There is one way to build such a page, `components/PageFrame.tsx`, which places the edges itself:
+
+| Page | Use |
+| --- | --- |
+| The header and the message box float over the content, which scrolls under both: the chat, a conversation in the side panel, a thread, a new thread, an artifact | `<PageFrame header={…} composer={…} over={…}>` with the content as `children`. The content leaves `--composer-height` (the frame measures it) under its end. `composerBelow` gives the box a row of its own under content that can't leave that room (an artifact's own page); `over` covers the whole page (a call, an artifact) |
+| A list under its own header, in the window's sidebar | `<ListFrame header={…}>` around the `.roster` |
+| The content scrolls beside its header: a sheet's title, the panel's tabs, a settings page, a search field over its matches | `<ScrollPage className="…">` as the scroller; `gap` and `align` stack its children. `CardForm` and `Results` are one already |
+
+- The look is one treatment in `controls.css` (`.scroll-edge`, and `.scroll-edges` for a scroller's own two, shown only while there is more past them); `page-frame.css` sets where each edge sits. ESLint (`codync/renderer-controls`) rejects those classes outside `PageFrame.tsx`.
+- `--edge-fill` is the fill the content sits on, over the page's `--background` (`.card-section-rows` sets it); `--edge-size` (`theme.css`) is a scroller's fade length; `--header-solid` is how far down a `PageFrame`'s edge stays whole, for a header that is bare text. A scroller that stacks its rows with a gap, or has padding under them, says so in `--edge-gap` and `--edge-end`.
+- A menu has no header and keeps its plain scroller. `e2e/page-frame.spec.ts` checks the edge on each kind of page, light and dark.
 
 ## Where a style goes
 

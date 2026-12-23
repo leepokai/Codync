@@ -92,7 +92,7 @@ jobs:
           PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh pr list --state merged --limit 200 --json body,mergeCommit > "$RUNNER_TEMP/prs.json"
+          gh pr list --state merged --limit 1000 --json body,mergeCommit > "$RUNNER_TEMP/prs.json"
           PRS="$RUNNER_TEMP/prs.json" python3 tools/play-submit.py upload "${VERSION#v}" \
             apps/android/app/build/outputs/bundle/release/app-release.aab
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

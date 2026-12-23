@@ -159,6 +159,8 @@ pub struct Bot {
     /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
     pub conversation: bool,
     pub counterparts: std::collections::HashMap<String, String>,
+    /// A conversation's sides that are threads, which no list shows, with the bot and the title of each.
+    pub threads: std::collections::HashMap<String, (String, String)>,
     /// The level a conversation's side session here runs at now (`allow`, `auto`, `ask`).
     pub level: Option<String>,
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
@@ -315,6 +317,28 @@ impl AgentModel {
 }
 
 impl Bot {
+    /// The bot of the side `id` of this conversation: itself, or a thread's.
+    pub fn side_bot<'a>(&'a self, id: &'a str) -> &'a str {
+        self.threads.get(id).map_or(id, |(bot, _)| bot)
+    }
+
+    /// Whether the sides are of two bots, so a thread's title alone doesn't say whose it is. A group's members always are.
+    pub fn two_bots(&self) -> bool {
+        let first = self.members.first().map(|m| self.side_bot(m));
+        !self.conversation || self.peer.is_some() || self.members.iter().any(|m| Some(self.side_bot(m)) != first)
+    }
+
+    /// Both sides of a conversation, named as each may be seen by the other (a title the host hides never shows). None
+    /// for a host before 2.65, which only names the pair. `name`: a bot's of this computer.
+    pub fn sides(&self, name: impl Fn(&str) -> Option<String>) -> Option<[String; 2]> {
+        let first = self.members.first()?;
+        if let Some((_, peer)) = &self.peer {
+            let own = name(first).or_else(|| self.threads.get(first).map(|(_, title)| title.clone()))?;
+            return Some([own, peer.clone()]);
+        }
+        Some([self.counterparts.get(self.members.get(1)?)?.clone(), self.counterparts.get(first)?.clone()])
+    }
+
     /// An agent bot unless its agent said it has no Fast mode (an unknown one may: its first
     /// session settles it), or one that has it on (so it can be turned off).
     pub fn fast_shown(&self) -> bool {
@@ -354,9 +378,18 @@ impl Bot {
         let s = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
         Some(Self {
             id: v["id"].as_str()?.to_owned(),
-            name: v["conversation"]["topic"]
-                .as_str()
-                .map_or_else(|| s("name"), |topic| format!("{topic} · {}", s("name"))),
+            name: s("name"),
+            threads: v["conversation"]["threads"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| {
+                    Some((
+                        t["id"].as_str()?.to_owned(),
+                        (t["botId"].as_str()?.to_owned(), t["title"].as_str()?.to_owned()),
+                    ))
+                })
+                .collect(),
             counterparts: v["conversation"]["counterparts"]
                 .as_object()
                 .into_iter()

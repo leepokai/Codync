@@ -97,13 +97,18 @@ final class AccountSession {
     /// A worktree's simulator signs into its sandbox's Clerk test account with a one-time token from
     /// `npm run phone-account`, as the desktop sandbox does; only against Clerk's development instance, and only while signed out.
     private func signInForDevelopment(ticket: String) async {
-        guard let clerk, await waitUntilReady(timeout: .seconds(20)), !isSignedIn else { return }
-        do {
-            let signIn = try await clerk.auth.signInWithTicket(ticket)
-            if let session = signIn.createdSessionId { try await clerk.auth.setActive(sessionId: session) }
-        } catch {
-            errorMessage = "Couldn't sign in to the test account: \(error.localizedDescription)"
+        guard let clerk else { return }
+        if await waitUntilReady(timeout: .seconds(60)), !isSignedIn {
+            do {
+                let signIn = try await clerk.auth.signInWithTicket(ticket)
+                if let session = signIn.createdSessionId { try await clerk.auth.setActive(sessionId: session) }
+            } catch {
+                errorMessage = "Couldn't sign in to the test account: \(error.localizedDescription)"
+            }
         }
+        // `phone-account` returns on this: a restart before it would lose the token. Unwritten, it ends with its time limit.
+        let outcome = email ?? errorMessage ?? (isReady ? "Nobody is signed in." : "Clerk didn't load.")
+        try? outcome.write(to: .temporaryDirectory.appending(path: "dev-sign-in-outcome"), atomically: true, encoding: .utf8)
     }
 
     /// The signed-in session's JWT for the Codync cloud (Clerk caches it for a minute).

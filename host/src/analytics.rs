@@ -29,6 +29,7 @@ mod sandbox;
 mod session;
 mod side;
 mod skills;
+mod turbo;
 mod turns;
 
 pub use citations::{Citations, CitedVia, message_citations};
@@ -59,18 +60,19 @@ pub use sandbox::{
 };
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
 pub use skills::agent_skill_unlisted;
+pub use turbo::{TurboLaunch, TurboRefusal, TurboWork, turbo_launch};
 pub use turns::{
     Carried, CompactionFailure, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait, ProjectWithheld, Rebase,
     RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, SessionKind, SessionStart,
-    Steer, StepKind, StepsClosed, TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_build_installed,
+    Steer, StepKind, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_build_installed,
     agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned,
     agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user, agent_tools_missing,
-    cache_warming_applied, chat_model_picked, context_compacted, context_compaction_failed, context_rolled_over,
-    fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, memory_notice, message_steered,
-    model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, project_folder_withheld,
-    queued_message_recalled, rebase, resend, session_started, skill_command_sent, stop_crossed_message, stop_forced,
-    subagent_steps_closed, thread_fallbacks_stale, thread_phase_invalid, turbo_launch, turn_finished, warm_patch,
-    work_started_late,
+    approval_unmatched, cache_warming_applied, chat_model_picked, context_compacted, context_compaction_failed,
+    context_rolled_over, decision_answer_waited, fallback_flapped, fallback_missed, fallback_reason_missing,
+    handoff_carried, memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported,
+    parting_pass_cut, plugin_skills_checked, project_folder_withheld, queued_message_recalled, rebase, resend,
+    session_started, skill_command_sent, stop_crossed_message, stop_forced, subagent_steps_closed,
+    thread_fallbacks_stale, thread_phase_invalid, turn_finished, warm_patch, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -101,7 +103,8 @@ pub enum NetworkStage {
     /// An answer came to a request whose letter Stop took back before it went to a computer that was away: it went
     /// after all.
     TakenBackAnswered,
-    /// A turn under a rule's ceiling (`auto`, `ask`) didn't start: the bot's agent has no mode careful enough.
+    /// A turn or a side question under a rule's ceiling (`auto`, `ask`) didn't start: the bot's agent has no mode careful
+    /// enough.
     Ceiling,
     /// A network saved before the `auto` default couldn't keep the computers already in it at `allow`.
     Migrate,

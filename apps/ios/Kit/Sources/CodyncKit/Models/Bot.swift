@@ -250,7 +250,6 @@ public extension Bot {
         /// The members that are threads, which no list shows.
         public var threads: [Side]?
         public var counterparts: [String: String]?
-        public var topic: String?
 
         public init(peer: Peer? = nil, level: String? = nil, threads: [Side]? = nil) {
             self.peer = peer

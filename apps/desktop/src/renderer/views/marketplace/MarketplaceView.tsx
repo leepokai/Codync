@@ -6,6 +6,7 @@ import { Icon } from '../../components/Icon'
 import { Dialog, SheetPage } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { useApp, useStore } from '../../store/context'
 import { useScreenViewed } from '../../store/analytics'
 import type { ComputerChoice } from '../computer-choice'
@@ -285,7 +286,7 @@ function InstalledView({ back }: { back: () => void }) {
     <SheetPage>
       <ScreenHeader title="Connectors & skills" onBack={back} />
       <div className="market-installed-body">
-        <div className="market-scroll scroll-edges">
+        <ScrollPage className="market-scroll">
           <div className="market-page-content">
             {empty ? <EmptyState icon="shippingbox" title="Nothing installed" detail="Connectors and skills you add show up here." /> : null}
             {plugins.installedConnectors.length ? (
@@ -329,7 +330,7 @@ function InstalledView({ back }: { back: () => void }) {
               </MarketSection>
             ) : null}
           </div>
-        </div>
+        </ScrollPage>
       </div>
       <Dialog
         open={removing !== null}

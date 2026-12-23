@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { closeView, DEFAULT_PANEL, isPlanTab, isThreadTab, multiTabs, multiView, panelLayout, planTab, previewAddress, showChooser, showView, threadTab, toggleSplit, type PanelLayout } from './panel-layout.ts'
+import { closed, closeView, conversationTab, DEFAULT_PANEL, isPlanTab, isThreadTab, linkPreview, multiTabs, multiView, opened, panelLayout, planTab, previewAddress, sharedViews, showChooser, showView, threadTab, toggleSplit, withOwnTabs, type PanelLayout } from './panel-layout.ts'
 
 const one: PanelLayout = [{ tabs: ['details', 'memory', 'settings'], shown: 'memory' }]
 
@@ -68,6 +68,34 @@ test("a plan thread's plan opens as a tab beside its thread's, and goes with it"
   assert.deepEqual(showView(panelLayout(opened, keeps), 'details'), [{ tabs: [thread, plan, 'details'], shown: 'details' }], 'and when another view opens')
 })
 
+test('going deeper opens beside the tab it came from, and closing goes back there', () => {
+  const [talk, first, second] = [conversationTab('c'), threadTab('t1'), threadTab('t2')]
+  let layout: PanelLayout = [{ tabs: ['details', talk, 'memory'], shown: talk }]
+  layout = showView(layout, first, undefined, talk)
+  let from = opened({}, first, talk)
+  layout = showView(layout, second, undefined, first)
+  from = opened(from, second, first)
+  assert.deepEqual(layout, [{ tabs: ['details', talk, first, second, 'memory'], shown: second }])
+  assert.deepEqual(showView(layout, talk, undefined, second), [{ tabs: layout[0]!.tabs, shown: talk }], 'one open already is shown, not opened twice')
+  assert.deepEqual(closeView(layout, 0, second, from[second]), [{ tabs: ['details', talk, first, 'memory'], shown: first }], 'back to the thread it came from, not to the tab after it')
+  assert.deepEqual(closed(from, first), { [second]: talk }, 'closed in between, its own opener is where to go back to')
+  assert.deepEqual(closed(opened(from, talk, second), second), { [first]: talk, [talk]: first }, 'opened again from deeper')
+  assert.deepEqual(closed({ [first]: talk, [talk]: first }, first), {}, 'never back to itself')
+})
+
+test("a conversation's own tabs stay in their places among the views every panel shares, and out of what is shared", () => {
+  const thread = threadTab('t1')
+  const own: PanelLayout = [{ tabs: ['details', thread, 'memory'], shown: thread }]
+  const shared: PanelLayout = [{ tabs: ['details', 'library', 'memory'], shown: 'library' }]
+  assert.deepEqual(withOwnTabs(shared, own), [{ tabs: ['details', thread, 'library', 'memory'], shown: thread }])
+  assert.deepEqual(withOwnTabs(shared, []), shared, 'another conversation has none of them')
+  assert.deepEqual(withOwnTabs([{ tabs: ['memory'], shown: 'memory' }], own), [{ tabs: ['memory', thread], shown: thread }], 'the tab it followed is gone')
+  assert.deepEqual(sharedViews(own, shared), [{ tabs: ['details', 'memory'], shown: 'details' }], 'the view it was on is closed')
+  assert.deepEqual(sharedViews(withOwnTabs(shared, own), shared), shared, 'what the others show stays')
+  const split: PanelLayout = [{ tabs: ['details'], shown: 'details' }, { tabs: [thread], shown: thread }]
+  assert.deepEqual(withOwnTabs([{ tabs: ['details'], shown: 'details' }], split), [{ tabs: ['details', thread], shown: thread }], 'joined since, one pane holds them')
+})
+
 test('the browser shows web pages only, and never the app in itself', () => {
   const own = 'http://localhost:5173'
   assert.equal(previewAddress('localhost:3000', own), 'http://localhost:3000/')
@@ -75,4 +103,13 @@ test('the browser shows web pages only, and never the app in itself', () => {
   assert.equal(previewAddress('http://192.168.1.4:8080/x?y=1', own), 'http://192.168.1.4:8080/x?y=1')
   for (const refused of ['', 'file:///etc/passwd', 'javascript://x', 'codync-artifact://a/b', 'localhost:5173/index.html', 'http://localhost:5173', 'not a page'])
     assert.equal(previewAddress(refused, own), null, refused)
+})
+
+test('a reply link opens in the Browser tab only as a web page that is not the app itself', () => {
+  const own = 'http://localhost:5173'
+  assert.equal(linkPreview('https://codync.dev/robots.txt?via=bare', own), 'https://codync.dev/robots.txt?via=bare')
+  assert.equal(linkPreview('HTTP://localhost:3000', own), 'http://localhost:3000/')
+  for (const refused of ['mailto:alice@example.com', 'MAILTO:a@b.c', 'example.com', 'javascript:alert(1)', `${own}/x`]) {
+    assert.equal(linkPreview(refused, own), null, refused)
+  }
 })

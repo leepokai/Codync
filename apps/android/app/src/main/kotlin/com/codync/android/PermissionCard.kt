@@ -52,7 +52,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * from the bot's work, and which task. Nothing for the chat's own.
  */
 @Composable internal fun WorkThreadLine(entry: Entry, modifier: Modifier = Modifier) {
-    if (LocalInThread.current) return
+    if (LocalInThread.current != null) return
     val title = (entry.data["thread"] as? JsonObject)?.let { (it["title"] as? JsonPrimitive)?.contentOrNull }?.takeIf(String::isNotEmpty) ?: return
     // A clock leads it, as the computer leads "Runs on" (iOS `Label(…, systemImage: "clock")`).
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -61,8 +61,12 @@ import kotlinx.serialization.json.jsonPrimitive
     }
 }
 
-/** Rows drawn inside a thread's own chat (iOS `workThread` in the environment). */
-internal val LocalInThread = androidx.compose.runtime.compositionLocalOf { false }
+/** Rows drawn inside a thread's own chat (iOS `workThread` in the environment), null in a chat. */
+internal val LocalInThread = androidx.compose.runtime.compositionLocalOf<ThreadRows?> { null }
+
+/** The thread whose rows these are: [reply] writes the user's own words on one of its cards to it (`sendToThread`), as a
+ *  card in its transcript carries the thread's own id, which is no bot to send to. */
+internal class ThreadRows(val reply: (String) -> Unit)
 
 /** One of the bot's threads put [this] in the chat (iOS `EntryData.isFromThread`): it names its thread's task, by title or by id. */
 internal val Entry.isFromThread: Boolean
@@ -168,9 +172,6 @@ internal val Entry.takesOwnWords: Boolean
 /** The domain a network card asks about and the bot it is for (`network`); null for any other request. */
 internal val JsonObject.networkRequest: Pair<String, String>?
     get() = (this["network"] as? JsonObject)?.let { n -> n.text("host")?.let { it to n.text("bot").orEmpty() } }
-
-/** How a network card reads in a line; null for any other request. */
-@Composable internal fun networkTitle(d: JsonObject): String? = d.networkRequest?.let { (host, _) -> fill(tr("Connect to {host}"), mapOf("host" to host)) }
 
 /** The agent's own name for an option, trimmed; empty when it sent none. */
 private fun nativeName(option: JsonObject?): String = option?.text("name").orEmpty().trim()

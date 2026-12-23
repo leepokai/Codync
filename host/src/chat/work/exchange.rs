@@ -17,7 +17,7 @@ pub(super) fn incoming(hub: &Hub, thread: &BotConfig, task: &Task, data: &mut Va
     }
     let owner = thread.owner();
     let talk = conversation::handed(hub, owner, &thread.id, &task.id)?;
-    data["conversation"] = json!({"id":talk.id,"name":hub.bot_name(owner),"incoming":true,"status":"completed"});
+    data["conversation"] = conversation::target(&talk.id, &hub.bot_name(owner), None, true, RequestStatus::Completed);
     Ok(Some(talk.id))
 }
 
@@ -189,5 +189,36 @@ mod tests {
         let visible = timeline::wire(&hub.store, &rows[0]);
         assert_eq!(visible["data"]["author"], "t");
         assert_eq!(visible["kind"], "agent");
+    }
+
+    /// No client lists a thread, so a message of one that doesn't name it reads "A deleted bot". Its report is written
+    /// once its task has ended.
+    #[tokio::test]
+    async fn an_ended_threads_message_names_it_until_it_is_removed() {
+        let hub = hub();
+        let thread = BotConfig { thread_of: Some("a".into()), ..bot("t", "Bot", "/tmp") };
+        for cfg in [&bot("a", "Bot", "/tmp"), &thread] {
+            hub.store.save_bot(cfg).unwrap();
+        }
+        let task = json!({"id":"task","title":"Docs cleanup","brief":"docs","status":"done","order":1,"createdAt":0,"endedAt":5,"thread":"t"});
+        hub.store.kv_set_json("work.a", &json!([task])).unwrap();
+        let talk = conversation::handed(&hub, "a", "t", "task").unwrap();
+        mirror(&hub, &talk.id, "t", "task:5", "report", "done", Access::Allow).unwrap();
+        let mut row = hub.store.history(&talk.id, i64::MAX, 20).unwrap().remove(0);
+        let named = json!({"taskId":"task","title":"Docs cleanup","botId":"a"});
+        assert_eq!(row.data["fromThread"], named);
+
+        // One an earlier host saved without the name gets it as it is read, its task in the box or archived.
+        row.data.as_object_mut().unwrap().remove("fromThread");
+        let read = || timeline::wire(&hub.store, &row)["data"]["fromThread"].clone();
+        assert_eq!(read(), named);
+        hub.store.kv_set_json("work.a", &json!([])).unwrap();
+        hub.store.archive_tasks("a", &[("task".into(), Some("t".into()), 5, task.to_string())]).unwrap();
+        hub.store.park_thread(&thread).unwrap();
+        assert_eq!(read(), named);
+
+        hub.store.unpark_thread("t").unwrap();
+        hub.store.delete_bot("t").unwrap();
+        assert!(read().is_null(), "a removed thread has no name");
     }
 }

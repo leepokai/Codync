@@ -101,6 +101,14 @@ object NativeAccounts {
         val file = File(context.filesDir, "dev-sign-in-ticket")
         val ticket = withContext(Dispatchers.IO) { file.takeIf(File::exists)?.readText()?.trim().also { file.delete() } }
         if (ticket.isNullOrEmpty()) return
+        val traded = runCatching { tradeTicket(ticket) }
+        // `phone-account` returns on this: a restart before it would lose the token.
+        val outcome = traded.exceptionOrNull()?.message ?: Clerk.activeUser?.primaryEmailAddress?.emailAddress ?: "Nobody is signed in."
+        withContext(Dispatchers.IO) { File(context.filesDir, "dev-sign-in-outcome").writeText(outcome) }
+        traded.getOrThrow()
+    }
+
+    private suspend fun tradeTicket(ticket: String) {
         Clerk.isInitialized.first { it }
         if (activeUserId() != null) return
         when (val result = Clerk.auth.signInWithTicket(ticket)) {

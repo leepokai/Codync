@@ -273,6 +273,20 @@ impl Store {
         logged("entry by nonce", row.optional()).flatten()
     }
 
+    /// The user's newest message in `chat` that answers choice card `card` (`chat::decision`), not one taken back.
+    pub fn answer_to(&self, chat: &str, card: &Entry) -> Option<Entry> {
+        let c = self.db.locked();
+        let row = c.query_row(
+            &format!(
+                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND kind = 'user'
+                   AND json_extract(data, '$.decisionId') = ?3 AND {NOT_REMOVED} ORDER BY seq DESC LIMIT 1"
+            ),
+            params![chat, card.seq, card.id],
+            row_entry,
+        );
+        logged("a card's answer", row.optional()).flatten()
+    }
+
     /// The messages brought back to a message box (`recallQueued`) before `cutoff`, whose files may be left over.
     pub fn recalled_before(&self, cutoff: i64) -> Vec<Entry> {
         let c = self.db.locked();
@@ -479,6 +493,12 @@ impl Store {
         Ok(st.query_map([chat], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Whether a card of thread `thread` waits on the user ([`WAITING_CARD`]): in its bot's chat, marked with it
+    /// (`work::TaskMark`), or in its own (a plan thread's).
+    pub fn thread_card_waits(&self, thread: &str) -> Result<bool> {
+        Ok(!self.waiting_where("(bot_id = ?1 OR json_extract(data, '$.thread.id') = ?1)", [thread])?.is_empty())
+    }
+
     /// Password, login and connector requests still waiting since before `cutoff`. An agent's sign-in card isn't one:
     /// it waits until the agent is signed in (`market::agent_sign_in`). Nor is one a rewind took back.
     pub fn requests_waiting_since_before(&self, cutoff: i64) -> Result<Vec<Entry>> {
@@ -498,11 +518,17 @@ impl Store {
         )
     }
 
-    /// Chat-visible messages (the user's, final replies) in `bot_id`'s chat that
-    /// contain every term (case-insensitive for ASCII), newest first, from `from` (a `seq`) back.
+    /// Chat-visible messages (the user's, final replies) in `chats` that contain every term (case-insensitive for
+    /// ASCII), newest first across them (every chat shares one `seq`), from `from` (a `seq`) back.
     // ponytail: substring scan, no index (CJK needs no tokenizer this way): 0.6 s over 180k messages of one bot.
     // An FTS5 trigram table once a bot's search passes a second.
-    pub fn search_messages(&self, bot_id: &str, terms: &[String], from: Option<i64>, limit: i64) -> Result<Vec<Entry>> {
+    pub fn search_messages(
+        &self,
+        chats: &[&str],
+        terms: &[String],
+        from: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<Entry>> {
         let mut sql = format!(
             "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq <= ?3 AND {NOT_REMOVED} AND {NOT_SIDE} AND
                (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))"
@@ -511,12 +537,21 @@ impl Store {
             let _ = write!(sql, " AND instr(lower(json_extract(data, '$.text')), ?{}) > 0", i + 4);
         }
         sql.push_str(" ORDER BY seq DESC LIMIT ?2");
-        let mut args: Vec<rusqlite::types::Value> =
-            vec![bot_id.to_owned().into(), limit.into(), from.unwrap_or(i64::MAX).into()];
-        args.extend(terms.iter().map(|t| t.to_lowercase().into()));
         let c = self.db.locked();
         let mut st = c.prepare(&sql)?;
-        Ok(st.query_map(rusqlite::params_from_iter(args), row_entry)?.collect::<rusqlite::Result<_>>()?)
+        let mut found: Vec<Entry> = Vec::new();
+        // One read a chat, each in its index's order: a single one over them all would sort every message.
+        for chat in chats {
+            let mut args: Vec<rusqlite::types::Value> =
+                vec![(*chat).to_owned().into(), i64::try_from(limit)?.into(), from.unwrap_or(i64::MAX).into()];
+            args.extend(terms.iter().map(|t| t.to_lowercase().into()));
+            for entry in st.query_map(rusqlite::params_from_iter(args), row_entry)? {
+                found.push(entry?);
+            }
+        }
+        found.sort_unstable_by_key(|e| std::cmp::Reverse(e.seq));
+        found.truncate(limit);
+        Ok(found)
     }
 
     /// Messages in `bot_id`'s chat after `after_seq`, oldest first: the
@@ -856,7 +891,7 @@ mod tests {
         s.insert_entry(&Lane::main("b2"), EntryKind::User, 1, &json!({"text": "Swift 6 elsewhere"})).unwrap();
         let texts = |terms: &[&str]| -> Vec<String> {
             let terms: Vec<String> = terms.iter().map(|t| (*t).to_owned()).collect();
-            s.search_messages("b1", &terms, None, 10)
+            s.search_messages(&["b1"], &terms, None, 10)
                 .unwrap()
                 .into_iter()
                 .map(|e| e.data["text"].as_str().unwrap().to_owned())
@@ -875,12 +910,33 @@ mod tests {
             .map(|i| s.insert_entry(&main, EntryKind::User, 1, &json!({"text": format!("note {i}")})).unwrap().seq)
             .collect();
         let texts = |terms: &[String], from| -> Vec<String> {
-            let rows = s.search_messages("b1", terms, from, 2).unwrap();
+            let rows = s.search_messages(&["b1"], terms, from, 2).unwrap();
             rows.into_iter().map(|e| e.data["text"].as_str().unwrap().to_owned()).collect()
         };
         assert_eq!(texts(&[], Some(seqs[2])), ["note 3", "note 2"], "starts at the message itself");
         assert_eq!(texts(&["1".to_owned()], Some(seqs[2])), ["note 1"]);
         assert_eq!(texts(&[], None), ["note 4", "note 3"]);
+    }
+
+    /// A thread's search covers its bot's chat and its own: one history, paged as one.
+    #[test]
+    fn history_search_reads_several_chats_as_one() {
+        let s = temp_store();
+        let say = |chat: &str, text: &str| {
+            s.insert_entry(&Lane::main(chat), EntryKind::User, 1, &json!({"text": text})).unwrap().seq
+        };
+        say("b1", "note 1");
+        say("t1", "note 2");
+        let from = say("b1", "note 3");
+        say("t2", "a sibling's note");
+        say("t1", "note 4");
+        let texts = |chats: &[&str], from| -> Vec<String> {
+            let rows = s.search_messages(chats, &["note".to_owned()], from, 2).unwrap();
+            rows.into_iter().map(|e| e.data["text"].as_str().unwrap().to_owned()).collect()
+        };
+        assert_eq!(texts(&["b1", "t1"], None), ["note 4", "note 3"]);
+        assert_eq!(texts(&["b1", "t1"], Some(from)), ["note 3", "note 2"], "the page before crosses chats");
+        assert_eq!(texts(&["b1"], None), ["note 3", "note 1"]);
     }
 
     /// Dreaming reads the groups a bot is in as the user's words and its own replies, not its teammates'.
@@ -912,7 +968,7 @@ mod tests {
         let kept = [kept.id];
         assert_eq!(ids(s.messages_after(&main, 0, 10).unwrap()), kept, "recaps, calls and rooms");
         assert_eq!(ids(s.conversation_since("b1", &[], 0, 10).unwrap()), kept, "dreaming");
-        assert_eq!(ids(s.search_messages("b1", &["ship".to_owned()], None, 10).unwrap()), kept, "memory search");
+        assert_eq!(ids(s.search_messages(&["b1"], &["ship".to_owned()], None, 10).unwrap()), kept, "memory search");
         assert_eq!(ids(s.file_messages("b1", 10).unwrap()), kept, "the Library");
         assert_eq!(ids(s.recent_talk("b1", 10).unwrap()), kept, "a side question's snapshot");
         assert_eq!(ids(s.history("b1", i64::MAX, 10).unwrap()), kept, "paging, handoffs and calls");
@@ -929,7 +985,7 @@ mod tests {
         let kept = [kept.id];
         assert_eq!(ids(s.messages_after(&main, 0, 10).unwrap()), kept, "sessions, calls and rooms");
         assert_eq!(ids(s.conversation_since("b1", &[], 0, 10).unwrap()), kept, "dreaming");
-        assert_eq!(ids(s.search_messages("b1", &["ship".to_owned()], None, 10).unwrap()), kept, "memory search");
+        assert_eq!(ids(s.search_messages(&["b1"], &["ship".to_owned()], None, 10).unwrap()), kept, "memory search");
         assert_eq!(ids(s.recent_talk("b1", 10).unwrap()), kept, "the next side question's snapshot");
     }
 

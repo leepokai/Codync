@@ -3,8 +3,8 @@ import SwiftUI
 import UIKit
 
 /// One endless conversation with a bot or a group chat. Only deliberate messages show
-/// here; tool calls and thinking live in the "Full conversation" sheet. Any message can be
-/// quoted in a reply.
+/// here; tool calls and thinking unfold under the working indicator while a turn runs. Any
+/// message can be quoted in a reply.
 public struct ChatView: View {
     let botId: String
     /// From a conversation pushed over the bot's own chat back to it.
@@ -20,7 +20,6 @@ public struct ChatView: View {
     }
 
     @Environment(BotStore.self) var model
-    @State var showTrace = false
     @AppStorage(RoutineRuns.storageKey) var routineRuns = true
     /// What the composer's next send quotes: a message, or the part of it the user selected.
     @State var replyingTo: ReplyQuote?
@@ -67,6 +66,7 @@ public struct ChatView: View {
         // A card or quote brought into view since find's last step is what the chat shows, without find's match.
         let shown = revealed?.step == findReveal ? nil : find?.index(in: matches).map { matches[$0] }
         return transcript(items, shown: shown)
+        .environment(\.ledTo, conversationAnchor)
         .background(Palette.background)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 6) {
@@ -180,9 +180,6 @@ public struct ChatView: View {
             .imageViewer($viewingImage)
             .filePreviewer($previewing)
             .rewindDialog($rewinding)
-            .codyncSheet(isPresented: $showTrace) {
-                TraceView(botId: botId)
-            }
             .codyncSheet(item: $selectingText) { e in
                 SelectTextSheet(text: e.data.text ?? "") { part in
                     selectingText = nil
@@ -269,13 +266,6 @@ public struct ChatView: View {
         }
     }
 
-    /// A bot-to-bot request's row: their conversation, pushed over this chat.
-    private func openConversation(_ id: String, anchor: String?) {
-        let found = model.bots[id] != nil
-        Analytics.shared.capture(.conversationOpened(found: found))
-        if found { pushedChat = PushedChat(id: id, anchor: anchor) }
-    }
-
     /// The chat's row that shows the entry `id`.
     private func rowId(of id: String) -> String? {
         chatItems.first { if case .entry(let e, _) = $0.kind { e.id == id } else { false } }?.id
@@ -283,7 +273,6 @@ public struct ChatView: View {
 
     /// Open Live Mode from Shortcuts: closes whatever covers the chat, then starts the call.
     private func startShortcutCall() {
-        showTrace = false
         pushedChat = nil
         openArtifact = nil
         editingGroup = false
@@ -306,7 +295,7 @@ public struct ChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationCapsuleRow(botId: botId, entries: entries) { openConversation($0, anchor: entries.compactMap { $0.data.conversationAnchor }.first) }
+            ConversationCapsuleRow(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns(let e, let routine, let count):
             RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):
@@ -412,23 +401,31 @@ public struct ChatView: View {
         }
     }
 
+    /// Both sides of a conversation between bots.
+    private var sides: [ConversationSide]? { bot?.sides { model.bots[$0]?.name } }
+
     var title: some View {
         HStack(spacing: 7) {
-            if let bot {
-                let size: CGFloat = 22
-                if bot.isGroup { GroupAvatar(members: model.members(of: bot), size: size) } else { CharacterAvatar(bot: bot, size: size) }
-            }
-            VStack(spacing: 1) {
-                Text(bot?.conversation?.topic ?? bot?.name ?? "")
-                if let bot, let topic = bot.conversation?.topic, topic != bot.name {
-                    Text(bot.name).font(.caption2).foregroundStyle(Palette.secondary)
+            Group {
+                if let sides {
+                    ConversationTitle(sides: sides)
+                } else {
+                    if let bot {
+                        let size: CGFloat = 22
+                        if bot.isGroup { GroupAvatar(members: model.members(of: bot), size: size) } else { CharacterAvatar(bot: bot, size: size) }
+                    }
+                    Text(bot?.name ?? "").lineLimit(1)
                 }
             }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Palette.text)
-                .lineLimit(1)
-            if let level = bot?.conversation?.level.flatMap(ConversationLevel.init) { ConversationLevelMark(level: level).font(.caption).fixedSize() }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Palette.text)
+            if let level = bot?.conversation?.level.flatMap(HeldLevel.init) { HeldLevelMark(level: level).font(.caption).fixedSize() }
         }
+    }
+
+    /// The title in one piece: a conversation's two sides, or the name.
+    private var fullName: String {
+        sides?.map(\.name).joined(separator: " ⇄ ") ?? bot?.name ?? ""
     }
 
     /// From a conversation opened on its own (a notification) to the bot's own chat; nil when another page opened it.
@@ -481,7 +478,7 @@ struct ChatItem: Identifiable {
     let kind: Kind
 
     /// Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's
-    /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Requests in a row
+    /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way isn't shown. Requests in a row
     /// in one conversation fold into one capsule, so do approvals in a row that ended alike, and one
     /// routine's runs in a row however far apart: the line stands where its latest run would, with that run's
     /// separator before it.
@@ -713,9 +710,6 @@ extension ChatView {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(L10n.tr("Full conversation"), systemImage: "list.bullet") { showTrace = true }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
                     Button(L10n.tr("Find in conversation"), systemImage: "magnifyingglass", action: openFind)
                 }
                 if model.screen != nil {
@@ -729,7 +723,7 @@ extension ChatView {
         Button(action: openDetails) { title }
             // The bar's own style gives the title its full width, over the buttons beside it.
             .buttonStyle(.plain)
-            .accessibilityLabel(L10n.tr("{name}, view details").replacingOccurrences(of: "{name}", with: bot?.name ?? ""))
+            .accessibilityLabel(L10n.tr("{name}, view details").replacingOccurrences(of: "{name}", with: fullName))
     }
 
     private func openDetails() {

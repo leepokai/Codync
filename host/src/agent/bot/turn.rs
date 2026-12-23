@@ -258,6 +258,7 @@ impl Actor {
             if let Some(mut e) = self.hub.store.entry(id).filter(|e| e.kind == EntryKind::User.as_str()) {
                 e.data["status"] = json!(crate::chat::team::RequestStatus::Sent);
                 self.hub.set_entry(id, &e.data);
+                self.answer_heard(&e);
             }
         }
         self.lane = lane.clone();
@@ -621,13 +622,19 @@ impl Actor {
         {
             let text = e.data["text"].as_str().map(str::to_owned);
             // A pass stays in the trace: neither a room nor the user sees it. A routine's pass may follow a line of
-            // text and the run still says nothing.
+            // text and the run still says nothing; any other reply that says something loses only the token.
             let pass: fn(&str) -> bool =
-                if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::is_pass };
-            if !text.as_deref().is_none_or(pass) {
+                if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::only_passes };
+            if let Some(text) = text.filter(|text| !pass(text)) {
+                let said = crate::chat::group::without_parting_pass(&text);
+                if said.is_some() {
+                    analytics::parting_pass_cut(&self.hub, &self.cfg.backend);
+                }
+                let text = said.unwrap_or(text);
+                e.data["text"] = text.as_str().into();
                 e.data["final"] = true.into();
                 self.hub.set_entry(&id, &e.data);
-                final_text = text;
+                final_text = Some(text);
             }
         }
         if final_text.is_none() {
@@ -668,7 +675,7 @@ impl Actor {
         if done.is_ok() && stop_reason == "end_turn" {
             self.agent_answered();
         }
-        if let Some(step) = self.active_workflow.clone() {
+        if self.active_workflow.is_some() {
             let timed_out = self.routine_timed_out;
             let stopped_step = !timed_out && (stopped || self.stop_requested);
             let failed_step = timed_out || (!stopped_step && (failed || stop_reason != "end_turn"));
@@ -678,14 +685,7 @@ impl Actor {
             } else {
                 failed_step.then(|| format!("The agent didn't finish ({stop_reason})"))
             };
-            self.routine_deadline = None;
-            self.routine_timed_out = false;
-            self.active_workflow = None;
-            let keep = self.hub.workflows.finish(&self.hub, &step, output.as_deref(), error.as_deref(), stopped_step);
-            if !keep {
-                let slot = crate::workflows::session_slot(&step);
-                self.set_session(Some(&slot), None);
-            }
+            self.settle_step(output.as_deref(), error.as_deref(), stopped_step);
         }
         if stopped || failed || stop_reason != "end_turn" {
             self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")));
@@ -887,6 +887,18 @@ impl Actor {
                 e.data["status"] = "expired".into();
                 self.hub.set_entry(&id, &e.data);
             }
+        }
+    }
+
+    /// The workflow step this turn ran is over: its run goes on from the `output`, or from the `error` that kept it from
+    /// one. The step's session goes too, unless the run asks in it again.
+    pub(super) fn settle_step(&mut self, output: Option<&str>, error: Option<&str>, stopped: bool) {
+        let Some(step) = self.active_workflow.take() else { return };
+        self.routine_deadline = None;
+        self.routine_timed_out = false;
+        if !self.hub.workflows.finish(&self.hub, &step, output, error, stopped) {
+            let slot = crate::workflows::session_slot(&step);
+            self.set_session(Some(&slot), None);
         }
     }
 

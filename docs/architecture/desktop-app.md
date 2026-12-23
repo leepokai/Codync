@@ -7,7 +7,8 @@ The iPhone app stays native SwiftUI; its package moved from `kit/` into `apps/io
 The desktop, iPhone and terminal clients page a conversation's history on their own;
 reaching the end of a history response determines when there are no earlier messages.
 On the desktop, an earlier page keeps the row the reader was at in place, with up to 40 older rows above it
-(`views/chat/chat-pages.ts`: a time separator the page took away stands for the row after it); a page that
+(`views/chat/chat-pages.ts`: a time separator the page took away stands for the row after it, and a row the page
+joined, such as a conversation's capsule or a routine's runs, is found by the messages it holds); a page that
 took the row away entirely falls back to the newest 40 rows and goes to Error tracking (`EarlierPageLostRow`, mechanism `chat-load-earlier`, the
 row's kind as its value).
 
@@ -47,10 +48,13 @@ names its path. The app reads its own host binary's hash again before replacing,
 an unreadable one on every check, so a passing lock (an update, antivirus) doesn't leave it stuck. Six failed checks in a row show the failure
 with Try again, and report it as `host_setup_failed` with the check that failed as its `reason`
 ([analytics events](../reference/analytics-events.md)). The host's port answers from the moment the host binds it
-(`host/src/api/startup.rs`): until its API is ready (store, bots, network) every request gets `503`, and `/health`
-says `{"starting": true}`. The app reads that as a host still starting, not one that doesn't answer: the window stays
-on "Starting the host…", such checks don't count toward the six, and no reinstall is tried; only five minutes of them in a
-row (`STARTING_LIMIT_MS`) show a failure, reported with `reason` `starting`.
+(`host/src/api/startup.rs`): until its API is ready (store, bots, network) `/health` gets `503` and
+`{"starting": true}`, while every other request waits for the API, so a call made across a restart (an agent's, an
+app's) is answered late, never refused. It waits as long as its caller does (20 s for most of the desktop app's calls);
+one given up on before the API is ready is dropped, never made. The app reads `starting` as a host still starting, not
+one that doesn't answer: the window stays on "Starting the host…", such checks don't count toward the six, and no
+reinstall is tried; only five minutes of them in a row (`STARTING_LIMIT_MS`) show a failure, reported with `reason`
+`starting`.
 
 Unsent composer text is kept per computer, separately for every bot, and saved to
 `localStorage`, so switching conversations or restarting the app restores the exact text; the draft's attached files
@@ -136,7 +140,11 @@ The TUI connects to one host at a time, so it keeps its single roster.
   dial), asks each for access once per launch (they approve the account's devices by themselves), and the window uses them
   like any computer: chats, bots and their settings, setup terminals. The channel is open only while someone looks
   at the window (shown, not minimized, the computer used in the last 10 minutes: `main/attention.ts`), as a phone
-  connects only in the foreground, since a connected device keeps a cloud computer awake and billed. Other
+  connects only in the foreground, since a connected device keeps a cloud computer awake and billed. The channel
+  pings every 15 s and, at the next ping, gives up on a socket silent for over 35 s (the relay answers pings without waking its Durable
+  Object, so they cost a cloud computer nothing); when the computer wakes from sleep (`powerMonitor` `resume`,
+  `onWake` in `attention.ts`) it drops the socket at once, since one from before the sleep may be half-open, and
+  dials again without waiting out its backoff if anything is waiting (`relay_socket_dropped`, #1459). Other
   computers' "Ask for access" rows show status only: the product targets one computer. Every offline row
   but a cloud computer's (deleted in its own section) has *Remove from account* (confirmed first); an older copy of a computer the app uses also reads
   *Older copy · last seen …*.

@@ -40,6 +40,11 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
+      # With made-up packages: this runner's Xcode builds a reviewed plugin and refuses any other.
+      - name: Xcode refuses a package plugin nobody reviewed
+        run: python3 ../../../tools/trust-swift-plugins-xcode-test.py
+      - name: Trust the reviewed package plugins
+        run: python3 ../../../tools/trust-swift-plugins.py
       - name: Test on an iPhone simulator
         run: |
           DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+\(([0-9A-F-]{36})\)' | grep -oE '[0-9A-F-]{36}')
@@ -48,7 +53,7 @@ jobs:
           xcrun simctl bootstatus "$DEVICE" -b
           # A test that fails is run again, up to twice: a timing hiccup on a busy runner no longer fails
           # the whole run (the result bundle still records the retries).
-          xcodebuild test -skipPackagePluginValidation -scheme CodyncKit-Package -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/CodyncKit.xcresult" -retry-tests-on-failure -test-iterations 3 -quiet
+          xcodebuild test -scheme CodyncKit-Package -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/CodyncKit.xcresult" -retry-tests-on-failure -test-iterations 3 -quiet
       - name: Report test failures
         if: failure()
         run: |

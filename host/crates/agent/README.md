@@ -101,7 +101,8 @@ cargo add codync-agent --features usage
   config option of Claude's and Codex's adapters, with why the agent turned it off.
 - **`shell`** is the one place Unix and Windows differ in how a command line starts (`sh -c`, `cmd /c`): quoting,
   leading `KEY=value` words, and the `PATH` and variables a fresh login would get.
-- **`own_memory`** turns each harness's own memory off for a launch where it can be, and says which can't.
+- **`own_memory`** turns each harness's own memory off for a launch where it can be, and says which can't;
+  **`own_servers`** does the same with its own MCP servers, for sessions that must reach only the app's.
 - **`mcp_names`** renames an app's MCP servers that Codex's or pi's own config would hide; **`pi`** hands pi the
   servers pi-acp drops, and the error a failed turn ends in.
 - **`accounts`** gives an agent more than one login on the same computer (below).

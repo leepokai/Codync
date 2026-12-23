@@ -4,10 +4,11 @@ In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<her
 `TELL title|words[|now]` (passes words on to a thread), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
 `RECALL words` (looks back at the first task `recall_task` finds with them: its status, result, thread's steps and, while it works, phase). In a thread, the brief says what it does: `HOLD:<name>`
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
-`release-<name>` is there), `ASK` asks the user to
+`release-<name>` is there; `PERM_DENY`: it can be refused) and reports it `approved`, `refused` or, answered with no option, `dismissed`, `ASK` asks the user to
 choose, `SHARE` sends a file (`QUOTE`: quoting the chat message that added the task), `ARTIFACT` publishes one,
 `NEST` tries what a thread may not, `BOTQ:<bot id> <words>;` asks another bot (`send_message`, its result logged to `bot_messages.jsonl`), `CHATQ:<question>;` asks its chat (`ask_chat`, its result logged to `ask_chat.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
-one out (both once it is released), `REMOVE` deletes its folder once released (as a project's rules may ask of a
+one out (both once it is released), `HISTORY:<id>,<id>` written to a thread searches its history for "Report", then
+from each id (each result logged to `search_history.jsonl`), `REMOVE` deletes its folder once released (as a project's rules may ask of a
 worktree), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a command in a
 session of its own (its pid in `detached.pid`) that writes `detached-done` once `release-<name>` is there, and ends its
 turn while that command still runs: asked by the host for its report once that command ended, it reports, or (`AGAIN`
@@ -30,7 +31,7 @@ has `PASS`.
 
 A routine run and another bot's request read the same words in the routine's instruction or the request, and also
 `SEND` (a message to the user), `PROGRESS` (saves the routine's progress note), `FOLLOW` (sets a follow-up) and
-`PASS` (nothing to tell).
+`PASS` (nothing to tell). With `REPORTS:<n>` in a request, a side concludes with `n` lines instead of its replies.
 
 What the chat passes on to a working task's thread is a turn of its own unless it joins the running one: it answers
 `Heard <the words>`.
@@ -117,6 +118,8 @@ left = {}
 output_lock = threading.Lock()
 cancel = threading.Event()
 permission = threading.Event()
+# The option picked for the approval it asked for; none when it was dismissed.
+picked = {}
 servers = []
 # The host asked for the work it runs in the background (`asyncTasks`).
 reports_tasks = False
@@ -489,13 +492,16 @@ def ask_permission(session, text, notes):
         options = [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}]
         if "PERM_ALWAYS" in text:
             options.append({"optionId": "always", "name": "Always allow", "kind": "allow_always"})
+        if "PERM_DENY" in text:
+            options.append({"optionId": "deny", "name": "Deny", "kind": "reject_once"})
         send({"id": "permission", "method": "session/request_permission", "params": {
             "sessionId": session, "toolCall": {"toolCallId": "edit", "title": "Run the tests"},
             "options": options,
         }})
         while not cancel.is_set() and not permission.wait(0.01):
             pass
-        notes.append("approved")
+        option = picked.get("option")
+        notes.append("refused" if option == "deny" else "approved" if option else "dismissed")
 
 
 def hooks():
@@ -532,6 +538,11 @@ def thread(text, session):
     relayed = first(text, "passed_on")
     if relayed:
         notes.append("Heard " + relayed.lines()[0])
+    history = re.search(r"HISTORY:(\S+),(\S+)", joined_words)
+    if history:
+        for arguments in ({"query": "Report"}, {"from": history.group(1)}, {"from": history.group(2)}):
+            log("search_history.jsonl", {"arguments": arguments, "result": server_tool("memory", "search_history", arguments)})
+        notes.append("searched")
     if any("ASK" in word for word in words):
         notes.append(ask())
     if any("HOOKS" in word for word in words):
@@ -571,6 +582,8 @@ def settled(text, session):
         return "Report after the stop"
     if "Nothing of yours runs" in text:
         return "Report at the idle stop"
+    if "no answer is coming" in text:
+        return "Report without an answer"
     if "has ended" in text and "The work you ran in the background" in text:
         return "Report after the work ended"
     if left.get("mute"):
@@ -731,10 +744,6 @@ def prompt(request):
         running -= 1
 
 
-# The scripted side summarizes all its replies in the exchange, as an agent with session history would.
-exchange_replies = {}
-
-
 def respond(request):
     session = request["params"]["sessionId"]
     text = check(request["params"]["prompt"][0]["text"])
@@ -746,11 +755,10 @@ def respond(request):
     # The restart fixture deliberately finishes its interrupted turns without making a new tool call.
     submits = "call report_conclusion" in text and "AWAIT:sideanswer" not in text
     if submits and reply and reply != "(pass)" and not reply.startswith("Heard thread: status please"):
-        # A second task can finish in the same exchange before the first report settles.
-        # The next fork gets its own session and thus starts with no previous submissions.
-        replies = exchange_replies.setdefault(session, [])
-        replies.append(reply)
-        chat_tool("report_conclusion", {"text": "\n\n".join(replies), "topic": "Review"})
+        # Only this turn's words: what the turns before it submitted is the host's to bring along.
+        long = re.search(r"REPORTS:(\d+)", text)
+        lines = [f"Report line {i + 1}: nothing blocks the release." for i in range(int(long.group(1)))] if long else [reply]
+        chat_tool("report_conclusion", {"text": "\n\n".join(lines), "topic": "Review"})
     if cancel.is_set():
         send({"id": request["id"], "result": {"stopReason": "cancelled"}})
         return
@@ -825,6 +833,7 @@ for line in sys.stdin:
     elif method == "session/cancel":
         cancel.set()
     elif message.get("id") == "permission" and method is None:
+        picked["option"] = message.get("result", {}).get("outcome", {}).get("optionId")
         permission.set()
     elif str(message.get("id", "")).startswith("plan-perm-") and method is None:
         plan_answers[message["id"]] = message.get("result", {}).get("outcome", {})

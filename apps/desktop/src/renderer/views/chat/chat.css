@@ -2,7 +2,9 @@
   position: relative;
   display: flex;
   height: 100%;
-  overflow: hidden;
+  /* Not `hidden`, which a script can still scroll: bringing a tab into view while the panel slides in from past the
+     edge would move the conversation with it. */
+  overflow: clip;
 }
 .conversation {
   /* Chat text follows the selected size without an extra platform offset. */
@@ -19,43 +21,6 @@
   background: var(--background);
 }
 
-/* Grok's desktop chat: no title bar. The chat blurs and fades as it scrolls up, with the bot in
-   a floating solid pill and the actions as frosted buttons on the right. */
-.top-chrome {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 5;
-  padding: 10px 16px 14px;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  -webkit-app-region: drag;
-}
-.top-chrome > * {
-  grid-area: 1 / 1;
-}
-.top-chrome-row {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 8px;
-}
-.top-chrome-row > *,
-.title-pill {
-  pointer-events: auto;
-  -webkit-app-region: no-drag;
-}
-/* The chat's top edge (`.scroll-edge`): messages fade out as they scroll under the title pill. Placed in grid area 1/1
-   its box would start inside the chrome's padding and leave hard edges; auto placement makes it cover the whole
-   chrome, and it reaches 32px below it. */
-.top-fade {
-  grid-area: auto !important;
-  position: absolute;
-  inset: 0 0 -32px;
-  --edge-solid: 20%;
-}
 .title-pill {
   position: relative;
   display: flex;
@@ -98,11 +63,8 @@
   height: 100%;
   overflow-y: auto;
   overflow-anchor: none;
-}
-/* The scrolling body of the trace sheet, under its header. */
-.chat-scroll {
-  flex: 1;
-  overflow-y: auto;
+  /* A row brought into view clears what sits over the list, as `.transcript-content` does. */
+  scroll-padding: 64px 0 var(--composer-height, 70px);
 }
 /* Half a point at every resolution (the shared hairline is 1 px at 1x). */
 .chat-hairline {
@@ -154,9 +116,6 @@
   height: 8px;
 }
 
-.composer-dock {
-  flex: none;
-}
 .composer-update-needed {
   padding: 0 16px 8px;
 }
@@ -509,16 +468,17 @@ button.bubble-quote:focus-visible {
 .author-label {
   max-width: 100%;
 }
-/* Takes what the author's name before it leaves. */
-.asking-thread {
-  flex: 1 1 0;
+/* A thread as the author: its title is cut first, never whose it is. */
+.thread-name {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
-  color: var(--tertiary);
 }
-/* A conversation in one of its sides' chats: one centered capsule, what it settled on under it. */
+.thread-name > :not(:first-child) {
+  flex: none;
+}
+/* A conversation in one of its sides' chats: one centered capsule. */
 .conversation-settled {
   max-width: 100%;
   margin: 0 auto;
@@ -542,31 +502,59 @@ button.bubble-quote:focus-visible {
 .conversation-capsule.failed {
   color: var(--danger);
 }
-.conversation-level,
-.conversation-pair {
+/* Too long for its line, what it was about gives way first, then the name; the rest is never cut. */
+.conversation-capsule > * {
   flex: none;
 }
-.conversation-pair > * + * {
-  margin-left: -6px;
+.conversation-capsule > .conversation-name {
+  flex: 0 1 auto;
+  min-width: 1.5em;
+}
+.conversation-capsule > .conversation-topic {
+  flex: 0 9999 auto;
+}
+.conversation-chevron {
+  display: flex;
+  transition: transform var(--layout);
+}
+.conversation-chevron.open {
+  transform: rotate(180deg);
+}
+.conversation-level {
+  flex: none;
 }
 .conversation-header {
   min-width: 0;
 }
-.conversation-conclusion {
-  max-width: 520px;
-  text-align: center;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+/* Both names get the same room, and what a short one leaves goes to the other. */
+.conversation-sides {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto minmax(0, max-content);
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.conversation-sides > * {
+  min-width: 0;
+}
+/* Without a page to open, what it settled on unfolds under it, across the chat. */
+.conversation-settled > .reveal {
+  width: 100%;
+}
+/* The side panel's conversation: its title in the frame's header, over the messages that fade out under it. */
+.side-chat > .conversation > .top-chrome {
+  padding: 8px 14px;
+  /* Down to the title. */
+  --header-solid: calc(100% - 40px);
 }
 .conversation-title {
   position: relative;
-  z-index: 4;
-  background: var(--background);
-  align-items: center;
-  gap: 8px;
+  justify-self: stretch;
   display: flex;
   justify-content: center;
-  padding: 8px 14px;
+}
+.conversation-title > * {
+  pointer-events: auto;
 }
 .conversation-held {
   padding: 4px 0 6px;
@@ -602,14 +590,15 @@ button.bubble-quote:focus-visible {
 .conversation-speaker > :last-child {
   flex: none;
 }
+/* What an exchange came to, close under the message it ended with and apart from the next one. */
 .round-report {
   width: 100%;
-  padding: 14px 16px;
-  margin-block: 8px;
+  padding: 14px;
+  margin: 6px 0 14px;
   border-radius: var(--radius-l);
   background: var(--field);
   overflow-wrap: anywhere;
 }
-.report-text {
-  white-space: pre-wrap;
+.round-report-line {
+  gap: 2px 8px;
 }

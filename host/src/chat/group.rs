@@ -79,8 +79,13 @@ pub struct Asked {
     pub hops: u8,
     /// What this computer's rules allow the sender of the text it works on: what holds the turn.
     pub hold: Hold,
-    /// A report's turn: the report as it came, for a request that still waits when the turn says nothing.
+    /// A report's or a reply's turn: the words as they came, for the one who waits for them when the turn says or
+    /// submits nothing.
     pub fallback: Option<String>,
+    /// A report's turn: the title of its task. Its thread may show the next one's by the time the words go home.
+    pub title: Option<String>,
+    /// A report's turn: its task didn't finish. The newest one's, when several came together.
+    pub failed: bool,
     /// A request's turn: the request it takes up.
     pub request: Option<String>,
     /// A reply's turn: the request whose reply it delivers, kept to send again until the turn starts.
@@ -91,7 +96,18 @@ pub struct Asked {
 
 impl Asked {
     const fn of(kind: TurnKind, lead: Option<String>, hops: u8) -> Self {
-        Self { kind, lead, hops, hold: Hold::FREE, fallback: None, request: None, delivers: None, question: None }
+        Self {
+            kind,
+            lead,
+            hops,
+            hold: Hold::FREE,
+            fallback: None,
+            title: None,
+            failed: false,
+            request: None,
+            delivers: None,
+            question: None,
+        }
     }
 
     const fn room() -> Self {
@@ -262,7 +278,7 @@ async fn ask_member(
     let (reply, answer) = oneshot::channel();
     let kind = what.kind;
     let answers = if kind == TurnKind::Room { answers(&since_last_user_message(hub, lane)?) } else { Vec::new() };
-    let group_turn = GroupTurn {
+    let group_turn = Box::new(GroupTurn {
         local_conversation: group.conversation.as_ref().is_some_and(|c| c.peer.is_none())
             && (kind != TurnKind::Request || !member.is_thread()) // A sibling request is tell_thread.
             && what.delivers.as_deref().is_none_or(|id| crate::chat::team::restart::local_reply(hub, id)),
@@ -274,7 +290,7 @@ async fn ask_member(
         fresh,
         reply,
         answers,
-    };
+    });
     if hub.send_cmd(&chat, Cmd::Group(group_turn)).is_err() {
         return Ok(Answer::Unheard);
     }
@@ -757,35 +773,58 @@ fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, hold: Option<Ho
 }
 
 /// A member's final text is a pass (the room doesn't see it). The clients' step filters mirror this exact set
-/// (`Entry+WorkingSteps.swift`, `trace-turns.ts`), so it stays narrower than a routine's [`ends_in_pass`].
+/// (`Entry+WorkingSteps.swift`, `steps.ts`), so it stays narrower than a routine's [`ends_in_pass`].
 pub fn is_pass(text: &str) -> bool {
     let t = text.trim().trim_matches(|c: char| c == '"' || c == '.' || c == '*').to_lowercase();
     t.is_empty() || t == PASS || t == "pass"
 }
 
-/// What may close or wrap a routine's pass: quotes, markdown emphasis, a full stop (`**(pass)**`, `(pass)。`).
+/// What may close or wrap a pass: quotes, markdown emphasis, a full stop (`**(pass)**`, `(pass)。`).
 const PASS_WRAP: &[char] = &['"', '\'', '*', '.', '!', '?', '。', '！', '？'];
 /// What a parting pass may follow on its line: the end of a sentence, never a word or a list marker.
 const SENTENCE_END: &[char] = &['.', '!', '?', '…', '。', '！', '？'];
 
-/// A routine's final text is a pass when its last non-blank line is one, or ends a sentence with one: the prompt
+/// A routine's final text is a pass when its last non-blank line is one, or ends a sentence with one: its prompt
 /// asks for `(pass)` alone, and a quiet run that wrote a reason first ("Product newsletter, doesn't qualify. (pass)")
 /// still says nothing. What came before stays in the run's trace. A status line that ends in the token
 /// ("- lint (pass)") is a report, not a pass.
 pub fn ends_in_pass(text: &str) -> bool {
-    is_pass(text) || last_line_ends_in_pass(text)
+    is_pass(text) || parting_pass(text).is_some()
 }
 
-fn last_line_ends_in_pass(text: &str) -> bool {
-    let Some(line) = text.lines().rev().find(|line| !line.trim().is_empty()) else {
-        return false;
-    };
-    let line = line.trim_end_matches(|c: char| c.is_whitespace() || PASS_WRAP.contains(&c)).to_lowercase();
-    let Some(before) = line.strip_suffix(PASS) else {
-        return false;
-    };
-    let before = before.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '*'));
-    before.is_empty() || before.ends_with(SENTENCE_END)
+/// Whether a reply is nothing but a pass, whatever closes or wraps it (`(pass)。`): it stays in the trace too, where
+/// [`without_parting_pass`] would leave the user an empty reply.
+pub fn only_passes(text: &str) -> bool {
+    is_pass(text) || without_parting_pass(text).is_some_and(|said| said.is_empty())
+}
+
+/// `text` without the pass it closes with, for a reply that says something and then passes too ("Done. (pass)"): the
+/// token goes with the quotes or emphasis around it alone, and what was said stays as written. `None`: it closes with
+/// no pass.
+pub fn without_parting_pass(text: &str) -> Option<String> {
+    let at = parting_pass(text)?;
+    let said = text[..at].trim_end_matches(wraps);
+    // Emphasis or a quote that opened before the token closes after it: "**Done. (pass)**".
+    let closing = if said.len() == at { &text[at + PASS.len()..] } else { "" };
+    Some(said.trim_end().chars().chain(closing.chars().filter(|c| wraps(*c))).collect())
+}
+
+/// Where the pass that ends `text`'s last non-blank line starts: alone there, or after the end of a sentence.
+fn parting_pass(text: &str) -> Option<usize> {
+    let text = text.trim_end();
+    let line = text.rfind('\n').map_or(0, |newline| newline + 1);
+    let end = text.trim_end_matches(|c: char| c.is_whitespace() || PASS_WRAP.contains(&c)).len();
+    let at = end.checked_sub(PASS.len()).filter(|at| *at >= line)?;
+    if !text.get(at..end)?.eq_ignore_ascii_case(PASS) {
+        return None;
+    }
+    let before = text[line..at].trim_end_matches(|c: char| c.is_whitespace() || wraps(c));
+    (before.is_empty() || before.ends_with(SENTENCE_END)).then_some(at)
+}
+
+/// A quote or markdown emphasis.
+fn wraps(c: char) -> bool {
+    matches!(c, '"' | '\'' | '*')
 }
 
 #[cfg(test)]

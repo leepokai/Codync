@@ -489,20 +489,16 @@ const source = (cwd, staged, base) => {
     const theirs = new Set(names(['MERGE_HEAD']))
     return ours.filter((file) => theirs.has(file))
   }
+  const globs = (paths) => paths.map((path) => `:(glob)${path}`)
+  const tree = (paths) => git(['ls-files', '-z', '--cached', ...(staged ? [] : ['--others', '--exclude-standard']), '--', ...globs(paths)])
+    .split('\0').filter((file) => file && (staged || present(file)))
   return {
     /** The files of `paths` to check (paths without glob characters): all, or the changed ones when staged. */
     files: (paths) => (staged ? changed(paths) : paths),
     /** Tracked and new files matching the glob `paths`, or the staged changed ones. */
-    list: (paths) => {
-      const specs = paths.map((path) => `:(glob)${path}`)
-      return staged ? changed(specs) : lines(git(['ls-files', '--cached', '--others', '--exclude-standard', '--', ...specs])).filter(present)
-    },
+    list: (paths) => (staged ? changed(globs(paths)) : tree(paths)),
     /** Every file matching the glob `paths`, changed or not. */
-    tree: (paths) => {
-      const specs = paths.map((path) => `:(glob)${path}`)
-      return git(['ls-files', '-z', '--cached', ...(staged ? [] : ['--others', '--exclude-standard']), '--', ...specs])
-        .split('\0').filter((file) => file && (staged || present(file)))
-    },
+    tree,
     /** What the change is compared with: which files differ from `base`, and the text one had there, if it was there. */
     base: base && {
       changed: (file) => (differing ??= new Set(git(['diff', '--name-only', '-z', ...(staged ? ['--cached'] : []), base]).split('\0'))).has(file),

@@ -12,7 +12,7 @@ description: Read before testing on-device dictation or calls on the iPhone or t
 | The Mac app on Apple's recognizers, with a recording for a microphone | Start the app with `CODYNC_SPEECH_AUDIO=<file>` in its environment: the helper hears that file, then silence, each time it starts. In a call with a real bot it answers itself for ever: use a scripted agent |
 | The iPhone app's screens, the same ones | `apps/maestro/on-device-speech.yaml`. The Simulator has none of the recognizers, so the flow launches the app with a stand-in, Debug builds only (`-speechStandIn words`, `download`, `offline` or `language`: `SpeechStandIn.swift`) |
 | Apple's recognizers on a real iPhone, with nobody speaking | [Below](#on-a-real-iphone) |
-| The helper as the released app has it | `speech-macos.yml`, on a [release pull request](../../guides/test-stack/macos.md): the two packages' tests and the universal build with the release's Xcode, whose Swift can refuse what a newer one takes, then that build started on macOS 15, where it must list the older recognizer's languages |
+| The helper as the released app has it | `speech-macos.yml`, on a [release pull request](../../guides/test-stack.md): the two packages' tests and the universal build with the release's Xcode, whose Swift can refuse what a newer one takes, then that build started on macOS 15, where it must list the older recognizer's languages |
 
 The microphone itself, AirPods and a phone call need a person with the device, and none of them was tried when the
 recognizers were replaced (December 2026). A recording was heard to its end on an iPhone that had locked itself.

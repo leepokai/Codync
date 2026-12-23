@@ -30,7 +30,7 @@ So a five-minute cache, compacted only as a turn comes back, never brings one in
 
 - A background subagent's steps read as its thread's turn, so that thread is compacted only once the subagent is done.
 - The computer isn't kept awake for a chat's work, as it is for a thread's.
-- Until 2.66.0 a chat's agent stopped after ten idle minutes, and what ran inside it (a workflow, a subagent) was lost.
+- Until 2.65.0 a chat's agent stopped after ten idle minutes, and what ran inside it (a workflow, a subagent) was lost.
 
 ## What it saves
 

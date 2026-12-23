@@ -513,7 +513,7 @@ pub enum IdleHold {
     /// Any other program.
     Other,
     /// What it reports running inside its own process (a workflow, a subagent). In a bot's own chat its idle stop ended
-    /// those before 2.66.0.
+    /// those before 2.65.0.
     Reported,
     /// The processes couldn't be listed, or ended before they were looked at.
     Unsure,

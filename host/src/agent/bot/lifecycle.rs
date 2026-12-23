@@ -410,7 +410,7 @@ mod tests {
         assert_eq!(at(15), Release::Agent(Retired::Idle));
     }
 
-    /// Until 2.66.0 ten idle minutes ended a workflow, or a subagent, that a bot's own chat waited for.
+    /// Until 2.65.0 ten idle minutes ended a workflow, or a subagent, that a bot's own chat waited for.
     #[cfg(unix)]
     #[tokio::test]
     async fn an_idle_chats_agent_stays_while_it_runs_work_inside_its_own_process() {

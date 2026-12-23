@@ -3,7 +3,7 @@
 //! ([`tell`]), where they asked: a side's fork, once nothing else it asked for the same thing is still to come; a
 //! bot's chat, a thread or somebody outside, as it ends.
 
-use super::{Due, Pages, Why, go, opened_by, settle};
+use super::{Due, Pages, go, opened_by, settle};
 use crate::access::Level;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
@@ -12,7 +12,9 @@ use crate::chat::team::conversation::{self, Side};
 use crate::chat::team::{self, BotReply, Hold};
 use crate::chat::work::{self, thread_reply};
 use crate::hub::Hub;
-use crate::store::rounds::{Back, Change, Lead, Letter, Place, Question, Reason, RoundState, State, UnderWay, Via};
+use crate::store::rounds::{
+    Back, Cause, Change, Lead, Letter, Place, Question, Reason, RoundState, State, UnderWay, Via,
+};
 use crate::store::{BotConfig, EntryKind, Lane, Put, now_ms};
 use anyhow::{Result, anyhow, bail, ensure};
 use codync_network::Access;
@@ -69,7 +71,7 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
         return Err(team::Full(cap).into());
     }
     let (question, round) = hub.change_rounds(|c| {
-        let (round, opened) = c.join(ask.page, ask.from.id(), level, c.last_seq(ask.page)?)?;
+        let (round, opened) = c.join(ask.page, ask.from.id(), level)?;
         let entry = c.add(&Lane::main(ask.page), EntryKind::Agent, c.max_turn(ask.page)? + 1, &data)?;
         let mut links = Vec::new();
         for capsule in &capsules {
@@ -129,13 +131,13 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
         Ok((question, opened.then_some(round)))
     })?;
     if question.letter.is_none() {
-        let due = Due::new(&question.recipient, Why::Question, Some(question.id.clone()));
+        let due = Due::new(&question.recipient, Cause::Question, Some(question.id.clone()));
         pages.page(ask.page).add(due);
         go(hub, &mut pages, ask.page);
     }
     drop(pages);
     if let Some(round) = round {
-        opened_by(hub, &round, crate::store::rounds::Cause::Question);
+        opened_by(hub, &round, Cause::Question.word());
     }
     Ok(question)
 }
@@ -310,8 +312,7 @@ pub(super) fn over(hub: &Hub, question: &Question) {
 /// `question_ended`: how, why, and whether work was left behind it for a while.
 fn count(hub: &Hub, question: &Question) {
     let properties = json!({
-        "state": question.state.word(), "reason": question.reason.map(Reason::word),
-        "underWay": question.under_way.is_some(),
+        "state": question.state, "reason": question.reason, "underWay": question.under_way.is_some(),
     });
     analytics::capture(hub, Event::QuestionEnded, properties.as_object().cloned().unwrap_or_default());
 }
@@ -392,7 +393,7 @@ fn to_bot(hub: &Hub, bot: &str, question: &Question) {
 fn to_fork(hub: &Hub, bot: &str, page: &str, question: &Question, hold: Hold) {
     let mut pages = hub.rounds.locked();
     let asked = hub.change_rounds(|c| {
-        let (round, opened) = c.join(page, &question.recipient, Level::of(hold.without_row()), c.last_seq(page)?)?;
+        let (round, opened) = c.join(page, &question.recipient, Level::of(hold.without_row()))?;
         // Asked from the chat, which doesn't read it: from here on it was asked here, for that chat.
         if question.from.is_none()
             && let Some(mut kept) = c.question(&question.id)?
@@ -412,12 +413,12 @@ fn to_fork(hub: &Hub, bot: &str, page: &str, question: &Question, hold: Hold) {
         }
     };
     if !asked_with(&open, bot, page, question.serves.as_deref()).any(|q| pages.live(&open, q)) {
-        pages.page(page).add(Due::new(bot, Why::Answers, question.serves.clone()));
+        pages.page(page).add(Due::new(bot, Cause::Answers, question.serves.clone()));
         go(hub, &mut pages, page);
     }
     drop(pages);
     if let Some(round) = round {
-        opened_by(hub, &round, crate::store::rounds::Cause::Answers);
+        opened_by(hub, &round, Cause::Answers.word());
     }
 }
 
@@ -539,8 +540,8 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, chat: &str, text: &str) -
     let gone = || anyhow!("request {id} already ended");
     // Its turn has the reports it reads in hand.
     let turn = hub.store.open_round(&question.page)?.and_then(|round| round.side(&question.recipient).turn);
-    let read = turn.map(|turn| turn.reports).unwrap_or_default();
-    if !named && (left_for(hub, question, &read) || asked_on(&hub.store.open_questions()?, question)) {
+    let read = turn.as_ref().map(|turn| turn.why.tasks()).unwrap_or_default();
+    if !named && (left_for(hub, question, read) || asked_on(&hub.store.open_questions()?, question)) {
         let held = hub.ceilings.answers_at(chat);
         let end = End::Answered { text: text.to_owned(), held, shown: false };
         let line = end.line(hub, question).ok_or_else(gone)?;
@@ -582,8 +583,8 @@ pub(crate) fn took(hub: &Hub, id: &str, away: bool) -> bool {
         hub.change_rounds(|c| {
             let Some(mut question) = c.question(id)?.filter(Question::waits) else { return Ok(None) };
             question.begun = !away;
-            if let Some(letter) = question.letter.as_mut().filter(|letter| letter.session.is_none()) {
-                letter.away = away;
+            // A session reads it by itself, there or not.
+            if question.letter.as_ref().is_some_and(|letter| letter.session.is_none()) {
                 // The call that asked says so.
                 question.under_way = away.then(|| UnderWay { told: true, ..UnderWay::default() });
             }

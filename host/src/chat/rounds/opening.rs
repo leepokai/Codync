@@ -339,10 +339,10 @@ impl Lead<'_> {
 }
 
 /// What a turn a restart cut off is told as it goes on, by what it was for.
-pub(super) fn cut_off(why: Cause) -> String {
+pub(super) fn cut_off(why: &Cause) -> String {
     let resumed = crate::agent::bot::RESUME_PROMPT;
     match why {
-        Cause::FollowUp => format!(
+        Cause::FollowUp(_) => format!(
             "{resumed} This is still the follow-up you set for yourself. If there is nothing worth telling yet, return \
              exactly {PASS}."
         ),

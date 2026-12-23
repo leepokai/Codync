@@ -930,7 +930,7 @@ async fn an_answer_to_a_threads_question_carries_what_its_turn_read() {
     working_threads(&f, &[("thread-u", None)]);
     let talk = conversation::handed(&f.hub, "a", "thread-u", "thread-u").unwrap();
     let lane = Lane::main(&talk.id);
-    f.hub.change_rounds(|c| c.join(&talk.id, "thread-u", access::Level::Allow, 0)).unwrap();
+    f.hub.change_rounds(|c| c.join(&talk.id, "thread-u", access::Level::Allow)).unwrap();
     let held = json!({"text": "from outside", "final": true, "author": "thread-u", "level": "ask"});
     f.hub.add_entry(&lane, EntryKind::Agent, 1, &held).unwrap();
     f.hub.add_entry(&lane, EntryKind::User, 1, &json!({"text": "go on"})).unwrap();
@@ -1414,7 +1414,7 @@ async fn held_words_hold_the_round_they_are_read_in() {
         let prompt = f.prompts_of("b").into_iter().rfind(|p| p.contains(text)).unwrap();
         (answer().unwrap().data["level"].clone(), prompt)
     };
-    f.hub.change_rounds(|c| c.join(&page, "a", access::Level::Allow, 0)).unwrap();
+    f.hub.change_rounds(|c| c.join(&page, "a", access::Level::Allow)).unwrap();
     held("a", "HELD WORDS");
     let (level, prompt) = answered("@b BLOCK go on", None).await;
     assert!(prompt.contains("HELD WORDS"), "read whole: {prompt}");

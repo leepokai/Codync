@@ -2,9 +2,9 @@
 //! on during it ([`submit`]) goes to its home then, its record keeps all of it, and its forks end: the next round starts
 //! new ones.
 
+use super::Pages;
 use super::ask::{self, End};
 use super::turn;
-use super::{Pages, Why};
 use crate::access::Level;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
@@ -14,8 +14,8 @@ use crate::chat::team::{conversation, limit};
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::remote::push::AlertSource;
-use crate::store::rounds::{Change, Concluded, Question, Reason, Round, RoundState, Said};
-use crate::store::{BotConfig, now_ms};
+use crate::store::BotConfig;
+use crate::store::rounds::{Cause, Change, Concluded, Question, Reason, Round, RoundState, Said};
 use anyhow::{Result, anyhow, ensure};
 use serde_json::json;
 
@@ -83,7 +83,6 @@ fn close(
     let handed: Vec<Handed> =
         sides.into_iter().filter_map(|(side, state)| conclusion::handed(hub, &talk, side, state, round.n)).collect();
     round.state = how;
-    round.settled_at = Some(now_ms());
     round.topic = handed.iter().find_map(|h| h.conclusion.topic.clone());
     round.conclusions = handed
         .iter()
@@ -191,9 +190,9 @@ pub fn stop(hub: &Hub, page: &str) {
     }
     for due in due {
         match &due.why {
-            Why::Reports(tasks) => turn::reports_home(hub, page, &due.side, tasks),
-            Why::FollowUp(id) => hub.routines.drop_group_follow_up(hub, id),
-            Why::User | Why::Question | Why::Answers | Why::Background => {}
+            Cause::Report(tasks) => turn::reports_home(hub, page, &due.side, tasks),
+            Cause::FollowUp(id) => hub.routines.drop_group_follow_up(hub, id),
+            Cause::User | Cause::Question | Cause::Answers | Cause::Background => {}
         }
     }
     if let Some(closed) = closed {
@@ -222,13 +221,11 @@ pub fn submit(hub: &Hub, chat: &str, text: String, topic: Option<String>) -> Res
     ensure!(speaks && hub.runtime(chat).turn_runs(), "no active conversation turn");
     hub.change_rounds(|c| {
         let round = c.open_round(page)?.ok_or_else(|| anyhow!("this round is over"))?;
-        c.side(page, round.n, side, |round, side| {
-            let handed = &mut round.sides.entry(side.to_owned()).or_default().said;
-            if handed.iter().all(|earlier| earlier.text != said.text) {
-                handed.push(said);
+        c.side(page, round.n, side, |_, state| {
+            if state.said.iter().all(|earlier| earlier.text != said.text) {
+                state.said.push(said);
             }
-        })?;
-        Ok(())
+        })
     })
 }
 

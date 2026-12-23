@@ -445,7 +445,7 @@ pub(super) async fn message(
     let peer = peer_name(hub, &to.network, &letter.to);
     expire(hub);
     let rule = computer_rule(&to.network, &letter.to, None);
-    let carrier = Carrier { away: false, session: None, until: wait_until(hub, to) };
+    let carrier = Carrier { session: None, until: wait_until(hub, to) };
     let to_peer = Side::Peer { id: &address, name: &peer, rule: &rule };
     open(hub, source, turn, Asked { id: &id, to: to_peer, text: message, hops, level, carrier })?;
     let said = match hand_over(hub, &to.network, &node, letter).await {
@@ -494,7 +494,7 @@ pub(super) fn to_local_session(
     let from = source.id.clone();
     let session = Some(ToSession { key: to.key.clone(), signed: from.clone(), kind: to.kind });
     // A session may never answer: the question stops waiting after a while.
-    let carrier = Carrier { away: false, session, until: Some(now_ms() + SESSION_WAIT_MS) };
+    let carrier = Carrier { session, until: Some(now_ms() + SESSION_WAIT_MS) };
     let rule = PeerRule::Sender { from: crate::access::Sender::Session(to.address.clone()).word() };
     let peer = Side::Peer { id: &to.address, name: &to.address, rule: &rule };
     // Either failure is the store refusing a write: one category, `ask_failed`.
@@ -766,7 +766,7 @@ mod tests {
         let rule = computer_rule("n", &"rev@laptop".parse().expect("an address"), None);
         let to = Side::Peer { id: "rev@laptop", name: "Rev", rule: &rule };
         let session = session.map(|key| ToSession { key: key.into(), signed: "ada".into(), kind: AgentKind::Codex });
-        let carrier = Carrier { away: false, session, until };
+        let carrier = Carrier { session, until };
         let asked = Asked { id, to, text: "look", hops: 1, level: Access::Allow, carrier };
         open(hub, &ada, "ada", asked).expect("asked");
         hub.store.question(id).expect("read").expect("kept")

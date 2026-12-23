@@ -9,7 +9,7 @@ use crate::chat::team::conversation::Side;
 use crate::chat::work;
 use crate::chat::work::thread_reply::Asker;
 use crate::hub::BotStatus;
-use crate::store::rounds::{Back, Concluded, Lead, Letter, Reason, RoundState, State, Via};
+use crate::store::rounds::{Back, Concluded, Lead, Letter, Reason, RoundState, State, UnderWay, Via};
 use crate::store::{INTERRUPTED, PeerRule};
 use codync_network::Access;
 
@@ -255,32 +255,32 @@ async fn what_is_said_joins_the_open_round_and_only_makes_it_stricter() {
 fn the_users_words_go_first_and_a_turn_that_waits_takes_in_what_it_covers() {
     let rounds = Rounds::default();
     let due = |side: &str, why, question: Option<&str>| Due::new(side, why, question.map(str::to_owned));
-    let reports = |tasks: &[&str]| Why::Reports(tasks.iter().map(|task| (*task).to_owned()).collect());
+    let reports = |tasks: &[&str]| Cause::Report(tasks.iter().map(|task| (*task).to_owned()).collect());
     {
         let mut pages = rounds.locked();
         let page = pages.page("p");
-        page.add(due("b", Why::Question, Some("q1")));
-        page.add(due("a", Why::Answers, None));
+        page.add(due("b", Cause::Question, Some("q1")));
+        page.add(due("a", Cause::Answers, None));
         page.add(due("a", reports(&["t1"]), None));
-        page.add(due("b", Why::User, None));
+        page.add(due("b", Cause::User, None));
         // What waits covers these.
-        page.add(due("a", Why::Answers, None));
-        page.add(due("b", Why::User, None));
+        page.add(due("a", Cause::Answers, None));
+        page.add(due("b", Cause::User, None));
         page.add(due("a", reports(&["t1", "t2"]), None));
         // Not these: for another question, and written after a turn the last host left had begun.
-        page.add(due("a", Why::Answers, Some("q1")));
-        page.due.push_back(Due { left: Some(Left::CutOff), ..due("a", Why::User, None) });
-        page.add(due("a", Why::User, None));
+        page.add(due("a", Cause::Answers, Some("q1")));
+        page.due.push_back(Due { left: Some(Left::CutOff), ..due("a", Cause::User, None) });
+        page.add(due("a", Cause::User, None));
     }
     let order: Vec<_> = std::iter::from_fn(|| rounds.next("p")).map(|(_, due)| (due.side, due.why)).collect();
     let expected = [
-        ("a", Why::User),
-        ("b", Why::User),
-        ("a", Why::User),
-        ("b", Why::Question),
-        ("a", Why::Answers),
+        ("a", Cause::User),
+        ("b", Cause::User),
+        ("a", Cause::User),
+        ("b", Cause::Question),
+        ("a", Cause::Answers),
         ("a", reports(&["t1", "t2"])),
-        ("a", Why::Answers),
+        ("a", Cause::Answers),
     ];
     assert_eq!(order, expected.map(|(side, why)| (side.to_owned(), why)));
 }
@@ -494,7 +494,7 @@ async fn a_computer_that_is_away_holds_no_round() {
         hops: 1,
         level: Access::Allow,
         waiter: None,
-        letter: Some(Letter { away: false, session: None, until: None }),
+        letter: Some(Letter { session: None, until: None }),
         cap: None,
     };
     ask(&talk.hub, &what).unwrap();
@@ -1141,10 +1141,10 @@ async fn a_question_nothing_is_left_to_come_for_ends_and_one_under_way_stays() {
     talk.begins(page);
     talk.hub.rounds.locked().all.clear();
     talk.works("b", "task", Some("works"), None);
-    let now = crate::store::now_ms();
-    put(&talk.hub, question("works", "b", now), |q| (q.page, q.begun) = (page.clone(), true));
-    put(&talk.hub, question("away", "rev@laptop", now), |q| {
-        q.letter = Some(Letter { away: true, session: None, until: None });
+    put(&talk.hub, Question::for_test("works", "b"), |q| (q.page, q.begun) = (page.clone(), true));
+    put(&talk.hub, Question::for_test("away", "rev@laptop"), |q| {
+        q.letter = Some(Letter { session: None, until: None });
+        q.under_way = Some(UnderWay::default());
     });
     talk.hub.rounds.locked().held = false;
     sweep(&talk.hub);
@@ -1199,12 +1199,12 @@ async fn a_fork_may_answer_from_the_users_chat_at_every_level() {
 
 /// A turn on `page` on the user's words there, for whichever side takes it up.
 pub fn on_users_words(page: &str) -> GroupTurn {
-    Turn::new(Why::User, None, 0).on(page, 0).0
+    Turn::new(Cause::User, None, 0).on(page, 0).0
 }
 
 /// A question thread `thread` asked bot `a` waits, under `id`, for its answer.
 pub fn put_waiting(hub: &Hub, id: &str, thread: &str) {
-    put(hub, question(id, "a", 0), |question| {
+    put(hub, Question::for_test(id, "a"), |question| {
         thread.clone_into(&mut question.asker);
         question.waiter = Some(thread.to_owned());
     });
@@ -1212,42 +1212,10 @@ pub fn put_waiting(hub: &Hub, id: &str, thread: &str) {
 
 /// Somebody asked `recipient` something at `asked_at` (ms), under `id`.
 pub fn put_asked(hub: &Hub, id: &str, recipient: &str, asked_at: i64) {
-    put(hub, question(id, recipient, asked_at), |_| {});
+    put(hub, Question::for_test(id, recipient), |question| question.asked_at = asked_at);
 }
 
 fn put(hub: &Hub, mut question: Question, edit: impl FnOnce(&mut Question)) {
     edit(&mut question);
     hub.change_rounds(|c| c.save(&question)).expect("saved");
-}
-
-fn question(id: &str, recipient: &str, asked_at: i64) -> Question {
-    Question {
-        id: id.to_owned(),
-        page: "page".to_owned(),
-        round: 1,
-        entry: String::new(),
-        asker: "asker".to_owned(),
-        from: None,
-        for_home: false,
-        recipient: recipient.to_owned(),
-        name: recipient.to_owned(),
-        state: State::Waiting,
-        reason: None,
-        detail: None,
-        serves: None,
-        via: Via::ToBot,
-        lead: None,
-        back: Back::Bot { bot: "asker".to_owned() },
-        hops: 1,
-        links: vec![],
-        waiter: None,
-        begun: false,
-        under_way: None,
-        answer: None,
-        held: Level::Allow,
-        heard: false,
-        letter: None,
-        asked_at,
-        ended_at: None,
-    }
 }

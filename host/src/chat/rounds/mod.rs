@@ -99,28 +99,11 @@ struct Busy {
 #[derive(Debug)]
 struct Due {
     side: String,
-    why: Why,
+    why: Cause,
     /// The question it is part of answering.
     question: Option<String>,
     /// It began before the host restarted, and how it goes on.
     left: Option<Left>,
-}
-
-/// What a turn is for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Why {
-    /// The user wrote.
-    User,
-    /// It is asked [`Due::question`].
-    Question,
-    /// What it asked from there, for [`Due::question`], came back or is under way.
-    Answers,
-    /// These tasks, handed out there, came back.
-    Reports(Vec<String>),
-    /// The follow-up of this id, set there, came due.
-    FollowUp(String),
-    /// What its agent left running there ended.
-    Background,
 }
 
 /// How a turn the last host left goes on.
@@ -134,21 +117,8 @@ enum Left {
 }
 
 impl Due {
-    fn new(side: &str, why: Why, question: Option<String>) -> Self {
+    fn new(side: &str, why: Cause, question: Option<String>) -> Self {
         Self { side: side.to_owned(), why, question, left: None }
-    }
-}
-
-impl Why {
-    const fn cause(&self) -> Cause {
-        match self {
-            Self::User => Cause::User,
-            Self::Question => Cause::Question,
-            Self::Answers => Cause::Answers,
-            Self::Reports(_) => Cause::Report,
-            Self::FollowUp(_) => Cause::FollowUp,
-            Self::Background => Cause::Background,
-        }
     }
 }
 
@@ -162,7 +132,7 @@ struct Speaking {
 /// A side's turn on a page as its actor takes it up (`group::GroupTurn::page`).
 #[derive(Debug)]
 pub struct Turn {
-    why: Why,
+    why: Cause,
     question: Option<String>,
     token: u64,
     /// It goes on with a turn a restart cut off.
@@ -184,8 +154,8 @@ pub struct Turn {
 
 impl Turn {
     /// What it is for.
-    pub const fn cause(&self) -> Cause {
-        self.why.cause()
+    pub const fn cause(&self) -> &Cause {
+        &self.why
     }
 
     /// Whether it goes on with a turn a restart cut off.
@@ -225,10 +195,12 @@ impl Page {
         for waiting in self.due.iter_mut().filter(|w| w.side == due.side && w.question == due.question) {
             match (&mut waiting.why, &due.why) {
                 // One the last host left read them already.
-                (Why::Reports(have), Why::Reports(more)) if more.iter().all(|task| have.contains(task)) => return,
+                (Cause::Report(have), Cause::Report(more)) if more.iter().all(|task| have.contains(task)) => return,
                 _ if waiting.left.is_some() => {}
-                (Why::Question, Why::Question) | (Why::User, Why::User) | (Why::Answers, Why::Answers) => return,
-                (Why::Reports(have), Why::Reports(more)) => {
+                (Cause::Question, Cause::Question) | (Cause::User, Cause::User) | (Cause::Answers, Cause::Answers) => {
+                    return;
+                }
+                (Cause::Report(have), Cause::Report(more)) => {
                     have.extend(more.iter().filter(|task| !have.contains(task)).cloned().collect::<Vec<_>>());
                     return;
                 }
@@ -250,7 +222,7 @@ impl Pages {
     fn live(&self, open: &[Question], question: &Question) -> bool {
         question.waits()
             && (self.all.get(&question.page).is_some_and(|page| page.answers(&question.id))
-                || question.letter.as_ref().is_some_and(|letter| !letter.away && letter.session.is_none())
+                || question.letter.is_some() && question.under_way.is_none()
                 || open.iter().any(|q| {
                     q.serves.as_deref() == Some(&question.id)
                         && (self.live(open, q) || (!q.waits() && !q.heard && q.from.is_some()))
@@ -299,7 +271,7 @@ impl Rounds {
         let next = pages.turns;
         let state = pages.all.get_mut(page)?;
         let first = |of: fn(&Due) -> bool| state.due.iter().position(of);
-        let at = first(|due| due.left.is_some()).or_else(|| first(|due| due.why == Why::User)).unwrap_or(0);
+        let at = first(|due| due.left.is_some()).or_else(|| first(|due| due.why == Cause::User)).unwrap_or(0);
         let Some(due) = state.due.remove(at) else {
             state.running = false;
             return None;
@@ -346,21 +318,21 @@ async fn run(hub: &Arc<Hub>, page: &str) {
 /// Joins `page`'s round with something held to `level`, or opens one for `opener`, and gives a side its turn (`due`).
 fn wake(hub: &Hub, page: &str, opener: &str, level: Level, due: Due) -> anyhow::Result<()> {
     let mut pages = hub.rounds.locked();
-    let (round, opened) = hub.change_rounds(|c| c.join(page, opener, level, c.last_seq(page)?))?;
-    let cause = due.why.cause();
+    let (round, opened) = hub.change_rounds(|c| c.join(page, opener, level))?;
+    let by = due.why.word();
     pages.page(page).add(due);
     go(hub, &mut pages, page);
     drop(pages);
     if opened {
-        opened_by(hub, &round, cause);
+        opened_by(hub, &round, by);
     }
     Ok(())
 }
 
-/// `round_opened`: what kind of page, what opened it, at which level.
-fn opened_by(hub: &Hub, round: &Round, cause: Cause) {
+/// `round_opened`: what kind of page, what opened it (`Cause::word`), at which level.
+fn opened_by(hub: &Hub, round: &Round, by: &str) {
     let kind = conversation::get(&hub.store, &round.page).map(|page| conversation::kind(hub, &page));
-    let properties = json!({"kind": kind, "by": cause.word(), "level": round.level.word()});
+    let properties = json!({"kind": kind, "by": by, "level": round.level.word()});
     analytics::capture(hub, Event::RoundOpened, properties.as_object().cloned().unwrap_or_default());
 }
 
@@ -370,18 +342,18 @@ pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value) -> anyhow::Result<En
     let members = group::members(hub, page);
     let mut pages = hub.rounds.locked();
     let (id, round) = hub.change_rounds(|c| {
-        let (round, opened) = c.join(&page.id, USER, Level::Allow, c.last_seq(&page.id)?)?;
+        let (round, opened) = c.join(&page.id, USER, Level::Allow)?;
         let id = c.add(&Lane::main(&page.id), EntryKind::User, c.max_turn(&page.id)? + 1, data)?;
         Ok((id, opened.then_some(round)))
     })?;
     let entry = hub.store.entry(&id).ok_or_else(|| anyhow!("couldn't save the message"))?;
     let state = pages.page(&page.id);
     for side in group::responders(&members, std::slice::from_ref(&entry)) {
-        state.add(Due::new(&side.id, Why::User, None));
+        state.add(Due::new(&side.id, Cause::User, None));
     }
     drop(pages);
     if let Some(round) = round {
-        opened_by(hub, &round, Cause::User);
+        opened_by(hub, &round, Cause::User.word());
     }
     Ok(entry)
 }
@@ -400,7 +372,7 @@ pub fn report(hub: &Hub, side: &str, page: &str, question: Option<String>, repor
         return false;
     }
     let level = Level::of(report.access());
-    let due = Due::new(side, Why::Reports(vec![report.task.clone()]), question);
+    let due = Due::new(side, Cause::Report(vec![report.task.clone()]), question);
     kept(hub, page, &wake(hub, page, side, level, due))
 }
 
@@ -410,7 +382,7 @@ pub fn follow_up(hub: &Hub, side: &str, page: &str, question: Option<String>, id
     if !chats::member_of(hub, page, side) {
         return false;
     }
-    let due = Due::new(side, Why::FollowUp(id), question);
+    let due = Due::new(side, Cause::FollowUp(id), question);
     kept(hub, page, &wake(hub, page, side, Level::Allow, due))
 }
 

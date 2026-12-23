@@ -4,17 +4,17 @@
 //! never between. What the clients read of a question (its message's `data.request`, its capsules'
 //! `data.conversation.status`) is a copy written with it.
 
-use super::entries::{ENTRY_COLS, SPOKEN, row_entry};
+use super::entries::{ENTRY_COLS, SPOKEN, insert, row_entry};
 use super::model::{Entry, EntryKind, Lane};
-use super::{Put, Store, next_rev, now_ms};
+use super::{Put, Store};
 use crate::LockExt;
 use crate::access::Level;
 use crate::chat::team::RequestStatus;
 use crate::chat::work::thread_reply::Asker;
-use anyhow::{Result, anyhow, ensure};
+use anyhow::Result;
 use codync_network::AgentKind;
 use rusqlite::types::Type;
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -57,9 +57,6 @@ pub struct Round {
     /// Where each side of this computer stands in it, by member.
     #[serde(default)]
     pub sides: BTreeMap<String, SideState>,
-    pub opened_at: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settled_at: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,9 +169,6 @@ pub struct Running {
     /// The question it answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<String>,
-    /// The tasks whose reports it reads.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reports: Vec<String>,
     /// A restart cut it off once already: the next one ends it.
     #[serde(default)]
     pub cut: bool,
@@ -186,39 +180,44 @@ pub struct Running {
 
 impl Running {
     pub const fn of(why: Cause, question: Option<String>, hops: u8) -> Self {
-        Self { why, question, reports: Vec::new(), cut: false, follow_up: None, hops }
+        Self { why, question, cut: false, follow_up: None, hops }
     }
 }
 
-/// What a side's turn is for.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+/// What a side's turn on a page is for.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Cause {
-    /// The user wrote on the page.
+    /// The user wrote there.
     User,
     /// It was asked something.
     Question,
-    /// What it asked came back.
+    /// What it asked from there came back, or is under way.
     Answers,
-    /// Work it handed out came back.
-    Report,
-    /// A follow-up it set came due.
-    FollowUp,
+    /// These tasks, handed out there, came back.
+    Report(Vec<String>),
+    /// The follow-up of this id, set there, came due.
+    FollowUp(String),
     /// What its agent left running in the background there: it runs on, or ended and the turn is about that.
     Background,
 }
 
 impl Cause {
     /// The word analytics knows it by.
-    pub const fn word(self) -> &'static str {
+    pub const fn word(&self) -> &'static str {
         match self {
             Self::User => "user",
             Self::Question => "question",
             Self::Answers => "answers",
-            Self::Report => "report",
-            Self::FollowUp => "followUp",
+            Self::Report(_) => "report",
+            Self::FollowUp(_) => "followUp",
             Self::Background => "background",
         }
+    }
+
+    /// The tasks whose reports it brings.
+    pub fn tasks(&self) -> &[String] {
+        if let Self::Report(tasks) = self { tasks } else { &[] }
     }
 }
 
@@ -308,17 +307,6 @@ pub enum State {
     Failed,
 }
 
-impl State {
-    pub const fn word(self) -> &'static str {
-        match self {
-            Self::Waiting => "waiting",
-            Self::Answered => "answered",
-            Self::Passed => "passed",
-            Self::Failed => "failed",
-        }
-    }
-}
-
 /// Why a question failed.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -355,21 +343,6 @@ impl Reason {
     /// other reason comes with this host's own.
     pub const fn quotes(self) -> bool {
         matches!(self, Self::Error | Self::NotStarted | Self::Refused)
-    }
-
-    pub const fn word(self) -> &'static str {
-        match self {
-            Self::Stopped => "stopped",
-            Self::Error => "error",
-            Self::NotStarted => "notStarted",
-            Self::Restart => "restart",
-            Self::Gone => "gone",
-            Self::Closed => "closed",
-            Self::Over => "over",
-            Self::Expired => "expired",
-            Self::Refused => "refused",
-            Self::Lost => "lost",
-        }
     }
 }
 
@@ -465,9 +438,6 @@ impl UnderWay {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Letter {
-    /// Its computer couldn't take it yet.
-    #[serde(default)]
-    pub away: bool,
     /// The coding agent's session here it went to, the only one whose answer ends it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<ToSession>,
@@ -537,11 +507,7 @@ fn read<T: DeserializeOwned>(row: &Row<'_>, at: usize) -> rusqlite::Result<T> {
 }
 
 /// Every row `sql` picks that reads as `T`; one that doesn't is logged and left out, so it holds up no other.
-fn all<T: DeserializeOwned>(
-    c: &rusqlite::Connection,
-    sql: &str,
-    params: impl rusqlite::Params,
-) -> rusqlite::Result<Vec<T>> {
+fn all<T: DeserializeOwned>(c: &Connection, sql: &str, params: impl rusqlite::Params) -> rusqlite::Result<Vec<T>> {
     let mut st = c.prepare_cached(sql)?;
     let rows = st.query_map(params, |row| Ok(read::<T>(row, 0)))?.collect::<rusqlite::Result<Vec<_>>>()?;
     let kept = rows.into_iter().filter_map(|row| {
@@ -550,11 +516,26 @@ fn all<T: DeserializeOwned>(
     Ok(kept.collect())
 }
 
+fn open_round(c: &Connection, page: &str) -> Result<Option<Round>> {
+    Ok(all(c, "SELECT data FROM rounds WHERE page = ?1 AND state = 'open'", [page])?.pop())
+}
+
+fn round(c: &Connection, page: &str, n: i64) -> Result<Option<Round>> {
+    Ok(all(c, "SELECT data FROM rounds WHERE page = ?1 AND n = ?2", params![page, n])?.pop())
+}
+
+fn question(c: &Connection, id: &str) -> Result<Option<Question>> {
+    Ok(all(c, "SELECT data FROM questions WHERE id = ?1", [id])?.pop())
+}
+
+fn open_questions(c: &Connection) -> Result<Vec<Question>> {
+    Ok(all(c, "SELECT data FROM questions WHERE open = 1 ORDER BY asked_at, rowid", [])?)
+}
+
 impl Store {
     /// The page's open round.
     pub fn open_round(&self, page: &str) -> Result<Option<Round>> {
-        let c = self.db.locked();
-        Ok(all(&c, "SELECT data FROM rounds WHERE page = ?1 AND state = 'open'", [page])?.pop())
+        open_round(&self.db.locked(), page)
     }
 
     /// Every open round.
@@ -563,7 +544,7 @@ impl Store {
     }
 
     pub fn round(&self, page: &str, n: i64) -> Result<Option<Round>> {
-        Ok(all(&self.db.locked(), "SELECT data FROM rounds WHERE page = ?1 AND n = ?2", params![page, n])?.pop())
+        round(&self.db.locked(), page, n)
     }
 
     /// The newest `limit` rounds of the page that are over, oldest first.
@@ -576,11 +557,11 @@ impl Store {
 
     /// The questions that wait, or whose asker hasn't heard how they ended, oldest first.
     pub fn open_questions(&self) -> Result<Vec<Question>> {
-        Ok(all(&self.db.locked(), "SELECT data FROM questions WHERE open = 1 ORDER BY asked_at, rowid", [])?)
+        open_questions(&self.db.locked())
     }
 
     pub fn question(&self, id: &str) -> Result<Option<Question>> {
-        Ok(all(&self.db.locked(), "SELECT data FROM questions WHERE id = ?1", [id])?.pop())
+        question(&self.db.locked(), id)
     }
 
     /// What was asked in round `n` of the page, oldest first.
@@ -630,16 +611,12 @@ impl<'a> Change<'a> {
 
 impl Change<'_> {
     pub fn open_round(&self, page: &str) -> Result<Option<Round>> {
-        Ok(all(self.tx, "SELECT data FROM rounds WHERE page = ?1 AND state = 'open'", [page])?.pop())
-    }
-
-    pub fn round(&self, page: &str, n: i64) -> Result<Option<Round>> {
-        Ok(all(self.tx, "SELECT data FROM rounds WHERE page = ?1 AND n = ?2", params![page, n])?.pop())
+        open_round(self.tx, page)
     }
 
     /// The page's open round, which `opener` opens when none is, held at least as strictly as `level`; and whether it
-    /// was opened here. `since`: the page's newest entry that isn't of it.
-    pub fn join(&mut self, page: &str, opener: &str, level: Level, since: i64) -> Result<(Round, bool)> {
+    /// was opened here, from what is said on the page next.
+    pub fn join(&mut self, page: &str, opener: &str, level: Level) -> Result<(Round, bool)> {
         if let Some(mut round) = self.open_round(page)? {
             let before = round.level;
             round.held(level);
@@ -656,12 +633,10 @@ impl Change<'_> {
             opener: opener.to_owned(),
             state: RoundState::Open,
             level: Level::Allow,
-            since,
+            since: self.last_seq(page)?,
             topic: None,
             conclusions: Vec::new(),
             sides: BTreeMap::new(),
-            opened_at: now_ms(),
-            settled_at: None,
         };
         round.held(level);
         self.save_round(&round)?;
@@ -682,21 +657,27 @@ impl Change<'_> {
         Ok(())
     }
 
-    /// Changes where `member` stands in the page's round `n`; false when that round is gone.
-    pub fn side(&mut self, page: &str, n: i64, member: &str, edit: impl FnOnce(&mut Round, &str)) -> Result<bool> {
-        let Some(mut round) = self.round(page, n)? else { return Ok(false) };
-        round.sides.entry(member.to_owned()).or_default();
-        edit(&mut round, member);
-        self.save_round(&round)?;
-        Ok(true)
+    /// Changes where `member` stands in the page's round `n`, while that is there.
+    pub fn side(
+        &mut self,
+        page: &str,
+        n: i64,
+        member: &str,
+        edit: impl FnOnce(&mut Round, &mut SideState),
+    ) -> Result<()> {
+        let Some(mut round) = round(self.tx, page, n)? else { return Ok(()) };
+        let mut side = round.sides.remove(member).unwrap_or_default();
+        edit(&mut round, &mut side);
+        round.sides.insert(member.to_owned(), side);
+        self.save_round(&round)
     }
 
     pub fn question(&self, id: &str) -> Result<Option<Question>> {
-        Ok(all(self.tx, "SELECT data FROM questions WHERE id = ?1", [id])?.pop())
+        question(self.tx, id)
     }
 
     pub fn open_questions(&self) -> Result<Vec<Question>> {
-        Ok(all(self.tx, "SELECT data FROM questions WHERE open = 1 ORDER BY asked_at, rowid", [])?)
+        open_questions(self.tx)
     }
 
     /// Saves `question`, and shows where it stands on its message and its capsules.
@@ -758,15 +739,7 @@ impl Change<'_> {
     /// Adds an entry to `lane` on `turn`; its id. Refused once the chat was deleted.
     pub fn add(&mut self, lane: &Lane, kind: EntryKind, turn: i64, data: &Value) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
-        let added = self.tx.execute(
-            "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
-             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7
-              WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id = ?2 AND deleted = 1)",
-            params![id, lane.chat, next_rev(self.tx)?, kind.as_str(), turn, data.to_string(), now_ms()],
-        )?;
-        ensure!(added == 1, "the chat was deleted");
-        let sql = format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1");
-        let entry = self.tx.query_row(&sql, [&id], row_entry).optional()?.ok_or_else(|| anyhow!("entry not saved"))?;
+        let entry = insert(self.tx, &id, lane, kind, turn, data)?;
         self.news.shown.push(Shown { entry, added: true });
         Ok(id)
     }
@@ -799,48 +772,57 @@ impl Change<'_> {
 mod tests {
     use super::*;
     use crate::store::tests::temp_store;
+    use anyhow::anyhow;
+
+    impl Question {
+        /// Bot `asker` asked `recipient` in the first round of `page`, and nobody took it up yet.
+        pub fn for_test(id: &str, recipient: &str) -> Self {
+            Self {
+                id: id.to_owned(),
+                page: "page".to_owned(),
+                round: 1,
+                entry: String::new(),
+                asker: "asker".to_owned(),
+                from: None,
+                for_home: false,
+                recipient: recipient.to_owned(),
+                name: recipient.to_owned(),
+                state: State::Waiting,
+                reason: None,
+                detail: None,
+                serves: None,
+                via: Via::ToBot,
+                lead: None,
+                back: Back::Bot { bot: "asker".to_owned() },
+                hops: 1,
+                links: vec![],
+                waiter: None,
+                begun: false,
+                under_way: None,
+                answer: None,
+                held: Level::Allow,
+                heard: false,
+                letter: None,
+                asked_at: 0,
+                ended_at: None,
+            }
+        }
+    }
 
     fn asked(id: &str, page: &str, round: i64, entry: &str, links: Vec<String>) -> Question {
-        Question {
-            id: id.into(),
-            page: page.into(),
-            round,
-            entry: entry.into(),
-            asker: "a".into(),
-            from: None,
-            for_home: false,
-            recipient: "b".into(),
-            name: "Bo".into(),
-            state: State::Waiting,
-            reason: None,
-            detail: None,
-            serves: None,
-            via: Via::ToBot,
-            lead: None,
-            back: Back::Bot { bot: "a".into() },
-            hops: 1,
-            links,
-            waiter: None,
-            begun: false,
-            under_way: None,
-            answer: None,
-            held: Level::Allow,
-            heard: false,
-            letter: None,
-            asked_at: 1,
-            ended_at: None,
-        }
+        Question { page: page.into(), round, entry: entry.into(), links, ..Question::for_test(id, "b") }
     }
 
     #[test]
     fn a_page_has_one_open_round_which_only_gets_stricter() {
         let store = temp_store();
+        let before = store.insert_entry(&Lane::main("p"), EntryKind::Agent, 1, &json!({"text": "hi"})).unwrap().seq;
         let join = |opener: &str, level| {
-            let ((round, opened), news) = store.change_rounds(|c| c.join("p", opener, level, 7)).unwrap();
+            let ((round, opened), news) = store.change_rounds(|c| c.join("p", opener, level)).unwrap();
             (round, opened, news.releveled)
         };
         let (first, opened, releveled) = join("a", Level::Allow);
-        assert!(opened && first.n == 1 && first.since == 7 && first.opener == "a");
+        assert!(opened && first.n == 1 && first.since == before && first.opener == "a");
         assert!(releveled.is_empty(), "held as far as before");
         let (_, opened, releveled) = join("b", Level::Ask);
         assert!(!opened, "the next words join it");
@@ -908,7 +890,7 @@ mod tests {
         let store = temp_store();
         let page = Lane::main("p");
         let failed = store.change_rounds(|c| {
-            let (round, _) = c.join("p", "a", Level::Allow, 0)?;
+            let (round, _) = c.join("p", "a", Level::Allow)?;
             let entry = c.add(&page, EntryKind::Agent, 1, &json!({"text": "look"}))?;
             c.save(&asked("q", "p", round.n, &entry, vec![]))?;
             Err::<(), _>(anyhow!("the capsule couldn't be written"))

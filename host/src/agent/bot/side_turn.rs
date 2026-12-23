@@ -48,7 +48,7 @@ impl Actor {
         let page = turn.page.as_ref().filter(|page| page.has_begun())?;
         let held = self.hub.ceilings.held(&self.cfg.id);
         Some(SideTurn {
-            why: page.cause(),
+            why: page.cause().clone(),
             page: turn.lane.chat.clone(),
             read: Level::of(turn.asked.hold.without_row()),
             carried: Level::of(held.without_row()),

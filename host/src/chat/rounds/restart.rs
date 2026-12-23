@@ -5,13 +5,13 @@
 //! look ([`sweep`]) runs with the watchdog's.
 
 use super::ask::{self, End};
-use super::{Due, Left, Why, go, settle, turn};
+use super::{Due, Left, go, settle, turn};
 use crate::analytics::errors::host_error;
 use crate::chat::group::{self, chats};
 use crate::chat::team::conversation;
 use crate::chat::work;
 use crate::hub::Hub;
-use crate::store::rounds::{Back, Question, Reason, Round, Running, Via};
+use crate::store::rounds::{Back, Cause, Question, Reason, Round, Running, Via};
 use crate::store::{EntryKind, INTERRUPTED, Lane};
 use anyhow::Result;
 use std::collections::HashSet;
@@ -82,23 +82,12 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
             return;
         }
         if session && !running.cut {
-            let why = turn::why(running);
             // What came in while it ran waits for it.
-            page.due.push_front(Due {
-                side: side.to_owned(),
-                why,
-                question: running.question.clone(),
-                left: Some(Left::CutOff),
-            });
+            let due = Due::new(side, running.why.clone(), running.question.clone());
+            page.due.push_front(Due { left: Some(Left::CutOff), ..due });
             return;
         }
-        let over = hub.change_rounds(|c| {
-            c.side(&round.page, round.n, side, |round, side| {
-                if let Some(state) = round.sides.get_mut(side) {
-                    state.turn = None;
-                }
-            })
-        });
+        let over = hub.change_rounds(|c| c.side(&round.page, round.n, side, |_, state| state.turn = None));
         if let Err(error) = over {
             tracing::warn!(chat, error = format!("{error:#}"), "couldn't end a turn a restart cut off");
         }
@@ -106,7 +95,7 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
     if let Some(question) = &running.question {
         ask::end(hub, question, &End::failed(Reason::Restart, INTERRUPTED));
     }
-    turn::reports_home(hub, &round.page, side, &running.reports);
+    turn::reports_home(hub, &round.page, side, running.why.tasks());
 }
 
 /// The user's words in `round` that a side they were for never read get its turn.
@@ -118,7 +107,7 @@ fn unread_words(hub: &Hub, round: &Round) -> Result<()> {
     for words in said.iter().filter(|e| e.kind == EntryKind::User.as_str()) {
         for side in group::responders(&members, std::slice::from_ref(words)) {
             if round.side(&side.id).read < words.seq {
-                pages.page(&round.page).add(Due::new(&side.id, Why::User, None));
+                pages.page(&round.page).add(Due::new(&side.id, Cause::User, None));
             }
         }
     }
@@ -144,7 +133,7 @@ fn ask_again(hub: &Hub, question: &Question) {
     } else if is_closed(hub, question) {
         end(Reason::Closed, CLOSED);
     } else {
-        let due = Due::new(&question.recipient, Why::Question, Some(question.id.clone()));
+        let due = Due::new(&question.recipient, Cause::Question, Some(question.id.clone()));
         hub.rounds.locked().page(&question.page).add(due);
     }
 }

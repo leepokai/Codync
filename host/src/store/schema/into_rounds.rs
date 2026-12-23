@@ -408,8 +408,8 @@ fn go_on(tx: &Transaction<'_>, page: &Page) -> Result<Vec<String>> {
         params![page.id, since],
     )?;
     let held = held.iter().map(|(_, word)| level(Some(word))).chain(speaking.values().map(|turn| turn.read)).min();
-    let (mut round, _) = c.join(&page.id, opener.map_or("", String::as_str), held.unwrap_or(Level::Allow), since)?;
-    round.sides = sides;
+    let (mut round, _) = c.join(&page.id, opener.map_or("", String::as_str), held.unwrap_or(Level::Allow))?;
+    (round.since, round.sides) = (since, sides);
     c.save_round(&round)?;
     // The newest first: work its recipient handed out since is for that one.
     for (entry, request) in asked.iter().rev() {
@@ -448,7 +448,6 @@ fn record_waiting(c: &mut Change<'_>, tx: &Transaction<'_>, page: &Page, last: i
     let waiting = kept(tx, &format!("{WAITING}{}", fork_of(&page.id, "")))?;
     let conclusions: Vec<Concluded> = waiting.into_iter().filter_map(read).collect();
     let Some(first) = conclusions.first() else { return Ok(()) };
-    let now = now_ms();
     c.save_round(&Round {
         page: page.id.clone(),
         n: 1,
@@ -459,8 +458,6 @@ fn record_waiting(c: &mut Change<'_>, tx: &Transaction<'_>, page: &Page, last: i
         topic: kept_at(tx, &format!("conversation.topic.{}", page.id))?,
         conclusions,
         sides: BTreeMap::new(),
-        opened_at: now,
-        settled_at: Some(now),
     })
 }
 

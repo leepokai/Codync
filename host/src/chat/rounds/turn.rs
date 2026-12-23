@@ -4,7 +4,7 @@
 //! what came of it ([`rested`]).
 
 use super::ask::{self, End};
-use super::{Busy, Due, Left, Page, Pages, Speaking, Turn, Why, go, opening, settle};
+use super::{Busy, Due, Left, Page, Pages, Speaking, Turn, go, opening, settle};
 use crate::access::Level;
 use crate::agent::bot::{Cmd, NoticeStyle};
 use crate::analytics::{self, Event};
@@ -24,7 +24,7 @@ use tokio::sync::oneshot;
 type Ends = oneshot::Receiver<Result<Option<String>>>;
 
 impl Turn {
-    pub(super) const fn new(why: Why, question: Option<String>, token: u64) -> Self {
+    pub(super) const fn new(why: Cause, question: Option<String>, token: u64) -> Self {
         Self {
             why,
             question,
@@ -42,11 +42,11 @@ impl Turn {
     /// As its side's fork on `page` takes it up, and what its end comes to. `hops`: how far into its chain it is.
     pub(super) fn on(self, page: &str, hops: u8) -> (GroupTurn, Ends) {
         let kind = match self.why {
-            Why::User => TurnKind::Room,
-            Why::Question => TurnKind::Request,
-            Why::Answers => TurnKind::Reply,
-            Why::Reports(_) | Why::Background => TurnKind::Report,
-            Why::FollowUp(_) => TurnKind::FollowUp,
+            Cause::User => TurnKind::Room,
+            Cause::Question => TurnKind::Request,
+            Cause::Answers => TurnKind::Reply,
+            Cause::Report(_) | Cause::Background => TurnKind::Report,
+            Cause::FollowUp(_) => TurnKind::FollowUp,
         };
         let (reply, ends) = oneshot::channel();
         let turn = GroupTurn {
@@ -126,16 +126,16 @@ fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
         }
     };
     match &due.why {
-        Why::User => {}
-        Why::Question | Why::Background => fail(hub),
-        Why::Answers => {
+        Cause::User => {}
+        Cause::Question | Cause::Background => fail(hub),
+        Cause::Answers => {
             home_with_answers(hub, page, &due.side, due.question.as_deref());
             fail(hub);
         }
-        Why::Reports(tasks) => {
+        Cause::Report(tasks) => {
             hand_home(hub, &due.side, page, due.question.as_deref(), &reports(hub, &due.side, tasks));
         }
-        Why::FollowUp(id) => {
+        Cause::FollowUp(id) => {
             fail(hub);
             hub.routines.drop_group_follow_up(hub, id);
         }
@@ -212,7 +212,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
         if let Some(chain) = cut.follow_up {
             hub.routines.resume_follow_up(side, chain);
         }
-        turn.prompt = note(NoteKind::Restart, &opening::cut_off(cut.why));
+        turn.prompt = note(NoteKind::Restart, &opening::cut_off(&cut.why));
         (turn.asked.hops, turn.asked.hold, turn.shown) = (cut.hops, rules, state.read);
         return Ok(Ready::Runs { afresh: false });
     }
@@ -221,8 +221,8 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let open = hub.store.open_questions()?;
     let question = of.question.as_ref().and_then(|id| open.iter().find(|q| q.id == *id && q.waits()));
     let (lead, hops, brings) = match &of.why {
-        Why::User => (opening::Lead::User, 0, Hold::FREE),
-        Why::Question => {
+        Cause::User => (opening::Lead::User, 0, Hold::FREE),
+        Cause::Question => {
             let Some(question) = question else {
                 analytics::capture(hub, Event::BotRequestStoppedStarting, serde_json::Map::new());
                 return Ok(Ready::Over);
@@ -233,7 +233,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             };
             (opening::Lead::Asked(question), question.hops, Hold::FREE.with_row(row))
         }
-        Why::Answers => {
+        Cause::Answers => {
             let read = ask::to_read(&hub.rounds.locked(), &open, side, &page, of.question.as_deref());
             if read.is_empty() {
                 return Ok(Ready::Over);
@@ -247,7 +247,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             }
             (opening::Lead::Answers { replies, question }, hops, brings)
         }
-        Why::Reports(tasks) => {
+        Cause::Report(tasks) => {
             let reports = reports(hub, side, tasks);
             if reports.is_empty() {
                 return Ok(Ready::Over);
@@ -257,11 +257,11 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             of.reported = reports.last().map(|r| Reported { title: r.title.clone(), failed: r.failed() });
             (opening::Lead::Work { prompt: work::report_prompt(&reports), question }, hops, brings)
         }
-        Why::FollowUp(id) => {
+        Cause::FollowUp(id) => {
             let Some(prompt) = hub.routines.begin_follow_up(hub, side, id)? else { return Ok(Ready::Over) };
             (opening::Lead::Work { prompt, question }, 0, Hold::FREE)
         }
-        Why::Background => {
+        Cause::Background => {
             // What it was for is over already.
             if of.question.is_some() && question.is_none() {
                 return Ok(Ready::Over);
@@ -279,7 +279,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     turn.prompt = said.prompt;
     turn.shown = said.shown;
     turn.fresh = said.whole;
-    if of.why == Why::User {
+    if of.why == Cause::User {
         turn.answers = said.answers;
     }
     Ok(Ready::Runs { afresh })
@@ -318,19 +318,17 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
     let Some(of) = turn.page.as_mut().filter(|of| !of.begun) else { return };
     of.begun = true;
     let running = Running {
-        reports: if let Why::Reports(tasks) = &of.why { tasks.clone() } else { vec![] },
         cut: of.cut_off,
-        follow_up: (of.why.cause() == Cause::FollowUp).then(|| hub.routines.follow_up_chain(side)).flatten(),
-        ..Running::of(of.why.cause(), of.question.clone(), turn.asked.hops)
+        follow_up: matches!(of.why, Cause::FollowUp(_)).then(|| hub.routines.follow_up_chain(side)).flatten(),
+        ..Running::of(of.why.clone(), of.question.clone(), turn.asked.hops)
     };
     let (level, shown, cut) = (of.held, turn.shown, of.cut_off);
     let (owed, reported) = (of.owed.take(), of.reported.take());
-    let (round, asked, reads) = (of.round, of.question.clone().filter(|_| of.why == Why::Question), of.reads.clone());
+    let (round, asked, reads) = (of.round, of.question.clone().filter(|_| of.why == Cause::Question), of.reads.clone());
     let _pages = hub.rounds.locked();
     let saved = hub.change_rounds(|c| {
-        c.side(&page, round, side, |round, side| {
+        c.side(&page, round, side, |round, state| {
             round.held(level);
-            let state = round.sides.entry(side.to_owned()).or_default();
             state.turns += u32::from(!cut);
             state.read = state.read.max(shown);
             state.opened = true;
@@ -392,7 +390,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     let page = &turn.lane.chat;
     let chat = chats::id(page, side);
     let held = hub.ceilings.answers_at(&chat);
-    let read: &[String] = if let Why::Reports(tasks) = &of.why { tasks } else { &[] };
+    let read = of.why.tasks();
     let reports = reports(hub, side, read);
 
     let mut pages = hub.rounds.locked();
@@ -416,9 +414,8 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     let owed = question.is_none().then(|| Said::of(came(&reports), strictest(&reports), turn.asked.hops)).flatten();
     let mut told = result.is_ok();
     let saved = hub.change_rounds(|c| {
-        c.side(page, of.round, side, |round, side| {
+        c.side(page, of.round, side, |round, state| {
             told &= question.is_some() || round.state == RoundState::Open;
-            let state = round.sides.entry(side.to_owned()).or_default();
             state.turn = runs;
             if told && let Some(owed) = owed {
                 state.owed = Some(owed.after(state.owed.take()));
@@ -444,13 +441,13 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         }
         Ok(Some(question))
     });
-    if matches!(of.why, Why::User | Why::Background)
+    if matches!(of.why, Cause::User | Cause::Background)
         && of.question.is_none()
         && let Some(text) = &said
     {
         pages.page(page).reply = Some((side.to_owned(), text.clone()));
     }
-    let alert = pages.all.get_mut(page).filter(|state| !state.due.iter().any(|due| due.why == Why::User));
+    let alert = pages.all.get_mut(page).filter(|state| !state.due.iter().any(|due| due.why == Cause::User));
     let alert = alert.and_then(|state| state.reply.take());
     go(hub, &mut pages, page);
     drop(pages);
@@ -468,7 +465,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
             crate::analytics::errors::host_error!(hub, "couldn't note how a side's turn ended", error: &error, page);
         }
     }
-    if let Why::FollowUp(id) = &of.why {
+    if let Cause::FollowUp(id) = &of.why {
         hub.routines.end_follow_up(side);
         if !of.begun {
             hub.routines.drop_group_follow_up(hub, id);
@@ -480,7 +477,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         // It couldn't read them, or a Stop closed its round first: they go home by themselves.
         hand_home(hub, side, page, None, &reports);
     }
-    if result.is_err() && !of.begun && of.why == Why::Answers {
+    if result.is_err() && !of.begun && of.why == Cause::Answers {
         home_with_answers(hub, page, side, of.question.as_deref());
     }
     if let Some(question) = waited {
@@ -519,7 +516,7 @@ impl Page {
         let Some(busy) = self.busy.remove(side) else { return (None, None) };
         if result.is_err() {
             // Nobody said what came of it.
-            self.add(Due::new(side, Why::Background, busy.question));
+            self.add(Due::new(side, Cause::Background, busy.question));
             return (None, None);
         }
         (None, busy.question.filter(|question| of.question.as_ref() != Some(question)))
@@ -537,7 +534,7 @@ pub fn own_turn(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
         let state = pages.page(page);
         let Busy { question, hops } = state.busy.remove(side).unwrap_or_default();
         state.speaking.push(Speaking { token, side: side.to_owned(), question: question.clone() });
-        let turn = Turn { round: round.n, ..Turn::new(Why::Background, question, token) };
+        let turn = Turn { round: round.n, ..Turn::new(Cause::Background, question, token) };
         GroupTurn { shown: round.side(side).read, ..turn.on(page, hops).0 }
     };
     started(hub, &mut turn, side);
@@ -553,7 +550,7 @@ pub fn rested(hub: &Hub, page: &str, side: &str) {
     let mut pages = hub.rounds.locked();
     let Some(state) = pages.all.get_mut(page) else { return };
     if let Some(busy) = state.busy.remove(side) {
-        state.add(Due::new(side, Why::Background, busy.question));
+        state.add(Due::new(side, Cause::Background, busy.question));
         go(hub, &mut pages, page);
     }
 }
@@ -651,31 +648,18 @@ pub fn taken_over(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
     let running = state.turn?;
     pages.turns += 1;
     let token = pages.turns;
-    let why = why(&running);
-    let turn = Turn { round: round.n, begun: true, ..Turn::new(why.clone(), running.question.clone(), token) };
+    let turn = Turn::new(running.why.clone(), running.question.clone(), token);
+    let turn = Turn { round: round.n, begun: true, ..turn };
     let (turn, ends) = turn.on(page, running.hops);
     let on = pages.page(page);
     on.speaking.push(Speaking { token, side: side.to_owned(), question: running.question.clone() });
     // It has the floor already: whatever else is due waits for it.
-    on.due.push_front(Due { left: Some(Left::Running(token, ends)), ..Due::new(side, why, running.question) });
+    on.due.push_front(Due { left: Some(Left::Running(token, ends)), ..Due::new(side, running.why, running.question) });
     drop(pages);
     if let Some(chain) = running.follow_up {
         hub.routines.resume_follow_up(side, chain);
     }
     Some(GroupTurn { shown: state.read, ..turn })
-}
-
-/// What a turn the last host left was for.
-pub(super) fn why(running: &Running) -> Why {
-    match running.why {
-        Cause::User => Why::User,
-        Cause::Question => Why::Question,
-        Cause::Answers => Why::Answers,
-        Cause::Report => Why::Reports(running.reports.clone()),
-        // Begun, it is off the list.
-        Cause::FollowUp => Why::FollowUp(String::new()),
-        Cause::Background => Why::Background,
-    }
 }
 
 /// `side`'s fork on `page` had its session summarized: its next turn says again what the page is and what was said.

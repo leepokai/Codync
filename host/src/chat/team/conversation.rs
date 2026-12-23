@@ -791,7 +791,7 @@ mod tests {
         assert_eq!(level(&hub, &here, "b"), Access::Ask, "closed holds as Ask, never free");
         crate::access::set_local(&hub.store, Level::Allow).expect("set");
         // Something held joins the round: the rest of it is held as far, both ways, in the same conversation.
-        let (mut round, _) = hub.change_rounds(|c| c.join(&here.id, "a", Level::Ask, 0)).expect("opened");
+        let (mut round, _) = hub.change_rounds(|c| c.join(&here.id, "a", Level::Ask)).expect("opened");
         for side in ["a", "b"] {
             assert_eq!(level(&hub, &here, side), Access::Ask, "the rule is Allow, the round is Ask");
         }

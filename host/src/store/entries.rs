@@ -4,7 +4,7 @@ use super::model::{Entry, EntryKind, Lane, side_ids};
 use super::{Store, logged, next_rev, now_ms};
 use crate::LockExt;
 use anyhow::{Result, ensure};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::Value;
 use std::fmt::Write as _;
 
@@ -40,6 +40,10 @@ const NOT_SIDE: &str = "json_extract(data, '$.side') IS NOT 1";
 pub(super) const SPOKEN: &str = "json_extract(data, '$.removed') IS NOT 1 AND json_extract(data, '$.side') IS NOT 1 \
     AND (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1) \
          OR (kind = 'notice' AND json_type(data, '$.exchange') = 'text'))";
+/// A chat's messages: the user's words and final replies, without what they took back or asked aside. The kind comes
+/// first, so no tool call's data is parsed for it.
+const MESSAGE: &str = "kind IN ('user', 'agent') AND json_extract(data, '$.removed') IS NOT 1 \
+    AND json_extract(data, '$.side') IS NOT 1 AND (kind = 'user' OR json_extract(data, '$.final') = 1)";
 /// An approval or choice card still waiting: what a thread's cards are to its bot and apps, and what a restart expires.
 pub(super) const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
   OR (kind = 'notice' AND json_extract(data, '$.decision') = 1 AND json_extract(data, '$.status') = 'pending')";
@@ -96,6 +100,27 @@ pub(super) fn waiting_cards_sql() -> String {
     format!("SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND {WAITING_CARD} ORDER BY seq")
 }
 
+/// Adds the entry `id` in a transaction of the caller's own, and answers it as a read gives it. Refused once the chat
+/// was deleted.
+pub(super) fn insert(
+    tx: &Transaction<'_>,
+    id: &str,
+    lane: &Lane,
+    kind: EntryKind,
+    turn: i64,
+    data: &Value,
+) -> Result<Entry> {
+    let added = tx.execute(
+        &format!(
+            "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 {LIVE_CHAT}"
+        ),
+        params![id, lane.chat, next_rev(tx)?, kind.as_str(), turn, data.to_string(), now_ms()],
+    )?;
+    ensure!(added == 1, "the chat was deleted");
+    Ok(tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [id], row_entry)?)
+}
+
 impl Store {
     pub fn insert_entry(&self, lane: &Lane, kind: EntryKind, turn: i64, data: &Value) -> Result<Entry> {
         let c = self.db.locked();
@@ -140,13 +165,7 @@ impl Store {
             {
                 return Ok((entry, false));
             }
-            let rev = next_rev(tx)?;
-            let now = now_ms();
-            let added = tx.execute(&format!("INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at) SELECT ?1, ?2, ?3, ?4, ?7, ?5, ?6, ?6 {LIVE_CHAT}"),
-                params![id, lane.chat, rev, kind.as_str(), data.to_string(), now, turn])?;
-            ensure!(added == 1, "the chat was deleted");
-            let entry = tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?"), [id], row_entry)?;
-            Ok((entry, true))
+            Ok((insert(tx, id, lane, kind, turn, data)?, true))
         })
     }
 
@@ -182,7 +201,7 @@ impl Store {
     }
 
     pub(super) fn write_entries_kv(
-        tx: &rusqlite::Transaction<'_>,
+        tx: &Transaction<'_>,
         entries: &[(String, Value)],
         delete: &[String],
         set: &[(String, String)],
@@ -611,8 +630,7 @@ impl Store {
     pub fn messages_through(&self, lane: &Lane, after_seq: i64, through: i64, limit: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND seq <= ?4 AND {NOT_REMOVED} AND {NOT_SIDE} AND
-               (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND seq <= ?4 AND {MESSAGE}
              ORDER BY seq DESC LIMIT ?3"
         ))?;
         let mut rows: Vec<Entry> =
@@ -623,10 +641,7 @@ impl Store {
 
     /// How many of [`Self::messages_after`]'s messages there are in `lane` after `after_seq` and before `before_seq`.
     pub fn count_messages(&self, lane: &Lane, after_seq: i64, before_seq: i64) -> Result<i64> {
-        let sql = format!(
-            "SELECT COUNT(*) FROM entries WHERE bot_id = ?1 AND seq > ?2 AND seq < ?3 AND {NOT_REMOVED} AND {NOT_SIDE} AND
-               (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))"
-        );
+        let sql = format!("SELECT COUNT(*) FROM entries WHERE bot_id = ?1 AND seq > ?2 AND seq < ?3 AND {MESSAGE}");
         Ok(self.db.locked().query_row(&sql, params![lane.chat, after_seq, before_seq], |r| r.get(0))?)
     }
 

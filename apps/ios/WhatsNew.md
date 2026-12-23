@@ -15,7 +15,7 @@ and improvements" line. Delete old sections.
 - Bot 可以在你的其他電腦上工作：在 Bot 詳細資料的「電腦」頁打開同一網路裡的電腦，選好資料夾，再決定要給「檔案」、「Shell」或「使用電腦」。在那台電腦上按「允許」後生效；新 thread 也能選那台電腦上的資料夾。
 - Bot 設定新增「沙盒」（Beta，預設關閉）：Bot 只能改自己的資料夾、專案和你加的資料夾，看不到你的憑證；網路也能限制成允許清單。
 - 推播預設改成「Important」：Bot 回你、做完工作，以及需要你處理時會響，thread 的回覆安靜送達。原本是「All」的電腦也會變成「Important」，想要每則都響，請在「管理電腦」重新選「All」。
-- Bot 和 thread 之間的往來統一成一顆膠囊，寫明對方是誰、目前進度和結論，只有在真的失敗時才會變紅顯示「失敗」（沒補充會正常結束、被停止顯示「已停止」）；點開就能依序看對話，每則訊息都標明是哪個 thread 說的。
+- Bot 和 thread 之間的往來統一成一顆膠囊，寫明對方是誰、目前進度和結論；點開就能依序看對話，每則訊息都標明是哪個 thread 說的。
 - 移除「完整對話」頁；想看 Bot 做了哪些步驟，請到「設定」的「對話」打開「顯示思考細節」，在它工作時點狀態那行。
 - Bot 切換到其他 agent 時，聊天會顯示雙方名稱、切換原因和用量重置時間。模型標籤也會寫出推理強度，例如「Opus · High」。
 - 「摘要長對話」新增「閒置時壓縮」（預設開）：你離開時先摘要長對話，讓下一則訊息更省用量。
@@ -30,12 +30,12 @@ and improvements" line. Delete old sections.
 - Cursor 不肯在沒信任過的資料夾啟動時，聊天會跳出卡片問你要不要信任。
 - Routine 的 agent 沒登入或沒安裝時，會暫停並只通知一次，恢復後自動繼續。
 - 「限制對話來回次數」取代原本對 Bot 來回和 thread 訊息的兩個限制，預設關閉。
-- 修正長聊天、中日文輸入和背景儲存時的閃退，以及繼續已完成工作時因暫存 worktree 被清理而誤變失敗，並改善語音輸入、終端機連線、Linux 遠端螢幕和雲端電腦更新的穩定性。
+- 修正長聊天、中日文輸入和背景儲存時的閃退，並改善語音輸入、終端機連線、Linux 遠端螢幕和雲端電腦更新的穩定性。
 ### en-US
 - Bots can work on your other computers: on the Computer page of a bot's details, turn on a computer in the same network, pick its folders, then choose Files, Shell or Use the computer. It takes effect once someone taps Allow on that computer. New threads can work in its folders too.
 - A bot's settings have a Sandbox (Beta, off by default): the bot can change only its own folder, its projects and the folders you add, and can't see your credentials. You can limit its network to an allowlist too.
 - Push notifications now default to Important: a bot's replies, finished work and anything that needs you make a sound, and thread replies arrive silently. Computers set to All move to Important too; to hear everything, pick All again in Manage computers.
-- Talk between bots and threads shows as one capsule: who it is with, how it stands and what they settled on, turning red with Failed only on real failures (quiet passes end normally and stopped ones read Stopped). Tap to see the conversation in order, with the thread named on each message.
+- Talk between bots and threads shows as one capsule: who it is with, how it stands and what they settled on. Tap to see the conversation in order, with the thread named on each message.
 - The Full conversation page is gone. To follow a bot's steps, turn on Show thinking details in Settings, under Chat, then tap its status while it works.
 - When a bot switches to another agent, the chat names both, says why and shows when usage resets. Model labels now include the effort, such as Opus · High.
 - Summarize long chats gains Compact while idle (on by default): it summarizes a long chat while you're away, so your next message uses less.
@@ -50,7 +50,7 @@ and improvements" line. Delete old sections.
 - When Cursor won't start in a folder it hasn't trusted, a card in the chat asks whether to trust it.
 - A routine whose agent isn't signed in or installed pauses, tells you once and resumes by itself once the agent works.
 - Limit conversation rounds (off by default) replaces the two limits on bot rounds and thread messages.
-- Fixes crashes in long chats, when typing Chinese or Japanese and when saving in the background, keeps resumed finished tasks from failing when their worktree is being cleaned up, and makes dictation, terminals, Linux remote screens and cloud computer updates more reliable.
+- Fixes crashes in long chats, when typing Chinese or Japanese and when saving in the background, and makes dictation, terminals, Linux remote screens and cloud computer updates more reliable.
 
 ## 2.64.3
 ### zh-Hant

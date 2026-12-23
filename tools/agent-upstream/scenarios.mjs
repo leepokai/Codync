@@ -804,7 +804,7 @@ const LONG_CHAT = { input_tokens: 12, output_tokens: 3, cache_creation_input_tok
 
 /** A long chat left for an hour while a command of its still runs is compacted beside it: Claude Code goes on and so
  * does the command, the message its user comes back with is answered from the summary, and so is the command's end
- * (`agent/bot/in_place.rs`, a section of claude-code.md). */
+ * (`agent/bot/in_place.rs`, claude-code/background-work.md). */
 const compactBeside = {
   name: "compact-beside",
   agents: ["claude"],

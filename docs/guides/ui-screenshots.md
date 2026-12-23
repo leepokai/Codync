@@ -13,8 +13,8 @@ node tools/ui-screenshots/run.mjs ios                   # and the iPhone app, on
 
 It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and where the report is: one page with both sides of every changed screen. A click opens a picture large, another swaps before and after in place, and *What differs, lit up* shows only the pixels that changed.
 
-- **Half a minute a side** on a Mac. The base's pictures are kept (`~/Library/Caches/codync-ui-screenshots`, `~/.cache` on Linux), apart for each installed Playwright, so the next run draws only the change.
-- **Nothing is drawn** when no file changed that a picture can show (`sources` and `except` in `tools/ui-screenshots/desktop.mjs`).
+- **Allow about half a minute per desktop build and several minutes per phone build** on a Mac. The base's pictures are kept (`~/Library/Caches/codync-ui-screenshots`, `~/.cache` on Linux), separately by app, source files and drawing environment, so the next run draws only the change.
+- **Nothing is drawn** when no file changed that a picture can show (`sources` and `except` in each platform module under `tools/ui-screenshots/`).
 - **Both sides are drawn here, one after the other.** Fonts and graphics differ from one computer to another, so a picture is only ever compared with one from the same computer. That is also why no picture is committed: the base's come from its own code, checked out in a temporary folder.
 
 ## What is pictured
@@ -22,8 +22,10 @@ It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and
 | App | Drawn by | Its screens |
 |---|---|---|
 | Desktop | The real renderer on made-up data, in Playwright's Chromium: the website demo's build (`apps/desktop/vite.demo.config.ts`, `--mode screenshots`), with more to show in `src/renderer/demo/screens.ts` and `screens-chats.ts` | `apps/desktop/e2e/screenshots/screens.spec.ts`, each in both themes |
+| Android | Compose on Robolectric with native graphics, API 36. Each test opens the app on the shared story and draws both themes. | The screen tests under `apps/android/app/src/test/kotlin/com/codync/android/screenshots/`, including widgets |
+| iPhone | The Screenshots scheme drives a debug build in a fresh iOS Simulator. It shares the Maestro lock and removes its simulator after each run. | `apps/ios-screenshots/Screenshots.swift`, including sheet and context menus and long pages in both themes |
 
-Not pictured: what the system draws (menus, window frames, the tray), the terminal and the remote screen, the page inside an artifact's card (only Electron serves it, so the card stays white), the island, *What's new* (it plays clips) and the pairing sheet (a QR code).
+The desktop suite leaves out what the system draws (menus, window frames, the tray), the terminal and the remote screen, the page inside an artifact's card (only Electron serves it, so the card stays white), the island, *What's new* (it plays clips) and the pairing sheet (a QR code).
 
 **The pictures are public.** They go on pull requests, so everything in them is made up: names, folders, addresses at `example.com`. Never put a real account, computer name, code or key in the demo's data.
 
@@ -31,7 +33,7 @@ Not pictured: what the system draws (menus, window frames, the tray), the termin
 
 A new page, panel, dialog or kind of card gets its picture in the change that adds it:
 
-1. Add a line to `screens` in `screens.spec.ts`: its name, and the clicks that lead there from the window as it opens. End on something only that screen shows (`await expect(…).toBeVisible()`); never wait a fixed time.
+1. On Android add a named test to the matching subclass of `Screens`. On iPhone add a page or screen in `Screenshots.swift` and identify it by something only the destination shows. Reuse the same screen name across platforms. On desktop add a line to `screens` in `screens.spec.ts`: its name, and the clicks that lead there from the window as it opens. End on something only that screen shows (`await expect(…).toBeVisible()`); never wait a fixed time.
 2. When it needs data the demo lacks, add it to `src/renderer/demo/screens.ts` (what the hosts answer) or `screens-chats.ts` (chats). A question the demo has no answer for fails the screen by name.
 3. `node tools/ui-story.mjs` in `apps/desktop` writes the same story to `docs/reference/fixtures/ui-story.json`, from which the phones are drawn. `npm test` fails while the file is behind.
 4. Run it, and look at the picture in both themes.
@@ -39,6 +41,8 @@ A new page, panel, dialog or kind of card gets its picture in the change that ad
 A changed step (a renamed button) fails the screen that takes it, here and in CI: bring the line up to date in the same change.
 
 ## Keeping the pictures steady
+
+Both phones read the same fictitious host responses. Android keeps Compose motion off and drains the main thread and background work before drawing. On iPhone the app uses the story clock and waits for identical frames and any web view to finish drawing. The sample HTML uses the system color scheme so sheet controls have a stable background in both themes.
 
 The same code gives the same pixels, so a difference always comes from the change. There is no tolerance: one that hides noise hides a one-pixel shift too. What makes it so (`apps/desktop/e2e/screenshots/demo.ts` and its `playwright.config.ts`):
 

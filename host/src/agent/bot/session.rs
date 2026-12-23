@@ -261,15 +261,17 @@ impl Actor {
         Some(servers)
     }
 
+    /// Whether the running agent has session `sid` open.
+    fn holds(&self, sid: &str) -> bool {
+        self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(sid))
+    }
+
     /// The servers session `slot` opened with, when it will be reopened while its cache holds: not one the agent holds
     /// now, nor one whose cache is gone, nor one whose tools don't wait (`tools_wait`), which would otherwise never get
     /// a server given while it was warm.
     fn kept_servers(&mut self, slot: Option<&str>) -> Option<Vec<opened_servers::Opened>> {
         let sid = self.session_for(slot)?;
-        if self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(&sid))
-            || self.session_cold(&sid)
-            || !self.tools_wait()
-        {
+        if self.holds(&sid) || self.session_cold(&sid) || !self.tools_wait() {
             return None;
         }
         opened_servers::load(&self.hub.store, &self.cfg.id, &sid)
@@ -299,8 +301,8 @@ impl Actor {
         crate::market::told::opened(&self.hub.store, &self.cfg.id, sid, &self.connectors_enabled(), &names);
     }
 
-    /// The chat's project agent settings (`agent::project_settings`): its folder's links made to match before the
-    /// agent starts (`sync`), and the project's `.mcp.json` servers beside Codync's in every session.
+    /// The chat's project agent settings (`agent::project_settings`): its folder's links made to match before a
+    /// session opens (`sync`), and the project's `.mcp.json` servers beside Codync's in every session.
     /// A thread or group chat gets its home session's (`Actor::home`), the folder left to the bot's chat to match.
     async fn add_project_servers(&self, servers: &mut Value, sync: bool) {
         let (cfg, _) = self.home();
@@ -431,7 +433,8 @@ impl Actor {
             crate::chat::work::plan::available(&self.hub, backend, self.cfg.login_profile.as_deref(), folder, at)?;
         }
         let mut servers = self.mcp_servers()?;
-        self.add_project_servers(&mut servers, self.conn.is_none()).await;
+        let opens = !self.session_for(slot).is_some_and(|sid| self.holds(&sid));
+        self.add_project_servers(&mut servers, opens).await;
         // A reopen while the session's cache holds sends the servers it opened with; a restart it is due for (its
         // tools changed: `restart_before_turn`) sends them as they are now.
         let exe = opened_servers::own_exe();

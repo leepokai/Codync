@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { docsLinks, docsPages, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
@@ -22,6 +23,16 @@ export const CHECKS = [
     name: 'docs-raw-prompt',
     run: docsRawPrompt,
     message: 'Remove private prompts and chat excerpts from docs. Write the behavior and rationale directly and use synthetic examples.',
+  },
+  {
+    name: 'docs-pages',
+    run: (src) => docsPages(src),
+    message: `A page in docs/ opens with a frontmatter \`description: Read when …\` and stays within ${TOKEN_LIMIT} tokens (an estimate: four characters each, a Chinese one a token). Move what doesn't fit to a new page in the folder named after the page (docs/guides/<page>.md → docs/guides/<page>/<topic>.md) and link it from the page's table. A page in ${LONG_PAGES} is older than the rule: it may gain a link and no more, so what you add goes on a new page (docs/guides/writing-docs.md).`,
+  },
+  {
+    name: 'docs-links',
+    run: (src) => docsLinks(src),
+    message: 'Point the link or mention at the page and heading that hold the text now (a moved section: `git log -S"<its heading>" -- docs`), and give a page no other leads to a row in the table of the page above it (docs/guides/writing-docs.md).',
   },
   {
     name: 'tracing-error-format',
@@ -445,8 +456,9 @@ const agentFileSizes = (src) =>
     return bytes > limit ? [`${files.join(' + ')}: ${bytes} bytes (limit ${limit})`] : []
   })
 
-/** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. */
-const source = (cwd, staged) => {
+/** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. `base` is
+ * the commit the change starts from, for the checks that compare with it. */
+const source = (cwd, staged, base) => {
   const git = (args, { emptyOnNoMatch = false, env } = {}) => {
     try {
       return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20, env: env && { ...process.env, ...env } })
@@ -466,6 +478,7 @@ const source = (cwd, staged) => {
       return false
     }
   }
+  let differing
   const merging = staged && git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { emptyOnNoMatch: true }) !== ''
   /** The files matching `paths` the commit changes; in a merge only those that differ from both sides. */
   const changed = (paths) => {
@@ -483,6 +496,17 @@ const source = (cwd, staged) => {
     list: (paths) => {
       const specs = paths.map((path) => `:(glob)${path}`)
       return staged ? changed(specs) : lines(git(['ls-files', '--cached', '--others', '--exclude-standard', '--', ...specs])).filter(present)
+    },
+    /** Every file matching the glob `paths`, changed or not. */
+    tree: (paths) => {
+      const specs = paths.map((path) => `:(glob)${path}`)
+      return git(['ls-files', '-z', '--cached', ...(staged ? [] : ['--others', '--exclude-standard']), '--', ...specs])
+        .split('\0').filter((file) => file && (staged || present(file)))
+    },
+    /** What the change is compared with: which files differ from `base`, and the text one had there, if it was there. */
+    base: base && {
+      changed: (file) => (differing ??= new Set(git(['diff', '--name-only', '-z', ...(staged ? ['--cached'] : []), base]).split('\0'))).has(file),
+      read: (file) => (git(['ls-tree', '--name-only', base, '--', file]).trim() ? git(['show', `${base}:${file}`]) : undefined),
     },
     /**
      * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. A `-P` pattern
@@ -507,19 +531,40 @@ const source = (cwd, staged) => {
   }
 }
 
-/** Every finding as `[check, lines]`, for the checks that apply. */
-export const lint = (cwd, { staged = false } = {}) => {
-  const src = source(cwd, staged)
-  return CHECKS.filter((check) => staged || !check.staged).flatMap((check) => {
+/** Every finding as `[check, lines]`, for the checks that apply (`only`: the one of that name). */
+export const lint = (cwd, { staged = false, base, only } = {}) => {
+  const src = source(cwd, staged, base)
+  return CHECKS.filter((check) => (staged || !check.staged) && (!only || check.name === only)).flatMap((check) => {
     const found = check.run ? check.run(src) : src.grep(check.pattern, check.paths)
     return found.length ? [[check, found]] : []
   })
 }
 
+/**
+ * The commit a change into `dev` starts from. In CI the first parent of the pull request's merge commit; here where the
+ * branch left `origin/dev`, and in a merge of `dev` the commit merged in. None for a release into `main`, a push, or a
+ * clone without `origin/dev`: nothing to compare with there.
+ */
+export const changeBase = (cwd, { staged = false, env = process.env } = {}) => {
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  if (env.GITHUB_ACTIONS) return env.GITHUB_BASE_REF === 'dev' ? git('rev-parse', '--verify', 'HEAD^1') : undefined
+  const known = (ref) => {
+    try {
+      return git('rev-parse', '-q', '--verify', ref)
+    } catch {
+      return undefined // No such ref here.
+    }
+  }
+  if (!known('origin/dev') || !known('HEAD')) return undefined
+  const merged = staged && known('MERGE_HEAD')
+  const base = git('merge-base', merged || 'HEAD', 'origin/dev')
+  return merged && base !== merged ? undefined : base
+}
+
 const main = () => {
   const staged = process.argv.includes('--staged')
   const cwd = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
-  const findings = lint(cwd, { staged })
+  const findings = lint(cwd, { staged, base: changeBase(cwd, { staged }) })
   for (const [check, found] of findings) {
     console.error(`${check.name}: ${check.message}`)
     for (const line of found) console.error(`  ${line}`)

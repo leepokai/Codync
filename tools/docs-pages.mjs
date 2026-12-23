@@ -1,0 +1,178 @@
+// The shape of `docs/` (docs/guides/writing-docs.md): every page opens with a frontmatter `description` that says when
+// to read it, stays within TOKEN_LIMIT, and is linked from the page above it; every link into `docs/` finds its page and
+// heading. Read from the text alone, so repo-lint checks it on every pull request and commit.
+import { posix } from 'node:path'
+
+/** The most tokens a page holds, its frontmatter included. */
+export const TOKEN_LIMIT = 1000
+/** The most tokens of a `description`: one is read for every page of a folder. */
+const DESCRIPTION_LIMIT = 50
+/** The pages that broke the rules when they came in. The list only gets shorter. */
+export const LONG_PAGES = 'tools/docs-long-pages.txt'
+/** What a listed page may gain: a link to the new page that holds the addition, or a corrected link or word. */
+const ROOM_FOR_A_LINK = 40
+/** Listed pages that may still grow, each with the reason. */
+const MAY_GROW = new Set([
+  // `analytics-catalogue` asks for a row here for every new event.
+  'docs/reference/analytics-events.md',
+])
+const PAGES = ['docs/**/*.md']
+
+const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u
+/**
+ * About how many tokens a model reads in `text`: a fixed estimate, so it needs no tokenizer and never changes with one.
+ * Four ASCII characters are a token; a Chinese, Japanese or Korean one is a token of its own (bytes / 4 would count
+ * three quarters, characters / 4 only a quarter); any other character (an arrow, an accented letter) is half of one.
+ */
+export const estimateTokens = (text) => {
+  let quarters = 0
+  for (const character of text) {
+    if (character.codePointAt(0) < 128) quarters += 1
+    else quarters += WIDE.test(character) ? 4 : 2
+  }
+  return Math.ceil(quarters / 4)
+}
+
+const FRONTMATTER = /^---\n([\s\S]*?)\n---\n/
+const bodyTokens = (text) => estimateTokens(text.replace(FRONTMATTER, ''))
+
+/** What is wrong with a page's description, or nothing. */
+const descriptionProblem = (text) => {
+  const value = text.match(FRONTMATTER)?.[1].match(/^description:[ \t]*(.*)$/m)?.[1].trim()
+  if (!value) return 'no frontmatter `description`'
+  const quoted = /^(["']).*\1$/.test(value)
+  if (!quoted && /: | #/.test(value)) return 'its description holds `: ` or ` #`, which YAML reads as syntax: reword it or quote it'
+  if (!/^["']?Read /.test(value)) return 'its description doesn\'t say when to read the page ("Read when …", "Read before …")'
+  const tokens = estimateTokens(value)
+  return tokens > DESCRIPTION_LIMIT ? `its description is ${tokens} tokens (limit ${DESCRIPTION_LIMIT})` : undefined
+}
+
+const pageProblems = (text) => {
+  const tokens = estimateTokens(text)
+  return [descriptionProblem(text), tokens > TOKEN_LIMIT ? `${tokens} tokens (limit ${TOKEN_LIMIT})` : undefined].filter(Boolean)
+}
+
+const listed = (text) => new Set((text ?? '').split('\n').filter((line) => line && !line.startsWith('#')))
+
+/** repo-lint's `docs-pages`: pages that break the shape, and what keeps the list of old ones from growing. */
+export const docsPages = (src) => {
+  const list = listed(src.exists(LONG_PAGES) ? src.read(LONG_PAGES) : '')
+  const findings = src.list(PAGES).flatMap((file) => {
+    const text = src.read(file)
+    const problems = pageProblems(text)
+    if (!list.has(file)) return problems.map((problem) => `${file}: ${problem}`)
+    if (!problems.length) return [`${file}: complies now, so take its line out of ${LONG_PAGES}`]
+    const before = src.base?.changed(file) ? src.base.read(file) : undefined
+    const [was, is] = [before === undefined ? Infinity : bodyTokens(before), bodyTokens(text)]
+    return is > was + ROOM_FOR_A_LINK && !MAY_GROW.has(file) ? [`${file}: grew from ${was} to ${is} tokens (${ROOM_FOR_A_LINK} are left for a link)`] : []
+  })
+  const all = new Set(src.tree(PAGES))
+  for (const file of list) if (!all.has(file)) findings.push(`${LONG_PAGES}: ${file} is gone, so take out its line`)
+  const listBefore = src.base?.read(LONG_PAGES)
+  if (listBefore !== undefined) {
+    const old = listed(listBefore)
+    for (const file of list) if (!old.has(file)) findings.push(`${LONG_PAGES}: ${file} was added; the list only gets shorter`)
+  }
+  return findings
+}
+
+/** GitHub's anchor for a heading. */
+const anchorOf = (heading) => heading
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+  .trim().toLowerCase()
+  .replace(/[^\p{L}\p{N}\p{M}_\- ]/gu, '')
+  .replaceAll(' ', '-')
+
+/** The lines of a page outside its code blocks, as `[line number, text]`. */
+const proseLines = (text) => {
+  let fence
+  return text.split('\n').flatMap((line, i) => {
+    const mark = line.match(/^\s*(```+|~~~+)/)?.[1]
+    if (mark && (!fence || line.trim().startsWith(fence))) {
+      fence = fence ? undefined : mark
+      return []
+    }
+    return fence ? [] : [[i + 1, line]]
+  })
+}
+
+const anchorsOf = (text) => {
+  const seen = new Map()
+  const anchors = new Set()
+  for (const [, line] of proseLines(text)) {
+    for (const [, id] of line.matchAll(/<a (?:id|name)="([^"]+)"/g)) anchors.add(id)
+    const heading = line.match(/^#{1,6}\s+(.*?)\s*#*$/)?.[1]
+    if (heading === undefined) continue
+    const anchor = anchorOf(heading)
+    const count = seen.get(anchor) ?? 0
+    seen.set(anchor, count + 1)
+    anchors.add(count ? `${anchor}-${count}` : anchor)
+  }
+  return anchors
+}
+
+/** The relative links of a page, as `[line number, target]`. */
+const linksOf = (text) => proseLines(text).flatMap(([number, line]) =>
+  [...line.replace(/`[^`]*`/g, '').matchAll(/\]\(([^)\s]+)(?: "[^"]*")?\)/g)]
+    .map(([, target]) => [number, target])
+    .filter(([, target]) => !/^([a-z][a-z+.-]*:|\/|<)/i.test(target)))
+
+/** The page whose table must lead to `file`: `docs/a/b/c.md` → `docs/a/b.md`, else a README.md on the way up. */
+const pageAbove = (file, all) => {
+  for (let folder = posix.dirname(file); folder !== '.'; folder = posix.dirname(folder)) {
+    for (const page of [`${folder}/README.md`, `${folder}.md`]) if (page !== file && all.has(page)) return page
+  }
+  return undefined
+}
+
+/** Mentions of a page of ours in code, comments and messages; not the end of a URL, of another repository's path or of `<commit>:docs/…`. */
+const MENTION = /(?<![\w./:-])docs\/[\w./-]+\.md(?:#[\w-]+)?/g
+/** Where a mention is made up (a test's fixtures) or built from another file. */
+const NOT_OURS = /-test\.\w+$|^web\/public\//
+
+/** repo-lint's `docs-links`: links and mentions with no page or heading behind them, and pages nothing leads to. */
+export const docsLinks = (src) => {
+  const files = new Set(src.tree(['**']))
+  const folders = new Set([...files].map((file) => posix.dirname(file)))
+  const all = new Set([...files].filter((file) => file.startsWith('docs/') && file.endsWith('.md')))
+  const anchors = new Map()
+  const hasAnchor = (file, anchor) => {
+    if (!anchors.has(file)) anchors.set(file, anchorsOf(src.read(file)))
+    return anchors.get(file).has(anchor)
+  }
+  const exists = (path) => files.has(path) || folders.has(path) || [...folders].some((folder) => folder.startsWith(`${path}/`))
+  const problem = (path, anchor) => {
+    if (!exists(path)) return 'no such file'
+    return anchor && path.endsWith('.md') && !hasAnchor(path, anchor) ? 'no such heading' : undefined
+  }
+
+  const findings = []
+  const linked = new Map()
+  for (const file of src.list(['**/*.md'])) {
+    for (const [number, target] of linksOf(src.read(file))) {
+      const [path, anchor] = target.split('#')
+      const to = path ? posix.normalize(posix.join(posix.dirname(file), decodeURIComponent(path))).replace(/\/$/, '') : file
+      linked.set(file, (linked.get(file) ?? new Set()).add(to))
+      const wrong = to.startsWith('..') ? undefined : problem(to, anchor)
+      if (wrong) findings.push(`${file}:${number}: ${target}: ${wrong}`)
+    }
+  }
+  for (const line of src.grep(String.raw`docs/[A-Za-z0-9_./-]+\.md`, ['.'], ['-I'])) {
+    const [, file, number, text] = line.match(/^(.+?):(\d+):(.*)$/) ?? []
+    if (!file || NOT_OURS.test(file)) continue
+    for (const [mention] of text.matchAll(MENTION)) {
+      const [path, anchor] = mention.split('#')
+      // `docs/x.md` in the root, or in a folder we don't have, is an example or another repository's.
+      const ours = files.has(path) || (posix.dirname(path) !== 'docs' && folders.has(posix.dirname(path)))
+      const wrong = ours && problem(path, anchor)
+      if (wrong) findings.push(`${file}:${number}: ${mention}: ${wrong}`)
+    }
+  }
+  for (const file of src.list(PAGES)) {
+    const above = pageAbove(file, all)
+    if (!above) continue
+    const links = linked.get(above) ?? new Set(linksOf(src.read(above)).map(([, target]) => posix.join(posix.dirname(above), target.split('#')[0])))
+    if (!links.has(file)) findings.push(`${file}: ${above} has no link to it`)
+  }
+  return [...new Set(findings)]
+}

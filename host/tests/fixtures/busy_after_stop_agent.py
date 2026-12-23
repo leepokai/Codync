@@ -1,9 +1,12 @@
 """ACP agent that, like Kimi Code 2.11.0, may count a stopped turn as still running: after a cancelled prompt with
 `LOSE`, every later prompt in the same process is refused as busy. A new process works again and reopens the session.
-Each start appends a line to `starts` in its folder. A prompt with `DETACH` leaves a process running in a session of its
-own, like a dev server, which ends with the agent."""
+Each start appends a line to `starts` in its folder, each new session one to `sessions`. A prompt with `DETACH` leaves a
+process running in a session of its own, like a dev server, which ends with the agent; one with `CHAIN` is answered, and
+the agent is busy after it with no stop. With a file `still-busy` in its folder a new process is busy from the start, and
+with `lost` it can't reopen a session."""
 
 import json
+import os
 import subprocess
 import sys
 
@@ -13,7 +16,7 @@ BUSY = {
     "data": {"code": "turn.agent_busy"},
 }
 waiting = None
-busy = False
+busy = os.path.exists("still-busy")
 detached = []
 
 with open("starts", "a", encoding="utf-8") as starts:
@@ -36,7 +39,11 @@ for line in sys.stdin:
     if method == "initialize":
         send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}})
     elif method == "session/new":
+        with open("sessions", "a", encoding="utf-8") as sessions:
+            sessions.write("new\n")
         send({"id": message["id"], "result": {"sessionId": "s1"}})
+    elif method == "session/load" and os.path.exists("lost"):
+        send({"id": message["id"], "error": {"code": -32002, "message": "no such session"}})
     elif method == "session/load":
         send({"id": message["id"], "result": {}})
     elif method == "session/prompt":
@@ -46,6 +53,7 @@ for line in sys.stdin:
         elif "LOSE" in text:
             waiting = message["id"]
         else:
+            busy = "CHAIN" in text
             if "DETACH" in text:
                 # It waits on a pipe the agent holds open.
                 command = [sys.executable, "-c", "import sys; sys.stdin.read()"]

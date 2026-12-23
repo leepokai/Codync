@@ -92,8 +92,9 @@ pub(super) struct Relay {
     signed_out: Vec<Login>,
     /// The next `start_turn` is this turn again, on the next agent.
     retrying: bool,
-    /// This turn's agent was already started again for it (`retry_refused_as_busy`): never twice.
-    restarted: bool,
+    /// This turn's agent was already started again for it (`retry_refused_as_busy`): never twice, and only in the
+    /// session it had.
+    pub(super) restarted: bool,
     /// The agents that failed this turn, in order: why, and what each had done.
     failed: Vec<carry::Failed>,
     /// Why the agent just left stopped and when it comes back, for the chat line.
@@ -725,10 +726,11 @@ impl Actor {
         }
     }
 
-    /// The agent refused the turn's message as busy, though a prompt only goes out once the turn before it ended: it
-    /// lost track of one that was stopped (docs/upstream-agents/kimi-code.md), and would refuse every message until it
-    /// starts again. It read nothing of this one, so the same turn goes out once more, to a new process. Not where
-    /// that ends work it runs, which may be what keeps it busy, or a chat it can't reopen. Whether the turn is handled.
+    /// The agent refused the turn's message as busy right after a turn that was stopped: it lost track of that one
+    /// (docs/upstream-agents/kimi-code.md), and would refuse every message until it starts again. It read nothing of
+    /// this one, so the same turn goes out once more, to a new process in the same session. Not where that ends work
+    /// it runs or a turn it began by itself, which may be what keeps it busy, or a chat it can't reopen. Whether the
+    /// turn is handled.
     pub(super) async fn retry_refused_as_busy(
         &mut self,
         error: &anyhow::Error,
@@ -738,7 +740,11 @@ impl Actor {
             return false;
         }
         let (Some(attempt), Some(conn)) = (self.relay.attempt.clone(), &self.conn) else { return false };
-        if conn.sessions.reopen().is_none() || self.runs_in_background() || background_work(&conn.acp).await {
+        if !conn.stopped_last
+            || conn.sessions.reopen().is_none()
+            || self.runs_in_background()
+            || background_work(&conn.acp).await
+        {
             return false;
         }
         tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "the agent refused a message as busy; starting it again");

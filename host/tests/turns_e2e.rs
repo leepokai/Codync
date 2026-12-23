@@ -73,6 +73,12 @@ impl Host {
         self.wait_idle().await;
     }
 
+    /// How many lines the agent of the bot named `name` wrote to `file` in its folder.
+    fn lines(&self, name: &str, file: &str) -> usize {
+        let path = common::folder(&self.home, name).join(file);
+        std::fs::read_to_string(path).expect("read the agent's notes").lines().count()
+    }
+
     async fn entries(&self, chat: &str) -> Vec<Value> {
         self.call("history", json!({"botId": chat})).await["entries"].as_array().expect("entries is a list").clone()
     }
@@ -668,8 +674,42 @@ async fn the_message_after_a_stop_is_answered_when_the_agent_still_counts_the_st
     let done = |e: &Value| (e["kind"] == "agent" && e["data"]["final"] == true) || refused_as_busy(e);
     let answer = host.wait_for(&bot, Duration::from_secs(30), |e| e["seq"].as_i64() > sent && done(e)).await;
     assert_eq!(answer["data"]["text"], "pong", "answered, not refused");
-    let starts = std::fs::read_to_string(common::folder(&host.home, "Busy").join("starts")).expect("read starts");
-    assert_eq!(starts.lines().count(), 2, "the agent was started again once");
+    assert_eq!(host.lines("Busy", "starts"), 2, "the agent was started again once");
+    assert_eq!(host.lines("Busy", "sessions"), 1, "in the same conversation");
+}
+
+/// Refused again by the agent started again, the message fails with the agent's own words: never a third try.
+#[tokio::test]
+async fn a_message_refused_again_after_the_restart_fails() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Still", "tests/fixtures/busy_after_stop_agent.py").await;
+    host.stopped_and_busy(&bot, "hello").await;
+    std::fs::write(common::folder(&host.home, "Still").join("still-busy"), "").expect("write still-busy");
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    host.wait_for(&bot, Duration::from_secs(30), refused_as_busy).await;
+    assert_eq!(host.lines("Still", "starts"), 2, "the agent was started again once");
+}
+
+/// An agent started again for the message that can't reopen the conversation: the user is told, and no new one starts
+/// in its place.
+#[tokio::test]
+async fn a_conversation_the_restarted_agent_cant_reopen_fails_the_message() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Lost", "tests/fixtures/busy_after_stop_agent.py").await;
+    host.stopped_and_busy(&bot, "hello").await;
+    std::fs::write(common::folder(&host.home, "Lost").join("lost"), "").expect("write lost");
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    host.wait_for(&bot, Duration::from_secs(30), |e| {
+        e["data"]["text"].as_str().is_some_and(|t| t.contains("couldn't reopen the conversation"))
+    })
+    .await;
+    assert_eq!(host.lines("Lost", "sessions"), 1, "no new conversation in silence");
 }
 
 /// The same agent with something it left running, like a dev server, which would end with it: it stays, and the
@@ -684,8 +724,24 @@ async fn an_agent_that_says_it_is_busy_stays_while_something_it_started_runs() {
     host.stopped_and_busy(&bot, "DETACH").await;
     host.call("send", json!({"botId": bot, "text": "again"})).await;
     host.wait_for(&bot, Duration::from_secs(30), refused_as_busy).await;
-    let starts = std::fs::read_to_string(common::folder(&host.home, "Occupied").join("starts")).expect("read starts");
-    assert_eq!(starts.lines().count(), 1, "stopping it would have ended what it runs");
+    assert_eq!(host.lines("Occupied", "starts"), 1, "stopping it would have ended what it runs");
+}
+
+/// An agent that is busy with no stop before it may go on by itself with the turn it answered (Kimi Code does):
+/// starting it again would end that.
+#[tokio::test]
+async fn an_agent_that_says_it_is_busy_after_an_answered_turn_stays() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Chained", "tests/fixtures/busy_after_stop_agent.py").await;
+    host.call("send", json!({"botId": bot, "text": "CHAIN"})).await;
+    host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["text"] == "pong").await;
+    host.wait_idle().await;
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    host.wait_for(&bot, Duration::from_secs(30), refused_as_busy).await;
+    assert_eq!(host.lines("Chained", "starts"), 1, "it may still be at work");
 }
 
 /// Whether `entry` says that the agent refused the message as busy.

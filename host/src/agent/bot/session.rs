@@ -626,6 +626,10 @@ impl Actor {
                         opened_servers::forget(&self.hub.store, &self.cfg.id);
                         return Box::pin(self.ensure_session(slot)).await;
                     }
+                    // Started again for this message alone: the user would lose the conversation without a word.
+                    if self.relay.restarted {
+                        return Err(e.context("couldn't reopen the conversation after starting the agent again"));
+                    }
                     tracing::warn!(bot = %self.cfg.id, method = reopen.method(), error = format!("{e:#}"), "couldn't reopen the session; starting fresh");
                 }
             }

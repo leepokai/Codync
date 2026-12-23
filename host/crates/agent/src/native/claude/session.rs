@@ -39,11 +39,11 @@ const START_FAILURE_WAIT: Duration = Duration::from_secs(2);
 pub enum Tasks {
     #[default]
     None,
-    /// The turns it begins by itself (`async_task_*` of that kind): a prompt ends with its own turn, and one of
-    /// Claude Code's own that follows is a task of its own.
+    /// The work it runs in the background and the turns it begins by itself (`async_task_*`): a prompt ends with its
+    /// own turn, and one of Claude Code's own that follows is a task of its own.
     OwnTurns,
-    /// Those and the work it runs in the background: a prompt goes on with the turn Claude Code owes for work that
-    /// ended unheard.
+    /// The same, but a prompt goes on with the turn Claude Code owes for work that ended unheard, and what a subagent
+    /// it left running says is a turn of its own.
     All,
 }
 
@@ -84,6 +84,8 @@ struct Turn {
 struct Waiting {
     /// The prompt's message.
     message: String,
+    /// It asks for a compaction Claude Code hasn't begun: a turn of its own that it owed goes first.
+    compacts: bool,
     answer: oneshot::Sender<Ended>,
 }
 
@@ -230,7 +232,8 @@ impl Session {
             if turn.early_cancel.take().is_some_and(|at| at.elapsed() < CANCEL_CROSSING) {
                 return Ok(json!({"stopReason": "cancelled"}));
             }
-            turn.waiting = Some(Waiting { message: uuid.clone(), answer: tx });
+            let compacts = super::prompt::compacts(prompt);
+            turn.waiting = Some(Waiting { message: uuid.clone(), compacts, answer: tx });
             turn.cancelled = false;
             turn.unread.insert(uuid.clone());
             if let Err(e) = self.process.send_user(&uuid, super::prompt::content(prompt)).await {
@@ -388,18 +391,23 @@ impl Session {
             }
             return;
         }
-        // What a subagent it left running says is no turn of Claude Code's own, whose end would never come.
-        let own_words = self.tasks == Tasks::All || line["parent_tool_use_id"].is_null();
-        if own_words && matches!(line["type"].as_str(), Some("assistant" | "stream_event")) {
-            self.own_turn_began().await;
+        // What a `/` command prints is no answer of the model's.
+        if matches!(line["type"].as_str(), Some("assistant" | "stream_event")) && line["local_command_source"].is_null()
+        {
+            self.spoke(&line).await;
         }
         let mode = line["permissionMode"].as_str().map(str::to_owned);
         let record = reader.read(line);
         for event in record.events {
             match event {
                 Event::TurnEnded(end) => self.turn_ended(end, &record.native, reader.take_unheard()).await,
-                Event::Task(_) if self.tasks != Tasks::All => {}
+                Event::Task(task) => self.report(task).await,
                 event => {
+                    if matches!(event, Event::Compaction(_))
+                        && let Some(waiting) = &mut self.turn.lock().await.waiting
+                    {
+                        waiting.compacts = false;
+                    }
                     if let Some(update) = to_acp::update(&event) {
                         self.send(update).await;
                     }
@@ -411,11 +419,17 @@ impl Session {
         }
     }
 
-    /// Claude Code is working with no prompt waiting: a turn it began by itself, reported as a task.
-    async fn own_turn_began(&self) {
+    /// `line` is a model's: with no prompt it can belong to, Claude Code began a turn by itself, reported as a task.
+    async fn spoke(&self, line: &Value) {
+        let subagent = !line["parent_tool_use_id"].is_null();
+        // In a chat, what a subagent it left running says is no turn of Claude Code's own, whose end would never come.
+        if subagent && self.tasks != Tasks::All {
+            return;
+        }
         let id = {
             let mut turn = self.turn.lock().await;
-            if turn.waiting.is_some() || turn.own.is_some() {
+            let prompted = turn.waiting.as_ref().is_some_and(|w| subagent || !w.compacts);
+            if prompted || turn.own.is_some() {
                 turn.owed = None;
                 return;
             }
@@ -484,11 +498,8 @@ impl Session {
             let error = Some(json!({"code": -32603, "message": "Claude Code exited"}));
             self.report(Task { id, change: TaskChange::Ended(TaskEnd::Failed), error }).await;
         }
-        let lost = reader.lose_running();
-        if self.tasks == Tasks::All {
-            for id in lost {
-                self.task(id, TaskChange::Ended(TaskEnd::Lost)).await;
-            }
+        for id in reader.lose_running() {
+            self.task(id, TaskChange::Ended(TaskEnd::Lost)).await;
         }
     }
 
@@ -790,7 +801,7 @@ mod tests {
     fn a_cancelled_turn_ends_at_its_result_with_messages_claude_code_never_read() {
         let mut turn = Turn::default();
         let (tx, _rx) = oneshot::channel();
-        turn.waiting = Some(Waiting { message: "prompt".to_owned(), answer: tx });
+        turn.waiting = Some(Waiting { message: "prompt".to_owned(), compacts: false, answer: tx });
         turn.unread.extend(["prompt".to_owned(), "steered".to_owned()]);
         assert!(turn.take_waiting().is_none(), "an unread message is still part of the turn");
         turn.cancelled = true;
@@ -803,7 +814,7 @@ mod tests {
     fn an_interrupt_that_dequeued_the_prompts_message_ends_its_wait() {
         let mut turn = Turn::default();
         let (tx, _rx) = oneshot::channel();
-        turn.waiting = Some(Waiting { message: "m1".to_owned(), answer: tx });
+        turn.waiting = Some(Waiting { message: "m1".to_owned(), compacts: false, answer: tx });
         turn.unread.insert("m1".to_owned());
         turn.cancelled = true;
         assert!(turn.take_dequeued(&json!({})).is_none(), "a running turn ends at its result");

@@ -196,6 +196,7 @@ impl Actor {
                 flushed: Instant::now(),
                 // Restored text may be ahead of the entry if the previous host crashed before flushing it.
                 dirty: true,
+                parted: false,
             };
         }
         self.prompt_id = Some(prompt);

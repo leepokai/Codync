@@ -14,7 +14,7 @@ use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
-use codync_agent::events::{Event, ToolCall, Update};
+use codync_agent::events::{CompactionState, Event, ToolCall, Update};
 use codync_agent::native::codex::citations;
 use codync_agent::pi::ToolsMissing;
 use serde_json::{Value, json};
@@ -247,15 +247,18 @@ impl Actor {
                 let chats = self.session_id.as_deref() == Some(sid);
                 if let Some(conn) = self.conn.as_mut() {
                     conn.reports_compaction = true;
-                    if !compaction.done && at_rest {
-                        conn.own_compaction = Some(Instant::now());
-                    } else if compaction.done && chats {
+                    match compaction.state {
+                        CompactionState::Running if at_rest => conn.own_compaction = Some(Instant::now()),
                         // Not a workflow step's, in a session of its own: the chat's may still run then.
-                        conn.own_compaction = None;
+                        CompactionState::Done | CompactionState::Failed if chats => conn.own_compaction = None,
+                        _ => {}
                     }
                 }
+                if let Some(asked) = self.asked_in(sid) {
+                    asked.told = Some(compaction.state);
+                }
                 // Claude's adapter carries the summary on one of its completed updates.
-                if compaction.done {
+                if compaction.state == CompactionState::Done {
                     self.compacted(sid, &compaction.id, compaction.summary);
                 }
             }
@@ -642,14 +645,31 @@ impl Actor {
                     self.last_text = Some(e.id.clone());
                     self.turn_notes.push(e.id.clone());
                 }
-                self.seg =
-                    Seg::Open { kind, entry_id: e.id, buf: text.to_owned(), flushed: Instant::now(), dirty: false };
+                self.seg = Seg::Open {
+                    kind,
+                    entry_id: e.id,
+                    buf: text.to_owned(),
+                    flushed: Instant::now(),
+                    dirty: false,
+                    parted: false,
+                };
             }
             return;
         }
-        if let Seg::Open { buf, dirty, .. } = &mut self.seg {
+        if let Seg::Open { buf, dirty, parted, .. } = &mut self.seg {
+            if std::mem::take(parted) {
+                buf.push_str("\n\n");
+            }
             buf.push_str(text);
             *dirty = true;
+        }
+    }
+
+    /// A turn the agent began by itself joined the running one, or ended while that goes on: both speak in one message,
+    /// each in a paragraph of its own.
+    pub(super) fn part_text(&mut self) {
+        if let Seg::Open { parted, .. } = &mut self.seg {
+            *parted = true;
         }
     }
 

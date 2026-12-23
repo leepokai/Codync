@@ -241,9 +241,8 @@ impl Actor {
 
     /// What a thread's turn that just ended normally (`done`) left running in the background, which its task waits
     /// on: work its agent reports running ([`Capabilities::tasks`](codync_agent::acp::Capabilities),
-    /// `background_tasks`), or else something it runs detached since its task's round began ([`left_detached`]).
-    /// Claude's adapter holds a turn open until the subagents it started end, so those aren't guessed here. None for
-    /// any other turn.
+    /// `background_tasks`), or else something it runs detached since its task's round began ([`left_detached`]). None
+    /// for any other turn.
     pub(super) async fn left_running(&mut self, done: &Done) -> Option<Left> {
         let ended = done.as_ref().is_ok_and(|v| StopReason::of(v) == StopReason::EndTurn);
         if !self.cfg.is_thread() || self.stop_requested || !ended {

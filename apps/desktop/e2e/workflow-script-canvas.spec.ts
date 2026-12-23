@@ -170,7 +170,7 @@ test('a workflow a bot makes starts on the schedule it gave, which its approval 
       await openPage(page, 'Bots')
       await rosterRow(page, name).click()
       const card = page.locator('.permission-card', { hasText: `Save workflow ${name}` })
-      await card.getByRole('button', { name: 'Details' }).click()
+      // On the card as it comes, before any press: it is part of what the answer allows.
       await expect(card).toContainText('Triggers: Every day at 09:00 · UTC')
       await card.getByRole('button', { name: 'Allow once', exact: true }).click()
     }

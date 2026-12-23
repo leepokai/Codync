@@ -1,3 +1,7 @@
+---
+description: Read when a production error looks like one from October 2026, to see its cause and fix, or before you triage PostHog errors the same way.
+---
+
 # PostHog error triage — 2026-10-19
 
 A pass over production errors and failed agent turns in PostHog (project "Codync App", 649427),

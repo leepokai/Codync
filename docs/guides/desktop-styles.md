@@ -1,3 +1,7 @@
+---
+description: Read before you style anything in the desktop renderer, or when the lint refuses an inline `style`.
+---
+
 # Desktop styles
 
 How the desktop renderer (`apps/desktop/src/renderer/`) styles its views. Views hold no styling of their own: text, layout and visuals come from the shared primitives and tokens below, and an inline `style` is left only for values computed at runtime. What each token is for is in the

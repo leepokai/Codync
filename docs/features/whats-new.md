@@ -1,3 +1,7 @@
+---
+description: Read before you announce a release in the apps, or change the What's new window.
+---
+
 # What's new
 
 A release the maintainer calls important gets an announcement: the first time each app opens on that version (or a

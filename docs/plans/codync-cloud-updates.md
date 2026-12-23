@@ -1,3 +1,7 @@
+---
+description: Read when you ask why cloud computers update as they do. A design that was not adopted, kept as a record.
+---
+
 # Codync Cloud: versions and updates
 
 **Not adopted** (2026-10-24): the built design is the [cloud soft update](codync-cloud.md#cloud-soft-update-雲端弱更新-the-default)
@@ -7,6 +11,19 @@ alternative's own proposal, kept as a record.
 Proposed 2026-10-24, part of [Codync Cloud](codync-cloud.md). How a cloud computer's host stays current, what
 happens when the user's phone or desktop app is older or newer than it, and what Codync does in an emergency.
 Self-hosted computers keep today's rules ([compatibility](../reference/compatibility.md)).
+
+## Contents
+
+- [Decision](#decision)
+- [Why *latest* never strands the user's apps](#why-latest-never-strands-the-users-apps)
+- [What the user sees](#what-the-user-sees)
+- [Cloud soft update (雲端弱更新, the default)](#cloud-soft-update-雲端弱更新-the-default)
+- [Cloud hard update (雲端強更新, emergencies only)](#cloud-hard-update-雲端強更新-emergencies-only)
+- [Pulling back a bad release](#pulling-back-a-bad-release)
+- [Changes](#changes)
+- [Dropped from the earlier plan](#dropped-from-the-earlier-plan)
+- [Rejected alternatives](#rejected-alternatives)
+- [Known edges](#known-edges)
 
 ## Decision
 

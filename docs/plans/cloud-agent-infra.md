@@ -1,3 +1,7 @@
+---
+description: "Read before you work on roadmap track 4, cloud agents: its goal, open design questions and acceptance. Proposed."
+---
+
 # Cloud agent infra
 
 Status: **proposed** (2026-12-04). The owner's next design and optimization focus, [roadmap track
@@ -5,6 +9,15 @@ Status: **proposed** (2026-12-04). The owner's next design and optimization focu
 acceptance; it describes no new shipped behavior. How cloud computers work today stays in [Codync
 Cloud](codync-cloud.md) (BYOC, Boat first, released in 2.43.1) and the pages it links; this plan builds on that page
 and does not repeat it.
+
+## Contents
+
+- [Goal](#goal)
+- [What exists today](#what-exists-today)
+- [Scope](#scope)
+- [Open design questions](#open-design-questions)
+- [Acceptance](#acceptance)
+- [Delivery](#delivery)
 
 ## Goal
 

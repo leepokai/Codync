@@ -1,3 +1,7 @@
+---
+description: Read when a bot on CodeBuddy or WorkBuddy misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # CodeBuddy and WorkBuddy
 
 Rules: [README](README.md).

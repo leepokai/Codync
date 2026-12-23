@@ -1,3 +1,7 @@
+---
+description: Read before you change what Codync offers in Apple's Shortcuts app or on the Action button.
+---
+
 # iOS Shortcuts
 
 Codync exposes two actions in Apple's Shortcuts app:

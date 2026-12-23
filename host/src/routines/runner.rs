@@ -1,12 +1,11 @@
 //! The scheduler puts each due run in its bot's box (`chat::work`), where a thread claims it
-//! when it reaches the front; the durable outbox reports its outcome separately, so
+//! when it reaches the front; the durable outbox (`report.rs`) reports its outcome separately, so
 //! restarting never needs to rerun the work merely to tell the user how it went.
 use super::{
     Arc, Context, EntryKind, Hub, Lane, LockExt, Result, Routine, Routines, Run, Status, Store, Value, cancel_run,
-    default_timeout, json, may_run, new_run, now_ms, retry, setup,
+    default_timeout, json, may_run, new_run, now_ms, report, retry, setup,
 };
 use crate::prompt::{Element, Tag};
-use crate::remote::push::{AlertKind, AlertSource};
 use std::{sync::atomic::Ordering, time::Duration};
 
 pub struct Prepared {
@@ -229,7 +228,9 @@ impl Routines {
         Ok(())
     }
 
-    pub fn disable_bot(&self, store: &Store, bot: &str) -> Result<()> {
+    /// Ends the routines of `bot`, whose chat is deleted. Returns how many of its runs still had an outcome to report:
+    /// there is no chat left to report it in.
+    pub fn disable_bot(&self, store: &Store, bot: &str) -> Result<usize> {
         self.change(store, |s| {
             for r in &mut s.routines {
                 if r.bot_id == bot {
@@ -238,14 +239,19 @@ impl Routines {
                     r.webhook_key.clear();
                 }
             }
-            for r in &mut s.runs {
-                if r.bot_id == bot && r.status.active() {
+            let mut unreported = 0;
+            for r in s.runs.iter_mut().filter(|r| r.bot_id == bot) {
+                if r.status.active() {
                     cancel_run(r);
+                }
+                if r.report_pending {
+                    report::settle(r);
+                    unreported += 1;
                 }
             }
             retry::forget(s, |r| r.bot_id == bot);
             s.follow_ups.retain(|f| f.bot_id != bot);
-            Ok(())
+            Ok(unreported)
         })
     }
 
@@ -257,74 +263,6 @@ impl Routines {
             }
             Ok(())
         })
-    }
-
-    /// Retry reporting independently of the run itself: a successful run's reply is already in the chat and only
-    /// alerts; a failed one leaves a notice, which alerts unless the run is tried again on its own. The entry ID
-    /// deduplicates a crash after SQLite inserted the notice but before this ack.
-    fn publish(&self, hub: &Hub) -> Result<()> {
-        let pending: Vec<_> = self.state.locked().runs.iter().filter(|r| r.report_pending).cloned().collect();
-        for run in pending {
-            let (text, kind, added) = if let Some(text) = run.result {
-                (text, Some(AlertKind::Done), true)
-            } else if let Some(need) = run.setup.as_ref().filter(|_| run.status != Status::Succeeded) {
-                // Told once, as its routine starts waiting. A delivery that failed the same way afterwards took the
-                // retry off the earlier one, so it gets a quiet notice carrying its own; a fire let through to look
-                // again says nothing more.
-                let (text, style, kind) = if run.left_waiting {
-                    (setup::notice(need), "error", Some(AlertKind::NeedsInput))
-                } else if run.retryable {
-                    (setup::waiting_notice(need), "info", None)
-                } else {
-                    (String::new(), "", None)
-                };
-                if text.is_empty() {
-                    (text, None, false)
-                } else {
-                    let data = json!({"text": text, "style": style, "routineId": run.routine_id, "runId": run.id, "retry": run.retryable});
-                    let id = super::result_notice_id(&run.id);
-                    let (_, added) = hub.add_entry_once(&id, &Lane::main(&run.bot_id), EntryKind::Notice, 0, &data)?;
-                    (text, kind, added)
-                }
-            } else {
-                let failure =
-                    format!("Routine could not finish: {}", run.detail.as_deref().unwrap_or("inspect its run history"));
-                let (text, style, kind) = match run.retry_at {
-                    Some(at) => {
-                        let note = retry::retry_note(at - run.finished_at.unwrap_or(at));
-                        (format!("{failure}. {note}"), "info", None)
-                    }
-                    None => (failure, "error", Some(AlertKind::Failed)),
-                };
-                let data = json!({"text": text, "style": style, "routineId": run.routine_id, "runId": run.id, "retry": run.retryable});
-                let id = super::result_notice_id(&run.id);
-                let (_, added) = hub.add_entry_once(&id, &Lane::main(&run.bot_id), EntryKind::Notice, 0, &data)?;
-                (text, kind, added)
-            };
-            self.change(&hub.store, |s| {
-                if let Some(r) = s.runs.iter_mut().find(|r| r.id == run.id) {
-                    r.report_pending = false;
-                    r.result = None;
-                }
-                Ok(())
-            })?;
-            if added
-                && let Some(kind) = kind
-                && let Some(bot) = hub.store.bot(&run.bot_id)?.filter(|b| !b.deleted)
-            {
-                crate::remote::push::notify(
-                    hub,
-                    &bot.config,
-                    None,
-                    &bot.config.name,
-                    &text,
-                    kind,
-                    AlertSource::Routine,
-                    None,
-                );
-            }
-        }
-        Ok(())
     }
 
     /// The queued runs to start now: all but retries still waiting for their time, and those already in a box.
@@ -412,9 +350,7 @@ pub fn start(hub: &Arc<Hub>) {
 
 fn tick(hub: &Arc<Hub>) -> Result<()> {
     hub.update_keep_awake();
-    if let Err(error) = hub.routines.publish(hub) {
-        tracing::error!(error = format!("{error:#}"), "routine result publication will retry");
-    }
+    hub.routines.publish(hub);
     let now = now_ms();
     hub.routines.check_agents(hub, now);
     hub.routines.report_resumed(hub);
@@ -487,6 +423,30 @@ mod tests {
         assert_eq!(state.routines[0].next_runs[0], Some(240_000));
         assert_eq!(state.runs.len(), 2);
         assert_eq!(state.runs.iter().filter(|r| r.status == Status::Pending).count(), 1);
+    }
+
+    #[test]
+    fn a_deleted_bots_ended_runs_have_nothing_left_to_report() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let routines = Routines::default();
+        let routine = super::super::tests::routine();
+        let other = Routine { id: "other".into(), bot_id: "other".into(), ..routine.clone() };
+        let ended = |routine: &Routine| {
+            let mut run = new_run(routine, Value::Null, None);
+            run.status = Status::Failed;
+            run.report_pending = true;
+            run
+        };
+        routines
+            .change(&store, |s| {
+                s.runs.extend([ended(&routine), ended(&other), new_run(&routine, Value::Null, None)]);
+                s.routines.extend([routine, other]);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(routines.disable_bot(&store, "bot").unwrap(), 1, "a run that was cancelled had nothing to report");
+        let state = routines.state.locked();
+        assert_eq!(state.runs.iter().map(|r| r.report_pending).collect::<Vec<_>>(), [false, true, false]);
     }
 
     #[test]

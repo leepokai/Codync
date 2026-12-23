@@ -331,7 +331,9 @@ impl Hub {
         crate::market::turn_on_installed_once(&self.store)?;
         for row in self.store.bots()? {
             if row.deleted {
-                self.routines.disable_bot(&self.store, &row.config.id)?;
+                for _ in 0..self.routines.disable_bot(&self.store, &row.config.id)? {
+                    crate::routines::left_for_a_deleted_chat(self);
+                }
             } else if !row.config.is_group() {
                 self.spawn_bot(row.config);
             }

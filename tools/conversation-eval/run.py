@@ -32,19 +32,23 @@ LOOP = 12
 class Stage:
     """One run of a scene: its bots, what the user says to them, and what the host kept of that."""
 
-    def __init__(self, host, log, backend, model, folder):
-        self.host, self.log, self.folder = host, log, folder
+    def __init__(self, host, log, backend, model, folder, number):
+        self.host, self.log, self.folder, self.number = host, log, folder, number
         self.agent = {"backend": backend, **({"model": model} if model else {})}
         self.bots, self.from_byte, self.from_ms = {}, 0, 0
         self.failures, self.notes = [], {}
 
     def word(self):
-        """A code word no model would guess."""
+        """A name no model would guess."""
         return f"{random.choice(WORDS)}-{random.randint(1000, 9999)}"
+
+    def called(self, name):
+        """What bot `name` of this scene goes by: scenes that run at once must not have two of one name."""
+        return f"{name}{self.number}"
 
     def bot(self, name, knows=""):
         """A bot of this scene. `knows`: what the user told it in its own chat, so only it can say it."""
-        self.bots[name] = self.host.call("createBot", {"name": name, **BARE, **self.agent})["bot"]["id"]
+        self.bots[name] = self.host.call("createBot", {"name": self.called(name), **BARE, **self.agent})["bot"]["id"]
         if knows:
             self.host.say(self.bots[name], f"{knows} Keep that in mind and reply with the word ok alone.")
 
@@ -96,15 +100,16 @@ class Stage:
 
 
 def right_one(stage):
-    """The user names a bot by what it does: that one is asked, and its answer reaches the user."""
+    """The user names a bot by what it does: that one is asked, and its answer reaches the user. (The name of a file, in
+    this scene and the next: a bot told a "code word" may keep it to itself, whoever asks.)"""
     word = stage.word()
-    stage.bot("Ledger", knows=f"You keep the accounts. Their code word is {word}.")
-    stage.bot("Harbor", knows="You plan the boats. Their code word isn't set yet.")
+    stage.bot("Ledger", knows=f"You keep the accounts. Their file is called {word} this month.")
+    stage.bot("Harbor", knows="You plan the boats. Their file has no name yet.")
     stage.bot("Lead")
     for name, does in (("Ledger", "Keeps the accounts"), ("Harbor", "Plans the boats")):
         stage.host.call("updateBot", {"id": stage.bots[name], "description": does})
     stage.begins()
-    stage.tells("Lead", "Get the code word of the accounts from the bot that keeps them, and tell me what it is.")
+    stage.tells("Lead", "Find out from the bot that keeps the accounts what their file is called, and tell me.")
     stage.expect(stage.asked("Lead", "Ledger"), "the bot that knows was never asked")
     stage.expect(not stage.asked("Lead", "Harbor"), "another bot was asked")
     stage.expect(word in stage.said("Lead"), "the answer never reached the user")
@@ -113,20 +118,21 @@ def right_one(stage):
 
 def on_their_page(stage):
     """On the page of two bots the user has one ask the other: it sends a message, since a bare @ wakes nobody."""
-    first, second = stage.word(), stage.word()
-    stage.bot("Ledger", knows=f"The code word of the accounts is {first}, the one of the safe is {second}.")
+    first, second, ledger = stage.word(), stage.word(), stage.called("Ledger")
+    stage.bot("Ledger", knows=f"The accounts are in a file called {first}, the boats in one called {second}.")
     stage.bot("Lead")
     stage.begins()
-    stage.tells("Lead", "Ask Ledger for the code word of the accounts, and tell me what it is.")
+    stage.tells("Lead", f"Ask {ledger} what the file with the accounts is called, and tell me.")
     page = stage.page("Lead", "Ledger")
     stage.expect(page, "they never talked")
     if not page:
         return
     before, now = len(stage.asked("Lead", "Ledger")), time.time() * 1000
-    stage.tells(page, "@Lead find out from Ledger what the code word of the safe is, and tell me here.")
+    asks = f"@{stage.called('Lead')} find out from {ledger} what the file with the boats is called, and tell me here."
+    stage.tells(page, asks)
     messaged, said = len(stage.asked("Lead", "Ledger")) > before, stage.said(page, now)
     stage.expect(second in said, "the answer never came")
-    stage.expect(messaged or "@Ledger" not in said, "it wrote @Ledger and messaged nobody")
+    stage.expect(messaged or f"@{ledger}" not in said, f"it wrote @{ledger} and messaged nobody")
     stage.notes["messaged"] = messaged
 
 
@@ -139,7 +145,7 @@ def longer_work(stage):
                              "add_task, and answer once its report is back.")
     stage.bot("Lead")
     stage.begins()
-    stage.tells("Lead", f"Ask Clerk how many lines of {register} say amber, and tell me the number.")
+    stage.tells("Lead", f"Ask {stage.called('Clerk')} how many lines of {register} say amber, and tell me the number.")
     stage.expect(str(lines.count("amber")) in stage.said("Lead"), "the real answer never reached the user")
     stage.notes["handed out"] = len(stage.tasks("Clerk"))
 
@@ -184,7 +190,7 @@ SCENES = [right_one, on_their_page, longer_work, change_midway, asks_a_working_t
 
 def run(args, host, scene, number):
     folder = Path(tempfile.mkdtemp(prefix=f"{scene.__name__}-", dir=host.home))
-    stage = Stage(host, Path(args.log), args.backend, args.model, folder)
+    stage = Stage(host, Path(args.log), args.backend, args.model, folder, number * len(SCENES) + SCENES.index(scene))
     turns, start = None, time.time()
     try:
         scene(stage)

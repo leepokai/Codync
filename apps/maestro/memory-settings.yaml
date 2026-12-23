@@ -114,7 +114,8 @@ onFlowComplete:
     env:
       FIELD: dreamAgent.backend
       STORED: claude
-- assertVisible: "Dreaming's agent"
+# The agent it picked is a row that opens its model panel.
+- assertVisible: "Claude Code · .*"
 # The host's defaults show until the user picks.
 - tapOn: "20 min"
 - tapOn: "5 min"

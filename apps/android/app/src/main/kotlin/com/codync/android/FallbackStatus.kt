@@ -15,14 +15,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.FallbackPhrase
@@ -87,7 +85,8 @@ internal fun statusHead(state: AppState, login: Login, back: Boolean): StatusHea
 @Composable internal fun ModelStatusRow(state: AppState, line: String, text: String, detail: String?, head: StatusHead?, actions: List<StatusAction>,
     busy: Boolean) {
     val tertiary = Palette.tertiary
-    Layout({
+    BesideOrUnder(Modifier.padding(start = Space.s12, end = Space.s12, top = Space.s12).fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(Radius.xl))
+        .background(Palette.surface).padding(start = Space.s14, end = Space.s6, top = Space.s4, bottom = Space.s4), least = 140.dp, pad = 4.dp, start = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             head?.let { StatusHeadIcon(state, it, line) }
             Text(buildAnnotatedString {
@@ -95,32 +94,10 @@ internal fun statusHead(state: AppState, login: Login, back: Boolean): StatusHea
                 detail?.let { withStyle(SpanStyle(color = tertiary)) { append(" · $it") } }
             }, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             if (busy) Spinner()
             else for (action in actions) CompactSecondaryButton(action.title, action.run)
-        }
-    }, Modifier.padding(start = Space.s12, end = Space.s12, top = Space.s12).fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(Radius.xl))
-        .background(Palette.surface).padding(start = Space.s14, end = Space.s6, top = Space.s4, bottom = Space.s4)) { (summary, buttons), constraints ->
-        val width = constraints.maxWidth
-        val gap = Space.s8.roundToPx()
-        val oneLine = buttons.maxIntrinsicWidth(constraints.maxHeight)
-        if (oneLine == 0 || oneLine + gap + 140.dp.roundToPx() <= width) {
-            val shownButtons = buttons.measure(Constraints(maxWidth = oneLine))
-            val shown = summary.measure(Constraints(maxWidth = (width - oneLine - if (oneLine > 0) gap else 0).coerceAtLeast(0)))
-            val height = maxOf(shown.height, shownButtons.height, constraints.minHeight)
-            layout(width, height) {
-                shown.place(0, (height - shown.height) / 2)
-                shownButtons.place(width - shownButtons.width, (height - shownButtons.height) / 2)
-            }
-        } else {
-            val pad = 4.dp.roundToPx()
-            val shown = summary.measure(Constraints(maxWidth = width))
-            val shownButtons = buttons.measure(Constraints(maxWidth = width))
-            val height = pad + shown.height + 6.dp.roundToPx() + shownButtons.height + pad
-            layout(width, height) {
-                shown.place(0, pad)
-                shownButtons.place(0, height - pad - shownButtons.height)
-            }
         }
     }
 }

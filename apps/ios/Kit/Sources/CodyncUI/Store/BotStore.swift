@@ -396,6 +396,12 @@ public final class BotStore {
         }
     }
 
+    /// `login` as the Agent pickers name it, listed or not.
+    func seat(of login: AgentLogin) -> LoginSeat {
+        loginSeats(hello?.backends.filter { $0.id == login.backend } ?? [], on: login) { _ in [login.loginProfile] }.first
+            ?? LoginSeat(login: login, agent: backendName(login.backend))
+    }
+
     /// The agents a chat's box can switch its bot to, once per login: the installed ones and the one in use.
     public func readySeats(on: AgentLogin) -> [LoginSeat] {
         loginSeats((hello?.backends ?? []).filter { $0.available || $0.id == on.backend }, on: on)

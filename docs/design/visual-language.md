@@ -114,7 +114,7 @@ Every padding, margin and gap is a step of one scale. A step is named by its val
   about 48 pt past it, never a linear ramp or a short fade, which read as a hard band (desktop: `.scroll-edge` /
   `.scroll-edges` in `components/controls.css`, placed by the shared page frame,
   [pages](../guides/desktop-styles.md#pages); Android: `ScrollEdge` in the
-  `design` module; iOS: the system's soft scroll edge, and the model picker's `ScrollEdges`).
+  `design` module; iOS: the system's soft scroll edge).
 
 ## Shape
 

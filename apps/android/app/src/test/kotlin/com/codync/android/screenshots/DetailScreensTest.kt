@@ -37,6 +37,9 @@ class DetailScreensTest : Screens() {
     }
     @Test fun `bot-settings`() = screen(4500) { details("Scout", "Settings") }
     @Test fun `bot-fallbacks`() = screen(1300, twist = { tell("quill", ON_FALLBACK) }) { details("Quill", "Settings") }
+    @Test fun `bot-agent`() = screen(1300) { details("Quill", "Settings"); tap("Claude Code · Default login profile · Sonnet · Medium") }
+    @Test fun `bot-fallback`() = screen(1300) { details("Quill", "Settings"); tap("Codex · Default login profile · Default") }
+    @Test fun `bot-fallback-menu`() = screen(1300) { details("Quill", "Settings"); tap("Add fallback") }
     @Test fun `bot-project`() = screen(4900) { details("Reviewer", "Settings") }
     @Test fun `bot-workspace`() = screen(twist = {
         tell("""{"projects": false}""")

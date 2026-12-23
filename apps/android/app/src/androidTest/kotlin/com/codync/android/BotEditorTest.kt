@@ -2,13 +2,14 @@ package com.codync.android
 
 import android.graphics.Bitmap
 import android.os.Build
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
 import com.codync.android.design.AvatarPalette
@@ -23,7 +24,7 @@ import java.io.File
 
 /** Read-only UI fixtures for the bot settings and the New bot / New group chat dialogs: no test taps Save or Create, so production bots are never changed. */
 class BotEditorTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val store = previewStore(Computer("fixture", "Fixture computer", "fixture-key"))
     private val scout = BotDraft(id = "fixture", name = "Scout", avatarShape = "blob", avatarColor = "blue")
 
@@ -44,20 +45,20 @@ class BotEditorTest {
         snapshot("bot-editor-settings-preview.png")
         name.performTextReplacement("")
         compose.onNodeWithContentDescription("Save").assertIsNotEnabled()
-        // The agent row ("Claude · Default") unfolds into the model list; the agent's name opens the agents.
-        compose.onNodeWithText("Claude · Default", substring = true).performScrollTo().performClick()
-        compose.onNodeWithText("Claude").performScrollTo().performClick()
-        // The agent list scrolls on its own; bring the picker's last line, under it, into the form's view.
-        compose.onNodeWithText("Changing the model starts a new agent session. Chat history is kept.").performScrollTo()
+        // The agent row ("Claude · Default") opens the model panel; the agent at its top opens the agents.
+        compose.onNodeWithContentDescription("Claude · Default").performScrollTo().performClick()
+        compose.onNodeWithText("Changing the model starts a new agent session. Chat history is kept.").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Agent").performClick()
         compose.onNodeWithText("Codex (not installed)").assertIsDisplayed()
         compose.onNodeWithText("Custom command").performClick()
-        compose.onNode(hasSetTextAction() and hasText("ACP command", substring = true)).performScrollTo().performTextInput("my-agent --acp")
+        compose.onNode(hasSetTextAction() and hasText("ACP command", substring = true)).performTextInput("my-agent --acp")
         compose.onNodeWithText("my-agent --acp").assertIsDisplayed()
-        compose.onNodeWithText("Custom command").performScrollTo().performClick()
-        compose.onNodeWithText("Changing the model starts a new agent session. Chat history is kept.").performScrollTo()
+        compose.onNodeWithContentDescription("Agent").performClick()
         compose.onNodeWithText("Codex (not installed)").performClick()
-        compose.onNodeWithText("Install Codex on your computer.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Install Codex on your computer.").assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText("ACP command", substring = true)).assertDoesNotExist()
+        compose.cancelDialog()
+        compose.onNodeWithContentDescription("Codex (not installed) · Default").assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").performClick()
         assertTrue(closed)
     }
@@ -110,8 +111,6 @@ class BotEditorTest {
         compose.onNodeWithContentDescription("Workspace").performClick()
         compose.onNodeWithText("Own folder").performClick()
         compose.onNodeWithText("This bot has its own space for files. It can work in other folders when you ask.").assertIsDisplayed()
-        // Permissions are the agent's mode, in its panel: no row of their own.
-        compose.onNodeWithText("Permissions").assertDoesNotExist()
         toggle("Notifications").performScrollTo().assertIsOn().performClick().assertIsOff()
         toggle("Use the computer").performScrollTo().assertIsOff()
         // Connectors start off until picked, as on the iPhone.
@@ -137,11 +136,9 @@ class BotEditorTest {
             AgentMode("default", "Manual", "Always ask before making changes"), AgentMode("plan", "Plan")))
         var draft by mutableStateOf(scout)
         compose.setContent { Hosted {
-            AgentModelPicker(fixture(), { _, _, _, _ -> claude }, draft.backend, null, emptyMap(), false, null, { _, _ -> }, {},
-                mode = draft.mode, setMode = { draft = draft.copy(mode = it) })
+            ModeMenu(draft.mode, claude, outlined = true) { draft = draft.copy(mode = it) }
         } }
-        // The summary names the mode; the panel's control lists the agent's modes with their words, nothing Codync adds.
-        compose.onNodeWithText("Auto", substring = true).performClick()
+        // The control lists the agent's modes with their words, nothing Codync adds.
         permissions("Auto").performClick()
         compose.onNodeWithText("Claude handles permission decisions").assertIsDisplayed()
         compose.onNodeWithText("Approve automatically").assertDoesNotExist()
@@ -155,10 +152,8 @@ class BotEditorTest {
             AgentMode("approveAll", "Approve automatically", "Tool requests are approved automatically. Your agent's own settings still apply.")))
         var draft by mutableStateOf(scout.copy(backend = "custom", mode = null))
         compose.setContent { Hosted {
-            AgentModelPicker(fixture(), { _, _, _, _ -> plain }, draft.backend, null, emptyMap(), false, null, { _, _ -> }, {},
-                mode = draft.mode, setMode = { draft = draft.copy(mode = it) })
+            ModeMenu(draft.mode, plain, outlined = true) { draft = draft.copy(mode = it) }
         } }
-        compose.onNodeWithText("Ask me", substring = true).performClick()
         permissions("Ask me").performClick()
         compose.onNodeWithText("Approve automatically").performClick()
         assertEquals("approveAll", draft.mode)
@@ -168,10 +163,12 @@ class BotEditorTest {
         render(scout.copy(model = "old-model"), fixture().copy(actualConnection = LinkState.Connecting))
         compose.onNodeWithContentDescription("Save").assertIsNotEnabled()
         compose.onNodeWithText("Reconnect to this computer to save settings.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Claude · old-model", substring = true).performScrollTo().performClick()
-        compose.onNodeWithText("Connect to this computer to load its models. You can still enter a model ID.").performScrollTo().assertIsDisplayed()
-        compose.onNode(hasSetTextAction() and hasText("old-model")).performTextReplacement("my-model")
-        compose.onNode(hasSetTextAction() and hasText("my-model")).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Claude · old-model").performScrollTo().performClick()
+        compose.onNodeWithText("Connect to this computer to load its models. You can still enter a model ID.").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Search models").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Search or enter a model ID")).performTextInput("my-model")
+        compose.onNodeWithText("Model ID").performClick()
+        compose.onNodeWithText("my-model").assertIsDisplayed()
     }
 
     @Test fun pluginTogglesKeepUnknownSavedIdsWhileSwitchingInstalledOnes() {
@@ -185,7 +182,7 @@ class BotEditorTest {
         compose.onNodeWithText("No skills yet.").assertDoesNotExist()
     }
 
-    /** The model panel's permission control showing [mode]. */
+    /** The permission control showing [mode]. */
     private fun permissions(mode: String) = compose.onNode(hasContentDescription("Permissions") and
         SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, mode))
 

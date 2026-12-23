@@ -317,7 +317,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     changes agent) or Pick one (`dreamAgent`, a step like Thread settings' agent: agent, login and model, run alone,
     with no fallbacks and no Fast mode; the apps start it on the bot's agent and login and that agent's cheapest
     model (a bot on a custom command: on the first agent here with a login; with none it stays Same as this bot), and
-    show it in the same agent row as Thread settings, `AgentStepRow`).
+    show it in the same agent row as Thread settings: `AgentStepRow` on the desktop, `AgentSettingsRows` on the phones).
   - **Model**, only while it follows the bot (`dreamModelRule`): Same as the bot (its model and options), Cheapest
     (the default: `codync_agent::models_chain::cheapest_model`, an alias the agent moves to its newest release; today
     only Claude's `haiku`, so Codex, Gemini and the rest run the bot's model and the picker says so; behind a gateway,

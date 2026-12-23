@@ -39,7 +39,7 @@ onFlowComplete:
     visible: "正在使用 Codex，Kimi Code 已退出登录"
     timeout: 10000
 - assertNotVisible: "Using Codex .*"
-# The agent picker (its summary row names the agent) opens on its rest line.
+# The own agent's panel says until when it rests.
 - tapOn: "Kimi Code（未安装）.*"
 - assertVisible: "休息到 .*"
 - assertNotVisible: "Resting until .*"

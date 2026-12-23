@@ -6,17 +6,17 @@ A bot has no fallbacks until you add them.
 
 ## Set up fallbacks
 
-Fallbacks live in the bot's **Agent** card, below its expandable settings:
+Fallbacks live in the bot's settings: in the **Agent** card on the desktop, in a **Fallbacks** card of their own under it on the phones.
 
 - **Desktop app:** click the bot's name at the top of the chat. The **Settings** tab shows the Agent card.
-- **iPhone:** tap the bot's name at the top of the chat. The **Settings** tab shows the Agent card.
+- **iPhone and Android:** tap the bot's name at the top of the chat. The **Settings** tab shows the Agent card, then Fallbacks.
 - **Terminal UI:** press `e` on the bot and go to the **Fallbacks** field.
 
 In the desktop, iPhone and Android apps:
 
-1. Next to **Fallbacks**, press **+**. A new row appears under the list, already open on its pickers.
-2. Pick the agent and its model right there, the same way as the bot's own agent. Tap a row's summary any time to change its agent and login profile (one choice: each agent is listed once per login profile) or its model; it keeps its place.
-3. Add as many as you like. To change their order, touch and hold a row on the iPhone or Android, or drag it with the mouse on the desktop, and move it to its new place; on the desktop you can also focus a row and press Option+↑/↓ (Alt+↑/↓ on Windows and Linux). With VoiceOver or TalkBack, use the row's **Move up** and **Move down** actions. Each row's trash button removes it. **In use** stays with the agent the bot runs on, wherever you move it. In the terminal UI, pick a row with ←/→ and move it with `[` and `]`.
+1. Next to **Fallbacks**, press **+**. A new row appears under the list, already open to choose from: on the desktop in the row, on the phones in the model panel.
+2. Pick the agent and its model, the same way as the bot's own agent. Tap a row any time to change its agent and login profile (one choice: each agent is listed once per login profile; on the phones, the name at the top of the panel), its model or its effort; it keeps its place.
+3. Add as many as you like. To change their order, touch and hold a row on the iPhone or Android, or drag it with the mouse on the desktop, and move it to its new place; on the desktop you can also focus a row and press Option+↑/↓ (Alt+↑/↓ on Windows and Linux). With VoiceOver or TalkBack, use the row's **Move up** and **Move down** actions. To remove one, press its trash button on the desktop; on the phones, tap the row, then **Remove fallback** at the bottom of the panel. **In use** stays with the agent the bot runs on, wherever you move it. In the terminal UI, pick a row with ←/→ and move it with `[` and `]`.
 
 When the bot's own agent has other signed-in login profiles, **+** offers them first, marked **Suggested**. Its ⓘ button says why: another login of the same agent picks up the same session, so nothing of the conversation is lost.
 
@@ -88,7 +88,7 @@ Once Codync knows the agent's context window, the recap takes at most a tenth of
 - **No fallbacks yet:** when a bot without fallbacks stops because its agent ran out of usage, was rate limited or was overloaded, the notice offers **Add a fallback**, which opens the Agent card in the bot's **Settings**. In the terminal UI, pick the notice and press `A`.
 - **Work away from the chat:** a [thread](/docs/conversations#work) falls back the same way (with [Thread settings](/docs/bots) on, along the threads' own fallbacks). When you change the bot's agent, login profile or model, its open threads take the change right away: each stays on the agent it runs on, with the bot's new one among its fallbacks. Its sign-in card and its **Add a fallback** notice appear in the bot's chat, with the line **Work ·** and its task's title; its own steps just say it asked there. A task whose thread can't go on until you sign in waits for you instead of failing, and carries on once you have.
 
-The Agent card shows the state too. While the bot is on a fallback, its first row reads, for example, "Using Codex: Claude Code reached its usage limit, resets 3:00 PM" when Claude Code reached its usage limit, or "Using Codex while Claude Code is signed out" for another reason, with **Switch back**. The fallback in use is marked **In use**, and a resting agent shows "Usage resets 3:00 PM" or "Resting until 3:00 PM". These lines follow the app's language. In the terminal UI, the bot's settings (`e`) show the agent in use while it is on a fallback, in the same words, and the chain in the **Fallbacks** field.
+The Agent card shows the state too. While the bot is on a fallback, the desktop's first row reads, for example, "Using Codex: Claude Code reached its usage limit, resets 3:00 PM" when Claude Code reached its usage limit, or "Using Codex while Claude Code is signed out" for another reason, with **Switch back**. The phones say it in short under the bot's own agent, "Usage limit" or "Signed out", with **Switch back** beside it (VoiceOver and TalkBack read the whole sentence). The fallback in use is marked **In use**, and a resting agent shows when its usage resets or why it can't answer: "Usage resets 3:00 PM" or "Resting until 3:00 PM" on the desktop, "Resets 3:00 PM" or "Signed out" on the phones. These lines follow the app's language. In the terminal UI, the bot's settings (`e`) show the agent in use while it is on a fallback, in the same words, and the chain in the **Fallbacks** field.
 
 ## Going back
 

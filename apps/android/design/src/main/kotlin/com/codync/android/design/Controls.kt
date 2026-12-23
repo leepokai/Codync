@@ -265,6 +265,15 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
+/** The value of a settings row whose menu isn't a plain choice ([ChoicePicker]), in the same outlined pill: [value] as it is. */
+@Composable fun MenuValueLabel(value: String, icon: String? = null) {
+    Row(Modifier.outline().pill(Color.Transparent), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+        if (icon != null) Symbol(icon, size = 14.dp, tint = Palette.secondary)
+        Text(value, Modifier.weight(1f, fill = false), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Symbol("chevron.down", size = 13.dp, tint = Palette.secondary)
+    }
+}
+
 /** A scrolling page of cards: the replacement for `Form` / grouped `List`. */
 @Composable fun CardForm(modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(Space.s20),
     content: @Composable ColumnScope.() -> Unit) {

@@ -10,6 +10,8 @@ import SwiftUI
 /// `compaction` can change it) and the permission control at the right (where `mode` can change it), then `notes`.
 /// `status` (a chat or thread on a fallback, or on its own pick) sits on top; a resting login or model says when it resets.
 /// Picking a model keeps the panel open, so its settings can follow; another model starts without settings.
+/// A bot's settings open it for each agent the bot runs on: a custom one's `command` is typed on top, and a fallback is
+/// removed at the bottom (`remove`).
 struct ModelPanel: View {
     let backend: String
     let loginProfile: String?
@@ -39,6 +41,14 @@ struct ModelPanel: View {
     var locked: String?
     /// Explicit bot/thread id for scoped permission modes when different from `bot?.id` (e.g. an active thread's `task.thread`).
     var scopeBotId: String? = nil
+    /// Logins listed but not to be picked now: their model list hasn't come, and their default model runs elsewhere.
+    var unavailable: Set<AgentLogin> = []
+    /// Models not to be picked ("" the agent's default): the chain's other steps run them on this login.
+    var taken: Set<String> = []
+    /// The command of a custom agent, where this place sets it.
+    var command: Binding<String?>?
+    /// Removes the fallback this panel is for.
+    var remove: (() -> Void)?
     @Environment(BotStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismissModal) private var dismiss
@@ -76,6 +86,7 @@ struct ModelPanel: View {
     private var custom: String? {
         typed.isEmpty || choices.contains(where: { $0.id == typed || $0.label == typed }) ? nil : typed
     }
+    private func isTaken(_ id: String) -> Bool { id != value && taken.contains(BotFallback.chainModel(id) ?? "") }
     /// The models under "More models"; none while searching.
     private var older: [AgentModels.Choice] { typed.isEmpty ? Array(found.dropFirst(Self.newest)) : [] }
     private var shown: [AgentModels.Choice] {
@@ -107,6 +118,12 @@ struct ModelPanel: View {
     private var content: some View {
         VStack(spacing: 0) {
             if !searching, let status { status.transition(.opacity) }
+            if !searching, backend == "custom", let command {
+                TextField(L10n.tr("ACP command, e.g. my-agent --acp"),
+                          text: Binding(get: { command.wrappedValue ?? "" }, set: { command.wrappedValue = $0.isEmpty ? nil : $0 }))
+                    .plainTextInput().fieldBox(fill: Palette.surface)
+                    .padding(.horizontal, Space.s20).padding(.vertical, Space.s8)
+            }
             list
             // While searching, the list gets the room the keyboard leaves.
             if !searching { settings }
@@ -119,11 +136,25 @@ struct ModelPanel: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Space.s20).padding(.bottom, Space.s12)
             }
+            if !searching, let remove { removal(remove) }
         }
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: searching)
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: status?.text)
     }
 
+    /// Remove fallback, well under the settings card, so a finger off the effort's track never lands on it.
+    private func removal(_ remove: @escaping () -> Void) -> some View {
+        Button(role: .destructive, action: remove) {
+            Text(L10n.tr("Remove fallback"))
+                .foregroundStyle(Palette.danger)
+                .padding(.horizontal, Space.s24)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, Space.s14).padding(.bottom, Space.s8)
+        .accessibilityIdentifier("remove-fallback")
+    }
 
     /// The agent in use, as the title's menu: the agents' logins, then adding a login profile to an agent that has them.
     @ViewBuilder private var agentMenu: some View {
@@ -131,9 +162,11 @@ struct ModelPanel: View {
         ForEach(seats) { seat in
             Toggle(isOn: Binding(get: { seat.login == current }, set: { if $0, seat.login != current { pickSeat(seat.login) } })) {
                 Text(verbatim: seat.agent)
-                let subtitle = [seat.account, resting.rest(of: seat.login)?.resetsLine].compactMap(\.self).joined(separator: " · ")
+                let note = unavailable.contains(seat.login) ? L10n.tr("Model list not loaded") : resting.rest(of: seat.login)?.resetsLine
+                let subtitle = [seat.account, note].compactMap(\.self).joined(separator: " · ")
                 if !subtitle.isEmpty { Text(verbatim: subtitle) }
             }
+            .disabled(unavailable.contains(seat.login))
         }
         if let addsTo = store.hello?.backends.first(where: { $0.id == backend && $0.loginProfiles != nil }) {
             Divider()
@@ -169,11 +202,12 @@ struct ModelPanel: View {
                             Image(systemName: "plus").font(.caption).foregroundStyle(Palette.secondary)
                             Text(custom).foregroundStyle(Palette.text).lineLimit(1)
                             Spacer(minLength: Space.s8)
-                            Text(L10n.tr("Model ID")).font(.caption).foregroundStyle(Palette.tertiary)
+                            Text(L10n.tr(isTaken(custom) ? "Already in this list" : "Model ID")).font(.caption).foregroundStyle(Palette.tertiary)
                         }
                         .padding(.horizontal, Space.s12).frame(minHeight: 52).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(isTaken(custom))
                 }
                 if models.loading && models.catalog == nil {
                     Spinner(size: 14).frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel(L10n.tr("Loading available models"))
@@ -202,17 +236,18 @@ struct ModelPanel: View {
     private func row(_ choice: AgentModels.Choice, pick: @escaping () -> Void) -> some View {
         let on = choice.id == value
         let about = models.catalog?.models.first { $0.id == choice.id }?.description
-        let rest = resting.rest(of: current, model: choice.id)
+        let blocked = isTaken(choice.id)
+        let note = blocked ? L10n.tr("Already in this list") : resting.rest(of: current, model: choice.id)?.resetsLine
         return Button(action: pick) {
             HStack(spacing: Space.s12) {
                 VStack(alignment: .leading, spacing: Space.s2) {
-                    Text(L10n.tr(choice.name)).foregroundStyle(Palette.text).lineLimit(1)
+                    Text(L10n.tr(choice.name)).foregroundStyle(blocked ? Palette.secondary : Palette.text).lineLimit(1)
                     if let about, !about.isEmpty {
                         Text(about).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
                     }
                 }
                 Spacer(minLength: Space.s8)
-                if let rest { Text(rest.resetsLine).font(.caption).foregroundStyle(Palette.tertiary) }
+                if let note { Text(verbatim: note).font(.caption).foregroundStyle(Palette.tertiary) }
                 Image(systemName: "checkmark").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).opacity(on ? 1 : 0)
             }
             .padding(.horizontal, Space.s12).padding(.vertical, Space.s10)
@@ -221,6 +256,7 @@ struct ModelPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(blocked)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -285,10 +321,22 @@ struct ModelPanel: View {
     }
 
     private func choose(_ id: String) {
-        guard id != value else { return }
+        guard id != value, !isTaken(id) else { return }
         withAnimation(Motion.reduced(Motion.fade, reduceMotion)) {
             model = id.isEmpty ? nil : id
             options = [:]
         }
+    }
+}
+
+/// The provider of the models under it, in a list of an agent that has several.
+private struct ProviderHeading: View {
+    let name: String
+
+    var body: some View {
+        Text(verbatim: name).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, Space.s10).padding(.bottom, Space.s2)
+            .accessibilityAddTraits(.isHeader)
     }
 }

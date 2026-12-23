@@ -8,7 +8,7 @@ use super::launch::{
 use super::model_refused;
 use super::modes::{add_turbo_flag, turbo_launched};
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work, opened_servers};
-use crate::agent::{own_memory, project_settings};
+use crate::agent::{own_memory, own_servers, project_settings};
 use crate::analytics::{self, ProjectWithheld, Retired};
 use crate::chat::work::SetupTimedOut;
 use crate::chat::{context, memory};
@@ -354,6 +354,7 @@ impl Actor {
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
         own_memory::apply(&self.cfg, &mut env, &mut command).await;
+        own_servers::apply(&self.cfg.backend, &self.cfg.cwd, &mut env, &mut command).await?;
         crate::agent::session_messaging::apply(&self.cfg, &mut env).await?;
         crate::agent::warming::apply(&self.hub, &self.cfg, &mut env).await;
         crate::agent::idle_compaction::apply(&self.hub, &self.cfg, &mut env).await;

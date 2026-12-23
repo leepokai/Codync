@@ -195,6 +195,18 @@ mod tests {
     }
 
     #[test]
+    fn a_session_kept_to_the_apps_servers_leaves_out_claude_codes_own() {
+        let mut options = json!({"extraArgs": {"thinking-display": "summarized"}});
+        crate::own_servers::claude_options_off(&mut options);
+        let params = json!({"cwd": "/w", "mcpServers": [{"name": "chat", "command": "/bin/codync"}],
+            "_meta": crate::acp::claude::session_meta("", &options)});
+        let args = args("s1", Start::New, &params, true);
+        for flag in ["--mcp-config", "--strict-mcp-config", "--thinking-display"] {
+            assert!(args.iter().any(|a| a == flag), "{flag}: {args:?}");
+        }
+    }
+
+    #[test]
     fn a_resumed_session_names_its_id_and_root_gets_no_bypass() {
         let args = args("s1", Start::Resume, &json!({"cwd": "/w"}), false);
         assert!(args.windows(2).any(|w| w == ["--resume", "s1"]));

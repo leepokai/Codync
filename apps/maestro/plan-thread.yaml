@@ -4,7 +4,8 @@
 # has its plan in the bar (`v1`, a sheet with the rendered Markdown), and its start card in its own transcript. Start
 # working makes a working thread, which the plan links (`Working · …`) and which links back (`From plan · … · v1`).
 # In the bot's chat, + → Plan fills in `/plan `, and the `Planning · …` notice the host answers with opens the new plan
-# thread, the chat's messages it opened with folded as "From the chat". Where the OS sandbox can't hold the agent on this
+# thread, the chat's messages it opened with folded as "From the chat"; its question card takes own words, which go to
+# the thread and answer it. Where the OS sandbox can't hold the agent on this
 # computer (the bot's `planUnavailable`), the flow instead checks that + → Plan says why. The phone must already be
 # signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart
 # from `welcome`, whose clearState undoes that; the flow makes its own bot there:
@@ -149,16 +150,40 @@ onFlowComplete:
       - tapOn: ${output.bot.name}
       - tapOn: "Add files"
       - tapOn: "Plan"
-      - inputText: "Tidy the docs PLAN:save"
-      - tapOn: "/plan Tidy the docs PLAN:save"
+      - inputText: "Tidy the docs PLAN:save PLAN:ask"
+      - tapOn: "/plan Tidy the docs PLAN:save PLAN:ask"
       - waitForAnimationToEnd
       - tapOn: "Send"
       - extendedWaitUntil:
-          visible: "Planning · Tidy the docs PLAN:save"
+          visible: "Planning · Tidy the docs PLAN:save PLAN:ask"
           timeout: 20000
-      - tapOn: "Planning · Tidy the docs PLAN:save"
+      - tapOn: "Planning · Tidy the docs PLAN:save PLAN:ask"
       - extendedWaitUntil:
           visible: "Planning · read only"
           timeout: 10000
+      # The keyboard can leave the first row above the viewport. Scroll to it, then back to the card.
+      # hideKeyboard on Android can navigate back if the keyboard is already down.
+      - scrollUntilVisible:
+          element: "From the chat"
+          direction: UP
+          timeout: 10000
       - assertVisible: "From the chat"
       - takeScreenshot: plan-from-chat
+      # Its question card waits as the thread's last row; own words on it go to the thread and answer it
+      # (docs/features/work.md, "Asking and sharing from a thread").
+      - scrollUntilVisible:
+          element:
+            id: decision-own
+          direction: DOWN
+          timeout: 20000
+      - tapOn:
+          id: decision-own
+      - inputText: "Neither, keep it small"
+      - tapOn:
+          id: decision-own-send
+      - extendedWaitUntil:
+          visible:
+            id: decision-outcome
+          timeout: 20000
+      - assertVisible: ".*Neither, keep it small.*"
+      - takeScreenshot: plan-card-own-words

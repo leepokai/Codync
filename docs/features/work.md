@@ -918,7 +918,14 @@ is the bot's (`data.author`), numbered with the chat's latest turn, and carries 
   recorded as their message in the chat, under the card, and reaches the thread as its next message (`from:
   decision`, quoting the question; `work::tell_choice`): at its next step, or, where its agent takes nothing mid-turn, once
   its turn ends, which the card says ([how an answer arrives](chat-messages.md#choice-cards)). A message the user
-  writes in the thread while the card waits answers it too, in their own words (`Actor::try_decision_message`). A thread whose turn
+  writes in the thread while the card waits answers it too, in their own words (`Actor::try_decision_message`): every
+  client sends words typed on a card shown in a thread (a plan thread's **Something else** row) to that thread
+  (`send` with `taskId`, the desktop's and Android's `sendToThread`, iOS `send(_:to:)`), never to the card's own
+  `botId`, which in a thread's transcript is the thread's id; a `send` naming a thread by its own id is refused and
+  counted (`thread_message_misrouted`). The thread's page draws the card it waits on as its last row, under what the
+  agent wrote after asking (`waitingCard`: the task's `card` from the bot's chat, else a plan thread's latest pending
+  card of its own, never a removed or answered one; Android and iOS `waitingCard`, the terminal UI's
+  `waiting_card`); an answered card stays where it came. A thread whose turn
   ends while its card is open waits for the choice (`Held::Choice`): its task isn't over, and goes on with it in the
   same session.
 - **`send_file`** (a voice note too): the file message is the bot's in the chat. The copy is kept in the bot's files,

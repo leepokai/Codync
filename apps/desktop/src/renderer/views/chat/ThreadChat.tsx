@@ -78,6 +78,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   const store = useStore()
   const threadId = task.thread ?? ''
   const thread = useMemo<ThreadRef>(() => ({ botId: bot.id, taskId: task.id }), [bot.id, task.id])
+  const inThread = useMemo(() => ({ thread, threadId }), [thread, threadId])
   useScreenViewed('thread', threadId)
   useEffect(() => store.watchThread(threadId), [store, threadId])
   const pr = useThreadPr(bot, task)
@@ -94,7 +95,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.
   useEffect(() => {
     if (task.status === 'needsYou') void store.cardOf(bot.id, task.id).catch((e: unknown) => store.setError(e instanceof Error ? e.message : String(e)))
-  }, [store, bot.id, task.id, task.status])
+  }, [store, bot.id, task.id, task.status, task.card?.id])
   const threadDraftKey = `${bot.id}/thread/${task.id}`
   const view = useRef<HTMLDivElement>(null)
   const kind = panelKind(store, bot, task)
@@ -205,7 +206,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   </>
   const planPanel = plan ? <PlanPanel botId={bot.id} task={task} version={planVersion} pick={setPlanVersion} /> : null
   return (
-    <InThread.Provider value>
+    <InThread.Provider value={inThread}>
     <OpenBeside.Provider value={beside}>
     <div className="chat-view thread-chat" data-work-thread={task.id} ref={view}>
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
@@ -283,7 +284,8 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
           </>}
         />
       </PageFrame>
-      {panel.frame ? <ChatSidePanel {...panel.frame}>
+      {/* The side panel holds the bot's own chat (Side chat, a conversation tab): no thread's rows, so no thread's sends. */}
+      {panel.frame ? <InThread.Provider value={null}><ChatSidePanel {...panel.frame}>
         <DetailsPanel
           botId={bot.id}
           panel={{ layout, tabs }}
@@ -299,7 +301,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
           share={bot.plain ? undefined : () => setTemplateDraft(draftOf(bot))}
           close={() => changePanel({ open: false })}
         />
-      </ChatSidePanel> : null}
+      </ChatSidePanel></InThread.Provider> : null}
       <Sheet open={templateDraft !== null} onClose={() => setTemplateDraft(null)}>
         {templateDraft ? <BotTemplateView draft={templateDraft} /> : null}
       </Sheet>

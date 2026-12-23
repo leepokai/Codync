@@ -77,8 +77,11 @@ fn close(
     also: impl FnOnce(&mut Change<'_>) -> Result<()>,
 ) -> Option<Closed> {
     let talk = conversation::get(&hub.store, &round.page)?;
+    let mut sides: Vec<_> = round.sides.iter().collect();
+    // Its card has them, and its topic comes, in the order the page names its sides in, not in that of their ids.
+    sides.sort_by_key(|(side, _)| talk.members.iter().position(|member| member == *side));
     let handed: Vec<Handed> =
-        round.sides.iter().filter_map(|(side, state)| conclusion::handed(hub, &talk, side, state, round.n)).collect();
+        sides.into_iter().filter_map(|(side, state)| conclusion::handed(hub, &talk, side, state, round.n)).collect();
     round.state = how;
     round.settled_at = Some(now_ms());
     round.topic = handed.iter().find_map(|h| h.conclusion.topic.clone());

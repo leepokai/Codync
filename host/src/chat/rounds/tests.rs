@@ -525,6 +525,24 @@ async fn what_a_side_hands_on_goes_home_once_nobody_has_a_turn_left() {
     assert_eq!(record.conclusions, [handed]);
 }
 
+/// What both sides took home stands in the order the page names them in, whatever their ids: whoever first asked there,
+/// then the other.
+#[tokio::test]
+async fn both_sides_conclusions_stand_in_the_order_of_the_page() {
+    let talk = Talk::new();
+    let page = &page_of(&talk.hub, "d", "c");
+    let row = conversation::get(&talk.hub.store, page).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "Agree on a day."})).unwrap();
+    for _ in ["Dee", "Cy"] {
+        let (side, turn) = talk.begins(page);
+        talk.hands_on(page, &side, "Friday.").unwrap();
+        talk.ends(&side, &turn, Ok(Some("Friday.")), false);
+    }
+    assert!(talk.settles(page));
+    let by: Vec<String> = talk.record(page).conclusions.into_iter().map(|c| c.by).collect();
+    assert_eq!(by, ["d", "c"]);
+}
+
 /// A side with several turns in a round hands something on in each: its home hears all of it as one conclusion, held as
 /// the strictest of them, also what a turn that failed after had handed on, and what a restart left.
 #[tokio::test]

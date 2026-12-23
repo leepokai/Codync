@@ -71,6 +71,12 @@ impl Inner {
         }
     }
 
+    /// Whether `id` can read a letter that carries a level, as far as it said: a computer from before levels travelled
+    /// offers its agents without an edition. One that hasn't offered any yet is taken to.
+    pub(super) fn reads_levels(&self, id: &EndpointId) -> bool {
+        locked(&self.seen).get(id).is_none_or(|heard| heard.edition.is_some() || heard.agents.is_empty())
+    }
+
     /// This computer, then every other member as last heard, by name.
     pub(super) fn directory(&self) -> Vec<Peer> {
         let me = self.me();
@@ -179,6 +185,26 @@ mod tests {
         assert_eq!(kept(), ["lead"], "an older version doesn't count");
         node.shutdown().await;
         std::fs::remove_dir_all(dir).expect("remove isolated state");
+    }
+
+    #[tokio::test]
+    async fn a_computer_shows_by_what_it_offers_whether_it_reads_a_level() {
+        let root = std::env::temp_dir().join(format!("codync-network-levels-{}", crate::wire::random_hex(8)));
+        let start =
+            async |name: &str| Node::start(&root.join(name), &Connector::Private).await.expect("start a node").0;
+        let (desk, laptop) = (start("desk").await, start("laptop").await);
+        desk.create("desk").expect("a network");
+        laptop.join(&desk.invite().expect("an invite"), "laptop").await.expect("joined");
+        assert!(desk.reads_levels("laptop"), "it hasn't said what it offers");
+        laptop.go_as_older();
+        laptop.set_agents([agent("lead")]);
+        desk.peers().await.expect("asked");
+        assert!(!desk.reads_levels("laptop"), "one from before levels travelled");
+        assert!(laptop.reads_levels("desk") && desk.reads_levels("elsewhere"), "never heard of");
+        for node in [desk, laptop] {
+            node.shutdown().await;
+        }
+        std::fs::remove_dir_all(root).expect("remove isolated state");
     }
 
     /// Versions before editions send and read hellos without one.

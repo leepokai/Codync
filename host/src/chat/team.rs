@@ -129,9 +129,9 @@ impl BotRequest {
         &self.conversation
     }
 
-    /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it. `held`: the
-    /// level of the turn the text came from (`Ceilings::answers_at`), a thread's as much as the side session's.
-    pub fn complete(mut self, text: &str, shown: bool, held: Access) {
+    /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it. `held`: what
+    /// held the turn the text came from (`Ceilings::answers_at`), a thread's as much as the side session's.
+    pub fn complete(mut self, text: &str, shown: bool, held: Hold) {
         let answer = conclusion::outward(text);
         self.lifetime.end(&End::Replied { text: &answer, shown, held }, "reply");
     }
@@ -528,7 +528,7 @@ impl MessageLifetime {
         let properties = Map::from_iter([("how".into(), json!(how))]);
         analytics::capture(&self.hub, Event::BotRequestEnded, properties);
         let held = match end {
-            End::Replied { held, .. } => Hold::message(*held),
+            End::Replied { held, .. } => *held,
             _ => Hold::FREE,
         };
         let outcome = match end {
@@ -558,7 +558,7 @@ impl MessageLifetime {
             Back::Remote(to) if cancelled => remote::cancelled(&self.hub, to, self.hops),
             Back::Remote(to) => {
                 let answer = if passed { Ok(NOTHING_TO_ADD.to_owned()) } else { outcome };
-                remote::answer(&self.hub, to, &answer, self.hops);
+                remote::answer(&self.hub, to, &answer, held.others, self.hops);
             }
             Back::Assistant { request } if cancelled => assistant::cancelled(&self.hub, request),
             Back::Assistant { request } => {
@@ -592,10 +592,12 @@ fn asking_side(hub: &Hub, entry: &str, sender: &str) -> Option<(BotConfig, Strin
 }
 
 /// What this computer's rules let the other side of request `entry`'s conversation do with the side that asked now: the
-/// level its answer is read at.
+/// level its answer is read at, as the conversation it was asked from reads it.
 fn answered_at(hub: &Hub, entry: &str, sender: &str) -> Hold {
-    asking_side(hub, entry, sender)
-        .map_or(Hold::message(Access::Ask), |(talk, side)| conversation::hold(hub, &talk, &side))
+    asking_side(hub, entry, sender).map_or(Hold::message(Access::Ask), |(talk, side)| {
+        let others = conversation::others_with_answer(hub, entry, &talk, &side);
+        conversation::hold(hub, &talk, &side).joined(Hold::message(others))
+    })
 }
 
 /// `outcome` of request `entry` as whoever asked it hears it now, and what holds that turn: the stricter of

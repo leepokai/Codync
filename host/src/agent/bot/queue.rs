@@ -901,7 +901,7 @@ impl Actor {
             // The answer goes back at what held this turn, which may have read stricter words than the question's, and
             // however long the turn took: the room stops waiting for a long one.
             if let Some(question) = &turn.asked.question {
-                let held = self.hub.ceilings.answers_at(&self.cfg.id);
+                let held = self.hub.ceilings.answers_at(&self.cfg.id).access();
                 match said {
                     Some(text) => work::ask_chat::answered(&self.hub, question, text, held),
                     None => work::ask_chat::unheard(&self.hub, question),

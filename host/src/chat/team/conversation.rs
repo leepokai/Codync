@@ -8,7 +8,7 @@
 //! A side can be a thread, or an outside party (an app, a session, a cloud assistant). A thread an outside party
 //! started is itself its side of their conversation ([`with_app`]).
 
-use super::{RequestStatus, no_reply};
+use super::{Hold, RequestStatus, no_reply};
 use crate::LockExt;
 use crate::access::Level;
 use crate::access::Sender;
@@ -30,15 +30,17 @@ const LINK_BYTES: usize = 200;
 /// conversation's floor. Read and Deny close the direction (no request gets this far), so they hold as Ask, and so does
 /// a rule that can't be read.
 pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
-    let Some(c) = conversation.conversation.as_ref() else { return Access::Allow };
-    let rule = match &c.peer {
-        None if own_work(hub, conversation) => Level::Allow,
-        None => crate::access::local_level(&hub.store),
-        Some(peer) => peer.rule.as_ref().map_or(Level::Ask, |rule| peer_rule(hub, rule, bot)),
-    };
-    let floor = c.floor.unwrap_or(Level::Allow);
-    let held = crate::access::stricter(rule.ceiling(), floor.ceiling());
-    crate::access::stricter(held, threads_act_as(hub, conversation, bot))
+    hold(hub, conversation, bot).access()
+}
+
+/// What this computer's rules let the other side of `conversation` do with `bot` now.
+fn rule(hub: &Hub, conversation: &BotConfig, bot: &str) -> Level {
+    match conversation.conversation.as_ref().map(|c| c.peer.as_ref()) {
+        None => Level::Allow,
+        Some(None) if own_work(hub, conversation) => Level::Allow,
+        Some(None) => crate::access::local_level(&hub.store),
+        Some(Some(peer)) => peer.rule.as_ref().map_or(Level::Ask, |rule| peer_rule(hub, rule, bot)),
+    }
 }
 
 /// `conversation` as its capsule draws it (docs/features/conversations.md#capsule): beside what is kept, the level its
@@ -151,17 +153,29 @@ pub fn kind(hub: &Hub, conversation: &BotConfig) -> &'static str {
 
 /// What holds a turn at [`level`]: between this computer's own bots its row holds the turn alone, never what that turn
 /// answers, reports or sends on, where the row applies again ([`super::Hold::row`]); the floor and another side's rule
-/// go on with it.
-pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
-    let local = conversation.conversation.as_ref().is_some_and(|c| c.peer.is_none());
-    if !local {
-        return super::Hold::message(level(hub, conversation, bot));
+/// go on with what it sends to others, and not with its answer to that side ([`super::Hold::of_side`]).
+pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> Hold {
+    let Some(c) = conversation.conversation.as_ref() else { return Hold::FREE };
+    let rule = rule(hub, conversation, bot).ceiling();
+    let floor = Hold::of_side(c.floor.unwrap_or(Level::Allow).ceiling());
+    let hold = floor.joined(Hold::message(threads_act_as(hub, conversation, bot)));
+    if c.peer.is_some() { hold.joined(Hold::of_side(rule)) } else { hold.with_row(rule) }
+}
+
+/// The level of what `bot`'s conversation that asked request `entry` in `talk` reads with its answer, beside what its own
+/// other side says there: what others had said to the turn that asked, which the answer may repeat, and the words of
+/// whoever answers, unless it is that other side too.
+pub(super) fn others_with_answer(hub: &Hub, entry: &str, talk: &BotConfig, bot: &str) -> Access {
+    let Some(request) = record(hub, entry) else { return Access::Ask };
+    let Some(asked_from) = request.origin.as_deref().and_then(|id| get(&hub.store, id)) else { return Access::Allow };
+    let had = request.others.unwrap_or(Access::Allow);
+    let peer = |c: &BotConfig| c.conversation.as_ref().and_then(|c| c.peer.as_ref()).map(|peer| peer.id.clone());
+    match peer(talk) {
+        Some(answers) if peer(&asked_from).as_ref() != Some(&answers) => {
+            crate::access::stricter(had, rule(hub, talk, bot).ceiling())
+        }
+        _ => had,
     }
-    let floor = conversation.conversation.as_ref().and_then(|c| c.floor).unwrap_or(Level::Allow);
-    let message = crate::access::stricter(floor.ceiling(), threads_act_as(hub, conversation, bot));
-    let row =
-        if own_work(hub, conversation) { Access::Allow } else { crate::access::local_level(&hub.store).ceiling() };
-    super::Hold::message(message).with_row(row)
 }
 
 /// What this computer's rules let the outside party `from` do with `thread` now: what they give it on the
@@ -493,6 +507,10 @@ pub(super) struct Record {
     /// While `relaying`: the answering turn's level, which a restart's reply keeps (`End::Replied::held`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<Access>,
+    /// What others than its conversation's other side had said to the turn that asked held it to (`Hold::others`); none
+    /// when nothing did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub others: Option<Access>,
 }
 
 /// What a capsule says before the other side's name, where it isn't just a message.
@@ -593,6 +611,7 @@ pub(super) struct New<'a> {
 /// Writes `request` into `conversation` and a row linking to it into the chat of each side that is a bot here.
 /// Answers the message's entry id.
 pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<String> {
+    let asking = request.origin.map(|from| hub.ceilings.held(&chats::id(from, request.from.id())));
     let record = Record {
         id: request.id.to_owned(),
         from: request.from.id().to_owned(),
@@ -604,6 +623,7 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
         relaying: false,
         detail: None,
         held: None,
+        others: asking.map(|hold| hold.others).filter(|level| level.is_ceiling()),
     };
     let mut data = json!({"text": request.text, "final": true, "author": request.from.id(), "request": record});
     if let Some(asker) = request.asker {
@@ -728,9 +748,9 @@ pub(super) enum End<'a> {
     Replied {
         text: &'a str,
         shown: bool,
-        /// The answering turn's own level (`Ceilings::answers_at`): a reply it read under Ask passes on under Ask,
+        /// What the answering turn was held to (`Ceilings::answers_at`): a reply it read under Ask passes on under Ask,
         /// however far the conversation itself lets it go.
-        held: Access,
+        held: Hold,
     },
     /// The recipient finished with nothing to add (`(pass)` / empty turn): ended normally, no reply written.
     Passed,
@@ -758,7 +778,7 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
         tracing::warn!(entry, error = format!("{error:#}"), "couldn't keep a reply for its sender's turn");
     }
     let held = match end {
-        End::Replied { held, .. } if relaying => Some(*held),
+        End::Replied { held, .. } if relaying => Some(held.access()),
         _ => None,
     };
     let Some(record) = change(hub, entry, |r| {
@@ -776,9 +796,9 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
         End::Replied { text, shown: false, held } => {
             let mut data = json!({"text": text, "final": true, "author": record.to});
             work::thread_reply::sign(hub, &record.to, &mut data);
-            // Whoever reads it there later is held as the turn it came from was (`group::raised`).
-            if held.is_ceiling() {
-                work::level::stamp(&mut data, *held);
+            // Whoever reads it there later is held as others' words held the turn it came from (`group::raised`).
+            if held.others.is_ceiling() {
+                work::level::stamp(&mut data, held.others);
             }
             hub.add_entry(&lane, EntryKind::Agent, turn, &data);
         }
@@ -915,7 +935,7 @@ pub fn work_over(
     for open in hub.team.open_for(bot).into_iter().filter(|r| r.started && r.conversation == conversation) {
         let Some(request) = hub.team.take(&open.id) else { continue };
         match outcome {
-            Ok(text) => request.complete(text, false, held),
+            Ok(text) => request.complete(text, false, Hold::message(held)),
             Err(why) => request.fail(&no_reply::did_not_finish(why)),
         }
     }
@@ -1092,7 +1112,7 @@ mod tests {
             );
             data["conversation"].clone()
         };
-        let replied = End::Replied { text: "this one", shown: false, held: Access::Allow };
+        let replied = End::Replied { text: "this one", shown: false, held: Hold::FREE };
         let bots = answered(Side::Bot(&bo), &replied);
         assert_eq!((&bots["name"], &bots["status"], bots.get("app")), (&json!("Bo"), &json!("completed"), None));
         let siblings = answered(Side::Bot(&sibling), &End::Cancelled("Recipient stopped."));
@@ -1245,7 +1265,7 @@ mod tests {
                 kind: TurnKind::Request,
                 lead: None,
                 hops: 0,
-                hold: super::super::Hold::FREE,
+                hold: Hold::FREE,
                 fallback: None,
                 title: None,
                 failed: false,

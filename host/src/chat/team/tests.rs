@@ -1536,7 +1536,7 @@ async fn a_restart_keeps_the_hold_of_a_held_turns_waiting_answer() {
         &End::Replied {
             text: &format!("reply: work\n{}only for b{}", Tag::Conclusion.open(), Tag::Conclusion.close()),
             shown: true,
-            held: Access::Ask,
+            held: Hold::message(Access::Ask),
         },
         true,
     );

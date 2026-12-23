@@ -46,6 +46,9 @@ struct Inner {
     /// This start of the node, and how many offers it has made since ([`wire::Edition`]).
     run: String,
     offers: AtomicU64,
+    /// It offers as an older version does ([`Node::go_as_older`]).
+    #[cfg(any(test, feature = "test-support"))]
+    older: AtomicBool,
     /// Names the app also sends as without offering them (`set_senders`).
     senders: Mutex<Vec<String>>,
     /// The app offered its agents since the node started: until then, letters wait at the sender.
@@ -111,6 +114,8 @@ impl Node {
             agents: Mutex::default(),
             run: wire::random_hex(8),
             offers: AtomicU64::new(0),
+            #[cfg(any(test, feature = "test-support"))]
+            older: AtomicBool::new(false),
             senders: Mutex::default(),
             ready: AtomicBool::new(false),
             heard: Mutex::default(),
@@ -430,6 +435,18 @@ impl Node {
         }
     }
 
+    /// Whether the computer called `computer` can read a letter that carries a level ([`Letter::level`]), as far as it
+    /// said. One that can't never takes such a letter.
+    pub fn reads_levels(&self, computer: &str) -> bool {
+        self.inner.member(computer).ok().is_none_or(|id| self.inner.reads_levels(&id))
+    }
+
+    /// From now on offers its agents as a computer from before letters carried a level does ([`Self::reads_levels`]).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn go_as_older(&self) {
+        self.inner.older.store(true, Ordering::Relaxed);
+    }
+
     /// Takes back letter `id` while it still waits for a computer that is away: what it asked was given up. False when
     /// it isn't waiting (it went). One being sent at this moment, as that computer answers again, may still arrive.
     pub fn forget(&self, id: &str) -> bool {
@@ -475,10 +492,10 @@ impl Inner {
     fn offer(&self) -> wire::Offer {
         let agents = locked(&self.agents);
         let count = self.offers.fetch_add(1, Ordering::Relaxed);
-        wire::Offer {
-            agents: agents.iter().map(|(agent, _)| agent.clone()).collect(),
-            edition: Some(wire::Edition { run: self.run.clone(), count }),
-        }
+        let edition = Some(wire::Edition { run: self.run.clone(), count });
+        #[cfg(any(test, feature = "test-support"))]
+        let edition = edition.filter(|_| !self.older.load(Ordering::Relaxed));
+        wire::Offer { agents: agents.iter().map(|(agent, _)| agent.clone()).collect(), edition }
     }
 
     fn member(&self, computer: &str) -> Result<EndpointId> {

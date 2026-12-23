@@ -101,8 +101,9 @@ pub struct Letter {
     /// Handoffs so far in this chain; 0 when a person started it.
     pub hops: u8,
     pub meta: Option<Value>,
-    /// The level the sending agent's turn was held to (`allow`: free). The receiving computer holds its agent's work
-    /// on the letter to the stricter of this and its own rule for the sender, so a level only ever travels stricter.
+    /// The level the sending agent's words carry (`allow`: free): what its turn was held to, and for an answer what
+    /// others than whoever asked held that turn to. The receiving computer holds its agent's work on the letter to the
+    /// stricter of this and its own rule for the sender, so a level only ever travels stricter.
     pub level: Access,
 }
 

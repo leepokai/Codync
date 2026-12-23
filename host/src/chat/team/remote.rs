@@ -5,7 +5,7 @@
 //! this computer waits here too, for that session's answer.
 
 use super::{
-    Back, BotReply, End, MAX_MESSAGE_BYTES, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, STOPPED, Side,
+    Back, BotReply, End, Hold, MAX_MESSAGE_BYTES, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, STOPPED, Side,
     request_prompt, visible_bot,
 };
 use crate::LockExt;
@@ -215,6 +215,7 @@ fn wait_until(hub: &Hub, to: &Target) -> Option<i64> {
 }
 
 /// Where the outcome of a request from another computer goes.
+#[derive(Clone)]
 pub(crate) struct Return {
     /// The network the request came through (`network::Slot::id`).
     network: String,
@@ -237,7 +238,7 @@ pub async fn listen(hub: Arc<Hub>, network: String, mut inbox: mpsc::Receiver<Me
 fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
     if let Some((id, waiter)) = m.reply_to.as_deref().and_then(|id| Some((id, hub.waiting.take_for(id, None)?))) {
         let status = m.meta.as_ref().and_then(|meta| serde_json::from_value(meta["codync"].clone()).ok());
-        replied(hub, id, waiter, &m.body, status, m.hops, Some(m.access));
+        replied(hub, id, waiter, &m.body, status, m.hops, Some(Hold::of_side(m.access).joined(Hold::message(m.level))));
         return Ok(());
     }
     let back = Return { network: network.to_owned(), to: m.from.clone(), request: m.id.clone(), from: m.to.clone() };
@@ -267,7 +268,7 @@ fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
         // The bot went away after this computer took the request, or it doesn't take the sender's
         // requests: the sender would wait for good.
         Err(error) if m.wake && m.reply_to.is_none() => {
-            send_back(hub, &back, format!("Couldn't take it: {error:#}"), RequestStatus::Failed, m.hops);
+            failed_back(hub, &back, format!("Couldn't take it: {error:#}"), m.hops);
             Err(error)
         }
         Err(error) => Err(error),
@@ -285,7 +286,7 @@ fn to_session(hub: &Arc<Hub>, session: &Session, m: &Message, back: &Return) -> 
         && let Err(error) = super::assistant::letter_access(hub, cloud_client(m), &[&session.address], None)
     {
         if request {
-            send_back(hub, back, format!("Couldn't take it: {error:#}"), RequestStatus::Failed, m.hops);
+            failed_back(hub, back, format!("Couldn't take it: {error:#}"), m.hops);
         }
         return Err(error);
     }
@@ -567,7 +568,7 @@ pub(super) fn session_replied(hub: &Hub, session: &Session, reply_to: &str, to: 
     };
     let hops = waiter.hops;
     // Its letter carries no level: the row it has now is the one its answer is read at.
-    replied(hub, reply_to, waiter, body, None, hops, Some(Access::Allow));
+    replied(hub, reply_to, waiter, body, None, hops, Some(Hold::FREE));
     crate::analytics::network_session(hub, crate::analytics::SessionAction::Answered, session.kind);
     Ok(true)
 }
@@ -687,7 +688,7 @@ fn requested(
 ) -> Result<()> {
     // The user's brake on rounds, this bot's own: a chain from elsewhere reaching it stops here.
     if let Err(why) = super::limit::rounds(hub, target, m.hops) {
-        send_back(hub, &back, format!("Couldn't take it: {why}"), RequestStatus::Failed, m.hops);
+        failed_back(hub, &back, format!("Couldn't take it: {why}"), m.hops);
         return Ok(());
     }
     let peer = peer_name(hub, network, &m.from);
@@ -739,39 +740,73 @@ fn note(hub: &Hub, network: &str, target: &BotConfig, m: &Message) {
     );
 }
 
-/// The outcome of a request from another computer goes back to the agent that sent it.
-pub(super) fn answer(hub: &Arc<Hub>, to: &Return, outcome: &std::result::Result<String, String>, hops: u8) {
+/// The outcome of a request from another computer goes back to the agent that sent it. `others`: what others than that
+/// agent said held the answering turn to (`Hold::others`), which its answer carries.
+pub(super) fn answer(
+    hub: &Arc<Hub>,
+    to: &Return,
+    outcome: &std::result::Result<String, String>,
+    others: Access,
+    hops: u8,
+) {
     match outcome {
-        Ok(reply) => send_back(hub, to, reply.clone(), RequestStatus::Completed, hops),
-        Err(detail) => send_back(hub, to, format!("Couldn't finish: {detail}"), RequestStatus::Failed, hops),
+        Ok(reply) => send_back(hub, to, reply.clone(), RequestStatus::Completed, others, hops),
+        Err(detail) => failed_back(hub, to, format!("Couldn't finish: {detail}"), hops),
     }
 }
 
 pub(super) fn cancelled(hub: &Arc<Hub>, to: &Return, hops: u8) {
-    send_back(hub, to, STOPPED.to_owned(), RequestStatus::Cancelled, hops);
+    send_back(hub, to, STOPPED.to_owned(), RequestStatus::Cancelled, Access::Allow, hops);
 }
 
-fn send_back(hub: &Arc<Hub>, to: &Return, mut body: String, status: RequestStatus, hops: u8) {
+/// Why no answer comes goes back to the agent that asked: this host's word, which carries no level.
+fn failed_back(hub: &Arc<Hub>, to: &Return, why: String, hops: u8) {
+    send_back(hub, to, why, RequestStatus::Failed, Access::Allow, hops);
+}
+
+/// The letter back, whose words carry `level` ([`Letter::level`]). A computer whose Codync can't read one that does never
+/// takes it, one with nothing to hold that agent to it refuses it, and nothing ends the request there: its agent hears
+/// why, and none of the words.
+fn send_back(hub: &Arc<Hub>, to: &Return, mut body: String, status: RequestStatus, level: Access, hops: u8) {
     let Ok(slot) = hub.network.slot(Some(&to.network)) else { return };
-    let (node, hub) = (slot.node, hub.clone());
+    let computer = &to.to.computer;
+    if level.is_ceiling() && !slot.node.reads_levels(computer) {
+        let why = format!(
+            "the Codync on {computer} is too old to take those. Once Codync is updated on {computer}, ask again."
+        );
+        return kept_back(hub, to, &why, hops);
+    }
     if body.trim().is_empty() {
         body = "(no reply)".into();
     }
     let letter = Letter::new(to.from.clone(), to.to.clone(), truncate(&body, codync_network::MAX_BODY))
         .reply_to(to.request.clone())
         .hops(hops)
-        .meta(json!({"codync": status}));
+        .meta(json!({"codync": status}))
+        .level(level);
+    let (node, hub, to) = (slot.node, hub.clone(), to.clone());
     tokio::spawn(async move {
-        if let Err(error) = node.send(letter).await {
-            tracing::warn!(error = format!("{error:#}"), "couldn't send a reply to another computer");
+        let Err(error) = node.send(letter).await else { return };
+        tracing::warn!(error = format!("{error:#}"), "couldn't send a reply to another computer");
+        if level.is_ceiling() {
+            kept_back(&hub, &to, &format!("{error:#}"), hops);
+        } else {
             crate::analytics::network_failed(&hub, NetworkStage::Reply);
         }
     });
 }
 
+/// An answer can't go at the level its words carry, as `why` says: its asker hears that much, which carries none.
+fn kept_back(hub: &Arc<Hub>, to: &Return, why: &str, hops: u8) {
+    crate::analytics::network_failed(hub, NetworkStage::LevelUnread);
+    let held = "Couldn't pass the answer on: it holds words the user's access rules keep at a lower level, and";
+    failed_back(hub, to, format!("{held} {why}"), hops);
+}
+
 /// The outcome of a request this computer's bot sent: it ends and the sender gets a reply turn where it asked, also
-/// when the other side's user stopped the work. `heard`: the level the other side's answer came in at, which is read no
-/// looser than the rules say now; none for this host's own word that no answer comes, which nothing holds.
+/// when the other side's user stopped the work. `heard`: what held the other side's answer as it came in, by the rules
+/// for it and the level it carried, which is read no looser than the rules say now; none for this host's own word that no
+/// answer comes, which nothing holds.
 fn replied(
     hub: &Hub,
     id: &str,
@@ -779,7 +814,7 @@ fn replied(
     body: &str,
     status: Option<RequestStatus>,
     hops: u8,
-    heard: Option<Access>,
+    heard: Option<Hold>,
 ) {
     let peer = &waiter.peer;
     let ReplyTo::Bot { id: sender, entry, origin } = waiter.to else {
@@ -792,9 +827,7 @@ fn replied(
     };
     // Read at the sender's side of the conversation, as the rules say now: another computer's rule, a session's row or a
     // cloud assistant's.
-    let access = heard.map_or(Access::Allow, |heard| {
-        crate::access::stricter(heard, super::answered_at(hub, &entry, &sender).access())
-    });
+    let hold = heard.map_or(Hold::FREE, |heard| heard.joined(super::answered_at(hub, &entry, &sender)));
     let outcome = match status {
         Some(RequestStatus::Cancelled) => {
             let detail = format!("{peer} was stopped before finishing. Partial work may have happened.");
@@ -808,12 +841,8 @@ fn replied(
         // A reply, also from an agent that isn't a Codync bot (it sends no `meta`).
         _ => {
             let text = truncate(body, MAX_MESSAGE_BYTES);
-            super::conversation::finish(
-                hub,
-                &entry,
-                &End::Replied { text: &text, shown: false, held: Access::Allow },
-                true,
-            );
+            let held = Hold::message(heard.map_or(Access::Allow, |heard| heard.others));
+            super::conversation::finish(hub, &entry, &End::Replied { text: &text, shown: false, held }, true);
             Ok(text)
         }
     };
@@ -823,7 +852,7 @@ fn replied(
         from_name: peer.clone(),
         outcome,
         hops,
-        hold: super::Hold::message(access),
+        hold,
         entry: Some(entry.clone()),
         elsewhere: true,
         via: super::Via::ToBot,

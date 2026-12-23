@@ -255,7 +255,8 @@ name or presence changes, another computer offers different agents), for an app 
 - `node.set_rules(rules)` sets who may write to this computer's agents (`Rule::new(Access::Deny, "*@laptop", "*")`).
   A message says what its sender's rule is (`message.access`) and the level it carries (`message.level`): under
   `Access::Auto` or `Access::Ask` in either, have the agent ask its user before it acts. Send a letter from an agent
-  you hold to a ceiling with `Letter::level`. `rules::access` is the same check for an app's own use.
+  you hold to a ceiling with `Letter::level`; `node.reads_levels(computer)` says whether that computer can read one.
+  `rules::access` is the same check for an app's own use.
 - `node.set_default_access(access)` sets what a sender no rule matches gets (`allow` by default). Set `auto` or `ask`
   only if every agent the app offers is one it runs and holds to a ceiling: a letter under one to a session the
   network knocks on is refused.

@@ -20,6 +20,7 @@ itself).
 `SpeechModels` (`apps/speech-apple`) asks for models through `AssetInventory`.
 
 - Only no longer asking for the language (`AssetInventory.release`) stops a download: cancelling the task or its
-  progress doesn't, nor does ending the process. Two that wait for the same language share one download.
+  progress doesn't, nor does ending the process, or iOS suspending an app that was left. Two that wait for the same
+  language share one download.
 - An app may ask for a few languages at once (5 here), so getting one ready lets the others go. Their models stay on
   the device, and are ready again in about 0.04 s.

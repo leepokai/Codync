@@ -8,8 +8,9 @@ description: Read before building part 5 of unified conversations (several recip
 1. **Nobody named: one member answers.** As planned.
 2. **Several asked, by `@all` or by name: all but the last answer at the same time and don't see each other's answers.
    The last one reads them all,** gives its own view, and says where they agree, where they differ and which way it
-   would go ([why](one-that-reads-all.md)). The last one is whoever would answer if nobody were named. When a bot asks
-   several, all of them answer at once, and the turn the plan already gives the asker reads them.
+   would go ([why](one-that-reads-all.md)). Of those asked, the last is the one that answered there last, else the
+   first in the list, as when nobody is named. When a bot asks several, all of them answer at once, and the turn the
+   plan already gives the asker reads them.
    - As many turns as in turn. The wait is the slowest answer plus the last one, not the sum. Two members: no change.
    - The first answers are views, not work: a member that would change files says so, and starts once the last one has
      spoken. Agents that can't see each other [take the same job](turn-order.md#dividing-one-piece-of-work).

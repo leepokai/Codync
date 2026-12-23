@@ -4,13 +4,13 @@ import type { IdleAdvice } from '../../shared/models.ts'
 import { idleRows, idleSizeText, idleTimeText, minutesLabel, parseTypedMinutes, type IdleChoice, type IdleChoicePatch } from './idle-compaction.ts'
 
 const GONE = 'The cache is gone by then, so the summary costs more.'
-const MAYBE = 'The cache may be gone by then, so the summary may cost more.'
+const MAYBE = 'The cache may be gone, so the summary may cost more.'
 const SMALL = 'Below 100K, a summary costs more than it saves.'
 const sizes = { min: 50_000, max: 960_000, step: 10_000, presets: [50_000, 100_000, 200_000] }
 
 /** Codex's: sure for half an hour, surely gone after a day. */
 const advice: IdleAdvice = {
-  time: { text: '25 minutes', reason: "OpenAI's docs say the cache lasts at least 30 minutes, checked on 2026-12-22.", past: [{ minutes: 31, note: MAYBE }, { minutes: 1440, note: GONE }] },
+  time: { text: '25 minutes', reason: "OpenAI's docs (2026-12-22) say the cache lasts at least 30 minutes.", past: [{ minutes: 31, note: MAYBE }, { minutes: 1440, note: GONE }] },
   size: { tokens: 100_000, reason: 'From this size on, a summary costs less than reading the chat again.', under: SMALL },
   minutes: { min: 5, max: 1440, presets: [30, 60, 120] },
 }
@@ -31,7 +31,7 @@ test('the recommended ones say their number, and why, its date with hyphens no l
   assert.deepEqual([idleTimeText(choice(), same), idleSizeText(choice(), same)], ['Recommended · 25 minutes', 'Recommended · 100K'])
   const [time, size] = submenus(choice())
   assert.deepEqual([time[0], size[0]].map((m) => [m.title, m.detail, m.selected]), [
-    ['Recommended · 25 minutes', "OpenAI's docs say the cache lasts at least 30 minutes, checked on 2026\u201112\u201122.", true],
+    ['Recommended · 25 minutes', "OpenAI's docs (2026\u201112\u201122) say the cache lasts at least 30 minutes.", true],
     ['Recommended · 100K', advice.size.reason, true],
   ])
 })

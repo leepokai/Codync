@@ -1911,7 +1911,7 @@ mod turbo_tests {
         left(actor, 150_000, 56);
         let (time, why) = advised(actor);
         assert_eq!(time, "When you come back");
-        assert!(why.starts_with("Anthropic's docs say the cache lasts 5 minutes, checked on "), "{why}");
+        assert!(why.starts_with("Anthropic's docs (") && why.ends_with(" the cache lasts 5 minutes."), "{why}");
         assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "nobody is there");
         assert!(actor.check_rebase(RebaseCause::Message).await, "as they come back");
         actor.queue.clear();

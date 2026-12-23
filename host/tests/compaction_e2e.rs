@@ -502,7 +502,7 @@ async fn the_recommended_time_follows_what_the_chats_turns_report() {
     let shown = async || common::bot(&host.snapshot().await, &bot)["idleCompactionAdvice"]["time"].clone();
     // An hour on a plan, five minutes with a key: which one this computer has isn't the test's.
     let stated = shown().await["reason"].as_str().expect("a reason").to_owned();
-    assert!(stated.starts_with("Anthropic's docs say the cache lasts "), "{stated}");
+    assert!(stated.starts_with("Anthropic's docs ("), "{stated}");
 
     let reports = async |time: &str, recommended: &str, reason: &str| {
         host.reply(&bot, &format!("WROTE {time}")).await;

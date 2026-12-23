@@ -8,7 +8,7 @@ import org.junit.Test
 class IdleCompactionTest {
     /** Codex's: sure for half an hour, surely gone after a day. */
     private val advice = """, "idleCompactionAdvice": {
-        "time": {"text": "25 minutes", "reason": "OpenAI's docs say the cache lasts at least 30 minutes, checked on 2026-12-22.", "past": [{"minutes": 31, "note": "Maybe"}, {"minutes": 1440, "note": "Gone"}]},
+        "time": {"text": "25 minutes", "reason": "OpenAI's docs (2026-12-22) say the cache lasts at least 30 minutes.", "past": [{"minutes": 31, "note": "Maybe"}, {"minutes": 1440, "note": "Gone"}]},
         "size": {"tokens": 100000, "reason": "Pays off", "under": "Too small"},
         "minutes": {"min": 5, "max": 1440, "presets": [30, 60, 120]}}"""
     private fun bot(fields: String): Bot = WireJson.decodeFromString("""{"id": "b", "name": "B", "idleCompaction": true $fields}""")

@@ -20,8 +20,8 @@ comes from this file's prices, and the time from how long the chat's cache lasts
 | The provider's API, as the agent passes it on with each turn (Claude Code) or model call (GitHub Copilot), or the state of its account | `cache_ttl/reported.rs` | "Claude Code reports that this chat's cache lasts 1 hour." |
 | What the agent was started with: Claude Code's environment variables | `cache_ttl/setting.rs` | "The cache lasts 5 minutes, as set for Claude Code." |
 | The chat's own turns: one after a pause surely still read the chat from the cache, or surely read none of it ([how](../plans/cold-rebase.md#live-ttl)) | `cache_ttl/observed.rs` | "The cache has lasted at least 2 hours in this chat." |
-| This file, by the agent, how it signs in, and its model | `prompt_caches.rs` | "OpenAI's docs say the cache lasts at least 30 minutes, checked on 2026-12-23." |
-| Nobody yet: the chat isn't compacted for its size until its turns tell, or the user picks a time | | "How long the cache lasts isn't known yet, so an idle chat isn't compacted unless you pick a time." |
+| This file, by the agent, how it signs in, and its model | `prompt_caches.rs` | "OpenAI's docs (2026-12-23) say the cache lasts at least 30 minutes." |
+| Nobody yet: the chat isn't compacted for its size until its turns tell, or the user picks a time | | "Unknown cache time: an idle chat isn't compacted unless you pick a time." |
 
 Each is a module of its own (the first three in `host/src/agent/bot/cache_ttl/`), and all answer with the same type:
 `codync_mem::cache_ttl::CacheTtl`, at least how long, at most how long, and who says so (`Source`). Whatever goes by it
@@ -78,7 +78,7 @@ matters (Claude on a plan and Claude with a key are two).
 
 | Field | What it holds |
 |---|---|
-| `id`, `provider` | Its key, and who serves the model and keeps the cache (Amazon Bedrock, for Claude there): the reason in the apps names it |
+| `id`, `provider` | Its key, and who serves the model and keeps the cache (Amazon Bedrock, for Claude there), by the shortest name people know it by: the reason in the apps names it, and the iPhone's menu shows three lines of that. A host test measures it in every language |
 | `reached` | How: `subscription`, `credits`, `api`, `bedrock`, `vertex`, `foundry`, `azure`, `gateway` |
 | `atLeastMinutes`, `atMostMinutes` | Kept at least, and at most, this long after its last use. Equal where the provider says when it expires |
 | `readExtends` | Whether a read starts the time again |

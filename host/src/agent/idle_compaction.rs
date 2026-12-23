@@ -152,8 +152,7 @@ fn time_advice(cache: KnownCache) -> (String, String) {
         When::Idle(after) => (words(after, Bound::Least), lasts(cache, cache.ttl.warm_for, Bound::Least)),
         When::Return(after) => ("When you come back".into(), lasts(cache, after, Bound::Most)),
         When::Unknown => {
-            let reason =
-                "How long the cache lasts isn't known yet, so an idle chat isn't compacted unless you pick a time.";
+            let reason = "Unknown cache time: an idle chat isn't compacted unless you pick a time.";
             ("Not known yet".into(), reason.into())
         }
     }
@@ -186,14 +185,14 @@ fn stated(cache: &PromptCache, time: &str, bound: Bound) -> String {
     let exact = ttl.cold_after == Some(ttl.warm_for);
     match (cache.evidence, bound) {
         (Evidence::Measured, Bound::Least) => {
-            format!("Codync measured that {provider}'s cache lasts at least {time}, checked on {checked}.")
+            format!("Codync measured at least {time} for {provider}'s cache ({checked}).")
         }
         (Evidence::Measured, Bound::Most) => {
-            format!("Codync measured that {provider}'s cache lasts {time} at most, checked on {checked}.")
+            format!("Codync measured at most {time} for {provider}'s cache ({checked}).")
         }
-        _ if exact => format!("{provider}'s docs say the cache lasts {time}, checked on {checked}."),
-        (_, Bound::Least) => format!("{provider}'s docs say the cache lasts at least {time}, checked on {checked}."),
-        (_, Bound::Most) => format!("{provider}'s docs say the cache lasts {time} at most, checked on {checked}."),
+        _ if exact => format!("{provider}'s docs ({checked}) say the cache lasts {time}."),
+        (_, Bound::Least) => format!("{provider}'s docs ({checked}) say the cache lasts at least {time}."),
+        (_, Bound::Most) => format!("{provider}'s docs ({checked}) say the cache lasts {time} at most."),
     }
 }
 
@@ -205,7 +204,7 @@ fn past(ttl: CacheTtl) -> Vec<Past> {
         note: note.into(),
     };
     let unsure = (ttl.cold_after != Some(ttl.warm_for))
-        .then(|| from(ttl.warm_for, "The cache may be gone by then, so the summary may cost more."));
+        .then(|| from(ttl.warm_for, "The cache may be gone, so the summary may cost more."));
     let gone = ttl.cold_after.map(|ms| from(ms, "The cache is gone by then, so the summary costs more."));
     unsure.into_iter().chain(gone).collect()
 }
@@ -259,10 +258,11 @@ pub async fn apply(hub: &Hub, cfg: &BotConfig, env: &mut Vec<(String, String)>) 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use codync_mem::cache_ttl::Seen;
     use codync_mem::prompt_caches::{self, Access};
+    use std::collections::BTreeSet;
 
     fn store() -> Store {
         Store::open(&std::env::temp_dir().join(format!("codync-idle-{}.db", uuid::Uuid::new_v4()))).expect("store")
@@ -330,6 +330,27 @@ mod tests {
         KnownCache { ttl: CacheTtl::unknown(), provider: None, agent: "OpenCode" }
     }
 
+    /// All the apps may have to say of a chat's cache, in English: why a time or a size is recommended, and what another
+    /// one costs. For every cache found so far, and for every other source of a time.
+    pub(crate) fn everything_said() -> (BTreeSet<String>, BTreeSet<String>) {
+        let found = prompt_caches::all().map(|c| KnownCache { ttl: c.ttl(), provider: Some(c), agent: "OpenCode" });
+        let stated = [Source::Usage, Source::Limits, Source::Setting].into_iter().flat_map(|source| {
+            let ttl = CacheTtl::exact(CacheTtl::FIVE_MINUTES, source);
+            let names = prompt_caches::reporting().filter_map(codync_agent::backends::harness).map(|h| h.name);
+            names.map(move |agent| KnownCache { ttl, provider: None, agent })
+        });
+        let shown = [Seen::Kept, Seen::Gone].into_iter().filter_map(|seen| {
+            let ttl = CacheTtl::unknown().observed(CacheTtl::ONE_HOUR * 2, seen)?;
+            Some(KnownCache { ttl, ..nobodys() })
+        });
+        let (mut reasons, mut costs) = (BTreeSet::new(), BTreeSet::new());
+        for Advice { time, size, .. } in found.chain(stated).chain(shown).chain([nobodys()]).map(advice) {
+            reasons.extend([time.text, time.reason, size.reason]);
+            costs.extend(time.past.into_iter().map(|p| p.note).chain([size.under]));
+        }
+        (reasons, costs)
+    }
+
     fn checked(cache: KnownCache) -> String {
         cache.provider.expect("a scanned cache").checked.clone()
     }
@@ -342,18 +363,18 @@ mod tests {
         };
         let plan = cache("claude", Access::Subscription);
         let on = checked(plan);
-        assert_eq!(said(plan), format!("55 minutes: Anthropic's docs say the cache lasts 1 hour, checked on {on}."));
+        assert_eq!(said(plan), format!("55 minutes: Anthropic's docs ({on}) say the cache lasts 1 hour."));
         let codex = cache("codex", Access::Subscription);
         let on = checked(codex);
-        let measured = "25 minutes: Codync measured that OpenAI's cache lasts at least 30 minutes, checked on";
-        assert_eq!(said(codex), format!("{measured} {on}."));
+        assert_eq!(said(codex), format!("25 minutes: Codync measured at least 30 minutes for OpenAI's cache ({on})."));
         let gpt = prompt_caches::find("opencode", None, Some("openai/gpt-6.3-astra")).expect("scanned");
         let gpt = KnownCache { ttl: gpt.ttl(), provider: Some(gpt), agent: "OpenCode" };
-        let at_least = "25 minutes: OpenAI's docs say the cache lasts at least 30 minutes, checked on";
-        assert_eq!(said(gpt), format!("{at_least} {}.", checked(gpt)));
+        let on = checked(gpt);
+        assert_eq!(said(gpt), format!("25 minutes: OpenAI's docs ({on}) say the cache lasts at least 30 minutes."));
         let gemini = cache("gemini", Access::Api);
-        let at_most = "When you come back: Google's docs say the cache lasts 24 hours at most, checked on";
-        assert_eq!(said(gemini), format!("{at_most} {}.", checked(gemini)));
+        let on = checked(gemini);
+        let at_most = format!("When you come back: Google's docs ({on}) say the cache lasts 24 hours at most.");
+        assert_eq!(said(gemini), at_most);
 
         let from = |ms: i64, source: Source| said(KnownCache { ttl: CacheTtl::exact(ms, source), ..plan });
         let hour = from(CacheTtl::ONE_HOUR, Source::Usage);
@@ -362,7 +383,7 @@ mod tests {
         assert_eq!(set, "55 minutes: The cache lasts 1 hour, as set for Claude Code.");
         let credits = from(CacheTtl::FIVE_MINUTES, Source::Limits);
         assert_eq!(credits, "When you come back: On usage credits, Claude Code's cache lasts 5 minutes.");
-        let unknown = "Not known yet: How long the cache lasts isn't known yet, so an idle chat isn't compacted unless you pick a time.";
+        let unknown = "Not known yet: Unknown cache time: an idle chat isn't compacted unless you pick a time.";
         assert_eq!(said(nobodys()), unknown);
     }
 

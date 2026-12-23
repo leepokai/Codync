@@ -1,4 +1,6 @@
 use super::{AppLanguage, HANS, fill, language_title, resolved_language, set_language, tr, translate, translate_with};
+use std::borrow::Cow;
+use unicode_width::UnicodeWidthStr;
 
 #[test]
 fn what_fill_puts_in_stays_as_written() {
@@ -243,6 +245,23 @@ fn host_schedule_sentences_match_their_catalog_templates() {
         "Ogni lunedì alle 09:00 · Europe/Rome"
     );
     assert_eq!(translate_with("When a webhook fires", &super::IT), "Quando arriva un webhook");
+}
+
+/// The iPhone's menus cut what they say after three lines: about 80 columns under a row, and 70 over a list, where the
+/// font is larger.
+#[test]
+fn what_is_said_of_an_idle_chats_cache_is_translated_and_fits_the_iphones_menus() {
+    let (reasons, costs) = crate::agent::idle_compaction::tests::everything_said();
+    for language in ["en", "zh-Hans", "zh-Hant", "ja", "ko", "fr", "de", "es", "pt-BR", "ru", "it"] {
+        let before = set_language(language);
+        for (english, room) in reasons.iter().map(|s| (s, 80)).chain(costs.iter().map(|s| (s, 70))) {
+            let said = tr(english);
+            assert!(language == "en" || matches!(said, Cow::Owned(_)), "{language}: no translation of \"{english}\"");
+            let columns = said.width();
+            assert!(columns <= room, "{language}: {columns} columns, shorten the words or the provider's name: {said}");
+        }
+        set_language(before);
+    }
 }
 
 #[test]

@@ -124,6 +124,11 @@ pub fn find(agent: &str, access: Option<Access>, model: Option<&str>) -> Option<
     SCAN.caches.iter().find(|c| c.id == route.cache)
 }
 
+/// Every cache the file has, whichever agent gets it.
+pub fn all() -> impl Iterator<Item = &'static PromptCache> {
+    SCAN.caches.iter()
+}
+
 /// The agents the file has a route for, for some model at least.
 pub fn agents() -> impl Iterator<Item = &'static str> {
     SCAN.agents.iter().map(|a| a.id.as_str())

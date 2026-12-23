@@ -726,7 +726,7 @@
     },
     {
       "id": "codebuddy-claude",
-      "provider": "Tencent CodeBuddy",
+      "provider": "CodeBuddy",
       "reached": [ "subscription" ],
       "atLeastMinutes": 60,
       "atMostMinutes": null,

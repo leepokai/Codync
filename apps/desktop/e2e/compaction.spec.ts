@@ -304,7 +304,7 @@ test('under Compact while idle its time and size are the recommended ones with t
     // The recommended ones say their numbers in the menu, and why inside: no turn has reported a time yet, so it is the
     // provider's docs, with the day they were read (an hour on a plan, five minutes with a key).
     const advice = (await kept()).idleCompactionAdvice!
-    expect(advice.time.reason).toMatch(/^Anthropic's docs say the cache lasts .+, checked on \d{4}-\d{2}-\d{2}\.$/)
+    expect(advice.time.reason).toMatch(/^Anthropic's docs \(\d{4}-\d{2}-\d{2}\) say the cache lasts .+\.$/)
     expect(await own()).toEqual([null, null])
     await expect(time).toContainText(`Recommended · ${advice.time.text}`)
     await expect(size).toContainText('Recommended · 100K')

@@ -148,6 +148,9 @@ try {
   // Detail pages are one level deep.
   write('docs/guides/tests/one/deep.md', `${head}# Deep\n`)
   check(found('docs-pages').join().includes('docs/guides/tests/one/deep.md: a detail page has no pages below it'), `flags a second level: ${found('docs-pages')}`)
+  write(LONG_PAGES, 'docs/guides/tests/one/deep.md\n')
+  check(found('docs-pages').join().includes('has no pages below it'), `the list is no exception: ${found('docs-pages')}`)
+  rmSync(join(repo, LONG_PAGES))
   rmSync(join(repo, 'docs/guides/tests'), { recursive: true })
   // A detail page belongs in the overview its folder is named after.
   write('docs/guides/tests/one.md', `${head}# One\n`)

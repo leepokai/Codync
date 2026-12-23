@@ -907,10 +907,11 @@ mod tests {
     /// Each reason a project isn't given, one at a time; Claude Code gets it whatever the answer, for its files alone.
     #[test]
     fn a_project_is_withheld_for_one_reason() {
-        let agent = |caps: Value| Capabilities::from_initialize(&json!({"agentCapabilities": caps}));
-        let folders = json!({"additionalDirectories": {}});
-        let taking = agent(json!({"sessionCapabilities": folders}));
-        let claude = agent(json!({"sessionCapabilities": folders, "_meta": {"claudeCode": {}}}));
+        let agent = |name: &str| {
+            let takes = json!({"sessionCapabilities": {"additionalDirectories": {}}});
+            Capabilities::from_initialize(&json!({"agentInfo": {"name": name}, "agentCapabilities": takes}))
+        };
+        let (taking, claude) = (agent("another"), agent(codync_agent::native::claude::agent::NAME));
         let project = std::env::temp_dir().join(format!("codync-withheld-{}", uuid::Uuid::new_v4()));
         assert_eq!(withheld(&project, true, &taking), Some(ProjectWithheld::Missing));
         std::fs::create_dir(&project).expect("the project");

@@ -272,7 +272,8 @@ a channel of `Incoming`:
   name and version, and which `Adapter` it is where the host treats one apart (`Claude`, `Codex`, `Other`).
   `reopen()` says how a session it isn't holding opens again (`resume` first, else `load`), and
   `takes_config_from(folder)` whether it would take agent config (instructions, skills) from a folder given to it in
-  `additionalDirectories`: Claude Code gets one for its files alone, Antigravity reads its own there. Three quirks are
+  `additionalDirectories`: through Codync's adapter Claude Code gets one for its files alone, Antigravity reads its own
+  there, and an agent the crate doesn't know counts as reading any. Three quirks are
   facts here too: `never_ends_refused_turns` (OpenCode before 2), `drops_servers` (OpenCode 2.x) and
   `answers_early_stops_late` (Kilo).
 - **Failures by kind**: `FailureKind` (`NotSetUp`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a

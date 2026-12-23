@@ -94,10 +94,12 @@ pub const ITEMS: &[Item] = &[
 /// (<https://antigravity.google/docs/customization-discovery>; 1.5.32 did).
 pub(crate) const ANTIGRAVITY: &[&str] = &["AGENTS.md", "GEMINI.md", ".agents", ".agent", "_agents", "_agent"];
 
-/// Where any agent keeps config in a project: [`ITEMS`], Antigravity's, and what else OpenCode and Copilot read there.
+/// Where any agent keeps config in a project: the file or folder each of [`ITEMS`] is in (all of `.claude`),
+/// Antigravity's, and what else OpenCode and Copilot read there.
 pub(crate) fn any_agents() -> Vec<&'static str> {
+    let items = ITEMS.iter().map(|item| item.path.split('/').next().unwrap_or(item.path));
     let more = [".opencode", "opencode.jsonc", ".github/copilot-instructions.md"];
-    ITEMS.iter().map(|item| item.path).chain(ANTIGRAVITY.iter().copied()).chain(more).collect()
+    items.chain(ANTIGRAVITY.iter().copied()).chain(more).collect()
 }
 
 /// Whether `folder` holds one of `paths`, or a folder above it in the same repository does: where an agent looks for

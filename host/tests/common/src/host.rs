@@ -113,6 +113,12 @@ impl Host {
         self.restart_on(between, None).await;
     }
 
+    /// [`Self::restart`] with `env` on top of what it started with.
+    pub async fn restart_with(&mut self, env: &[(&str, &OsStr)]) {
+        self.env.extend(env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())));
+        self.restart(|_| {}).await;
+    }
+
     /// [`Self::restart`] on the same port, as an installed host comes back: what a kept agent's Codync servers
     /// (`codync-host mcp … --port`) call still reaches it. Only where that matters: another test may take the port.
     pub async fn restart_on_same_port(&mut self, between: impl FnOnce(&std::path::Path)) {
@@ -225,6 +231,23 @@ impl Host {
         let command = super::fixture_command(fixture, args);
         let bot = json!({"name": name, "backend": "custom", "command": command, "connectors": [], "notify": false});
         self.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot answers the new bot").to_owned()
+    }
+
+    /// The bot every new host makes by itself, put on `tests/fixtures/<fixture>` with `args`. A test whose host keeps its
+    /// own clock (`CODYNC_BUILT_IN_SCHEDULES=on`) does this first, or that bot's check-in could start a real agent.
+    pub async fn scripted_lead(&self, fixture: &str, args: &str) -> String {
+        let mut lead = None;
+        super::eventually("the host made its lead bot", Duration::from_secs(60), async || {
+            let sync = self.snapshot().await;
+            let bots = sync["bots"].as_array().expect("the bots are a list");
+            lead = bots.iter().find(|b| b["lead"] == true).and_then(|b| b["id"].as_str()).map(str::to_owned);
+            lead.is_some()
+        })
+        .await;
+        let lead = lead.expect("waited for above");
+        let command = super::fixture_command(fixture, args);
+        self.call("updateBot", json!({"id": lead, "backend": "custom", "command": command})).await;
+        lead
     }
 
     /// Sends `text` and waits for the bot's reply.

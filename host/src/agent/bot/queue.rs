@@ -1762,6 +1762,7 @@ mod turbo_tests {
         cfg.mode = Some("default".into());
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
+        actor.hub.run_built_in_schedules();
         rebase_due_now(actor, NEAR_EXPIRY);
         let lane = actor.lane.clone();
         let message = Queued::User { lane, entry_id: "m1".into(), text: "hello".into() };
@@ -1802,6 +1803,19 @@ mod turbo_tests {
     }
 
     #[tokio::test]
+    async fn time_alone_rebases_no_chat_of_a_tests_host() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("rebase-tests-host");
+        let cfg = turbo_cfg("rebase-tests-host", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        rebase_due_now(actor, NEAR_EXPIRY);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "the bot is idle");
+        assert!(!actor.check_rebase(RebaseCause::Wake).await, "the computer woke");
+        assert!(actor.check_rebase(RebaseCause::Message).await, "someone writes: it goes ahead of the message");
+    }
+
+    #[tokio::test]
     async fn at_the_users_own_time_and_size_a_stopped_agent_is_started_again_to_compact_once() {
         crate::agent::init_runtime();
         let dir = fixture_dir("idle-own-time");
@@ -1815,6 +1829,7 @@ mod turbo_tests {
         // Stopped at its idle stop, long before the user's two hours; nothing is known of its cache.
         fixture.actor.kill_agent().await;
         let actor = &mut fixture.actor;
+        actor.hub.run_built_in_schedules();
         left(actor, 60_000, 119);
         assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "short of two hours");
         assert!(!actor.check_rebase(RebaseCause::Message).await, "nor as a message comes");
@@ -1863,6 +1878,7 @@ mod turbo_tests {
         let (done_tx, mut done_rx) = mpsc::unbounded_channel();
         run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
         let actor = &mut fixture.actor;
+        actor.hub.run_built_in_schedules();
         a_rebase_can_come(actor);
         caches_for(actor, CacheTtl::FIVE_MINUTES);
         left(actor, 150_000, 4);
@@ -1895,6 +1911,7 @@ mod turbo_tests {
         (cfg.backend, cfg.compaction, cfg.idle_compaction) = ("claude".into(), rules::Threshold::Off, true);
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
+        actor.hub.run_built_in_schedules();
         // Claude Code with a key: five minutes, says the provider.
         let key = [("ANTHROPIC_API_KEY".to_owned(), Some("test".to_owned()))];
         crate::agent::auth::save_env(&actor.hub.store, "agent-env:claude", &key).expect("a key");
@@ -2010,13 +2027,14 @@ mod turbo_tests {
         Turn { usage, first_call: None, pause_ms: None, before: 0, after: 0, tools: false, compactions: 0 }
     }
 
-    /// A bot at rest after its first turn.
+    /// A bot at rest after its first turn, on a host that keeps its own clock.
     async fn rested(name: &str) -> TurboFixture {
         crate::agent::init_runtime();
         let dir = fixture_dir(name);
         let mut cfg = turbo_cfg(name, &dir, None, false);
         cfg.mode = Some("default".into());
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        fixture.actor.hub.run_built_in_schedules();
         let (done_tx, mut done_rx) = mpsc::unbounded_channel();
         run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
         fixture
@@ -2272,6 +2290,7 @@ mod turbo_tests {
             started_at: 0,
         };
         rebase_due_now(&mut fixture.actor, NEAR_EXPIRY);
+        hub.run_built_in_schedules();
 
         // A dev server the agent started still runs: the rebase's stop would end it.
         hub.set_runtime(&id, |r| r.background = vec![build.clone()]);

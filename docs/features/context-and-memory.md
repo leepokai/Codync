@@ -232,8 +232,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   limit, or the model the run would use there with no next model of its family free; a model resting alone gives way to
   the next, as a turn does, `chat/memory/dream_rest.rs`), and a model its agent no longer offers gives way to the agent's
   default, as the bot's own turn does (`model_refused`; the turn, not dreaming, clears the stored model).
-  **Failures** back off from ten minutes, doubling up to 160, and are never silent: the last one (`at`, `error`
-  cut to 500 characters, `failures` in a row) is kept in kv `memory.dream.failure.<bot>` until a run goes through,
+  **Failures** back off from twice the bot's quiet time (40 minutes by default), doubling up to 32 times it, and are
+  never silent: the last one (`at`, `error` cut to 500 characters, `failures` in a row) is kept in kv
+  `memory.dream.failure.<bot>` until a run goes through,
   carries its count across a host restart (the next failure waits as long as the run after it would have), moves `memoryRev`, and is sent as the `memory` method's `dreamFailure`
   (null otherwise), which every app shows above the dream log; PostHog gets `dream_failed`. A run that failed for
   want of a sign-in or an installed agent (`sign_in`, `not_installed`) isn't retried until the bot finishes a
@@ -241,6 +242,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   user typed worth reading; `waited`: the agent rests, or near the usage limit; `nothing`, `wrote`, `conflict`; `settings_changed`:
   memory, remembering the user or the shared memory switched while it ran, so nothing is written; `failed`), what
   it wrote, dropped and read, `inputChars` and `ms` (the agent reports no tokens to a background job).
+  **On a test host** (a [worktree's sandbox](../guides/dev-app.md#worktree-sandboxes), an end-to-end test's host)
+  time alone starts no run: no daily time review, none for a changed `MEMORY.md`, no new try of a failed one. A full
+  batch of messages, a new session, a compaction or a call's end does; after a failed run, not before its retry
+  time.
   **Keeping it in order** (`codync_mem::dream::organize`), on every run, so the user never tidies by hand:
   - A bot's own `MEMORY.md` keeps its lines under `## <topic>` headings. Each `add` names its `topic` (a topic
     folder's name, or empty for what holds across topics) and goes to the end of that section, made when missing.
@@ -467,7 +472,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 
   A rollover that is due goes first.
   A stopped agent is started for it. One tried (or found held) isn't tried again until a new input
-  (`Conversation::rebase_tried`, `rebase_held`), so a failed one doesn't loop.
+  (`Conversation::rebase_tried`, `rebase_held`), so a failed one doesn't loop. A [test host](../guides/dev-app.md#worktree-sandboxes)
+  checks it neither on waking nor on the idle tick.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
   reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no end-of-turn compaction or rollover from the host, only the rebase of
   *Compact while idle*; the harness compacts on its

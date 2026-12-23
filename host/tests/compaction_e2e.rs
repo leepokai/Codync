@@ -460,8 +460,10 @@ fn away(home: &Path, bot: &str, minutes: u64) {
 /// for it where none runs (the host was off as the time came), and not again however long the chat is left after that.
 #[tokio::test]
 async fn an_idle_chat_is_compacted_once_at_the_users_own_time_and_size() {
-    // The host looks every second whether an idle chat is due.
-    let mut host = Host::start_with(&[("CODYNC_IDLE_STOP_SECS", OsStr::new("1"))]).await;
+    // The host keeps its own clock, which a test's leaves off, and looks every second whether an idle chat is due.
+    let env = [("CODYNC_BUILT_IN_SCHEDULES", OsStr::new("on")), ("CODYNC_IDLE_STOP_SECS", OsStr::new("1"))];
+    let mut host = Host::start_with(&env).await;
+    host.scripted_lead("instructions_agent.py", "claude").await;
     // A Claude Code bot, whose compact command is known while its agent isn't running.
     let command = common::fixture_command("instructions_agent.py", "claude");
     let claude = json!({"name": "Idle", "backend": "claude", "command": command, "connectors": [], "notify": false});

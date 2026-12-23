@@ -88,9 +88,13 @@ impl Actor {
     /// while idle* on and not already tried on these inputs, and either the conversation past its size once its time is
     /// up, or changes to fold and the cache about to expire or gone. When it holds, the rebase goes first in the queue
     /// (a waiting turn runs behind it) and the attempt is recorded before it starts; when only the bot's work holds it,
-    /// `rebase` says so once. A rollover that is due goes first: its new session is rendered fresh. Whether it queued
-    /// one.
+    /// `rebase` says so once. A rollover that is due goes first: its new session is rendered fresh. Nobody asked for one
+    /// that comes with time alone (`IdleTick`, `Wake`), so a test's host starts none (`Hub::built_in_schedules`). Whether
+    /// it queued one.
     pub(super) async fn check_rebase(&mut self, cause: RebaseCause) -> bool {
+        if matches!(cause, RebaseCause::IdleTick | RebaseCause::Wake) && !self.hub.built_in_schedules() {
+            return false;
+        }
         let Some(sid) = self.session_id.clone().filter(|_| self.folds()) else { return false };
         if self.compacting.is_some() || self.queue.iter().any(|q| matches!(q, Queued::Rebase(_))) {
             return false;

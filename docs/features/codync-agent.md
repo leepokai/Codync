@@ -462,6 +462,30 @@ be:
 `~/.gemini/GEMINI.md`, Hermes Agent's `~/.hermes/memories`). Whether a bot keeps its harness's memory on is the
 host's (`agent/own_memory.rs`; [harness memory](../plans/harness-memory.md)).
 
+## The agent's own MCP servers
+
+`own_servers.rs`: an app whose sessions must reach only the servers it sends leaves the harness's own out of a launch:
+the ones in its config files, its plugins' and its account's connectors, by the harness's own switch for one run.
+`configured(id, env, cwd)` reads the servers in its config files where they go by name, and `turn_off` applies the
+switch:
+
+| Agent | How | What stays |
+|---|---|---|
+| Claude Code | `--strict-mcp-config` through the session's options (`claude_options_off`) | none |
+| Codex | `features.apps`, `features.plugins` and each configured server, in `CODEX_CONFIG`, with a stand-in for its command or address: `configured` also finds servers in files Codex may not load, and Codex [won't start](../upstream-agents/codex.md) on an override for one of those that has neither | none |
+| OpenCode, Kilo | each configured server, in the inline config | one OpenCode gets from an organization's remote or managed config |
+| Copilot | `--disable-builtin-mcps`, `--disable-mcp-server` for each | a plugin's |
+| Grok, Mistral Vibe | variables | the ones in their own `config.toml` |
+| oh-my-pi | nothing to do: over ACP it starts none of its own | the ones its own `mcp.acpServers` names |
+| Cursor, Antigravity, Hermes Agent, pi | no switch that keeps the app's | all |
+
+Checked on the real CLI (macOS, December 2026) by the servers each session lists: Claude Code 2.1.354, Codex 0.167.0
+(its latest version again in every run of the [upstream check](../guides/test-stack.md#upstream-agents), `test-host`) and
+Copilot 1.0.129. OpenCode 1.19.5 and Kilo 7.8.40 list each server as disabled (`mcp list`) with the inline config a
+launch gets; no session was started on them. The other rows rest on each agent's documentation, Grok's and Mistral
+Vibe's launches checked on scripted stand-ins. The agents not in the table weren't looked at. Codync's use:
+[a test's host](../guides/test-stack.md#what-a-real-agent-on-a-test-host-reaches) (`agent/own_servers.rs` in the host).
+
 ## Accounts
 
 `accounts.rs`: more than one login to the same agent, so two bots run on two accounts at once. An account is a
@@ -555,12 +579,15 @@ The protocol, what the host leaves running and how the next host takes a turn ov
 - **One install of a kind at a time**: a large archive download holds up another archive agent's first start, and a
   long npm install another npm agent's (`registry.rs`).
 - **Codex profiles' MCP servers aren't read**: a server under `[profiles.<name>.mcp_servers]` that clashes isn't
-  renamed (`mcp_names.rs`).
+  renamed (`mcp_names.rs`), nor is one there turned off with [Codex's own](#the-agents-own-mcp-servers).
 - **Registry-only agents** have no install command, sign-in command, sign-in check, accounts or usage reader: Codync
   installs their build and the user signs in.
 - **A package changed under the same version** (the registry's entry names another package, its version unchanged) is
   installed again into the same folder, which an agent started from it may still be running from.
 - **Own memory** can be turned off for five agents only; Gemini CLI and Hermes Agent share one that can't be.
+- **Own MCP servers** all stay on in Cursor, Antigravity, Hermes Agent and pi, and some in Copilot, Grok and Mistral
+  Vibe. Where they go by name (Codex, Copilot, OpenCode, Kilo), one set in a file `own_servers::configured` doesn't
+  read stays on.
 - **A Python agent and a CIDR bypass**: a system bypass entry that is a range is passed on in `no_proxy`, which
   Python matches by name only, so such an agent sends that address to the proxy.
 - **No shim on Windows**: a restart there resumes the turn the old way.
@@ -572,7 +599,8 @@ The protocol, what the host leaves running and how the next host takes a turn ov
 - In the host: `agent/mod.rs` (`init_runtime`), `agent/bot/launch.rs` (candidates, the handshake, shims),
   `agent/bot/updates.rs` (events), `agent/bot/modes.rs`, `agent/bot/session.rs` (MCP names, pi),
   `agent/bot/adopt.rs` (attach), `agent/auth.rs` and `agent/auth/` (sign-in, models), `agent/login_profiles/`
-  (accounts), `agent/own_memory.rs`, `usage/` (which agents are read; `usage/reading.rs` is its `usage::App`).
+  (accounts), `agent/own_memory.rs`, `agent/own_servers.rs`, `usage/` (which agents are read; `usage/reading.rs` is its
+  `usage::App`).
 - `cargo test -p codync-agent --features usage` in `host/` runs the crate's tests against fake agents
   (`tests/fixtures/`: Python scripts that answer as an agent, and captures of an ACP agent reporting its
   background work; `src/native/fixtures/`: lines Claude Code and Codex wrote in their own protocols). No test compiles the README's examples: check them by hand after changing one (`rustdoc

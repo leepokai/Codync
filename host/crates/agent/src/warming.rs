@@ -16,9 +16,11 @@
 //! - Hermes Agent and Devin: always on for ACP sessions, with no setting to turn them off (Hermes' developer guide:
 //!   "no config key"; Devin's comes from its server).
 
-use crate::user_config::{json_file, merge_opencode_config, opencode_configs, set, var, yaml_file};
+use crate::user_config::{
+    OPENCODE_CONFIG_CONTENT, json_file, merge_inline_config, opencode_configs, set, var, yaml_file,
+};
 use anyhow::{Context, Result};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// Whether an app can set an agent's pings for one process.
@@ -98,7 +100,7 @@ pub fn apply(id: &str, on: bool, app: &str, env: &mut Vec<(String, String)>, dir
                 .context("an overlay path holds the list separator")?;
             set(env, OMP_OVERLAY, files.to_string_lossy().into_owned());
         }
-        ("opencode", true) => merge_opencode_config(env, |config| config["warming"] = Value::Bool(true)),
+        ("opencode", true) => merge_inline_config(env, OPENCODE_CONFIG_CONTENT, &json!({"warming": true})),
         _ => {}
     }
     Ok(())
@@ -144,8 +146,6 @@ fn write_whole(file: &Path, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::user_config::OPENCODE_CONFIG_CONTENT;
-    use serde_json::json;
     use std::path::PathBuf;
 
     fn scratch() -> PathBuf {

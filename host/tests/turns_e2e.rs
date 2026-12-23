@@ -189,8 +189,9 @@ async fn a_member_busy_in_its_own_chat_answers_the_room_from_its_reply_thread() 
     let prompts = std::fs::read_to_string(folder.join("prompts.jsonl")).unwrap();
     let room = prompts.lines().find(|p| p.contains("<group_chat ")).unwrap();
     let first = r#"from=\"user\">\nfirst\n</room_message>"#;
-    // Its session is a copy of the chat's (the busy turn's words are its history): none of it is pasted in.
-    assert!(room.contains(first) && !room.contains("long work"), "{room}");
+    // Its agent can't copy the chat's session, so it is told what its own chat is busy with.
+    assert!(room.contains(first) && room.contains("This is your own chat so far"), "{room}");
+    assert!(room.contains("long work"), "{room}");
     std::fs::write(folder.join("release"), "").unwrap();
 }
 

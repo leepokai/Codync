@@ -197,8 +197,7 @@ async function sandbox() {
   // --cdp: the spelling dictionary Electron downloads on Linux is there already, so the specs that need its marks don't
   // wait for this machine's network (e2e/spelling/README.md).
   if (flags.cdp && process.platform === 'linux') {
-    const spelling = 'en-US-10-2.bdic'
-    cpSync(join(root, 'apps/desktop/e2e/spelling', spelling), join(home, 'desktop/Dictionaries', spelling))
+    cpSync(join(desktop, 'e2e/spelling'), join(home, 'desktop/Dictionaries'), { recursive: true, filter: (file) => !file.endsWith('.md') })
   }
   const out = openSync(log, 'a')
   hostProcess = spawn(host, ['serve', '--port', String(port)], { env: hostEnv, stdio: ['ignore', out, out] })

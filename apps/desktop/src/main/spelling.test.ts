@@ -23,7 +23,7 @@ function fakeSession(languages: string[]) {
     },
     on: (event, listener) => listeners.set(event, listener),
   }
-  return { session, download, connect: () => (online = true), downloads: () => downloads, languages: () => languages }
+  return { session, download, connect: () => (online = true), downloads: () => downloads }
 }
 
 test('a dictionary that could not be downloaded is tried again, less and less often, until it is there', (t) => {
@@ -41,7 +41,7 @@ test('a dictionary that could not be downloaded is tried again, less and less of
   app.connect()
   t.mock.timers.tick(30_000)
   assert.equal(app.downloads(), 3)
-  assert.deepEqual(app.languages(), ['en-US'], 'the languages stay as they were')
+  assert.deepEqual(app.session.getSpellCheckerLanguages(), ['en-US'], 'the languages stay as they were')
 
   t.mock.timers.tick(24 * 60 * 60_000)
   assert.equal(app.downloads(), 3, 'nothing more to download')
@@ -55,5 +55,5 @@ test('two languages that fail together are tried again once', (t) => {
   app.download()
   t.mock.timers.tick(30_000)
   assert.equal(app.downloads(), 4)
-  assert.deepEqual(app.languages(), ['en-US', 'fr-FR'])
+  assert.deepEqual(app.session.getSpellCheckerLanguages(), ['en-US', 'fr-FR'])
 })

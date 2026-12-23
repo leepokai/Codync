@@ -22,7 +22,7 @@ import { parseArgs, promisify } from 'node:util'
 const run = promisify(execFile)
 const REPO = 'leepokai/Codync'
 /** The workflows whose jobs run the four kinds of tests this reads. */
-const WORKFLOWS = ['desktop-e2e.yml', 'android-e2e.yml', 'ios-e2e.yml', 'ios-e2e-nightly.yml', 'host.yml']
+const WORKFLOWS = ['desktop-e2e.yml', 'android-e2e.yml', 'android-e2e-nightly.yml', 'ios-e2e.yml', 'ios-e2e-nightly.yml', 'host.yml']
 const CACHE = join(homedir(), '.cache/codync-flaky-report.json')
 /** Raised when parseLog reads a log differently, so nothing an older version read is reused. */
 const CACHE_VERSION = 2

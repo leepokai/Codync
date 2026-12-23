@@ -133,6 +133,7 @@ function memory(now: number): MemoryView {
 /** `computer`'s answer to a method the website's demo leaves empty; null where the demo's own stands. */
 export function answer(computer: DemoComputer, method: string, body: Record<string, unknown>, now = Date.now()): object | null {
   if (method === 'routineSchedule') return schedule(now)
+  if (method === 'startCall') return { instructions: '', tools: [] }
   if (computer.id !== computers[0]!.id) return null
   switch (method) {
     case 'readUpload':
@@ -154,8 +155,6 @@ export function answer(computer: DemoComputer, method: string, body: Record<stri
       return { workflow: workflows(now).find((workflow) => workflow.id === body.id) }
     case 'workflowRun':
       return { run: run(now) }
-    case 'startCall':
-      return { instructions: '', tools: [] }
     case 'workflowRuns':
       return { runs: body.id === 'flow-release' ? runs(now) : [], hasMore: false }
     default:

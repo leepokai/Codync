@@ -10,17 +10,18 @@ const file = resolve(root, '../../docs/reference/fixtures/ui-story.json')
 const load = async (path) => (await runnerImport(join(root, path), { root, configFile: false, logLevel: 'error', resolve: { alias: { '@shared': join(root, 'src/shared') } } })).module
 
 /** Every method a phone reads with, once per thing it can ask it about. */
-const questions = ({ bots, threads, plans, files }, { connectors, skills, workflows }) => [
-  ...['accessRequests', 'agentGear', 'botComputers', 'cloudStatus', 'composioStatus', 'composioToolkits', 'connectors', 'credentialLogins', 'credentialStatus', 'devices', 'lastPlainThread', 'listDirs', 'marketConnectors', 'marketSkills', 'mcpClients', 'memoryImportSources', 'networkView', 'olderThreads', 'pairingRequests', 'routineSchedule', 'screenStatus', 'skills', 'usage', 'voiceStatus', 'workflows'].map((method) => [method, {}]),
+const questions = ({ bots, threads, plans, files }, { connectors, skills, workflows, runs }) => [
+  ...['accessRequests', 'agentGear', 'botComputers', 'cloudStatus', 'composioStatus', 'composioToolkits', 'connectors', 'credentialLogins', 'credentialStatus', 'devices', 'lastPlainThread', 'listDirs', 'marketConnectors', 'marketSkills', 'mcpClients', 'memoryImportSources', 'networkView', 'olderThreads', 'pairingRequests', 'routineSchedule', 'screenStatus', 'skills', 'startCall', 'usage', 'voiceStatus', 'workflows'].map((method) => [method, {}]),
   ...['claude', 'codex'].flatMap((backend) => ['agentInstall', 'agentMcp', 'agentModels'].map((method) => [method, { backend }])),
   ...bots.filter((bot) => bot.kind !== 'group').flatMap(({ id }) => [['botSandbox', { botId: id }], ['library', { botId: id }], ['memory', { botId: id }], ['routines', { botId: id }]]),
   ...bots.map(({ id }) => ['history', { botId: id }]),
-  ['memoryFile', { file: 'MEMORY.md' }],
+  ...['MEMORY.md', 'projects/release.md'].map((file) => ['memoryFile', { file }]),
   ...threads.map((threadId) => ['threadEntries', { threadId }]),
   ...plans.map((taskId) => ['readPlan', { taskId }]),
   ...connectors.map((id) => ['connectorDetails', { id }]),
   ...skills.map((id) => ['skillDetails', { id }]),
-  ...workflows.flatMap((id) => [['workflow', { id }], ['workflowRuns', { id }], ['workflowRun', { id }]]),
+  ...workflows.flatMap((id) => [['workflow', { id }], ['workflowRuns', { id }]]),
+  ...runs.map((runId) => ['workflowRun', { runId }]),
   ...files,
 ]
 
@@ -51,15 +52,21 @@ export async function story() {
       const events = await said(host)
       const bots = events.flatMap((event) => (event.type === 'bot' ? [event.bot] : []))
       const ids = async (method) => (await host.call(method, {}))
+      const workflows = (await ids('workflows')).workflows.map(({ id }) => id)
       const tasks = bots.flatMap((bot) => bot.work)
       const asked = questions(
         { bots, threads: tasks.flatMap((task) => task.thread ?? []), plans: tasks.filter((task) => task.planDoc).map((task) => task.id), files: filesOf(events.flatMap((event) => (event.type === 'entry' ? [event.entry] : []))) },
-        { connectors: (await ids('connectors')).items.map(({ id }) => id), skills: (await ids('skills')).items.map(({ id }) => id), workflows: (await ids('workflows')).workflows.map(({ id }) => id) },
+        {
+          connectors: (await ids('connectors')).items.map(({ id }) => id), skills: (await ids('skills')).items.map(({ id }) => id), workflows,
+          runs: (await Promise.all(workflows.map((id) => host.call('workflowRuns', { id })))).flatMap(({ runs }) => runs.map(({ id }) => id)),
+        },
       )
       const answers = []
       for (const [method, body] of asked) answers.push({ method, body, result: await host.call(method, body) })
-      // A phone is never too old for this host.
-      computers.push({ hello: { ...(await host.call('hello', {})), minApp: '0.0.0' }, events, answers })
+      // What only the phones read. They are never too old for this host.
+      const hello = { minApp: '0.0.0', screen: await host.call('screenStatus', {}) }
+      for (const { method, result } of answers) if (method === 'memory') result.files.cap = 2_000
+      computers.push({ hello: { ...(await host.call('hello', {})), ...hello }, events: events.map((event) => (event.type === 'hello' ? { ...event, ...hello, catchUp: events.length - 1 } : event)), answers })
     }
     return { now: screens.NOW, computers }
   } finally {

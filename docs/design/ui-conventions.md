@@ -132,22 +132,30 @@ Desktop menus (`AnchoredMenu` in `Menu.tsx`) scroll vertically when their conten
 ### Text fields' right-click menu (desktop)
 
 Every text field of the desktop window has the same right-click menu, rendered once for all of them (`TextMenu.tsx`): on a
-misspelled word its suggestions and Add to dictionary, then Cut, Copy, Paste and Select all, dimmed when there is nothing
-for them to act on. Only the main process hears what the click found, so `main/text-menu.ts` sends it to the window; the
-menu is Codync's own, as system menus are for the menu bar icon alone. It behaves as a system one all the same:
+misspelled word its suggestions (or a dimmed line saying there are none) and Add to dictionary, then Cut, Copy, Paste and
+Select all, dimmed when there is nothing for them to act on. Only the main process hears what the click found, so
+`main/text-menu.ts` sends it to the window; the menu is Codync's own, as system menus are for the menu bar icon alone. It
+behaves as a system one all the same:
 
 - The field doesn't hear that the menu took the focus (`lib/borrow-focus.ts`): one that saves, closes or selects its text
   when the focus moves would do so at every right-click.
-- It joins the dialog, sheet or panel the field is in (`AnchoredMenu`'s `over`), and a press outside the menu only closes
-  the menu. A press outside both a panel and the menu closes both, as with any menu in a panel.
-- A suggestion replaces the word as if typed, so one Undo takes it back. macOS and Windows keep an added word in the
-  computer's own dictionary, for every app.
+- It joins the dialog, sheet or panel the field is in (`AnchoredMenu`'s `over`). Escape or a press outside the menu closes
+  the menu alone, and the field has the focus back at once. The press does nothing else wherever it lands, even beside a
+  floating panel: what catches it covers the whole window, and no layer under the menu hears its click (`closeMenuOnly`).
+- That Escape is let go in the field, which has the focus back by then, so a view around a field acts on Escape only as the
+  key goes down, as the workflow canvas does to close its search.
+- A suggestion replaces the word as if typed, so one Undo takes it back. On macOS and Windows an added word also goes into
+  the system's own dictionary, as Electron documents it, so `e2e/text-menu.spec.ts` adds one only on Linux and in CI: don't
+  run it with `CI` set on a Mac or PC that someone uses.
 
-It shows no suggestions where there is no red line: the system's spelling checker marks words on macOS; on Linux and Windows
-the dictionary of the system's language, where there is one, is downloaded on first use. There is none in a terminal, whose
-field only takes its keys, in the remote screen, in embedded pages (the Browser tab, artifacts), in the notch island and in
-a menu's own search field. The phones have the system's text menu, and the terminal UI marks no spelling and leaves the
-clipboard to the terminal.
+It shows no suggestions where there is no red line. On macOS the system's spelling checker marks the words. On Linux and
+Windows Electron downloads a dictionary for that: by its documentation the one for the system's language, or US English when
+there is none (the app sets no language; unverified on either). A field that sets `spellCheck={false}`, such as a dialog's,
+a search box's or a key's, is never marked.
+
+The menu doesn't open in a terminal, whose field only takes its keys, on the remote screen, in embedded pages (the Browser
+tab's, artifacts), in the notch island, or in a menu's own search field. The phones have the system's text menu, and the
+terminal UI marks no spelling and leaves the clipboard to the terminal.
 
 ### Threads open beside the user
 

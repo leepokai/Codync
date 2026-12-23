@@ -75,23 +75,7 @@ deny its rule. The chat goes on
 untouched, also when it is in the middle of a turn. Every conversation therefore carries the chat's context, and costs
 more usage than a session that starts empty.
 
-The fork is of the session the chat is on now, also when both are on a [fallback](agent-fallback.md): it takes the same
-agent on the same login, whichever step of the chain that is (`Actor::runs_as`).
-
-It starts new instead when:
-
-| Why (`session_started.start`, `kind: conversation`) | |
-| --- | --- |
-| `unsupported` | The agent doesn't offer `sessionCapabilities.fork` ([which do](../upstream-agents/acp-protocol.md#fork)) |
-| `other_agent` | The chat's session is another agent's or login's: one of the two moved along the chain and the other didn't yet |
-| `no_source` | The bot's own chat has no session yet (a new bot, or right after `/new`) |
-| `failed` | The agent refused the fork |
-
-A session that starts new is told the chat instead, before its first message: the recap the chat's own next agent would
-get (`agent/bot/fallback/home.rs`, [what the next agent hears](agent-fallback.md#a-session-that-cant-be-a-fork)), read as
-the chat stands at that moment. Only where the chat has nothing to tell does the session hear that instead (`codync_note
-kind="new_chat"`), so it doesn't answer as if it knew. Until 2.65.0 it was told nothing, and still asked to answer from
-what it knew of its own work. `session_started.knows` says which: `copy`, `handover` or `nothing`.
+When it can't be a fork, it starts new and is told the chat instead: [when, and what it hears](agent-fallback/session-that-cant-fork.md).
 
 A group the user made forks the bot's chat the same way (`kind: room`).
 

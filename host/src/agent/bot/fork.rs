@@ -116,16 +116,14 @@ impl Actor {
         let failed = std::mem::take(&mut self.fork_failed);
         let kind = self.fork_kind()?;
         let home = self.hub.store.bot(&self.fork_home()).ok().flatten();
-        let start = if failed {
-            SessionStart::Failed
-        } else if home.as_ref().is_some_and(|row| !self.runs_as(&row.config)) {
-            SessionStart::OtherAgent
-        } else if !self.conn.as_ref().is_some_and(|c| c.sessions.fork) {
-            SessionStart::Unsupported
-        } else if let Some(source) = home.and_then(|row| row.session_id) {
-            return Some((kind, SessionStart::Fork, Some(source)));
-        } else {
-            SessionStart::NoSource
+        let source = home.as_ref().and_then(|row| row.session_id.clone());
+        let same = home.as_ref().is_some_and(|row| self.runs_as(&row.config));
+        let start = match source {
+            _ if failed => SessionStart::Failed,
+            None => SessionStart::NoSource,
+            Some(_) if !same => SessionStart::OtherAgent,
+            Some(_) if !self.conn.as_ref().is_some_and(|c| c.sessions.fork) => SessionStart::Unsupported,
+            Some(source) => return Some((kind, SessionStart::Fork, Some(source))),
         };
         Some((kind, start, None))
     }

@@ -271,6 +271,10 @@ every client, and the user adjusts the look on the built apps, so no further des
   added line. The round keeps what each fork was last told, written once it was sent.
 - After a compaction all of it is said again from the current state, as the fork note is (`fork_note_due`). This has to
   cover agents that can't fork too: today the note is only for sessions that really are forks.
+- A fork that can't be one (another agent or login than its home is on now, or an agent without `session/fork`) is told
+  its home's chat first, the recap its home's own next agent would get. **Built** in 2.65.0
+  ([how](../features/agent-fallback.md#a-session-that-cant-be-a-fork)); it is told once, so a compaction may still drop
+  it, as above.
 - Messages of the round are shown whole. The 2,000-character clip goes; an older excerpt that is shortened says so.
 
 One text for every page (a draft, tuned with real agents):

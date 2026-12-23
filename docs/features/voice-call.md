@@ -95,9 +95,10 @@ on-device (its window doesn't reach the host).
   `DictationEngineMenu.tsx`): on-device speech is the speech helper, macOS only. Linux and Windows
   show the mic too, for a provider; **On device** is hidden and old dictation selections use OpenAI. An
   unpackaged `npm run dev` has on-device speech once the helper is built
-  (`swift build -c release --package-path apps/desktop/native/speech-macos`), on macOS 26 only: before it, macOS stops the
-  helper because the dev Electron has no speech usage description, so test dictation and calls in a packaged build there
-  (`dist:mac:dev`).
+  (`swift build -c release --package-path apps/desktop/native/speech-macos`), with Apple's newer recognizers only
+  ([which Mac has them](on-device-speech.md)): the older one asks for Speech Recognition, and macOS stops the helper
+  then, because the dev Electron has no speech usage description. Test dictation and calls that use it in a packaged
+  build (`dist:mac:dev`).
 - Desktop: the speech helper serves one window at a time. When another window starts it (the
   island while the chat window dictates or calls, or the other way round), `main/speech.ts` tells
   the window that lost it (`stopped`) and ignores that window's stop.
@@ -190,7 +191,8 @@ bring their own provider key; Codync never pays for or resells minutes.
 ### Engines
 
 The gear's first section is **Voice engine**. Each client remembers what the running engine was built from
-(engine, mode, models, voice; On device: its language; `engineChoice`). When the voice settings close and that
+(engine, mode, models, voice; On device: its language, on the desktop also the pause, which the speech helper is
+started with; `engineChoice`). When the voice settings close and that
 differs, the call ends that engine and starts the new one without hanging up: same call, one "Voice chat" line
 at the end, cloud minutes counted up to the switch, mute kept, a fallback notice cleared. A call that fell back
 to On device tries the picked cloud engine again the same way. Desktop and Android check whenever a voice
@@ -460,7 +462,8 @@ carries audio and talks to these methods:
   and pick up again when it ends with `shouldResume`; otherwise the bar says "Audio paused by another app. Tap to
   resume." (as Android does). Route changes (AirPods) restart the iPhone's audio engine (`AVAudioEngineConfigurationChange`);
   the desktop restarts the microphone (and moves OpenAI's track) on `devicechange`. The desktop's on-device engine
-  uses the speech helper's own microphone and isn't restarted.
+  uses the speech helper's own microphone: the helper goes on with the new one by itself and keeps the words
+  (`Microphone.mac`), and with none left the call fails (`microphone`). Not tried with real AirPods yet.
 - On-device recognition that stops with an error mid-call starts again: the iPhone and the desktop keep the words
   before it, Android sends them. After three in a row that each failed within 2 s of listening the call fails
   (`provider`; "Speech recognition stopped working. Try again, or pick OpenAI or Gemini for voice."); words heard, or a
@@ -471,7 +474,8 @@ carries audio and talks to these methods:
   (#214) can't hold the bot's replies back (`onStall`, counted as stuck `speaking`).
 - Each engine of a call sends one `voice_call_quality` when it's replaced or the call ends: milliseconds until ready,
   reconnects, the first phase stuck too long (connecting or reconnecting over 20 s, or the stalled player), and why
-  it failed (`microphone`, `connection`, `provider`).
+  it failed (`microphone`, `connection`, `provider`). An on-device call's speech model download counts neither in the
+  time until ready nor as stuck (`CallQuality.downloading`): it sends its own `speech_model_download`.
 - Tests replay recorded provider streams through the engines with a scripted socket, microphone and speaker: kit
   `CallRecoveryTests`, desktop `call-recovery.test.ts`, Android `VoiceEnginesTest` (Gemini over MockWebServer, OpenAI
   over a fake peer).

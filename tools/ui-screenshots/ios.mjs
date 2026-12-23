@@ -10,7 +10,7 @@ import { sandboxName } from '../../apps/desktop/src/shared/dev-sandbox.ts'
 import { iosSimulator } from '../ios-simulator.mjs'
 import { command as drive } from './command.mjs'
 import { until } from '../until.mjs'
-import { takeTurn } from '../maestro-queue.mjs'
+import { takeTurn } from '../work-queue.mjs'
 
 /**
  * What can change a picture, and (`except`) what in there can't. The project file isn't here: every version bump changes
@@ -42,27 +42,39 @@ export function drawnBy() {
   return JSON.stringify([said('xcodebuild', '-version'), runtimes.map((runtime) => runtime.buildversion), tools])
 }
 
-/** First boot can reset accessibility after bootstatus returns. Wait for the reset and check both writes. */
-async function steady(udid, signal, timeout) {
-  const defaults = (action, key, ...args) => promisify(execFile)('xcrun',
-    ['simctl', 'spawn', udid, 'defaults', action, 'com.apple.Accessibility', key, ...args], { signal, timeout: 10_000 })
-  const enabled = async (key) => (await defaults('read', key)).stdout.trim() === '1'
+/**
+ * First boot can reset accessibility after bootstatus returns. Wait for the reset and check both writes. A simulator that
+ * has just booted may leave a question unanswered for longer than `patience` ms: it isn't ready yet, and is asked again.
+ */
+async function steady(udid, signal, timeout, patience) {
+  const defaults = async (action, key, ...args) => {
+    try {
+      return (await promisify(execFile)('xcrun', ['simctl', 'spawn', udid, 'defaults', action, 'com.apple.Accessibility', key, ...args], { signal, timeout: patience })).stdout.trim()
+    } catch (error) {
+      if (signal.aborted || !error.killed) throw error
+      return null // No answer in time.
+    }
+  }
+  const answered = (action, key, ...args) => until(async () => {
+    const answer = await defaults(action, key, ...args)
+    return answer !== null && { answer }
+  }, { timeout, what: `an answer about ${key}` })
   const reset = 'AXSDidResetD22Preferences'
   await until(async () => {
     try {
-      return await enabled(reset)
+      return await defaults('read', reset) === '1'
     } catch (error) {
       if (error.code !== 1) throw error
       return false // defaults read exits 1 while the preference is missing.
     }
   }, { timeout, what: reset })
   const settings = ['ReduceMotionEnabled', 'PrefersNonBlinkingCursorIndicator']
-  for (const key of settings) await defaults('write', key, '-bool', 'true')
-  for (const key of settings) if (!await enabled(key)) throw new Error(`${key} is off after setting it`)
+  for (const key of settings) await answered('write', key, '-bool', 'true')
+  for (const key of settings) if ((await answered('read', key)).answer !== '1') throw new Error(`${key} is off after setting it`)
 }
 
 /** Writes the pictures of the checkout at `root` to `out`; `head`, the checkout of the change, names the simulator. */
-export async function take(root, out, head, { signal = new AbortController().signal, resetTimeout = 120_000 } = {}) {
+export async function take(root, out, head, { signal = new AbortController().signal, resetTimeout = 120_000, patience = 10_000 } = {}) {
   if (!existsSync(join(root, 'apps/ios-screenshots'))) return
   const problem = iosSimulator.problem()
   if (problem) throw new Error(problem)
@@ -90,7 +102,7 @@ export async function take(root, out, head, { signal = new AbortController().sig
     const udid = iosSimulator.start(simulator, STEADY)
     // A call shows what it says without the microphone, instead of iOS asking for it.
     await run('xcrun', ['simctl', 'privacy', udid, 'revoke', 'microphone', APP])
-    await steady(udid, signal, resetTimeout)
+    await steady(udid, signal, resetTimeout, patience)
     await run('xcodebuild', ['test-without-building', '-xctestrun', tests, '-destination', `id=${udid}`, '-parallel-testing-enabled', 'NO', '-resultBundlePath', join(own, 'result.xcresult')], {
       TEST_RUNNER_CODYNC_SCREENSHOTS_DIR: out,
       TEST_RUNNER_CODYNC_UI_STORY: join(root, 'docs/reference/fixtures/ui-story.json'),

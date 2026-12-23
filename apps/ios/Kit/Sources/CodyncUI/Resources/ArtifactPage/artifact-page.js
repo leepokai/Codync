@@ -1,5 +1,5 @@
 // An artifact's page in its viewer, which it fills from edge to edge: nothing of it is out of reach under what lies over
-// its ends (docs/features/artifacts.md, Viewer). The one copy all three apps run in the page, before the page's own code:
+// its ends (docs/features/artifacts/page-script.md). The one copy all three apps run in the page, before its own code:
 // `artifact-viewer-inset.ts` on the desktop, `ArtifactViewerInset.kt` on Android, `ArtifactPage.swift` on the iPhone.
 //
 // `top` and `bottom` are what is covered there, in CSS pixels: the header, and the message box or the button it folds

@@ -1,5 +1,5 @@
-// The artifact viewer's page between its blurred header and the message box over its end (`docs/features/artifacts.md`,
-// Viewer): what the page needs for it is `artifact-page.js` in the iPhone's Kit, the one script all three apps run in it.
+// The artifact viewer's page between its blurred header and the message box over its end: what the page needs for it is
+// `artifact-page.js` in the iPhone's Kit, the one script all three apps run in it (`docs/features/artifacts/page-script.md`).
 
 /** How tall the viewer's header is (`.artifact-layer` in `library.css`): the artifact runs under it, blurred there. */
 const ARTIFACT_HEADER_HEIGHT = 60

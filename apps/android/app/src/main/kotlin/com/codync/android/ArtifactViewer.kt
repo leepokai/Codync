@@ -67,9 +67,9 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
 }
 
 /**
- * An artifact full size (docs/features/artifacts.md), its page over the whole screen: close, its title (tap to rename) and
- * share on top, a message about it in the bottom corner ([ArtifactMessage]). It reads the artifact again when the bot
- * publishes a newer version.
+ * An artifact full size (docs/features/artifacts/viewer.md), its page over the whole screen: close, its title (tap to
+ * rename) and share on top, a message about it in the bottom corner ([ArtifactMessage]). It reads the artifact again when
+ * the bot publishes a newer version.
  */
 @Composable internal fun ArtifactViewer(open: OpenArtifact, bot: Bot, state: AppState, store: AppStore, close: () -> Unit) {
     val artifacts = state.artifacts

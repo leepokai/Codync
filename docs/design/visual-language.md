@@ -35,7 +35,7 @@ rules (which control, which menu) are in [UI conventions](ui-conventions.md).
 | Needs you | `warning` / `attention` (amber): the status mark only, never a fill or a whole line. The words Find matched are the one amber ground (`find-match`) |
 | Error, destructive | `danger` (red): error text only. `danger-fill` is the ground of a destructive confirm button and, on the phones, of what ends a call or a turn at once: one red in both themes, on which white words read. `danger-tint` lies behind an error in the conversation, nowhere else |
 | What must not follow the theme | `white`, `black`, `shade`: paper under a QR code or a web page, a knob, a screen and what lies on a picture |
-| The ground in the glass over a page that needn't follow the theme (an artifact's) | `glass`: [glass over a page](#glass-over-a-page) |
+| Glass over a page with colors of its own | `glass`: [glass over a page](visual-language/glass-over-a-page.md) |
 | Identity | the bot's own color, on its avatar only; an agent's brand colors, on its logo only ([agent logos](#agent-logos)) |
 
 No green or blue in UI chrome (diff `added`/`removed` and a pull request's state glyph, `--pr-*`, excepted), no gradients (an agent's own logo excepted), no status dots beside every row, no
@@ -61,16 +61,6 @@ the bubble is `bubbleAgent`, radius 18, 16 pt at the sides and 10 above and belo
 
 Known limit on the phones: a code block's fill (`codeBackground`, `#f4f4f4` / `#111111`) is close to the bubble it lies
 in, about 1.04:1 light and 1.11:1 dark, so the block's edge barely shows; its text (about 17:1 in both) reads clearly.
-
-### Glass over a page
-
-The message box over an open [artifact](../features/artifacts.md#apps), and the button it folds into, lie on a page that
-brings its own colors: a white one in a dark app, a black one in a light app. They keep the app's theme, and their glass
-holds enough of the app's own ground (`glass`: white, or in the dark a step above the page, `#1c1c1c` on the phones and
-`#2d2d2d` on the desktop) for the app's ink to read over both: 80 % of it as the iPhone's glass tint (`glassOverPage`),
-93 % on Android (`LocalGlassOverPage`), 92 % on the desktop (`--glass`). The page still glows through and bends at the
-edge. What the chat's box has in `tertiary` (its placeholder, the desktop's model name) is `secondary` there. Any other
-glass over content the app doesn't color does the same; glass over the app's own screens stays the plain one.
 
 ## Type
 

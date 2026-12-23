@@ -146,7 +146,6 @@ docs/plans/web-client.md
 docs/plans/windows-remote-screen.md
 docs/reference/analytics-events.md
 docs/reference/compatibility.md
-docs/reference/fixtures/README.md
 docs/reference/network-request-risks.md
 docs/reference/prompt-caches.md
 docs/reference/remote-relay.md

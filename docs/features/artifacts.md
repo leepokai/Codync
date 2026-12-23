@@ -73,66 +73,8 @@ All four clients show the same things; layout follows each platform.
   interactive, clipped to the card's corners, over a footer row with the artifact symbol (`chart.bar.doc.horizontal`),
   the title and "Artifact". It shows the newest version of that artifact (from `readArtifact`), whichever card it is.
   Tapping or clicking opens the viewer; the message menu still has Copy, Reply and reactions.
-- **Viewer**: the artifact full size in a web view of its own (scripts on, no access to the app, storage of its own; a
-  tapped web or mail link opens in the system browser, and other schemes go nowhere; the artifact sending itself or a
-  new window elsewhere without a tap goes nowhere, and a card opens nothing. The desktop app checks the tap in its main
-  process: a click or Return/Space in the window within a second, after the viewer loaded, opens one link; a
-  touchscreen tap in the artifact never reaches the main process, so it opens nothing).
-  - Header: close (`xmark`, "Close artifact"), the title in the middle (tapping it renames the artifact: "Rename
-    artifact", "Artifact title"), and a share action: desktop "Save as HTML" and "Open in browser"; iPhone and Android
-    the system share sheet with `<title>.html`. On the iPhone these sit in the sheet's system bar (`ModalHeader`: the
-    system Close, share as a system glass button); Android draws them as glass buttons at the same corners.
-    The artifact runs under the header, which blurs it there as it scrolls (the chat's soft scroll edge: the iPhone's
-    system bar, Android's `ScrollEdge` in a `GlassStage`, the desktop's `.scroll-edge`).
-  - Bottom: a round glass button in the right corner (`text.bubble`, "Message about “<title>”"), so the page has the
-    screen to itself. It grows into a message box with the keyboard up (`ArtifactMessage` on each client), whose messages
-    are replies to the artifact's card (`entryId`), sent to its bot. "Collapse" (`chevron.down`) and a message sent fold
-    it into the button again, and so do Android's Back and the desktop's `Escape`; a tap on the page doesn't, since that
-    tap is the page's own. The box keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's, with its
-    files, also while it is folded: an artifact left with one opens with the box open, without the keyboard. Folding
-    waits for the last dictated words. On the desktop the box is up to 480 px wide in the corner, and the voice input
-    shortcut's double tap opens it to dictate. The viewer stays open; when the bot publishes the artifact again, it
-    reloads. An artifact without a card has neither button nor box: there is nothing to reply to. The message goes to the
-    chat the viewer was opened from, quoting the card even when it is in another chat of the bot's (its own chat or a
-    group it is in, `replies::artifact_card_for`).
-    The button and the box are the app's own glass in the app's theme, denser than the chat's
-    ([glass over a page](../design/visual-language.md#color)): the page behind them can be light in a dark app or dark in
-    a light one, and the text on them reads over both.
-  - The page fills the viewer to its edges, under the header and under the box or its button, on its own background, and
-    nothing of it is out of reach: it starts below the header, its end scrolls clear of the box, what it pins to its
-    window's top or bottom (`position: fixed`, or `sticky` against the page's own scroll) stays between the two, and a
-    page as tall as its window (`height: 100%`, `100vh`) keeps its last row above the box. That follows the box as it
-    opens, grows and folds. The strip beside the button, and beside the desktop's box, takes the page's own clicks.
-    The card's preview and the saved or shared file are the page unchanged.
-    - One script sees to it in every app, run in the page before the page's own code
-      (`apps/ios/Kit/Sources/CodyncUI/Resources/ArtifactPage/artifact-page.js`) and posted the box's height as that
-      changes. The root is padded at both ends; the script moves what the page pins to its window, or places from it with
-      no positioned ancestor (`position: absolute`, such as a full-page `main` at `inset: 0`), and measures `vh` and a
-      percentage of the window's height by what shows between the two. A bar sticky inside its own scrolling box, or fixed
-      inside a box that holds it (a transform, a filter, containment), stays with that box. What the script writes goes
-      back before each recheck, so a later class, media query or the page's own value takes effect. The desktop
-      (`artifact-viewer-inset.ts`) and Android (`ArtifactViewerInset.kt`) put it after the page's doctype and any comments
-      before it; the iPhone adds it as a user script (`ArtifactPage`).
-    - The iPhone tells WebKit of the bar (`obscuredContentInsets`), which starts the page below it, and leaves only the
-      bottom to the script: WebKit gives a page no taps where it knows it covered, and beside the button the page shows.
-      WebKit takes the bar off an `lvh` but never off a `vh`, so the script measures by `lvh`, the same as `vh` in
-      Chromium. And it would end the page's window above the Home indicator, so the viewer's web view says it has no safe
-      area: the inset it is given is all there is. The scroll view's insets stay automatic, since that is how a field of
-      the page's own gets the room to scroll into view over its keyboard.
-    - A style from another origin can't be read, so a `vh` in it still measures the whole window, and a script that reads
-      `innerHeight` gets the whole window too (on the iPhone, what is below the bar).
-    - Android draws the viewer's web view in a hardware layer, since drawn straight into the blur's backdrop it left parts
-      of the page unpainted, and gives it `MATCH_PARENT` layout parameters: with Compose's own, Chromium takes the page's
-      window to have no height, and a `height: 100%` page collapses. With the keyboard up its page ends at the keyboard.
-  - Desktop: the viewer takes focus when it opens, so `Tab` reaches its close key and the message button, `Return` opens
-    the box, and `Escape` folds an open box, then closes the artifact back to the chat. The title being renamed and an open
-    menu keep `Escape` for themselves: there it only cancels that. Left open, the artifact is there again when its
-    conversation (a bot's chat, a thread on the Threads page) comes back, with the panel beside it, at once and without
-    taking the focus, until it is closed or the app quits (`store/side-panels.ts`); its page loads again. What arrives in
-    the conversation under it stays unread until it closes. A thread shown as a tab of the details panel or beside a
-    workflow keeps none: its artifact closes when it leaves the view. The phones' viewer covers the whole screen and the
-    terminal opens the browser, so neither has one to bring back.
-  - Loading shows the shared spinner; a failure shows "Couldn't open the artifact" with the error.
+- **Viewer**: the artifact full size, over the whole chat: [its header, message button and box, and keys](artifacts/viewer.md),
+  and [how its page keeps clear of them](artifacts/page-script.md).
 - **Library**: the chat's artifacts and the files shared in it, grouped Today / Yesterday / This week (the last
   seven days) / Earlier. An artifact row is the artifact symbol and its title, opens the viewer, and its menu has
   Open, Rename artifact and the share action. A file the bot shared is its file symbol, name and size, and saves like
@@ -147,7 +89,7 @@ All four clients show the same things; layout follows each platform.
 
 Desktop: an artifact loads from `codync-artifact://<id>` (`apps/desktop/src/main/artifacts.ts`), its own origin, into
 a sandboxed frame: the chat window's content security policy would block an artifact's scripts in a `srcdoc` frame.
-What it opens goes to the browser by the Viewer's rule (`https`, `http` and `mailto` only): from the viewer only, after
+What it opens goes to the browser by [the viewer's rule](artifacts/viewer.md) (`https`, `http` and `mailto` only): from the viewer only, after
 a click or Return/Space; cards open nothing.
 
 Not yet: public links (Grok Bot's "Anyone with the link"), deleting or pinning an artifact, a group's own Library.

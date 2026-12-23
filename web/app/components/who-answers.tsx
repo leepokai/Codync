@@ -23,6 +23,8 @@ function step(line: string): Step {
 
 export default function WhoAnswers({ text }: { text: string }) {
   const [message, ...lines] = text.trim().split("\n");
+  const steps = lines.map(step);
+  const last = steps.filter(({ out }) => !out).length - 1;
   return (
     <figure className="mt-5 max-w-[26rem] rounded-3xl border border-neutral-800 p-4">
       <p className="ml-auto w-fit max-w-[88%] rounded-2xl bg-neutral-800 px-3.5 py-2 text-sm leading-relaxed text-neutral-100">
@@ -30,14 +32,14 @@ export default function WhoAnswers({ text }: { text: string }) {
         {message.replace(/^You: /, "")}
       </p>
       <ol>
-        {lines.map(step).map(({ does, names, out }, i) => (
+        {steps.map(({ does, names, out }, i) => (
           <li key={does} className={out ? "mt-4 opacity-60" : "mt-2"}>
             {out ? null : <ArrowDown size={16} className="mb-2 ml-3 text-neutral-500" aria-hidden />}
             <p className="text-xs font-medium text-neutral-300">{does}</p>
             <ul className="mt-1.5 flex flex-wrap gap-2">
               {names.map((name) => (
-                // Whoever comes after the first step sums up: outlined, so the eye finds it.
-                <li key={name} className={`flex items-center gap-2 rounded-2xl bg-neutral-900 py-2 pr-4 pl-2.5 text-sm font-medium text-neutral-50 ${i && !out ? "ring-1 ring-neutral-400" : ""}`}>
+                // Whoever has the last of several steps brings the answers together: outlined, so the eye finds it.
+                <li key={name} className={`flex items-center gap-2 rounded-2xl bg-neutral-900 py-2 pr-4 pl-2.5 text-sm font-medium text-neutral-50 ${i && i === last ? "ring-1 ring-neutral-400" : ""}`}>
                   <CharacterAvatar {...faces[name]} size={24} ink="#fafafa" />
                   {name}
                 </li>

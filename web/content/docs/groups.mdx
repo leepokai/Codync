@@ -53,6 +53,22 @@ Answers: Alice
 (Not asked: Bob, Carol)
 ```
 
+### If that bot doesn't know
+
+It's told to ask the one that does, not to guess. Here Alice gets the question, but Bob keeps the on-call list:
+
+```answers
+You: Is anyone around on Saturday?
+Doesn't know, so asks Bob: Alice
+Answers in the group: Bob
+Then reads that and answers you: Alice
+(Not asked: Carol)
+```
+
+It can also pass, and the next one answers instead.
+
+Bots go by each other's names and [standing instructions](/docs/bots#profile) to see who knows what, so say there what each one looks after. When you know who has the answer, mention that bot: it's the surest way.
+
 ### One mention
 
 Only the bot you mention answers.

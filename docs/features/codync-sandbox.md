@@ -26,8 +26,8 @@ Sources of truth: [plan threads](../plans/plan-threads.md) (read-only enforcemen
 ## Layers
 
 ```
-clients        plan unavailable / side unavailable with the host's reason (the Bot Sandbox field is planned)
-host           Profile {Off, PlanReadOnly, SideReadOnly, AppThread} + agent footprint + Codync lock/hide lists → Policy
+clients        the bot's Sandbox section; plan unavailable / side unavailable with the host's reason
+host           Profile {Off, PlanReadOnly, SideReadOnly, AppThread, Bot} + agent footprint + Codync lock/hide lists → Policy
 codync-agent   per-agent footprint: state folders it writes, settings/hooks to lock, how to turn its sandbox off
 codync-sandbox Policy → kernel rules at spawn (Seatbelt / bubblewrap / Landlock / MXC); probe(); no agent or Codync knowledge
 ```
@@ -417,8 +417,9 @@ on; while the agent's own does, it isn't, since that one doesn't hold apps' thre
 
 **On the wire**: `sandbox` on a bot is the computed view (`inEffect`, `own`, `unavailable`, `appsUnavailable`, `folders`
 with their `kind` and `refused`, `network`, `domains`, `localPorts`, `networkUnavailable`), null for a group and for the box of threads without a bot, absent from older hosts
-(the section isn't shown). `botSandbox` reads it fresh when the section opens, since the agent's settings change without
-the host. `hello.sandbox` says what this computer holds (`support`, `gaps`, `reason`).
+(the section isn't shown). `botSandbox` reads it fresh when the section opens, and on iPhone, Android and desktop
+again when the bot's agent, login or mode changes or the computer is back online, since the agent's settings change
+without the host. `hello.sandbox` says what this computer holds (`support`, `gaps`, `reason`).
 
 **Per platform**:
 
@@ -459,7 +460,8 @@ runs themselves (`HTTPS_PROXY` in the agent's environment) carries what Codync's
 once more itself, so where an allowed name leads is then that proxy's to decide.
 
 - **Always open**: the agent's model and sign-in domains (`codync_agent::network`, with the address a custom endpoint
-  names, such as `ANTHROPIC_BASE_URL`; on Amazon Bedrock only its own hosts and the AWS sign-in's, by region, since anyone can have a bucket under
+  names, such as `ANTHROPIC_BASE_URL`, a Codex provider's `base_url` or an OpenCode provider's or model's `baseURL`, read from
+  the user's own settings and never a project's; on Amazon Bedrock only its own hosts and the AWS sign-in's, by region, since anyone can have a bucket under
   `amazonaws.com`)
   and the host's port. An agent's own telemetry is refused without a card.
 - **Domains**: `example.com`, `*.example.com` (its subdomains), `**.example.com` (both), or an IP address; every port of

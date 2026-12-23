@@ -35,13 +35,3 @@ public extension ThreadSender {
         return L10n.fill(L10n.tr("From {app}'s thread {name}"), ["app": app.label, "name": title])
     }
 }
-
-/// The level a turn was really lowered to, as the host says it; a word this app doesn't know is none.
-enum HeldLevel: String {
-    case ask, auto
-
-    /// `phrase` with the level's own word (the pickers') in place of `{level}`.
-    func fill(_ phrase: String) -> String {
-        L10n.fill(L10n.tr(phrase), ["level": L10n.tr(self == .ask ? "Ask" : "Auto")])
-    }
-}

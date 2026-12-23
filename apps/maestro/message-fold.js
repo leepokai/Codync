@@ -1,6 +1,6 @@
 // Makes the two bots `message-fold.yaml` opens, on the host the phone is paired with (HOST_PORT and HOST_TOKEN, passed
 // with `-e`): the sender on host/tests/fixtures/team_agent.py (TEAM_AGENT) asks the receiver on long_reply_agent.py
-// (LONG_AGENT) with message_bot (`DELEGATE <id> ANSWER <words>`), and the receiver's twelve-paragraph answer folds.
+// (LONG_AGENT) with send_message (`DELEGATE <id> ANSWER <words>`), and the receiver's twelve-paragraph answer folds.
 // `CLEANUP`, when the flow completes, deletes the bots and their conversation.
 const api = (method, body) => {
   const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {

@@ -90,13 +90,13 @@ Host notifications → APNs worker (relay/) → iPhone
 - **Threads** do a bot's long work away from its chat: the bot puts tasks in its event box, up to its **Threads at once** run at the same time, each with its own agent session, and each task's report comes back as the bot's message. Most routine runs and other bots' requests run there too. See [bots, threads and work](docs/architecture/conversation-runtime.md#bots-threads-and-work).
 - **Group chats** hold several bots and you. Each message starts a short room turn: the bots you @-mention (or everyone) reply one at a time, each from a reply thread of its own, and can react to each other, up to 3 rounds. See [group chats and replies](docs/features/groups-and-replies.md).
 - **Bots can ask each other for help.** Tell one “ask Reviewer to check these changes.” The built-in `team` MCP server lets it discover your other visible bots and message one; a thread of the recipient usually answers, and the reply comes back to the sender as a new turn, and it answers you then. Each recipient keeps its own agent, folder and approvals. Native subagents stay under the coding agent's control. See [bot collaboration](docs/features/bot-collaboration.md).
-- **The chat only shows what matters**: your messages, each turn's final reply, approval cards and notices. Every tool call, diff, plan and thought is one tap away in *Full conversation*. While a bot works, its row shows what it's doing right now.
+- **The chat only shows what matters**: your messages, each turn's final reply, approval cards and notices. While a bot works, its row shows what it's doing right now; with *Show thinking details* on, a tap on the working line unfolds its thoughts, tool calls, diffs and plan.
 - **Agents are detected automatically**: the host hydrates PATH from your login shell (plus Homebrew, ~/.local/bin, nvm, bun, volta, asdf, mise, pnpm…), finds every agent you have installed, and prefers its native ACP mode. Anything else in the official [ACP registry](https://agentclientprotocol.com/registry) can be picked too — Codync fetches it on first use (npx, uvx or a checksummed binary).
 - **codync-host** (Rust, macOS, Windows and Linux) runs on your computer. It speaks the [Agent Client Protocol](https://agentclientprotocol.com) to each agent, keeps transcripts in SQLite, and serves the phone. Every change carries a global `rev`, so the phone reconnects with `since: rev` and never misses anything.
 - **Usage limits** are read on your computer, without a model call, for the agents your bots run and any others you turn on in the Usage screen. The phone, widgets and menu bar see the resulting limits. See [usage limits](docs/features/usage-limits.md).
 - **Push** goes through a tiny relay that holds the APNs key. The phone trades its device token for an encrypted ticket; the host only ever holds tickets.
 
-UI patterns (roster, character avatars, approval cards, trace sheet, "needs you / done" notifications) follow Grok Bot.
+UI patterns (roster, character avatars, approval cards, "needs you / done" notifications) follow Grok Bot.
 
 ## Install
 

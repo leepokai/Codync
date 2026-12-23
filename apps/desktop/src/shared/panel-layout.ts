@@ -67,11 +67,14 @@ function without(pane: PanelPane, view: string, back?: string): PanelPane {
   return { tabs, shown: pane.shown === view ? (tabs.find((t) => t === back) ?? tabs[Math.min(at, tabs.length - 1)] ?? null) : pane.shown }
 }
 
+/** A new tab of a multi view (`browser:k3x9`). */
+export const newMultiTab = (view: MultiView) => `${view}:${crypto.randomUUID().slice(0, 8)}`
+
 /** Shows `view` in pane `at`, as a new tab after its others unless it has one there. A view has one tab: it leaves the
  * other pane. Without `at`: in the pane that has its tab, else the one of `from` (the tab it was opened from, which a new
  * tab goes beside), else the first. A multi view (`MULTI_VIEWS`) always opens a new tab of its own. */
 export function showView(layout: PanelLayout, picked: string, at?: number, from?: string): PanelLayout {
-  const view = isMultiView(picked) ? `${picked}:${crypto.randomUUID().slice(0, 8)}` : picked
+  const view = isMultiView(picked) ? newMultiTab(picked) : picked
   const paneOf = (tab?: string) => layout.findIndex((p) => tab !== undefined && p.tabs.includes(tab))
   const has = paneOf(view)
   const target = at ?? Math.max(has >= 0 ? has : paneOf(from), 0)
@@ -172,3 +175,8 @@ export function previewAddress(typed: string, own: string): string | null {
     return null
   }
 }
+
+/** The address a reply's link shows in a Browser tab, or null: only a link written with `http://` or `https://` (a typed
+ * address gets a scheme added, a link's `mailto:alice@x.dev` must not become `https://mailto:…`), then what
+ * `previewAddress` lets through, so never the app's own page (`own`). */
+export const linkPreview = (link: string, own: string) => (/^https?:\/\//i.test(link) ? previewAddress(link, own) : null)

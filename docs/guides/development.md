@@ -181,7 +181,10 @@ requires them ([phones in CI](test-stack.md#phones-in-ci)). `host.yml` and `rele
 (`apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/`).
 
 CI on a pull request: the host runs `cargo nextest run` with retries (a test that passes only on a
-retry shows as FLAKY), iOS Kit retries a failing test up to twice, Android builds the minified release
+retry shows as FLAKY), iOS Kit retries a failing test up to twice (in the same process, and with Xcode
+26 the whole test bundle with it, so a test clears what its stubs keep in statics before it starts; a
+name under *Failing tests* that the result summary doesn't count passed at first and failed only when
+repeated), Android builds the minified release
 APK only after a change lands on `dev` or `main`, and the desktop installers are built only when a PR
 touches what they're made from (`src/main`, `src/preload`, `src/shared`, build config, tools,
 resources, dependencies, `apps/shared/Config`, `apps/screen-macos`, `packaging/`) or targets `main`; every desktop PR still typechecks, tests and builds. A PR into `dev` runs no macOS job: the macOS ones wait for the release PR into `main` ([macOS only on release pull requests](test-stack.md#macos-only-on-release-pull-requests)).
@@ -222,7 +225,7 @@ For interface catalogs, supported language choices and translation checks, see [
 
 Follow [UI conventions](../design/ui-conventions.md) for native toolbar behavior and [widget design](../design/mobile-widgets.md) for previews. Widget previews live in `apps/ios/Widgets/WidgetPreviews.swift`.
 
-Versions are defined in `apps/project.yml` (`MARKETING_VERSION`, also in the generated Xcode project), `host/Cargo.toml` and `apps/desktop/package.json` (+ their lock files), and must stay equal (the desktop release workflow fails when the app and host differ): change them only with `tools/bump-version.py` (AGENTS.md "Versioning & releases"); `python3 tools/bump-version-test.py` checks it.
+Versions are defined in `apps/project.yml` (`MARKETING_VERSION`, also in the generated Xcode project), `host/Cargo.toml` and `apps/desktop/package.json` (+ their lock files), and must stay equal (the desktop release workflow fails when the app and host differ): change them only with `tools/bump-version.py` ([versioning](versioning.md#how)); `python3 tools/bump-version-test.py` checks it.
 
 ## GitHub releases
 
@@ -265,7 +268,7 @@ The Windows installers are signed by [SignPath](https://signpath.io) with the Si
 
 Only the URL differs between the channels. `install.sh`, the host's updater and the keeper read `CODYNC_RELEASES_URL` (unset: GitHub), and the cloud reads `HOST_RELEASES_URL` (set for dev in `cloud/wrangler.toml`), installs new cloud computers from that channel and gives them its URL. A manifest names its own channel's download URL and a host takes only manifests for its channel, so a dev build never installs on a host that follows GitHub.
 
-The version is `dev`'s real one, the one `main` will release. A new cloud computer installs the channel's latest; one already running only moves to a higher version (before it sleeps, or *Update* from an app). So bump the patch on `dev` when a host change should reach it (`tools/bump-version.py patch`, AGENTS.md "Versioning & releases"); without a bump the channel's build of that version is replaced and running computers keep theirs.
+The version is `dev`'s real one, the one `main` will release. A new cloud computer installs the channel's latest; one already running only moves to a higher version (before it sleeps, or *Update* from an app). So bump the patch on `dev` when a host change should reach it (`tools/bump-version.py patch`, [which bump](versioning.md#which-bump)); without a bump the channel's build of that version is replaced and running computers keep theirs.
 
 CI uploads with the R2 key `DEV_RELEASES_R2_KEY_ID` / `DEV_RELEASES_R2_SECRET`, which can write that bucket only ([secrets](../reference/secrets.md)). Objects are `no-cache`, so a new build is served at once.
 

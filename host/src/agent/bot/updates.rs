@@ -8,6 +8,7 @@ use super::tool_entry::{
 use super::turn::tool_open;
 use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
+use crate::agent::project_settings;
 use crate::analytics::{Citations, CitedVia};
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource};
@@ -79,7 +80,7 @@ impl Actor {
     }
 
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed
-    /// itself, its commands, or work it runs in the background. Returns whether it was one.
+    /// itself, its commands, work it runs in the background, or a hook that failed. Returns whether it was one.
     pub(super) async fn on_session_wide(&mut self, update: &Update) -> bool {
         let sid = update.session.as_deref();
         match (&update.event, sid) {
@@ -87,6 +88,7 @@ impl Actor {
             (Event::ModeChanged { mode }, Some(sid)) => self.note_current_mode(sid, mode.as_deref()),
             (Event::Commands(commands), _) => self.note_commands(commands),
             (Event::Task(task), sid) => self.on_task(task.clone(), sid).await,
+            (Event::HookFailed(failure), _) => project_settings::hook_failed(&self.hub, &self.cfg, failure),
             _ => return false,
         }
         true

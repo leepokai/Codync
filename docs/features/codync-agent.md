@@ -270,7 +270,10 @@ a channel of `Incoming`:
 - **What an agent can do** (`acp/capabilities.rs`, from its `initialize` answer): `load`, `resume`, `close`, `fork`,
   `delete`, `system_prompt`, `additional_directories`, `steering`, `tasks` (it reports its background work), its
   name and version, and which `Adapter` it is where the host treats one apart (`Claude`, `Codex`, `Other`).
-  `reopen()` says how a session it isn't holding opens again (`resume` first, else `load`). Three quirks are
+  `reopen()` says how a session it isn't holding opens again (`resume` first, else `load`), and
+  `takes_config_from(folder)` whether it would take agent config (instructions, skills) from a folder given to it in
+  `additionalDirectories`: through Codync's adapter Claude Code gets one for its files alone, Antigravity reads its own
+  there, and an agent the crate doesn't know counts as reading any. Three quirks are
   facts here too: `never_ends_refused_turns` (OpenCode before 2), `drops_servers` (OpenCode 2.x) and
   `answers_early_stops_late` (Kilo).
 - **Failures by kind**: `FailureKind` (`NotSetUp`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
@@ -336,6 +339,7 @@ terms; defaults, filters and where it shows are the host's (`agent/bot/updates.r
 | `ModeChanged` | `current_mode_update` | the mode |
 | `Commands` | `available_commands_update` | the `/` commands offered |
 | `Task` | `async_task_*` (Claude's adapter) | background work that began, moved on or ended: a command, a workflow, a monitor, a turn the agent began by itself |
+| `HookFailed` | `hook_failed` (Codync's Claude Code adapter, when the session asks for `include-hook-events`) | a hook that failed, not one that refused a call (exit 2): the event it ran on, its exit code, the start of its stderr |
 | `Other` | anything else | the update as sent |
 
 `Event::Other` is why a newer adapter never breaks reading: an unknown kind is still delivered. Claude's adapter adds
@@ -423,7 +427,7 @@ Two agents lose servers an app asks for, and the crate gets them through.
   The same extension reports the error pi ended a turn in, which pi-acp drops (it answers `end_turn`):
   `turn_error_text` and `turn_result` turn it back into a failed turn, `rate_limit` for a 429 and `overloaded` for a
   5xx.
-- **A project's own config** (`project_config.rs`, `project_mcp.rs`), for an app that starts the agent outside the
+- **A project's own config** (`project_config.rs`, `project_mcp.rs`, `project_hooks.rs`), for an app that starts the agent outside the
   project: `project_config::find` lists the files and folder entries each agent reads from the folder it starts in
   (`CLAUDE.md`, `.claude/skills/*`, `AGENTS.md`, `.codex/config.toml`…), with where a second copy layers under the
   folder's own, which file stands in for another (`stands_in_for`: Claude Code reads `AGENTS.md` only where there is
@@ -431,7 +435,10 @@ Two agents lose servers an app asks for, and the crate gets them through.
   commands, rules; serialized lowercase) and `Found::name()` gives an entry's name within it (`review` for
   `.claude/skills/review`), for an app that groups them; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
   servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers
-  the user turned off (`disabledMcpjsonServers`). Codync's use: [project agent settings](project-agent-settings.md).
+  the user turned off (`disabledMcpjsonServers`). `project_hooks::in_project` gives a Claude Code settings file with
+  each command hook run in the project, since Claude Code runs hooks where the session started (`Item::hooks` marks the
+  files that can hold them); `hooks` and `with_hooks` read and replace that section alone. Codync's use:
+  [project agent settings](project-agent-settings.md).
 - **An agent's skill files** (`skill_files.rs`): `skill_files::find(agent, project, home, name)` gives the
   `SKILL.md` of a skill the agent lists as a `/` command, from the folders that agent reads and in its own order
   (Claude Code: `~/.claude/skills` before the project's, never `.agents/skills`; others: the project's first, with

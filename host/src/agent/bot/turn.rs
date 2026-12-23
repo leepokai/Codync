@@ -1021,7 +1021,7 @@ impl Actor {
                 crate::chat::group::TurnKind::Room | crate::chat::group::TurnKind::Mentioned => TurnSource::Group,
                 // As the same turns in the bot's own chat.
                 crate::chat::group::TurnKind::Report => TurnSource::Host,
-                crate::chat::group::TurnKind::Request | crate::chat::group::TurnKind::Reply => TurnSource::Bot,
+                crate::chat::group::TurnKind::Exchange => TurnSource::Bot,
                 crate::chat::group::TurnKind::FollowUp => TurnSource::FollowUp,
             }
         } else if self.reply_hops.is_some() {

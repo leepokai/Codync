@@ -125,6 +125,11 @@ impl Hold {
         Self::message(self.without_row()).with_row(self.row)
     }
 
+    /// Whether a turn held to `self` may read words held to `at`: it is held as strictly.
+    pub fn reads(self, at: Access) -> bool {
+        crate::access::stricter(at, self.access()) == self.access()
+    }
+
     /// Whether `self` is already at least as strict as `other` in every part: then a message requiring `other` may
     /// join a turn running under `self` without widening its permissions. A row holds the turn alone, so whatever
     /// holds it as strictly covers one.

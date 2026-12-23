@@ -161,7 +161,9 @@ pub(in crate::chat) fn handed(hub: &Hub, talk: &BotConfig, side: &str, state: &S
         home: side.to_owned(),
         conclusion: Conclusion {
             conversation: talk.id.clone(),
-            from: task.unwrap_or_else(|| other_side(hub, talk, side)),
+            from: task
+                .or_else(|| conversation::other_side(hub, talk, cfg.as_ref()?))
+                .unwrap_or_else(|| talk.name.clone()),
             topic: said.topic,
             text: said.text,
             level: Level::of(level),
@@ -280,19 +282,6 @@ fn lost(hub: &Hub, conclusion: &Conclusion) {
     let talk = conversation::get(&hub.store, &conclusion.conversation);
     let properties = json!({"kind": talk.map(|talk| conversation::kind(hub, &talk)), "why": "home_ended"});
     analytics::capture(hub, Event::ConclusionLost, properties.as_object().cloned().unwrap_or_default());
-}
-
-/// How `talk` names its side other than `bot`, to `bot`: a sibling thread as `bot` may see it (`work::peer`).
-fn other_side(hub: &Hub, talk: &BotConfig, bot: &str) -> String {
-    if let Some(peer) = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()) {
-        return peer.name.clone();
-    }
-    let row = |id: &str| hub.store.bot(id).ok().flatten().map(|row| row.config);
-    let Some(other) = talk.members.iter().find(|m| *m != bot) else { return talk.name.clone() };
-    let Some(other_cfg) = row(other) else { return hub.bot_name(other) };
-    row(bot)
-        .and_then(|me| work::peer::seen_title(&hub.store, &me, &other_cfg))
-        .unwrap_or_else(|| work::side_name(&hub.store, &other_cfg))
 }
 
 /// The message of conversation `group` that a round ending `through` that entry ended on: where a line that leads to it

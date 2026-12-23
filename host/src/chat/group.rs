@@ -42,6 +42,12 @@ pub(super) const HISTORY_LINES: i64 = 24;
 /// A bot's line in another member's prompt is clipped (the user's never is).
 pub(super) const LINE_CHARS: usize = 2000;
 pub(super) const PASS: &str = "(pass)";
+/// When a bot reacts, in a room and on a page.
+pub(super) const REACTIONS: &str = "Reactions are rare: react(emoji, to) only where a person would, never to a \
+question or a request, `to` naming whose newest message (\"user\" or a participant).";
+/// How a message there is named.
+pub(super) const MESSAGE_IDS: &str = "Each room_message carries its message's id: send_message to user takes it as \
+quote, send_file as reply_to.";
 
 /// What a member's turn in a room is for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -54,10 +60,8 @@ pub enum TurnKind {
     FollowUp,
     /// It answers a member that spoke up by itself and @-mentioned it ([`speak`]).
     Mentioned,
-    /// It takes up what it was asked on a page (`chat::rounds`).
-    Request,
-    /// It reads what became of what it asked from a page.
-    Reply,
+    /// It takes up what it was asked on a page, or reads what became of what it asked from there (`chat::rounds`).
+    Exchange,
 }
 
 /// What a member's turn in a room is asked for.
@@ -226,9 +230,7 @@ async fn ask_member(
                 group = group.id,
                 member = member.id
             );
-            let text = format!("{} couldn't answer here: {error:#}", member.name);
-            let data = serde_json::json!({"text": text, "style": NoticeStyle::Error});
-            hub.add_entry(lane, EntryKind::Notice, hub.store.max_turn(&group.id), &data);
+            couldnt_answer(hub, lane, &member.name, &error);
             return Ok(Answer::Unheard);
         }
     };
@@ -261,6 +263,13 @@ async fn ask_member(
         // The room stops waiting, but the member's answer still lands in the lane.
         Err(_) => Answer::Overdue(answer),
     })
+}
+
+/// `lane` shows that whoever goes by `name` there couldn't be asked, and why.
+pub(super) fn couldnt_answer(hub: &Hub, lane: &Lane, name: &str, error: &anyhow::Error) {
+    let text = format!("{name} couldn't answer here: {error:#}");
+    let data = serde_json::json!({"text": text, "style": NoticeStyle::Error});
+    hub.add_entry(lane, EntryKind::Notice, hub.store.max_turn(&lane.chat), &data);
 }
 
 async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &mut HashMap<String, i64>) -> Result<()> {
@@ -589,10 +598,8 @@ fn member_prompt(
          After this round, only the participants someone @-mentions answer again: @-mention another participant when \
          you need their answer or action, and only then. If you have nothing new worth adding, reply exactly \
          \"{PASS}\". You may answer from what you know of your own chat with the user: share what the room needs of it \
-         and no more. Reactions are rare: react(emoji, to) only where a person would, \
-         never to a question or a request, `to` naming whose newest message (\"user\" or a participant). With \
-         nothing to add, a reaction and \"{PASS}\" agrees without a message. Each room_message carries its \
-         message's id: send_message to user takes it as quote, send_file as reply_to."
+         and no more. {REACTIONS} With nothing to add, a reaction and \"{PASS}\" agrees without a message. \
+         {MESSAGE_IDS}"
     ));
     out.push(String::new());
 
@@ -646,9 +653,7 @@ pub(super) fn count_withheld(hub: &Hub, count: usize) {
 /// Whether a turn held by `reading` (none: a page's side reading its round, which holds it as strictly) may read the
 /// words of message `e`: held as strictly as the turn that wrote it ([`held_at`]).
 pub(super) fn covers(reading: Option<Hold>, e: &Entry) -> bool {
-    let Some(hold) = reading else { return true };
-    let access = hold.access();
-    crate::access::stricter(held_at(e), access) == access
+    reading.is_none_or(|hold| hold.reads(held_at(e)))
 }
 
 /// The level room message `e` is held to: that of the turn that wrote it; a word this host doesn't know is Ask.
@@ -708,13 +713,7 @@ pub(super) fn line(
     let from = if author == me.id {
         format!("{} (you)", me.name)
     } else {
-        let away = group.conversation.as_ref().and_then(|c| c.peer.as_ref()).filter(|p| p.id == author);
-        // A thread that is a side goes by its task's title: its row has its bot's name.
-        let side = || {
-            let row = group.members.iter().any(|m| m == author).then(|| hub.store.bot(author).ok().flatten()).flatten();
-            row.map(|row| crate::chat::work::side_name(&hub.store, &row.config))
-        };
-        away.map(|p| p.name.clone()).or_else(side).unwrap_or_else(|| hub.bot_name(author))
+        crate::chat::team::conversation::seen(hub, group, me, author)
     };
     message.attr("from", from).data(&format!("{text}{reacted}"))
 }

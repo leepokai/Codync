@@ -85,7 +85,7 @@ fn with_app(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &mut Task) -> R
         };
         task.capsule = conversation::link(hub, &thread.id, hub.store.max_turn(&thread.id), &link);
         if let Some(row) = &task.capsule {
-            conversation::mark(hub, row, RequestStatus::Sent, |_| false);
+            conversation::mark(hub, row, RequestStatus::Sent);
         }
     }
     Ok(talk)

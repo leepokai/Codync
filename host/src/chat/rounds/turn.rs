@@ -6,17 +6,16 @@
 use super::ask::{self, End};
 use super::{Busy, Coming, Due, Left, Page, Pages, Speaking, Turn, go, opening, settle};
 use crate::access::Level;
-use crate::agent::bot::{Cmd, NoticeStyle};
+use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
-use crate::chat::group::{Asked, GroupTurn, TurnKind, chats, speak};
+use crate::chat::group::{self, Asked, GroupTurn, TurnKind, chats, speak};
 use crate::chat::team::{self, BotReply, Hold, conclusion, conversation};
 use crate::chat::work::{self, Report};
 use crate::hub::Hub;
 use crate::prompt::{NoteKind, note};
 use crate::store::rounds::{Back, Cause, Question, Reason, Reported, Round, RoundState, Running, Said, Via};
-use crate::store::{BotConfig, EntryKind, INTERRUPTED, Lane};
+use crate::store::{BotConfig, INTERRUPTED, Lane};
 use anyhow::{Result, anyhow};
-use serde_json::json;
 use std::sync::Arc;
 use tokio::sync::oneshot;
 
@@ -43,8 +42,7 @@ impl Turn {
     pub(super) fn on(self, page: &str, hops: u8) -> (GroupTurn, Ends) {
         let kind = match self.why {
             Cause::User => TurnKind::Room,
-            Cause::Question => TurnKind::Request,
-            Cause::Answers => TurnKind::Reply,
+            Cause::Question | Cause::Answers => TurnKind::Exchange,
             Cause::Report(_) | Cause::Background => TurnKind::Report,
             Cause::FollowUp(_) => TurnKind::FollowUp,
         };
@@ -82,9 +80,7 @@ pub(super) async fn take(hub: Arc<Hub>, page: String, token: u64, mut due: Due) 
                 page,
                 side = due.side
             );
-            let text = format!("{} couldn't answer here: {error:#}", hub.bot_name(&due.side));
-            let data = json!({"text": text, "style": NoticeStyle::Error});
-            hub.add_entry(&Lane::main(&page), EntryKind::Notice, hub.store.max_turn(&page), &data);
+            group::couldnt_answer(&hub, &Lane::main(&page), &hub.bot_name(&due.side), &error);
             Err(error)
         }
     };

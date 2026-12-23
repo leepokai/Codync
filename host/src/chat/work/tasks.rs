@@ -796,7 +796,7 @@ fn changed<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Resul
             Status::Failed => RequestStatus::Failed,
             Status::Waiting | Status::Stopped => RequestStatus::Cancelled,
         };
-        crate::chat::team::conversation::mark(hub, &capsule, status, |_| false);
+        crate::chat::team::conversation::mark(hub, &capsule, status);
     }
     for (task, _) in &over {
         super::exchange::app_ended(hub, bot, task);

@@ -485,7 +485,7 @@ mod tests {
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::team::control::access::Scope;
     use crate::chat::team::control::clients;
-    use crate::store::{Limit, LimitKey};
+    use crate::store::{EntryKind, Lane, Limit, LimitKey};
 
     /// `b1` with three threads at work, one task done, one waiting, a thread the user started, one an app started at
     /// Ask, a routine's run and a plan thread. Its threads run in a mode picked for them (Allow) unless `owner` has
@@ -918,7 +918,8 @@ mod tests {
         hub.store.archive_tasks("b1", &[row]).expect("archived");
         assert_eq!(shown("thread-y", "y", "Secret roadmap")["titleHidden"], true);
 
-        // Nor does anything else about the conversation carry it: its sides, what it is called about, a card of it.
+        // Nor does anything else about the conversation carry it: its sides, what it is called about, a card of it, what
+        // the other side reads there.
         let about = Some(crate::store::Conversation { origin: Some("y".into()), ..Default::default() });
         let talk = BotConfig { conversation: about, kind: crate::store::BotKind::Group, ..talk };
         hub.store.save_bot(&talk).expect("saved");
@@ -926,5 +927,10 @@ mod tests {
         assert_eq!(page["counterparts"]["thread-e"], "Linear thread y", "{page}");
         assert!(!page.to_string().contains("Secret roadmap"), "{page}");
         assert_eq!(conversation::named_side(&hub.store, "talk", "thread-y").as_deref(), Some("Linear thread y"));
+        let said = json!({"text": "look", "final": true, "author": "thread-y"});
+        let said = hub.add_entry(&Lane::main("talk"), EntryKind::Agent, 1, &said).expect("saved");
+        let line = crate::chat::group::line(&hub, &talk, &said, &e, None, None).to_string();
+        assert!(line.contains(r#"from="Linear thread y""#), "{line}");
+        assert_eq!(conversation::other_side(&hub, &talk, &y).as_deref(), Some("App thread e"));
     }
 }

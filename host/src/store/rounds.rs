@@ -460,6 +460,12 @@ impl Question {
         self.state == State::Waiting
     }
 
+    /// What was asked, as its message says it. Empty when that is gone.
+    pub fn text(&self, store: &Store) -> String {
+        let asked = store.entry(&self.entry);
+        asked.and_then(|e| Some(e.data["text"].as_str()?.to_owned())).unwrap_or_default()
+    }
+
     /// Whether its answer is on its way back to the page it was asked from.
     pub fn returns(&self) -> bool {
         self.from.is_some() && !self.waits() && !self.heard

@@ -24,19 +24,29 @@ use serde_json::{Value, json};
 /// What a link row in a bot's chat shows of the request.
 const LINK_BYTES: usize = 200;
 
-/// The level `bot`'s fork in `conversation` runs at now (docs/features/conversations.md#the-one-rule): the stricter of
-/// what this computer's rules let the other side do with it, read again at every turn, and what its open round is held
-/// to ([`round_level`]). Read and Deny close the direction (no request gets this far), so they hold as Ask, and so does
-/// a rule that can't be read.
+/// What holds `bot`'s fork in `conversation` now (docs/features/conversations.md#the-one-rule): the strictest of what
+/// this computer's rules let the other side do with it, read again at every turn, what its open round is held to
+/// ([`round_level`]) and what its threads act as ([`threads_act_as`]). Read and Deny close the direction (no request gets
+/// this far), so they hold as Ask, and so does a rule that can't be read. Between this computer's own bots its row holds
+/// the turn alone, never what that turn answers, reports or sends on, where the row applies again ([`super::Hold::row`]);
+/// all the rest goes on with it.
+pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
+    let Some(c) = &conversation.conversation else { return super::Hold::FREE };
+    let round = round_level(hub, conversation).ceiling();
+    let held = crate::access::stricter(round, threads_act_as(hub, conversation, bot));
+    match &c.peer {
+        Some(peer) => {
+            let rule = peer.rule.as_ref().map_or(Level::Ask, |rule| peer_rule(hub, rule, bot));
+            super::Hold::message(crate::access::stricter(held, rule.ceiling()))
+        }
+        None if own_work(hub, conversation) => super::Hold::message(held),
+        None => super::Hold::message(held).with_row(crate::access::local_level(&hub.store).ceiling()),
+    }
+}
+
+/// The level `bot`'s fork in `conversation` runs at now ([`hold`]).
 pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
-    let Some(c) = conversation.conversation.as_ref() else { return Access::Allow };
-    let rule = match &c.peer {
-        None if own_work(hub, conversation) => Level::Allow,
-        None => crate::access::local_level(&hub.store),
-        Some(peer) => peer.rule.as_ref().map_or(Level::Ask, |rule| peer_rule(hub, rule, bot)),
-    };
-    let held = crate::access::stricter(rule.ceiling(), round_level(hub, conversation).ceiling());
-    crate::access::stricter(held, threads_act_as(hub, conversation, bot))
+    hold(hub, conversation, bot).access()
 }
 
 /// The strictest anything said in `conversation`'s open round was held to (`store::rounds::Round::level`), which holds
@@ -159,21 +169,6 @@ pub fn kind(hub: &Hub, conversation: &BotConfig) -> &'static str {
     }
 }
 
-/// What holds a turn at [`level`]: between this computer's own bots its row holds the turn alone, never what that turn
-/// answers, reports or sends on, where the row applies again ([`super::Hold::row`]); its round's level and another
-/// side's rule go on with it.
-pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
-    let local = conversation.conversation.as_ref().is_some_and(|c| c.peer.is_none());
-    if !local {
-        return super::Hold::message(level(hub, conversation, bot));
-    }
-    let round = round_level(hub, conversation).ceiling();
-    let message = crate::access::stricter(round, threads_act_as(hub, conversation, bot));
-    let row =
-        if own_work(hub, conversation) { Access::Allow } else { crate::access::local_level(&hub.store).ceiling() };
-    super::Hold::message(message).with_row(row)
-}
-
 /// What this computer's rules let the outside party `from` do with `thread` now: what they give it on the
 /// thread's bot, or for a thread without one on any agent, and between it and the app that started the thread.
 fn thread_rule(hub: &Hub, from: &Sender, thread: &BotConfig) -> Level {
@@ -277,6 +272,24 @@ fn other_name(hub: &Hub, side: Side<'_>) -> String {
 fn side_of(store: &Store, id: &str) -> Option<BotConfig> {
     let bot = || store.bot(id).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
     work::thread_reply::author_thread(store, id).or_else(bot)
+}
+
+/// `id`, who takes part in `talk` or wrote there, as `me` reads of them: the outside party by its name, a sibling thread
+/// as `me` may see it (`work::peer`), any other by its own ([`work::side_name`]).
+pub fn seen(hub: &Hub, talk: &BotConfig, me: &BotConfig, id: &str) -> String {
+    let peer = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()).filter(|peer| peer.id == id);
+    if let Some(peer) = peer {
+        return peer.name.clone();
+    }
+    let Some(other) = hub.store.bot(id).ok().flatten().map(|row| row.config) else { return hub.bot_name(id) };
+    work::peer::seen_title(&hub.store, me, &other).unwrap_or_else(|| work::side_name(&hub.store, &other))
+}
+
+/// Who `me` talks with in `talk`, as `me` reads of them ([`seen`]). None when they are gone.
+pub fn other_side(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> Option<String> {
+    let peer = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()).map(|peer| &peer.id);
+    let other = peer.or_else(|| talk.members.iter().find(|m| **m != me.id))?;
+    Some(seen(hub, talk, me, other))
 }
 
 /// `side` of `conversation` as everything about that conversation names it: a thread as the other side may see it.
@@ -583,11 +596,11 @@ pub(crate) fn link_answer(hub: &Hub, thread: &str, message: &str, data: &mut Val
     true
 }
 
-/// Shows `status` on the capsule `row`, unless `keep` says the one it has stays.
-pub fn mark(hub: &Hub, row: &str, status: RequestStatus, keep: impl Fn(RequestStatus) -> bool) {
+/// Shows `status` on the capsule `row`.
+pub fn mark(hub: &Hub, row: &str, status: RequestStatus) {
     let saved = hub.edit_entry(row, |e| {
-        let now = serde_json::from_value(e.data["conversation"]["status"].clone()).ok();
-        if now == Some(status) || now.is_none_or(&keep) {
+        let now: Option<RequestStatus> = serde_json::from_value(e.data["conversation"]["status"].clone()).ok();
+        if now.is_none_or(|now| now == status) {
             return Ok(false);
         }
         e.data["conversation"]["status"] = json!(status);

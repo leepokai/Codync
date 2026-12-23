@@ -143,7 +143,6 @@ enum Came {
 impl BotReply {
     /// What `question` came to, for `sender`, who asked it: the bot, or the bot whose thread did.
     pub fn of(hub: &Hub, question: &Question, sender: &str) -> Self {
-        let quote = hub.store.entry(&question.entry).map(|e| e.data["text"].as_str().unwrap_or_default().to_owned());
         let detail = || question.detail.clone().unwrap_or_default();
         let came = match question.state {
             State::Waiting => Came::UnderWay(question.under_way.as_ref().and_then(|u| u.said.clone())),
@@ -155,7 +154,7 @@ impl BotReply {
         let (outcome, hold) = heard(hub, question, sender, came);
         Self {
             id: question.id.clone(),
-            quote: truncate(&quote.unwrap_or_default(), REQUEST_QUOTE_BYTES),
+            quote: truncate(&question.text(&hub.store), REQUEST_QUOTE_BYTES),
             from: question.recipient.clone(),
             from_name: question.name.clone(),
             outcome,
@@ -354,15 +353,13 @@ fn heard(hub: &Hub, question: &Question, sender: &str, came: Came) -> (Came, Hol
 
 /// What asks `question`'s recipient, for a turn held to `access`.
 pub(in crate::chat) fn question_prompt(hub: &Hub, question: &Question, access: Access) -> String {
-    let text = || {
-        let said = hub.store.entry(&question.entry);
-        said.map(|e| e.data["text"].as_str().unwrap_or_default().to_owned()).unwrap_or_default()
-    };
     match &question.lead {
-        Some(Lead::Request { who, name, handle }) => request_prompt(who, name, handle, &question.id, access, &text()),
+        Some(Lead::Request { who, name, handle }) => {
+            request_prompt(who, name, handle, &question.id, access, &question.text(&hub.store))
+        }
         Some(Lead::Words { prompt }) => prompt.clone(),
         // Taken up already: its session has the rest.
-        None => text(),
+        None => question.text(&hub.store),
     }
 }
 

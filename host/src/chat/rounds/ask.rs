@@ -15,7 +15,7 @@ use crate::hub::Hub;
 use crate::store::rounds::{
     Back, Cause, Change, Lead, Letter, Place, Question, Reason, RoundState, State, UnderWay, Via,
 };
-use crate::store::{BotConfig, EntryKind, Lane, Put, now_ms};
+use crate::store::{EntryKind, Lane, Put, now_ms};
 use anyhow::{Result, anyhow, bail, ensure};
 use codync_network::Access;
 use serde_json::{Value, json};
@@ -710,14 +710,4 @@ pub fn work_over(hub: &Hub, id: &str, outcome: Option<(&std::result::Result<Stri
     }
     let how = outcome.map_or_else(|| End::said_last(question), |(outcome, held)| End::of_work(outcome, held));
     end(hub, id, &how);
-}
-
-/// Who `side` of `page` is, as whoever reads there names them: a thread by its task.
-pub(super) fn named(hub: &Hub, page: &BotConfig, side: &str) -> String {
-    let peer = page.conversation.as_ref().and_then(|c| c.peer.as_ref()).filter(|peer| peer.id == side);
-    if let Some(peer) = peer {
-        return peer.name.clone();
-    }
-    let row = hub.store.bot(side).ok().flatten();
-    row.map_or_else(|| hub.bot_name(side), |row| work::side_name(&hub.store, &row.config))
 }

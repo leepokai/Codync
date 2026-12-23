@@ -4,9 +4,8 @@
 //! what is true then. A message of this round is whole and holds the turn as strictly as it was held itself; one of an
 //! earlier round, or a record, that is held further than the turn is only said to be there.
 
-use super::ask::named;
 use crate::access::Level;
-use crate::chat::group::{self, HISTORY_LINES, LINE_CHARS, PASS, WITHHELD, chats};
+use crate::chat::group::{self, HISTORY_LINES, LINE_CHARS, MESSAGE_IDS, PASS, REACTIONS, WITHHELD, chats};
 use crate::chat::team::{self, BotReply, Hold, conversation};
 use crate::chat::work;
 use crate::hub::Hub;
@@ -124,19 +123,22 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold) -> R
     group::count_withheld(hub, earlier.iter().filter(|e| !group::covers(Some(hold), e)).count());
 
     let lead = lead.words(hub, talk, me, hold);
+    let name = work::side_name(&hub.store, me);
+    // Only the user is left where the other side is gone.
+    let with = conversation::other_side(hub, talk, me).unwrap_or_else(|| "the user".to_owned());
     let mut out = Vec::new();
     if whole {
-        out.push(opening(hub, talk, me));
+        out.push(opening(hub, talk, me, &name, &with));
         out.extend(records(hub, talk, me, hold)?);
     } else {
-        out.push(format!("This is your conversation with {}, as before.", peers(hub, talk, me)));
+        out.push(format!("This is your conversation with {with}, as before."));
     }
     if !me.is_thread()
         && let Some(work) = chats::work(hub, me)
     {
         out.push(work);
     }
-    let room = Element::new(Tag::GroupChat).attr("name", &talk.name).attr("with", peers(hub, talk, me));
+    let room = Element::new(Tag::GroupChat).attr("name", &talk.name).attr("with", &with);
     let room = match (lines.is_empty(), whole) {
         (true, true) => room.ours("Nothing was said here yet."),
         (true, false) => room.ours("No other new messages here since your last turn."),
@@ -151,7 +153,7 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold) -> R
     });
     out.push(room.to_string());
     out.push(lead.clone());
-    out.push(format!("It's your turn, {}.", work::side_name(&hub.store, me)));
+    out.push(format!("It's your turn, {name}."));
     let user = lines.iter().rev().find(|e| e.kind == EntryKind::User.as_str());
     Ok(Words {
         prompt: out.join("\n\n"),
@@ -164,32 +166,13 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold) -> R
     })
 }
 
-/// Who takes part besides `me` and the user, as one name.
-fn peers(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> String {
-    let peer = talk.conversation.as_ref().and_then(|c| c.peer.as_ref());
-    if let Some(peer) = peer {
-        return peer.name.clone();
-    }
-    let others = talk.members.iter().filter(|m| **m != me.id).map(|m| seen(hub, me, talk, m));
-    let others = others.collect::<Vec<_>>().join(", ");
-    if others.is_empty() { "the user".to_owned() } else { others }
-}
-
-/// `side` of `talk` as `me` may name it: a thread sees some siblings only as a stand-in (`work::peer`).
-fn seen(hub: &Hub, me: &BotConfig, talk: &BotConfig, side: &str) -> String {
-    let row = hub.store.bot(side).ok().flatten();
-    row.and_then(|row| work::peer::seen_title(&hub.store, me, &row.config)).unwrap_or_else(|| named(hub, talk, side))
-}
-
-/// What the page is, who takes part and how to talk there.
-fn opening(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> String {
-    let name = work::side_name(&hub.store, me);
+/// What the page is, who takes part besides `me` (`name`), who talks there with `with`, and how to talk there.
+fn opening(hub: &Hub, talk: &BotConfig, me: &BotConfig, name: &str, with: &str) -> String {
     let mut out = vec![
         format!(
-            "You are {name}, here to talk for your own {}, in your conversation with {}. Everyone here reads the same \
-             messages, the user too, who may write here.",
+            "You are {name}, here to talk for your own {}, in your conversation with {with}. Everyone here reads the \
+             same messages, the user too, who may write here.",
             if me.is_thread() { "thread" } else { "chat" },
-            peers(hub, talk, me)
         ),
         "Taking part:".to_owned(),
         format!("- {name} (you)"),
@@ -200,8 +183,8 @@ fn opening(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> String {
     }
     for side in talk.members.iter().filter(|m| **m != me.id) {
         let Some(row) = hub.store.bot(side).ok().flatten() else { continue };
-        let (other, called) = (&row.config, seen(hub, me, talk, side));
-        let task = work::conversation_task(&hub.store, other).filter(|_| other.owner() == me.id);
+        let (other, called) = (&row.config, conversation::seen(hub, talk, me, side));
+        let task = (other.owner() == me.id).then(|| work::conversation_task(&hub.store, other)).flatten();
         out.push(match task {
             Some((task, _)) => format!("- {called}, your thread: thread:{task}"),
             None if me.owner() == other.id => format!("- {called}, your bot"),
@@ -226,17 +209,12 @@ fn opening(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> String {
     } else {
         out.push(TALK.to_owned());
         out.push(HAND_ON.to_owned());
-        out.push(
+        out.push(format!(
             "You may answer from what you know of your own chat with the user: share what is needed here and no more. \
-             Reactions are rare: react(emoji, to) only where a person would, never to a question or a request, `to` \
-             naming whose newest message (\"user\" or a participant)."
-                .to_owned(),
-        );
+             {REACTIONS}"
+        ));
     }
-    out.push(format!(
-        "Each room_message carries its message's id: send_message to user takes it as quote, send_file as reply_to. \
-         Reply exactly \"{PASS}\" when you have nothing to add."
-    ));
+    out.push(format!("{MESSAGE_IDS} Reply exactly \"{PASS}\" when you have nothing to add."));
     out.join("\n")
 }
 
@@ -246,7 +224,7 @@ fn records(hub: &Hub, talk: &BotConfig, me: &BotConfig, hold: Hold) -> Result<Op
     let rounds = hub.store.rounds_over(&talk.id, RECORDS)?;
     let mut records = Vec::new();
     let mut withheld = 0;
-    let readable = |level: Level| crate::access::stricter(level.ceiling(), hold.access()) == hold.access();
+    let readable = |level: Level| hold.reads(level.ceiling());
     for round in &rounds {
         let mut read = |words: &str, level: Level| {
             if readable(level) {
@@ -265,12 +243,13 @@ fn records(hub: &Hub, talk: &BotConfig, me: &BotConfig, hold: Hold) -> Result<Op
         for question in hub.store.questions_of(&talk.id, round.n)? {
             let Some(entry) = hub.store.entry(&question.entry) else { continue };
             let asked = truncate(entry.data["text"].as_str().unwrap_or_default(), QUOTE_BYTES);
-            let (from, to) = (seen(hub, me, talk, &question.asker), seen(hub, me, talk, &question.recipient));
+            let named = |id: &str| conversation::seen(hub, talk, me, id);
+            let (from, to) = (named(&question.asker), named(&question.recipient));
             let asked = read(&asked, Level::of(group::held_at(&entry)));
             record = record.data(&format!("{from} asked {to}: \"{asked}\" ({})", became(&question)));
         }
         for concluded in &round.conclusions {
-            let by = seen(hub, me, talk, &concluded.by);
+            let by = conversation::seen(hub, talk, me, &concluded.by);
             record = record.data(&format!("{by} handed on: {}", read(&concluded.text, concluded.level)));
         }
         records.push(record.to_string());
@@ -308,7 +287,7 @@ impl Lead<'_> {
             Some(question) => format!(
                 " It is for what {} asked you here (request {}): what you say last goes to them as your answer, once \
                  nothing you started for it still runs.",
-                seen(hub, me, talk, &question.asker),
+                conversation::seen(hub, talk, me, &question.asker),
                 question.id
             ),
             None => String::new(),

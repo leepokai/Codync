@@ -214,10 +214,9 @@ pub(in crate::chat) fn question_answered(hub: &Hub, question: &Question) {
 /// its mailbox.
 pub(in crate::chat) fn relist(hub: &Hub, question: &Question) {
     let Back::Mailbox { asker, mailbox, signed } = &question.back else { return };
-    let asked = hub.store.entry(&question.entry);
-    let text = asked.as_ref().and_then(|e| e.data["text"].as_str()).unwrap_or_default();
+    let text = question.text(&hub.store);
     let status = if question.begun { RequestStatus::Sent } else { RequestStatus::Queued };
-    let reply = Reply::queued(asker, mailbox, &question.id, &question.name, signed, text);
+    let reply = Reply::queued(asker, mailbox, &question.id, &question.name, signed, &text);
     drop(hub.assistant.add(Reply { status, at: question.asked_at, ..reply }));
 }
 

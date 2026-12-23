@@ -37,9 +37,9 @@ the corner on the desktop.
   without a card has neither button nor box: there is nothing to reply to.
 - "Collapse" (`chevron.down`) and a message sent fold it into the button again, and so do Android's Back and the
   desktop's `Escape`. A tap on the page doesn't, since that tap is the page's own. Folding waits for the last dictated
-  words, and a message already sent with them goes first.
-- It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's, with its files, also while it is folded: an
-  artifact left with one opens with the box open, without the keyboard.
+  words, and a message already sent with them goes first; when the words fail to come, the box stays open.
+- It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's, with its files and which of its text was
+  pasted, also while it is folded: an artifact left with one opens with the box open, without the keyboard.
 - Both are the app's own glass in the app's theme, whatever the page's
   ([glass over a page](../../design/visual-language/glass-over-a-page.md)).
 
@@ -48,7 +48,8 @@ the corner on the desktop.
 The viewer takes focus when it opens, so `Tab` reaches its close key and the message button, `Return` opens the box, and
 `Escape` folds an open box, then closes the artifact back to the chat. The title being renamed and an open menu keep
 `Escape` for themselves: there it only cancels that. A double tap of the
-[voice input shortcut](../voice-call.md#voice-input-shortcut) opens the box and dictates into it.
+[voice input shortcut](../voice-call.md#voice-input-shortcut) opens the box and dictates into it. Another artifact, opened
+from the Library beside it, takes its place at once, with a message box of its own.
 
 Left open, the artifact is there again when its conversation (a bot's chat, a thread on the Threads page) comes back,
 with the panel beside it, at once and without taking the focus, until it is closed or the app quits

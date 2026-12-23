@@ -342,7 +342,7 @@ their phone, the phone shows *Update this app* and stops syncing. Two layers:
   an unknown is not a reason to lock someone out).
 - Each release's `minApp` comes from the release itself: the Cloudflare Worker's cron reads its channel's latest
   `codync-host-compat.json` (the version and `MIN_APP` from `host/src/compat.rs`; GitHub on main, the
-  [dev release channel](../guides/development.md#dev-release-channel) on dev) and keeps each version it sees
+  [dev release channel](../guides/development/releases.md#dev-release-channel) on dev) and keeps each version it sees
   (`host_releases`). It is its own asset, not a field in the signed manifest, which would break older hosts
   (`release.rs` parses that with `deny_unknown_fields`). A release that is *latest* for less than one cron interval
   (15 minutes), or that the gate skips past, is never seen, so the soft update can't pick it; one more release

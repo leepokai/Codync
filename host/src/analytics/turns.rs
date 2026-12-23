@@ -200,6 +200,12 @@ fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
     }
 }
 
+/// `approval_cut`: a request was too big for its approval card to hold, so the card says how much it leaves out. Never
+/// which tool, nor how big.
+pub fn approval_cut(hub: &Hub, agent: &str) {
+    capture(hub, Event::ApprovalCut, obj(json!({"agent": agent})));
+}
+
 /// `approval_unmatched`: an approval card stands alone, away from the tool call it is about, and why. Never which tool.
 pub fn approval_unmatched(hub: &Hub, agent: &str, why: UnmatchedApproval) {
     capture(hub, Event::ApprovalUnmatched, obj(json!({"agent": agent, "reason": why.as_str()})));

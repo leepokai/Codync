@@ -7,7 +7,7 @@ agents is [the study](codync-sandbox-upstream.md); outside sources' part of the 
 [sandbox for outside sources](external-sandbox.md).
 
 "Sandbox" here means the OS sandbox around an agent's process tree, not a worktree's dev sandbox
-([dev app](../guides/dev-app.md#worktree-sandboxes)) or a cloud test sandbox: the names collide.
+([dev app](../guides/dev-app/worktree-sandboxes.md)) or a cloud test sandbox: the names collide.
 
 ## Where things stand (2026-12-20)
 

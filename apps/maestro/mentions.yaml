@@ -1,9 +1,8 @@
 # Typing @ in a group lists its members one per row, with their descriptions, and a tap fills in the name. The phone must
 # already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it
 # apart from `welcome`, whose clearState undoes that; the flow makes its own group there:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags composer \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e STEER_AGENT="$PWD/host/tests/fixtures/steer_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows mentions.yaml
+# maestro-run: -e STEER_AGENT="$PWD/host/tests/fixtures/steer_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - composer
@@ -28,6 +27,9 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
+- extendedWaitUntil:
+    visible: ${output.group}
+    timeout: 60000
 - tapOn: ${output.group}
 - tapOn: "Ask everyone.*"
 - inputText: "@"

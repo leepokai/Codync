@@ -1,9 +1,8 @@
 # A thread's report names it after its task ended (docs/features/conversations.md): in its conversation with the chat the
 # message is named "<title>", never "A deleted bot".
 # The phone must already be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-sources \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows ended-thread-title.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - thread-sources

@@ -35,6 +35,8 @@ export const RULES = [
   { area: 'packaging', test: /^(packaging\/|apps\/project\.yml|apps\/desktop\/(electron-builder[^/]*|package(-lock)?\.json|native\/|resources\/))/, full: 'packaging', platforms: 'all', specs: 'all' },
   { area: 'desktop-main', test: /^apps\/desktop\/src\/(main|preload)\//, full: 'desktop main process', platforms: 'all', specs: 'all' },
   { area: 'platform', test: /^(host\/src\/service\/|host\/crates\/agent\/src\/shell\.rs|apps\/screen-(macos|linux)|host\/(src\/screen|crates\/(computer|screen-protocol))\/)/, full: 'platform code', platforms: 'all', specs: 'all' },
+  // Apple's speech recognition, for the iPhone app and the Mac's speech helper.
+  { area: 'platform', test: /^apps\/speech-apple\//, full: 'platform code', specs: 'match', phones: 'match', tags: ['dictation', 'call'] },
   {
     area: 'wire',
     test: /^(host\/src\/(compat\.rs|api\/events\.rs|api\/mod\.rs|hub\/sync\.rs|remote\/(channel|relay|crypto|identity|push))|apps\/desktop\/src\/(shared\/ipc\.ts|renderer\/client\/)|apps\/ios\/Kit\/Sources\/CodyncKit\/Client\/|apps\/android\/core\/src\/main\/.*\/(HostClient|ChannelSocket|EncryptedChannel|Handshake|Frames|Compatibility|RelayCrypto|XWing)\.kt$)/,
@@ -164,7 +166,7 @@ const pickSpecs = (runtime, tier, specs, history) => {
   return { whole, specs: whole ? [] : [...named].filter((s) => specs.includes(s)).sort(), unmapped }
 }
 
-/** Maestro tags: smoke plus the areas the change names, as docs/guides/test-stack/e2e-checks/by-tool.md says. */
+/** Maestro tags: smoke plus the areas the change names, as docs/guides/test-stack/e2e-checks.md#e2e-checks-by-tool says. */
 const pickTags = (runtime, tier, flows, history) => {
   const tags = new Set()
   const phoneKinds = runtime.filter((k) => k.phones !== 'none')
@@ -203,7 +205,7 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast, os = p
   const { tier, asked, reasons, areas, lines } = pickTier(runtime, changed, { force, atLeast })
   const desktop = pickSpecs(runtime, tier, specs, history)
   // Linux too for platform code, packaging and the main process, or when someone asked for the full tier (Windows runs
-  // in CI: desktop-e2e.yml's Windows job, docs/guides/test-stack/desktop-in-ci/windows.md).
+  // in CI: desktop-e2e.yml's Windows job, docs/guides/test-stack/desktop.md#windows-in-ci).
   const platforms = tier === 'full' && (asked === 'full' || runtime.some((k) => k.platforms === 'all')) ? 'all' : 'this'
   return {
     tier,

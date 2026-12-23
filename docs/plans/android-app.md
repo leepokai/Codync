@@ -45,7 +45,7 @@ emulator against a real host; device acceptance is listed separately.
 Where the Android app still falls short, as of 2026-11-01. Everything else in the table above
 was walked through on an emulator against a real host (several computers: two disposable hosts
 on one emulator, 2026-10-31). The account flows were walked on 2026-11-01 against the dev cloud, with the emulator
-signed into a worktree sandbox's test account (`npm run phone-account`, [Dev app isolation](../guides/dev-app.md#worktree-sandboxes)):
+signed into a worktree sandbox's test account (`npm run phone-account`, [Dev app isolation](../guides/dev-app/worktree-sandboxes.md)):
 the sandbox computer in the account, Ask for access approved on the computer, *Revoke this phone's access* (the cloud
 grant is revoked, the card goes back to *Ask for access*), and an older copy of the computer shown as such. Push delivery was walked on 2026-11-01: a debug build with Firebase
 (`-PcodyncGoogleServicesFile=<google-services.json>`) on the Google APIs emulator, killed, got a bot's
@@ -97,13 +97,13 @@ device acceptance, and the account flows on main (they were walked on dev; main 
   [memory](../features/context-and-memory.md) can take a document pasted there as the user's own words; text shared
   from another app is sent as `pasted` on both.
 - **On-device voice**: languages other than English need Android 13+ and Android's on-device
-  recognizer; it never falls back to online recognition (iOS may use Apple's servers).
+  recognizer; it never falls back to online recognition (nor does the iPhone).
 - **Jump to latest** is an opaque disc: it sits in the scrolling content, so there's no blur under it.
-- **Dictation on device** stops at a pause, like the iPhone's; Android's recognizer runs on the phone where it can (it tries the phone's own speech service once when that one lacks the language), otherwise the phone's own speech service.
+- **Dictation on device** stops at a pause, where the iPhone's goes on until its stop; Android's recognizer runs on the phone where it can (it tries the phone's own speech service once when that one lacks the language), otherwise the phone's own speech service.
 
 ## Before a Play release
 
-Set up on 2026-10-24 ([Android releases](../guides/development.md#android-releases-google-play)): the
+Set up on 2026-10-24 ([Android releases](../guides/development/phone-releases.md#android-releases-google-play)): the
 Play Console app with every App content declaration (Data safety included), the store listing in
 en-US and zh-TW, the upload key and Play App Signing, the `codync-play` publisher, Firebase and the
 relay's `FCM_SERVICE_ACCOUNT`, Clerk's Android redirects, and 2.24.0 on internal testing

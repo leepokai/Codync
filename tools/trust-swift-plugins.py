@@ -63,7 +63,7 @@ def trust(reviewed, path):
 
 
 def main():
-    reviewed = json.loads(REVIEWED.read_text())  # tools/check-swift-pins.py checks what it holds.
+    reviewed = json.loads(REVIEWED.read_text())  # tools/check-pins.py checks what it holds.
     path = store(xcode_home())
     try:
         trust(reviewed, path)

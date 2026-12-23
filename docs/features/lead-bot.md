@@ -53,7 +53,7 @@ initiative instead of waiting to be asked. Everything about it lives in the host
   cancelled while the lead has **Hold background work near usage limit** on and its agent is past that percent
   (`usage::background_waits`, 75% unless moved, read as [the usage guard](work.md#the-usage-guard) reads it; one of the
   bot's [usage brakes](usage-limits.md#usage-brakes), off by default; `background_waited` `work: check_in`), so it
-  needn't spend the user's last usage, and always on a [worktree's sandbox](../guides/dev-app.md#worktree-sandboxes).
+  needn't spend the user's last usage, and always on a [worktree's sandbox](../guides/dev-app/worktree-sandboxes.md).
   Test runs still run.
 - **It speaks first on a call.** When a call's audio is first live (the moment `voice_call_started` is counted),
   the iPhone, Android and desktop apps send `callStarted {botId, callId}` once per call (an engine switch doesn't send it

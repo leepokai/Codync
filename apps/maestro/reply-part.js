@@ -31,9 +31,9 @@ if (typeof CLEANUP !== 'undefined') {
   for (const text of ['hello', 'alpha beta gamma']) {
     asked = api('send', { botId: bot.id, text }).entry
     answered = false
-    for (let tries = 0; tries < 100 && !answered; tries++) {
+    for (let tries = 0; tries < 300 && !answered; tries++) {
       const until = Date.now() + 100
-      while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 10 s
+      while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 30 s
       answered = api('history', { botId: bot.id, limit: 5 }).entries.some((e) => e.data.final && e.data.text.endsWith(text))
     }
     if (!answered) break

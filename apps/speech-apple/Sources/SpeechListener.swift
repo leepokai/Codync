@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+let log = Logger(subsystem: "com.pokai.Codync", category: "Speech")
 
 /// Turns sound into words as they're said. The client owns the microphone and hands over what it hears (`MicTap`), so a
 /// recording does as well. Speech is heard in stretches: one ends at the pause a call sends after, or, without a pause
@@ -109,16 +112,16 @@ public final class SpeechListener {
 
     /// Recognizes `stretch` to its end. A recognition that stops before it keeps its words, and another goes on after them.
     private func follow(_ stretch: Stretch) async {
-        var before = ""
-        repeat {
+        var said = ""
+        while true {
             let startedAt = clock
-            let words = await words(of: stretch, after: before)
+            said = await words(of: stretch, after: said)
             guard !isClosed else { return }
-            if !stretch.isOver, failures.stopped(after: clock - startedAt) { return fail(.recognition) }
-            before = words
-            if !stretch.isOver { stretch.reopen() }
-        } while !stretch.isOver
-        if !before.isEmpty { onEvent(.said(before)) }
+            if stretch.isOver { break }
+            if failures.stopped(after: clock - startedAt) { return fail(.recognition) }
+            stretch.reopen()
+        }
+        if !said.isEmpty { onEvent(.said(said)) }
     }
 
     /// One recognition of `stretch`, its words after those `before` it.

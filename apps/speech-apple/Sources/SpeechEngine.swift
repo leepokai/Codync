@@ -1,5 +1,5 @@
 /// Which of Apple's recognizers hears the words. The raw values are the names analytics and the Mac's speech helper use.
-public enum SpeechEngine: String, Sendable, CaseIterable {
+public enum SpeechEngine: String, Sendable {
     /// `SpeechTranscriber`: the newest model, for the languages and devices it has.
     case speechTranscriber = "speech_transcriber"
     /// `DictationTranscriber`: the system dictation's models, for the languages `SpeechTranscriber` lacks.
@@ -9,7 +9,7 @@ public enum SpeechEngine: String, Sendable, CaseIterable {
 }
 
 /// Why on-device speech couldn't start, or gave up. The raw values are the names analytics and the Mac's speech helper use.
-public enum SpeechFailure: String, Error, Sendable, CaseIterable {
+public enum SpeechFailure: String, Error, Sendable {
     /// The user doesn't let the app use the microphone.
     case microphoneAccess = "microphone_access"
     /// There's no microphone to use right now.

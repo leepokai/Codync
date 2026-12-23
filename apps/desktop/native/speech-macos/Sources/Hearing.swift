@@ -3,7 +3,7 @@ import CodyncSpeech
 import Foundation
 
 /// One dictation, or a call's listening from one reply to the next: the user's permission, the language and its model,
-/// then the microphone, whose words it writes as events (apps/desktop/src/shared/ipc.ts, `SpeechEvent`):
+/// then the microphone, whose words it writes as events (apps/desktop/src/shared/speech.ts, `SpeechEvent`):
 ///   {"type":"preparing","engine":"speech_transcriber","language":"zh-TW","share":0.42}  the model is on its way; no
 ///                                          share until that's known
 ///   {"type":"started","engine":"speech_transcriber"}    what's said is heard from here on

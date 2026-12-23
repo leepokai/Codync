@@ -9,14 +9,9 @@ public struct SpeechLanguage: Equatable, Sendable {
     /// The locale the recognizer is asked for.
     public let locale: Locale
     let script: SpeechScript?
+}
 
-    init(id: String, engine: SpeechEngine, locale: Locale, script: SpeechScript?) {
-        self.id = id
-        self.engine = engine
-        self.locale = locale
-        self.script = script
-    }
-
+extension SpeechLanguage {
     /// One whose words are shown as the recognizer writes them.
     public init(id: String, engine: SpeechEngine) {
         self.init(id: id, engine: engine, locale: Locale(identifier: id), script: nil)

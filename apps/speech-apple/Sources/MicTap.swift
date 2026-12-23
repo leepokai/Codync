@@ -1,7 +1,4 @@
 @preconcurrency import AVFoundation
-import os
-
-let log = Logger(subsystem: "com.pokai.Codync", category: "Speech")
 
 /// The microphone's sound as speech recognition takes it, here and at the providers: 16 kHz mono PCM16.
 public enum MicTap {

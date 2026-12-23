@@ -63,7 +63,9 @@ import com.codync.android.design.*
             .clip(CircleShape).background(Palette.field).padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (capsule.failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
-            ConversationSide(conversation?.otherSide(entries, owner), conversation, state)
+            conversation?.otherSide(entries, owner)?.let { side ->
+                state.bots.firstOrNull { it.id == conversation.sideBot(side) }?.let { BotAvatar(it, state.bots, 18.dp) }
+            }
             lead?.let { Text(it, style = Type.footnote, color = quiet, maxLines = 1) }
             // Too long for its line, what it was about gives way first, then the name; what follows them is never cut.
             val who = buildAnnotatedString {
@@ -89,13 +91,6 @@ import com.codync.android.design.*
 
 /** Between the capsule's words inside one text, as wide as the row's own gap (half an em). */
 private const val GAP = "\u2002"
-
-/** The face of a side: a bot's avatar, a thread's mark, nothing for one that isn't on this computer. */
-@Composable private fun ConversationSide(id: String?, conversation: Bot?, state: AppState) {
-    val bot = state.bots.firstOrNull { it.id == id }
-    if (bot != null) BotAvatar(bot, state.bots, 18.dp)
-    else if (conversation?.conversation?.threads.orEmpty().any { it.id == id }) Symbol("text.bubble", size = 12.dp, tint = Palette.secondary)
-}
 
 /** A level as a symbol and one word, in quiet ink. */
 @Composable internal fun HeldLevelMark(level: HeldLevel) {

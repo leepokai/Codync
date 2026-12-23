@@ -232,7 +232,7 @@ test('held to Ask, a settled conversation says so on its capsule, its page and b
     await link.click()
     const panel = page.locator('.details-panel .side-chat')
     const header = panel.locator('.conversation-header')
-    await expect(header).toHaveText(`${sender} ⇄ ${receiver}Ask`)
+    await expect(header).toHaveText(`${sender}⇄${receiver}Ask`)
     // Both sides settled on one exchange: what it was about once, then each side's conclusion and whose words it was held for.
     const card = panel.locator('.round-report')
     await expect(card).toHaveCount(1)
@@ -242,7 +242,7 @@ test('held to Ask, a settled conversation says so on its capsule, its page and b
     await page.screenshot({ path: test.info().outputPath('held-page.png'), animations: 'disabled' })
     // Allow, the normal level, is never written out.
     await api(page, 'setAccessRules', { local: 'allow' })
-    await expect(header).toHaveText(`${sender} ⇄ ${receiver}`)
+    await expect(header).toHaveText(`${sender}⇄${receiver}`)
   } finally {
     await api(page, 'setAccessRules', { local: before ?? 'allow' }).catch(() => {})
     await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})

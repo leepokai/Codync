@@ -10,7 +10,7 @@ use super::super::l10n::{self, tr};
 use super::super::md::{truncate, width as w};
 use super::avatar::avatar;
 use super::buffer::{fill, hline, put, put_line, restyle, rput, u};
-use super::conversation::held_word;
+use super::conversation::{held_word, title};
 use super::queue::queue_band;
 use super::set_cursor;
 use super::style::{rgb, spin, theme};
@@ -51,7 +51,7 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let held_label = held.map(|level| format!(" {} ", tr(level)));
     let held_width = held_label.as_deref().map_or(0, |label| u(w(label)) + 2);
     let name_room = if b.conversation { sx.saturating_sub(x + 5 + held_width) } else { r.width / 3 };
-    x = put(buf, x + 3, r.y, name_room, &truncate(&b.name, usize::from(name_room)), t.bold) + 2;
+    x = put(buf, x + 3, r.y, name_room, &title(app, &b, usize::from(name_room)), t.bold) + 2;
     let room = sx.saturating_sub(x + 2);
     if b.conversation {
         if let Some(label) = held_label {
@@ -534,6 +534,18 @@ mod tests {
             let waits = title(width, "ask", "needsYou");
             assert!(waits.ends_with("◆ needs you"), "nothing covers how it stands, at {width}: {waits}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_conversations_two_sides_get_as_much_room_each() {
+        use crate::tui::app::{Msg, test_app};
+        use serde_json::json;
+        let mut app = test_app();
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "An old name", "kind": "group",
+            "members": ["t1", "t2"], "conversation": {"counterparts": {"t2": "Remove the full conversation", "t1": "Docs"}}}})));
+        let named = |room| title(&app, &app.bots["c"], room);
+        assert_eq!(named(60), "Remove the full conversation ⇄ Docs");
+        assert_eq!(named(20), "Remove the f… ⇄ Docs", "a short name leaves the rest to the other");
     }
 
     #[test]

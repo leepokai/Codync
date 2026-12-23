@@ -18,8 +18,8 @@ pub(crate) fn card(permission: &Permission, title: &str, cwd: &str, held: Access
 }
 
 /// Completes `card` with the request of `tool`: its own text (`detail`), each file's change (`diffs`) and its whole
-/// `arguments` without what another part already says (its `input` stays a step's, which older apps read). What the agent left out of the request comes from the entry of the
-/// `running` call. Whether some of it didn't fit.
+/// `arguments` without what another part already says (its `input` stays a step's, which older apps read). What the
+/// agent left out of the request comes from the entry of the `running` call. Whether some of it didn't fit.
 pub(super) fn complete(card: &mut Value, tool: &ToolCall, running: Option<&Value>) -> bool {
     if calls(card, "chat", Some("report_conclusion")) {
         return false;

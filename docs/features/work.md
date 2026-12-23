@@ -605,7 +605,7 @@ A working task's thread is always in one **phase** (`chat/work/phase.rs`, [plan]
 which says whose move it is (`next`). The host derives it each time it is read from the thread's runtime, the first
 that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`user`: a card or a sign-in, runtime
 `needsYou`; `chat`: its `send_message` to `coordinator` question waits for the bot's answer; `resend`: its turn waits for a usage limit's reset or
-the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs), then `awaiting`
+the network), `turn` (a turn or a compaction runs, or a message waits for one), `background` (work its turn left runs), then `awaiting`
 with `bot`: a thread between turns waits for another bot's answer to its `send_message` to `bot:<id>`. The wire row
 carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `otherBot` | `host`), additive; `work_status` too. Every client
 shows it as the working task's line, between turns: **In the background**, **Needs you**, **Waiting for the chat's

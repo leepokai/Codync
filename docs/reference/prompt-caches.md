@@ -80,6 +80,10 @@ prices, and no provider's figure: it backs the numbers above and no rule reads i
 - For threads it pays only while they wait for their own work in the background, most of their idle time: they are
   compacted [beside it](../features/context-and-memory/compact-beside-work.md). The rest would have saved about $6.50 a
   week for some 300 summaries, nine in ten of them for a thread nobody opened again.
+- From the same logs, not in `measured`: a wait for background work past an hour had the conversation written again,
+  $51.52 a week. Compacted from 100K on, those waits cost $25.27, and the calls after them $34.54 less, as they carry
+  less. From 200K: $29.82 and $27.73. A keep-warm request every 55 minutes would have cost $4.35, with no later call
+  cheaper.
 
 ## The file
 

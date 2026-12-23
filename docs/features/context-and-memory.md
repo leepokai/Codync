@@ -439,7 +439,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
      hidden turn, dreaming first: `/compact <keep-list>` for Claude, `/compact` for Codex (whose keep-list is its
      `CODEX_CONFIG` `compact_prompt`), another agent's the one it lists (`/compact`, `/compress`;
      `codync_agent::compaction::command`);
-  2. the agent stops, always;
+  2. the agent stops, unless it runs work;
   3. its next start takes the current launch settings and reopens the session, `session/resume` first
      (`Capabilities::reopen`), with the current servers; the session's instruction snapshot is rendered anew
      (`chat::context::rebase`: taken on the agent's system channel as it starts, else the next message's replacing
@@ -450,7 +450,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   recap of the chat (`Change::Rebase`, kept across a host restart). An agent that can't reopen a session (neither
   `session/resume` nor `session/load`) keeps its process after the compaction, and what changed goes on as warm
   patches; the condition doesn't run for it. The agent's own compaction, at its limit or
-  [at rest](#a-compaction-at-rest), is not a rebase: it keeps its process and session as before. The user's own
+  [at rest](#a-compaction-at-rest), is not a rebase: it keeps its process and session. The user's own
   `/compact` doesn't count toward the loop guard (its notice says `byHost: false`). The keep-list is also in the opening. It is one text for every agent
   (`chat::context::keep_list`): codync-mem's `KEEP` (what a summary keeps), then a sentence naming the
   tags whose content Codync gives again after a summary (`codync_instructions`, the profiles, `bot_skills`,

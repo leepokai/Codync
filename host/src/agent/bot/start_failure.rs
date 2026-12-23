@@ -16,6 +16,8 @@ pub enum StartKind {
     /// The agent refused an option of the bot's model (an effort level it doesn't have) (`option_refused`). Like a
     /// refused model, it moves the turn on to the next agent.
     OptionRefused,
+    /// The folder the agent was to start in does not exist (`missing_folder`).
+    MissingFolder,
 }
 
 impl StartKind {
@@ -27,6 +29,7 @@ impl StartKind {
             Self::NotRunning => "not_running",
             Self::NoneStarted => "none_started",
             Self::OptionRefused => "option_refused",
+            Self::MissingFolder => "missing_folder",
         }
     }
 }

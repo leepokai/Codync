@@ -2,7 +2,7 @@
 
 use super::sources::{self, Begin};
 use super::tasks::{self, Kind, Setup, Source, Status, Task};
-use super::worktree::{self, Place, Worktree};
+use super::worktree::{self, Left, Place, Worktree};
 use super::{Outcome, finished, of, prompts};
 use crate::LockExt;
 use crate::agent::fallback;
@@ -165,9 +165,11 @@ fn in_line(ahead: &mut usize) -> Standing {
     Standing::Wait(if *ahead == 1 { Wait::Next } else { Wait::Behind { ahead: *ahead - 1 } })
 }
 
-/// Whether waiting `task` can't start now: its source holds it, or the worktree it had is still being looked over.
+/// Whether waiting `task` can't start now: its source holds it, or the worktree it had is still being looked over or
+/// removed.
 pub(super) fn held(hub: &Hub, task: &Task) -> bool {
-    sources::held(hub, task) || task.worktree.as_ref().is_some_and(|w| w.left == worktree::Left::Settling)
+    sources::held(hub, task)
+        || task.worktree.as_ref().is_some_and(|w| matches!(w.left, Left::Settling | Left::Removing))
 }
 
 /// Whether the turn `id`'s status still shows has ended: `over`'s, whose end this pass looks from, or one whose own
@@ -428,13 +430,14 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
         let inherited = before.filter(|_| matches!(standing, Standing::Join(_))).and_then(|before| {
             let handed = worktree::hand_on(&mut tasks[before].worktree);
             if handed.is_none() {
-                plan.gone.extend(tasks[before].worktree.clone().filter(|w| w.left == worktree::Left::Gone));
+                plan.gone.extend(tasks[before].worktree.clone().filter(|w| w.left == Left::Gone));
             }
             handed
         });
         // The project the work it follows was in: a task that goes on doesn't carry one of its own.
         let folder = inherited.as_ref().map(|w| w.path.clone()).or_else(|| before.map(|b| tasks[b].folder(cfg)));
         let setup = before.map(|b| tasks[b].setup.clone());
+        let left = before.and_then(|b| tasks[b].worktree.clone());
         let task = &mut tasks[at];
         task.status = Status::Working;
         task.started_at = Some(now_ms());
@@ -446,7 +449,8 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             // Its actor moves there at the turn's start (`Actor::leave_gone_folder`).
             if let Some(mut row) = hub.store.bot(&thread)?.map(|row| row.config) {
                 let folder = folder.unwrap_or_else(|| task.folder(cfg));
-                super::thread::back_to_folder(hub, folder, &mut row)?;
+                let leaves = left.is_some_and(|w| w.leaves(&row.cwd));
+                super::thread::back_to_folder(hub, folder, &mut row, leaves)?;
             }
             plan.join.push((thread, task.clone()));
         } else {

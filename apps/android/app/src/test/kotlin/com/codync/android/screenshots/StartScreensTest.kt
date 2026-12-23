@@ -65,7 +65,7 @@ class StartScreensTest : Screens() {
     }
 
     private fun signedIn(app: AccountContext) = app.copy(withoutAccount = false, account = app.account.copy(userId = "user-1", multiple = true,
-        accounts = listOf(SavedAccount("user-1", "session-1", "sam@example.com", null), SavedAccount("user-2", "session-2", "work@example.com", null))))
+        accounts = listOf(SavedAccount("user-1", "session-1", "Personal", null), SavedAccount("user-2", "session-2", "Work", null))))
 
     private fun choosing(app: AccountContext) = signedIn(app).copy(cloudLoaded = true, cloudOffer = offer(), cloudComputers =
         Story.computers().map { CloudComputer(it.id, it.name, "", platform = "macos", online = true) })
@@ -76,8 +76,8 @@ class StartScreensTest : Screens() {
             CloudComputer("office", "Office", "", platform = "linux", online = true, access = "granted"),
             CloudComputer("before", "Mac mini", "", platform = "macos", online = false, lastSeenAt = Story.now - 5 * 86_400_000),
             CloudComputer("cloud-1", "Cloud computer", "", platform = "linux", online = false, cloud = CloudPlacement("example", "Example Cloud", "Frankfurt", "stopped"))),
-        access = mapOf(STUDIO to AccessTicket("request-1", Story.now + 600_000, "123456", STUDIO, "")),
-        addingToAccount = mapOf(Story.computers().first().id to "654321"))
+        access = mapOf(STUDIO to AccessTicket("request-1", Story.now + 600_000, "••••••", STUDIO, "")),
+        addingToAccount = mapOf(Story.computers().first().id to "••••••"))
 
     private fun offer(vararg machines: CloudMachine) = CloudOffer(machines.toList(), available = true, providers = listOf(
         CloudProvider("example", "Example Cloud", "Frankfurt", "ex_…", CloudKeySetup(KEYS, "example login\nexample keys create --name codync"), CloudCredential("ex_…9abc"),

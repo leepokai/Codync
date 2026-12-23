@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { animationsDone, api, attach, openDetails, sandbox, setPref, setViewport, typeMessage, workBot } from './sandbox.ts'
+import { animationsDone, api, attach, openDetails, sandbox, setPref, setViewport, shoot, typeMessage, workBot } from './sandbox.ts'
 
 // A scripted agent that, for `MESSAGE <bot id>|<request>`, asks that bot with send_message.
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/work_agent.py')
@@ -330,6 +330,58 @@ test("while a bot answers in a conversation, its Details list the conversation u
       await api(page, 'stop', { botId }).catch(() => {})
       await api(page, 'deleteBot', { botId }).catch(() => {})
     }
+    await browser.close()
+  }
+})
+
+test('a passed message ends normally and a stopped conversation reads Stopped, neither red Failed', async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const [sender, passPeer, stopPeer] = [`Pass sender ${stamp}`, `Pass peer ${stamp}`, `Stop peer ${stamp}`]
+  const bots: string[] = []
+  const conversations: string[] = []
+  const working = async (botId: string) =>
+    (await api<{ bot: { groupChats?: { group: string }[] } }>(page, 'updateBot', { id: botId })).bot.groupChats ?? []
+  try {
+    await setPref(page, 'appLanguage', 'en')
+    await page.reload()
+    for (const name of [sender, passPeer, stopPeer]) bots.push((await workBot(page, name)).id)
+    const [senderId, passId, stopId] = bots
+    await page.locator('.roster-row', { hasText: sender }).click()
+
+    // Case 1: recipient passes — ends normally, never red Failed.
+    await api(page, 'send', { botId: senderId, text: `MESSAGE ${passId}|PASS FYI no reply needed` })
+    const passCapsule = page.locator('.transcript .conversation-capsule', { hasText: passPeer })
+    await expect(passCapsule).toBeVisible({ timeout: 30_000 })
+    await expect(passCapsule.locator('.thinking-orb')).toHaveCount(0, { timeout: 30_000 })
+    await expect(passCapsule).not.toHaveClass(/failed/)
+    await expect(passCapsule).not.toContainText('Failed')
+
+    // Case 2: conversation is stopped while the recipient works — quiet Stopped, never red Failed.
+    await api(page, 'send', { botId: senderId, text: `MESSAGE ${stopId}|PAUSE:stop hold on` })
+    await expect.poll(async () => (await working(stopId)).length, { timeout: 30_000 }).toBe(1)
+    const stopConv = (await working(stopId))[0].group
+    conversations.push(stopConv)
+    await api(page, 'stop', { botId: stopConv })
+    const stopCapsule = page.locator('.transcript .conversation-capsule', { hasText: stopPeer })
+    await expect(stopCapsule).toContainText('Stopped', { timeout: 30_000 })
+    await expect(stopCapsule).not.toHaveClass(/failed/)
+    await expect(stopCapsule).not.toContainText('Failed')
+
+    const history = (await api<{ entries: Entry[] }>(page, 'history', { botId: senderId, limit: 50 })).entries
+    for (const e of history) {
+      const id = e.data.conversation?.id
+      if (id && !conversations.includes(id)) conversations.push(id)
+    }
+    await shoot(page.locator('.transcript-frame').first(), test.info().outputPath('capsule-pass-and-stopped.png'))
+  } finally {
+    for (const botId of [...conversations, ...bots]) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await page.evaluate(() => localStorage.removeItem('appLanguage'))
+    await page.reload()
     await browser.close()
   }
 })

@@ -195,6 +195,9 @@ fn hand_home(hub: &Hub, bot: &str, group: &str, reports: Vec<Report>) {
 
 /// The group's line with how `report`'s task ended, from `bot`.
 fn ended_line(hub: &Hub, bot: &str, group: &str, report: &Report) {
+    if report.stayed_done {
+        return;
+    }
     let Some(from) = super::chats::live(hub, group, bot) else { return };
     let (line, result) = match &report.outcome {
         Ok(text) => (super::work::Line::Done, text),
@@ -215,13 +218,21 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
             let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
             let access =
                 reports.iter().fold(codync_network::Access::Allow, |acc, r| crate::access::stricter(acc, r.access()));
-            let came: Vec<&str> =
-                reports.iter().map(|r| r.outcome.as_ref().unwrap_or_else(|why| why).as_str()).collect();
+            let came: Vec<std::borrow::Cow<'_, str>> = reports
+                .iter()
+                .map(|r| {
+                    if r.stayed_done {
+                        std::borrow::Cow::Owned(work::report_words(r))
+                    } else {
+                        std::borrow::Cow::Borrowed(r.outcome.as_ref().unwrap_or_else(|why| why).as_str())
+                    }
+                })
+                .collect();
             let mut asked = Asked::of(TurnKind::Report, Some(work::report_prompt(reports)), hops);
             asked.hold = team::Hold::message(access);
             asked.fallback = Some(came.join("\n\n")).filter(|text| !text.is_empty());
             asked.title = reports.last().map(|report| report.title.clone());
-            asked.failed = reports.last().is_some_and(|report| report.outcome.is_err());
+            asked.failed = reports.last().is_some_and(|report| report.outcome.is_err() && !report.stayed_done);
             Some(asked)
         }
         Why::FollowUp(id) => hub.routines.begin_follow_up(hub, &speak.member, id)?.map(Asked::follow_up),
@@ -428,6 +439,7 @@ mod tests {
             worktree: None,
             told: vec![],
             level: None,
+            stayed_done: false,
         };
         let (done, cut) = (Ok("exported"), Err("its agent stopped"));
         for (outcomes, failed) in
@@ -437,5 +449,11 @@ mod tests {
             let asked = asked(&hub, &Speak { member: "a".into(), why }).expect("read").expect("a turn");
             assert_eq!(asked.failed, failed, "{outcomes:?}");
         }
+        let mut stayed = report(Err("folder /gone does not exist"));
+        stayed.stayed_done = true;
+        let asked =
+            asked(&hub, &Speak { member: "a".into(), why: Why::Reports(vec![stayed]) }).expect("read").expect("a turn");
+        assert!(!asked.failed, "a failed resume of a done task does not mark the card failed");
+        assert!(asked.fallback.as_deref().is_some_and(|s| s.contains("/gone") && s.contains("still done")));
     }
 }

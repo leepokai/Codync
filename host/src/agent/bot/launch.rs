@@ -283,6 +283,12 @@ pub(crate) async fn start_agent(
     background: Background,
 ) -> Result<Conn> {
     crate::agent::shim::cleared().await;
+    if !cwd.is_empty() && !tokio::fs::metadata(cwd).await.is_ok_and(|meta| meta.is_dir()) {
+        return Err(super::StartFailure::error(
+            super::StartKind::MissingFolder,
+            format!("folder {cwd} does not exist"),
+        ));
+    }
     let turn = acp::first_session::turn(backend).await;
     let (acp, mut rx) = match crate::agent::shim::shim() {
         Some(shim) => Acp::spawn_shimmed(command, cwd, env, shim).await?,
@@ -855,5 +861,28 @@ mod tests {
         assert!(claude_options(&cfg, false)["extraArgs"].get("include-hook-events").is_none());
         cfg.project_settings = Some(crate::store::ProjectChoice { project: "/code/app".into(), on: true });
         assert_eq!(claude_options(&cfg, false)["extraArgs"].get("include-hook-events"), Some(&Value::Null));
+    }
+
+    #[tokio::test]
+    async fn start_agent_reports_a_missing_folder_in_plain_words() {
+        let missing = std::env::temp_dir().join(format!("codync-missing-{}", uuid::Uuid::new_v4()));
+        let missing_str = missing.to_string_lossy().into_owned();
+        let Err(err) = start_agent(
+            "claude",
+            Server::Custom,
+            "echo hi",
+            &missing_str,
+            &[],
+            Duration::from_secs(5),
+            Background::Unreported,
+        )
+        .await
+        else {
+            panic!("missing folder must fail to start");
+        };
+        let failure = err.downcast_ref::<super::super::StartFailure>().expect("StartFailure");
+        assert_eq!(failure.kind, super::super::StartKind::MissingFolder);
+        assert_eq!(failure.kind.category(), "missing_folder");
+        assert!(format!("{err:#}").contains(&missing_str), "{err:#}");
     }
 }

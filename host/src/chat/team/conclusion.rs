@@ -461,7 +461,7 @@ pub fn report_home(hub: &Hub, bot: &str, conversation: Option<&str>, report: &wo
         text: truncate(&work::report_words(report), MAX_BYTES),
         level: Level::of(report.access()),
         work: true,
-        failed: report.outcome.is_err(),
+        failed: report.outcome.is_err() && !report.stayed_done,
         hops: report.hops,
     };
     comes_home(hub, bot, &report.task, &conclusion)
@@ -936,6 +936,7 @@ mod tests {
             worktree: None,
             told: Vec::new(),
             level: Some(Level::Ask),
+            stayed_done: false,
         };
         assert!(report_home(&hub, "b1", None, &report));
         let shown = hub.store.history("b1", i64::MAX, 10).expect("read");
@@ -1222,6 +1223,7 @@ mod tests {
             worktree: None,
             told: Vec::new(),
             level: None,
+            stayed_done: false,
         };
         task("done", json!(report));
         assert!(take(&hub, "a").is_none(), "the report is on its way");

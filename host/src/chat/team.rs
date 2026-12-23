@@ -44,6 +44,8 @@ const MAX_MESSAGE_BYTES: usize = 32_000;
 const REQUEST_QUOTE_BYTES: usize = 1000;
 /// How a request the recipient's user stopped ends, for a sender that isn't on this computer.
 const STOPPED: &str = "Stopped by the user before finishing. Partial work may have happened.";
+/// How a request the recipient passed on (`(pass)`) ends, for a sender that isn't on this computer.
+const NOTHING_TO_ADD: &str = "The other side had nothing to add.";
 
 pub const INSTRUCTIONS: &str = "Use list_bots to find the user's other Codync bots: on this computer and, when it is \
 in a network, on the user's other computers (their ids are name@computer). When you don't know who can help, search \
@@ -90,10 +92,6 @@ pub mod no_reply {
         anyhow!("recipient did not finish ({why}); partial work may have happened")
     }
 
-    pub fn no_text() -> Error {
-        anyhow!("recipient finished without a text reply")
-    }
-
     pub fn not_started(why: impl std::fmt::Display) -> Error {
         anyhow!("couldn't start recipient: {why}")
     }
@@ -136,6 +134,11 @@ impl BotRequest {
     pub fn complete(mut self, text: &str, shown: bool, held: Access) {
         let answer = conclusion::outward(text);
         self.lifetime.end(&End::Replied { text: &answer, shown, held }, "reply");
+    }
+
+    /// Ends normally when the recipient had nothing to add (`(pass)`): not a failure.
+    pub fn pass(mut self) {
+        self.lifetime.end(&End::Passed, "passed");
     }
 
     pub fn fail(mut self, error: &anyhow::Error) {
@@ -226,11 +229,17 @@ impl BotReply {
     pub fn words(&self) -> String {
         let (name, id, quote) = (&self.from_name, &self.request_id, &self.quote);
         match (self.via, &self.outcome) {
+            (Via::ToBot, Ok(text)) if text.is_empty() => {
+                format!("{name} had nothing to add to your send_message request {id} (\"{quote}\").")
+            }
             (Via::ToBot, Ok(text)) => {
                 format!("{name} replied to your send_message request {id} (\"{quote}\"):\n\n{text}")
             }
             (Via::ToBot, Err(detail)) => {
                 format!("{name} couldn't finish your send_message request {id} (\"{quote}\"): {detail}")
+            }
+            (Via::TellThread, Ok(text)) if text.is_empty() => {
+                format!("{name} had nothing to add to your message (\"{quote}\").")
             }
             (Via::TellThread, Ok(text)) => format!("{name} answered your message (\"{quote}\"):\n\n{text}"),
             (Via::TellThread, Err(detail)) => format!("{name} couldn't answer your message (\"{quote}\"): {detail}"),
@@ -242,6 +251,9 @@ impl BotReply {
         let (name, id, quote) = (&self.from_name, &self.request_id, &self.quote);
         let reply = Element::new(Tag::BotReply).attr("from", name).attr("request", id);
         match &self.outcome {
+            Ok(text) if text.is_empty() => reply
+                .attr("outcome", Outcome::Replied)
+                .data(&format!("{name} had nothing to add to your send_message request {id} (\"{quote}\").")),
             Ok(text) => reply
                 .attr("outcome", Outcome::Replied)
                 .data(&format!("{name} replied to your send_message request {id} (\"{quote}\"):"))
@@ -521,8 +533,10 @@ impl MessageLifetime {
         };
         let outcome = match end {
             End::Replied { text, .. } => Ok(truncate(text, MAX_MESSAGE_BYTES)),
+            End::Passed => Ok(String::new()),
             End::Failed(why) | End::Cancelled(why) => Err((*why).to_owned()),
         };
+        let passed = matches!(end, End::Passed);
         let cancelled = matches!(end, End::Cancelled(_));
         match &self.back {
             Back::Local { sender, origin, asker } => {
@@ -542,9 +556,15 @@ impl MessageLifetime {
                 send_reply(&self.hub, sender, origin, asker.as_ref(), reply);
             }
             Back::Remote(to) if cancelled => remote::cancelled(&self.hub, to, self.hops),
-            Back::Remote(to) => remote::answer(&self.hub, to, &outcome, self.hops),
+            Back::Remote(to) => {
+                let answer = if passed { Ok(NOTHING_TO_ADD.to_owned()) } else { outcome };
+                remote::answer(&self.hub, to, &answer, self.hops);
+            }
             Back::Assistant { request } if cancelled => assistant::cancelled(&self.hub, request),
-            Back::Assistant { request } => assistant::answered(&self.hub, request, outcome),
+            Back::Assistant { request } => {
+                let answer = if passed { Ok(NOTHING_TO_ADD.to_owned()) } else { outcome };
+                assistant::answered(&self.hub, request, answer);
+            }
         }
     }
 }

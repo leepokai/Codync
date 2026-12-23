@@ -93,6 +93,8 @@ schemes:
         Screenshots: [test]
     test:
       config: DevDebug
+      # The app takes the pictures itself: no film of the screen beside them.
+      captureScreenshotsAutomatically: false
       targets:
         - Screenshots
   Screen:

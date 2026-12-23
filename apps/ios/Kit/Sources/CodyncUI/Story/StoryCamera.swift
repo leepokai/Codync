@@ -1,6 +1,7 @@
 #if DEBUG
 import notify
 import UIKit
+import UserNotifications
 import WebKit
 
 /// Takes the pictures of a `UIStory` run when its UI test asks for one (apps/ios-screenshots). The app draws its own
@@ -45,6 +46,7 @@ enum StoryCamera {
     private static func answer(_ request: Request, folder: URL, reopen: () -> AccountStore) async throws {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
               let window = scene.keyWindow ?? scene.windows.first else { return UIStory.report("No picture: the app has no window") }
+        guard purgeRenderServer != nil else { return UIStory.report("No picture: this iOS has no CARenderServerPurgeServer") }
         switch request {
         case .reopen, .new:
             UIStory.phone = request == .new ? .new : .paired
@@ -54,33 +56,43 @@ enum StoryCamera {
             while !accounts.computersBehind.isEmpty { try await nextFrame() }
         case .page:
             let normal = window.frame.height
-            try await fit(window, atLeast: normal)
+            var picture: UIImage
+            _ = try await fit(window, atLeast: normal)
+            // What was still to come may have made the page longer.
+            repeat { picture = try await stillPicture(of: scene) } while try await fit(window, atLeast: normal)
+            try write(picture, to: folder.appending(path: "picture.png"))
             let list = frontList(in: window)
-            var number = 1
-            repeat {
-                try await takePicture(of: scene, to: folder.appending(path: number == 1 ? "picture.png" : "picture-\(number).png"))
+            var number = 2
+            while list?.turnPage() == true {
+                try await write(stillPicture(of: scene), to: folder.appending(path: "picture-\(number).png"))
                 number += 1
-            } while list?.turnPage() == true
+            }
             window.frame.size.height = normal
         case .screen:
-            try await takePicture(of: scene, to: folder.appending(path: "picture.png"))
+            try await write(stillPicture(of: scene), to: folder.appending(path: "picture.png"))
         }
         try await nextFrame()
     }
 
-    /// Makes `window` as tall as the page in front is long, so nothing of it is left to scroll to.
-    private static func fit(_ window: UIWindow, atLeast normal: CGFloat) async throws {
+    /// Makes `window` as tall as the page in front is long, so nothing of it is left to scroll to; false when it was.
+    private static func fit(_ window: UIWindow, atLeast normal: CGFloat) async throws -> Bool {
+        let before = window.frame.height
         // Rows are measured as they come in, so the length is only known once they are all there.
         for _ in 0..<10 {
-            guard let list = frontList(in: window) else { return }
+            guard let list = frontList(in: window) else { break }
             let (seen, was) = (list.bounds.height, window.frame.height)
-            let length = min(max(was + list.hiddenHeight.rounded(.up), normal), tallest)
-            guard length != was else { return }
+            // A hair over is only how its rows were added up.
+            let length = min(max(was + (list.hiddenHeight - 0.01).rounded(.up), normal), tallest)
+            guard length != was else { break }
             window.frame.size.height = length
             try await nextFrame()
             // A sheet of a set height doesn't grow with its window.
-            guard list.bounds.height != seen else { return window.frame.size.height = normal }
+            if list.bounds.height == seen {
+                window.frame.size.height = normal
+                break
+            }
         }
+        return window.frame.height != before
     }
 
     /// The tallest vertical scroll view of the page or sheet in front.
@@ -92,7 +104,9 @@ enum StoryCamera {
     }
 
     /// The picture of the windows once nothing on them moves.
-    private static func takePicture(of scene: UIWindowScene, to file: URL) async throws {
+    private static func stillPicture(of scene: UIWindowScene) async throws -> UIImage {
+        // iOS answers in turn: once it has said this, it has also answered the page that asked before.
+        _ = await UNUserNotificationCenter.current().notificationSettings()
         var (last, same) = (draw(scene), 1)
         while same < still {
             try await nextFrame()
@@ -100,7 +114,11 @@ enum StoryCamera {
             same = next.isSame(as: last) && scene.windows.flatMap({ $0.descendants(WKWebView.self) }).allSatisfy(isShown) ? same + 1 : 1
             last = next
         }
-        try last.pngData()?.write(to: file, options: .atomic)
+        return last
+    }
+
+    private static func write(_ picture: UIImage, to file: URL) throws {
+        try picture.pngData()?.write(to: file, options: .atomic)
     }
 
     private static let shownPages = NSHashTable<WKWebView>.weakObjects()
@@ -111,7 +129,13 @@ enum StoryCamera {
         return shownPages.contains(page)
     }
 
+    /// Has iOS's render server let go of the textures it keeps to draw into. It takes any free one that is large enough,
+    /// and glass comes out a shade different by its size: a picture would show what was on the screen before.
+    private static let purgeRenderServer: (@convention(c) (mach_port_t) -> Void)? = dlsym(dlopen(nil, RTLD_NOW), "CARenderServerPurgeServer")
+        .map { unsafeBitCast($0, to: (@convention(c) (mach_port_t) -> Void).self) }
+
     private static func draw(_ scene: UIWindowScene) -> UIImage {
+        purgeRenderServer?(0)
         let windows = scene.windows.filter { !$0.isHidden }.sorted { $0.windowLevel < $1.windowLevel }
         let bounds = windows.reduce(CGRect.null) { $0.union($1.frame) }
         func image(of draw: () -> Void) -> UIImage {
@@ -130,6 +154,8 @@ enum StoryCamera {
     private static func nextFrame() async throws {
         CATransaction.flush()
         try await Task.sleep(for: .milliseconds(40)) // sleep-ok: how often the waits here look
+        // On a busy Mac what the app has yet to do may wait longer than that: this comes after it.
+        await Task.detached(priority: .low) {}.value
     }
 }
 

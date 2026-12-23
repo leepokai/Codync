@@ -106,6 +106,10 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
 
 ## Where events come from
 
+The desktop and phones report `settings_undo_preserved` when a bot settings form keeps an edit
+undone during a save that the incoming bot would otherwise overwrite. This counts the handled case
+once when the update arrives. It includes no field name or value.
+
 - **Host** (`host/src/analytics.rs`, `analytics/`): `api::dispatch` maps successful API calls to
   events (`analytics::observe_call`), so every client is covered once; a resent message (same
   `clientNonce`) is not counted again. Bot actors report `turn_finished`, `agent_fell_back` (a turn moved on to the bot's next

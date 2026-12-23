@@ -1,9 +1,9 @@
 import { Action, TextInput } from '../../components/Primitives'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
 import { BOT_LEVELS } from '@shared/alerts'
 import { restLine, restOf, threadsOptions, withBackend, withThreadBackend, withThreadSettings } from '@shared/fallbacks'
-import { draftOf, type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
+import { type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
 import { CharacterAvatar } from '../../components/Avatar'
 import { CardSection, ChoicePicker, DropdownMenu, IconButton, Pill, Spinner, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -21,7 +21,7 @@ import { useModeMenu } from './mode-menu'
 import { loginSeats } from './seats'
 import { AgentStepBanner, FallbacksRow } from './Fallbacks'
 import { AgentStepRow } from './AgentStepRow'
-import { errorText, isValid, lastPathComponent, normalized, useFollowSaved, usePlugins, type Plugins } from './drafts'
+import { errorText, isValid, lastPathComponent, normalized, useAutosavedDraft, useFollowSaved, usePlugins, type Plugins } from './drafts'
 import { FormSheet } from '../marketplace/pieces'
 import { SkillSheet, type SkillRef } from '../marketplace/SkillSheet'
 import { AutoTextArea, AvatarPicker, Field, SwitchRow } from './parts'
@@ -77,30 +77,7 @@ export function BotEditorView({ draft: initial }: { draft: BotDraft }) {
 export function BotSettingsPanel({ botId }: { botId: string }) {
   const store = useStore()
   const plugins = usePlugins(store)
-  const [draft, setDraft] = useState<BotDraft | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const change = useCallback((update: (d: BotDraft) => BotDraft) => setDraft((d) => (d ? update(d) : d)), [])
-
-  useEffect(() => {
-    const bot = store.bots.get(botId)
-    setDraft(bot ? draftOf(bot) : null)
-    // Only a different bot reloads the form; the host's echo of a save must not undo typing.
-  }, [botId])
-  useFollowSaved(store.bots.get(botId), change)
-
-  // Autosave a moment after the last change.
-  useEffect(() => {
-    const bot = store.bots.get(botId)
-    if (!draft || !bot || JSON.stringify(draft) === JSON.stringify(draftOf(bot)) || !isValid(draft)) return
-    const timer = setTimeout(() => {
-      store
-        .save(normalized(draft, bot))
-        .then(() => setError(null))
-        .catch((e: unknown) => setError(errorText(e)))
-    }, 600)
-    return () => clearTimeout(timer)
-  }, [draft])
-
+  const { draft, change, error } = useAutosavedDraft(store, botId)
   return draft ? <BotSettingsForm draft={draft} onChange={change} error={error} plugins={plugins} inspector /> : null
 }
 

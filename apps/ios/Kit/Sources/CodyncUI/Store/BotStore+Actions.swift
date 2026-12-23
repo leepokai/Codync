@@ -180,8 +180,8 @@ extension BotStore {
         }
     }
 
-    /// Sends a queued message now: into the bot's running turn when its agent can take it, else as its next turn. It
-    /// leaves the queue once the computer says so.
+    /// Sends a queued message now, or the answer a choice card waits with: into the bot's running turn when its agent can
+    /// take it, else as its next turn. It leaves the queue, or its card says so no more, once the computer says so.
     /// `thread`: the task's thread the message waits in, not a chat.
     public func steer(_ entry: Entry, in thread: WorkThread? = nil) {
         answer(entry, "steer") { try await $0.steer(botId: thread?.botId ?? entry.botId, entryId: entry.id, taskId: thread?.taskId) }

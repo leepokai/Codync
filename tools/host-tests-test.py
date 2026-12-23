@@ -48,6 +48,8 @@ with tempfile.TemporaryDirectory() as tmp:
     ht.ROOT = pathlib.Path(tmp)
     docs = commit("docs/a.md", "a")
     assert ht.check(docs, base) == 0
+    rules = commit("host/AGENTS.md", "rule")
+    assert ht.check(rules, base) == 0, "agent instructions need no host tests"
     host = commit("host/src/hub.rs", "fn a() {}")
     assert ht.check(host, base) == 1
     ht.record(host)

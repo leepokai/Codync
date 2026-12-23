@@ -35,7 +35,7 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var final: Bool?
     /// user: queued | sent | cancelled | failed, and before the computer has it: sending | waiting (in the relay) | held (on this phone) | delivering · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired
     public var status: String?
-    /// user: taken back while it waited (`unqueue`): it never went out, and no view reads it (`BotStore.chat`).
+    /// user: taken back while it waited (`unqueue`): it never went out, and no view reads it (`Entry.isShown`).
     public var removed: Bool?
     /// user: a queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait.
     public var steering: Bool?
@@ -70,6 +70,9 @@ public struct EntryData: Codable, Hashable, Sendable {
     /// decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too.
     public var ownWords: Bool?
     public var selected: String?
+    /// decision: answered, but the agent hasn't read the answer yet: why (the host's word for it; the card only says
+    /// that it waits).
+    public var answerWaits: String?
     /// decision: the bot's chat answered a thread's card for the user, on their word in their message `message`.
     public var forUser: ForUser?
     /// permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again

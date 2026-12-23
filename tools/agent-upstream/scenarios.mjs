@@ -947,36 +947,48 @@ const usage = {
 };
 
 /** One short turn of an agent aimock can't stand in for (Cursor: `real` in accepted.json), on its real provider and
- * pinned to its cheapest model (accepted.json `model`), since every turn is paid: the reply comes back and the turn
- * completes. Its only scenario: no mocked one runs on a real agent (selection.mjs). */
+ * pinned to a model its plan includes (accepted.json `model`): the reply comes back and the turn completes. The bot
+ * replies with Codync's `send_message`, which Cursor asks about first, so that card is allowed, as a user would. Its
+ * only scenario: no mocked one runs on a real agent (selection.mjs). */
 const realTurn = {
   name: "real-turn",
   real: true,
   agents: ["cursor"],
   async run(t) {
     const { models = [] } = await t.api("agentModels", { backend: t.backend });
-    if (!models.some((m) => m.id === t.model)) throw new Error(`the pinned model ${t.model} is not among ${models.map((m) => m.id).join(", ")}: pin the cheapest in accepted.json`);
+    if (!models.some((m) => m.id === t.model)) throw new Error(`the pinned model ${t.model} is not among ${models.map((m) => m.id).join(", ")}: pin another its plan includes in accepted.json`);
     const bot = await t.bot();
     await t.api("updateBot", { id: bot.id, model: t.model });
-    // Cursor refuses the bot's new folder until it is trusted: the turn ends at its card, which holds the message, and
-    // Trust sends it again on Cursor started with `--trust` (docs/features/folder-trust.md). The model list above ran in
-    // Codync's own probe folder, which needs no card.
-    const first = await t.send(bot.id, "Reply with exactly the word: ok").done;
-    const card = (await t.history(bot.id)).find((e) => e.data?.connectionRequest?.kind === "folderTrust" && e.data.connectionRequest.status === "pending");
-    if (!card) return completedReply(first, await t.history(bot.id));
-    await t.api("answerFolderTrust", { entryId: card.id, trust: true });
-    let reply;
-    await t.until(async () => {
-      const after = (await t.history(bot.id)).filter((e) => e.seq > card.seq);
-      const failure = after.find((e) => e.kind === "notice" && e.data.style === "error");
-      if (failure) throw new Error(`the trusted turn failed: ${failure.data.text}`);
-      reply = after.findLast((e) => e.kind === "agent" && e.data.final)?.data.text;
-      return reply !== undefined && (await t.state(bot.id))?.status === "idle";
-    }, "the reply after Trust", 1000, 180);
-    if (!/\bok\b/iu.test(reply)) throw new Error(`the reply wasn't ok: ${JSON.stringify(reply)}`);
-    return `${t.model} answered ${JSON.stringify(reply)} after Trust`;
+    // Only its reply: a real model picks its own calls, beside the account's key. The wait's failure names any other card.
+    const allowing = t.answerCards(bot.id, "allow_once", (tool) => tool?.server === "chat" && tool.name === "send_message");
+    return trustedReply(t, bot.id).finally(() => allowing.stop());
   },
 };
+
+/** The answer of the bot `botId` to one short message, its new folder trusted on the way. Cursor refuses that folder
+ * until it is trusted: the turn ends at its card, which holds the message, and Trust sends it again on Cursor started
+ * with `--trust` (docs/features/folder-trust.md). The model list ran in Codync's own probe folder, which needs no card. */
+async function trustedReply(t, botId) {
+  const first = await t.send(botId, "Reply with exactly the word: ok").done;
+  const card = (await t.history(botId)).find((e) => e.data?.connectionRequest?.kind === "folderTrust" && e.data.connectionRequest.status === "pending");
+  if (!card) return completedReply(first, await t.history(botId));
+  await t.api("answerFolderTrust", { entryId: card.id, trust: true });
+  let reply;
+  const replied = async () => {
+    const after = (await t.history(botId)).filter((e) => e.seq > card.seq);
+    const failure = after.find((e) => e.kind === "notice" && e.data.style === "error");
+    if (failure) throw new Error(`the trusted turn failed: ${failure.data.text}`);
+    reply = after.findLast((e) => e.kind === "agent" && e.data.final)?.data.text;
+    return reply !== undefined && (await t.state(botId))?.status === "idle";
+  };
+  // What the bot is at says why no reply came: "needsYou, Needs approval: Send message" (CI run 51176914941).
+  await t.until(replied, "the reply after Trust", 1000, 180).catch(async (error) => {
+    const bot = await t.state(botId);
+    throw new Error(`${error.message} (the bot: ${bot?.status}, ${bot?.activity})`);
+  });
+  if (!/\bok\b/iu.test(reply)) throw new Error(`the reply wasn't ok: ${JSON.stringify(reply)}`);
+  return `${t.model} answered ${JSON.stringify(reply)} after Trust`;
+}
 
 /** The reply of `answer`, a turn that had to complete with ok. */
 function completedReply(answer, entries) {

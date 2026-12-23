@@ -133,6 +133,9 @@ SENSITIVE = (
 # accounts may have no usable token (docs/guides/after-code-change.md#the-reviewers). Its `post` job isn't one: a
 # review that answered but whose findings weren't posted still fails.
 ADVISORY = {("Claude review", "review")}
+# Workflows that check a pull request's title and description, which change with no push: each run answers for the text
+# its event carried (a rerun too), so on one head the newest run's answer is the one that counts (superseded()).
+READS_TEXT = {"PR validation"}
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 # (workflow, job) of the checks a release needs beyond dev's: the iPhone's macOS checks (kit.yml and ios-e2e.yml run only
 # on pull requests into main, docs/guides/test-stack.md#phones-in-ci) and the upstream agent check with every agent,
@@ -401,18 +404,20 @@ def run_id(check):
 
 
 def superseded(check, rollup, succeeded):
-    """Whether a cancelled check run was replaced: the same job of the same workflow succeeded on this head in a newer
+    """Whether a failed check run was replaced: the same job of the same workflow succeeded on this head in a newer
     run, and after it was cancelled. Two events at once (a pull request opened, then edited) start two runs, the workflow's
     `concurrency` cancels the first, and the rollup keeps both. A job the newer run skipped counts too when that whole run
     succeeded (`succeeded`: the ids of the runs that did): alone, a skipped job holds nothing (`proven` beside a
-    `Prove: N/A`, #1043). Only a cancelled run is ever left out: a failure holds whatever came after it."""
-    run = run_id(check)
-    if check.get("conclusion") != "CANCELLED" or not run:
+    `Prove: N/A`, #1043). Only a cancelled run is ever left out: a failure holds whatever came after it. Except in a
+    READS_TEXT workflow, where an older run checked a text since edited: however it ended and whenever (rerun, it reads
+    the old text again, #1478), it is left out for the newer one."""
+    run, text = run_id(check), check.get("workflowName") in READS_TEXT
+    if not run or not (text or check.get("conclusion") == "CANCELLED"):
         return False
     return any(c.get("__typename") == "CheckRun"
                and (c.get("conclusion") == "SUCCESS" or (c.get("conclusion") == "SKIPPED" and run_id(c) in succeeded))
                and (c.get("workflowName"), c.get("name")) == (check.get("workflowName"), check.get("name"))
-               and run_id(c) > run and (c.get("completedAt") or "") >= (check.get("completedAt") or "~")
+               and run_id(c) > run and (text or (c.get("completedAt") or "") >= (check.get("completedAt") or "~"))
                for c in rollup)
 
 

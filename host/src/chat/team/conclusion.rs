@@ -1220,10 +1220,10 @@ mod tests {
         assert_eq!(settled[0]["properties"]["submissions"], 2, "{settled:?}");
     }
 
-    /// A thread is stopped before the report that would have taken along what its bot's side submitted: that comes home by
-    /// itself. While its report is on its way it waits for it.
+    /// What a bot's side submitted about its working thread comes home by itself, also when the host stopped before it was
+    /// read, and neither the thread's report nor its stop brings it again.
     #[tokio::test]
-    async fn what_waited_for_a_threads_report_comes_home_without_one() {
+    async fn what_a_side_submitted_comes_home_while_its_thread_works_and_never_again() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
         let thread = BotConfig { thread_of: Some("a".into()), ..bot("b", "Bo", "/tmp") };
@@ -1240,8 +1240,11 @@ mod tests {
         task("working", Value::Null);
         hub.add_entry(&Lane::main(&talk.id), EntryKind::User, 1, &json!({"text": "which branch?"}));
         turn_ended(&hub, "a", &talk.id, &submits(Some("told it to use dev")));
+        let taken = take(&hub, "a").expect("while the thread works");
+        assert!(taken.prompt.contains("told it to use dev"), "{}", taken.prompt);
         restore(&hub);
-        assert!(take(&hub, "a").is_none(), "its report takes it along");
+        assert_eq!(take(&hub, "a").expect("kept until read").keys, taken.keys);
+        read(&hub, "a", &taken.keys);
         let report = work::Report {
             task: "task".into(),
             title: "Check".into(),
@@ -1253,12 +1256,9 @@ mod tests {
             stayed_done: false,
         };
         task("done", json!(report));
-        assert!(take(&hub, "a").is_none(), "the report is on its way");
+        assert!(take(&hub, "a").is_none(), "its report doesn't bring it again");
         task("stopped", Value::Null);
-        let taken = take(&hub, "a").expect("by itself");
-        assert!(taken.prompt.contains("told it to use dev"), "{}", taken.prompt);
-        restore(&hub);
-        assert_eq!(take(&hub, "a").expect("kept until read").keys, taken.keys, "once");
+        assert!(take(&hub, "a").is_none(), "nor does its stop");
     }
 
     /// The host stopped before a conversation settled, and a message that came last never had its turn: what was

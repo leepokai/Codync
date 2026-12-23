@@ -27,16 +27,17 @@
 //   line the flow needs, stays up through the run and is stopped (SIGTERM, which cleans up after it) once the run ends.
 // - Flows whose header asks for a value only a person can give (`-e LOGIN_PROFILE=<…>`) run without it
 //   (they sit out, as their header says) unless it is in the environment.
-// - One batch per Mac (including --android-sandboxes a,b): the run holds the Maestro lock (/private/tmp/claude-<uid>/maestro.lock).
+// - One batch per Mac (including --android-sandboxes a,b): the run holds the Maestro lock (maestro-lock.mjs, /private/tmp/claude-<uid>/maestro.lock).
 //
 // Exits non-zero when a run fails; prints each run's command first.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir, userInfo } from 'node:os'
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { sandboxName } from '../apps/desktop/src/shared/dev-sandbox.ts'
+import { lock } from './maestro-lock.mjs'
 import { coveredPhone, phones, runningSerial } from './sandbox-phones.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -279,16 +280,6 @@ function output(command, args) {
   }
 }
 
-/** Whether process `pid` still runs. */
-function running(pid) {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return error.code === 'EPERM'
-  }
-}
-
 /** The `-e KEY=value` pairs in a setup script's output, as KEY → value. */
 export function setupEnv(output) {
   return Object.fromEntries([...output.matchAll(/-e ([A-Z][A-Z0-9_]*)=(\S+)/g)].map(([, key, value]) => [key, value]))
@@ -328,32 +319,6 @@ function startSetup(script, box) {
       reject(new Error(`${script} ended (${code}) before it was ready.`))
     })
   })
-}
-
-/**
- * Takes the Mac's Maestro lock (docs/guides/test-stack.md#phones-maestro); a stale one is taken over: its worktree gone,
- * or the runner its `pid` names gone (a run killed by `timeout` never reaches its `finally`), or, with no `pid`, over an
- * hour old. Returns its release, which removes the lock only while it is still this run's.
- */
-function lock() {
-  const tmp = process.platform === 'darwin' ? '/private/tmp' : '/tmp'
-  const dir = `${tmp}/claude-${userInfo().uid}/maestro.lock`
-  mkdirSync(resolve(dir, '..'), { recursive: true })
-  if (existsSync(dir)) {
-    const owner = existsSync(join(dir, 'owner')) ? readFileSync(join(dir, 'owner'), 'utf8').trim() : ''
-    const pid = existsSync(join(dir, 'pid')) ? Number(readFileSync(join(dir, 'pid'), 'utf8')) : 0
-    const alive = pid > 0 ? running(pid) : Date.now() - statSync(dir).mtimeMs <= 3_600_000
-    const stale = (owner && !existsSync(owner)) || !alive
-    if (!stale) throw new Error(`Another Maestro run holds ${dir} (${owner || 'no owner'}): wait for it.`)
-    rmSync(dir, { recursive: true, force: true })
-  }
-  mkdirSync(dir)
-  writeFileSync(join(dir, 'owner'), root)
-  writeFileSync(join(dir, 'pid'), String(process.pid))
-  const pidFile = join(dir, 'pid')
-  return () => {
-    if (existsSync(pidFile) && readFileSync(pidFile, 'utf8') === String(process.pid)) rmSync(dir, { recursive: true, force: true })
-  }
 }
 
 // One JVM home per attempt also isolates Library/Logs/maestro, adb keys and session state.

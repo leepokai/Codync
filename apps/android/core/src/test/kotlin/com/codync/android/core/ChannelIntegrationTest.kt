@@ -50,8 +50,7 @@ class ChannelIntegrationTest {
         snapshotHead: Int = 5, reject: String? = null, screenBurst: Int = 0, helloUrls: List<String> = emptyList(),
         refusal: VersionRefusal? = null, closeOnHello: Int? = null, asRelay: Boolean = false) {
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
-            private lateinit var opener: FrameOpener
-            private lateinit var sealer: FrameSealer
+            private val host = HostSide(hostSeed)
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 sockets.add(webSocket)
                 if (asRelay) webSocket.send(buildJsonObject { put("t", "presence"); put("online", true) }.toString())
@@ -59,7 +58,6 @@ class ChannelIntegrationTest {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val wire = Json.parseToJsonElement(text).jsonObject
                 if (wire.text("t") == "hello") {
-                    // Every hello is v2 with an X-Wing key, else the host refuses it before any cryptography.
                     assertEquals("2", wire.text("v"))
                     if (closeOnHello != null) { webSocket.close(closeOnHello, null); return }
                     if (refusal != null) {
@@ -78,25 +76,11 @@ class ChannelIntegrationTest {
                         return
                     }
                     if (welcomeDelay > 0) Thread.sleep(welcomeDelay)
-                    val dk = requireNotNull(wire.text("dk")).decodeBase64Url(32)
-                    val ek = requireNotNull(wire.text("ek")).decodeBase64Url(XWing.PUBLIC_SIZE)
-                    val nonce = requireNotNull(wire.text("n")).decodeBase64Url(32)
-                    assertTrue(RelayCrypto.verify(dk, RelayCrypto.hs1Input(cid.decodeBase64Url(16), dk, ek, nonce),
-                        requireNotNull(wire.text("sig")).decodeBase64Url(64)))
-                    // The host side of §6.2: encapsulate to the phone's key, sign the transcript over the ciphertext.
-                    val encapsulated = XWing.encapsulate(ek)
-                    val transcript = RelayCrypto.transcriptHash(cid.decodeBase64Url(16), dk, ek, nonce, encapsulated.ciphertext)
-                    val keys = RelayCrypto.channelKeys(encapsulated.secret, transcript)
-                    opener = FrameOpener(keys.d2h, RelayCrypto.MAX_OUTBOUND)
-                    sealer = FrameSealer(keys.h2d)
-                    val signature = RelayCrypto.sign(hostSeed, transcript)
-                    if (forgeSignature) signature[0] = (signature[0].toInt() xor 1).toByte()
-                    webSocket.send(buildJsonObject { put("t", "welcome"); put("v", 2); put("ct", encapsulated.ciphertext.base64Url()); put("sig", signature.base64Url()) }.toString())
+                    webSocket.send(host.welcome(wire, forgeSignature).toString())
                     return
                 }
                 if (wire.text("t") != "f") return
-                val inner = opener.open(Frame(wire.getValue("c").jsonPrimitive.long, requireNotNull(wire.text("d")).decodeBase64Url())) ?: return
-                val request = Json.parseToJsonElement(inner.toString(Charsets.UTF_8)).jsonObject
+                val request = host.open(wire) ?: return
                 val id = request.getValue("id").jsonPrimitive.long
                 if (request["cancel"]?.jsonPrimitive?.booleanOrNull == true) {
                     cancelled.set(id)
@@ -138,11 +122,7 @@ class ChannelIntegrationTest {
                     }) })
                 }
             }
-            private fun send(socket: WebSocket, inner: JsonObject) {
-                sealer.seal(inner.toString().toByteArray()).forEach { frame ->
-                    socket.send(buildJsonObject { put("t", "f"); put("c", frame.counter); put("d", frame.data.base64Url()) }.toString())
-                }
-            }
+            private fun send(socket: WebSocket, inner: JsonObject) = host.seal(inner).forEach { socket.send(it) }
         }))
     }
 

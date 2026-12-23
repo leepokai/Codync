@@ -114,7 +114,39 @@
     "chatModel": true,
     "notificationLevels": true,
     "credentialsReset": true,
-    "mcpAccess": true
+    "mcpAccess": true,
+    "screen": {
+     "permissionApp": "Codync Screen",
+     "enabled": true,
+     "connected": true,
+     "platform": "macos",
+     "capture": true,
+     "input": true,
+     "userControl": true,
+     "agentBot": null,
+     "computerUse": true,
+     "viewers": 0,
+     "capabilities": [
+      {
+       "feature": "computerUse",
+       "level": "full",
+       "backend": "driver"
+      },
+      {
+       "feature": "remoteScreen",
+       "level": "full"
+      }
+     ],
+     "displays": [
+      {
+       "id": 1,
+       "name": "Built-in Retina Display",
+       "width": 3024,
+       "height": 1964,
+       "main": true
+      }
+     ]
+    }
    },
    "events": [
     {
@@ -178,7 +210,38 @@
        }
       ]
      },
-     "screen": null,
+     "screen": {
+      "permissionApp": "Codync Screen",
+      "enabled": true,
+      "connected": true,
+      "platform": "macos",
+      "capture": true,
+      "input": true,
+      "userControl": true,
+      "agentBot": null,
+      "computerUse": true,
+      "viewers": 0,
+      "capabilities": [
+       {
+        "feature": "computerUse",
+        "level": "full",
+        "backend": "driver"
+       },
+       {
+        "feature": "remoteScreen",
+        "level": "full"
+       }
+      ],
+      "displays": [
+       {
+        "id": 1,
+        "name": "Built-in Retina Display",
+        "width": 3024,
+        "height": 1964,
+        "main": true
+       }
+      ]
+     },
      "network": {
       "joined": true,
       "networks": [
@@ -372,7 +435,9 @@
      "chatModel": true,
      "notificationLevels": true,
      "credentialsReset": true,
-     "mcpAccess": true
+     "mcpAccess": true,
+     "minApp": "0.0.0",
+     "catchUp": 83
     },
     {
      "type": "entry",
@@ -1288,13 +1353,13 @@
        "status": "sent",
        "attachments": [
         {
-         "id": "file-chart",
+         "id": "00000000-0000-4000-8000-000000000001",
          "name": "weekly-pace.png",
          "size": 1075,
          "sha256": "401de44e49461b05ecebbef1bd46e4e139b8febc16062de5428cb83b06441518"
         },
         {
-         "id": "up-notes",
+         "id": "00000000-0000-4000-8000-000000000003",
          "name": "notes.md",
          "size": 2140
         }
@@ -1352,26 +1417,27 @@
        "author": "atlas",
        "files": [
         {
-         "id": "file-chart",
+         "id": "00000000-0000-4000-8000-000000000001",
          "name": "weekly-pace.png",
          "size": 1075,
          "sha256": "401de44e49461b05ecebbef1bd46e4e139b8febc16062de5428cb83b06441518"
         },
         {
-         "id": "file-totals",
+         "id": "00000000-0000-4000-8000-000000000002",
          "name": "weekly-totals.csv",
          "size": 57,
-         "sha256": "3cbb4e277ff5b13c6234effebad31995e08cd32966d0bdc2aa4ebd3f6d338284"
+         "sha256": "3cbb4e277ff5b13c6234effebad31995e08cd32966d0bdc2aa4ebd3f6d338284",
+         "preview": "text"
         },
         {
-         "id": "file-spec",
+         "id": "00000000-0000-4000-8000-000000000004",
          "name": "pace-format.pdf",
          "size": 184320,
          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
          "preview": "pdf"
         },
         {
-         "id": "file-talk",
+         "id": "00000000-0000-4000-8000-000000000005",
          "name": "summary.mp3",
          "size": 912384,
          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -4578,7 +4644,7 @@
      "method": "credentialStatus",
      "body": {},
      "result": {
-      "provider": "",
+      "provider": "Keychain",
       "onePasswordConnected": false
      }
     },
@@ -4901,6 +4967,13 @@
      }
     },
     {
+     "method": "rewindPoint",
+     "body": {},
+     "result": {
+      "folder": false
+     }
+    },
+    {
      "method": "routineSchedule",
      "body": {},
      "result": {
@@ -4987,6 +5060,14 @@
         "path": "/Users/demo/.codync/skills/webapp-testing"
        }
       ]
+     }
+    },
+    {
+     "method": "startCall",
+     "body": {},
+     "result": {
+      "instructions": "",
+      "tools": []
      }
     },
     {
@@ -5661,7 +5742,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -6035,7 +6117,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -6393,7 +6476,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -6704,7 +6788,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -6959,7 +7044,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -7237,7 +7323,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [
        {
@@ -7639,7 +7726,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -7772,6 +7860,70 @@
      }
     },
     {
+     "method": "memoryFile",
+     "body": {
+      "file": "codync/feedback/merge-via-pr.md"
+     },
+     "result": {
+      "file": "codync/feedback/merge-via-pr.md",
+      "shared": false,
+      "content": "---\ndescription: How changes reach dev; read before merging\n---\n\n- Open a pull request into dev and let CI run. Why: a local merge skips the checks.\n",
+      "hash": "demo",
+      "description": null,
+      "body": null,
+      "path": "",
+      "versions": []
+     }
+    },
+    {
+     "method": "memoryFile",
+     "body": {
+      "file": "projects/release.md"
+     },
+     "result": {
+      "file": "projects/release.md",
+      "shared": false,
+      "content": "---\ndescription: Release steps and where the checklist lives\n---\n\n- A version bump on main is the only release trigger.\n",
+      "hash": "demo",
+      "description": null,
+      "body": null,
+      "path": "",
+      "versions": []
+     }
+    },
+    {
+     "method": "memoryFile",
+     "body": {
+      "file": "pace/decisions.md"
+     },
+     "result": {
+      "file": "pace/decisions.md",
+      "shared": false,
+      "content": null,
+      "hash": null,
+      "description": null,
+      "body": null,
+      "path": "",
+      "versions": []
+     }
+    },
+    {
+     "method": "memoryFile",
+     "body": {
+      "file": "release.md"
+     },
+     "result": {
+      "file": "release.md",
+      "shared": false,
+      "content": null,
+      "hash": null,
+      "description": null,
+      "body": null,
+      "path": "",
+      "versions": []
+     }
+    },
+    {
      "method": "threadEntries",
      "body": {
       "threadId": "thread-chart"
@@ -7852,6 +8004,13 @@
      }
     },
     {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-chart"
+     },
+     "result": {}
+    },
+    {
      "method": "threadEntries",
      "body": {
       "threadId": "thread-nightly"
@@ -7874,6 +8033,13 @@
        }
       ]
      }
+    },
+    {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-nightly"
+     },
+     "result": {}
     },
     {
      "method": "threadEntries",
@@ -7911,6 +8077,13 @@
        }
       ]
      }
+    },
+    {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-plan-sync"
+     },
+     "result": {}
     },
     {
      "method": "threadEntries",
@@ -7951,6 +8124,13 @@
      }
     },
     {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-notes"
+     },
+     "result": {}
+    },
+    {
      "method": "threadEntries",
      "body": {
       "threadId": "thread-readme"
@@ -7989,6 +8169,13 @@
      }
     },
     {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-readme"
+     },
+     "result": {}
+    },
+    {
      "method": "threadEntries",
      "body": {
       "threadId": "thread-flaky"
@@ -8011,6 +8198,13 @@
        }
       ]
      }
+    },
+    {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-flaky"
+     },
+     "result": {}
     },
     {
      "method": "threadEntries",
@@ -8037,6 +8231,13 @@
      }
     },
     {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-deploy"
+     },
+     "result": {}
+    },
+    {
      "method": "threadEntries",
      "body": {
       "threadId": "thread-watch"
@@ -8061,6 +8262,13 @@
      }
     },
     {
+     "method": "refreshThreadPr",
+     "body": {
+      "threadId": "thread-watch"
+     },
+     "result": {}
+    },
+    {
      "method": "readPlan",
      "body": {
       "taskId": "task-thread-plan-sync"
@@ -8077,6 +8285,20 @@
         "savedAt": 1781688240000
        }
       ]
+     }
+    },
+    {
+     "method": "routineWebhook",
+     "body": {
+      "botId": "scout",
+      "id": "release-check"
+     },
+     "result": {
+      "url": "https://codync.example.com/v1/hooks/macbook/release-check",
+      "needsAccount": false,
+      "localUrl": "http://127.0.0.1:19222/hooks/routines/release-check",
+      "key": "made-up-key",
+      "connected": true
      }
     },
     {
@@ -8153,6 +8375,51 @@
      },
      "result": {
       "markdown": "# webapp-testing\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "webapp-testing"
+     },
+     "result": {
+      "markdown": "# webapp-testing\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "pdf"
+     },
+     "result": {
+      "markdown": "# pdf\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "xlsx"
+     },
+     "result": {
+      "markdown": "# xlsx\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "frontend-design"
+     },
+     "result": {
+      "markdown": "# frontend-design\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "mcp-builder"
+     },
+     "result": {
+      "markdown": "# mcp-builder\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
      }
     },
     {
@@ -8708,9 +8975,335 @@
      }
     },
     {
+     "method": "workflowRun",
+     "body": {
+      "runId": "flow-run-12"
+     },
+     "result": {
+      "run": {
+       "id": "flow-run-12",
+       "number": 12,
+       "source": "schedule",
+       "status": "approval",
+       "startedAt": 1781686800000,
+       "graph": {
+        "nodes": [
+         {
+          "id": "start",
+          "kind": "trigger",
+          "at": {
+           "x": 80,
+           "y": 160
+          },
+          "locked": false,
+          "fields": {
+           "trigger": "schedule"
+          },
+          "schedule": {
+           "type": "cron",
+           "expression": "0 9 * * 1",
+           "timeZone": "UTC"
+          }
+         },
+         {
+          "id": "notes",
+          "kind": "agent",
+          "at": {
+           "x": 440,
+           "y": 140
+          },
+          "locked": false,
+          "fields": {
+           "botId": "relay",
+           "task": "Write the notes from what changed since the last release."
+          }
+         },
+         {
+          "id": "tests",
+          "kind": "condition",
+          "at": {
+           "x": 860,
+           "y": 150
+          },
+          "locked": false,
+          "fields": {
+           "op": "contains",
+           "value": "all tests pass"
+          }
+         },
+         {
+          "id": "ship",
+          "kind": "approval",
+          "at": {
+           "x": 1260,
+           "y": 60
+          },
+          "locked": false,
+          "fields": {
+           "question": "Ship it?"
+          }
+         },
+         {
+          "id": "told",
+          "kind": "output",
+          "at": {
+           "x": 1260,
+           "y": 300
+          },
+          "locked": false,
+          "fields": {
+           "target": "chat",
+           "botId": "scout"
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "start>notes:text",
+          "from": "start",
+          "to": "notes",
+          "type": "text"
+         },
+         {
+          "id": "notes>tests:text",
+          "from": "notes",
+          "to": "tests",
+          "type": "text"
+         },
+         {
+          "id": "tests.yes>ship:text",
+          "from": "tests",
+          "to": "ship",
+          "type": "text",
+          "branch": "yes"
+         },
+         {
+          "id": "tests.no>told:text",
+          "from": "tests",
+          "to": "told",
+          "type": "text",
+          "branch": "no"
+         }
+        ],
+        "strokes": []
+       },
+       "steps": [
+        {
+         "id": "step-notes",
+         "nodeId": "notes",
+         "kind": "agent",
+         "title": "Relay",
+         "attempt": 1,
+         "requestId": "",
+         "status": "done",
+         "input": "",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": 1781686980000,
+         "botId": "relay",
+         "output": "Weekly totals first, then the New Year week fix. All tests pass."
+        },
+        {
+         "id": "step-tests",
+         "nodeId": "tests",
+         "kind": "condition",
+         "title": "Condition",
+         "attempt": 1,
+         "requestId": "",
+         "status": "done",
+         "input": "",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": 1781686980000,
+         "branch": "yes"
+        },
+        {
+         "id": "step-ship",
+         "nodeId": "ship",
+         "kind": "approval",
+         "title": "Ship it?",
+         "attempt": 1,
+         "requestId": "",
+         "status": "approval",
+         "input": "Weekly totals first, then the New Year week fix. All tests pass.",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": null
+        }
+       ]
+      }
+     }
+    },
+    {
+     "method": "workflowRun",
+     "body": {
+      "runId": "flow-run-11"
+     },
+     "result": {
+      "run": {
+       "id": "flow-run-12",
+       "number": 12,
+       "source": "schedule",
+       "status": "approval",
+       "startedAt": 1781686800000,
+       "graph": {
+        "nodes": [
+         {
+          "id": "start",
+          "kind": "trigger",
+          "at": {
+           "x": 80,
+           "y": 160
+          },
+          "locked": false,
+          "fields": {
+           "trigger": "schedule"
+          },
+          "schedule": {
+           "type": "cron",
+           "expression": "0 9 * * 1",
+           "timeZone": "UTC"
+          }
+         },
+         {
+          "id": "notes",
+          "kind": "agent",
+          "at": {
+           "x": 440,
+           "y": 140
+          },
+          "locked": false,
+          "fields": {
+           "botId": "relay",
+           "task": "Write the notes from what changed since the last release."
+          }
+         },
+         {
+          "id": "tests",
+          "kind": "condition",
+          "at": {
+           "x": 860,
+           "y": 150
+          },
+          "locked": false,
+          "fields": {
+           "op": "contains",
+           "value": "all tests pass"
+          }
+         },
+         {
+          "id": "ship",
+          "kind": "approval",
+          "at": {
+           "x": 1260,
+           "y": 60
+          },
+          "locked": false,
+          "fields": {
+           "question": "Ship it?"
+          }
+         },
+         {
+          "id": "told",
+          "kind": "output",
+          "at": {
+           "x": 1260,
+           "y": 300
+          },
+          "locked": false,
+          "fields": {
+           "target": "chat",
+           "botId": "scout"
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "start>notes:text",
+          "from": "start",
+          "to": "notes",
+          "type": "text"
+         },
+         {
+          "id": "notes>tests:text",
+          "from": "notes",
+          "to": "tests",
+          "type": "text"
+         },
+         {
+          "id": "tests.yes>ship:text",
+          "from": "tests",
+          "to": "ship",
+          "type": "text",
+          "branch": "yes"
+         },
+         {
+          "id": "tests.no>told:text",
+          "from": "tests",
+          "to": "told",
+          "type": "text",
+          "branch": "no"
+         }
+        ],
+        "strokes": []
+       },
+       "steps": [
+        {
+         "id": "step-notes",
+         "nodeId": "notes",
+         "kind": "agent",
+         "title": "Relay",
+         "attempt": 1,
+         "requestId": "",
+         "status": "done",
+         "input": "",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": 1781686980000,
+         "botId": "relay",
+         "output": "Weekly totals first, then the New Year week fix. All tests pass."
+        },
+        {
+         "id": "step-tests",
+         "nodeId": "tests",
+         "kind": "condition",
+         "title": "Condition",
+         "attempt": 1,
+         "requestId": "",
+         "status": "done",
+         "input": "",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": 1781686980000,
+         "branch": "yes"
+        },
+        {
+         "id": "step-ship",
+         "nodeId": "ship",
+         "kind": "approval",
+         "title": "Ship it?",
+         "attempt": 1,
+         "requestId": "",
+         "status": "approval",
+         "input": "Weekly totals first, then the New Year week fix. All tests pass.",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": null
+        }
+       ]
+      }
+     }
+    },
+    {
      "method": "readUpload",
      "body": {
-      "uploadId": "file-chart"
+      "uploadId": "00000000-0000-4000-8000-000000000001"
      },
      "result": {
       "data": "iVBORw0KGgoAAAANSUhEUgAAAeAAAAEYCAIAAAALd7K2AAAD+klEQVR4Ae3Bwa0TBwAFwMfT3tyROwLRgCtwAxF05I4Wccwp90Txogd/Zj6dP34GgD0NAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQjAH+E++PM9V7PW36VBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWDSEWDA/XHmeq/nLfw+GgAmNQBMagCY1AAwqQFgUgPApAaASUcA/oX748z1Xs9b+EcDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwv90fZ673et4CH0kDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwAdwfZ673et4C79MAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkIx/e/XHmeq/nLQD/RQPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADDpCPPujzPXez1vAZY0AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCMXuz/OXO/1vAXgz9IAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6dP542fe4fu3vwJA8vnL17zDkTf5/OVrAHifBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6W9bliRGO3U2jAAAAABJRU5ErkJggg==",
@@ -8720,7 +9313,7 @@
     {
      "method": "readUpload",
      "body": {
-      "uploadId": "up-notes"
+      "uploadId": "00000000-0000-4000-8000-000000000003"
      },
      "result": {
       "data": "QSBtYWRlLXVwIGZpbGUu",
@@ -8730,7 +9323,7 @@
     {
      "method": "readFile",
      "body": {
-      "fileId": "file-chart"
+      "fileId": "00000000-0000-4000-8000-000000000001"
      },
      "result": {
       "data": "iVBORw0KGgoAAAANSUhEUgAAAeAAAAEYCAIAAAALd7K2AAAD+klEQVR4Ae3Bwa0TBwAFwMfT3tyROwLRgCtwAxF05I4Wccwp90Txogd/Zj6dP34GgD0NAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQjAH+E++PM9V7PW36VBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWDSEWDA/XHmeq/nLfw+GgAmNQBMagCY1AAwqQFgUgPApAaASUcA/oX748z1Xs9b+EcDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwv90fZ673et4CH0kDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwAdwfZ673et4C79MAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkIx/e/XHmeq/nLQD/RQPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADDpCPPujzPXez1vAZY0AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCMXuz/OXO/1vAXgz9IAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6dP542fe4fu3vwJA8vnL17zDkTf5/OVrAHifBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6W9bliRGO3U2jAAAAABJRU5ErkJggg==",
@@ -8740,7 +9333,7 @@
     {
      "method": "readFile",
      "body": {
-      "fileId": "file-totals"
+      "fileId": "00000000-0000-4000-8000-000000000002"
      },
      "result": {
       "data": "d2VlayxkaXN0YW5jZSx0aW1lCjIwMjYtVzIzLDQyLjEsMzozMQoyMDI2LVcyNCwzOC42LDM6MTIK",
@@ -8750,7 +9343,7 @@
     {
      "method": "readFile",
      "body": {
-      "fileId": "file-spec"
+      "fileId": "00000000-0000-4000-8000-000000000004"
      },
      "result": {
       "data": "QSBtYWRlLXVwIGZpbGUu",
@@ -8760,7 +9353,7 @@
     {
      "method": "readFile",
      "body": {
-      "fileId": "file-talk"
+      "fileId": "00000000-0000-4000-8000-000000000005"
      },
      "result": {
       "data": "QSBtYWRlLXVwIGZpbGUu",
@@ -8773,17 +9366,56 @@
       "artifactId": "pace-report"
      },
      "result": {
-      "data": "PCFkb2N0eXBlIGh0bWw+PHRpdGxlPldlZWtseSBwYWNlIHJlcG9ydDwvdGl0bGU+PGJvZHkgc3R5bGU9Im1hcmdpbjowO2ZvbnQ6MTZweCBzYW5zLXNlcmlmO2JhY2tncm91bmQ6I2ZmZjtjb2xvcjojMTExIj48bWFpbiBzdHlsZT0icGFkZGluZzozMnB4Ij48aDEgc3R5bGU9Im1hcmdpbjowIDAgMTJweDtmb250LXNpemU6MjhweCI+V2Vla2x5IHBhY2UgcmVwb3J0PC9oMT48cD40Mi4xIGttIGluIHdlZWsgMjMsIDM4LjYga20gaW4gd2VlayAyNC48L3A+PGRpdiBzdHlsZT0iZGlzcGxheTpmbGV4O2dhcDoxMnB4O2FsaWduLWl0ZW1zOmZsZXgtZW5kO2hlaWdodDoxMjBweCI+PGkgc3R5bGU9ImJhY2tncm91bmQ6IzJmNmZlZDt3aWR0aDo0OHB4O2hlaWdodDo5MHB4Ij48L2k+PGkgc3R5bGU9ImJhY2tncm91bmQ6IzJmNmZlZDt3aWR0aDo0OHB4O2hlaWdodDoxMTJweCI+PC9pPjxpIHN0eWxlPSJiYWNrZ3JvdW5kOiMyZjZmZWQ7d2lkdGg6NDhweDtoZWlnaHQ6MTAwcHgiPjwvaT48L2Rpdj48L21haW4+PC9ib2R5Pg==",
-      "size": 520,
+      "data": "PCFkb2N0eXBlIGh0bWw+PHRpdGxlPldlZWtseSBwYWNlIHJlcG9ydDwvdGl0bGU+PGJvZHkgc3R5bGU9Im1hcmdpbjowO2ZvbnQ6MTZweCBzYW5zLXNlcmlmO2NvbG9yLXNjaGVtZTpsaWdodCBkYXJrO2JhY2tncm91bmQ6Q2FudmFzO2NvbG9yOkNhbnZhc1RleHQiPjxtYWluIHN0eWxlPSJwYWRkaW5nOjMycHgiPjxoMSBzdHlsZT0ibWFyZ2luOjAgMCAxMnB4O2ZvbnQtc2l6ZToyOHB4Ij5XZWVrbHkgcGFjZSByZXBvcnQ8L2gxPjxwPjQyLjEga20gaW4gd2VlayAyMywgMzguNiBrbSBpbiB3ZWVrIDI0LjwvcD48ZGl2IHN0eWxlPSJkaXNwbGF5OmZsZXg7Z2FwOjEycHg7YWxpZ24taXRlbXM6ZmxleC1lbmQ7aGVpZ2h0OjEyMHB4Ij48aSBzdHlsZT0iYmFja2dyb3VuZDojMmY2ZmVkO3dpZHRoOjQ4cHg7aGVpZ2h0OjkwcHgiPjwvaT48aSBzdHlsZT0iYmFja2dyb3VuZDojMmY2ZmVkO3dpZHRoOjQ4cHg7aGVpZ2h0OjExMnB4Ij48L2k+PGkgc3R5bGU9ImJhY2tncm91bmQ6IzJmNmZlZDt3aWR0aDo0OHB4O2hlaWdodDoxMDBweCI+PC9pPjwvZGl2PjwvbWFpbj48L2JvZHk+",
+      "size": 552,
       "artifact": {
        "id": "pace-report",
        "botId": "atlas",
        "title": "Weekly pace report",
-       "size": 520,
-       "sha256": "033eef621bc0ef3d8c163e08d008841d7e0f51235b261b0f2f3f6e8ab0bfbec9",
+       "size": 552,
+       "sha256": "0674543c814117d21154afef1cbcb86230f2dd32a2ecb2199cf357df1c75d611",
        "createdAt": 1781686560000,
        "updatedAt": 1781686560000
       }
+     }
+    },
+    {
+     "method": "callEntries",
+     "body": {
+      "callId": "call-1"
+     },
+     "result": {
+      "entries": [
+       {
+        "id": "call-1-1",
+        "botId": "quill",
+        "kind": "user",
+        "seq": 1,
+        "rev": 1,
+        "turn": 1,
+        "data": {
+         "text": "Where does the chart start?",
+         "call": "call-1"
+        },
+        "createdAt": 1781686620001,
+        "updatedAt": 1781686620001
+       },
+       {
+        "id": "call-1-2",
+        "botId": "quill",
+        "kind": "agent",
+        "seq": 2,
+        "rev": 2,
+        "turn": 1,
+        "data": {
+         "text": "Twelve weeks ago, in kilometers.",
+         "call": "call-1",
+         "final": true
+        },
+        "createdAt": 1781686620002,
+        "updatedAt": 1781686620002
+       }
+      ]
      }
     }
    ]
@@ -8901,7 +9533,39 @@
     "chatModel": true,
     "notificationLevels": true,
     "credentialsReset": true,
-    "mcpAccess": true
+    "mcpAccess": true,
+    "screen": {
+     "permissionApp": "Codync Screen",
+     "enabled": true,
+     "connected": true,
+     "platform": "macos",
+     "capture": true,
+     "input": true,
+     "userControl": true,
+     "agentBot": null,
+     "computerUse": true,
+     "viewers": 0,
+     "capabilities": [
+      {
+       "feature": "computerUse",
+       "level": "full",
+       "backend": "driver"
+      },
+      {
+       "feature": "remoteScreen",
+       "level": "full"
+      }
+     ],
+     "displays": [
+      {
+       "id": 1,
+       "name": "Built-in Retina Display",
+       "width": 3024,
+       "height": 1964,
+       "main": true
+      }
+     ]
+    }
    },
    "events": [
     {
@@ -8965,7 +9629,38 @@
        }
       ]
      },
-     "screen": null,
+     "screen": {
+      "permissionApp": "Codync Screen",
+      "enabled": true,
+      "connected": true,
+      "platform": "macos",
+      "capture": true,
+      "input": true,
+      "userControl": true,
+      "agentBot": null,
+      "computerUse": true,
+      "viewers": 0,
+      "capabilities": [
+       {
+        "feature": "computerUse",
+        "level": "full",
+        "backend": "driver"
+       },
+       {
+        "feature": "remoteScreen",
+        "level": "full"
+       }
+      ],
+      "displays": [
+       {
+        "id": 1,
+        "name": "Built-in Retina Display",
+        "width": 3024,
+        "height": 1964,
+        "main": true
+       }
+      ]
+     },
      "network": {
       "joined": true,
       "networks": [
@@ -9159,7 +9854,9 @@
      "chatModel": true,
      "notificationLevels": true,
      "credentialsReset": true,
-     "mcpAccess": true
+     "mcpAccess": true,
+     "minApp": "0.0.0",
+     "catchUp": 13
     },
     {
      "type": "entry",
@@ -10371,6 +11068,13 @@
      }
     },
     {
+     "method": "rewindPoint",
+     "body": {},
+     "result": {
+      "folder": false
+     }
+    },
+    {
      "method": "routineSchedule",
      "body": {},
      "result": {
@@ -10457,6 +11161,14 @@
         "path": "/Users/demo/.codync/skills/webapp-testing"
        }
       ]
+     }
+    },
+    {
+     "method": "startCall",
+     "body": {},
+     "result": {
+      "instructions": "",
+      "tools": []
      }
     },
     {
@@ -11062,7 +11774,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -11318,7 +12031,8 @@
          }
         ],
         "folder": ""
-       }
+       },
+       "cap": 2000
       },
       "dreams": [],
       "projectMemory": null,
@@ -11371,6 +12085,38 @@
       "file": "MEMORY.md",
       "shared": false,
       "content": "## codync\n- Open a pull request into dev; never merge locally → codync/feedback/merge-via-pr.md\n- UI changes land in every client together\n\n## General\n- Keep designs minimal, and show a concrete example when explaining one\n",
+      "hash": "demo",
+      "description": null,
+      "body": null,
+      "path": "",
+      "versions": []
+     }
+    },
+    {
+     "method": "memoryFile",
+     "body": {
+      "file": "codync/feedback/merge-via-pr.md"
+     },
+     "result": {
+      "file": "codync/feedback/merge-via-pr.md",
+      "shared": false,
+      "content": "---\ndescription: How changes reach dev; read before merging\n---\n\n- Open a pull request into dev and let CI run. Why: a local merge skips the checks.\n",
+      "hash": "demo",
+      "description": null,
+      "body": null,
+      "path": "",
+      "versions": []
+     }
+    },
+    {
+     "method": "memoryFile",
+     "body": {
+      "file": "projects/release.md"
+     },
+     "result": {
+      "file": "projects/release.md",
+      "shared": false,
+      "content": "---\ndescription: Release steps and where the checklist lives\n---\n\n- A version bump on main is the only release trigger.\n",
       "hash": "demo",
       "description": null,
       "body": null,
@@ -11452,6 +12198,51 @@
      },
      "result": {
       "markdown": "# webapp-testing\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "webapp-testing"
+     },
+     "result": {
+      "markdown": "# webapp-testing\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "pdf"
+     },
+     "result": {
+      "markdown": "# pdf\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "xlsx"
+     },
+     "result": {
+      "markdown": "# xlsx\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "frontend-design"
+     },
+     "result": {
+      "markdown": "# frontend-design\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "skillDetails",
+     "body": {
+      "source": "mcp-builder"
+     },
+     "result": {
+      "markdown": "# mcp-builder\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
      }
     }
    ]

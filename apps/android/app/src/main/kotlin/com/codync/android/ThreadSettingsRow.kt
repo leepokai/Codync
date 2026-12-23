@@ -20,14 +20,15 @@ import com.codync.android.design.*
  */
 @Composable internal fun ThreadSettings(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, bot: Bot?) {
     if (draft.threadFallbacks == null) return
+    val modes = draft.threadAgent?.takeIf { state.threadOptions }?.let { rememberModelCatalog(state, store::agentModels, it.backend, it.loginProfile, bot?.id) }
     CardSection("Threads", modifier = Modifier.animateContentSize(Motion.layoutSize), fold = "bot.threads") {
         row {
             SwitchRow("Thread settings", "Threads run on an agent, model and fallbacks of their own, apart from the chat's.",
                 draft.threadAgent != null, { change(draft.withThreadSettings(it, agentBackends(state), state.threadOptions)) })
         }
         draft.threadAgent?.let { agent ->
-            val run = if (!state.threadOptions) null else RunControls(draft.threadFastShown, { change(draft.copy(threadFastMode = it)) },
-                draft.threadModeShown, { change(draft.copy(threadMode = it)) },
+            val run = if (modes == null) null else RunControls(draft.threadFastShown, { change(draft.copy(threadFastMode = it)) },
+                draft.threadModeShown, { change(draft.copy(threadMode = it)) }, modes,
                 // Only where Codync summarizes the bot's chat; the sizes are its agent's.
                 draft.threadCompactionShown?.let { c -> CompactionControl(c, bot) { change(draft.copy(threadCompaction = it)) } })
             agentSettingsRows(state, store, agent, { change(draft.copy(threadAgent = it)) }, bot, { change(draft.withThreadAgent(it)) },

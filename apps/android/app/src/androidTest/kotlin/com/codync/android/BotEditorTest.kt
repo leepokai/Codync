@@ -41,7 +41,7 @@ class BotEditorTest {
         compose.onNodeWithContentDescription("cloud shape").performClick().assertIsSelected()
         compose.onNodeWithContentDescription("blob shape").assertIsNotSelected()
         compose.onNodeWithContentDescription("Green").performScrollTo().performClick().assertIsSelected()
-        val name = compose.onNode(hasSetTextAction() and hasText("Scout")).assertIsDisplayed()
+        val name = compose.onNode(hasSetTextAction() and hasText("Scout")).performScrollTo().assertIsDisplayed()
         snapshot("bot-editor-settings-preview.png")
         name.performTextReplacement("")
         compose.onNodeWithContentDescription("Save").assertIsNotEnabled()

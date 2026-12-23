@@ -49,6 +49,8 @@ struct ModelPanel: View {
     var command: Binding<String?>?
     /// Removes the fallback this panel is for.
     var remove: (() -> Void)?
+    /// What the place that opened the panel reads again after a pull: its own Permissions' list.
+    var refreshed: (() async -> Void)?
     @Environment(BotStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismissModal) private var dismiss
@@ -221,7 +223,10 @@ struct ModelPanel: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         // Pull down: the computer reads the list from the agent again; the indicator stays until it has.
-        .refreshable { await load(refresh: true) }
+        .refreshable {
+            await load(refresh: true)
+            await refreshed?()
+        }
     }
 
     /// Why reading the list failed (the list kept before stays above it), or why it shows nothing (more), once it has loaded.

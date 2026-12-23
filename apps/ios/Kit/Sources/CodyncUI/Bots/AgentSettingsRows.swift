@@ -47,10 +47,14 @@ struct AgentSettingsRows: View {
             }
             // Only Permissions belong to one bot (Antigravity's Turbo), so only their row asks for its own list.
             .task(id: models.key(store, backend: step.backend, loginProfile: step.loginProfile, botId: bot?.id)) {
-                await models.load(store, backend: step.backend, loginProfile: step.loginProfile, botId: bot?.id,
-                                  animation: Motion.reduced(Motion.fade, reduceMotion))
+                await loadModes()
             }
         }
+    }
+
+    private func loadModes() async {
+        await models.load(store, backend: step.backend, loginProfile: step.loginProfile, botId: bot?.id,
+                          animation: Motion.reduced(Motion.fade, reduceMotion))
     }
 
     private var shown: AgentStepShown {
@@ -64,7 +68,8 @@ struct AgentSettingsRows: View {
     private var panel: some View {
         ModelPanel(backend: step.backend, loginProfile: step.loginProfile, model: $step.model, options: $step.modelOptions,
                    fast: fast, bot: bot, compaction: compaction, botSettings: botSettings,
-                   seats: store.loginSeats(store.hello?.backends ?? [], on: step.login) + (command == nil ? [] : [.custom]), pickSeat: onAgentChange, notes: notes, resting: bot?.resting ?? [], command: command)
+                   seats: store.loginSeats(store.hello?.backends ?? [], on: step.login) + (command == nil ? [] : [.custom]), pickSeat: onAgentChange, notes: notes, resting: bot?.resting ?? [], command: command,
+                   refreshed: { if mode != nil { await loadModes() } })
     }
 
     private var notes: [(text: String, tone: Color)] {

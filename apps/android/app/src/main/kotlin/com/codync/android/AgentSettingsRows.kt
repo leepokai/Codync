@@ -26,9 +26,10 @@ import com.codync.android.core.stepBannerPhrase
 import com.codync.android.design.*
 
 /** What an agent's rows set besides its agent and model, as the chat's agent card does: Fast mode, the permissions' [mode]
- *  and when the conversation is summarized ([compaction], where Codync does). */
+ *  out of [modes] (a list of their own: only Permissions belong to one bot, Antigravity's Turbo) and when the conversation is
+ *  summarized ([compaction], where Codync does). */
 internal class RunControls(val fast: Boolean, val setFast: (Boolean) -> Unit, val mode: String?, val setMode: (String) -> Unit,
-    val compaction: CompactionControl?)
+    val modes: ModelCatalog, val compaction: CompactionControl?)
 
 /** A custom agent's command, where its place sets it. */
 internal class CommandField(val command: String, val set: (String?) -> Unit)
@@ -62,14 +63,13 @@ internal fun CardRows.agentSettingsRows(state: AppState, store: AppStore, step: 
             ModelPanel(state, store, step.backend, step.loginProfile, step.model, step.modelOptions,
                 { model, options -> edit(step.copy(model = model, modelOptions = options)) }, fast = run?.fast, setFast = run?.setFast, bot = bot,
                 seats = pickerSeats(agentBackends(state), step.login) + listOfNotNull(customSeat().takeIf { command != null }), pickSeat = chooseAgent, notes = agentNotes(state, step.login, bot, startsAnew = run != null),
-                compaction = run?.compaction, seatNote = seatNotes(bot), command = command)
+                compaction = run?.compaction, seatNote = seatNotes(bot), command = command,
+                refreshed = { run?.modes?.askAgain() })
         }
     }
     if (run != null) row {
-        // Only Permissions belong to one bot (Antigravity's Turbo), so only their row asks for its own list.
-        val modes = rememberModelCatalog(state, store::agentModels, step.backend, step.loginProfile, bot?.id).modeCatalog
         BesideOrUnder(start = { Text(tr("Permissions"), style = Type.body, color = Palette.text) }) {
-            ModeMenu(run.mode, modes, outlined = true, setMode = run.setMode)
+            ModeMenu(run.mode, run.modes.modeCatalog, outlined = true, setMode = run.setMode)
         }
     }
 }

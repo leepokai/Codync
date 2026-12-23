@@ -85,7 +85,9 @@ private const val NEWEST = 6
     unavailable: Set<Login> = emptySet(),
     /** Models not to be picked ("" the agent's default): the chain's other steps run them on this login. */
     taken: Set<String> = emptySet(),
-    command: CommandField? = null, remove: (() -> Unit)? = null) {
+    command: CommandField? = null, remove: (() -> Unit)? = null,
+    /** What the place that opened the panel reads again after a pull: its own Permissions' list. */
+    refreshed: suspend () -> Unit = {}) {
     // A plan thread reads permissions as Read only and a fallback only shows its settings: neither asks for bot-only modes.
     val scopedBotId = botId?.takeIf { setMode != null && !readOnly && locked == null }
     val models = rememberModelCatalog(state, load, backend, loginProfile, scopedBotId)
@@ -133,7 +135,7 @@ private const val NEWEST = 6
                 fill = Palette.surface, capitalize = false)
         }
         // Pull down: the computer reads the list from the agent again; the indicator stays until it has.
-        PullToRefresh(models::refresh, Modifier.weight(1f)) {
+        PullToRefresh({ models.refresh(); refreshed() }, Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.s8, end = Space.s8, bottom = Space.s8),
                 verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 items(shown, key = { it.id.orEmpty() }) { choice ->

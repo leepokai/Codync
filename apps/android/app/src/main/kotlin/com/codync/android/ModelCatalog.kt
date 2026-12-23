@@ -66,6 +66,9 @@ internal class ModelCatalog(private val kept: State<AgentModels?>) {
     /** Has the computer read the list from the agent again, returning once it has (pull to refresh). */
     suspend fun refresh() { last?.invoke(true) }
 
+    /** Asks the computer for the list it has once more, after another catalog's [refresh] or an answer that failed. */
+    suspend fun askAgain() { last?.invoke(false) }
+
     private suspend fun read(load: ModelLoad, backend: String, loginProfile: String?, botId: String?, online: Boolean, refresh: Boolean, computerId: String?) {
         val nextScope = Scope(computerId, backend, loginProfile, botId)
         requestGeneration += 1

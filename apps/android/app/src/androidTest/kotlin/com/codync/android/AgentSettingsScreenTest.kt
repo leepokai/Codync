@@ -22,9 +22,9 @@ class AgentSettingsScreenTest {
 
     /** The model panel on [backend], its lists read by [load]. */
     @Composable private fun Panel(state: AppState, backend: String, selected: String?, loginProfile: String? = null, taken: Set<String> = emptySet(),
-        remove: (() -> Unit)? = null, load: ModelLoad, choose: (String?) -> Unit = {}) =
+        remove: (() -> Unit)? = null, refreshed: suspend () -> Unit = {}, load: ModelLoad, choose: (String?) -> Unit = {}) =
         ModelPanel(state, store, backend, loginProfile, selected, emptyMap(), { id, _ -> choose(id) }, fast = null, setFast = null, bot = null,
-            seats = listOf(LoginSeat(Login(backend, loginProfile), backend)), pickSeat = {}, load = load, taken = taken, remove = remove)
+            seats = listOf(LoginSeat(Login(backend, loginProfile), backend)), pickSeat = {}, load = load, taken = taken, remove = remove, refreshed = refreshed)
 
     private fun listing(load: suspend (String) -> AgentModels): ModelLoad = { id, _, _, _ -> load(id) }
 
@@ -135,7 +135,27 @@ class AgentSettingsScreenTest {
 
     /** The settings' rows of an agent set to run in [mode], whose lists the computer gives through [store]'s state. */
     private fun rows(state: AppState, step: Fallback, bot: Bot? = null, fallbacks: List<Fallback>? = null, mode: String? = "plan") = compose.setContent {
-        Hosted { CardSection { agentSettingsRows(state, store, step, {}, bot, {}, AgentPanelPlace.Agent, RunControls(false, {}, mode, {}, null), fallbacks = fallbacks) } }
+        Hosted {
+            val modes = rememberModelCatalog(state, store::agentModels, step.backend, step.loginProfile, bot?.id)
+            CardSection { agentSettingsRows(state, store, step, {}, bot, {}, AgentPanelPlace.Agent, RunControls(false, {}, mode, {}, modes, null), fallbacks = fallbacks) }
+        }
+    }
+
+    @Test fun pullingTheModelPanelAsksAgainForPermissionsThatFailedToLoad() {
+        var asked = 0
+        compose.setContent { Hosted { Column {
+            val modes = rememberModelCatalog(online, { _, _, _, _ ->
+                if (++asked == 1) throw java.io.IOException("lost")
+                AgentModels(emptyList(), modes = listOf(AgentMode("bypassPermissions", "Turbo")))
+            }, "agent", null, "b1")
+            ModeMenu("bypassPermissions", modes.modeCatalog, outlined = true) {}
+            Panel(online, "agent", null, refreshed = modes::askAgain, load = listing { AgentModels(listOf(AgentModel("gpt", "Shared model"))) })
+        } } }
+        compose.waitUntil { asked == 1 && showing("Shared model") }
+        compose.onNodeWithText("Turbo").assertDoesNotExist()
+        compose.onNodeWithText("Shared model").performTouchInput { swipeDown(startY = centerY, endY = centerY + 1200f, durationMillis = 600) }
+        compose.waitUntil(5_000) { showing("Turbo") }
+        assertEquals(2, asked)
     }
 
     @Test fun anAgentsRowNamesItsModelAndEffortAndItsPermissionsAreARowOfTheirOwn() {

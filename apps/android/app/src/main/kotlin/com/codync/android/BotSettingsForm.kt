@@ -58,10 +58,11 @@ import androidx.compose.ui.semantics.semantics
     LaunchedEffect(online) { if (online) store.refreshPlugins() }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s32)) {
         CardSection("Instructions", fold = "bot.instructions") { instructionsRow(draft, change) }
+        val modes = rememberModelCatalog(state, store::agentModels, draft.step.backend, draft.step.loginProfile, bot?.id)
         CardSection("Agent", fold = "bot.agent") {
             agentSettingsRows(state, store, draft.step, { change(draft.copy(model = it.model, modelOptions = it.modelOptions)) }, bot,
                 { change(draft.withAgent(it)) }, AgentPanelPlace.Agent,
-                RunControls(draft.fastMode ?: false, { change(draft.copy(fastMode = it)) }, draft.mode, { change(draft.copy(mode = it)) },
+                RunControls(draft.fastMode ?: false, { change(draft.copy(fastMode = it)) }, draft.mode, { change(draft.copy(mode = it)) }, modes,
                     // Where Codync summarizes the bot's chat (the host sends a choice) or it has a cache switch.
                     compactionControl(draft, bot, backendName(state, bot?.backend ?: draft.backend), change)),
                 CommandField(draft.command.orEmpty()) { change(draft.copy(command = it)) }, draft.fallbacks.orEmpty())

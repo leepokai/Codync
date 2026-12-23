@@ -1,8 +1,24 @@
+---
+description: Read when an iPhone crash arrives in PostHog, or when its frames aren't readable.
+---
+
 # iPhone crash tracing
 
 How an iPhone crash reaches PostHog with readable frames, how to read one, and what to do when
 it isn't readable. What the reports may contain: [usage analytics](../features/analytics.md#error-tracking).
 Why it is built this way: [error tracking detail](../plans/error-tracking-detail.md) (A1, A2).
+
+## Contents
+
+- [How a crash becomes readable](#how-a-crash-becomes-readable)
+- [Reading a crash](#reading-a-crash)
+- [A crash at address 0 after a back deployment thunk](#a-crash-at-address-0-after-a-back-deployment-thunk)
+- [A crash where an old value is let go of](#a-crash-where-an-old-value-is-let-go-of)
+- [Versions before 2.19.2, by hand](#versions-before-2192-by-hand)
+- [Uploading dSYMs by hand](#uploading-dsyms-by-hand)
+- [Checking the whole path](#checking-the-whole-path)
+- [The upload key](#the-upload-key)
+- [When frames stay unreadable](#when-frames-stay-unreadable)
 
 ## How a crash becomes readable
 
@@ -88,7 +104,7 @@ The one found on 2026-12-22, before it shipped, was `bots[id]?.sandbox = try awa
 `?.` for writing before it waits, and the compiler doesn't refuse it: an update of the same bot meanwhile was undone,
 and both copies then freed the same text. The app closed a moment later, in the chat's model chip. SwiftLint's
 `await_in_optional_assignment` now refuses such a line: await first, then assign. The forms it doesn't see are in
-[lint rules](clean-code.md#lint-rules).
+[lint rules](clean-code/lint-rules.md).
 
 ## Versions before 2.19.2, by hand
 

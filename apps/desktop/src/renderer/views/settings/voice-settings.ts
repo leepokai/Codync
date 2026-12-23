@@ -1,6 +1,7 @@
 import { voiceEngine, voiceEngineIds } from '../../../shared/voice-engine'
 import type { HostClient } from '../../client/host-client'
 import { pref, type Pref } from '../../lib/prefs'
+import { languageName } from '../../lib/tr-now.ts'
 
 // Realtime voice on the user's own provider keys (host/src/voice.rs, kit Voice.swift +
 // VoiceSettings). The keys stay on the computer; these are this device's choices.
@@ -82,24 +83,16 @@ export const DEFAULT_RATE = 0.5
 export const rate = pref('callRate', DEFAULT_RATE)
 /** Seconds of silence that end what you say. */
 export const pause = pref('callPause', 1.5)
-/** On-device recognition language (a locale identifier); '' follows the system. */
+/** The language on-device speech hears (a locale identifier); '' follows the system. */
 export const language = pref('callLanguage', '')
 /** Google's built-in search in Gemini realtime calls; off until this device opts in. */
 export const googleSearch = pref('callGoogleSearch.gemini', false)
 
-/** Picker options: the system's language, then every language the recognizer supports, by name. */
+/** Picker options: the system's language, then every language on-device speech hears, by name. */
 export function languageOptions(supported: string[]) {
-  const names = new Intl.DisplayNames([navigator.language], { type: 'language' })
-  const name = (id: string) => {
-    try {
-      return names.of(id.replace('_', '-')) ?? id
-    } catch {
-      return id
-    }
-  }
   return [
     { id: '', label: 'System' },
-    ...supported.map((id) => ({ id, label: name(id) })).sort((a, b) => a.label.localeCompare(b.label)),
+    ...supported.map((id) => ({ id, label: languageName(id) })).sort((a, b) => a.label.localeCompare(b.label)),
   ]
 }
 

@@ -1,3 +1,7 @@
+---
+description: Read when you ask why an app or a computer may stay signed out, or before you change what works without an account.
+---
+
 # Optional sign-in
 
 Agreed 2026-11-06, built in 2.41.0. Reverses part of [require sign-in](require-sign-in.md): apps may stay signed out and a computer may stay out of any account. [Connections and accounts](../architecture/connections.md) has the result; this page has the decisions and the steps left.

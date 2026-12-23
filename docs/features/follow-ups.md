@@ -1,3 +1,7 @@
+---
+description: Read before you change the check a bot sets for itself for later, or when a follow-up comes late, twice or not at all.
+---
+
 # Follow-ups
 
 A follow-up is a deadline a bot sets for itself: "look at the build again in 20 minutes", "see whether they
@@ -14,6 +18,16 @@ computer doing the remembering instead of the model.
 | When it fails | Retried, with a Try again button | A failure line, like any turn |
 
 Code: `host/src/routines/follow_up.rs`; the turn itself is the bot actor's (`agent/bot/queue.rs`).
+
+## Contents
+
+- [Tools](#tools)
+- [Limits](#limits)
+- [When it is due](#when-it-is-due)
+- [In the chat](#in-the-chat)
+- [In Details](#in-details)
+- [Analytics](#analytics)
+- [Tests](#tests)
 
 ## Tools
 

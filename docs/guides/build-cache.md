@@ -1,3 +1,7 @@
+---
+description: Read when the first Rust or app build in a new worktree is slow, or before you change what the `post-checkout` hook copies.
+---
+
 # Build cache for new worktrees
 
 Every task works in a fresh git worktree, and a fresh worktree has no `host/target` and no `build/dd`, so its first
@@ -11,11 +15,18 @@ build is cold. Two layers make it warm:
 - **sccache** (`rustc-wrapper` in `~/.cargo/config.toml`, a per-machine setting) serves third-party crates that a
   seeded folder doesn't have yet. Apple builds have their own shared cache: [Xcode build cache](xcode-build-cache.md).
 
+## Contents
+
+- [How the hook seeds](#how-the-hook-seeds)
+- [Why workspace crates miss sccache](#why-workspace-crates-miss-sccache)
+- [Measured](#measured)
+- [Limits](#limits)
+
 ## How the hook seeds
 
 `git worktree add` runs `post-checkout` with the null SHA as the old HEAD; every other checkout returns at once, and
 the hook never fails (its status would fail `git worktree add`). It needs `core.hooksPath=.githooks`
-([pre-commit checks](development.md#pre-commit-checks)) and `python3` (the Command Line Tools'). The script and
+([pre-commit checks](development/pre-commit-checks.md#pre-commit-checks)) and `python3` (the Command Line Tools'). The script and
 `.worktreeinclude` are the ones of the checkout git runs in (where the hook lives), never the new worktree's: a branch
 under review can't run its own code or name other files to copy before its diff is read. In the new worktree:
 

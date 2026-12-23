@@ -200,6 +200,12 @@ fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
     }
 }
 
+/// `approval_cut`: a request was too big for its approval card to hold, so the card says how much it leaves out. Never
+/// which tool, nor how big.
+pub fn approval_cut(hub: &Hub, agent: &str) {
+    capture(hub, Event::ApprovalCut, obj(json!({"agent": agent})));
+}
+
 /// `approval_unmatched`: an approval card stands alone, away from the tool call it is about, and why. Never which tool.
 pub fn approval_unmatched(hub: &Hub, agent: &str, why: UnmatchedApproval) {
     capture(hub, Event::ApprovalUnmatched, obj(json!({"agent": agent, "reason": why.as_str()})));
@@ -437,6 +443,8 @@ pub enum Carried {
     Rewind,
     /// A new session Codync rebased the chat into, its agent having no compact command: the conversation so far.
     Rebase,
+    /// A new session of a thread or group chat that couldn't begin as a fork: its home's chat so far.
+    Chat,
 }
 
 /// `handoff_carried`: `agent` took over a bot's chat and was told `bytes` of it first (never the text).
@@ -549,14 +557,26 @@ pub fn parting_pass_cut(hub: &Hub, agent: &str) {
 #[serde(rename_all = "snake_case")]
 pub enum SessionStart {
     Fork,
-    /// The agent can't fork, or the session is on a fallback agent.
+    /// The agent can't fork.
     Unsupported,
     /// The session it would copy doesn't exist yet.
     NoSource,
     /// The agent refused the fork.
     Failed,
-    /// A thread on another agent, model or login than its bot's chat.
+    /// On another agent or login than its home's session is on now, or a thread on another model.
     OtherAgent,
+}
+
+/// What a session that opened as [`SessionStart`] knows of its home's chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Knows {
+    /// All of it: a fork.
+    Copy,
+    /// What its home's next agent would be told (`agent::bot::fallback::home`).
+    Handover,
+    /// Nothing: its home had nothing to tell.
+    Nothing,
 }
 
 /// Which session [`SessionStart`] is of.
@@ -572,8 +592,8 @@ pub enum SessionKind {
 }
 
 /// `session_started`.
-pub fn session_started(hub: &Hub, agent: &str, kind: SessionKind, start: SessionStart) {
-    let p = json!({"agent": agent, "kind": kind, "start": start});
+pub fn session_started(hub: &Hub, agent: &str, kind: SessionKind, start: SessionStart, knows: Knows) {
+    let p = json!({"agent": agent, "kind": kind, "start": start, "knows": knows});
     capture(hub, Event::SessionStarted, p.as_object().cloned().unwrap_or_default());
 }
 

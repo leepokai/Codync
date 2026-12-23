@@ -81,18 +81,16 @@ struct ToolParams: View {
     let params: [(name: String, value: String)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s4) {
-            ForEach(params, id: \.name) { p in
-                HStack(alignment: .firstTextBaseline, spacing: Space.s12) {
-                    Text(verbatim: p.name).foregroundStyle(Palette.tertiary)
-                    Text(verbatim: p.value).foregroundStyle(Palette.secondary).lineLimit(4)
+        WholeBox(fill: Palette.field) {
+            VStack(alignment: .leading, spacing: Space.s4) {
+                ForEach(params, id: \.name) { p in
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s12) {
+                        Text(verbatim: p.name).foregroundStyle(Palette.tertiary)
+                        Text(verbatim: p.value).foregroundStyle(Palette.secondary)
+                    }
                 }
             }
+            .font(.caption.monospaced())
         }
-        .font(.caption.monospaced())
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Space.s10)
-        .padding(.vertical, Space.s8)
-        .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
     }
 }

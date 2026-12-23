@@ -1,6 +1,22 @@
+---
+description: Read when you need to know which part of Codync owns something, how the parts talk, or where a new piece of logic belongs.
+---
+
 # Architecture
 
 Codync keeps agents and their working files on a computer. Clients address that computer's bots; the host owns execution, transcripts and authorization.
+
+## Contents
+
+- [Runtime paths](#runtime-paths)
+- [Ownership and storage](#ownership-and-storage)
+- [Host owns the logic](#host-owns-the-logic)
+- [Guide agents, don't fence them](#guide-agents-dont-fence-them)
+- [Host execution](#host-execution)
+- [Client state and routing](#client-state-and-routing)
+- [Service boundaries](#service-boundaries)
+- [Release and environment boundaries](#release-and-environment-boundaries)
+- [Subsystems at a glance](#subsystems-at-a-glance)
 
 ## Runtime paths
 
@@ -109,6 +125,6 @@ The reference detail the agent instructions ([AGENTS.md](../../AGENTS.md)) point
 - **Remote access** (Cloudflare relay primary, direct LAN/Tailscale alternative, accounts, SSH, public routine webhooks queued in the relay §7.8, the cloud assistant MCP connector at mcp.codync.dev §7.9): [remote relay](../reference/remote-relay.md).
 - **Remote screen** (`host/src/screen/` is the reference): phones and the desktop app (`views/screen/`, other computers only) view/control a computer over WebRTC (hardware H.264, negotiated trickle ICE with complete-SDP fallback, signaled through `screenPrepare` / `screenOffer` and `screenCandidate` / `screenCandidates`, input on data channels `input` / `input-fast`); bots get the built-in `computer` MCP server (`codync-host mcp computer`, `host/src/mcp.rs`) when their `computer` flag is on; its tools run on the bundled cua-driver, which Codync Screen starts on macOS so its grants apply, or on GNOME and KDE through the desktop's sharing session in `codync-screen` (both in the `codync-computer` crate); Remote screen's switch stops bots only on macOS ([computer use](../features/computer-use.md)). Capture/input live in a helper on `~/.codync/screen.sock`: `apps/screen-macos` (macOS, launchd agent the desktop app registers via `SMAppService`, owns the TCC grants) or `apps/screen-linux` (`codync-screen`: portals, or a plain X display on `$DISPLAY`, + GStreamer, started by the host). On by default (Linux: only with a graphical session); `setScreenEnabled` is accepted only from loopback. An interactive viewer takes over (bots may only look).
 - **Push**: iOS registers its APNs token with `relay/` → gets an AES-GCM ticket → gives it (plus its X-Wing push key) to the host; the host seals title/body to that key and a Notification Service Extension opens it, so `relay/` sees only generic text. Alert kinds: *needs you*, *done*, and *failed*, suppressed while the iOS app is connected: [notification design](../design/push-and-live-activity.md).
-- **Voice call** (iPhone, desktop): on-device speech (macOS desktop: the `codync-speech` helper), or OpenAI / Gemini realtime on the user's own key (kept in the host's vault, which mints per-call credentials; audio goes device ↔ provider); the host sees plain messages. Grok-style call bar: [voice call](../features/voice-call.md).
+- **Voice call** (iPhone, desktop): [on-device speech](../features/on-device-speech.md) (Apple's recognizers; on the Mac in the `codync-speech` helper), or OpenAI / Gemini realtime on the user's own key (kept in the host's vault, which mints per-call credentials; audio goes device ↔ provider); the host sees plain messages. Grok-style call bar: [voice call](../features/voice-call.md).
 - **Usage**: read from the agents on the computer, for the agents a bot runs or the user turned on; a choice per computer on the host: [usage limits](../features/usage-limits.md).
 - **Desktop app**: thin. The Mac build bundles `codync-host` in `Contents/Resources` (Linux uses the installed host) and installs it as a launchd/systemd agent via `codync-host install`; the menu bar/tray shows status/pairing/usage and opens the chat window. Not sandboxed, not Mac App Store (the host must spawn CLIs): [desktop app](desktop-app.md).

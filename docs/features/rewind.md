@@ -1,8 +1,20 @@
+---
+description: Read before you change taking a chat back to an earlier message, or stopping a turn with double Esc.
+---
+
 # Rewind
 
 The user takes a chat back to one of their own messages: that message and everything after it leave the chat, its
 text goes back to the message box, and the bot goes on from there. Double Esc, the desktop and terminal shortcut that
 stops a running turn, is described at the end.
+
+## Contents
+
+- [Scope](#scope)
+- [What the host does (`agent/bot/rewind.rs`)](#what-the-host-does-agentbotrewindrs)
+- [Clients](#clients)
+- [Up after a Stop](#up-after-a-stop)
+- [Double Esc](#double-esc)
 
 ## Scope
 

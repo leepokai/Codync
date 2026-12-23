@@ -14,7 +14,7 @@ git grep -h -A1 '^---$' -- docs/guides | grep '^description'   # one area
 git grep '^description:' -- docs | grep -i windows             # one word, with the file names
 ```
 
-A subject too big for one page is a short overview (`guides/test-stack.md`) whose table leads to detail pages in the folder of its name (`guides/test-stack/`). Open the overview, then only the page its table names. Pages older than this rule have no description yet ([tools/docs-long-pages.txt](../tools/docs-long-pages.txt)): the index of their area says what they hold.
+A subject too big for one page is an overview (`guides/test-stack.md`) that links its detail pages, in the folder of its name (`guides/test-stack/`). Open the overview, then the page it names. The pages in [tools/docs-long-pages.txt](../tools/docs-long-pages.txt) are older than this and longer, most without a description: the index of their area says what they hold.
 
 | Area | What it holds |
 |---|---|

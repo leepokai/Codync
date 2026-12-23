@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Claude Code misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Claude Code
 
 Codync drives Claude Code through its own adapter (`codync-host agent-native claude`,
@@ -27,6 +31,14 @@ are Claude Code's own behavior; the adapter is ours, so a defect of the adapter 
 | An `interrupt` while the `UserPromptSubmit` hooks run drops the message without its `--replay-user-messages` echo; messages queued behind the running one (`still_queued`) run after the interrupt; an `interrupt` written before the message it was meant for stops nothing (2.1.339); an `interrupt` that reaches the message still queued answers `cancelled: [<its uuid>]` and begins no turn, so no `result` comes. A stopped turn waited 15 s (`CANCEL_GRACE`) for the echo, then the host killed the agent | `host/crates/agent/src/native/claude/session.rs`: a cancelled turn ends at its `result` whatever is unread; the `interrupt` sets `cancel_queued` (`interrupt_cancel_queued_v1`), so queued messages are cancelled, not run (a Claude Code without it runs them as a turn of its own); a prompt holds the turn lock while its message is written, so a cancel's `interrupt` follows it; when the `interrupt`'s answer lists the prompt's message under `cancelled`, the prompt answers `cancelled` at once. `stop_forced` counts the kills that remain | none | Every message gets its echo or a `result` of its own, and an interrupt clears the queue |
 | The compaction summary is streamed as a plain synthetic user line (`isSynthetic: true`); `isCompactSummary` goes only to the transcript, where the line is `isVisibleInTranscriptOnly` (2.1.345, 2026-12-11). Codync's notices had no summary from 2026-12-07 on and handoffs carried none, and the summary read as the user's words | `host/crates/agent/src/native/claude.rs`: the line whose `uuid` is the `compact_boundary`'s `compact_metadata.preserved_segment.anchor_uuid` is the summary (`Reader::is_summary`), else (a compaction that kept no messages names no anchor) the synthetic user line right after the boundary; `isCompactSummary` still counts | none | Keep: the boundary leads to the summary whatever its flags |
 | `claude -p /usage` routed off the subscription (a gateway's `ANTHROPIC_BASE_URL` and key or token, or a `CLAUDE_CODE_USE_*` provider switch, in the environment or its settings' `env`) reports token costs with no plan limits, so the shown limits went stale (2.1.327) | `host/crates/agent/src/usage/claude.rs`: the check passes `--settings` with `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` and `CLAUDE_CODE_USE_FOUNDRY` blank | [#372](https://github.com/leepokai/Codync/issues/372) | `/usage` reports the subscription's limits whatever the model routing |
+
+## Contents
+
+- [What the upstream check runs](#what-the-upstream-check-runs)
+- [Subagents](#subagents)
+- [Background work](#background-work)
+- [Prompt cache across a reopen](#prompt-cache-across-a-reopen)
+- [Fork](#fork)
 
 ## What the upstream check runs
 

@@ -45,7 +45,7 @@ does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
 Arguments: `as=<name>`: a task's report says `on <name>` (which agent did it). `no-load`: the agent doesn't advertise `session/load`, so a
 session can't be picked up again. `claude`: it says it is Claude's adapter, so it takes the instructions as a system prompt;
-each `session/load` is logged to `loads.jsonl`, and `COMPACT` in a thread's message summarizes its context. It always advertises `session/fork` (each one logged to `forks.jsonl`). `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
+each `session/load` is logged to `loads.jsonl`, and `COMPACT` in a thread's message summarizes its context. It advertises `session/fork` (each one logged to `forks.jsonl`) unless run with `no-fork`. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
 ends with `joined <the message>`. A `no-start` file in its folder: it doesn't start.
 A `signedout` file: every prompt fails asking to sign in (ACP's -32000). `thread-signedout` / `thread-limit`: a thread's
 turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit. A brief that
@@ -87,6 +87,7 @@ if pathlib.Path("no-start").exists():
 
 CAN_LOAD = "no-load" not in sys.argv
 CAN_STEER = "steer" in sys.argv
+CAN_FORK = "no-fork" not in sys.argv
 # Like Claude's adapter, it reports its background work to a host that asks (`asyncTasks`).
 HAS_TASKS = "tasks" in sys.argv
 AGENT = next((arg.removeprefix("as=") for arg in sys.argv if arg.startswith("as=")), None)
@@ -791,7 +792,8 @@ for line in sys.stdin:
         reports_tasks = HAS_TASKS and "asyncTasks" in asked.get("capabilities", [])
         log("initialize.jsonl", {"asyncTasks": "asyncTasks" in asked.get("capabilities", [])})
         initialized = {"protocolVersion": 1, "agentCapabilities": {
-            "loadSession": CAN_LOAD, "sessionCapabilities": {"close": {}, "fork": {}}}, "_meta": {}}
+            "loadSession": CAN_LOAD,
+            "sessionCapabilities": {"close": {}, **({"fork": {}} if CAN_FORK else {})}}, "_meta": {}}
         if CAN_STEER:
             initialized["_meta"]["steering"] = {"supported": True}
         if IS_CLAUDE:

@@ -1,10 +1,9 @@
 # A computer's Network sheet on the phones (docs/features/codync-network.md#access-rules): the "Who may do what here"
 # card lists the access rules read-only, one row each with its level, and shows for a rule of the user's alone. The
 # defaults come last and say the level they come with. Rules are changed on a computer, so the script sets them on the host. The phone must already be paired with the host (a
-# worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`. Phones in one run
-# share the host's table, which the first to complete puts back: run this flow on one phone at a time.
-#   maestro --device "<simulator udid or adb serial>" test --include-tags network \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+# worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`:
+#   node tools/maestro-run.mjs --flows access-rules.yaml
+# maestro-run: alone. Phones in one run share the host's table, which the first to complete puts back.
 appId: com.pokai.Codync.ios.dev
 tags:
   - network

@@ -7,6 +7,7 @@ Rules for the iPhone, Android and desktop apps and every other UI (the terminal 
 - `ios/`: iPhone app (SwiftUI); widgets in `ios/Widgets/`. Its Swift package `ios/Kit/` (iOS only): `CodyncKit` (models, client, theme, avatars, design primitives; also used by the widgets and the notification extension) + `CodyncUI` (`BotStore` + screens); tests in `ios/Kit/Tests/CodyncKitTests/`.
 - `android/`: Android app (Kotlin, Jetpack Compose), ported from the iPhone app and following it (gaps in [android-app.md](../docs/plans/android-app.md)): `core` (models, crypto, transport), `design` (Codync's components), `app` (screens, store, widgets): [android/README.md](android/README.md).
 - `desktop/`: desktop app for macOS, Linux and Windows (Electron, React, TypeScript: menu bar/tray + chat window): [desktop app](../docs/architecture/desktop-app.md), styled per [desktop styles](../docs/guides/desktop-styles.md). `screen-macos` and `screen-linux`: remote screen helpers.
+- `speech-apple/`: Apple's speech recognition, a Swift package the iPhone app and the Mac's speech helper share: [on-device speech](../docs/features/on-device-speech.md).
 - Clients render host state and send intents through the host API; they keep only UI state and device-only work (mic/speech, Keychain, push decryption; desktop main process: host service, SSH, updates).
 
 ## Cross-platform UI changes
@@ -17,7 +18,7 @@ Rules for the iPhone, Android and desktop apps and every other UI (the terminal 
 - Validate each affected client with its relevant build/tests and UI checks. Report any checks that could not run and why.
 - The desktop app is one codebase for macOS, Linux and Windows: platform differences go through `window.codync.platform` checks or the main process, never a fork of a view.
 - The website shows the apps too: update every place in `web/` that pictures the changed UI, in the same change ([web/AGENTS.md](../web/AGENTS.md)).
-- When a phone app changes, write that version's section in its notes: `ios/WhatsNew.md`, `android/WhatsNew.md` ([versioning](../docs/guides/versioning.md#how)).
+- When a phone app changes, its users' notes go under *What's New* in the pull request's description, never in a `WhatsNew.md`: only the release branch writes those ([versioning](../docs/guides/versioning.md#how)).
 
 ## UI on every client
 
@@ -44,7 +45,7 @@ Rules for the iPhone, Android and desktop apps and every other UI (the terminal 
 - Strict TypeScript, two-space indentation, `kebab-case.ts`; state in `Observable` models (`src/renderer/store/`), host calls through the `window.codync` bridge (`src/shared/ipc.ts`), main-process code in `src/main/`; views style through `Text`, `HStack`/`VStack` and theme tokens, with no static inline styles ([desktop styles](../docs/guides/desktop-styles.md)). Tests: `node --test`.
 - Shared components: `desktop/src/renderer/components/` (`Sheet`, `Dialog`, `AnchoredMenu`, `ModalHeader`, `Controls.tsx`, `Icon` for SF Symbols). The menu bar/tray menu is the system menu.
 - `cd apps/desktop && npm ci && npm run dev` to develop and e2e (renderer reloads on save, restart it after `src/main` or preload changes; nothing packaged or signed). In a linked worktree it runs a [sandbox](../docs/guides/dev-app.md#worktree-sandboxes) beside the main checkout's Codync Dev (own host build, port and data); `--sandbox` does the same from the main checkout when another session's Codync Dev is running. In the main checkout, after a host change run `node tools/native-host.mjs dev` there first: `npm run dev` prefers that build over `host/target/debug`.
-- Package `npm run dist:mac:dev` (about 45 s) only for what an unpackaged run lacks (the bundled host install, Codync Screen / computer use, system permissions); `dist:*:main` (universal, timestamped, minutes) only to check the production app. CI: `npm run typecheck && npm run lint && npm test` and the Playwright suite ([in CI](../docs/guides/test-stack/desktop-in-ci.md)).
+- Package `npm run dist:mac:dev` (about 45 s) only for what an unpackaged run lacks (the bundled host install, Codync Screen / computer use, system permissions); `dist:*:main` (universal, timestamped, minutes) only to check the production app. CI: `npm run typecheck && npm run lint && npm test` and the Playwright suite ([in CI](../docs/guides/test-stack/desktop.md#desktop-e2e-in-ci)).
 
 ## Builds and environments
 

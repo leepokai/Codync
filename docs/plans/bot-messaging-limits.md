@@ -1,3 +1,7 @@
+---
+description: Read before you add or change a limit on bots messaging each other, or when you ask what a limit protects against.
+---
+
 # Bot messaging limits
 
 > Superseded in part (2.61.0): another bot's `message_bot` request is no longer a task or an exchange notice; it is
@@ -31,6 +35,15 @@ Sources of truth this builds on. Read them first; this page says only what chang
 mailbox](thread-lifecycle-and-mailbox.md#routine-runs-and-other-bots-requests), [event box](event-box.md),
 [analytics](../features/analytics.md), [analytics events](../reference/analytics-events.md), and the user manual's
 [teamwork page](../../web/content/docs/teamwork.mdx) (§ Stopping, limits and restarts).
+
+## Contents
+
+- [Today](#today)
+- [What each limit protects against](#what-each-limit-protects-against)
+- [Decisions](#decisions)
+- [Analytics](#analytics)
+- [Stages](#stages)
+- [Open questions](#open-questions)
 
 ## Today
 

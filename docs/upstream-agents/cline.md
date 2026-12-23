@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Cline misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Cline
 
 Rules: [README](README.md).

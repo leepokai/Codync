@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -45,8 +46,7 @@ import kotlinx.serialization.json.JsonObject
     var clamped by remember(entry.id) { mutableStateOf(false) }
     val question = d.text("question").orEmpty()
     Column(Modifier.semantics { testTagsAsResourceId = true }
-        .padding(end = Space.s40).widthIn(max = 420.dp).clip(RoundedRectangle(Radius.xl))
-        .background(Palette.bubbleAgent).animateContentSize(Motion.layoutSize).padding(vertical = Space.s16, horizontal = Space.s8)
+        .askingCard().animateContentSize(Motion.layoutSize).padding(vertical = Space.s16, horizontal = Space.s8)
         .testTag("decision-card"),
         verticalArrangement = Arrangement.spacedBy(Space.s12)) {
         // The rows run 8dp wider than the question and outcome, so their numbers line up under the text.
@@ -111,6 +111,11 @@ import kotlinx.serialization.json.JsonObject
         if (text.isNotBlank()) IconButton("Send", "arrow.up", Modifier.testTag("decision-own-send"), enabled = enabled) { send() }
     }
 }
+
+/** The form of a card that asks (iOS `askingCard`): a choice, an approval, another computer's request. The widest it gets,
+ *  on a tablet or an open foldable, grows with the text, so a line holds as many words at every text size. */
+@Composable internal fun Modifier.askingCard(): Modifier = padding(end = Space.s40)
+    .widthIn(max = 560.dp * LocalDensity.current.fontScale).clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent)
 
 /** A row's number, or the own answer's pencil. TalkBack reads the row itself. The approval card's rows have it too. */
 @Composable internal fun RowNumber(content: @Composable () -> Unit) {

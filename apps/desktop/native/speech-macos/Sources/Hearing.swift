@@ -73,7 +73,8 @@ final class Hearing {
     }
 
     private func listen(to language: SpeechLanguage, pause: TimeInterval?) {
-        let listener = SpeechListener(language, recognize: recognizers.recognize(language), pause: { pause }) { [weak self] event in
+        let listener = SpeechListener(language, recognize: recognizers.recognize(language), longest: recognizers.longest(language),
+                                      pause: { pause }) { [weak self] event in
             switch event {
             case .started: self?.write(["type": "started", "engine": language.engine.rawValue])
             case .level(let level): self?.write(["type": "level", "value": Double(level)])

@@ -9,6 +9,8 @@ struct Recognizers: Sendable {
     /// Gets a language's model onto the Mac, telling how much of it is here as it comes.
     var prepare: @Sendable (SpeechLanguage, @escaping @MainActor (Double?) -> Void) async throws -> Void = { _, _ in }
     let recognize: @Sendable (SpeechLanguage) -> SpeechListener.Recognize
+    /// How much sound the one that hears a language takes in one go.
+    var longest: @Sendable (SpeechLanguage) -> TimeInterval = { _ in .infinity }
 
     static var installed: Recognizers {
         Recognizers(
@@ -21,7 +23,8 @@ struct Recognizers: Sendable {
             recognize: { language in
                 guard #available(macOS 26, *), language.engine != .speechRecognizer else { return OlderRecognizer.recognize(in: language.locale) }
                 return language.recognize
-            })
+            },
+            longest: { $0.engine == .speechRecognizer ? OlderRecognizer.longest(in: $0.locale) : .infinity })
     }
 
     /// Apple's newer recognizers on a Mac that has the newest model (`SpeechTranscriber`), else the older one for every

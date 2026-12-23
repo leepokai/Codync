@@ -17,6 +17,11 @@ enum OlderRecognizer {
         }
     }
 
+    /// Apple's servers hear a minute of sound in one go, and nothing after it.
+    static func longest(in locale: Locale) -> TimeInterval {
+        SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition == true ? .infinity : 55
+    }
+
     static func recognize(in locale: Locale) -> SpeechListener.Recognize {
         { sound in recognize(sound, in: locale) }
     }
@@ -30,7 +35,7 @@ enum OlderRecognizer {
             request.shouldReportPartialResults = true
             request.addsPunctuation = true
             request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
-            let segments = OSAllocatedUnfairLock(initialState: SpeechSegments())
+            let segments = OSAllocatedUnfairLock(initialState: SpeechSegments(startingOver: request.requiresOnDeviceRecognition))
             let task = recognizer.recognitionTask(with: request) { result, error in
                 if let result {
                     let ends = result.isFinal || result.speechRecognitionMetadata != nil
@@ -64,6 +69,9 @@ enum OlderRecognizer {
 struct SpeechSegments {
     /// A result this long after the one before follows a pause; revisions come while the words are still being said.
     private static let pause: TimeInterval = 1
+    /// Whether the transcript starts over. From Apple's servers each result is all of it: after a short loss of the network they
+    /// send it again from its first word, and other words in the middle are a revision, whenever they come.
+    private let startingOver: Bool
     /// The segments before the current one.
     private var done = ""
     private var current = ""
@@ -72,8 +80,11 @@ struct SpeechSegments {
     /// When `current` came.
     private var last = Date.distantPast
 
+    init(startingOver: Bool) { self.startingOver = startingOver }
+
     /// Everything heard so far, given the recognizer's latest result.
     mutating func heard(_ text: String, ends: Bool, at time: Date = .now) -> String {
+        guard startingOver else { return text }
         if !current.isEmpty, startsOver(text, ends: ends, gap: time.timeIntervalSince(last)) { done = done.joined(with: current) }
         current = text
         ended = ends

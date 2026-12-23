@@ -46,9 +46,11 @@ import Testing
     private(set) var events: [SpeechListener.Event] = []
     private(set) var listener: SpeechListener!
 
-    init(script: SpeechScript? = nil, pause: TimeInterval? = nil) {
+    init(script: SpeechScript? = nil, longest: TimeInterval = .infinity, pause: TimeInterval? = nil) {
         let language = SpeechLanguage(id: "en-US", engine: .speechTranscriber, locale: Locale(identifier: "en_US"), script: script)
-        listener = SpeechListener(language, recognize: recognizer.recognize, pause: { pause }) { [weak self] in self?.events.append($0) }
+        listener = SpeechListener(language, recognize: recognizer.recognize, longest: longest, pause: { pause }) { [weak self] in
+            self?.events.append($0)
+        }
     }
 
     func hear(_ level: Float, _ seconds: TimeInterval) {
@@ -60,9 +62,9 @@ import Testing
     var said: [String] { events.compactMap { if case .said(let text) = $0 { text } else { nil } } }
 }
 
-/// Polls until `condition` holds (2 s at most).
-@MainActor private func until(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<400 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+/// Polls until `condition` holds, `limit` seconds at most.
+@MainActor private func until(_ limit: Int = 2, _ condition: () -> Bool) async -> Bool {
+    for _ in 0..<limit * 200 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
     return condition()
 }
 
@@ -127,6 +129,55 @@ import Testing
     #expect(first.bytes == MicTap.bytesPerSecond * 2)
     second.draft("And the build")
     #expect(await until { client.shown == "And the build" })
+}
+
+/// What's too long for the recognizer (Apple's servers hear a minute in one go) is heard in more of them, cut at a quiet
+/// moment where there is one: no sound is lost, and it stays one text.
+@MainActor @Test(arguments: [(voice: 3.0, cut: 3.25), (voice: 13, cut: 12)])
+func aLongDictationIsHeardInMoreGoes(voice: TimeInterval, cut: TimeInterval) async throws {
+    let client = Client(longest: 12)
+    client.hear(0, 0.25)
+    client.hear(0.5, voice - 0.25)
+    client.hear(0, 0.25)
+    let first = try await client.recognizer.recognition(1)
+    first.draft("Run the test")
+    #expect(await until { first.soundEnded })
+    client.hear(0.5, 1)
+    #expect(client.recognizer.recognitions.count == 1)
+    first.final("Run the tests")
+    first.stop()
+
+    let second = try await client.recognizer.recognition(2)
+    second.draft("and the build")
+    #expect(await until { client.shown == "Run the tests and the build" })
+    #expect(client.said.isEmpty)
+    let finishing = Task { await client.listener.finish() }
+    #expect(await until { second.soundEnded })
+    second.final("and the build.")
+    second.stop()
+    await finishing.value
+    #expect(client.said == ["Run the tests and the build."])
+    #expect(first.bytes == Int(cut * Double(MicTap.bytesPerSecond)))
+    #expect(first.bytes + second.bytes == Int((voice + 1.25) * Double(MicTap.bytesPerSecond)))
+}
+
+/// On a call, a sentence cut for the recognizer is still one message, sent after its pause.
+@MainActor @Test func aLongSentenceOnACallStaysOneMessage() async throws {
+    let client = Client(longest: 12, pause: 1)
+    client.hear(0, 0.25)
+    client.hear(0.5, 12)
+    let first = try await client.recognizer.recognition(1)
+    first.draft("Run the tests")
+    first.stop()
+    let second = try await client.recognizer.recognition(2)
+    second.draft("and the build")
+    #expect(await until { client.shown == "Run the tests and the build" })
+    client.hear(0, 1)
+    #expect(await until { second.soundEnded })
+    second.stop()
+    #expect(await until { client.said == ["Run the tests and the build"] })
+    try await client.recognizer.recognition(3).draft("Thanks")
+    #expect(await until { client.shown == "Thanks" })
 }
 
 /// A recognizer that ends by itself (the system's, after a while or an error) keeps its words, and another goes on.
@@ -196,6 +247,43 @@ func anotherRecognitionGoesOnAfterTheWords(error: (any Error)?) async throws {
     #expect(await until { client.shown != nil })
     await client.listener.finish()
     #expect(client.said == ["Run the tests"])
+}
+
+/// On a call too: a sentence whose last words never come (the network went) is said with what it had, and the next one is
+/// heard.
+@MainActor @Test func aSentenceNeverWaitsForeverForItsLastWords() async throws {
+    let client = Client(pause: 1)
+    client.hear(0, 0.25)
+    client.hear(0.5, 0.75)
+    let first = try await client.recognizer.recognition(1)
+    first.draft("Run the tests")
+    #expect(await until { client.shown == "Run the tests" })
+    client.hear(0, 1)
+    #expect(await until { first.soundEnded })
+    client.hear(0.5, 1)
+    #expect(await until(6) { client.said == ["Run the tests"] })
+    let second = try await client.recognizer.recognition(2)
+    second.draft("And the build")
+    #expect(await until { client.shown == "And the build" })
+}
+
+/// Last words that come slowly are waited for, as long as something comes: Apple's servers send all the words again once the
+/// network is back, and half of those would be fewer than were heard.
+@MainActor @Test func lastWordsMayComeSlowly() async throws {
+    let client = Client()
+    client.hear(0.5, 1)
+    let recognition = try await client.recognizer.recognition(1)
+    recognition.draft("Run the tests")
+    let finishing = Task { await client.listener.finish() }
+    #expect(await until { recognition.soundEnded })
+    for draft in ["Run", "Run the tests again"] {
+        try await Task.sleep(for: .seconds(1.6))
+        recognition.draft(draft)
+    }
+    recognition.final("Run the tests again, please.")
+    recognition.stop()
+    await finishing.value
+    #expect(client.said == ["Run the tests again, please."])
 }
 
 /// A cancelled listener says nothing more: a reply is being read aloud, or another chat opened.

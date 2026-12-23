@@ -7,6 +7,8 @@ import Testing
 /// given as text.
 @MainActor private final class FakeMac {
     var allowsMicrophone = true, allowsSpeech = true
+    /// How much sound its recognizer hears in one go.
+    var longest = TimeInterval.infinity
     /// The model's download: its shares, then this failure, if any; `stalls` until it's cancelled.
     var download: [Double?] = [], downloadFailure: SpeechFailure?, stalls = false
     private(set) var events: [[String: Any]] = []
@@ -19,7 +21,8 @@ import Testing
             catalog: SpeechCatalog([SpeechCatalog.Recognizer(.speechTranscriber, locales: { [Locale(identifier: "en_US")] }, match: { _ in Locale(identifier: "en_US") })]),
             allowed: { _ in await self.allowsSpeech },
             prepare: { _, downloading in try await self.prepare(downloading) },
-            recognize: { _ in Self.recognize }),
+            recognize: { _ in Self.recognize },
+            longest: { [longest] _ in longest }),
         Microphone(allowed: { self.allowsMicrophone },
                    open: { heard, onLost in (self.heard, self.lose, self.isOpen) = (heard, onLost, true) },
                    close: { self.isOpen = false }),
@@ -82,6 +85,17 @@ import Testing
     #expect(!mac.isOpen)
     #expect(await mac.ends())
     #expect(mac.told.last == "said Run the tests.")
+}
+
+/// What's said for longer than its recognizer hears in one go reaches it in more, here a word each.
+@MainActor @Test func aRecognizerGetsNoMoreThanItHearsInOneGo() async {
+    let mac = FakeMac()
+    mac.longest = 0
+    await mac.hearing.start(in: nil, pause: nil)
+    mac.say("Run", "the", "tests")
+    mac.hearing.finish()
+    #expect(await mac.ends())
+    #expect(mac.told.last == "said Run. the. tests.")
 }
 
 /// Why it can't hear reaches the app as the failure's name, once, before the microphone opens.

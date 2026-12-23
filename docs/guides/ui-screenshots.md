@@ -19,7 +19,7 @@ It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and
 
 | App | Drawn by | Its screens |
 |---|---|---|
-| Desktop | The real renderer on made-up data, in Playwright's Chromium: the website demo's build (`apps/desktop/vite.demo.config.ts`, `--mode screenshots`), with more to show in `src/renderer/demo/screens.ts` and `screens-chats.ts` | `apps/desktop/e2e/screenshots/screens.spec.ts`, 68 screens in both themes |
+| Desktop | The real renderer on made-up data, in Playwright's Chromium: the website demo's build (`apps/desktop/vite.demo.config.ts`, `--mode screenshots`), with more to show in `src/renderer/demo/screens.ts` and `screens-chats.ts` | `apps/desktop/e2e/screenshots/screens.spec.ts`, each in both themes |
 
 Not pictured: what the system draws (menus, window frames, the tray), the terminal and the remote screen, the page inside an artifact's card (only Electron serves it, so the card stays white), the island, *What's new* (it plays clips) and the pairing sheet (a QR code).
 

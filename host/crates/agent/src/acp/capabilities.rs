@@ -1,7 +1,9 @@
 //! What an agent said it can do when it started (its `initialize` answer), and which adapter it is where adapters
 //! differ.
 
+use crate::{backends::antigravity, native, project_config};
 use serde_json::Value;
+use std::path::Path;
 
 /// An agent's capabilities, from its `initialize` answer.
 // Each flag is one capability the agent advertised, independent of the others.
@@ -16,7 +18,7 @@ pub struct Capabilities {
     pub close: bool,
     /// ACP `systemPrompt`: instructions on `session/new` and `load` that the agent keeps at system level.
     pub system_prompt: bool,
-    /// ACP `additionalDirectories`: folders outside `cwd` the agent may work in.
+    /// ACP `additionalDirectories`: folders outside `cwd` the agent may work in (see [`Self::takes_config_from`]).
     pub additional_directories: bool,
     /// `_session/steering` (not in ACP v1 yet, in Claude's, Codex's and omp's adapters' `_meta`): a message joins the
     /// running turn ([`Session::steer`](super::Session::steer)).
@@ -58,6 +60,19 @@ impl Capabilities {
     /// transcript and drops the history `load` replays; `load` where it has no `resume`.
     pub fn reopen(&self) -> Option<Reopen> {
         if self.resume { Some(Reopen::Resume) } else { self.load.then_some(Reopen::Load) }
+    }
+
+    /// Whether the agent, given `folder` besides the one it starts in (`additionalDirectories`), takes the agent config
+    /// there or above it in its repository (instructions, rules, skills) into the session. Blocking.
+    pub fn takes_config_from(&self, folder: &Path) -> bool {
+        match self.name.as_deref() {
+            // Codync's own adapters give Claude Code the folder for its files alone (`native::claude::launch`), and
+            // Codex none.
+            Some(native::claude::agent::NAME | native::codex::agent::NAME) => false,
+            Some(name) if antigravity::is_server(name) => project_config::reaches(folder, project_config::ANTIGRAVITY),
+            // What another takes isn't known (another adapter of Claude Code's included), so any agent's config counts.
+            _ => project_config::reaches(folder, &project_config::any_agents()),
+        }
     }
 
     /// An OpenCode older than 2 retries a model call its provider refused forever (a used-up free quota, a bad key), so
@@ -139,7 +154,7 @@ impl Adapter {
     fn of(init: &Value) -> Self {
         if init["agentCapabilities"]["_meta"]["claudeCode"].is_object() {
             Self::Claude
-        } else if init["agentInfo"]["name"] == crate::native::codex::agent::NAME {
+        } else if init["agentInfo"]["name"] == native::codex::agent::NAME {
             Self::Codex
         } else {
             Self::Other
@@ -166,6 +181,27 @@ mod tests {
         assert!(kilo.answers_early_stops_late() && !opencode("2.2.6").answers_early_stops_late());
         assert!(!Capabilities::from_initialize(&json!({})).never_ends_refused_turns());
         assert!(opencode("2.2.6").drops_servers() && !opencode("1.19.5").drops_servers() && !kilo.drops_servers());
+    }
+
+    /// Codync's adapter gives Claude Code a folder for its files alone; Antigravity takes its own config from it, and
+    /// an agent or adapter nothing is known of counts as taking any.
+    #[test]
+    fn only_some_agents_take_config_from_a_folder_they_are_given() {
+        let folder = std::env::temp_dir().join(format!("codync-agent-given-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(folder.join(".claude/skills")).expect("Claude Code's skills");
+        let named = |name: &str| {
+            let meta = json!({"claudeCode": {}});
+            Capabilities::from_initialize(&json!({"agentInfo": {"name": name}, "agentCapabilities": {"_meta": meta}}))
+        };
+        let claude = named(native::claude::agent::NAME);
+        let antigravity = [named("Antigravity ACP Server"), named("antigravity-acp")];
+        assert!(!claude.takes_config_from(&folder));
+        assert!(named("@agentclientprotocol/claude-agent-acp").takes_config_from(&folder), "another of its adapters");
+        assert!(antigravity.iter().all(|a| !a.takes_config_from(&folder)), "Claude Code's files aren't its own");
+        std::fs::write(folder.join("AGENTS.md"), "x").expect("instructions");
+        assert!(!claude.takes_config_from(&folder));
+        assert!(antigravity.iter().all(|a| a.takes_config_from(&folder)));
+        std::fs::remove_dir_all(folder).expect("cleanup");
     }
 
     #[test]

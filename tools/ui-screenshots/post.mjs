@@ -46,8 +46,17 @@ function fromCi() {
   })
 }
 
+/** A folder's report. The branch's own code wrote it, a fork's too, and a name in it leads to a file that is uploaded: only `<theme>/<screen>` does. */
+function open(dir) {
+  const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'))
+  for (const name of [...report.changed.map((change) => change.name), ...report.added, ...report.removed]) {
+    if (!/^(light|dark)\/[\w-]+$/.test(name)) throw new Error(`${dir} names a picture '${name}', not <theme>/<screen>`)
+  }
+  return { dir, ...report }
+}
+
 const read = (file) => PNG.sync.read(readFileSync(file))
-const reports = [...fromCi(), ...values.from].map((dir) => ({ dir, ...JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')) })).filter(different)
+const reports = [...fromCi(), ...values.from].map(open).filter(different)
 /** Every picture that changed, the biggest change first, each with its file: before and after, or the one side there is. */
 const changes = reports.flatMap(({ dir, platform, changed, added, removed }) =>
   [...changed, ...added.map((name) => ({ name, share: 1, what: 'new' })), ...removed.map((name) => ({ name, share: 1, what: 'gone' }))].map(({ name, share, box, what }) => {

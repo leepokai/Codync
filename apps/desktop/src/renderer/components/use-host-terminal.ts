@@ -11,7 +11,7 @@ import { useDark } from '../lib/theme'
 import { useStore } from '../store/context'
 
 const openLink = (uri: string) => {
-  if (/^https?:/i.test(uri)) window.codync.app.openExternal(uri)
+  if (/^https?:/i.test(uri)) void window.codync.app.openExternal(uri)
 }
 
 /** The app's own colors: no ground of its own (the page shows through), the ink as text and cursor. */

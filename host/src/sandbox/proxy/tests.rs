@@ -13,6 +13,7 @@ fn gate(network: Network, domains: &[&str]) -> Arc<Gate> {
     Arc::new(Gate {
         bot: cfg.id.clone(),
         owner: cfg.id,
+        agent: cfg.backend,
         hub,
         network,
         ports: vec![4777],

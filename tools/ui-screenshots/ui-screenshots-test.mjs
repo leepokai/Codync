@@ -182,6 +182,14 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   assert.match(run('post.mjs', ['7'], { ...answers, runs: runs('in_progress') }).stderr, /still being taken/)
   assert.match(run('post.mjs', ['7']).stdout, /No screen changed/)
   assert.match(run('post.mjs', ['7', '--from', one.out]).stdout, /2 screens changed/)
+
+  // A report a fork's code wrote names a file of this computer: nothing of it is read, let alone uploaded.
+  const forged = folder()
+  write(join(forged, 'secret.png'), PNG.sync.write(drawn(3, 3)))
+  write(join(forged, 'out/report.json'), JSON.stringify({ ...one.report, changed: [], added: ['light/../../../secret'], removed: [] }))
+  const taken = run('post.mjs', ['7', '--meant', '*: all'], { ...answers, 'ui-screenshots-desktop': { dir: join(forged, 'out') } })
+  assert.match(taken.stderr, /names a picture 'light\/\.\.\/\.\.\/\.\.\/secret'/)
+  assert.ok(!taken.calls.some(({ args }) => args[1] === 'comment'))
   rmSync(dirname(dirname(attached[0])), { recursive: true, force: true })
 }
 

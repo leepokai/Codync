@@ -26,3 +26,11 @@ Consumers:
 - `private-relay/test/` (`harness.ts`, `vectors.test.ts`, `relay.test.ts`)
 
 When moving or changing a fixture, update those paths and the cloud, Android (`android.yml`) and host CI path filters (iOS Kit's `kit.yml` has none: it runs on every release pull request). Run the affected vector tests; a Markdown link check alone cannot validate executable imports. [Protocol reference](../remote-relay.md).
+
+## Bare web addresses
+
+[bare-links.json](bare-links.json) lists replies' inline Markdown with the links each client's renderer must make of
+their bare `http(s)` addresses, as `[label, url]` ([chat messages](../../features/chat-messages.md#bare-web-addresses)).
+Consumers: `apps/desktop/src/renderer/views/chat/markdown-inline.test.ts`, `apps/android/app/src/test/kotlin/com/codync/android/MarkdownLinkTest.kt`
+(path from `app/build.gradle.kts`), `apps/ios/Kit/Tests/CodyncUITests/MarkdownBareLinksTests.swift` (through the link
+`bare-links.json` beside it) and `host/src/tui/md.rs` (labels only).

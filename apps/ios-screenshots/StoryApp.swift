@@ -1,0 +1,113 @@
+import notify
+import XCTest
+
+/// The iPhone app on the made-up story, and its pictures (docs/guides/ui-screenshots.md). `tools/ui-screenshots/ios.mjs`
+/// runs the tests and says where everything is.
+@MainActor
+struct StoryApp {
+    enum Theme: String { case light, dark }
+
+    private let app = XCUIApplication()
+    /// This theme's pictures.
+    private let pictures: URL
+    /// What the app draws into, and what it says went wrong.
+    private let drawn: URL
+
+    /// Starts the app as a phone that has paired the story's computers.
+    init(_ theme: Theme) throws {
+        let given = ProcessInfo.processInfo.environment
+        func path(_ name: String) throws -> URL { URL(filePath: try XCTUnwrap(given[name], "\(name) isn't set: run tools/ui-screenshots/ios.mjs")) }
+        pictures = try path("CODYNC_SCREENSHOTS_DIR").appending(path: theme.rawValue)
+        drawn = FileManager.default.temporaryDirectory.appending(path: "drawn")
+        try? FileManager.default.removeItem(at: drawn)
+        for folder in [pictures, drawn] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+
+        struct Story: Decodable { let now: Int }
+        let story = try path("CODYNC_UI_STORY")
+        app.launchEnvironment = [
+            "CODYNC_UI_STORY": story.path(),
+            "CODYNC_UI_STORY_PICTURES": drawn.path(),
+            "CODYNC_CLERK_PUBLISHABLE_KEY": "none",
+            // The clock stands still at the story's now, in UTC (tools/ui-screenshots/story-clock.c).
+            "DYLD_INSERT_LIBRARIES": try path("CODYNC_STORY_CLOCK").path(),
+            "CODYNC_STORY_NOW": String(try JSONDecoder().decode(Story.self, from: Data(contentsOf: story)).now),
+            "TZ": "UTC",
+            // Small drawings share a texture otherwise, and where each lands in it, which changes with every start,
+            // moves the edges of the avatars' dots by a shade.
+            "RB_DISABLE_SUBSURFACE": "1",
+            "SWIFT_DETERMINISTIC_HASHING": "1",
+        ]
+        // The theme is the app's own setting: the simulator's doesn't always reach the apps.
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", theme.rawValue, "-whatsNewSeen", "9.0.0"]
+        app.launch()
+    }
+
+    /// Takes a screen's picture from where the app is: `steps` lead there, ending at something only it shows. `whole`
+    /// takes the page in front as tall as it is long (`name-2` and so on hold the rest of a very long one), else what
+    /// the phone shows.
+    func picture(_ name: String, _ steps: [Step], shows: String, whole: Bool) throws {
+        for step in steps { try take(step) }
+        _ = try find(shows)
+        try ask(whole ? "page" : "screen")
+        for file in try FileManager.default.contentsOfDirectory(at: drawn, includingPropertiesForKeys: nil) {
+            let rest = file.lastPathComponent.dropFirst("picture".count)
+            try FileManager.default.moveItem(at: file, to: pictures.appending(path: "\(name)\(rest)"))
+        }
+    }
+
+    /// Brings the app back to how it opens.
+    func reopen() throws { try ask("reopen") }
+
+    private func take(_ step: Step) throws {
+        switch step {
+        case let .tap(label, number): try find(label, number).tap()
+        // A little over what iOS takes for a long press.
+        case let .hold(label): try find(label).press(forDuration: 0.8)
+        case let .type(text): app.typeText(text)
+        case .newPhone: try ask("new")
+        case .then: break
+        }
+    }
+
+    /// What is called `label` (`*` stands for anything), by its accessibility label or identifier or, a field, by its
+    /// placeholder; the `number`th when more are.
+    private func find(_ label: String, _ number: Int = 0) throws -> XCUIElement {
+        let named = NSPredicate(format: "label LIKE %@ OR identifier == %@ OR placeholderValue LIKE %@", label, label, label)
+        let element = app.descendants(matching: .any).matching(named).element(boundBy: number)
+        // Waiting takes a second even for what is there; a busy computer may need many.
+        guard element.exists || element.waitForExistence(timeout: 20) else { throw StoryProblem("nothing is called “\(label)”") }
+        return element
+    }
+
+    /// Has the app do one thing (`StoryCamera` in CodyncUI) and waits until it has.
+    private func ask(_ request: String) throws {
+        let done = XCTDarwinNotificationExpectation(notificationName: "com.pokai.Codync.story.done")
+        notify_post("com.pokai.Codync.story.\(request)")
+        guard XCTWaiter.wait(for: [done], timeout: 60) == .completed else {
+            throw StoryProblem(app.state == .runningForeground ? "it never stands still" : "the app is gone")
+        }
+        let problems = drawn.appending(path: "problems.txt")
+        guard let said = try? String(contentsOf: problems, encoding: .utf8) else { return }
+        try FileManager.default.removeItem(at: problems)
+        throw StoryProblem(said)
+    }
+}
+
+/// One thing a person does on the way to a screen.
+enum Step: ExpressibleByStringLiteral, Equatable {
+    /// The `at`th of that name, for a name several things have.
+    case tap(String, at: Int = 0)
+    case hold(String)
+    case type(String)
+    /// The first step on a phone that never had the app.
+    case newPhone
+    /// The first step on from the screen in the line above.
+    case then
+
+    init(stringLiteral label: String) { self = .tap(label) }
+}
+
+struct StoryProblem: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}

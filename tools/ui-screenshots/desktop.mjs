@@ -8,10 +8,15 @@ export const sources = ['apps/desktop', 'apps/ios/Kit/Sources/CodyncUI/Resources
 export const except = ['apps/desktop/src/main', 'apps/desktop/src/preload', 'apps/desktop/e2e/*.ts', '**/*.test.ts']
 
 /**
- * The browser that draws both sides, the change's: a base's pictures kept from another one (run.mjs) are not this run's.
- * The one installed in `head`, as its lock may name a newer one that nobody installed yet.
+ * The browser that draws both sides, the change's: a commit's pictures kept from another one (run.mjs) are not this run's.
+ * The one installed in `head`, as its lock may name a newer one that nobody installed yet; without any, take() installs the lock's.
  */
-export const drawnBy = (head) => `playwright-core ${JSON.parse(readFileSync(join(head, 'apps/desktop/node_modules/playwright-core/package.json'), 'utf8')).version}`
+export function drawnBy(head) {
+  const json = (file) => JSON.parse(readFileSync(join(head, 'apps/desktop', file), 'utf8'))
+  const installed = 'node_modules/playwright-core'
+  const { version } = existsSync(join(head, 'apps/desktop', installed)) ? json(join(installed, 'package.json')) : json('package-lock.json').packages[installed]
+  return `playwright-core ${version}`
+}
 
 /** Writes the pictures of the checkout at `root` to `out`; `head`, the checkout of the change, lends its browser. */
 export function take(root, out, head) {

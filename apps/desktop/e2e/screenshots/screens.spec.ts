@@ -86,19 +86,19 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
     await page.locator('.composer .thread-option').first().click()
     await expect(page.locator('.model-picker')).toBeVisible()
   },
-  'chat-compaction-menu': async (page) => {
+  'compaction-menu': async (page) => {
     await compactionMenu()(page)
     await expect(page.locator('.menu-row', { hasText: 'Chat size' })).toBeVisible()
   },
-  'chat-idle-time': async (page) => {
+  'compaction-idle-time': async (page) => {
     await compactionMenu('Idle time')(page)
     await expect(page.locator('.menu-row', { hasText: 'Custom time…' })).toBeVisible()
   },
-  'chat-idle-size': async (page) => {
+  'compaction-idle-size': async (page) => {
     await compactionMenu('Chat size')(page)
     await expect(page.locator('.menu-row', { hasText: 'Custom size…' })).toBeVisible()
   },
-  'chat-idle-time-custom': async (page) => {
+  'compaction-idle-time-custom': async (page) => {
     await compactionMenu('Idle time', 'Custom time…')(page)
     await expect(page.locator('.dialog-field')).toBeVisible()
   },

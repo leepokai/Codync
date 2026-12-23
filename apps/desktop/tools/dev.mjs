@@ -14,7 +14,7 @@
 // with their Clerk test accounts and test phones, then those ownerless accounts, and exits 1 unless every
 // account is gone (prune.mjs).
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -193,6 +193,12 @@ async function sandbox() {
   if (flags.cdp) {
     hostEnv.CODYNC_REFUSE_REAL_AGENTS = join(home, 'refused-real-agents.log')
     rmSync(hostEnv.CODYNC_REFUSE_REAL_AGENTS, { force: true })
+  }
+  // --cdp: the spelling dictionary Electron downloads on Linux is there already, so the specs that need its marks don't
+  // wait for this machine's network (e2e/spelling/README.md).
+  if (flags.cdp && process.platform === 'linux') {
+    const spelling = 'en-US-10-2.bdic'
+    cpSync(join(root, 'apps/desktop/e2e/spelling', spelling), join(home, 'desktop/Dictionaries', spelling))
   }
   const out = openSync(log, 'a')
   hostProcess = spawn(host, ['serve', '--port', String(port)], { env: hostEnv, stdio: ['ignore', out, out] })

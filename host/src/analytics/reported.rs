@@ -334,6 +334,11 @@ pub enum Reported {
         action: TextMenuAction,
         outcome: TextMenuOutcome,
     },
+    /// The desktop's spelling dictionary (Linux) couldn't be downloaded, or came on a later try. Before 2.65.0 there was
+    /// no later try until the app was opened again.
+    SpellingDictionaryDownload {
+        outcome: SpellingDictionaryOutcome,
+    },
     /// `codync-host network setup` for one agent: what it did to that agent's config.
     NetworkSetup {
         agent: codync_network::AgentKind,
@@ -930,6 +935,16 @@ pub enum PlanTabOutcome {
 pub enum CopiedPart {
     Selection,
     Whole,
+    #[serde(other)]
+    Other,
+}
+
+/// How a spelling dictionary's download went (`Reported::SpellingDictionaryDownload`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpellingDictionaryOutcome {
+    Failed,
+    Recovered,
     #[serde(other)]
     Other,
 }
@@ -1624,6 +1639,10 @@ mod tests {
             (
                 json!({"event": "text_menu_used", "app": "desktop", "action": "select_all", "outcome": "failed"}),
                 Event::TextMenuUsed,
+            ),
+            (
+                json!({"event": "spelling_dictionary_download", "app": "desktop", "outcome": "recovered"}),
+                Event::SpellingDictionaryDownload,
             ),
             (
                 json!({"event": "network_setup", "app": "cli", "agent": "codex", "outcome": "added"}),

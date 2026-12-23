@@ -741,6 +741,7 @@ pub enum Event {
     MessageCopied,
     /// A row of a desktop text field's right-click menu was picked (#846).
     TextMenuUsed,
+    SpellingDictionaryDownload,
     /// The desktop's details panel was split into two panes or joined, and took the conversation's place or gave
     /// it back; a page was opened in its Browser tab.
     PanelSplit,
@@ -1185,6 +1186,7 @@ impl Event {
             Self::IslandCompositionReset => "island_composition_reset",
             Self::MessageCopied => "message_copied",
             Self::TextMenuUsed => "text_menu_used",
+            Self::SpellingDictionaryDownload => "spelling_dictionary_download",
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",
             Self::PreviewOpened => "preview_opened",

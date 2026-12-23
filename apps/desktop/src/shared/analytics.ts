@@ -204,6 +204,8 @@ export type AnalyticsEvent =
   /** A row of a text field's right-click menu was picked: which, never the text. `failed`: the field was gone, or the
    * dictionary refused the word. */
   | { event: 'text_menu_used'; action: TextMenuAction; outcome: 'done' | 'failed' }
+  /** Linux: the spelling dictionary's download failed (its first failure), or worked on a later try. */
+  | { event: 'spelling_dictionary_download'; outcome: 'failed' | 'recovered' }
   | { event: 'panel_split'; on: boolean }
   /** A plan thread's plan shown in its panel tab: the version shown. */
   | { event: 'plan_viewed'; version: number }

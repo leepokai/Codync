@@ -148,9 +148,9 @@ behaves as a system one all the same:
   the system's own dictionary, as Electron documents it, so `e2e/text-menu.spec.ts` adds one only on Linux and in CI: don't
   run it with `CI` set on a Mac or PC that someone uses.
 
-It shows no suggestions where there is no red line. On macOS the system's spelling checker marks the words. On Linux and
-Windows Electron downloads a dictionary for that: by its documentation the one for the system's language, or US English when
-there is none (the app sets no language; unverified on either). A field that sets `spellCheck={false}`, such as a dialog's,
+It shows no suggestions where there is no red line. On macOS and Windows the system's spelling checker marks the words
+(Windows measured in US English). On Linux Electron downloads a dictionary, by its documentation for the system's language,
+else US English (the app sets none), and tries once per run, so `main/spelling.ts` tries again after a failure. A field that sets `spellCheck={false}`, such as a dialog's,
 a search box's or a key's, is never marked.
 
 The menu doesn't open in a terminal, whose field only takes its keys, on the remote screen, in embedded pages (the Browser

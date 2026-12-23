@@ -73,6 +73,8 @@ pub(super) async fn take(hub: Arc<Hub>, page: String, token: u64, mut due: Due) 
     let ran = match ends {
         // What it came to was written down as it ended ([`ended`]).
         Ok(ends) => ends.await.map(drop).map_err(|_| anyhow!("it was stopped before it began")),
+        // A host going down has no fork left to hand it to: the next one takes it up ([`super::restore`]).
+        Err(error) if hub.routines.stopping() => Err(error),
         Err(error) => {
             crate::analytics::errors::host_error!(
                 &hub,

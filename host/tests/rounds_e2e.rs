@@ -363,6 +363,8 @@ async fn every_question_is_answered_after(shims: &str, crash: bool) {
         let said = finals(&host, chat).await;
         assert_eq!(said.iter().filter(|s| s == answer).count(), 1, "{said:?}");
     }
+    let refused = rows(&host, "SELECT data FROM entries WHERE kind = 'notice' AND data LIKE '%couldn''t answer here%'");
+    assert!(refused.is_empty(), "a turn the next host takes up failed nobody: {refused:#?}");
 }
 
 #[tokio::test]

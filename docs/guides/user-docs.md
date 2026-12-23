@@ -106,9 +106,9 @@ what users meet under one of those headings (a section named *Test stack* counts
 true (reviewers judge that), or news for a manual page whose *Docs* is "—".
 
 **Why one manual page for each docs page.** Over the 400 pull requests merged into `dev` up to 2026-12-23, 173 changed what
-a followed page says, and 14 of them had left the manual behind. Asked for one manual page for each docs page, the check
-stops 96 and catches 13 of the 14. Satisfied by any one manual page in the pull request it stops 70 and catches 11; asked
-for every manual page that follows, it stops 125 and catches all 14.
+a followed page says, and 15 of them had left the manual behind. Asked for one manual page for each docs page, the check
+stops 96 and catches 14 of the 15. Satisfied by any one manual page in the pull request it stops 70 and catches 11; asked
+for every manual page that follows, it stops 125 and catches all 15.
 
 ## Writing rules
 

@@ -51,6 +51,8 @@ The agent it leaves then rests: every bot on the computer skips it for a while, 
 | doesn't have this bot's model | you change the bot's settings (this one is about the bot's setup, so only this bot skips that step) |
 | doesn't have this bot's mode | you change the bot's settings (likewise only this bot) |
 
+When the bot's own agent stops offering the model the bot is set to, the bot doesn't move on: it goes on with that agent's default model, and the chat says so ([Models and options](/docs/agents#models-and-options)).
+
 When a provider refuses, its key in OpenCode is missing or wrong, or doesn't allow the model. OpenCode itself stays signed in, so no sign-in card appears and bots on its other providers go on. With no other agent to try, the chat names the provider and the model.
 
 A rest also ends early when any turn on that agent finishes normally. **Switch back** ends the rest of the bot's own agent.

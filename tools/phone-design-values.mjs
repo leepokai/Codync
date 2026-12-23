@@ -85,6 +85,8 @@ function lengths(expression, unit) {
   for (const m of expression.matchAll(/(?<![\w.#$])(\d+(?:\.\d+)?|\.\d+)f?/g)) {
     const before = expression.slice(0, m.index).trimEnd()
     const after = expression.slice(m.index + m[0].length)
+    // A Swift condition may include nested calls with counts, such as min(items.count, 4) > 1 ? …
+    if (!unit && /^[^?:]*\?\s/.test(after)) continue
     const value = Number(m[1])
     if (unit ? !after.startsWith(unit) && !inUnit(expression, m.index, unit) : /^\w/.test(after)) continue
     if (value === 0 || /(?:==|!=|[<>]=?|%|\/|\.\.[.<]|\[)$/.test(before) || /^\s*(?:==|!=|[<>]=?|%|\.\.[.<]|\])/.test(after)) continue
@@ -148,8 +150,11 @@ export function designValues(text, language, tokens) {
     })
   }
   each(phone.type, (m, from, expression) => {
-    const size = /^\s*(\d+(?:\.\d+)?)f?(?:\.sp)?/.exec(expression)
+    const size = /^\s*(\d+(?:\.\d+)?)/.exec(expression) ?? (language === 'swift' && /[?:]\s*(\d+(?:\.\d+)?)/.exec(expression))
     if (size && !(language === 'swift' && onIcon(source, m.index))) add(m.index, { message: `a text of ${size[1]} is a size of its own: use the text style ${language === 'swift' ? '.' : 'Type.'}${styleOf(Number(size[1]))}.` })
+  })
+  if (language === 'kotlin') each([/\bColor\(/g], (m, _, expression) => {
+    if (/\b0x[\da-f]+/i.test(expression)) add(m.index, { message: 'Color(…) is a color of its own: use a token of Palette with light and dark values.' })
   })
   each(phone.color, (m) => add(m.index, { message: `${m[0].trim()}${m[0].endsWith('(') ? '…)' : ''} is a color of its own: use a token of Palette, which has a light and a dark value (Palette.white / Palette.black for what must not follow the theme).` }))
   each(phone.tint, (m, _, expression) => {

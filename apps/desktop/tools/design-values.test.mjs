@@ -11,6 +11,10 @@ const said = async (declaration, file) => (await css(`.probe {\n  ${declaration}
 
 test('a stylesheet names the token for a value off the scale', async () => {
   for (const [declaration, ...names] of [
+    ['padding: 7PX', 'var(--space-6)'],
+    ['font-size: 1.37em', 'var(--text-body)'],
+    ['border-radius: 16%', 'var(--radius-xs)'],
+    ['color: rebeccapurple', 'color of its own'],
     ['padding: 7px', '7px', 'var(--space-6) (6px) or var(--space-8) (8px)'],
     ['margin-top: -9px', '-9px', 'calc(-1 * var(--space-8)) (8px) or calc(-1 * var(--space-10)) (10px)'],
     ['gap: 60px', '60px', 'ends at var(--space-40) (40px)'],
@@ -57,6 +61,7 @@ test('the fix writes a number a token holds, and only that', async () => {
 })
 
 test('the theme gives the tokens their values and follows them otherwise; the island is exempt', async () => {
+  assert.deepEqual(await said('--text: #123456', 'styles\\theme.css'), [])
   assert.deepEqual(await said('--space-8: 9px', 'styles/theme.css'), [])
   assert.deepEqual(await said('--text: #123456', 'styles/theme.css'), [])
   assert.equal((await said('padding: 9px', 'styles/theme.css')).length, 1)

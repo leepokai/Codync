@@ -1,6 +1,7 @@
 // The design's values (docs/design/visual-language.md), as the lints read them: a padding, margin or gap, a corner
 // radius, a type size and a color is a token of src/renderer/styles/theme.css, never a number or a color of its own.
 // design-values-css.mjs checks the stylesheets with it (Stylelint), design-values-tsx.mjs the views (ESLint).
+import colorNames from 'color-name'
 import { readFileSync } from 'node:fs'
 
 const THEME = new URL('../src/renderer/styles/theme.css', import.meta.url)
@@ -32,14 +33,14 @@ export const LENGTHS = {
   radius: {
     property: /radius$/,
     list: tokens('radius').filter((t) => t.name !== 'pill'),
-    unit: 'px|rem|em|pt',
+    unit: 'px|rem|em|pt|%',
     off: "isn't a corner radius of the design",
     hint: 'A circle is 50%, a capsule var(--radius-pill).',
   },
   type: {
     property: /^font(?:-size)?$/,
     list: tokens('text'),
-    unit: 'px|rem|pt',
+    unit: 'px|rem|em|pt|%',
     off: "isn't a step of the type ramp",
     hint: "The tokens also follow the reader's text size, which a number does not.",
   },
@@ -51,7 +52,7 @@ export function offScale({ list, off, hint }, text, px, write = (t) => t.token) 
   return `${text} ${off}${px > list.at(-1).px ? `, which ends at` : ': use'} ${steps}. ${hint}`
 }
 
-const COLOR = /#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(|(?<![\w-])(?:white|black|red|green|blue|gray|grey|orange|yellow|purple|pink)(?![\w-])/gi
+const COLOR = new RegExp(String.raw`#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(|(?<![\w-])(?:${Object.keys(colorNames).join('|')})(?![\w-])`, 'gi')
 /** The colors of its own in a value, `[{ index, length, message }]`; quoted text and addresses are not read. */
 export function colors(value) {
   const seen = value.replace(/url\([^)]*\)|"[^"]*"|'[^']*'/g, (text) => ' '.repeat(text.length))

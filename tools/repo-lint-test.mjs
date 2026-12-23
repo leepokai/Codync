@@ -156,6 +156,7 @@ try {
     swift: {
       view: 'apps/ios/Kit/Sources/CodyncUI/Row.swift',
       wrong: [
+        ['Text("Hi").font(.system(size: compact ? 14 : 18))', 'use the text style .footnote'],
         ['.padding(.horizontal, 7)', 'use Space.s2 (2) or Space.s8 (8)'],
         ['HStack(alignment: .top, spacing: 8) {', '8 is Space.s8: write the token'],
         ['.padding(.top, isOpen ? Space.s8 : 9)', 'use Space.s8 (8)'],
@@ -178,6 +179,7 @@ try {
         ['Text(name, style = Type.system(13f).semibold)', 'use the text style Type.footnote'],
         ['Text(name, fontSize = 12.sp)', 'use the text style Type.caption'],
         ['Text(name, color = Color.White)', 'use a token of Palette'],
+        ['Color(if (dark) 0xFF232323 else 0xFFF4F4F4)', 'use a token of Palette'],
         ['.background(Color(0xFFEEEEEE))', 'use a token of Palette'],
         ['.background(Palette.text.copy(alpha = if (pressed) 0.14f else 0f))', 'a fill is Palette.field'],
       ],
@@ -205,6 +207,7 @@ try {
     const tokens = Object.fromEntries(['Space', 'Radius'].map((group) => [group.toLowerCase(), phoneTokens(scale[language][1], PHONES[language], group)]))
     return fixed(text, language, designValues(text, language, tokens), file)
   }
+  check(fix('swift', 'view.padding(.top, min(items.count, 2) > 1 ? 8 : 0)', phones.swift.view).includes('min(items.count, 2) > 1 ? Space.s8 : 0'), 'fixes lengths only in a conditional')
   check(fix('swift', 'import SwiftUI\nview.padding(8).padding(9)\n', phones.swift.view) === 'import CodyncKit\nimport SwiftUI\nview.padding(Space.s8).padding(9)\n', 'fixes and imports in Swift')
   check(fix('kotlin', 'package a\n\nimport androidx.compose.ui.unit.dp\nimport b.C\n\nval x = PaddingValues(8.dp, 2.dp)\n', phones.kotlin.view)
     === 'package a\n\nimport b.C\nimport com.codync.android.design.Space\n\nval x = PaddingValues(Space.s8, Space.s2)\n', 'fixes and imports in Kotlin')

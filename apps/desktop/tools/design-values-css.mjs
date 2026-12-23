@@ -22,8 +22,10 @@ function lengths(kind, value) {
     for (const m of value.matchAll(SCALED)) found.push({ index: m.index, text: m[0], px: Number(m[1] ?? m[2]), math: false })
     value = value.replace(SCALED, (text) => ' '.repeat(text.length))
   }
-  for (const m of value.matchAll(new RegExp(`(?<![\\w#.-])(-?\\d*\\.?\\d+)(${LENGTHS[kind].unit})\\b`, 'g'))) {
-    if (Number(m[1]) !== 0) found.push({ index: m.index, text: m[0], px: m[2] === 'px' ? Number(m[1]) : NaN, math: inMath(value, m.index) })
+  for (const m of value.matchAll(new RegExp(`(?<![\\w#.-])(-?\\d*\\.?\\d+)(${LENGTHS[kind].unit})(?![\\w-])`, 'gi'))) {
+    // A circle and the inherited font size are relative to their surroundings.
+    if (kind === 'radius' && m[0] === '50%' || kind === 'type' && /^(1em|100%)$/i.test(m[0])) continue
+    if (Number(m[1]) !== 0) found.push({ index: m.index, text: m[0], px: m[2].toLowerCase() === 'px' ? Number(m[1]) : NaN, math: inMath(value, m.index) })
   }
   return found
 }
@@ -54,7 +56,7 @@ const messages = ruleMessages(ruleName, { rejected: (message) => message })
 
 const rule = (on) => (root, result) => {
   if (!validateOptions(result, ruleName, { actual: on, possible: [true] })) return
-  const theme = root.source?.input.file?.endsWith('/styles/theme.css')
+  const theme = /[\\/]styles[\\/]theme\.css$/.test(root.source?.input.file)
   root.walkDecls((decl) => {
     // The theme is where a token gets its value.
     if (theme && decl.prop.startsWith('--')) return

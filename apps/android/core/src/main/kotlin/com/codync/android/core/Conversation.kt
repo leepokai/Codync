@@ -143,7 +143,8 @@ private data class EntryFields(
 /** How much of a selected part a reply keeps, as the computer does. */
 private const val PART_CHARACTERS = 4000
 
-@Serializable data class Attachment(val id: String, val name: String, val size: Long) {
+/** [width] and [height]: a picture's size in pixels as it shows; missing from other files, and from an older computer. */
+@Serializable data class Attachment(val id: String, val name: String, val size: Long, val width: Int? = null, val height: Int? = null) {
     val isImage: Boolean get() = isImageName(name)
 }
 
@@ -160,7 +161,9 @@ enum class FilePreview(val wire: String) { Pdf("pdf"), Text("text") }
 /** [playsInChat]: a sound the chat plays in place, as the computer stamps it; missing (an older computer) means a plain file card. */
 @Serializable data class SharedFile(val id: String, val name: String, val size: Long, val sha256: String, val playsInChat: Boolean = false,
     /** How the computer says this file can be shown in the app (`pdf`, `text`); missing means download only. */
-    val preview: String? = null) {
+    val preview: String? = null,
+    /** A picture's size in pixels as it shows; missing from other files, and from an older computer. */
+    val width: Int? = null, val height: Int? = null) {
     /** [preview] as this app knows it: a kind it doesn't is download only. */
     val previewKind: FilePreview? get() = FilePreview.entries.firstOrNull { it.wire == preview }
 

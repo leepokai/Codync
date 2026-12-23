@@ -557,6 +557,9 @@ export interface Attachment {
   id: string
   name: string
   size: number
+  /** A picture's size in pixels as it shows; missing from other files, and from an older host. */
+  width?: number
+  height?: number
 }
 
 export interface SharedFile extends Attachment {

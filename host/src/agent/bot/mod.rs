@@ -316,6 +316,10 @@ pub(crate) struct Conn {
     /// An idle stop was held by detached work and `agent_idle_held` sent, once per process.
     #[handoff(derived = "sent once per process: a taken-over one may send it again")]
     idle_held: bool,
+    /// The last turn it ended was stopped, and it has answered none since: a refusal as busy then means it lost track
+    /// of that turn (`retry_refused_as_busy`).
+    #[handoff(derived = "not handed over: a taken-over agent's refusal fails the message, as another agent's does")]
+    stopped_last: bool,
     #[handoff(derived = "the kept session's last turn")]
     started: Instant,
     /// A `session/new` or `session/load` is waiting for its answer. Still set when a time limit cut it short:
@@ -826,7 +830,7 @@ impl Actor {
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         let done = done.map_err(|e| acp::provider_auth::prompt_error(e, &self.cfg.backend, self.session_model()));
         if let Err(error) = &done
-            && self.fall_back(error, done_tx).await
+            && (self.fall_back(error, done_tx).await || self.retry_refused_as_busy(error, done_tx).await)
         {
             return;
         }

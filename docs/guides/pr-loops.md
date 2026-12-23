@@ -4,7 +4,7 @@ description: Read when you ask what a pull request into `dev` goes through until
 
 # Pull request loops: review, then the final gate
 
-How a pull request into `dev` goes from open to merged: an inner loop of reviews, round after round until no real finding is left, then an outer loop, the final gate, which runs the slow jobs once on the settled head. This page is the model. The [after-code-change](after-code-change.md) workflow, its [Codex skill](../../.agents/skills/after-code-change/SKILL.md), the merge gate (`tools/pr-gate.py`) and the CI workflows implement it as written here. A release pull request into `main` is outside it: it runs everything on every push ([GitHub releases](development.md#github-releases)).
+How a pull request into `dev` goes from open to merged: an inner loop of reviews, round after round until no real finding is left, then an outer loop, the final gate, which runs the slow jobs once on the settled head. This page is the model. The [after-code-change](after-code-change.md) workflow, its [Codex skill](../../.agents/skills/after-code-change/SKILL.md), the merge gate (`tools/pr-gate.py`) and the CI workflows implement it as written here. A release pull request into `main` is outside it: it runs everything on every push ([GitHub releases](development/releases.md#github-releases)).
 
 ```mermaid
 flowchart TD
@@ -48,7 +48,7 @@ flowchart TD
 Any number of rounds, no cap. Each round:
 
 1. **The reviewers read the head**: Claude, Codex and Greptile ([the reviewers](after-code-change/reviewers.md#the-reviewers)), and CI runs only the fast jobs ([which jobs run when](#which-jobs-run-when)).
-2. **Wait until all of them are in** on this head: `python3 tools/pr-gate.py <n> --watch --approve-ci <sha>` settles only then. One call waits 4 minutes at most, shorter than a step's prompt cache lives, and is run again as its line says ([waiting for CI](clean-code.md#waiting-for-ci)); a build or test run here is waited for the same way, with `tools/run-long.py`.
+2. **Wait until all of them are in** on this head: `python3 tools/pr-gate.py <n> --watch --approve-ci <sha>` settles only then. One call waits 4 minutes at most, shorter than a step's prompt cache lives, and is run again as its line says ([waiting for CI](clean-code/waiting.md#waiting-for-ci)); a build or test run here is waited for the same way, with `tools/run-long.py`.
 3. **Fix every real finding and red check together, then push once** ([one push a round](#one-push-a-round)), each finding answered in its thread. Before the push, the [host tests of what changed](#host-tests-before-each-push) run here when `host/` changed.
 
 It ends when no reviewer has an open real finding and every fast check is green: the gate then exits 6, `final_due`. It stops unmerged only on a finding that needs the user, a real one the writer can't fix, or rounds that change nothing on the same commit.
@@ -118,7 +118,7 @@ Each step is decided by a script or a CI job reading the head's state, never by 
 |---|---|
 | A push waits until every check and reviewer is in | `tools/push-guard.py` (the `pre-push` hook), from `pr-gate.py`'s `busy()` on the pull request's head |
 | A push that changes `host/` ran its host tests | `tools/host-tests.py` (records a pass by the `host/` tree), checked by `tools/push-guard.py`; `CODYNC_PUSH_UNTESTED` lets one through that can't run them or waited over 30 minutes to |
-| The inner loop is done | `tools/pr-gate.py` (`decide()`, exit 6 `final_due`): every fast check passed on the head, Greptile scored that head at its `min_score` or higher (or is [out of credits](clean-code.md#when-greptile-is-out-of-credits) where the gate allows that), Codex reported, every reviewer's finding answered and its thread resolved, `Prove` passed on a `fix:` pull request, no conflict, a valid title |
+| The inner loop is done | `tools/pr-gate.py` (`decide()`, exit 6 `final_due`): every fast check passed on the head, Greptile scored that head at its `min_score` or higher (or is [out of credits](clean-code/pull-requests.md#when-greptile-is-out-of-credits) where the gate allows that), Codex reported, every reviewer's finding answered and its thread resolved, `Prove` passed on a `fix:` pull request, no conflict, a valid title |
 | The label `ready-to-merge` goes on | `tools/pr-gate.py --final`, only on that `final_due` verdict. The after-code-change workflow passes `--final` once its loop has walked again and written the docs; the Codex skill runs it on exit 6 |
 | The slow jobs run now or wait | `.github/workflows/final-run.yml`: the label's `labeled` event runs them; any other event of the pull request defers them |
 | The label comes off | `.github/workflows/final-run.yml`, on every push (and opened, reopened) of the pull request |

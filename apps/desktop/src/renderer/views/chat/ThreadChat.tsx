@@ -184,15 +184,15 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
 
   const ownFolder = bot.managedWorkspace && !task.worktree && task.folder === bot.cwd
   const agent = agentOf(task, bot) ?? bot.backend
-  const fromGroup = groupLine(task, tr, !!(task.group && store.bots.get(task.group.id)?.conversation))
+  // Who started it: an outside app, or the group or conversation a bot was answering in.
+  const origin = [startedByLine(task, tr), groupLine(task, tr, !!(task.group && store.bots.get(task.group.id)?.conversation))].filter((line) => line !== null)
   // What the thread is (its state, since when, who started it) leads; what a click reaches (its pull request, the plan
   // usage ring, the plan) ends the row, as at the phones' top right.
   const lead = <>
     <WorkDot mark={WORK_MARK[task.status]} />
     <Text size="body" tone="secondary">{tr(workStatusWord(task.status))}</Text>
     {task.startedAt !== null ? <Timer since={task.startedAt} until={task.endedAt ?? undefined} /> : null}
-    {startedByLine(task, tr) ? <Text size="caption" tone="tertiary">{startedByLine(task, tr)}</Text> : null}
-    {fromGroup ? <Text size="caption" tone="tertiary">{fromGroup}</Text> : null}
+    {origin.map((line) => <Text key={line} size="caption" tone="tertiary" truncate title={line} className="title-detail">{line}</Text>)}
   </>
   const trail = <>
     {pr ? <PullChip pr={pr} /> : null}
@@ -213,13 +213,11 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
       <PageFrame className="conversation" inert={panel.covered}
         header={<>
           {bar.title ? createPortal(<>
-            <div className="title-pill" title={task.title}>
-              <HStack as="span" gap={8} className="thread-title">
-                {bot.plain ? <AgentIcon registry={store.agentRegistry(agent)} size={18} /> : <BotAvatar bot={bot} size={22} animated={false} />}
-                <Text size="body" weight="medium" tone="text" truncate>{task.title}</Text>
-              </HStack>
+            <div className="title-pill" title={[task.title, ...origin].join('\n')}>
+              {bot.plain ? <AgentIcon registry={store.agentRegistry(agent)} size={18} /> : <BotAvatar bot={bot} size={22} animated={false} />}
+              <Text size="body" weight="medium" tone="text" truncate>{task.title}</Text>
             </div>
-            <HStack as="span" gap={6} className="window-bar-status">{lead}{trail}</HStack>
+            <span className="window-bar-status">{lead}{trail}</span>
           </>, bar.title) : (
             <HStack gap={6} className="thread-chat-status">
               {lead}

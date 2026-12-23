@@ -2410,7 +2410,7 @@ async fn a_threads_sign_in_on_an_agent_that_cant_reopen_a_session_tells_the_new_
 }
 
 #[tokio::test]
-async fn a_thread_moves_past_a_signed_out_agent_asks_in_the_chat_and_its_next_agent_hears_its_work_alone() {
+async fn a_thread_moves_past_a_signed_out_agent_asks_in_the_chat_and_its_next_agent_knows_the_chat() {
     let host = Host::start().await;
     let bot = kimi_bot(&host, "Mika", json!([{"backend": "codex", "command": relay_agent("standin")}])).await;
     host.reply(&bot, "Remember the blue theme").await;
@@ -2426,8 +2426,8 @@ async fn a_thread_moves_past_a_signed_out_agent_asks_in_the_chat_and_its_next_ag
     let texts: Vec<&str> = moved.iter().filter_map(|e| e["data"]["text"].as_str()).collect();
     assert!(texts.contains(&"Kimi Code is signed out. Codex carried on."), "{texts:?}");
     assert!(texts.contains(&"Asked in the chat to sign in to Kimi Code."), "{texts:?}");
-    // The next agent is told the thread's own work, nothing of the chat. The thread's prompt is the one with its brief:
-    // the chat's own turn for the report may reach the same agent too, and its handoff rightly holds the chat.
+    // The next agent can't copy the chat's session, so it is told the chat before the task. The thread's prompt is the
+    // one with its brief: the chat's own turn for the report may reach the same agent too, with a handoff of its own.
     let log = host.log(&bot, "standin.jsonl");
     let prompts: Vec<&str> = log
         .iter()
@@ -2435,7 +2435,8 @@ async fn a_thread_moves_past_a_signed_out_agent_asks_in_the_chat_and_its_next_ag
         .filter_map(|r| r["params"]["prompt"][0]["text"].as_str())
         .collect();
     let prompt = prompts.iter().find(|t| t.contains("<task_brief ")).unwrap_or_else(|| panic!("{prompts:?}"));
-    assert!(!prompt.contains("blue theme"), "{prompt}");
+    let told = prompt.find("blue theme").unwrap_or_else(|| panic!("{prompt}"));
+    assert!(told < prompt.find("<task_brief ").unwrap(), "the chat is its background, the task comes after: {prompt}");
 }
 
 #[tokio::test]
@@ -2533,6 +2534,30 @@ async fn a_thread_that_starts_on_a_fallback_never_forks_the_chats_own_agents_ses
     task(&host, &bot, "Inner", "done").await;
     let forks = host.workspace(&bot).join("forks.jsonl");
     assert!(!forks.exists(), "{}", std::fs::read_to_string(&forks).unwrap_or_default());
+    // It is told what the chat holds instead, as the chat's own next agent would be.
+    let prompt = task_prompts(&host, &bot, "Inner").remove(0);
+    let text = prompt["text"].as_str().unwrap();
+    assert!(text.contains("<handoff>\nThis is your own chat so far") && text.contains("): \"hello\""), "{text}");
+}
+
+/// A thread whose agent can't copy its session still answers another thread knowing its own work: its side session is
+/// told the task, what it did and what it is doing now.
+#[tokio::test]
+async fn a_thread_that_cant_fork_answers_another_thread_knowing_its_own_work() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "no-fork").await;
+    host.reply(&bot, "ADD Refactor|Split the parser HOLD:refactor").await;
+    task(&host, &bot, "Refactor", "working").await;
+    host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
+    task(&host, &bot, "OAuth", "done").await;
+
+    let side = sibling_heard(&host, &bot, "what will you change?").expect("its side session's turn");
+    let text = side["text"].as_str().unwrap();
+    assert!(text.contains("This is your own chat so far") && text.contains("Split the parser"), "{text}");
+    assert!(!text.contains("search_history with from"), "it can't read that thread's chat with it: {text}");
+    assert!(!text.contains("what you know of your own work"), "{text}");
+    release(&host, &bot, "refactor");
+    task(&host, &bot, "Refactor", "done").await;
 }
 
 /// Writes `text` to the thread of `task`: what the host answers.

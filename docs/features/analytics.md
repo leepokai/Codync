@@ -116,9 +116,9 @@ once when the update arrives. It includes no field name or value.
   agent: the agent and why, and `step`: `model` for another model on the same login, `login` for another login, see
   [agent fallbacks](agent-fallback.md)), `model_fell_back` (a conversation moved to another model on the same login:
   `from` and `to`, Claude Code's model family or the model's id), `handoff_carried` (what the agent taking over
-  was told first, by size; `kind: move` after the user moved the bot to another folder), `agent_switched_by_user` (the user moved a bot's chat or a thread with a conversation to another
+  was told first, by size; `kind: move` after the user moved the bot to another folder, `kind: chat` for a thread or group chat whose session couldn't be a fork), `agent_switched_by_user` (the user moved a bot's chat or a thread with a conversation to another
   agent or login profile: the agent, `loginProfile` when on one; a thread's switch also counts in `thread_model_switched`), `agent_retired` (an agent stopped between
-  turns to give back its processes, or because it dropped Codync's MCP servers, and why; an idle stop also says what set
+  turns to give back its processes, or because it dropped Codync's MCP servers or refused a new session or a message, and why; an idle stop also says what set
   its wait and how many minutes it was), `agent_idle_held` (an idle agent kept running, sessions and all, for something it runs detached, and what kind of program that is; once per process), `agent_registry_missing` (a host with no saved copy of the ACP registry couldn't download it, and when a later try did), `agent_build_installed` (a registry build, an archive or an npm or Python package, installed on its first start or failing to, and why), `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
   2.x build standing in for it, or why it couldn't be) and `agent_server_started` (whether Antigravity started on
   `agy acp` or on its registry build, and why not `agy`; Kimi Code's start that skipped the archived Kimi CLI's `kimi`), the phone channel

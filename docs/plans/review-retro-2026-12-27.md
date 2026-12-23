@@ -29,7 +29,7 @@ As it is on `dev` at 18a9080c5 (how it works: [after code change](../guides/afte
    pull request, with `localReview`, or by itself when the cloud Claude review skipped the head.
 5. **Settle** the findings, two rounds at most. The settling agent checks each P0, P1 or unrated finding by running a
    test or a reproduction where it can, else replies `not reproduced: <why>`. It walks again if code changed, then
-   docs, then merges once [the gate](../guides/clean-code.md#into-dev-through-a-pull-request) passes.
+   docs, then merges once [the gate](../guides/clean-code/pull-requests.md#into-dev-through-a-pull-request) passes.
 
 ## Decisions and why
 

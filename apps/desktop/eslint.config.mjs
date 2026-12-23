@@ -99,13 +99,13 @@ const fixedSleep = {
 // Playwright captures an element taller or wider than the window by having Chromium lay the page out at the element's size.
 const elementScreenshot = {
   selector: "CallExpression[callee.property.name='screenshot']:not([callee.object.name='page'])",
-  message: 'Use shoot(locator, path) from e2e/sandbox.ts: locator.screenshot() resizes the app to an element that does not fit the window, and a stuck capture leaves it that size for the next specs (docs/guides/test-stack/flaky/screenshots.md).',
+  message: 'Use shoot(locator, path) from e2e/sandbox.ts: locator.screenshot() resizes the app to an element that does not fit the window, and a stuck capture leaves it that size for the next specs (docs/guides/test-stack/flaky.md#flaky-screenshots).',
 }
 
 // A picture of another size than the window has Chromium resize the page to it first.
 const clippedScreenshot = {
   selector: "CallExpression[callee.property.name='screenshot'] Property[key.name='clip']",
-  message: 'Use shoot(locator, path) from e2e/sandbox.ts: a clip resizes the page to the part it shows, and a capture that then gets no frame never returns (docs/guides/test-stack/flaky/screenshots.md).',
+  message: 'Use shoot(locator, path) from e2e/sandbox.ts: a clip resizes the page to the part it shows, and a capture that then gets no frame never returns (docs/guides/test-stack/flaky.md#flaky-screenshots).',
 }
 
 export default defineConfig([

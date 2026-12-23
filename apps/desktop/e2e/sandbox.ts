@@ -194,7 +194,7 @@ export async function connect(options: { timeout?: number } = {}): Promise<{ bro
 
 /**
  * On CI's burn-in, slows the app down while this connection is open: each repeat of a test takes the next rate of
- * CODYNC_E2E_CPU_THROTTLE ("1,2,4"), since a race only shows at some speeds (docs/guides/test-stack/burn-in.md). Not in
+ * CODYNC_E2E_CPU_THROTTLE ("1,2,4"), since a race only shows at some speeds (docs/guides/test-stack/ci-jobs.md#burn-in). Not in
  * the run's global setup, which runs in no test.
  */
 async function slowDown(page: Page) {

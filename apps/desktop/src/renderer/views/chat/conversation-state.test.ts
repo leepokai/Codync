@@ -24,7 +24,10 @@ test('it shows working and waiting for you while open, a failure after, and noth
   assert.equal(capsule([link('completed')], talk(1)).state, null)
   assert.equal(capsule([link('completed')], undefined).failed, false)
   assert.equal(capsule([link('failed'), link('completed')], undefined).failed, true)
-  assert.equal(capsule([link('cancelled')], undefined).state, 'Failed')
+  const stopped = capsule([link('cancelled')], undefined)
+  assert.deepEqual([stopped.state, stopped.failed], ['Stopped', false])
+  assert.deepEqual([capsule([link('cancelled'), link('failed')], undefined).state, capsule([link('cancelled'), link('failed')], undefined).failed], ['Failed', true])
+  assert.equal(capsule([link('cancelled'), settled()], undefined).state, 'Settled')
 })
 
 test('handed out work stands as its task does, whatever came of a question on the way', () => {
@@ -33,6 +36,8 @@ test('handed out work stands as its task does, whatever came of a question on th
   const { lead, failed, state } = capsule([handed, lost], undefined)
   assert.deepEqual([lead, failed, state], ['Handed out', false, null])
   assert.equal(capsule([link('failed', { lead: 'handedOut' })], undefined).failed, true)
+  const stopped = capsule([link('cancelled', { lead: 'handedOut' })], undefined)
+  assert.deepEqual([stopped.state, stopped.failed], ['Stopped', false])
 })
 
 test('what a conversation settled on closes its capsule, at the level it was said', () => {

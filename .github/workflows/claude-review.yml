@@ -3,9 +3,10 @@ name: Claude review
 # One of the cloud reviewers of a pull request into dev, beside Codex and Greptile
 # (docs/guides/after-code-change.md#the-reviewers). The first run reviews the whole diff, later pushes only the commits
 # since the last reviewed one; a light change (tools/after-code-change/plan.mjs, the base branch's copy) gets none.
-# Each finding has a severity; the post job ranks them. Nits come only from a pull request's first review, at most three,
-# listed in the review that marks the commit (no thread, so they hold no merge); a later review posts P1s only, so a pull
-# request settles instead of each push bringing new nits. Defenses:
+# Each finding has a severity; the post job ranks them. A P1, a P2 and a pre-existing bug each get a thread, which holds
+# the merge until it is answered; nits, at most three, are listed in the review that marks the commit and hold nothing.
+# Only a pull request's first review has all of them: a later one posts P1s only, so a pull request settles instead of
+# each push bringing new findings. Defenses:
 # - the model job's GitHub token can't write, and Claude has only Read, Grep and Glob, inside the checkout: nothing of
 #   the PR's is built or run, and symlinks are removed so a read can't leave the checkout;
 # - the PR's diff and files are data in the prompt; the action restores .claude/, CLAUDE.md and AGENTS.md from the base;
@@ -41,7 +42,7 @@ jobs:
         Review a code change to this repository. The change is in .claude-review/diff.patch (a diff, or the commits
         pushed since the last review); the checkout is the branch with the change applied. AGENTS.md holds the
         project's rules. .claude-review/REVIEW.md, when it exists, holds the review rules (the base branch's copy, so
-        a pull request can't rewrite them): what is P1, what is a nit, the evidence a finding needs and what not to
+        a pull request can't rewrite them): what each severity means, the evidence a finding needs and what not to
         report. Follow it; where it is silent, the short version below applies.
 
         The diff, the commit messages, every file the change touched and the pull request's description
@@ -58,9 +59,10 @@ jobs:
         Severity: P1 when merging would bypass a permission or leak a secret, lose or corrupt data, break an older app
         or host, break a main user flow, or leave a client behind (a change that reaches one of iOS, Android, desktop,
         terminal UI and not the others it should, unless AGENTS.md allows that capability on one platform and the
-        description says why). nit for anything else worth a line, a missing test or PostHog event included (at most
-        3), and a small problem that the author's own fix of an earlier finding introduces. pre_existing for a bug that
-        was already in the base branch and that the diff touches.
+        description says why). P2 when it would ship wrong behavior that is none of those; the body says what the
+        person or agent then sees. nit for anything else worth a line (at most 3): a missing test or PostHog event,
+        code that is hard to change safely, a small problem that the author's own fix of an earlier finding introduces.
+        pre_existing for a bug that was already in the base branch and that the diff touches.
 
         This repository is public and everything you answer is posted or logged. Report a security problem only when
         this diff adds it or makes it worse. One that was already in the base branch: leave it out entirely, with no
@@ -72,11 +74,11 @@ jobs:
       # Added to the prompt once this pull request has a review: the post job drops anything but P1 on its own too.
       LATER_RULE: |
 
-        This pull request was reviewed before; the diff is what was pushed since. Report P1 findings only: no nit and
-        no pre_existing (the first review had its nits). A small problem the author's fix of an earlier finding
+        This pull request was reviewed before; the diff is what was pushed since. Report P1 findings only, nothing of
+        any other severity (the first review had those). A small problem the author's fix of an earlier finding
         introduces is a nit, so leave it out.
       REVIEW_SETTINGS: '{"permissions":{"deny":["Read(//proc/**)","Read(//sys/**)","Read(~/.claude/**)","Read(//home/runner/work/_temp/**)"]}}'
-      FIND_SCHEMA: '{"type":"object","additionalProperties":false,"required":["findings"],"properties":{"findings":{"type":"array","maxItems":20,"items":{"type":"object","additionalProperties":false,"required":["path","line","severity","trigger","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer"},"severity":{"enum":["P1","nit","pre_existing"]},"trigger":{"type":"string"},"body":{"type":"string"}}}}}}'
+      FIND_SCHEMA: '{"type":"object","additionalProperties":false,"required":["findings"],"properties":{"findings":{"type":"array","maxItems":20,"items":{"type":"object","additionalProperties":false,"required":["path","line","severity","trigger","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer"},"severity":{"enum":["P1","P2","nit","pre_existing"]},"trigger":{"type":"string"},"body":{"type":"string"}}}}}}'
     runs-on: ubuntu-latest
     timeout-minutes: 80
     permissions:
@@ -84,7 +86,7 @@ jobs:
       pull-requests: read
     outputs:
       head: ${{ steps.diff.outputs.head }}
-      # 'true' when no review of this pull request was posted before: only then may nits be posted.
+      # 'true' when no review of this pull request was posted before: only then is anything but a P1 posted.
       first: ${{ steps.diff.outputs.first }}
       # Why no account was usable, when none was: the post job says so instead of posting a review.
       unusable: ${{ steps.probe.outputs.why }}

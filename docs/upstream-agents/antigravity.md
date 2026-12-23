@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Antigravity misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Antigravity
 
 Rules: [README](README.md).

@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Minion Code misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Minion Code
 
 Rules: [README](README.md).

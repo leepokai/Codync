@@ -1,3 +1,7 @@
+---
+description: Read before you change the starred bot, what it does unasked, or which bot answers a call or shortcut that names none.
+---
+
 # Lead bot
 
 Every computer has at most one lead bot, as Grok Bot has its own bot: the one you come to first. It wears a star in

@@ -1,3 +1,7 @@
+---
+description: Read before you change how a computer is identified or named, or the order of computers and bots in a list.
+---
+
 # Computer identity and list ordering
 
 A computer's identity is its host signing key's `computerId`, not its display name,
@@ -12,6 +16,13 @@ only one is selected. Drag a section heading to reorder it. Desktop also support
 Alt+Up/Down on the heading; iOS exposes Move up/down accessibility actions.
 Filtering, folding and ordering are device-local preferences. The iPhone and each
 desktop installation keep their own order, even when signed in to the same account.
+
+## Contents
+
+- [One list across computers](#one-list-across-computers)
+- [Display name](#display-name)
+- [Local persistence](#local-persistence)
+- [Bot order](#bot-order)
 
 ## One list across computers
 

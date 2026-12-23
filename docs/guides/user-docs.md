@@ -1,3 +1,7 @@
+---
+description: Read before you change the user manual, or when a change makes one of its pages wrong.
+---
+
 # User manual (codync.dev/docs)
 
 The website has a user manual for people who use Codync: what a bot is, how to set one up, what it can do.

@@ -222,7 +222,7 @@ Every client in the same change (iOS, Android, desktop on macOS/Linux/Windows, T
 
 ## Phases
 
-Each phase is its own PR into `dev`, through after-code-change, built in this order; the whole plan is built, none of it left as a follow-up. `host/src/screen/` and `apps/screen-*` are the full [tier](../guides/after-code-change.md#tiers) (the macOS and Linux Playwright suites here, Windows in CI), so every phase but 0 walks all three systems.
+Each phase is its own PR into `dev`, through after-code-change, built in this order; the whole plan is built, none of it left as a follow-up. `host/src/screen/` and `apps/screen-*` are the full [tier](../guides/after-code-change/tiers-and-tests.md#tiers) (the macOS and Linux Playwright suites here, Windows in CI), so every phase but 0 walks all three systems.
 
 | PR | Phase | Waits for | Risk |
 | --- | --- | --- | --- |

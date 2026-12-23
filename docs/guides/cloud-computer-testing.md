@@ -1,3 +1,7 @@
+---
+description: Read before you test Codync Cloud, in a worktree or on the persistent dev environment.
+---
+
 # Testing cloud computers (Codync Cloud)
 
 Codync Cloud runs a computer for a signed-in user on their own provider account, with the key they give it (Boat or
@@ -11,6 +15,11 @@ project ([Dev app isolation](dev-app.md)):
 | **Dev** (persistent) | the remote side as it is on `dev`, always on | `dev-api.codync.dev` | real dev accounts (Codync Dev) | Codync Dev on a physical iPhone, Android and the shared desktop Codync Dev | Boat, named `codync-dev-…`, kept |
 
 Production uses neither: its sealing keys, machines and accounts are separate.
+
+## Contents
+
+- [Worktree: isolated end-to-end runs](#worktree-isolated-end-to-end-runs)
+- [Dev: the persistent remote environment](#dev-the-persistent-remote-environment)
 
 ## Worktree: isolated end-to-end runs
 

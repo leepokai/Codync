@@ -1,3 +1,7 @@
+---
+description: Read when a bot on DeepSeek Harness misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # DeepSeek Harness
 
 Rules: [README](README.md).

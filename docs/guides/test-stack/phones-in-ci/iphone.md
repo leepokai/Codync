@@ -3,7 +3,7 @@ description: Read when a job of ios-e2e.yml or its nightly fails, or before you 
 ---
 # iPhone in CI
 
-**iPhone** (`ios-e2e.yml` and `kit.yml`, macOS runners): only on release pull requests (`dev` into `main`), whatever they change, and every night on `dev`, [an accepted trade-off](../macos.md#accepted-the-iphones-unit-tests-dont-hold-a-pull-request-into-dev) (`ios-e2e-nightly.yml`: a schedule starts only from `main`, which has no `ios-e2e.yml` until a release, so this small file, the same on both branches, calls `dev`'s and grants every permission its jobs ask for, or GitHub refuses the run at startup).
+**iPhone** (`ios-e2e.yml` and `kit.yml`, macOS runners): only on release pull requests (`dev` into `main`), whatever they change, and every night on `dev`, [an accepted trade-off](../macos.md#accepted-the-iphones-unit-tests-dont-hold-a-pull-request-into-dev) ([`ios-e2e-nightly.yml` and `kit-nightly.yml`](nightly.md)).
 
 `ios-e2e.yml` builds the iOS Dev app (`ios-app`, its bundle tarred, artifact `ios-e2e-app`) and the macOS debug host (`ios-host`, `ios-e2e-host`) once, side by side, and five `iPhone simulator · i of 5` jobs (job `iphone`) each download both, boot a simulator and run `tools/ci-e2e-flows.sh --all --shard i/5`, the same runner, results and job summary as Android's shards.
 

@@ -9,7 +9,7 @@ Playwright drives the desktop app, Maestro the iPhone and Android apps, and Comp
 
 After every change, walk the changed flow on the real apps with the new build (the old one stopped first), and report any check that could not run and why.
 
-- **Minimal e2e** (the default): the phone and the desktop app [of this computer's OS](test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os), with only the specs and Maestro tags of the change's [tier](after-code-change.md#tiers). CI covers the rest.
+- **Minimal e2e** (the default): the phone and the desktop app [of this computer's OS](test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os), with only the specs and Maestro tags of the change's [tier](after-code-change/tiers-and-tests.md#tiers). CI covers the rest.
 - **Full e2e** (platform code, packaging, the desktop main process; or when asked): [what it adds](test-stack/e2e-checks.md).
 
 ### Headless by default

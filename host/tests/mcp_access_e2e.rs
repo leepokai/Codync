@@ -579,7 +579,12 @@ async fn an_apps_thread_asks_the_chat_whose_side_is_held_to_the_app_and_the_chat
     assert_eq!(talk.expect("their conversation")["conversation"]["level"], "ask", "what its capsule draws");
 
     // The bot's own chat was never held: the user's message there runs in the bot's own mode.
-    host.reply(&bot, "hello").await;
+    // A late task report can supply the next final message before the chat gets "hello".
+    host.call("send", json!({"botId": bot, "text": "hello"})).await;
+    common::eventually("the user's chat prompt", Duration::from_secs(30), async || {
+        read("prompts.jsonl").contains("hello")
+    })
+    .await;
     let chat = session_of("hello");
     assert_ne!(chat, side);
     let chat_modes = modes(&chat);

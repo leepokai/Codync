@@ -10,6 +10,7 @@
 //   (about 182k tokens a wake on 83 threads, 2026-12-15) for a few hundred bytes of news.
 // - No foreground call holds the agent for more than 4 minutes: a workflow step's or subagent's prompt cache lives 5,
 //   so after a longer one its whole context is written again. tools/run-long.py waits in pieces, stopping nothing.
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -69,7 +70,10 @@ const closing = (text, open) => {
  * a command runs nothing; a `$( … )` or backticks are also read as commands of their own. A command keeps what it reads:
  * `stdin`, the body of its heredoc, and `piped`, the command before its `|`.
  */
-export const parse = (text) => {
+export const parse = (text, syntax) => {
+  const checkExpansion = (i) => {
+    if (syntax && text.startsWith('${(f)', i)) syntax.zsh = true
+  }
   const commands = []
   let words = []
   let word = null
@@ -93,7 +97,7 @@ export const parse = (text) => {
   // A `$( … )` starting at `i`: its commands count, and its text stays in the word.
   const substitution = (i) => {
     const end = closing(text, i + 1)
-    commands.push(...parse(text.slice(i + 2, end)))
+    commands.push(...parse(text.slice(i + 2, end), syntax))
     add(text.slice(i, end + 1))
     return end + 1
   }
@@ -108,6 +112,7 @@ export const parse = (text) => {
   let i = 0
   while (i < text.length) {
     const c = text[i]
+    if (c === '$') checkExpansion(i)
     if (c === '\\') {
       // Before a newline it only continues the line.
       if (text[i + 1] !== '\n') add(text[i + 1] ?? '')
@@ -117,12 +122,14 @@ export const parse = (text) => {
       i = eol < 0 ? text.length : eol
     } else if (c === "'") {
       const end = text.indexOf("'", i + 1)
+      if (syntax && end < 0) syntax.unpaired = true
       add(text.slice(i + 1, end < 0 ? text.length : end))
       i = end < 0 ? text.length : end + 1
     } else if (c === '"') {
       add('')
       i++
       while (i < text.length && text[i] !== '"') {
+        if (text[i] === '$') checkExpansion(i)
         if (text[i] === '\\' && i + 1 < text.length) {
           add(text[i + 1])
           i += 2
@@ -130,6 +137,7 @@ export const parse = (text) => {
         else if (text[i] === '`') i = backticks(i)
         else add(text[i++])
       }
+      if (syntax && i >= text.length) syntax.unpaired = true
       i++
     } else if (text.startsWith('$(', i)) i = substitution(i)
     else if (text.startsWith('<<<', i)) {
@@ -512,7 +520,38 @@ export const holdsTooLong = (command, { background = false, timeout } = {}) => {
   return null
 }
 
-const CHECKS = [[selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
+const desktopStop = (command) => {
+  if (!/codync/i.test(command)) return null
+  for (const { name, args } of programs(command)) {
+    if (name !== 'pkill' && name !== 'killall' && !(name === 'pgrep' && /\bkill\b/.test(command))) continue
+    for (const arg of args) {
+      const app = arg.replace(/^\^|\$$/g, '')
+      if (/^Codync( Dev)?$/i.test(app)) {
+        const bundle = app.toLowerCase() === 'codync' ? 'Codync' : 'Codync Dev'
+        return `Stopping by name also stops simulators. For the installed desktop only, run ${tool('stop-desktop.sh')} "/Applications/${bundle}.app".`
+      }
+    }
+  }
+  return null
+}
+
+const shellSyntax = (command) => {
+  if (!/['"]/.test(command) && !command.includes('${(f)')) return null
+  const syntax = {}
+  parse(command, syntax)
+  if (syntax.zsh) return 'Replace zsh line splitting with a Bash pipeline such as while IFS= read -r f; do echo "$f"; done.'
+  // Require both parsers to agree. Bash 3.2 misreads literal quotes in heredocs and comments
+  // inside substitutions. Our substitution scanner skips heredocs but also sees comment text.
+  if (syntax.unpaired && !(command.includes('$(') && /\s#/.test(command)) && existsSync('/bin/bash')) {
+    const { stderr } = spawnSync('/bin/bash', ['--noprofile', '--norc', '-n'], {
+      input: command, encoding: 'utf8', env: { LC_ALL: 'C' }, timeout: 1000,
+    })
+    if (/unexpected EOF while looking for matching/.test(stderr)) return 'Pair the quotes and command substitutions in this Bash command.'
+  }
+  return null
+}
+
+const CHECKS = [[desktopStop, 'Use a sandbox PID for a test build.'], [shellSyntax, 'Keep the same action and permissions.'], [selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
 
 const main = () => {
   let input

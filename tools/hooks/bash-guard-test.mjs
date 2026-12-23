@@ -115,6 +115,43 @@ for (const ok of [
   'nice -n 10 tools/xcodebuild.sh -scheme iOS -derivedDataPath build/dd build',
 ]) check(!skipsPackageChecks(ok), `allows: ${ok}`)
 
+// The command a line runs is found behind whatever starts it: every rule reads the same programs.
+for (const start of [
+  'sudo -u root', 'sudo -nu root --', 'sudo --user root -g wheel A=b', 'sudo --user=root', '/usr/bin/sudo -E',
+  'env -u HOME', 'env -i -u A -u B C=d', 'env -C /tmp', 'env --unset A --chdir=/tmp', '/usr/bin/env', 'env -S "-u A B=c"',
+  'nice', 'nice -n 10', 'nice -n10', 'nice -10', '/usr/bin/nice --adjustment 10',
+  'timeout 60', 'timeout -vk 5 60', 'gtimeout --signal=INT 60', 'nohup', 'exec -a other', 'command -p', 'time -p', '/usr/bin/time -o /tmp/t',
+  'lockf -k /tmp/x.lock', 'lockf -kt 0 /tmp/x.lock nice -n 10', 'flock -w 5 /tmp/x.lock',
+  'echo x | xargs', 'echo x | xargs -0 -n 1 -P 4', 'echo x | xargs -I {}',
+  'caffeinate -i -t 60', 'taskpolicy -c background', 'arch -arm64e', 'arch -arch x86_64', 'xcrun --sdk iphoneos', 'stdbuf -o L', 'setsid -w', 'ionice -c 2 -n 7',
+  'noglob', 'builtin', '2>/dev/null', '> /tmp/log', 'nohup 2>&1 >/tmp/log', 'cat <<<EOF\n',
+]) {
+  check(selfMatching(`${start} pkill -f vite`), `refuses behind a start: ${start} pkill -f vite`)
+  check(skipsHooks(`${start} git commit --no-verify -m x`), `refuses behind a start: ${start} git commit --no-verify`)
+  check(!selfMatching(`${start} pkill -x vite`) && !skipsHooks(`${start} git commit -m "no --no-verify"`), `allows behind a start: ${start}`)
+}
+for (const shell of ['/bin/bash -c', 'bash -o pipefail -c', 'bash -euo pipefail -c', 'zsh +e -lc', 'dash -c', 'bash -c -e', 'sudo -u root sh -c', 'eval', 'flock /tmp/x.lock -c', 'echo x | xargs -n 1 sh -c']) {
+  check(skipsHooks(`${shell} "cd host && git push --no-verify"`), `refuses inside a shell's text: ${shell}`)
+  check(!skipsHooks(`${shell} "echo git push --no-verify"`), `allows inside a shell's text: ${shell}`)
+}
+check(strayXcodeBuild('bash -o pipefail tools/xcodebuild.sh -scheme iOS build'), 'reads a script behind a shell option with a value')
+for (const ok of [
+  'lockf -k /tmp/x.lock nice -n 10 cargo nextest run --workspace',
+  'lockf -k /tmp/x.lock nice -n 10 node ../tools/temp-home.mjs cargo test -- --exact push',
+  'git ls-files -z | xargs -0 grep -n "git commit --no-verify"',
+  'env -u ANTHROPIC_API_KEY claude -p "say pkill -f vite"',
+  'sudo -u root launchctl list',
+  'command -v xcodebuild',
+  'xcrun --sdk iphoneos --find xcodebuild',
+  'sudo', 'env', 'env -u', 'env -S', 'xargs -n', 'eval', 'bash -c', 'bash -o', 'flock /tmp/x.lock -c', '>',
+  'bash deploy.sh -c "git commit --no-verify"',
+]) {
+  for (const rule of [selfMatching, skipsHooks, strayXcodeBuild, skipsPackageChecks, pollsCi, holdsTooLong]) check(!rule(ok), `allows: ${ok}: ${rule(ok)}`)
+}
+check(pollsCi('env -u A sleep 60') && pollsCi('sudo -u root gh run watch 1'), 'refuses waiting behind a start')
+check(holdsTooLong('sudo -u root timeout 900 cargo test') && holdsTooLong('gtimeout 900 cargo test'), 'finds the time limit behind a start')
+check(!pollsCi('bash -c "sleep 600" &') && !holdsTooLong('timeout 900 bash -c "cargo test" &'), 'a shell in the background keeps its text there')
+
 // CI is waited for by pr-gate.py --watch; nothing polls it from the model or sleeps in the foreground.
 for (const bad of [
   'sleep 30',

@@ -99,7 +99,11 @@ export const parse = (text) => {
       }
       i++
     } else if (text.startsWith('$(', i)) i = substitution(i)
-    else if (HEREDOC.test(text.slice(i))) {
+    else if (text.startsWith('<<<', i)) {
+      // A here-string: its text is on this line, and no body follows.
+      add('<<<')
+      i += 3
+    } else if (HEREDOC.test(text.slice(i))) {
       const [whole, , delimiter] = text.slice(i).match(HEREDOC)
       endWord()
       heredocs.push(delimiter)
@@ -134,17 +138,44 @@ export const parse = (text) => {
 }
 
 const ASSIGNMENT = /^([A-Za-z_]\w*)=(.*)$/s
-// Words that run the next one: `sudo …`, `env …`, `xcrun xcodebuild …`.
+// A redirect before the program (`2>/dev/null …`); with nothing after the arrow its file is the next word.
+const REDIRECT = /^(?:\d+|&)?(?:<<<|<>|>>|<|>)(.*)$/s
+// Words that run what follows them, with what they take before it: `letters`, their one-letter options with a value
+// (`-n 10`, `-n10`, last in a cluster: `-kt 0`), `values`, their longer ones (`--signal INT`, not `--signal=INT`),
+// `operands`, their own leading words (`timeout 600 …`, `lockf <file> …`). Two take a command as text: `splits`, an
+// option whose text becomes words before the others, and `shell`, one after the operands whose text a shell runs.
 // Shell keywords that start a command (`until …; do sleep 60; done`) count the same way.
-const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'timeout', 'lockf', 'xcrun', 'do', 'then', 'else', 'elif', 'while', 'until', 'if', '{', '!'])
-// What a wrapper takes before the program it runs: `values`, its options followed by a word of their own, and
-// `operands`, its own leading words (`nice -n 10 …`, `timeout -k 5 600 …`, `lockf -t 0 <file> …`).
-const WRAPPER_WORDS = {
-  nice: { values: ['-n', '--adjustment'] },
-  timeout: { values: ['-s', '-k', '--signal', '--kill-after'], operands: 1 },
-  lockf: { values: ['-t'], operands: 1 },
+const WRAPPERS = new Map(Object.entries({
+  sudo: { letters: 'aCcDghpRrTtUu', values: ['--auth-type', '--close-from', '--login-class', '--chdir', '--group', '--host', '--prompt', '--chroot', '--role', '--command-timeout', '--type', '--other-user', '--user'] },
+  doas: { letters: 'aCu' },
+  env: { letters: 'aCPu', values: ['--argv0', '--chdir', '--unset'], splits: /^(?:-[0iv]*S|--split-string(?:=|$))(.*)$/s },
+  exec: { letters: 'a' },
+  time: { letters: 'fo', values: ['--format', '--output'] },
+  nice: { letters: 'n', values: ['--adjustment'] },
+  timeout: { letters: 'ks', values: ['--signal', '--kill-after'], operands: 1 },
+  lockf: { letters: 't', operands: 1 },
+  flock: { letters: 'Ew', values: ['--wait', '--timeout', '--conflict-exit-code'], operands: 1, shell: /^(?:-c|--command(?:=|$))(.*)$/s },
+  xargs: { letters: 'adEIJLnPRSs', values: ['--arg-file', '--delimiter', '--max-args', '--max-procs', '--max-chars', '--process-slot-var'] },
+  xcrun: { values: ['-sdk', '--sdk', '-toolchain', '--toolchain'] },
+  arch: { values: ['-arch', '-d', '-e'] },
+  caffeinate: { letters: 'tw' },
+  taskpolicy: { letters: 'cdgjlmpSt' },
+  stdbuf: { letters: 'eio', values: ['--input', '--output', '--error'] },
+  ionice: { letters: 'cnPpu', values: ['--class', '--classdata', '--pid', '--pgid', '--uid'] },
+  ...Object.fromEntries(['command', 'builtin', 'nohup', 'setsid', 'noglob', 'nocorrect', 'do', 'then', 'else', 'elif', 'while', 'until', 'if', '{', '!'].map((name) => [name, {}])),
+}))
+WRAPPERS.set('gtimeout', WRAPPERS.get('timeout'))
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh'])
+const SHELL_OPTIONS = { letters: 'Oo', values: ['--rcfile', '--init-file'] }
+
+/** How many words the option `word` takes, its value included. */
+const optionWords = (word, { letters = '', values = [] }) => {
+  if (values.includes(word)) return 2
+  if (/^(--|[^-+])/.test(word)) return 1
+  // In a cluster the first letter with a value takes the rest of the word, or the next one when nothing is left.
+  const at = [...word].findIndex((letter, i) => i > 0 && letters.includes(letter))
+  return at > 0 && at === word.length - 1 ? 2 : 1
 }
-const SHELLS = new Set(['bash', 'sh', 'zsh'])
 
 /**
  * The programs a command line runs, as `{ name, args, vars }`: past `VAR=value` words and wrappers, a shell's script
@@ -157,28 +188,50 @@ const programsOf = (words, vars) => {
   let k = 0
   let limit
   const own = { ...vars }
+  // A command line given as text, run where this one runs.
+  const inText = (text = '') => programs(text, own).map((one) => ({ ...one, background: one.background || words.background, limit: one.limit ?? limit }))
   for (;;) {
-    while (k < words.length && ASSIGNMENT.test(words[k])) {
-      const [, name, value] = words[k++].match(ASSIGNMENT)
-      own[name] = value
+    for (; k < words.length; k++) {
+      const [, name, value] = words[k].match(ASSIGNMENT) ?? []
+      if (name) own[name] = value
+      else if (!REDIRECT.test(words[k])) break
+      else if (!words[k].match(REDIRECT)[1]) k++
     }
-    if (!WRAPPERS.has(words[k])) break
-    const wrapper = words[k++]
-    const { values = [], operands = 0 } = WRAPPER_WORDS[wrapper] ?? {}
-    while (words[k]?.startsWith('-')) k += values.includes(words[k]) ? 2 : 1
-    if (wrapper === 'timeout') limit = words[k]
-    k += operands
+    const wrapper = basename(words[k] ?? '')
+    const takes = WRAPPERS.get(wrapper)
+    if (!takes) break
+    k++
+    while (words[k]?.startsWith('-')) {
+      const split = takes.splits && words[k].match(takes.splits)
+      if (split) {
+        const [text, rest] = split[1] ? [split[1], k + 1] : [words[k + 1] ?? '', k + 2]
+        words = Object.assign([...parse(text).flat(), ...words.slice(rest)], { background: words.background })
+        k = 0
+        continue
+      }
+      const option = words[k]
+      k += optionWords(option, takes)
+      if (option === '--') break
+    }
+    if (wrapper.endsWith('timeout')) limit = words[k]
+    k += takes.operands ?? 0
+    const shell = takes.shell && words[k]?.match(takes.shell)
+    if (shell) return inText(shell[1] || words[k + 1])
   }
   // A line of assignments only (`DD=build/dd; …`) sets them for the commands after it.
   if (k >= words.length) Object.assign(vars, own)
-  if (SHELLS.has(words[k])) {
-    const script = words.findIndex((word, at) => at > k && /^-[a-z]*c[a-z]*$/.test(word))
-    if (script >= 0) return programs(words[script + 1] ?? '', own).map((one) => ({ ...one, limit: one.limit ?? limit }))
+  if (SHELLS.has(basename(words[k] ?? ''))) {
+    let text = false
     k++
-    while (words[k]?.startsWith('-')) k++
+    while (/^[-+]./.test(words[k] ?? '')) {
+      text ||= /^-[A-Za-z]*c/.test(words[k])
+      k += optionWords(words[k], SHELL_OPTIONS)
+    }
+    if (text) return inText(words[k])
   }
   if (k >= words.length) return []
   const program = { name: basename(words[k]), args: words.slice(k + 1), vars: own, background: words.background, limit }
+  if (program.name === 'eval') return inText(program.args.join(' '))
   return [program, ...handedOver(program)]
 }
 

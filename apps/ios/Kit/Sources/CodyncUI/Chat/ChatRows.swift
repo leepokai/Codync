@@ -53,7 +53,7 @@ struct ChatRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 if chat?.isGroup == true, groupStart {
                     HStack(spacing: 8) {
-                        AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, openAsker: openAsker)
+                        AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, owned: chat?.hasTwoBots ?? true, openAsker: openAsker)
                         if chat?.conversation != nil { Text(entry.date, style: .time).font(.caption).foregroundStyle(Palette.secondary).fixedSize() }
                     }
                 }
@@ -68,7 +68,7 @@ struct ChatRow: View {
             .padding(.top, groupStart ? 12 : 4)
         case "permission":
             VStack(alignment: .leading, spacing: 4) {
-                if chat?.isGroup == true { AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, openAsker: openAsker) }
+                if chat?.isGroup == true { AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, owned: chat?.hasTwoBots ?? true, openAsker: openAsker) }
                 PermissionCard(entry: entry, hostName: model.hostName, answering: model.answering[entry.id]) { option in
                     model.respond(entry, option: option)
                 }
@@ -152,12 +152,13 @@ struct TimeSeparator: View {
     }
 }
 
-/// Who wrote a message in a group: their avatar and name in their color. A thread isn't a bot of its own: its bot's,
-/// then the thread (`from`).
+/// Who wrote a message in a group: their avatar and name in their color. A thread (`from`) is named by its title under its
+/// bot's avatar, with its bot's name after it where `owned`: a page with two bots'.
 struct AuthorLabel: View {
     let botId: String?
     /// The author's thread that wrote it, in a conversation.
     var from: ThreadSender?
+    var owned = true
     var openAsker: ((_ bot: String, _ task: String) -> Void)?
     @Environment(BotStore.self) private var model
 
@@ -165,12 +166,18 @@ struct AuthorLabel: View {
         let bot = botId.flatMap { model.bots[$0] } ?? from?.botId.flatMap { model.bots[$0] }
         HStack(spacing: 8) {
             if let bot { CharacterAvatar(bot: bot, size: 26, animated: false) }
-            Text(model.authorName(bot?.id ?? botId))
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary)
-                .lineLimit(1)
-                .layoutPriority(1)
-            if let from { AskingThread(from: from, open: openAsker) }
+            let color = bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary
+            if let from, from.titleHidden != true {
+                ThreadName(from: from, owner: owned ? bot?.name : nil, color: color, open: openAsker)
+            } else {
+                Text(model.authorName(bot?.id ?? botId))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                // Its title is hidden: words that say nothing of it.
+                if let from { Text(from.source).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1) }
+            }
         }
     }
 }

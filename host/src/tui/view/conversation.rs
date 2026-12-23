@@ -24,6 +24,18 @@ pub(super) fn held_word(level: &str) -> Option<&'static str> {
     }
 }
 
+/// A chat's name in `room` columns; a conversation's two sides get as much each, and what a short one leaves goes to the
+/// other.
+pub(super) fn title(app: &App, chat: &Bot, room: usize) -> String {
+    let Some([left, right]) = chat.sides(|id| Some(app.bots.get(id)?.name.clone())) else {
+        return truncate(&chat.name, room);
+    };
+    let names = room.saturating_sub(3);
+    let left = truncate(&left, (names / 2).max(names.saturating_sub(w(&right))));
+    let right = truncate(&right, names.saturating_sub(w(&left)));
+    format!("{left} ⇄ {right}")
+}
+
 /// How a run of a conversation's notices stands, as its capsule says it.
 struct Standing<'a> {
     /// The words before the name; none once it settled, which says what it was about after it.
@@ -127,7 +139,7 @@ pub(super) fn capsule(out: &mut Built, app: &App, lane: &str, owner: &str, run: 
     if let Some(lead) = lead {
         line.push(Span::styled(format!("{lead} "), if failed { t.red } else { t.secondary }));
     }
-    let peer = talk.and_then(|c| other_side(c, &links, lane, owner)).and_then(|id| app.bots.get(id));
+    let peer = talk.and_then(|c| other_side(c, &links, lane, owner)).and_then(|id| app.bots.get(talk?.side_bot(id)));
     if let Some(peer) = peer {
         line.extend([person(app, &peer.id), Span::raw(" ")]);
     }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Conclusion, ConversationLink, Entry, RoundReport } from '../../../shared/models.ts'
-import { anchorOf, capsule, cardOf, conclusionCards, conversationOf, joinsCapsule, otherSide } from './conversation-state.ts'
+import type { Bot, Conclusion, ConversationLink, Entry, RoundReport } from '../../../shared/models.ts'
+import { anchorOf, capsule, cardOf, conclusionCards, conversationOf, joinsCapsule, otherSide, pairName, sidesOf, tabName, twoBots } from './conversation-state.ts'
 
 const notice = (data: Entry['data']): Entry => ({ id: 'n', seq: 1, botId: 'a', rev: 1, kind: 'notice', turn: 1, data, createdAt: 0, updatedAt: 0 })
 const link = (status: string, more: Partial<ConversationLink> = {}) => notice({ conversation: { id: 'c', name: 'Dex', status, ...more } })
@@ -136,4 +136,36 @@ test('a historical capsule never borrows the only known name from the opposite l
   assert.equal(grouped.level, 'ask')
   assert.equal(conversationOf(original), conversationOf(result))
   assert.equal(joinsCapsule([original, result], original), false)
+})
+
+const bots = new Map(['a', 'b'].map((id) => [id, { id, name: id.toUpperCase() } as Bot]))
+const thread = (id: string, title: string, botId = 'a') => ({ id, taskId: `task-${id}`, title, botId })
+const between = (members: string[], conversation: Partial<NonNullable<Bot['conversation']>>) =>
+  ({ name: 'An old name', members, conversation: { peer: null, level: null, threads: [], ...conversation } })
+const marks = (talk: Parameters<typeof sidesOf>[0]) => sidesOf(talk, bots)?.map((side) => [side.name, side.bot?.id])
+
+test('both sides are named as the other may see them, each under its bot', () => {
+  const threads = [thread('t1', 'Fix login'), thread('t2', 'Secret roadmap')]
+  const siblings = between(['t1', 't2'], { threads, counterparts: { t1: 'Linear thread t2', t2: 'Fix login' } })
+  assert.deepEqual(marks(siblings), [['Fix login', 'a'], ['Linear thread t2', 'a']])
+  assert.equal(pairName(siblings, bots), 'Fix login ⇄ Linear thread t2')
+  assert.equal(twoBots(siblings), false)
+  assert.equal(twoBots(between(['a', 't1'], { threads })), false, 'a bot and its own thread')
+  assert.equal(twoBots(between(['a', 'b'], {})), true)
+  const remote = between(['a'], { peer: { id: 'x@laptop', name: 'X on laptop' } })
+  assert.deepEqual(marks(remote), [['A', 'a'], ['X on laptop', undefined]])
+  assert.equal(pairName(between(['a', 'b'], {}), bots), 'An old name', 'an older host names only the pair')
+})
+
+test("a conversation's tab says what it is about, else the side the panel isn't beside", () => {
+  const threads = [thread('t1', 'Fix login'), thread('t2', 'Docs')]
+  const counterparts = { t1: 'Docs', t2: 'Fix login' }
+  const tab = (topic: string | null, ...beside: string[]) => tabName(between(['t1', 't2'], { threads, counterparts, topic }), bots, beside)
+  assert.equal(tab('Release 1.4', 't1', 'a'), 'Release 1.4')
+  assert.equal(tab(null, 't1', 'a'), '⇄ Docs')
+  assert.equal(tab(null, 't2', 'a'), '⇄ Fix login')
+  assert.equal(tab(null, 'a'), '⇄ Docs', 'neither side: the second')
+  assert.equal(tab('Docs', 't1', 'a'), '⇄ Docs', "a thread's own title is its tab's")
+  const own = between(['a', 't1'], { threads: [threads[0]!], counterparts: { a: 'Fix login', t1: 'A' }, topic: 'Fix login' })
+  assert.equal(tabName(own, bots, ['t1', 'a']), '⇄ A')
 })

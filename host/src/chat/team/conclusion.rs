@@ -131,7 +131,7 @@ impl Conclusion {
     /// deleted there is no page to open, and the capsule shows them itself.
     fn capsule(&self, store: &crate::store::Store, home: &str) -> Value {
         json!({
-            "conversation": self.conversation, "from": self.from, "to": timeline::destination(store, home),
+            "conversation": self.conversation, "from": self.from, "to": conversation::named_side(store, &self.conversation, home),
             "topic": self.topic, "text": self.text, "level": self.level.word(),
             "failed": self.failed,
         })
@@ -549,7 +549,7 @@ fn other_side(hub: &Hub, talk: &BotConfig, bot: &str) -> String {
     let Some(other) = talk.members.iter().find(|m| *m != bot) else { return talk.name.clone() };
     let Some(other_cfg) = row(other) else { return hub.bot_name(other) };
     row(bot)
-        .and_then(|me| work::peer::seen_title(hub, &me, &other_cfg))
+        .and_then(|me| work::peer::seen_title(&hub.store, &me, &other_cfg))
         .unwrap_or_else(|| work::side_name(&hub.store, &other_cfg))
 }
 

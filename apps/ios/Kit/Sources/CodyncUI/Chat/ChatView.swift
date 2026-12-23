@@ -401,18 +401,31 @@ public struct ChatView: View {
         }
     }
 
+    /// Both sides of a conversation between bots.
+    private var sides: [ConversationSide]? { bot?.sides { model.bots[$0]?.name } }
+
     var title: some View {
         HStack(spacing: 7) {
-            if let bot {
-                let size: CGFloat = 22
-                if bot.isGroup { GroupAvatar(members: model.members(of: bot), size: size) } else { CharacterAvatar(bot: bot, size: size) }
+            Group {
+                if let sides {
+                    ConversationTitle(sides: sides)
+                } else {
+                    if let bot {
+                        let size: CGFloat = 22
+                        if bot.isGroup { GroupAvatar(members: model.members(of: bot), size: size) } else { CharacterAvatar(bot: bot, size: size) }
+                    }
+                    Text(bot?.name ?? "").lineLimit(1)
+                }
             }
-            Text(bot?.name ?? "")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Palette.text)
-                .lineLimit(1)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Palette.text)
             if let level = bot?.conversation?.level.flatMap(HeldLevel.init) { HeldLevelMark(level: level).font(.caption).fixedSize() }
         }
+    }
+
+    /// The title in one piece: a conversation's two sides, or the name.
+    private var fullName: String {
+        sides?.map(\.name).joined(separator: " ⇄ ") ?? bot?.name ?? ""
     }
 
     /// From a conversation opened on its own (a notification) to the bot's own chat; nil when another page opened it.
@@ -710,7 +723,7 @@ extension ChatView {
         Button(action: openDetails) { title }
             // The bar's own style gives the title its full width, over the buttons beside it.
             .buttonStyle(.plain)
-            .accessibilityLabel(L10n.tr("{name}, view details").replacingOccurrences(of: "{name}", with: bot?.name ?? ""))
+            .accessibilityLabel(L10n.tr("{name}, view details").replacingOccurrences(of: "{name}", with: fullName))
     }
 
     private func openDetails() {

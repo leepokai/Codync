@@ -524,9 +524,12 @@ fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
 
-/// The task thread `cfg` works on, or worked on last, which its conversation stands for.
+/// The task thread `cfg` works on, or worked on last (in its bot's box, else the archive), which its conversation
+/// stands for.
 fn shown_task(store: &Store, cfg: &BotConfig) -> Option<Task> {
-    tasks::display_task(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
+    let owner = cfg.thread_of.as_deref()?;
+    let task = tasks::display_task(&tasks::load(store, owner), &cfg.id).cloned();
+    task.or_else(|| archive::last_of(store, owner, &cfg.id))
 }
 
 pub fn conversation_task(store: &Store, cfg: &BotConfig) -> Option<(String, String)> {

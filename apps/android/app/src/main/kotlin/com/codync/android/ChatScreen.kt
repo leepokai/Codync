@@ -225,15 +225,19 @@ import kotlinx.coroutines.delay
 @Composable private fun ChatHeader(bot: Bot, state: AppState, store: AppStore, openFind: () -> Unit, openDetails: (() -> Unit)?) {
     Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp).padding(horizontal = 16.dp).height(44.dp)) {
         Box(Modifier.align(Alignment.CenterStart)) { GlassBackButton { store.openBot(state.backTo) } }
-        val label = tr("{name}, view details").replace("{name}", bot.name)
+        val sides = bot.sides { id -> state.bots.firstOrNull { it.id == id }?.name }
+        val label = tr("{name}, view details").replace("{name}", sides?.let { (left, right) -> "${left.name} ⇄ ${right.name}" } ?: bot.name)
         val tap = if (openDetails == null) Modifier else Modifier.plainButton(action = openDetails).semantics { contentDescription = label }
         // As wide as the buttons beside it leave, the same on both sides so it stays in the middle.
         val beside = if (state.screen == null) 52.dp else 104.dp
         Box(Modifier.align(Alignment.Center).padding(horizontal = beside).then(tap)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    BotAvatar(bot, state.bots, 22.dp)
-                    Text(bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (sides != null) ConversationTitle(sides, state, Modifier.weight(1f, fill = false))
+                    else {
+                        BotAvatar(bot, state.bots, 22.dp)
+                        Text(bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     HeldLevel.of(bot.conversation?.level)?.let { HeldLevelMark(it) }
                 }
                 ConnectionSubtitle(state, devServerSummary(bot.devServers))

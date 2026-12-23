@@ -33,6 +33,21 @@ else if (command === 'create') { save([...all, { name: udid, udid: 'NEW', state:
 else if (command === 'boot') { log('booted ' + udid + ' ' + Object.keys(process.env).filter((name) => name.startsWith('SIMCTL_CHILD_')).sort()); one.state = 'Booted'; save(all) }
 else if (command === 'shutdown') { one.state = 'Shutdown'; save(all) }
 else if (args[3] === 'launchctl' && one.state === 'Booted') args[4] === 'list' ? console.log('- 0 com.apple.mobileassetd') : log(args.slice(4).join(' '))
+else if (args[3] === 'defaults' && args[5] === 'com.apple.Accessibility') {
+  const key = args[6]
+  if (args[4] === 'write') {
+    if (process.env.FAIL !== key) one[key] = Number(args[8] === 'true')
+  } else {
+    if (key === 'AXSDidResetD22Preferences' && !one[key]) {
+      one.reads = (one.reads || 0) + 1
+      if (one.reads < 3 || process.env.FAIL === 'reset') { save(all); process.exit(1) }
+      one.ReduceMotionEnabled = 0
+      one[key] = 1
+    }
+    console.log(one[key] ?? 0)
+  }
+  save(all)
+}
 else if (command === 'delete') { log('deleted ' + udid); save(all.filter((each) => each !== one)) }
 else if (one?.state !== 'Booted' && all.find((each) => each.udid === args[2])?.state !== 'Booted') fail('it does not run: ' + args.join(' '))
 `
@@ -42,6 +57,8 @@ mkdirSync('build/dd/Build/Products', { recursive: true })
 writeFileSync('build/dd/Build/Products/Screenshots_iphonesimulator27.0-arm64.xctestrun', '')
 `
 const XCODEBUILD = `${STAND_IN}
+const phone = JSON.parse(readFileSync(home + '/simulators.json', 'utf8')).find(({ udid }) => udid === 'NEW')
+if (process.env.FAIL !== 'never' && (!phone.AXSDidResetD22Preferences || !phone.ReduceMotionEnabled || !phone.PrefersNonBlinkingCursorIndicator)) fail('error: accessibility not ready')
 const out = process.env.TEST_RUNNER_CODYNC_SCREENSHOTS_DIR + '/light'
 if (!readFileSync(args[args.indexOf('-xctestrun') + 1], 'utf8')) mkdirSync(out, { recursive: true })
 writeFileSync(out + '/bots.png', '')
@@ -65,7 +82,7 @@ function drawing({ suite = true, batch = false, env = {} } = {}) {
   write('simulators.json', JSON.stringify([{ name: 'Codync Some-work', udid: 'WALK', state: 'Booted' }, { name: 'Codync Some-work-pictures', udid: 'OLD', state: 'Booted' }]))
   write('log', '')
   write('tmp/.keep', '')
-  const take = `const { take } = await import(${JSON.stringify(join(import.meta.dirname, 'ios.mjs'))}); await take(process.env.WORK, process.env.OUT, process.env.WORK)`
+  const take = `const { take } = await import(${JSON.stringify(join(import.meta.dirname, 'ios.mjs'))}); await take(process.env.WORK, process.env.OUT, process.env.WORK, { resetTimeout: process.env.FAIL === 'reset' ? 100 : 60000 })`
   const lock = join(home, 'maestro.lock')
   if (batch) {
     mkdirSync(lock)
@@ -146,3 +163,11 @@ test('a run that is stopped while it waits leaves the batch alone', { skip }, as
   const { said: _, ...rest } = await run.ended
   assert.deepEqual(rest, { status: 143, signal: null, simulators: ['WALK', 'OLD'], drawn: false, left: ['the lock'] })
 })
+
+for (const key of ['AXSDidResetD22Preferences', 'ReduceMotionEnabled', 'PrefersNonBlinkingCursorIndicator']) {
+  test(`a missing ${key} stops drawing and releases the simulator`, { skip }, async () => {
+    const { said, ...rest } = await drawing({ env: { FAIL: key.startsWith('AXS') ? 'reset' : key } }).ended
+    assert.deepEqual(rest, { status: 1, signal: null, simulators: ['WALK'], drawn: false, left: [] })
+    assert.ok(said.includes(key), said)
+  })
+}

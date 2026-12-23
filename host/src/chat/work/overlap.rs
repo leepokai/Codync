@@ -253,7 +253,7 @@ fn tell(hub: &Arc<Hub>, bot: &BotConfig, other: &Task, told: &Task, files: BTree
         let Some(peer_task) = tasks.iter().find(|t| t.id == other.id) else { return Ok(None) };
         let (from, to) = (task.started_by.as_ref(), peer_task.started_by.as_ref());
         cross_domain = !super::level::same_domain(&hub.store, from, to);
-        let show_title = peer::sees_title(hub, task, peer_task);
+        let show_title = peer::sees_title(&hub.store, task, peer_task);
         let said = said(peer_task, &new, show_title);
         let data = json!({
             "text": said, "from": "host", FIELD: true,

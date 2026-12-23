@@ -17,7 +17,8 @@ mod session;
 
 use super::{Record, status_update, text};
 use crate::events::{
-    Compaction, Event, Task, TaskChange, TaskEnd, TaskKind, ToolCall, ToolContent, TurnEnd, TurnOutcome, Usage,
+    Compaction, Event, HookFailure, Task, TaskChange, TaskEnd, TaskKind, ToolCall, ToolContent, TurnEnd, TurnOutcome,
+    Usage,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -86,6 +87,7 @@ impl Reader {
                 self.task(&kind, &line).map(Event::Task).into_iter().collect()
             }
             "system/background_tasks_changed" => self.listed(&line["tasks"]),
+            "system/hook_response" => hook_failure(&line).map(Event::HookFailed).into_iter().collect(),
             k if k.starts_with("stream_event:") => self.streamed_event(&line, parent),
             "assistant" => self.assistant(&line, parent.as_deref()),
             "user" if line["isCompactSummary"] == true || self.is_summary(&line) => self.summarized(&line),
@@ -346,6 +348,19 @@ enum Summary {
 /// The id of the summary a `compact_boundary` names: the anchor of the messages it kept.
 fn summary_id(metadata: &Value) -> Option<String> {
     text(&metadata["preserved_segment"]["anchor_uuid"]).or_else(|| text(&metadata["preserved_messages"]["anchor_uuid"]))
+}
+
+/// The most of a failed hook's stderr passed on, in bytes.
+const HOOK_ERROR_MAX: usize = 4000;
+
+/// A hook that failed, not one that refused the call it ran on (exit 2).
+fn hook_failure(line: &Value) -> Option<HookFailure> {
+    let exit_code = line["exit_code"].as_i64();
+    (line["outcome"] == "error" && exit_code != Some(2)).then(|| HookFailure {
+        event: text(&line["hook_event"]).unwrap_or_default(),
+        exit_code,
+        error: crate::acp::truncate(line["stderr"].as_str().unwrap_or_default(), HOOK_ERROR_MAX),
+    })
 }
 
 /// The user's words and the tool results in a `user` message.

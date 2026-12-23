@@ -95,6 +95,13 @@ def readable(text):
         text = text[: request.span[0]] + said + "\n\n" + asked + text[request.span[1] :]
     return text
 
+
+def conclude(text):
+    """What this side hands its own chat (`--report`), about the subject it was started with (`--topic=<words>`)."""
+    topic = next((flag.removeprefix("--topic=") for flag in sys.argv if flag.startswith("--topic=")), None)
+    mcp_call("chat", "report_conclusion", {"text": text, **({"topic": topic} if topic else {})})
+
+
 # A request's turn in two bots' conversation: the request is the lead's last paragraph.
 REQUEST = re.compile(r"sent you this request \(id ([^)]+)\).*?A server meant to keep running can stay\.\n\n(.*)\n\nIt's your turn, [^\n]*\.", re.S)
 
@@ -135,7 +142,7 @@ def prompt(request):
             response = mcp_call("chat", "send_message", {"to": "bot:" + asker.group(1), "replyTo": answering, "text": text[7:]})
             assert not response.get("isError"), response
             if "--report" in sys.argv:
-                mcp_call("chat", "report_conclusion", {"text": text[7:]})
+                conclude(text[7:])
             update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "(pass)"}})
             send({"id": request["id"], "result": {"stopReason": "end_turn"}})
             return
@@ -230,7 +237,7 @@ def prompt(request):
         if answering:
             reply = "Answer for the requesting bot"
             if "--report" in sys.argv:
-                mcp_call("chat", "report_conclusion", {"text": reply})
+                conclude(reply)
         else:
             response = mcp_call("chat", "send_message", {"to": "user", "text": "Report for the user"})
             assert not response.get("isError"), response
@@ -380,7 +387,7 @@ def prompt(request):
             added = first(text, "warm_patch", kind="instructions")
             words = text[: added.span[0]].rstrip("\n") if added else text
             if answering and "--report" in sys.argv:
-                mcp_call("chat", "report_conclusion", {"text": "reply: " + words.split("\n\n")[-1]})
+                conclude("reply: " + words.split("\n\n")[-1])
             update({"sessionUpdate": "agent_message_chunk", "content": {
                 "type": "text", "text": "reply: " + words.split("\n\n")[-1],
             }})

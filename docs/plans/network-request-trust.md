@@ -24,9 +24,8 @@ or a server shared with others.
    `peer-<network>-<computer>-<agent>` (`Actor::slot`, next to a routine run's `routine-<run>`), kept in kv so a
    restart resumes it and closed when unused like any session. Fresh, never a fork of the main one, as a request's
    task already starts: a fork would carry the user's conversation along. It lasts across that sender's requests, so "now
-   the second half" works. The conversation sheet with that peer shows the turn's trace and gets "Forget this
-   conversation". Answers to this computer's own requests stay in the main session: the turn that works on the task
-   has to read them.
+   the second half" works. The conversation with that peer gets "Forget this conversation". Answers to this
+   computer's own requests stay in the main session: the turn that works on the task has to read them.
 2. **A level when a computer is added.** A computer no rule matches gets `auto` now, and the computers already in a
    network kept `allow` with a rule each. The desktop app and the terminal could still ask "What may this computer's
    bots do here?" when they make the invite, and save the answer as a rule `<level> *@<computer> → *`.

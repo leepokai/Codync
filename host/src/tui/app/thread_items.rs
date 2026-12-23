@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use super::chat_items::joins;
-use super::{App, Bot, Entry, Exchange, Kind, nested};
+use super::{App, Bot, Entry, Kind, nested};
 
 /// One row of a thread's page.
 #[derive(Debug)]
@@ -66,14 +66,6 @@ impl App {
             }
         }
         items
-    }
-
-    /// Where the capsule that holds the row `row` on the page of `bot`'s thread `thread` leads.
-    pub fn thread_exchange_at(&self, bot: &str, thread: &str, row: &str) -> Option<Exchange> {
-        self.thread_items(bot, thread).iter().find_map(|item| match item {
-            ThreadItem::Conversation(run) if run.iter().any(|e| e.id == row) => Exchange::of(run),
-            _ => None,
-        })
     }
 }
 

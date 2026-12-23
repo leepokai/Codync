@@ -30,7 +30,7 @@ Which alerts arrive is chosen per computer, on each device, with a bot's own ove
 | --- | --- | --- | --- |
 | Questions, approvals, sign-ins, plan start, the 2-hour reminder, workflow reviews, failures | send | send | send |
 | A reply to the user's message in the bot's chat or a group, the bot's report of work done for them, a workflow's Notification node | send | send | skip |
-| A thread's reply or report (`thread`: its news waits in the thread; requests for input and failures still arrive), a routine's result, a follow-up, the watchdog, the bot going on after a thread answered it, a group member speaking unasked | send | skip | skip |
+| A thread's reply or report (`thread`: its news waits in the thread; requests for input and failures still arrive), a routine's result, a follow-up, the watchdog, the bot going on after a thread answered it or a [conversation settled](../features/conversations.md#conclusions) (another bot's answer below Allow among them; at Allow it alerts as a reply), a group member speaking unasked | send | skip | skip |
 
 - **Off** is the device's own: a phone unregisters (`unregisterDevice`), a desktop or terminal shows nothing.
 - **Skip** means no alert reaches the phone or notification center. A filtered registration can still contribute a ticket without content to a mixed batch so the relay can suppress an earlier registration for the same phone. The relay discards alerts marked silent by older hosts. The level does not change dots, badge counting or Live Activities. The iPhone refreshes its badge from encrypted alerts and app sync. After resolving a card on another device, the count may lag until the next delivered alert or sync.

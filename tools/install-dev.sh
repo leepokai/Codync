@@ -10,7 +10,6 @@
 set -euo pipefail
 
 APP_NAME="Codync Dev"
-BUNDLE_ID=com.pokai.Codync.dev
 IOS_BUNDLE_ID=com.pokai.Codync.ios.dev
 HOST_LABEL=com.pokai.codync.dev.host
 PORT=19223
@@ -90,8 +89,7 @@ install_mac() {
   # Called from ||, where set -e is off: every step chains with &&.
   local host_sha
   host_sha=$(shasum -a 256 "$app/Contents/Resources/codync-host" | cut -d' ' -f1) || return
-  osascript -e "tell application id \"$BUNDLE_ID\" to quit" 2>/dev/null || true
-  pkill -x "$APP_NAME" || true
+  "$root/tools/stop-desktop.sh" "/Applications/$APP_NAME.app" || return
   launchctl bootout "gui/$(id -u)/$HOST_LABEL" 2>/dev/null || true
   rm -rf "/Applications/$APP_NAME.app" &&
     ditto "$app" "/Applications/$APP_NAME.app" &&

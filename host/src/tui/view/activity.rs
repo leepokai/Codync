@@ -1,5 +1,5 @@
 //! The current activity and how many steps the turn has taken: with thinking details on, `>` (or a
-//! click) unfolds them under it; `t` opens Full conversation.
+//! click) unfolds them under it.
 
 use ratatui::text::{Line, Span};
 
@@ -7,11 +7,11 @@ use super::super::app::{App, Bot, Click, Entry, nested, running_turn, working_st
 use super::super::l10n::tr;
 use super::super::md::truncate;
 use super::buffer::u;
+use super::step::push_nested;
 use super::style::{spin, theme};
-use super::trace::push_nested;
 use super::transcript::{Built, gap, name_style};
 
-/// The most lines the unfolded steps take; earlier ones stay in Full conversation.
+/// The most lines the unfolded steps take: the newest.
 const STEP_LINES: usize = 14;
 
 /// `details`: this terminal's thinking details choice (`super::super::details`).
@@ -30,9 +30,9 @@ pub(super) fn activity(out: &mut Built, app: &App, bot: &Bot, entries: &[&Entry]
     let hint = if details {
         out.buttons.push((out.lines.len(), 0, u(width), Click::Steps));
         row.push(Span::styled(if open { "  v" } else { "  >" }, t.dim));
-        format!("   {} steps so far · > {} · t full conversation", steps.len(), if open { "hide" } else { "show" })
+        format!("   {} steps so far · > {}", steps.len(), if open { "hide" } else { "show" })
     } else {
-        format!("   {} steps so far · t full conversation", steps.len())
+        format!("   {} steps so far", steps.len())
     };
     out.lines.push(Line::from(row));
     out.lines.push(Line::from(Span::styled(hint, t.dim)));
@@ -47,7 +47,7 @@ pub(super) fn activity(out: &mut Built, app: &App, bot: &Bot, entries: &[&Entry]
         }
         let earlier = lines.len().saturating_sub(STEP_LINES);
         if earlier > 0 {
-            out.lines.push(Line::from(Span::styled(format!("   … {earlier} earlier lines · t shows them"), t.dim)));
+            out.lines.push(Line::from(Span::styled(format!("   … {earlier} earlier lines"), t.dim)));
         }
         out.lines.extend(lines.into_iter().skip(earlier));
     }
@@ -87,7 +87,7 @@ mod tests {
         }];
         app.steps_open = Some(("bot".into(), 1));
         let (text, buttons) = render_with(&app, &entries, false);
-        assert!(text.contains("1 steps so far · t full conversation"));
+        assert!(text.contains("1 steps so far"));
         assert!(!text.contains("> show") && !text.contains("> hide") && !text.contains("rg TODO"));
         assert_eq!(buttons, 0);
     }
@@ -128,7 +128,7 @@ mod tests {
         ];
         let (folded, buttons) = render(&app, &entries);
         assert!(folded.contains("Searching files…"));
-        assert!(folded.contains("2 steps so far · > show · t full conversation"));
+        assert!(folded.contains("2 steps so far · > show"));
         assert!(!folded.contains("Looking for the parser") && !folded.contains("rg TODO"));
         assert_eq!(buttons, 1);
 

@@ -105,7 +105,7 @@ pub fn sign_saved(store: &Store, author: &str, data: &mut Value) {
 }
 
 /// The thread `author` is, parked with its archived tasks or not. None for a bot, and for a thread that was removed.
-fn author_thread(store: &Store, author: &str) -> Option<BotConfig> {
+pub(crate) fn author_thread(store: &Store, author: &str) -> Option<BotConfig> {
     let row = store.bot(author).ok().flatten();
     let cfg = match row {
         Some(row) => (!row.deleted).then_some(row.config),
@@ -116,10 +116,7 @@ fn author_thread(store: &Store, author: &str) -> Option<BotConfig> {
 
 /// The thread `cfg` as a message names it whatever became of its task: working, ended or archived.
 fn last_named(store: &Store, cfg: &BotConfig) -> Option<Asker> {
-    let tasks = tasks::load(store, cfg.owner());
-    let task = tasks::display_task(&tasks, &cfg.id).cloned();
-    let task = task.or_else(|| super::archive::last_of(store, cfg.owner(), &cfg.id))?;
-    Some(on_task(cfg, task, false))
+    super::shown_task(store, cfg).map(|task| on_task(cfg, task, false))
 }
 
 /// The thread `cfg` as a message names it.

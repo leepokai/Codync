@@ -21,7 +21,7 @@ test('a member starts a task from a group, tells the room how it went, and its l
     const title = `Docs pass ${stamp}`
     await api(page, 'send', { botId: group.id, text: `@Crew ${stamp}\nADD ${title}|done` })
 
-    const chat = page.locator('.chat-scroll, main').first()
+    const chat = page.locator('main').first()
     await expect(chat.getByText(`Started: ${title}`)).toBeVisible({ timeout: 30_000 })
     await expect(chat.getByText(/^Relayed: /)).toBeVisible({ timeout: 30_000 })
     await expect(chat.getByText(`Finished: ${title}`)).toHaveCount(0)

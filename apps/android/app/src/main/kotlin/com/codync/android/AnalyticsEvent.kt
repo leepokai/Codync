@@ -367,9 +367,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
     }
-    /** A tap on a request's row: the conversation between the two bots, [found] false while this phone doesn't have it. */
-    data class ConversationOpened(val found: Boolean) : AnalyticsEvent("conversation_opened") {
-        override val properties get() = mapOf("found" to JsonPrimitive(found))
+    /** A tap on a request's row: the conversation between the two bots, [found] false while this phone doesn't have it.
+     *  [concluded]: it had settled, so it opened at its conclusion (in place when not [found]). */
+    data class ConversationOpened(val found: Boolean, val concluded: Boolean) : AnalyticsEvent("conversation_opened") {
+        override val properties get() = mapOf("found" to JsonPrimitive(found), "concluded" to JsonPrimitive(concluded))
     }
     /** A member's line about a task it started in a group was tapped: whether its thread was still there to open (iOS `groupTaskOpened`). */
     data class GroupTaskOpened(val found: Boolean) : AnalyticsEvent("group_task_opened") {
@@ -736,7 +737,7 @@ internal enum class ConnectFailure(override val wire: String) : CatalogValue { I
 
 /** `screen_viewed` values (the catalog's *Screens* table, iOS/Android column). */
 internal enum class AnalyticsScreen(override val wire: String) : CatalogValue {
-    Bots("bots"), State("state"), Chat("chat"), Trace("trace"), BotDetails("bot_details"), Memory("memory"),
+    Bots("bots"), State("state"), Chat("chat"), BotDetails("bot_details"), Memory("memory"),
     Routines("routines"), Marketplace("marketplace"), Settings("settings"), Computers("computers"), Usage("usage"),
     Account("account"), Pairing("pairing"), VoiceSettings("voice_settings"), RemoteScreen("remote_screen"),
     Library("library"), Artifact("artifact"), Network("network"), BotComputer("bot_computer"), Thread("thread"), AllWork("all_work"), ThreadUsage("thread_usage"),

@@ -6,7 +6,6 @@ set -euo pipefail
 
 REMOTE=mac-mini
 APP_NAME="Codync Dev"
-BUNDLE_ID=com.pokai.Codync.dev
 HOST_LABEL=com.pokai.codync.dev.host
 PORT=19223
 
@@ -46,13 +45,12 @@ codesign --verify --deep --strict '$APP_NAME.app'
 [ \"\$(shasum -a 256 '$APP_NAME.app/Contents/Resources/codync-host' | cut -d' ' -f1)\" = '$local_host_sha' ]
 xattr -dr com.apple.quarantine '$APP_NAME.app'
 # Quit only Codync Dev and its host, once the new build checked out; the data directory stays.
-osascript -e 'tell application id \"$BUNDLE_ID\" to quit' 2>/dev/null || true
-pkill -x '$APP_NAME' || true
+/bin/bash -s -- '/Applications/$APP_NAME.app'
 launchctl bootout gui/\$(id -u)/$HOST_LABEL 2>/dev/null || true
 rm -rf '/Applications/$APP_NAME.app'
 mv '$APP_NAME.app' /Applications/
 '/Applications/$APP_NAME.app/Contents/Resources/codync-host' install --port $PORT
-open -a '/Applications/$APP_NAME.app'"
+open -a '/Applications/$APP_NAME.app'" < "$root/tools/stop-desktop.sh"
 
 # Installed means the new host answers with the binary built here, not that files were copied.
 for _ in $(seq 20); do

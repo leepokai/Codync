@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
-use super::super::app::{After, App, Editor, Entry, Kind, Overlay, Queued, WorkTask, card_to_answer, is_shared, picks};
+use super::super::app::{
+    After, App, Editor, Entry, Kind, Lead, Overlay, Queued, ThreadItem, WorkTask, card_to_answer, is_shared, picks,
+};
 use super::super::net::artifacts::ArtifactTo;
 use super::scroll::up_from_end;
 use super::{Fields, Input, Reply, Submit, ctrl, open_browser};
@@ -514,18 +516,23 @@ impl App {
             }
             KeyCode::Enter if s.pick.is_some() => {
                 let Some(entry) = s.pick.clone() else { return Some(Overlay::Thread(s)) };
-                if !self.thread_entries.of(&s.thread).any(|e| e.id == entry) {
-                    self.show_in_chat(&s, &entry);
-                    return None;
+                let lead = self.thread_items(&s.bot, &s.thread).iter().find_map(|item| match item {
+                    ThreadItem::Conversation(run) if run[0].id == entry => Lead::of(run),
+                    _ => None,
+                });
+                match lead {
+                    // The page stays with no conversation to open: what it settled on shows here.
+                    Some(lead) if !self.leads_away(&lead) => {
+                        self.follow(lead);
+                        return Some(Overlay::Thread(s));
+                    }
+                    Some(lead) => {
+                        self.leave_thread(&s);
+                        self.overlays.clear();
+                        self.follow(lead);
+                    }
+                    None => self.show_in_chat(&s, &entry),
                 }
-                // A conversation that was deleted leads nowhere: the page stays.
-                let to = self.thread_exchange_at(&s.bot, &s.thread, &entry);
-                let Some(to) = to.filter(|to| self.bots.contains_key(&to.conversation)) else {
-                    return Some(Overlay::Thread(s));
-                };
-                self.leave_thread(&s);
-                self.overlays.clear();
-                self.open_exchange(&to);
                 return None;
             }
             KeyCode::Esc if s.pick.is_some() => s.pick = None,
@@ -1009,9 +1016,12 @@ mod tests {
         assert_eq!(app.selected.as_deref(), Some("c"));
 
         // The answer it got leads there too, to the question it answers.
-        let question = json!({"id": "q", "botId": "c", "seq": 1, "rev": 2, "kind": "agent", "turn": 1,
-            "data": {"text": "Is it safe?", "final": true}});
-        app.on_msg(Msg::Event(json!({"type": "entry", "entry": question})));
+        let said = |id: &str, seq: i64| {
+            json!({"type": "entry", "entry": {"id": id, "botId": "c", "seq": seq, "rev": seq + 1, "kind": "agent",
+                "turn": 1, "data": {"text": "Is it safe?", "final": true}}})
+        };
+        app.on_msg(Msg::Event(said("q", 1)));
+        app.on_msg(Msg::Event(said("card", 2)));
         app.open_thread("a", &own);
         let step = json!({"id": "step", "botId": "thread-1", "seq": 2, "rev": 3, "kind": "tool", "turn": 1,
             "createdAt": 1, "data": {"title": "cargo test"}});
@@ -1027,12 +1037,27 @@ mod tests {
         app.on_key(KeyEvent::from(KeyCode::Enter));
         assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("q")));
 
-        // A conversation that was deleted leads nowhere: the page stays.
+        // What they settled on closes the same capsule, which then opens at its card.
+        let settled = json!({"id": "settled", "botId": "thread-1", "seq": 4, "rev": 5, "kind": "user", "turn": 2,
+            "createdAt": 3, "data": {"text": "Settled with Reviewer: Yes.", "from": "host", "told": "x",
+                "conversationAnchor": "card",
+                "conclusion": {"conversation": "c", "from": "Reviewer", "text": "Yes."}}});
+        app.on_msg(Msg::Event(json!({"type": "threadEntry", "thread": "thread-1", "entry": settled})));
         app.open_thread("a", &own);
-        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "deleted": true}})));
         app.on_key(KeyEvent::from(KeyCode::Tab));
         app.on_key(KeyEvent::from(KeyCode::Enter));
-        assert_eq!(sheet(&app).pick.as_deref(), Some("answer"));
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("card")));
+        assert!(app.open_cards.contains("card"));
+
+        // With the conversation deleted the page stays: the card opens on it, and what never settled leads nowhere.
+        app.open_thread("a", &own);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "deleted": true}})));
+        for (capsule, shows) in [("answer", true), ("ask", false)] {
+            app.on_key(KeyEvent::from(KeyCode::Tab));
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            assert_eq!(sheet(&app).pick.as_deref(), Some(capsule));
+            assert_eq!(app.open_cards.contains(capsule), shows, "{capsule}");
+        }
     }
 
     #[tokio::test]

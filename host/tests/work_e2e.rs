@@ -977,10 +977,14 @@ async fn a_task_that_could_not_start_anyway_cuts_nothing_out() {
     release(&host, &bot, "slow");
     let joined = task(&host, &bot, "More", "working").await;
     assert_eq!(joined["thread"], slow["thread"], "in the same session, as it asked");
-    release(&host, &bot, "more");
-    // One thread, one conversation: its conclusion carries both reports.
+    // One thread, one conversation: each report comes home as it is told, the first while the thread works on.
     let reports = async || relayed(&host, &bot).await.join(" ").matches("Report ").count();
+    wait("the first report", async || (reports().await == 1).then_some(())).await;
+    release(&host, &bot, "more");
     wait("both reports", async || (reports().await == 2).then_some(())).await;
+    let chat = history(&host, &bot).await;
+    let named: Vec<&str> = chat.iter().filter_map(|e| e["data"]["conclusion"]["from"].as_str()).collect();
+    assert_eq!(named, ["Slow", "More"], "each under its own task's title");
 }
 
 #[tokio::test]
@@ -3365,6 +3369,33 @@ async fn a_thread_that_asks_twice_brings_its_chat_one_conclusion_after_its_repor
         history(&host, &bot).await.into_iter().filter(|e| e["data"]["conclusion"].is_object()).collect();
     assert_eq!(notices.len(), 1, "one conclusion: {notices:?}");
     assert!(notices[0]["data"]["conclusion"]["text"].as_str().unwrap().contains("Relayed: "), "after the report");
+}
+
+/// A thread is stopped before the report that would have taken along what its bot submitted on its question: that comes
+/// home by itself, once.
+#[tokio::test]
+async fn what_a_bot_told_a_thread_that_is_stopped_comes_home_once() {
+    let host = Host::start().await;
+    // Its thread takes the answer into its running turn, and works on.
+    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
+    host.reply(&bot, "ADD Stops|CHATQ:which branch?;HOLD:stops").await;
+    let working = task(&host, &bot, "Stops", "working").await;
+    wait("the answer in the thread", async || {
+        let thread = history(&host, working["thread"].as_str()?).await;
+        thread.iter().any(|e| e["data"]["text"] == "Chat: which branch?").then_some(())
+    })
+    .await;
+    let conclusions = async || {
+        let chat = history(&host, &bot).await;
+        chat.into_iter().map(|e| e["data"]["conclusion"].clone()).filter(Value::is_object).collect::<Vec<_>>()
+    };
+    assert_eq!(conclusions().await, Vec::<Value>::new(), "it waits for the report");
+    host.call("stopWork", json!({"botId": bot, "taskId": id(&working)})).await;
+    said_in_chat(&host, &bot, "Chat: which branch?").await;
+    host.reply(&bot, "hello").await;
+    let came = conclusions().await;
+    assert_eq!(came.len(), 1, "{came:?}");
+    assert_eq!(came[0]["text"], "Chat: which branch?");
 }
 
 #[tokio::test]

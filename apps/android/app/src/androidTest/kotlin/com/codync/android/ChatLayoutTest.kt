@@ -43,15 +43,16 @@ class ChatLayoutTest {
         }
     }
 
-    @Test fun aLongTitleLeavesRoomForConversationHistory() {
+    @Test fun aLongTitleStaysInTheMiddleBesideTheHeadersButtons() {
         assumeTrue(Build.PRODUCT.startsWith("sdk"))
         val store = previewStore()
         val bot = Bot("long-title", "A long name that fills the available space between all header buttons")
         val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = listOf(bot))
         compose.runOnUiThread { compose.activity.setContent { Hosted { ChatScreen(state, store, {}) } } }
         val title = compose.onNode(chatTitle and hasText(bot.name)).fetchSemanticsNode().boundsInRoot
-        val history = compose.onNodeWithContentDescription("Full conversation").fetchSemanticsNode().boundsInRoot
-        assertTrue(title.width > 0 && title.right <= history.left)
+        val find = compose.onNodeWithContentDescription("Find in conversation").fetchSemanticsNode().boundsInRoot
+        assertTrue(title.width > 0 && title.right <= find.left)
+        assertEquals(compose.onRoot().fetchSemanticsNode().boundsInRoot.center.x, title.center.x, 1f)
     }
 
     @Test fun aShortConversationStartsAtTheTopAndRetainsContextActions() {
@@ -95,7 +96,6 @@ class ChatLayoutTest {
         compose.onNodeWithText("Reply").assertIsDisplayed()
         compose.onNodeWithContentDescription("👍").assertIsDisplayed()
         compose.onNodeWithText("Copy").assertIsDisplayed()
-        compose.onNodeWithText("Show what it did").assertDoesNotExist()
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         compose.onNodeWithText("Copy").assertDoesNotExist()
     }

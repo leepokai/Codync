@@ -14,10 +14,8 @@ test('tooltips and accessible names read in the app language', async () => {
     await page.locator('.roster-row', { hasText: name }).click()
 
     await expect(page.locator('.computer-filter').first()).toHaveAttribute('title', /台已连接$/)
-    const bar = page.locator('.window-bar-end')
-    for (const name of ['完整对话', '对话详情']) {
-      await expect(bar.getByRole('button', { name, exact: true })).toHaveAttribute('title', name)
-    }
+    const details = page.locator('.window-bar-end').getByRole('button', { name: '对话详情', exact: true })
+    await expect(details).toHaveAttribute('title', '对话详情')
 
     await typeMessage(page, 'hello')
     await page.locator('.bubble.user', { hasText: 'hello' }).click({ button: 'right' })
@@ -33,11 +31,11 @@ test('tooltips and accessible names read in the app language', async () => {
     })
     await expect(page.locator('.file-chip-remove')).toHaveAttribute('aria-label', '移除 note.txt')
 
-    await bar.getByRole('button', { name: '对话详情', exact: true }).click()
+    await details.click()
     // Open, the panel's own buttons come before its toggle in the window's bar.
     const actions = page.locator('.window-bar-end .icon-button')
-    await expect(actions).toHaveCount(5)
-    expect(await actions.evaluateAll((buttons) => buttons.map((b) => b.getAttribute('title')))).toEqual(['完整对话', '创建模板', '最大化面板', '拆分面板', '对话详情'])
+    await expect(actions).toHaveCount(4)
+    expect(await actions.evaluateAll((buttons) => buttons.map((b) => b.getAttribute('title')))).toEqual(['创建模板', '最大化面板', '拆分面板', '对话详情'])
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await page.evaluate(() => localStorage.removeItem('appLanguage'))

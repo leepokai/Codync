@@ -95,6 +95,7 @@ impl Store {
         newest: i64,
         boundary: &str,
         entries: &[(String, serde_json::Value)],
+        delete: &[String],
         set: &[(String, String)],
     ) -> Result<Option<Vec<Entry>>> {
         const ADVANCE: &str =
@@ -104,7 +105,7 @@ impl Store {
         if tx.execute(ADVANCE, params![settled, newest])? == 0 {
             return Ok(None);
         }
-        let updated = Self::write_entries_kv(&tx, entries, &[], set, &[])?;
+        let updated = Self::write_entries_kv(&tx, entries, delete, set, &[])?;
         tx.execute(ADVANCE, params![boundary, newest])?;
         tx.commit()?;
         Ok(Some(updated))

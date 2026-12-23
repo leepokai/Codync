@@ -136,7 +136,6 @@ MAP = {
     "list.bullet.rectangle": "list_alt",
     "lock.display": "screen_lock_landscape",
     "lock.fill": "lock+",
-    "lock.open": "lock_open",
     "lock.rectangle": "password",
     "lock.shield": "shield_lock",
     "lock.slash": "lock_open",

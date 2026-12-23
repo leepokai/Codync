@@ -63,11 +63,8 @@
   height: 100%;
   overflow-y: auto;
   overflow-anchor: none;
-}
-/* The scrolling body of the trace sheet, under its header. */
-.chat-scroll {
-  flex: 1;
-  overflow-y: auto;
+  /* A row brought into view clears what sits over the list, as `.transcript-content` does. */
+  scroll-padding: 64px 0 var(--composer-height, 70px);
 }
 /* Half a point at every resolution (the shared hairline is 1 px at 1x). */
 .chat-hairline {
@@ -480,7 +477,7 @@ button.bubble-quote:focus-visible {
   min-width: 0;
   color: var(--tertiary);
 }
-/* A conversation in one of its sides' chats: one centered capsule, what it settled on under it. */
+/* A conversation in one of its sides' chats: one centered capsule. */
 .conversation-settled {
   max-width: 100%;
   margin: 0 auto;
@@ -504,6 +501,24 @@ button.bubble-quote:focus-visible {
 .conversation-capsule.failed {
   color: var(--danger);
 }
+/* Too long for its line, what it was about gives way first, then the name; the rest is never cut. */
+.conversation-capsule > * {
+  flex: none;
+}
+.conversation-capsule > .conversation-name {
+  flex: 0 1 auto;
+  min-width: 1.5em;
+}
+.conversation-capsule > .conversation-topic {
+  flex: 0 9999 auto;
+}
+.conversation-chevron {
+  display: flex;
+  transition: transform var(--layout);
+}
+.conversation-chevron.open {
+  transform: rotate(180deg);
+}
 .conversation-level,
 .conversation-pair {
   flex: none;
@@ -514,23 +529,19 @@ button.bubble-quote:focus-visible {
 .conversation-header {
   min-width: 0;
 }
-.conversation-conclusion {
-  max-width: 520px;
-  text-align: center;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+/* Without a page to open, what it settled on unfolds under it, across the chat. */
+.conversation-settled > .reveal {
+  width: 100%;
 }
 /* The side panel's conversation: its title in the frame's header, over the messages that fade out under it. */
 .side-chat > .conversation > .top-chrome {
   padding: 8px 14px;
-  /* Down to the title, one line or two. */
+  /* Down to the title. */
   --header-solid: calc(100% - 40px);
 }
 .conversation-title {
   position: relative;
   justify-self: stretch;
-  align-items: center;
-  gap: 8px;
   display: flex;
   justify-content: center;
 }
@@ -571,14 +582,15 @@ button.bubble-quote:focus-visible {
 .conversation-speaker > :last-child {
   flex: none;
 }
+/* What an exchange came to, close under the message it ended with and apart from the next one. */
 .round-report {
   width: 100%;
-  padding: 14px 16px;
-  margin-block: 8px;
+  padding: 14px;
+  margin: 6px 0 14px;
   border-radius: var(--radius-l);
   background: var(--field);
   overflow-wrap: anywhere;
 }
-.report-text {
-  white-space: pre-wrap;
+.round-report-line {
+  gap: 2px 8px;
 }

@@ -391,6 +391,9 @@ pub enum Event {
     /// `send_message` to a bot was refused because too many requests already waited to start (`queue`:
     /// `chat::team::requests::Full`, `agent`).
     BotMessageQueueFull,
+    /// `send_message` to a bot was refused as sent outside a turn, though its sender's turn runs (`agent`): must stay
+    /// zero (Bug fixes dashboard).
+    BotMessageTurnLost,
     /// A bot's `save_progress` ended (`outcome`).
     RoutineProgressSaved,
     /// A bot's `follow_up` ended (`outcome`).
@@ -1009,6 +1012,7 @@ impl Event {
             Self::ConclusionLost => "conclusion_lost",
             Self::MainChatHeld => "main_chat_held",
             Self::BotMessageQueueFull => "bot_message_queue_full",
+            Self::BotMessageTurnLost => "bot_message_turn_lost",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
             Self::FollowUpFired => "follow_up_fired",

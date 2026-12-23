@@ -306,6 +306,7 @@ impl App {
                     After::Tracked | After::ThreadPr { .. } => {}
                     After::History(id) => {
                         self.history_busy.remove(&id);
+                        self.led_to = None;
                     }
                     // A background receipt: it is retried, not shown.
                     After::Read(id) => self.read_failed(id),
@@ -426,6 +427,7 @@ impl App {
                         self.entries.entry(bot).or_default().entry(e.seq).or_insert(e);
                     }
                 }
+                self.reveal_led_to();
             }
             After::WorkspaceSelected(id) => {
                 if matches!(self.overlays.last(), Some(Overlay::Folder(p)) if p.request_id == id)

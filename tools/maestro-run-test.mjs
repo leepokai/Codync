@@ -177,8 +177,8 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     await mac.started(2)
     mac.letGo()
     const said = await passes(run)
-    const [ios, android] = mac.runs().sort((x, y) => x.device.localeCompare(y.device))
-    assert.equal(ios.device, mac.ios[0].serial)
+    const [ios, android] = [mac.ios[0].serial, 'emulator-5554'].map((serial) => mac.runs().find((r) => r.device === serial))
+    assert.equal(mac.runs().length, 2)
     assert.equal(ios.port % 100, 0)
     // With its host, Maestro takes no other phone when it doesn't find this one.
     assert.deepEqual([android.device, android.host, android.port], ['emulator-5554', 'localhost', undefined])

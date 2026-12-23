@@ -45,8 +45,8 @@ public struct SpeechCatalog: Sendable {
 
         /// `asked` as this recognizer hears it, nil when it hasn't the language.
         fileprivate func language(_ asked: Locale) async -> SpeechLanguage? {
-            // Where a recognizer hasn't Taiwan's Chinese (DictationTranscriber on a Mac with Intel), Apple's match for it may
-            // be the other one in Traditional characters: `zh-HK`, which is Cantonese.
+            // Where a recognizer hasn't Taiwan's Chinese (DictationTranscriber on a device without SpeechTranscriber),
+            // Apple's match for it may be the other one in Traditional characters: `zh-HK`, which is Cantonese.
             let taiwans = asked.isTaiwansChinese ? "zh-TW" : nil
             guard let heard = await match(taiwans.map(Locale.init(identifier:)) ?? asked) else { return nil }
             let id = taiwans ?? heard.identifier(.bcp47)
@@ -88,11 +88,6 @@ public struct SpeechCatalog: Sendable {
         ])
     }
 
-    /// Asks `other` for the languages these recognizers lack.
-    public func then(_ other: Recognizer) -> SpeechCatalog {
-        SpeechCatalog(recognizers + [other])
-    }
-
     /// The language to hear: the one picked in the call settings (`setting`, empty for the system's), else the first of
     /// the system's that a recognizer has. `Locale.current` comes last: an app whose only bundle localization is English
     /// has it English on any device (#321). Nil when it's one that takes a newer device.
@@ -123,7 +118,7 @@ public struct SpeechCatalog: Sendable {
     }
 
     /// Every language a recognizer has, as `SpeechLanguage.id`s: one that an earlier recognizer hears as another of its
-    /// own isn't one to pick (`en-PH`, heard as `en-US`).
+    /// own isn't one to pick (`de-AT`, heard as `de-DE`).
     public func languages() async -> [String] {
         var ids = Set<String>()
         for recognizer in recognizers {
@@ -132,8 +127,8 @@ public struct SpeechCatalog: Sendable {
         return ids.sorted()
     }
 
-    /// The languages that DictationTranscriber has only on a device that also has SpeechTranscriber: a Mac with Intel lacks
-    /// them, whatever its system. The recognizer before both, SFSpeechRecognizer, had them everywhere.
+    /// The languages that DictationTranscriber has only on a device that also has SpeechTranscriber, whatever its system.
+    /// The recognizer before both, SFSpeechRecognizer, had them everywhere.
     private static let onNewerDevices: Set<Locale.LanguageCode> = [
         "ca", "cs", "da", "el", "fi", "he", "hi", "hr", "hu", "id", "ms", "nb", "nl", "no", "pl", "ro", "sk", "sv", "th", "uk", "vi",
     ]

@@ -14,11 +14,11 @@ private func recognizer(_ engine: SpeechEngine, _ ids: String...) -> SpeechCatal
 
 private let analyzer = SpeechCatalog([
     recognizer(.speechTranscriber, "en_US", "zh_CN", "zh_TW", "de_DE"),
-    recognizer(.dictationTranscriber, "en_US", "ar_SA", "zh_TW"),
+    recognizer(.dictationTranscriber, "en_US", "ar_SA", "de_AT", "zh_TW"),
 ])
 
-/// What a device without SpeechTranscriber has, like a Mac with Intel: fewer languages, and no Chinese of Taiwan's.
-private let olderDevice = [recognizer(.dictationTranscriber, "en_US", "yue_CN", "zh_CN", "zh_HK")]
+/// What a device without SpeechTranscriber has: fewer languages, and no Chinese of Taiwan's.
+private let olderDevice = SpeechCatalog([recognizer(.dictationTranscriber, "en_US", "yue_CN", "zh_CN", "zh_HK")])
 
 /// The newest model hears the languages it has, the system dictation's models the others.
 @Test func theFirstRecognizerWithTheLanguageHearsIt() async {
@@ -64,7 +64,7 @@ func theLanguageHeard(setting: String?, preferred: [String], heard: String) asyn
     ("zh-HK", "zh-HK", "zh_HK"), ("zh-Hant-MO", "zh-HK", "zh_HK"),
 ])
 func taiwansChineseIsNotHeardAsCantonese(setting: String, id: String, locale: String) async {
-    let heard = await SpeechCatalog(olderDevice).language(setting: setting)
+    let heard = await olderDevice.language(setting: setting)
     #expect(heard?.id == id)
     #expect(heard?.locale.identifier == locale)
     #expect(heard?.script == (id == "zh-TW" ? .traditionalChinese : nil))
@@ -73,23 +73,18 @@ func taiwansChineseIsNotHeardAsCantonese(setting: String, id: String, locale: St
     #expect(await cantonese.language(setting: "zh-TW")?.engine == .dictationTranscriber)
 }
 
-/// Dutch, which only newer devices have, is never heard as the phone's next language: it's heard by the Mac's older
-/// recognizer, or not at all, and the settings keep showing it.
+/// Dutch, which only newer devices have, is never heard as the user's next language, and the settings keep showing it.
 @Test func aLanguageOfNewerDevicesIsNotHeardAsAnother() async {
-    let phone = SpeechCatalog(olderDevice)
-    #expect(await phone.language(setting: "nl_NL", preferred: ["en-US"]) == nil)
-    #expect(await phone.language(setting: nil, preferred: ["cy-GB", "nl-BE", "en-US"]) == nil)
-    #expect(await phone.language(setting: nil, preferred: ["cy-GB", "en-US", "nl-BE"])?.id == "en-US")
-    #expect(await phone.listed("nl_NL") == "nl-NL")
-
-    let mac = SpeechCatalog(olderDevice + [recognizer(.speechRecognizer, "en_PH", "en_US", "nl_NL", "zh_TW")])
-    #expect(await mac.language(setting: "nl_NL")?.engine == .speechRecognizer)
-    #expect(await mac.language(setting: "zh_TW")?.engine == .dictationTranscriber)
-    #expect(await mac.languages() == ["en-US", "nl-NL", "yue-CN", "zh-CN", "zh-HK", "zh-TW"])
+    #expect(await olderDevice.language(setting: "nl_NL", preferred: ["en-US"]) == nil)
+    #expect(await olderDevice.language(setting: nil, preferred: ["cy-GB", "nl-BE", "en-US"]) == nil)
+    #expect(await olderDevice.language(setting: nil, preferred: ["cy-GB", "en-US", "nl-BE"])?.id == "en-US")
+    #expect(await olderDevice.listed("nl_NL") == "nl-NL")
 }
 
-@Test func theListHasEveryLanguageOnce() async {
+/// Every language once, without one that would be heard as another: Austria's German, which only the second recognizer has.
+@Test func theListHasTheLanguagesHeardAsThemselves() async {
     #expect(await analyzer.languages() == ["ar-SA", "de-DE", "en-US", "zh-CN", "zh-TW"])
+    #expect(await olderDevice.languages() == ["en-US", "yue-CN", "zh-CN", "zh-HK", "zh-TW"])
 }
 
 /// The settings show a saved language as the listed one it's heard as; one nothing hears anymore has none.

@@ -3,9 +3,9 @@ import CodyncSpeech
 @preconcurrency import Speech
 import os
 
-/// SFSpeechRecognizer: hears everything before macOS 26, which has no SpeechAnalyzer, and since then the languages that one
-/// lacks on a Mac with Intel. It hears on the Mac itself where it can, else at Apple's servers; it asks the user for Speech
-/// Recognition, needs Siri or Dictation on, and has no model to download.
+/// SFSpeechRecognizer: hears every language on a Mac that can't use the newer recognizers, before macOS 26 or with Intel.
+/// It hears on the Mac itself where it can, else at Apple's servers; it asks the user for Speech Recognition, needs Siri or
+/// Dictation on, and has no model to download.
 enum OlderRecognizer {
     static let languages = SpeechCatalog.Recognizer(.speechRecognizer, locales: { Array(SFSpeechRecognizer.supportedLocales()) },
                                                     match: { SFSpeechRecognizer(locale: $0)?.locale })

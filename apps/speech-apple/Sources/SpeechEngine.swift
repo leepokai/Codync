@@ -4,8 +4,7 @@ public enum SpeechEngine: String, Sendable {
     case speechTranscriber = "speech_transcriber"
     /// `DictationTranscriber`: the system dictation's models, for the languages `SpeechTranscriber` lacks.
     case dictationTranscriber = "dictation_transcriber"
-    /// `SFSpeechRecognizer`: before macOS 26, and for what a Mac with Intel can't hear with the others (the Mac's speech
-    /// helper brings it).
+    /// `SFSpeechRecognizer`: on a Mac before macOS 26 or with Intel (the Mac's speech helper brings it).
     case speechRecognizer = "speech_recognizer"
 }
 

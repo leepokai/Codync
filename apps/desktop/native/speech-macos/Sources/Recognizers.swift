@@ -1,7 +1,7 @@
 import CodyncSpeech
 import Speech
 
-/// The recognizers this macOS has, whichever they are.
+/// The recognizers this Mac uses, whichever they are.
 struct Recognizers: Sendable {
     let catalog: SpeechCatalog
     /// Whether the user lets the app use the one that hears a language.
@@ -12,7 +12,7 @@ struct Recognizers: Sendable {
 
     static var installed: Recognizers {
         Recognizers(
-            catalog: languages,
+            catalog: catalog(hasNewest: hasNewest),
             allowed: { $0.engine == .speechRecognizer ? await OlderRecognizer.allowed() : true },
             prepare: { language, downloading in
                 guard #available(macOS 26, *), language.engine != .speechRecognizer else { return }
@@ -24,9 +24,15 @@ struct Recognizers: Sendable {
             })
     }
 
-    private static var languages: SpeechCatalog {
-        guard #available(macOS 26, *) else { return SpeechCatalog([OlderRecognizer.languages]) }
-        // Without the newest model, as on a Mac with Intel, Apple's newer recognizers have fewer languages.
-        return SpeechTranscriber.isAvailable ? .analyzer : .analyzer.then(OlderRecognizer.languages)
+    /// Apple's newer recognizers on a Mac that has the newest model (`SpeechTranscriber`), else the older one for every
+    /// language. A Mac with Intel hasn't it: `DictationTranscriber` lists languages there, but can't install their models.
+    static func catalog(hasNewest: Bool) -> SpeechCatalog {
+        guard #available(macOS 26, *), hasNewest else { return SpeechCatalog([OlderRecognizer.languages]) }
+        return .analyzer
+    }
+
+    private static var hasNewest: Bool {
+        guard #available(macOS 26, *) else { return false }
+        return SpeechTranscriber.isAvailable
     }
 }

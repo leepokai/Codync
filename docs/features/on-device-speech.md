@@ -22,23 +22,25 @@ entirely on the device, and need the microphone's permission only, not Speech Re
 | --- | --- | --- | --- |
 | iPhone 18 Pro Max on iOS 27, a Mac with M6 on macOS 27.2 | 45 | 54 | 68 |
 | A Mac with Apple silicon on macOS 26.5 (a published list) | 30 | the same 54 | 54 |
-| A Mac with Intel, or a virtual one, on macOS 26 or 27 | – | 20 | 21, with `zh-TW` (below) |
+| A virtual Mac, which has no `SpeechTranscriber`, on macOS 26 or 27 | – | 20 | 21, with `zh-TW` (below) |
 
 An iPhone 11 or SE (2nd generation) has no `SpeechTranscriber` either; how many languages the other one has there
-wasn't measured.
+wasn't measured. A Mac without it uses neither, but the older recognizer (below).
 
 - A saved setting is matched however it was written (`zh_TW`, `zh-Hant-TW` and `zh-TW` are one language). One no
   recognizer has follows the system's languages, first to last. Shanghainese (`wuu-CN`) is the only one Apple's older
   `SFSpeechRecognizer` had and these lack everywhere.
 - **A language only newer devices have** (Dutch, Polish, Thai and 17 more: `SpeechCatalog.onNewerDevices`) isn't heard
   as the next one, which would write nonsense. The iPhone says it can't recognize it and to pick OpenAI or Gemini, and
-  the settings keep showing it; the Mac hears it with its older recognizer.
+  the settings keep showing it.
 - `SpeechTranscriber(locale:)` ends the process for a locale it doesn't have, so only locales it named itself are asked for.
-- **The Mac's older recognizer**, `SFSpeechRecognizer` (`OlderRecognizer.swift`), hears everything before macOS 26, which
-  has no `SpeechAnalyzer`, and since then what a Mac without `SpeechTranscriber` lacks. Nothing outside the helper can
+- **The Mac's older recognizer**, `SFSpeechRecognizer` (`OlderRecognizer.swift`), hears every language on a Mac without
+  `SpeechTranscriber`: before macOS 26, which has no `SpeechAnalyzer`, and with Intel. There `DictationTranscriber` lists
+  the 20 languages too, but none of the five tried would install its model ("asset unavailable after attempted download"),
+  where a virtual Mac with Apple silicon and the same macOS 26.7.3 took 20 s for each. Nothing outside the helper can
   tell, except by `engine` in the analytics. It asks for Speech Recognition, needs Siri or Dictation on, uses Apple's
-  servers for a language it can't recognize on the Mac, and has no model to download. After a pause it starts its
-  transcript over with no final result; `SpeechSegments` keeps the words before.
+  servers for a language it can't recognize on the Mac (every one, with Intel), and has no model to download. After a
+  pause it starts its transcript over with no final result; `SpeechSegments` keeps the words before.
 
 ## The language's model
 

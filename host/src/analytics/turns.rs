@@ -472,6 +472,9 @@ pub enum Retired {
     /// Kept running since an earlier turn, the agent refused a new session with an internal error of no category (its
     /// files gone from under it): it starts again once, where before 2.65.0 every message failed until it stopped.
     SessionRefused,
+    /// It refused a message as busy though no turn of it ran (Kimi Code after an early Stop), and would have refused
+    /// every one after it: it starts again once and the message goes out to it.
+    PromptRefused,
     /// A sandboxed plan thread's turn ended where its settings can only be put back afterwards (Landlock): the next turn
     /// starts a new process, whose sandbox takes them as they are then.
     SandboxTurnEnded,

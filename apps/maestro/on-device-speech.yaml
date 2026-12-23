@@ -1,0 +1,114 @@
+# On-device speech on the iPhone (docs/features/on-device-speech.md): dictated words go after what was typed and out with
+# it; dictation and a call show a language's speech model on its way until that's stopped; a call sends what's said;
+# without internet both say what to do. The Simulator has none of Apple's recognizers, so the app is launched with a
+# stand-in (`-speechStandIn`, SpeechStandIn.swift), which says and hears one sentence. iPhone only: Android's recognition
+# is the system's own. Dictation with a provider is `dictation-send`, whose script makes the bot here too.
+# The phone must already be signed in or paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes); run it apart from `welcome`, whose clearState undoes the pairing:
+#   maestro --device "<simulator udid>" test -e HOST_PORT=<sandbox port> \
+#     -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e ECHO_AGENT="$PWD/host/tests/fixtures/mode_agent.py" apps/maestro/on-device-speech.yaml
+appId: com.pokai.Codync.ios.dev
+tags:
+  - dictation
+  - call
+onFlowComplete:
+  - runScript:
+      file: dictation-send.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: dictation-send.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # Sent while still dictating: the last words are waited for, and go out after what was typed.
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          permissions:
+            microphone: allow
+          arguments:
+            "-reviewInvitationOff": true
+            "-speechStandIn": "words"
+      # A phone can take longer to reconnect after its launch than a tap waits.
+      - extendedWaitUntil:
+          visible: ${output.bot.name}
+          timeout: 60000
+      - tapOn: ${output.bot.name}
+      - tapOn: "Ask ${output.bot.name}"
+      - inputText: "First:"
+      - tapOn: "Dictate"
+      - extendedWaitUntil:
+          visible: "First: Run the tests again\\."
+          timeout: 20000
+      - assertVisible: "Stop dictating"
+      - takeScreenshot: on-device-speech-dictating
+      - tapOn: "Send"
+      - extendedWaitUntil:
+          visible: "Dictate"
+          timeout: 10000
+      - assertVisible: "First: Run the tests again\\."
+      # A call sends what's said: the reply is read aloud, and the call's conversation has the words.
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+            "-speechStandIn": "words"
+      - extendedWaitUntil:
+          visible: ${output.bot.name}
+          timeout: 60000
+      - tapOn: ${output.bot.name}
+      - tapOn: "Call"
+      - extendedWaitUntil:
+          visible: "Interrupt"
+          timeout: 20000
+          optional: true
+      - takeScreenshot: on-device-speech-call
+      - tapOn: "End call"
+      - tapOn: "(?s).*· 00:.."
+      - assertVisible: "Run the tests again\\."
+      - takeScreenshot: on-device-speech-call-conversation
+      - tapOn: "Close"
+      # The first time in a language, its speech model downloads. X stops that in dictation, hanging up in a call.
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+            "-speechStandIn": "download"
+      - extendedWaitUntil:
+          visible: ${output.bot.name}
+          timeout: 60000
+      - tapOn: ${output.bot.name}
+      - tapOn: "Dictate"
+      - assertVisible: "Getting ready…"
+      - assertVisible: "Getting ready… 42%"
+      - takeScreenshot: on-device-speech-download
+      - tapOn: "Cancel"
+      - assertVisible: "Dictate"
+      - assertNotVisible: "Getting ready….*"
+      - tapOn: "Call"
+      - assertVisible: "Getting English .*speech ready… 42%"
+      - takeScreenshot: on-device-speech-call-download
+      - tapOn: "End call"
+      - assertVisible: "Dictate"
+      # No internet to get the model: dictation and a call say what to do.
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+            "-speechStandIn": "offline"
+      - extendedWaitUntil:
+          visible: ${output.bot.name}
+          timeout: 60000
+      - tapOn: ${output.bot.name}
+      - tapOn: "Dictate"
+      - assertVisible: "Couldn't dictate"
+      - assertVisible: "Speech for this language has to be downloaded once\\. .*"
+      - takeScreenshot: on-device-speech-offline
+      - tapOn: "OK"
+      - tapOn: "Call"
+      - assertVisible: "Speech for this language has to be downloaded once\\. .*"
+      - takeScreenshot: on-device-speech-call-offline
+      - tapOn: "End call"
+      - assertVisible: "Dictate"

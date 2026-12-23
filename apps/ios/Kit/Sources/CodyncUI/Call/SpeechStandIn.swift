@@ -7,7 +7,7 @@ import Foundation
 enum SpeechStandIn: String {
     /// Someone says `said` when the microphone first opens.
     case words
-    /// The same, once the language's model is downloaded, a few seconds later.
+    /// The language's model is on its way, and stays at 42% until that's stopped.
     case download
     /// The model isn't here, and there's no internet to get it.
     case offline
@@ -28,10 +28,8 @@ enum SpeechStandIn: String {
                 case .words: break
                 case .offline: throw SpeechFailure.offline
                 case .download:
-                    for share in stride(from: 0, to: 1, by: 0.02) {
-                        downloading(share)
-                        try await Task.sleep(for: .milliseconds(100)) // sleep-ok: a download takes a while
-                    }
+                    downloading(0.42)
+                    try await Task.sleep(for: .seconds(3600)) // sleep-ok: until it's stopped
                 }
             },
             recognize: { _ in Self.recognize })

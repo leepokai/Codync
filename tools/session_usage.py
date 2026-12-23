@@ -14,6 +14,11 @@ from datetime import datetime
 # to it, and written for an hour; `total`: the whole input.
 Call = namedtuple("Call", "at total read write written_1h model")
 
+# What a token read from the cache costs against one of plain input, for the Claude models that aren't at 0.1
+# (platform.claude.com/docs/en/about-claude/pricing).
+READ = {"opus-5-5": 0.05, "opus-5-6": 0.05, "sonnet-5-5": 0.05, "sonnet-5-6": 0.05,
+        "fable-5-1": 0.025, "fable-5-2": 0.025, "mythos-5-1": 0.025, "mythos-5-2": 0.025}
+
 
 def stamp(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
@@ -83,7 +88,7 @@ def as_folder(path):
 
 
 def cost(call):
-    """The call's input in tokens of plain input, at list multipliers: 0.1 read from the cache (0.05 on the 5.5 models),
-    1.25 written for five minutes, 2 written for an hour."""
-    plain, read = call.total - call.read - call.write, 0.05 if "-5-5" in call.model else 0.1
-    return plain + read * call.read + 1.25 * (call.write - call.written_1h) + 2 * call.written_1h
+    """The call's input in tokens of plain input, at its model's list prices: what is read from the cache by `READ`, 1.25
+    for what is written for five minutes, 2 for an hour."""
+    read = next((price for name, price in READ.items() if name in call.model), 0.1)
+    return call.total - call.read - call.write + read * call.read + 1.25 * (call.write - call.written_1h) + 2 * call.written_1h

@@ -157,7 +157,8 @@ def report(args):
     seen = set()
     for ended, bot, session in turns(args.log):
         ended = session_usage.stamp(ended)
-        own = [c for c in calls.get(session, []) if (session, c.at) not in seen and c.at <= ended + 5]
+        own = [c._replace(model=args.priced_as or c.model) for c in calls.get(session, [])
+               if (session, c.at) not in seen and c.at <= ended + 5]
         seen.update((session, c.at) for c in own)
         if not own:
             continue
@@ -187,6 +188,7 @@ def main():
     r = steps.add_parser("report")
     r.add_argument("--home", required=True)
     r.add_argument("--log", required=True, help="the file the host's output went to")
+    r.add_argument("--priced-as", metavar="MODEL", help="cost at this model's prices (claude-opus-5-6), whatever ran")
     r.set_defaults(run=report)
     args = p.parse_args()
     args.run(args)

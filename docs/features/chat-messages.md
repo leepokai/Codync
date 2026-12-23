@@ -357,6 +357,16 @@ Right-click still copies a selection. The phones keep Copy in the long-press men
   first, then a page from the computer, and the window grows by 200 messages each time. It stops at
   3,000 messages or a per-chat memory budget (tool-heavy chats sooner); the iPhone pages to the
   first message. `apps/maestro/history.yaml` scrolls a long chat back to its first message on both phones.
+- A picture's row has its final height before the picture is there, so rows don't jump as pictures arrive: the message says
+  its `width` and `height` (`host/src/chat/pixels.rs`; PNG, JPEG and WebP), else the phones read them from the file they
+  hold. A picture shown lately is kept in memory, so its row has it at once when it scrolls back (`ChatPictures.swift`,
+  `ChatPictures.kt`). With neither, the first time a chat shows it the row still grows, counted as `chat_picture_moved`.
+- Rows on the iPhone can't be selected in place: selectable text made each long message slow to come in. Select Text in the
+  long-press menu opens a message's whole text ([replying to a part](groups-and-replies.md)).
+- On the phones an open chat is drawn again only for its own rows: another bot's reply, or a step under the working line,
+  changes nothing on the page. iPhone views read one bot or chat through `BotStore.bot(_:)`, `chat(_:)`, `messages(_:)` and
+  `transcript(_:)` (`ObservedByKey`), never `bots` or `entries` themselves; Android pages are handed the part of
+  `AppState` they show, kept as the same object until it differs (`PageState.kt`).
 - The terminal UI lists the same messages; its steps line goes under the turn's last message.
 
 - Electron keeps the activity row mounted during its 0.42 s exit and animates its height,

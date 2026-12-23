@@ -347,6 +347,17 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object CommandBubbleUnresolved : AnalyticsEvent("command_bubble_unresolved") {
         override val properties get() = mapOf("where" to JsonPrimitive("chat"))
     }
+    /** A picture in a chat took another place than was kept for it, so the rows around it moved: nothing had said its size
+     *  (`unknown`: an older computer's message, the first time this phone shows it), or what had was [wrong]. Once a picture
+     *  (iOS `chatPictureMoved`). */
+    data class ChatPictureMoved(val wrong: Boolean) : AnalyticsEvent("chat_picture_moved") {
+        override val properties get() = mapOf("size" to JsonPrimitive(if (wrong) "wrong" else "unknown"))
+    }
+    /** Scrolling a chat stuttered: its frames came late for more of the time than the eye forgives. Once per opened chat, with
+     *  whether its bot worked meanwhile (iOS `chatScrollStuttered`). */
+    data class ChatScrollStuttered(val stutter: ScrollStutter, val working: Boolean) : AnalyticsEvent("chat_scroll_stuttered") {
+        override val properties get() = mapOf("late" to JsonPrimitive(stutter.wire), "working" to JsonPrimitive(working))
+    }
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))

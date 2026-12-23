@@ -102,6 +102,7 @@ struct CallConversationView: View {
         case .bot:
             MarkdownText(message.text)
                 .equatable()
+                .textSelection(.enabled)
                 .padding(.horizontal, Space.s16).padding(.vertical, Space.s10)
                 .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .leading)

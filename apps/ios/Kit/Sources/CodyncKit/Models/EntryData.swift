@@ -296,11 +296,23 @@ public struct Attachment: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var size: Int64
+    /// A picture's size in pixels as it shows; missing from other files, and from an older computer.
+    public var width: Int?
+    public var height: Int?
 
-    public init(id: String, name: String, size: Int64) {
+    public init(id: String, name: String, size: Int64, width: Int? = nil, height: Int? = nil) {
         self.id = id
         self.name = name
         self.size = size
+        self.width = width
+        self.height = height
+    }
+
+    /// A file on its way out, as the message shows it until the computer's copy comes.
+    public init(_ file: OutgoingFile) {
+        let pixels = Self.isImage(file.name) ? ImageData.size(of: file.data) : nil
+        self.init(id: file.id.uuidString, name: file.name, size: file.byteCount,
+                  width: pixels.map { Int($0.width) }, height: pixels.map { Int($0.height) })
     }
 
     public var isImage: Bool { Self.isImage(name) }

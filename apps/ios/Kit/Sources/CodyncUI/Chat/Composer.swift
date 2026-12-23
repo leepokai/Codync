@@ -51,7 +51,7 @@ struct Composer: View {
     /// Why a Plan item just chosen opens no plan thread here (the bot's `planUnavailable`), shown as a notice.
     @State private var planHeldBack: String?
 
-    private var bot: Bot? { model.bots[botId] }
+    private var bot: Bot? { model.bot(botId) }
     private var draftKey: String { start?.draftKey ?? thread?.draftKey ?? artifact.map(BotStore.artifactDraftKey) ?? botId }
     /// Files going out with the next message, kept with the draft.
     private var files: [OutgoingFile] { model.composerFiles(for: draftKey) }

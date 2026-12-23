@@ -9,20 +9,23 @@ struct MessageMenu {
     let reactions: ReactionPick
     /// What follows Copy.
     let actions: [MenuItem]
-    /// Opens the message's text to reply to a part of it; nil where the row doesn't offer it.
+    /// Opens the message's text to select a part of it; nil where it has none of its own.
     var selectText: (() -> Void)?
 
     /// The plain Copy: the message's text.
-    var textCopy: [MenuItem] {
-        [MenuItem("Copy", icon: "square.on.square") { Pasteboard.copy(entry.data.text) }]
+    var textCopy: [MenuItem] { Self.copyItems(entry.data.text) }
+
+    /// Copy for `text`, and Select Text where it can be opened.
+    static func copyItems(_ text: String?, selectText: (() -> Void)? = nil) -> [MenuItem] {
+        [MenuItem("Copy", icon: "square.on.square") { Pasteboard.copy(text) }]
+            + (selectText.map { [MenuItem("Select Text", icon: "character.cursor.ibeam", action: $0)] } ?? [])
     }
 
     func items(copy: [MenuItem]) -> [MenuItem] { copy + actions }
 
     /// A message's text: Copy, Select Text when the row offers it, then `more` and the rest.
     func textItems(more: [MenuItem] = []) -> [MenuItem] {
-        let select = selectText.map { [MenuItem("Select Text", icon: "character.cursor.ibeam", action: $0)] } ?? []
-        return items(copy: textCopy + select + more)
+        items(copy: Self.copyItems(entry.data.text, selectText: selectText) + more)
     }
 
     /// The menu of a message's row: Reply where it takes one, then `more`; Select Text where `offersSelectText`.
@@ -30,13 +33,13 @@ struct MessageMenu {
                    more: [MenuItem] = []) -> MessageMenu {
         let replies = reply.map { [MenuItem("Reply", icon: "arrowshape.turn.up.left", action: $0)] } ?? []
         return MessageMenu(entry: entry, reactions: reactions, actions: replies + more,
-                           selectText: offersSelectText(entry, replyable: reply != nil) ? selectText : nil)
+                           selectText: offersSelectText(entry) ? selectText : nil)
     }
 
-    /// Select Text goes where Reply does, on a message with text of its own (an artifact card's is only its title).
-    static func offersSelectText(_ entry: Entry, replyable: Bool) -> Bool {
-        replyable && entry.data.artifact == nil
-            && !(entry.data.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    /// Select Text goes on every message with text of its own (an artifact card's is only its title), also one that takes
+    /// no reply: a chat's rows can't be selected in place.
+    static func offersSelectText(_ entry: Entry) -> Bool {
+        entry.data.artifact == nil && !(entry.data.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// The menu inside the picture's viewer: what leaves the viewer (Reply) closes it first, and

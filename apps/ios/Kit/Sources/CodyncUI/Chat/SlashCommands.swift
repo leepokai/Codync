@@ -213,7 +213,7 @@ enum SlashCommands {
 
     /// Every command that can start a message to `botId` (its chat's `/` list, unfiltered): what a capsule may stand for.
     @MainActor static func all(for botId: String, in model: BotStore, inThread: Bool = false) -> [SlashCommand] {
-        let bot = model.bots[botId]
+        let bot = model.bot(botId)
         return list(for: bot, members: bot.map(model.members(of:)) ?? [], query: "", skills: model.installedSkills,
                     plans: model.startsPlans, inThread: inThread)
     }

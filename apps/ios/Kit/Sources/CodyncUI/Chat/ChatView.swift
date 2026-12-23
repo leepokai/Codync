@@ -23,8 +23,8 @@ public struct ChatView: View {
     @AppStorage(RoutineRuns.storageKey) var routineRuns = true
     /// What the composer's next send quotes: a message, or the part of it the user selected.
     @State var replyingTo: ReplyQuote?
-    /// The message whose text is open for selecting a part to reply to.
-    @State var selectingText: Entry?
+    /// The text open for selecting a part of it.
+    @State var selectingText: TextSelecting?
     /// The message a rewind waits to be confirmed for.
     @State var rewinding: RewindTarget?
     /// The conversation between bots a row in this chat opened.
@@ -55,7 +55,7 @@ public struct ChatView: View {
     @State var pushedThread: PushedThread?
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
-    var bot: Bot? { model.bots[botId] }
+    var bot: Bot? { model.bot(botId) }
     /// The bot's work in the background, shown in its own chat only.
     private var work: WorkSections { WorkSections(bot.flatMap { $0.isGroup ? nil : $0.work } ?? []) }
 
@@ -82,7 +82,7 @@ public struct ChatView: View {
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                     Composer(botId: botId, replyingTo: $replyingTo,
-                             queued: model.chat(botId).hidingCalls().queue(working: busy),
+                             queued: model.messages(botId).hidingCalls().queue(working: busy),
                              onCall: !calling && bot != nil ? { calling = true } : nil,
                              onInterrupt: callSpeaking ? interruptCall : nil)
                     ConversationHeldCaption(conversation: bot, home: goHome ?? ownChat)
@@ -180,12 +180,7 @@ public struct ChatView: View {
             .imageViewer($viewingImage)
             .filePreviewer($previewing)
             .rewindDialog($rewinding)
-            .codyncSheet(item: $selectingText) { e in
-                SelectTextSheet(text: e.data.text ?? "") { part in
-                    selectingText = nil
-                    reply(to: e.replyQuote(part: part))
-                }
-            }
+            .textSelecting($selectingText)
             .codyncSheet(item: $openArtifact) { ArtifactView(target: $0) }
             .codyncSheet(item: $openCall) { CallConversationView(line: $0) }
             .codyncSheet(item: $details) { request in
@@ -305,7 +300,7 @@ public struct ChatView: View {
                 ChatRow(entry: e, groupStart: groupStart, chat: bot,
                         // An update card takes the composer's place, so there's nothing to reply with.
                         reply: e.isReplyable && model.mismatch == nil ? { reply(to: e.replyQuote) } : nil,
-                        selectText: model.supportsReplyPart ? { selectingText = e } : nil,
+                        selectText: { selectText(of: e) },
                         rewind: rewinds && e.isRewindable ? { rewinding = RewindTarget(entry: e, thread: nil) } : nil,
                         // In a group, the bot whose agent failed.
                         openSettings: { details = .settings(of: e.data.author ?? e.botId) },
@@ -322,6 +317,12 @@ public struct ChatView: View {
 
     /// A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
     private var rewinds: Bool { model.rewinds && bot?.isGroup == false }
+
+    /// Opens a message's text, whose selected part can be replied to where the message takes a reply.
+    private func selectText(of e: Entry) {
+        let replies = e.isReplyable && model.supportsReplyPart
+        selectingText = TextSelecting(text: e.data.text ?? "", reply: replies ? { reply(to: e.replyQuote(part: $0)) } : nil)
+    }
 
     private func reply(to quote: ReplyQuote) {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { replyingTo = quote }
@@ -402,7 +403,7 @@ public struct ChatView: View {
     }
 
     /// Both sides of a conversation between bots.
-    private var sides: [ConversationSide]? { bot?.sides { model.bots[$0]?.name } }
+    private var sides: [ConversationSide]? { bot?.sides { model.bot($0)?.name } }
 
     var title: some View {
         HStack(spacing: Space.s8) {
@@ -431,7 +432,7 @@ public struct ChatView: View {
 
     /// From a conversation opened on its own (a notification) to the bot's own chat; nil when another page opened it.
     private var ownChat: (() -> Void)? {
-        guard model.selection == botId, let home = bot?.members.first(where: { model.bots[$0] != nil }) else { return nil }
+        guard model.selection == botId, let home = bot?.members.first(where: { model.bot($0) != nil }) else { return nil }
         return { model.selection = home }
     }
 
@@ -616,6 +617,19 @@ struct IntroCard: View {
     }
 }
 
+/// The chat's working line. It reads the running turn's steps itself, so they don't draw the page again.
+private struct ChatWorkingRow: View {
+    let botId: String
+    @Environment(BotStore.self) private var model
+
+    var body: some View {
+        if let bot = model.bot(botId) {
+            // Each turn starts folded.
+            WorkingIndicator(bot: bot, steps: Entry.workingSteps(model.chat(botId))).id(bot.startedAt)
+        }
+    }
+}
+
 extension ChatView {
     public var body: some View {
         conversation
@@ -633,7 +647,7 @@ extension ChatView {
     /// Messages waiting behind the bot's work show above the composer instead. Routines' run lines show unless Show
     /// routine runs is off.
     var chatItems: [ChatItem] {
-        ChatItem.build(model.chat(botId).hidingCalls().hidingQueue(working: busy).showingRoutineRuns(routineRuns))
+        ChatItem.build(model.messages(botId).hidingCalls().hidingQueue(working: busy).showingRoutineRuns(routineRuns))
     }
 
     /// `shown`: the find's current match, whose message is highlighted and brought into view.
@@ -664,13 +678,8 @@ extension ChatView {
             }
         }
         // Offline, "working" is only what the computer last said; don't show it as live.
-        if let bot, working {
-            rows.append(ConversationRow("working", isStatus: true) {
-                // Each turn starts folded.
-                WorkingIndicator(bot: bot, steps: Entry.workingSteps(model.chat(botId)))
-                    .id(bot.startedAt)
-                    .padding(.top, Space.s6)
-            })
+        if working {
+            rows.append(ConversationRow("working", isStatus: true) { ChatWorkingRow(botId: botId).padding(.top, Space.s6) })
         }
         // Pull to refresh reconnects, like Reconnect in the computer menu, until the link is back.
         let reveal = shown.map { ConversationReveal(id: $0.id, step: findReveal) } ?? revealed

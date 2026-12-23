@@ -50,6 +50,16 @@ enum ImageSource: Hashable {
         }
     }
 
+    /// Its size as its message says it.
+    var pixels: CGSize? {
+        let (width, height) = switch self {
+        case .sent(let file, _): (file.width, file.height)
+        case .shared(let file, _, _): (file.width, file.height)
+        }
+        guard let width, let height, width > 0, height > 0 else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
     /// The chat it's in.
     var botId: String {
         switch self {
@@ -81,7 +91,7 @@ struct AttachmentList: View {
             ForEach(attachments) { file in
                 if file.isImage {
                     let source = ImageSource.sent(file, botId: botId)
-                    AttachmentImage(source, maxPixels: 720)
+                    AttachmentImage(source, maxPixels: ChatPictures.rowPixels)
                         .frame(maxWidth: 220, maxHeight: 280)
                         .clipShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
                         .contentShape(Rectangle())
@@ -122,7 +132,8 @@ struct AttachmentList: View {
     }
 }
 
-/// A picture from the computer (a sent image or one a bot shared), fetched once and then read from the cache.
+/// A picture from the computer (a sent image or one a bot shared), fetched once and then read from the cache. Until it is
+/// here its place has its shape (`ChatPictures.size`), so a chat's rows don't move as pictures arrive.
 struct AttachmentImage: View {
     let source: ImageSource
     let maxPixels: Int
@@ -136,23 +147,46 @@ struct AttachmentImage: View {
         self.contentMode = contentMode
     }
 
+    private var inRow: Bool { maxPixels == ChatPictures.rowPixels }
+
+    /// A row's picture as it was drawn lately.
+    private var drawn: CGImage? { inRow ? ChatPictures.shared.image(of: source) : nil }
+
     var body: some View {
+        let place = ChatPictures.shared.size(of: source)
         Group {
-            if let image {
-                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: contentMode)
+            if let image = image ?? drawn {
+                let size = CGSize(width: image.width, height: image.height)
+                // The place's own shape where it is right: a thumbnail's is a pixel off.
+                Image(decorative: image, scale: 1).resizable()
+                    .aspectRatio(place.flatMap { size.hasShape(of: $0) ? $0 : nil } ?? size, contentMode: contentMode)
+            } else if let place {
+                placeholder.aspectRatio(place, contentMode: contentMode)
             } else {
-                RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
-                    .fill(Palette.bubbleUser)
-                    .frame(width: 160, height: 120)
-                    .overlay { Image(systemName: "photo").foregroundStyle(Palette.tertiary) }
+                placeholder.frame(width: 160, height: 120)
             }
         }
         // Asked again when the computer comes online: a chat shown from the cache before it connects
         // gets its pictures once it does. A loaded picture is never fetched again.
         .task(id: [source.id, model.connection == .online ? "online" : "waiting"]) {
-            guard image == nil, let data = await source.data(model) else { return }
+            if image == nil { image = drawn }
+            guard image == nil else { return }
+            let place = ChatPictures.shared.size(of: source)
+            guard let data = await source.data(model) else { return }
             let size = maxPixels
-            image = await Task.detached { ImageData.thumbnail(data, maxPixels: size) }.value
+            guard let loaded = await Task.detached(operation: { ImageData.thumbnail(data, maxPixels: size) }).value else { return }
+            image = loaded
+            guard inRow else { return }
+            ChatPictures.shared.keep(loaded, of: source)
+            if place?.hasShape(of: CGSize(width: loaded.width, height: loaded.height)) != true {
+                Analytics.shared.capture(.chatPictureMoved(place == nil ? .unknown : .wrong))
+            }
         }
+    }
+
+    private var placeholder: some View {
+        RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
+            .fill(Palette.bubbleUser)
+            .overlay { Image(systemName: "photo").foregroundStyle(Palette.tertiary) }
     }
 }

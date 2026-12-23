@@ -85,6 +85,12 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text
     /// (once a thread's: its entry carries the thread's id). Where the bubble was; never the text.
     case commandBubbleUnresolved(BubblePlace)
+    /// A picture in a chat took another place than was kept for it, so the rows around it moved: nothing had said its size
+    /// (`unknown`: an older computer's message, the first time this phone shows it), or what had was wrong. Once a picture.
+    case chatPictureMoved(PicturePlace)
+    /// Scrolling a chat stuttered: of the time a scroll ran, the share its frames came late was over what the eye forgives.
+    /// Once per opened chat, with whether its bot worked meanwhile.
+    case chatScrollStuttered(ScrollStutter, working: Bool)
     case switchNoticeTruncated
     /// The bot of the open chat was deleted elsewhere (another device, the computer): the chat closes instead of
     /// staying on as an empty page.
@@ -243,6 +249,21 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Whether the box or its saved draft held the rest of a capsule again right after it was taken out.
     public enum ChipOutcome: String, Sendable { case gone, cameBack = "came_back" }
     public enum BubblePlace: String, Sendable { case chat, thread }
+    public enum PicturePlace: String, Sendable { case unknown, wrong }
+    /// How late a scroll's frames came, in milliseconds a second (Apple calls more than 10 critical).
+    public enum ScrollStutter: String, Sendable {
+        case over10 = "over_10", over50 = "over_50"
+
+        /// Nil while there is too little scrolling to say, and for one that was smooth.
+        public init?(late: TimeInterval, of scrolled: TimeInterval) {
+            guard scrolled >= 1 else { return nil }
+            switch late / (scrolled + late) * 1000 {
+            case ..<10: return nil
+            case ..<50: self = .over10
+            default: self = .over50
+            }
+        }
+    }
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {
         case github, issues, appStore = "app_store", demo, tailscale, privacy, installCommand = "install_command", installLink = "install_link",
@@ -511,6 +532,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .skillChipRemoved: "skill_chip_removed"
         case .switchNoticeTruncated: "switch_notice_truncated"
         case .commandBubbleUnresolved: "command_bubble_unresolved"
+        case .chatPictureMoved: "chat_picture_moved"
+        case .chatScrollStuttered: "chat_scroll_stuttered"
         case .openChatBotDeleted: "open_chat_bot_deleted"
         case .detailsPageOutOfView: "details_page_out_of_view"
         case .linkOpened: "link_opened"
@@ -638,6 +661,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return ["place": .string(place.rawValue), "deleted": .string(deleted.rawValue), "outcome": .string(outcome.rawValue)]
         case .switchNoticeTruncated: return [:]
         case let .commandBubbleUnresolved(place): return ["where": .string(place.rawValue)]
+        case let .chatPictureMoved(place): return ["size": .string(place.rawValue)]
+        case let .chatScrollStuttered(stutter, working): return ["late": .string(stutter.rawValue), "working": .bool(working)]
         case let .linkOpened(link), let .linkOpenFailed(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]
         case let .voiceCallQuality(engine, readyMs, reconnects, stuck, failure, searches):

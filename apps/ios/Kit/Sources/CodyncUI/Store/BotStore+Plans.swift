@@ -39,6 +39,6 @@ public extension BotStore {
     /// `task`'s links to the work started from it, or to the plan it started from, among its bot's tasks.
     func planLinks(_ task: WorkTask, of botId: String) -> PlanLinks {
         let older = olderThreads.byBot[botId] ?? []
-        return PlanLinks(task, work: (bots[botId]?.work ?? []) + older)
+        return PlanLinks(task, work: (bot(botId)?.work ?? []) + older)
     }
 }

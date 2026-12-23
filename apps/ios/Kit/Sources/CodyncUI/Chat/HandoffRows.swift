@@ -51,8 +51,8 @@ struct HandoffCardRow: View {
         Text(card.text ?? "")
             .font(.footnote.monospaced())
             .foregroundStyle(Palette.secondary)
-            .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .copyActions(card.text ?? "")
     }
 }
 
@@ -227,10 +227,10 @@ private struct CarriedText: View {
         Text(text)
             .font(.footnote)
             .foregroundStyle(Palette.secondary)
-            .textSelection(.enabled)
             .padding(Space.s12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.m))
+            .copyActions(text)
             .transition(.opacity)
     }
 }

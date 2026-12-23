@@ -1,10 +1,10 @@
-.memory-panel { display: flex; flex-direction: column; gap: 10px; }
+.memory-panel { display: flex; flex-direction: column; gap: var(--space-10); }
 .memory-panel > .tab-choice { flex-wrap: wrap; }
-.memory-layer-note { display: flex; align-items: flex-start; gap: 8px; }
+.memory-layer-note { display: flex; align-items: flex-start; gap: var(--space-8); }
 .memory-layer-note > p { flex: 1; min-width: 0; }
-.memory-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 12px; text-align: center; color: var(--secondary); line-height: 1.45; }
-.memory-content { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; text-align: left; }
-.memory-content strong { display: flex; align-items: center; gap: 6px; font-weight: 500; overflow-wrap: anywhere; }
+.memory-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-8); padding: var(--space-16) var(--space-12); text-align: center; color: var(--secondary); line-height: 1.45; }
+.memory-content { display: flex; flex-direction: column; gap: var(--space-4); flex: 1; min-width: 0; text-align: left; }
+.memory-content strong { display: flex; align-items: center; gap: var(--space-6); font-weight: 500; overflow-wrap: anywhere; }
 .memory-content span { white-space: pre-wrap; overflow-wrap: anywhere; }
 .memory-content small, .memory-muted { color: var(--secondary); }
 /* A long memory stops at a few lines, more the taller the details panel is (width just rewraps it); its tooltip shows the rest. */
@@ -15,7 +15,7 @@
 .memory-history { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: text; margin: 0; }
 .memory-error { color: var(--danger); white-space: pre-wrap; }
 .memory-notes-header h3 { margin: 0; }
-.memory-folder-row { display: flex; align-items: center; gap: 6px; width: 100%; text-align: start; }
+.memory-folder-row { display: flex; align-items: center; gap: var(--space-6); width: 100%; text-align: start; }
 .memory-attention { color: var(--attention); }
 .memory-file-sheet { display: flex; flex-direction: column; height: 100%; background: var(--background); }
 .memory-file-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: var(--text-callout)/1.6 var(--mono); }
@@ -23,9 +23,9 @@
 .memory-line { min-height: 1.6em; }
 .memory-line.heading { font-weight: 700; }
 .memory-link { display: inline; padding: 0; font: inherit; text-align: start; color: var(--secondary); text-decoration: underline; text-underline-offset: 3px; }
-.memory-editor { display: flex; flex-direction: column; gap: 8px; }
+.memory-editor { display: flex; flex-direction: column; gap: var(--space-8); }
 .memory-editor > textarea { field-sizing: content; }
-.memory-info-icon { padding-top: 2px; }
+.memory-info-icon { padding-top: var(--space-2); }
 .switch.memory-harness-switch { flex: 1; justify-content: flex-end; }
 .memory-harness-shared { flex: 1; text-align: end; }
 .memory-import-row { text-align: start; }

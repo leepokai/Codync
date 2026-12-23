@@ -75,32 +75,32 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
 @Composable fun MarkdownText(source: String, selectable: Boolean = true, color: Color = Palette.text) {
     val blocks = remember(source) { MarkdownBlocks.parse(source) }
     val content: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for (block in blocks) MarkdownBlock(block, color) }
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) { for (block in blocks) MarkdownBlock(block, color) }
     }
     if (selectable) SelectionContainer(content = content) else content()
 }
 
 @Composable private fun MarkdownBlock(block: Block, ink: Color) {
-    val code = Palette.text.copy(alpha = 0.08f)
+    val code = Palette.field
     val links = markdownLinks()
     when (block) {
         is Block.Paragraph -> Text(inline(block.text, code, links), style = Type.body, color = ink)
         is Block.Heading -> Text(inline(block.text, code, links), style = when (block.level) {
             1 -> Type.title3.bold; 2 -> Type.headline; else -> Type.subheadline.bold
         }, color = ink)
-        is Block.Bullet -> Row(Modifier.padding(start = 16.dp * block.depth), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        is Block.Bullet -> Row(Modifier.padding(start = Space.s16 * block.depth), horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Text(block.marker, style = Type.body.monospacedDigit, color = Palette.secondary)
             Text(inline(block.text, code, links), style = Type.body, color = ink)
         }
-        Block.Rule -> Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(Palette.border))
+        Block.Rule -> Box(Modifier.padding(vertical = Space.s4).fillMaxWidth().height(1.dp).background(Palette.border))
         is Block.Table -> MarkdownTable(block, code, ink)
         is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(Palette.border))
-            Text(inline(block.text, code, links), Modifier.padding(start = 10.dp), style = Type.body, color = Palette.secondary)
+            Text(inline(block.text, code, links), Modifier.padding(start = Space.s10), style = Type.body, color = Palette.secondary)
         }
-        is Block.Code -> Box(Modifier.fillMaxWidth().clip(RoundedRectangle(8.dp)).background(Palette.codeBackground)
+        is Block.Code -> Box(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.s)).background(Palette.codeBackground)
             .horizontalScroll(rememberScrollState())) {
-            Text(block.text, Modifier.padding(10.dp), style = Type.footnote.monospaced, color = Palette.text, softWrap = false)
+            Text(block.text, Modifier.padding(Space.s10), style = Type.footnote.monospaced, color = Palette.text, softWrap = false)
         }
     }
 }
@@ -110,9 +110,9 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
     val links = markdownLinks()
     val columns = maxOf(table.header.size, table.rows.maxOfOrNull { it.size } ?: 0)
     val rows = listOf(table.header) + table.rows
-    Box(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 2.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            for (column in 0 until columns) Column(Modifier.width(IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Box(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = Space.s2)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s16)) {
+            for (column in 0 until columns) Column(Modifier.width(IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                 for ((index, row) in rows.withIndex()) {
                     if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.border))
                     Text(inline(row.getOrElse(column) { "" }, code, links), Modifier.heightIn(min = 22.dp),
@@ -206,7 +206,7 @@ private fun children(node: Node): List<Node> = buildList {
     val context = LocalContext.current
     val label = tr("Copy command")
     Box {
-        WholeBox { SelectionContainer { Text(text, Modifier.padding(end = 28.dp), style = style, color = Palette.text) } }
+        WholeBox { SelectionContainer { Text(text, Modifier.padding(end = Space.s24), style = style, color = Palette.text) } }
         Box(Modifier.align(Alignment.TopEnd).size(32.dp).plainButton { context.copyText(label, text) }.semantics { contentDescription = label },
             contentAlignment = Alignment.Center) {
             Symbol("square.on.square", size = 14.dp, tint = Palette.secondary)
@@ -221,9 +221,9 @@ private val WholeBoxLimit = 320.dp
  *  (iOS `WholeBox`). Settled in the layout itself, so its row doesn't grow once it is drawn. */
 @Composable internal fun WholeBox(fill: Color = Palette.codeBackground, content: @Composable () -> Unit) {
     Layout({
-        Box(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp)) { content() }
-        Text(tr("Scroll to see all of it"), Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = Type.caption, color = Palette.tertiary)
-    }, Modifier.fillMaxWidth().clip(RoundedRectangle(10.dp)).background(fill)) { (text, note), constraints ->
+        Box(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.s10, vertical = Space.s8)) { content() }
+        Text(tr("Scroll to see all of it"), Modifier.padding(horizontal = Space.s10, vertical = Space.s6), style = Type.caption, color = Palette.tertiary)
+    }, Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.s)).background(fill)) { (text, note), constraints ->
         val limit = WholeBoxLimit.roundToPx()
         val whole = text.maxIntrinsicHeight(constraints.maxWidth)
         val box = text.measure(Constraints.fixed(constraints.maxWidth, minOf(whole, limit)))

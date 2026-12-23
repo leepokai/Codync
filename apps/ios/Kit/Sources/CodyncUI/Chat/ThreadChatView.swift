@@ -254,7 +254,7 @@ struct ThreadChatView: View {
 
     /// The bot (a thread without a bot: its agent) and the title over how it stands, between Back and the actions.
     private func header(_ task: WorkTask) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             if let bot {
                 if bot.plain {
                     AgentIcon(registry: model.agentRegistry(task.agent(of: bot) ?? bot.backend), size: 18)
@@ -262,7 +262,7 @@ struct ThreadChatView: View {
                     CharacterAvatar(bot: bot, size: 22, animated: false)
                 }
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(task.title)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Palette.text)
@@ -305,7 +305,7 @@ struct ThreadChatView: View {
         let items = ChatItem.thread(transcript, chat: model.chat(botId), threadId: task.thread, cardId: task.card?.id, working: live)
         var rows: [ConversationRow] = []
         if error != nil || fetched == nil || items.isEmpty {
-            rows.append(ConversationRow("state") { state.frame(maxWidth: .infinity).padding(.vertical, 14) })
+            rows.append(ConversationRow("state") { state.frame(maxWidth: .infinity).padding(.vertical, Space.s14) })
         }
         rows += items.map { item in
             ConversationRow(item.id, isUserMessage: item.isUserMessage && !item.isToldToThread) { row(item, told: transcript.told) }
@@ -315,7 +315,7 @@ struct ThreadChatView: View {
             rows.append(ConversationRow("working", isStatus: true) {
                 WorkingIndicator(bot: working(bot, task), steps: steps)
                     .id(task.startedAt)
-                    .padding(.top, 6)
+                    .padding(.top, Space.s6)
             })
         }
         return rows
@@ -337,7 +337,7 @@ struct ThreadChatView: View {
             TimeSeparator(date: date)
         case .requests(let entries):
             RequestRun(entries: entries, hostName: model.hostName)
-                .padding(.top, 4)
+                .padding(.top, Space.s4)
         case .conversation(let entries):
             ConversationCapsuleRow(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns:
@@ -349,9 +349,9 @@ struct ThreadChatView: View {
             } else if e.isToldToThread, e.botId != botId {
                 // Told again later (a task picked up): a quoted block where it happened, not something the user typed.
                 ToldText(entry: e)
-                    .padding(.leading, 12)
+                    .padding(.leading, Space.s12)
                     .overlay(alignment: .leading) { Capsule().fill(Palette.tertiary).frame(width: 2) }
-                    .padding(.vertical, 8)
+                    .padding(.vertical, Space.s8)
             } else {
                 VStack(spacing: 0) {
                     // A plan thread opened from the chat: the messages it opened with, folded over its topic.
@@ -371,7 +371,7 @@ struct ThreadChatView: View {
 
     @ViewBuilder private var state: some View {
         if let error {
-            VStack(spacing: 8) {
+            VStack(spacing: Space.s8) {
                 Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger)
                 Button(L10n.tr("Try again")) { attempt += 1 }
                     .font(.footnote.weight(.medium))
@@ -389,7 +389,7 @@ struct ThreadChatView: View {
     /// (its Stop stops the thread, asking first); for a routine's run or another bot's request, why it doesn't, with
     /// Stop while it runs.
     @ViewBuilder private func footer(_ task: WorkTask, queued: [Entry]) -> some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Space.s6) {
             if let label = task.backgroundLabel {
                 BackgroundCapsule(label: label)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -404,7 +404,7 @@ struct ThreadChatView: View {
             Composer(botId: botId, replyingTo: .constant(nil), queued: queued, stopThread: { confirmingStop = true })
                 .disabled(model.isOffline)
         } else if let line = task.readOnlyLine(routineRunsTalk: model.routineRunsTalk) {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 Text(L10n.tr(line)).font(.footnote).foregroundStyle(Palette.tertiary)
                 if task.status.isLive {
                     IconButton("Stop", systemImage: "stop.fill") { confirmingStop = true }
@@ -412,7 +412,7 @@ struct ThreadChatView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
+            .padding(.vertical, Space.s10)
             .background(Palette.background)
         }
     }
@@ -440,8 +440,8 @@ private struct ThreadStatusLine: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 6) {
+        HStack(spacing: Space.s12) {
+            HStack(spacing: Space.s6) {
                 WorkMark(status: task.status)
                 Text(L10n.tr(task.status.word)).font(.footnote).foregroundStyle(Palette.secondary)
                 WorkElapsed(task: task)
@@ -468,12 +468,12 @@ struct ThreadComposerChips: View {
 
     var body: some View {
         let agent = task.agent(of: bot) ?? bot.backend
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             // A thread on a fallback's default model names none: the chip shows Default.
             if model.switchesThreadModels {
                 ThreadModelChip(botId: bot.id, task: task, agent: agent)
             } else {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s6) {
                     AgentIcon(registry: model.agentRegistry(agent), size: 14)
                     Text(model.backendName(agent)).font(.footnote).lineLimit(1)
                 }
@@ -530,7 +530,7 @@ private struct ToldFold: View {
         } label: {
             Text(L10n.tr("What it was told")).font(.footnote.weight(.medium)).foregroundStyle(Palette.secondary)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.s6)
     }
 }
 
@@ -541,11 +541,11 @@ private struct ToldSource: View {
     var body: some View {
         if let who = line.first {
             let rest = line.dropFirst().map { "· \($0)" }.joined(separator: " ")
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
                 Image(systemName: "arrow.turn.down.right")
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) { words(who, rest) }
-                    VStack(alignment: .leading, spacing: 2) { words(who, rest) }
+                    HStack(spacing: Space.s4) { words(who, rest) }
+                    VStack(alignment: .leading, spacing: Space.s2) { words(who, rest) }
                 }
             }
             .font(.caption)
@@ -565,7 +565,7 @@ private struct ToldText: View {
     let entry: Entry
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             ToldSource(line: entry.toldLine)
             Text(entry.data.text ?? "")
                 .font(.subheadline)

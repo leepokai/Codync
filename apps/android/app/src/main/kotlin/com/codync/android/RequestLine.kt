@@ -147,13 +147,13 @@ private val RequestState.color: Color
     val state = tr(if (open) "Expanded" else "Collapsed")
     val turn by animateFloatAsState(if (open) 90f else 0f, Motion.layout(), label = "chevron")
     Row(Modifier.plainButton { rowWillToggle(); toggle() }.semantics { stateDescription = state }.heightIn(min = 32.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Box(Modifier.width(16.dp), contentAlignment = Alignment.Center) { mark() }
         // Its words give way; what stands out is never cut.
         Text(words.name, Modifier.weight(1f, fill = false), style = if (words.literal) Type.footnote.monospaced else Type.subheadline,
             color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         words.source?.let { Text(it, style = Type.subheadline, color = Palette.tertiary, maxLines = 1) }
-        if (diffs.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (diffs.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             val sum = { key: String -> diffs.sumOf { it[key]?.jsonPrimitive?.intOrNull ?: 0 } }
             Text("+${sum("added")}", style = Type.caption.monospaced, color = Palette.added, maxLines = 1)
             Text("−${sum("removed")}", style = Type.caption.monospaced, color = Palette.removed, maxLines = 1)
@@ -182,11 +182,11 @@ private fun runMark(entries: List<Entry>): JsonObject? {
     val translate = translator()
     var open by remember(entry.id) { mutableStateOf(false) }
     val diffs = d.fileDiffs
-    Column(Modifier.padding(end = 40.dp)) {
+    Column(Modifier.padding(end = Space.s40)) {
         val end = d.requestState?.let { listOf(translate(it.words) to it) }.orEmpty()
         RequestLine(requestWords(d, translate), end, open, { if (!open) Analytics.capture(AnalyticsEvent.RequestsOpened(1)); open = !open }, diffs) { ToolMark(d, 14.dp, requestSymbol(d)) }
         Unfolding(open) {
-            Column(Modifier.padding(start = 24.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(start = Space.s24, bottom = Space.s6), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
                 val command = d.text("command")?.takeIf(String::isNotEmpty)
                 command?.let { CodeBox(it, copies = true) }
                 for (diff in diffs) DiffView(diff)
@@ -214,10 +214,10 @@ private fun runMark(entries: List<Entry>): JsonObject? {
     val place = thread ?: d.text("cwd")?.trimEnd('/')?.substringAfterLast('/')
     val words = listOfNotNull(requestEnding(d, translator()), RelativeTime.clock(entry.createdAt), d.remoteComputer ?: hostName, place)
         .filter(String::isNotEmpty).joinToString(" · ")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Text(words, Modifier.weight(1f, fill = false), style = Type.caption, color = Palette.tertiary)
         if (details) Row(Modifier.plainButton { rowWillToggle(); more = !more }, verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(tr("Details"), style = Type.caption.medium, color = Palette.secondary)
             Symbol("chevron.right", Modifier.rotate(if (more) 90f else 0f), size = 9.dp, tint = Palette.secondary)
         }
@@ -230,8 +230,8 @@ private fun runMark(entries: List<Entry>): JsonObject? {
 @Composable internal fun RequestRun(entries: List<Entry>, hostName: String) {
     var open by remember(entries.first().id) { mutableStateOf(false) }
     val (title, ends) = requestRunWords(entries, translator())
-    Column(Modifier.padding(top = 4.dp)) {
-        Box(Modifier.padding(end = 40.dp)) {
+    Column(Modifier.padding(top = Space.s4)) {
+        Box(Modifier.padding(end = Space.s40)) {
             val mark = runMark(entries)
             RequestLine(RequestWords(title), ends, open, { if (!open) Analytics.capture(AnalyticsEvent.RequestsOpened(entries.size)); open = !open }) {
                 if (mark != null) ToolMark(mark, 14.dp, "terminal")
@@ -239,7 +239,7 @@ private fun runMark(entries: List<Entry>): JsonObject? {
             }
         }
         Unfolding(open) {
-            Column(Modifier.padding(start = 24.dp)) { for (entry in entries) SettledRequest(entry, hostName) }
+            Column(Modifier.padding(start = Space.s24)) { for (entry in entries) SettledRequest(entry, hostName) }
         }
     }
 }

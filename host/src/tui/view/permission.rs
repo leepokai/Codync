@@ -249,7 +249,9 @@ pub(super) fn whole_request(app: &App, e: &Entry, b: &Bot, inner: usize) -> Vec<
         wrapped(&tr("Not on its allowlist"), t.secondary, "");
         return lines;
     }
-    for (name, value) in e.data["input"].as_object().into_iter().flatten() {
+    // A card from before 2.65.0 has only `input`.
+    let arguments = e.data["arguments"].as_object().or_else(|| e.data["input"].as_object());
+    for (name, value) in arguments.into_iter().flatten() {
         let value = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
         wrapped(&format!("{name}: {value}"), t.secondary, "");
     }

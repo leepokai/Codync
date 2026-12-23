@@ -50,7 +50,7 @@ import kotlinx.serialization.json.jsonPrimitive
     if (LocalInThread.current != null) return
     val title = (entry.data["thread"] as? JsonObject)?.let { (it["title"] as? JsonPrimitive)?.contentOrNull }?.takeIf(String::isNotEmpty) ?: return
     // A clock leads it, as the computer leads "Runs on" (iOS `Label(…, systemImage: "clock")`).
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol("clock", size = 14.dp, tint = Palette.tertiary)
         Text(tr("Work") + " · " + title, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -92,12 +92,12 @@ internal val Entry.takesOwnWords: Boolean
     val diffs = (d["diffs"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
     // An MCP tool's call reads as the host's sentence with its symbol, its arguments as rows instead of the raw detail.
     val tool = d.toolLabel
-    Column(Modifier.padding(end = 40.dp).widthIn(max = 420.dp).clip(RoundedRectangle(22.dp)).background(Palette.bubbleAgent).padding(vertical = 16.dp, horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.padding(end = Space.s40).widthIn(max = 420.dp).clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent).padding(vertical = Space.s16, horizontal = Space.s8),
+        verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         // The rows run 8dp wider than the rest, so their numbers line up under the text, as on the choice card.
         // The choice card's form: the question, where it runs, then the whole request, nothing behind a tap: it is what
         // the answer is about.
-        Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(horizontal = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(network?.let { (host, bot) -> fill(tr("{name} wants to connect to {host}"), mapOf("name" to bot, "host" to host)) } ?: tr(headline),
                 style = Type.headline, color = Palette.text)
             val path = d.text("cwd")?.let { " · " + it.trimEnd('/').substringAfterLast('/') } ?: ""
@@ -106,14 +106,13 @@ internal val Entry.takesOwnWords: Boolean
                 style = Type.caption, color = Palette.tertiary)
         }
         // A connection's headline says it all: it waits for the answer.
-        if (network == null) Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val command = d.text("command")?.takeIf(String::isNotEmpty)
-            if (tool != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (network == null) Column(Modifier.padding(horizontal = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+            if (tool != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 ToolMark(d, 15.dp, "terminal")
                 Text(tr(tool.title), Modifier.weight(1f, fill = false), style = Type.body.medium, color = Palette.text)
                 RemoteComputerTag(d, Type.body)
             } else d.ownTitle?.let { Text(it, style = Type.subheadline, color = Palette.secondary) }
-            command?.let { CodeBox(it) }
+            d.text("command")?.takeIf(String::isNotEmpty)?.let { CodeBox(it) }
             for (diff in diffs) DiffView(diff)
             d.toolParams?.let { ParamRows(it) }
             requestDetail(d.text("detail"))?.let { CodeBox(it) }
@@ -121,21 +120,21 @@ internal val Entry.takesOwnWords: Boolean
                 Text(fill(tr("Agent’s note: {note}"), "note" to it.text), style = Type.footnote, color = Palette.secondary)
             }
         }
-        WorkThreadLine(entry, Modifier.padding(horizontal = 8.dp))
+        WorkThreadLine(entry, Modifier.padding(horizontal = Space.s8))
         val rank = mapOf("allow_once" to 0, "allow_conversation" to 1, "allow_always" to 2, "reject_once" to 3, "reject_always" to 4)
         val options = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .sortedBy { rank[it.text("kind")] ?: 9 }
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             for ((index, option) in options.withIndex()) {
                 val id = option.text("optionId") ?: continue
                 val waiting = answering && chosen != null
                 val (source, pressed) = rememberPress()
-                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(12.dp))
-                    .background(Palette.text.copy(alpha = if (pressed) 0.08f else 0f))
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(Radius.m))
+                    .background(if (pressed) Palette.fieldStrong else Color.Transparent)
                     .clickable(source, null, enabled = !answering, role = Role.Button) { chosen = id; respond(id) }
                     .graphicsLayer { alpha = if (!waiting || chosen == id) 1f else 0.4f }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    .padding(horizontal = Space.s8, vertical = Space.s4),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                     RowNumber {
                         if (answering && chosen == id) Spinner(12.dp)
                         else Text("${index + 1}", style = Type.caption.semibold.copy(fontFeatureSettings = "tnum"), color = Palette.secondary)
@@ -206,8 +205,8 @@ internal fun permissionOutcomeLabel(d: JsonObject, translate: (String) -> String
 /** One file's change: its path and line counts over the whole colored patch. */
 @Composable internal fun DiffView(diff: JsonObject) {
     val isNew = diff["isNew"]?.jsonPrimitive?.booleanOrNull == true
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Symbol(if (isNew) "doc.badge.plus" else "doc.text", size = 14.dp, tint = Palette.secondary)
             Text(diff.text("path").orEmpty(), Modifier.weight(1f), style = Type.caption.monospaced, color = Palette.secondary)
             Text("+" + (diff["added"]?.jsonPrimitive?.intOrNull ?: 0), style = Type.caption.monospaced, color = Palette.added)

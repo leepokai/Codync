@@ -69,8 +69,8 @@ pub use tasks::{
 pub use tasks::{rewrite_approvals, task_title, thread_ended_by, thread_of_task, thread_works, threads_working};
 pub use tell::{Passed, TASK_ENDED, conclude, tell_choice};
 pub use thread::{
-    Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, users_words, wake, went_on,
-    written,
+    Refused as ThreadRefused, heard, message, picked_up, reopen_for_answer, rest, thread as thread_of, unhear,
+    users_words, wake, went_on, written,
 };
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
@@ -132,6 +132,10 @@ pub struct Report {
     /// The carried level of the turn that wrote this report (`docs/plans/trust-domains.md`): none for this computer's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<crate::access::Level>,
+    /// True when a finished task was reopened, failed to start, and therefore stayed done with its earlier result:
+    /// `outcome` is `Err(why)` telling whoever sent the words, without turning the task or its capsule red.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stayed_done: bool,
 }
 
 impl Report {
@@ -836,6 +840,54 @@ pub(crate) fn hung_at(hub: &Hub, thread: &str, step: i64) -> bool {
     hung
 }
 
+/// Thread `cfg`'s reopened turn has started its agent prompt: a failure from here on fails the task instead of keeping
+/// its earlier done state.
+pub fn round_started(hub: &Hub, cfg: &BotConfig) {
+    let Some(bot) = cfg.thread_of.as_deref() else { return };
+    if task_of(&hub.store, cfg).is_none_or(|t| t.prior_done.is_none()) {
+        return;
+    }
+    let cleared = tasks::change(hub, bot, |tasks| {
+        if let Some(task) = tasks::of_thread_mut(tasks, &cfg.id) {
+            task.prior_done = None;
+        }
+        Ok(())
+    });
+    if let Err(error) = cleared {
+        tracing::warn!(thread = %cfg.id, error = format!("{error:#}"), "couldn't clear a reopened task's prior done state");
+    }
+}
+
+/// Whether thread `cfg` works in a worktree of one of its bot's tasks that went or is on its way out, whose folder may
+/// still be there.
+pub fn leaves_worktree(hub: &Hub, cfg: &BotConfig) -> bool {
+    let Some(bot) = cfg.thread_of.as_deref().filter(|_| is_worktree(&cfg.cwd)) else { return false };
+    tasks::load(&hub.store, bot).iter().filter_map(|t| t.worktree.as_ref()).any(|w| w.leaves(&cfg.cwd))
+}
+
+/// Moves a thread whose worktree folder disappeared on disk back to its task's folder, when that folder exists.
+/// Returns the new working folder if moved.
+pub fn back_to_task_folder(hub: &Hub, cfg: &BotConfig) -> Option<String> {
+    let bot = cfg.thread_of.as_deref()?;
+    let owner = hub.store.bot(bot).ok().flatten()?.config;
+    let task = task_of(&hub.store, cfg)?;
+    let folder = task.folder(&owner);
+    if folder == cfg.cwd || !std::path::Path::new(&folder).is_dir() {
+        return None;
+    }
+    let mut row = hub.store.bot(&cfg.id).ok().flatten().map_or_else(|| cfg.clone(), |r| r.config);
+    row.cwd.clone_from(&folder);
+    let saved = {
+        let _g = hub.emit_lock.locked();
+        hub.store.save_bot(&row)
+    };
+    if let Err(error) = saved {
+        tracing::warn!(thread = %cfg.id, error = format!("{error:#}"), "couldn't move a thread back to its task folder");
+        return None;
+    }
+    Some(folder)
+}
+
 /// Whether thread `cfg` still works on a task of its bot's.
 pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
     task_of(store, cfg).is_some()
@@ -944,17 +996,18 @@ fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&A
         if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == Left::Gone) {
             worktree::end_servers_in(hub, gone);
         }
-        ended(hub, bot, &task);
+        ended_with(hub, bot, &task, true);
         return then(hub);
     };
     let owner = bot.to_owned();
     worktree::settle_then(hub, bot, &task.id.clone(), worktree, Some(leftovers::When::TaskEnd), move |hub| {
         // Only the worktree changed for this round. A newer round may already have a different recipient.
         let mut task = task;
-        if let Some(saved) = tasks::load(&hub.store, &owner).into_iter().find(|i| i.id == task.id) {
+        let reopened = tasks::load(&hub.store, &owner).into_iter().find(|i| i.id == task.id).is_some_and(|saved| {
             task.worktree = saved.worktree;
-        }
-        ended(hub, &owner, &task);
+            !saved.status.ended()
+        });
+        ended_with(hub, &owner, &task, !reopened);
         then(hub);
     });
 }
@@ -965,6 +1018,47 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
     let front = tasks::front(tasks);
     let task = tasks::of_thread_mut(tasks, thread)?;
     let progress = task.progress.take();
+    let prior_done = task.prior_done.take();
+    // A finished task that was reopened and couldn't start stays done with its earlier result; the failed start is
+    // reported on its own in plain words to whoever sent the words.
+    if let Some(prior) = prior_done {
+        let not_started = match &outcome {
+            Outcome::Failed(Failure::Start, why) => Some((why.as_str(), false)),
+            Outcome::Undispatched(why) => Some((why.as_str(), true)),
+            _ => None,
+        };
+        if let Some((why, dispatch)) = not_started {
+            let detail = why.strip_prefix(NOT_STARTED).unwrap_or(why).to_owned();
+            let reason = if dispatch {
+                "dispatch"
+            } else if detail.starts_with("folder ") && detail.ends_with(" does not exist") {
+                "missing_folder"
+            } else {
+                "start"
+            };
+            task.status = Status::Done;
+            task.ended_at = prior.ended_at.or_else(|| Some(now_ms()));
+            task.result = prior.result;
+            task.failure = None;
+            task.undispatched = false;
+            task.resume_failed = Some(tasks::ResumeFailed { detail: detail.clone(), reason });
+            if task.reply_to == tasks::ReplyTo::Thread {
+                task.told.clear();
+                return Some(Task { report: None, ..task.clone() });
+            }
+            task.report = Some(Report {
+                task: task.id.clone(),
+                title: task.title.clone(),
+                outcome: Err(detail),
+                hops: task.hops,
+                worktree: None,
+                told: std::mem::take(&mut task.told),
+                level: None,
+                stayed_done: true,
+            });
+            return Some(task.clone());
+        }
+    }
     let (status, result, failure) = match outcome {
         // Only the bot's own work starts again: a routine run or a request done twice could act twice.
         Outcome::Failed(Failure::Restart | Failure::Lost, _) if !task.restarted && task.source.own() => {
@@ -1022,6 +1116,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
         worktree: None,
         told: std::mem::take(&mut task.told),
         level: None,
+        stayed_done: false,
     });
     Some(task.clone())
 }
@@ -1087,7 +1182,7 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
     match task.worktree.as_ref().map(|w| w.left) {
         Some(Left::Kept) => properties["kept"] = true.into(),
         Some(Left::Gone) => properties["worktreeGone"] = true.into(),
-        Some(Left::InUse | Left::Settling | Left::Removed) | None => {}
+        Some(Left::InUse | Left::Settling | Left::Removing | Left::Removed) | None => {}
     }
     if task.place == worktree::Place::NoWorktree {
         properties["worktreeFailed"] = true.into();
@@ -1196,12 +1291,20 @@ fn sides_until(hub: &Hub, thread: &str, until: i64, followed: bool) -> Vec<Strin
 
 /// `task` of `bot` ended: says so (`work_finished`), and its result goes where its source reads it.
 fn ended(hub: &Hub, bot: &str, task: &Task) {
-    if let Some(thread) = &task.thread {
+    ended_with(hub, bot, task, true);
+}
+
+fn ended_with(hub: &Hub, bot: &str, task: &Task, close_thread: bool) {
+    if close_thread && let Some(thread) = &task.thread {
         task_over(hub, thread, task.ended_at);
     }
     let thread = task.thread.as_deref().and_then(|thread| hub.store.bot(thread).ok().flatten());
     let agent = thread.as_ref().map(|thread| thread.config.backend.as_str());
     analytics::capture(hub, Event::WorkFinished, finished_properties(task, agent));
+    if let Some(failed) = &task.resume_failed {
+        let properties = json!({"reason": failed.reason, "stayedDone": true});
+        analytics::capture(hub, Event::WorkResumeFailed, properties.as_object().cloned().unwrap_or_default());
+    }
     if task.reply_to == tasks::ReplyTo::Thread {
         return;
     }
@@ -2047,5 +2150,83 @@ mod tests {
         let reopened = end(&mut tasks, "t4", Outcome::Done(None)).expect("ended");
         assert_ne!(reopened.report.expect("a report for the bot's chat").outcome, Ok(String::new()));
         assert_eq!(json!(Failure::TimedOut), "timed_out");
+    }
+
+    #[test]
+    fn a_reopened_done_task_that_cannot_start_stays_done_and_reports_the_missing_folder() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let owner = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let mut thread = BotConfig {
+            thread_of: Some("b1".into()),
+            ..crate::chat::calls::context::tests::bot("t1", "Mika", "/gone/worktree")
+        };
+        hub.store.save_bot(&owner).expect("owner saved");
+        hub.store.save_bot(&thread).expect("thread saved");
+        let mut tasks = [Task {
+            status: Status::Done,
+            ended_at: Some(42),
+            result: Some("Shipped PR #1.".into()),
+            ..working("Ship", "t1")
+        }];
+        thread::reopen(&hub, &owner, &mut tasks[0], &mut thread).expect("reopened");
+        assert!(tasks[0].prior_done.is_some());
+
+        let err = crate::agent::bot::StartFailure::error(
+            crate::agent::bot::StartKind::MissingFolder,
+            "folder /gone/worktree does not exist",
+        );
+        let ended = end(&mut tasks, "t1", Outcome::start_failed(&err)).expect("ended");
+        assert_eq!(ended.status, Status::Done, "stays done when resume never started");
+        assert_eq!(ended.result.as_deref(), Some("Shipped PR #1."));
+        assert_eq!(ended.ended_at, Some(42));
+        assert_eq!(ended.failure, None);
+        assert_eq!(ended.resume_failed.as_ref().map(|f| f.reason), Some("missing_folder"));
+        let report = ended.report.expect("failed attempt is still reported on its own");
+        assert!(report.stayed_done);
+        let words = report_words(&report);
+        assert!(words.contains("/gone/worktree") && words.contains("still done with its result"), "{words}");
+        let prompt = report_prompt(&[report]);
+        assert!(prompt.contains("/gone/worktree") && prompt.contains("still done with its result"), "{prompt}");
+    }
+
+    #[test]
+    fn a_reopened_task_stopped_before_it_started_does_not_read_done_later() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let owner = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let mut thread =
+            BotConfig { thread_of: Some("b1".into()), ..crate::chat::calls::context::tests::bot("t1", "Mika", "/tmp") };
+        let mut tasks = [Task { status: Status::Done, ended_at: Some(42), ..working("Ship", "t1") }];
+        thread::reopen(&hub, &owner, &mut tasks[0], &mut thread).expect("reopened");
+        // The user stops it while its agent still starts (`steer::stop_by`), then writes again.
+        tasks[0].status = Status::Stopped;
+        thread::reopen(&hub, &owner, &mut tasks[0], &mut thread).expect("reopened again");
+        let failed = Outcome::Failed(Failure::Start, "no agent".into());
+        assert_eq!(end(&mut tasks, "t1", failed).expect("ended").status, Status::Failed);
+    }
+
+    #[test]
+    fn a_reopened_done_task_that_starts_and_then_fails_is_failed() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let owner = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let mut thread =
+            BotConfig { thread_of: Some("b1".into()), ..crate::chat::calls::context::tests::bot("t1", "Mika", "/tmp") };
+        hub.store.save_bot(&owner).expect("owner saved");
+        hub.store.save_bot(&thread).expect("thread saved");
+        let mut tasks = [Task {
+            status: Status::Done,
+            ended_at: Some(42),
+            result: Some("Shipped PR #1.".into()),
+            ..working("Ship", "t1")
+        }];
+        thread::reopen(&hub, &owner, &mut tasks[0], &mut thread).expect("reopened");
+        hub.store.kv_set(&tasks::key("b1"), &serde_json::to_string(&tasks).expect("json")).expect("saved");
+
+        round_started(&hub, &thread);
+        let mut tasks = tasks::load(&hub.store, "b1");
+        assert!(tasks[0].prior_done.is_none(), "prompt began: a failure from here fails the task");
+        let ended = end(&mut tasks, "t1", Outcome::Failed(Failure::Agent, "agent crashed".into())).expect("ended");
+        assert_eq!(ended.status, Status::Failed);
+        assert_eq!(ended.result.as_deref(), Some("agent crashed"));
+        assert!(!ended.report.expect("report").stayed_done);
     }
 }

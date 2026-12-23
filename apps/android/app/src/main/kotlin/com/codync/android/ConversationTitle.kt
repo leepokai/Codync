@@ -19,11 +19,11 @@ import com.codync.android.design.*
     val (left, right) = sides
     Layout(modifier = modifier, content = {
         Side(left.name, left.bot, state)
-        Text("⇄", style = Type.system(13f), color = Palette.tertiary)
+        Text("⇄", style = Type.footnote, color = Palette.tertiary)
         // Both of one bot: its avatar is there already.
         Side(right.name, right.bot.takeIf { it != left.bot }, state)
     }) { parts, constraints ->
-        val gap = 6.dp.roundToPx()
+        val gap = Space.s6.roundToPx()
         val arrow = parts[1].measure(Constraints())
         val room = (constraints.maxWidth - arrow.width - 2 * gap).coerceAtLeast(0)
         val wide = parts[0].maxIntrinsicWidth(Constraints.Infinity)
@@ -43,8 +43,8 @@ import com.codync.android.design.*
 
 @Composable private fun Side(name: String, botId: String?, state: AppState) {
     val bot = state.bots.firstOrNull { it.id == botId }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         if (bot != null) BotAvatar(bot, state.bots, 18.dp)
-        Text(name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, Modifier.weight(1f, fill = false), style = Type.footnote.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

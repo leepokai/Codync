@@ -31,7 +31,7 @@ html[data-window='island'] #root {
   left: 50%;
   transform: translateX(-50%);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-callout);
   transition: width 0.52s var(--island-spring), height 0.52s var(--island-spring), opacity 0.2s var(--ease);
 }
 .island.shrinking {
@@ -128,7 +128,7 @@ html[data-window='island'] #root {
   inset: 0;
   display: grid;
   place-items: center;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--secondary);
 }
 .island-wing-avatar {
@@ -160,12 +160,12 @@ html[data-window='island'] #root {
 .island-tabs {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
 }
 .island-tab {
   width: 30px;
   height: 30px;
-  border-radius: 15px;
+  border-radius: var(--radius-l);
   display: grid;
   place-items: center;
   background: transparent;
@@ -181,9 +181,9 @@ html[data-window='island'] #root {
   color: var(--text);
 }
 .island-count {
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--secondary);
-  margin-right: 4px;
+  margin-right: var(--space-4);
 }
 
 /* Another bot takes a slot (or joins a row): it springs in out of a blur. */
@@ -247,7 +247,7 @@ html[data-window='island'] #root {
   position: relative;
   height: 100%;
   box-sizing: border-box;
-  border-radius: 20px;
+  border-radius: var(--radius-xl);
   background: var(--island-card);
   overflow: hidden;
   color: var(--text);
@@ -256,7 +256,7 @@ html[data-window='island'] #root {
 .island-with-minis {
   display: flex;
   height: 100%;
-  gap: 10px;
+  gap: var(--space-10);
 }
 .island-with-minis {
   gap: 0;

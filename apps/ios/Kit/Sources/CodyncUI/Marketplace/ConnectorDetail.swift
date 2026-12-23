@@ -73,8 +73,8 @@ struct ConnectorDetailSheet: View {
             hero
             CardSection("Connection") {
                 let lines = statusLines
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: Space.s12) {
+                    VStack(alignment: .leading, spacing: Space.s2) {
                         Text(lines.head).font(.body.weight(.medium)).foregroundStyle(Palette.text)
                         Text(lines.detail).font(.callout).foregroundStyle(Palette.secondary)
                     }
@@ -92,7 +92,7 @@ struct ConnectorDetailSheet: View {
     }
 
     private var hero: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Space.s8) {
             ServiceLogo(website: item.website, name: item.title, registryName: item.name, size: 72)
             Text(item.title)
                 .font(.title2.weight(.semibold))
@@ -110,7 +110,7 @@ struct ConnectorDetailSheet: View {
 
     /// Where it runs (when there is a choice) and its keys, shown after the first Connect.
     @ViewBuilder private var setup: some View {
-        VStack(alignment: .leading, spacing: 32) {
+        VStack(alignment: .leading, spacing: Space.s32) {
             if item.options.count > 1 {
                 CardSection("Runs") {
                     ChoiceList(selection: Binding(get: { optionId }, set: { optionId = $0; values.removeAll() }), options: item.options.map { o in
@@ -130,7 +130,7 @@ struct ConnectorDetailSheet: View {
     }
 
     private func inputField(_ input: MarketConnector.Input) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Group {
                 if input.secret {
                     SecureField(input.name, text: binding(input))
@@ -158,7 +158,7 @@ struct ConnectorDetailSheet: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
+        .padding(.vertical, Space.s12)
         .background(Palette.background)
     }
 

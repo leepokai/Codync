@@ -104,7 +104,6 @@ import kotlinx.coroutines.launch
     val backends = agentBackends(state)
     val agents = backends.filter { it.available || it.installed || it.curated }.filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
     val shownSkills = if (query.isEmpty()) skills else skills.filter { it.name.contains(query, true) || it.description.contains(query, true) }
-    val inset = Modifier.padding(horizontal = 44.dp)
     val needsNode = backends.any { it.needsNode }
     val pinned = section == ExtensionSection.Connectors || section == ExtensionSection.Skills ||
         (section == ExtensionSection.Agents && (needsNode || state.setupNotices.isNotEmpty()))
@@ -126,7 +125,7 @@ import kotlinx.coroutines.launch
             ExtensionSection.Agents -> if (agents.isEmpty()) item {
                 Text(if (query.isEmpty()) tr("No agents yet.") else tr("No agents match “{query}”.").replace("{query}", query), style = Type.body, color = Palette.secondary)
             } else items(agents.chunked(2)) { row ->
-                Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.padding(bottom = Space.s6), horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                     for (backend in row) AgentCard(backend, state.agentSetups.latest("install", backend.id), Modifier.weight(1f)) { agent = AgentTarget(backend) }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
@@ -136,7 +135,7 @@ import kotlinx.coroutines.launch
                 val shown = agents.filter { it.loginProfiles != null && (it.installed || it.available) }
                 if (shown.isEmpty()) Text(if (query.isEmpty()) tr("No agent here takes login profiles yet.") else tr("No agents match “{query}”.").replace("{query}", query),
                     style = Type.body, color = Palette.secondary)
-                else Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                else Column(verticalArrangement = Arrangement.spacedBy(Space.s24)) {
                     Text(tr("A bot picks its login profile under Agent in its settings. Bots that pick none use the default one."), style = Type.footnote, color = Palette.secondary)
                     for (backend in shown) key(backend.id) { AgentLogins(backend, state, store, openSetup = { agent = AgentTarget(backend) }) }
                 }
@@ -184,34 +183,35 @@ import kotlinx.coroutines.launch
     Box(Modifier.fillMaxSize().background(Palette.background)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 760.dp
-            Column(Modifier.fillMaxSize().padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                Header(state, inset, showInstalled) { showCredentials = true }
-                SearchBox(search, { search = it }, inset, ::submit) { search = ""; submit() }
-                if (wide) Row(Modifier.weight(1f).padding(horizontal = 44.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            val side = if (wide) Space.s32 else Space.s20
+            Column(Modifier.fillMaxSize().padding(vertical = Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s20)) {
+                Header(state, Modifier.padding(horizontal = side), showInstalled) { showCredentials = true }
+                SearchBox(search, { search = it }, Modifier.padding(horizontal = side), ::submit) { search = ""; submit() }
+                if (wide) Row(Modifier.weight(1f).padding(horizontal = side), horizontalArrangement = Arrangement.spacedBy(Space.s20)) {
                     ExtensionRail(section) { section = it }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
                         SourceLine()
                         Pins()
                         ScrollEdges(listState, Modifier.weight(1f)) {
-                            LazyColumn(Modifier.fillMaxSize(), listState, verticalArrangement = Arrangement.spacedBy(4.dp)) { lists() }
+                            LazyColumn(Modifier.fillMaxSize(), listState, verticalArrangement = Arrangement.spacedBy(Space.s4)) { lists() }
                         }
                         Foot()
                     }
-                } else ScrollEdges(listState, Modifier.weight(1f)) { LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(horizontal = 44.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                } else ScrollEdges(listState, Modifier.weight(1f)) { LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(horizontal = side), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
                     item {
-                        Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(bottom = Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                             TabChoice(section, ExtensionSection.entries.map { it to it.title }, { section = it })
                             SourceLine()
                         }
                     }
-                    if (pinned) item { Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Pins() } }
+                    if (pinned) item { Column(Modifier.padding(bottom = Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s12)) { Pins() } }
                     lists()
                     item { Foot() }
                 } }
             }
         }
         // The sheet's own close, over the page.
-        Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { IconButton("Close", "xmark", action = dismiss) }
+        Box(Modifier.align(Alignment.TopEnd).padding(Space.s8)) { IconButton("Close", "xmark", action = dismiss) }
     }
     CodyncSheet(viewingConnector, { viewingConnector = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Extensions) { submit() } }
     CodyncSheet(showCredentials, { showCredentials = false }) { CredentialsView(state, store) }
@@ -230,8 +230,8 @@ private data class AgentTarget(val backend: AgentBackend, val opensInstall: Bool
     val connectors = state.plugins?.connectors.orEmpty()
     val skills = state.plugins?.skills.orEmpty()
     val count = connectors.size + skills.size
-    Column(modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.padding(top = Space.s32), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
             ComputerBadge(state.hello?.text("device"), 32.dp, state.computer.color)
             Column(Modifier.weight(1f)) {
                 Text(tr("Extensions"), style = Type.title2.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -239,21 +239,21 @@ private data class AgentTarget(val backend: AgentBackend, val opensInstall: Bool
             }
             // Beside the title, in the room left of Close, so the list can fill the screen.
             SecondaryButton(showCredentials) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                     Symbol("lock.shield", size = 18.dp, tint = Palette.text)
                     Text(tr("Credentials"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
         if (count > 0) Row(Modifier.plainButton(action = showInstalled), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+            horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(-Space.s8)) {
                 for (c in connectors.take(3)) ServiceLogo(null, c.name, c.registryName, 26.dp)
                 repeat(minOf(skills.size, maxOf(0, 3 - connectors.size))) {
                     Box(Modifier.size(26.dp)) { SkillGlyph() }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Text(tr("{count} installed").replace("{count}", "$count"), style = Type.body, color = Palette.secondary)
                 Text(tr("Connectors & skills"), style = Type.caption, color = Palette.secondary)
             }
@@ -266,8 +266,8 @@ private data class AgentTarget(val backend: AgentBackend, val opensInstall: Bool
     val clearSearch = tr("Clear search")
     // Search closes the keyboard, as Return does on iOS, so the results aren't left under it.
     val keyboard = LocalSoftwareKeyboardController.current
-    Row(modifier.fillMaxWidth().height(38.dp).clip(Capsule()).background(Palette.bubbleAgent).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(modifier.fillMaxWidth().height(38.dp).clip(Capsule()).background(Palette.bubbleAgent).padding(horizontal = Space.s14),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol("magnifyingglass", size = 18.dp, tint = Palette.secondary)
         PlainTextField(text, onChange, Modifier.weight(1f), "Search agents, connectors and skills", singleLine = true,
             imeAction = ImeAction.Search, actions = KeyboardActions(onSearch = { keyboard?.hide(); submit() }))
@@ -279,15 +279,15 @@ private data class AgentTarget(val backend: AgentBackend, val opensInstall: Bool
 
 /** Above the agents while some of them run on Node.js and the computer has none: one place to add Codync's copy for all. */
 @Composable private fun NodeNotice(state: AppState, add: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent.copy(alpha = 0.45f))
-        .padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Symbol("shippingbox", Modifier.padding(top = 1.dp), size = 18.dp, tint = Palette.secondary)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface)
+        .padding(horizontal = Space.s14, vertical = Space.s12), horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Symbol("shippingbox", Modifier.padding(top = Space.s2), size = 18.dp, tint = Palette.secondary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Text(tr("Node.js isn't on {name}").replace("{name}", state.hostName), style = Type.subheadline.semibold, color = Palette.text)
                 Text(tr("Some agents need it to run. Codync can add a copy just for them."), style = Type.caption, color = Palette.secondary)
             }
-            Text(tr("Add Node.js"), Modifier.clip(Capsule()).background(Palette.accentFill).plainButton(action = add).padding(horizontal = 14.dp, vertical = 7.dp),
+            Text(tr("Add Node.js"), Modifier.clip(Capsule()).background(Palette.accentFill).plainButton(action = add).padding(horizontal = Space.s14, vertical = Space.s8),
                 style = Type.subheadline.semibold, color = Palette.onAccent)
         }
     }

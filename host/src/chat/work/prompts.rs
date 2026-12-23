@@ -371,6 +371,10 @@ pub fn report_prompt(reports: &[Report]) -> String {
                     .attr("outcome", Outcome::Finished)
                     .data(&format!("Your task \"{}\" ({}) finished. Its report:", r.title, r.task))
                     .data(text),
+                Err(why) if r.stayed_done => report.attr("outcome", Outcome::Failed).data(&format!(
+                    "Could not start \"{}\" ({}) again: {why}. The earlier task is still done with its result.",
+                    r.title, r.task
+                )),
                 Err(why) => report
                     .attr("outcome", Outcome::Failed)
                     .data(&format!("Your task \"{}\" ({}) did not finish: {why}", r.title, r.task)),
@@ -388,10 +392,16 @@ pub fn report_prompt(reports: &[Report]) -> String {
     format!("{}\n\n{end}", parts.join("\n\n"))
 }
 
+/// Plain words when a reopened finished task could not start again, so it stayed done with its earlier result.
+pub(super) fn resume_failed_words(title: &str, why: &str) -> String {
+    format!("Could not start \"{title}\" again: {why}. The earlier task is still done with its result.")
+}
+
 /// A report in plain words: what a report that came home without its conversation says (`team::conclusion`).
 pub fn report_words(report: &Report) -> String {
     let said = match &report.outcome {
         Ok(text) => format!("\"{}\" finished in the background:\n\n{text}", report.title),
+        Err(why) if report.stayed_done => resume_failed_words(&report.title, why),
         Err(why) => format!("\"{}\" did not finish: {why}", report.title),
     };
     // Still there: its changes are on that branch, not in the bot's folder.
@@ -434,6 +444,7 @@ mod tests {
             worktree: None,
             told: Vec::new(),
             level: None,
+            stayed_done: false,
         };
         let done = report("i1", "Fix login", Ok("All green."));
         let failed = report("i2", "Docs", Err("it was cut off"));
@@ -466,6 +477,7 @@ mod tests {
             worktree: None,
             told,
             level: None,
+            stayed_done: false,
         };
         let prompt = report_prompt(&[report]);
         assert!(prompt.contains(&format!(

@@ -225,7 +225,7 @@ struct RequestLine: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 Group {
                     if let data { ToolMark(data: data, fallback: icon, size: 14) } else { Image(systemName: icon).foregroundStyle(Palette.secondary) }
                 }
@@ -234,7 +234,7 @@ struct RequestLine: View {
                 if let source { Text(source).font(.subheadline).foregroundStyle(Palette.tertiary).lineLimit(1) }
                 Group {
                     if !diffs.isEmpty {
-                        HStack(spacing: 6) {
+                        HStack(spacing: Space.s6) {
                             Text(verbatim: "+\(diffs.reduce(0) { $0 + $1.added })").foregroundStyle(Palette.added)
                             Text(verbatim: "−\(diffs.reduce(0) { $0 + $1.removed })").foregroundStyle(Palette.removed)
                         }
@@ -248,11 +248,11 @@ struct RequestLine: View {
                 .lineLimit(1).fixedSize()
             }
             .frame(minHeight: 32, alignment: .leading)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, Space.s8)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowStyle())
-        .padding(.horizontal, -8)
+        .padding(.horizontal, -Space.s8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityValue(L10n.tr(expanded ? "Expanded" : "Collapsed"))
     }
@@ -284,7 +284,7 @@ struct SettledRequest: View {
                             toggle($open)
                         }
             if open {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Space.s6) {
                     if let command { CodeBox(text: command, copies: true) }
                     ForEach(diffs, id: \.self) { DiffView(diff: $0) }
                     if bare { arguments }
@@ -292,11 +292,11 @@ struct SettledRequest: View {
                     caption
                     if more { arguments }
                 }
-                .padding(.leading, 24)
-                .padding(.bottom, 6)
+                .padding(.leading, Space.s24)
+                .padding(.bottom, Space.s6)
             }
         }
-        .padding(.trailing, 40)
+        .padding(.trailing, Space.s40)
     }
 
     @ViewBuilder private var arguments: some View {
@@ -309,11 +309,11 @@ struct SettledRequest: View {
         let words = [Request.ending(d), entry.date.formatted(date: .omitted, time: .shortened), d.remoteComputer ?? hostName, d.thread?.title ?? folder]
             .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
         let hasMore = !bare && (d.toolParams != nil || Request.detail(d.detail) != nil)
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+        return HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
             Text(verbatim: words).foregroundStyle(Palette.tertiary)
             if hasMore {
                 Button { toggle($more) } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: Space.s4) {
                         Text(L10n.tr("Details")).fontWeight(.medium)
                         Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(more ? 90 : 0))
                     }
@@ -350,10 +350,10 @@ struct RequestRun: View {
                 rowWillToggle()
                 withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { open.toggle() }
             }
-            .padding(.trailing, 40)
+            .padding(.trailing, Space.s40)
             if open {
                 VStack(alignment: .leading, spacing: 0) { ForEach(entries) { SettledRequest(entry: $0, hostName: hostName) } }
-                    .padding(.leading, 24)
+                    .padding(.leading, Space.s24)
             }
         }
     }

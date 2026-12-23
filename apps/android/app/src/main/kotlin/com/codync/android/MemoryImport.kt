@@ -78,12 +78,12 @@ import kotlinx.coroutines.launch
 /** A checkable note: its description, its file and where it goes, its size. */
 @Composable private fun ImportRow(note: MemoryImportNote, on: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(on, interactionSource = null, indication = null, role = Role.Checkbox, onValueChange = change),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Symbol(if (on) "checkmark.circle.fill" else "circle", Modifier.padding(top = 2.dp), size = 20.dp, tint = if (on) Palette.accent else Palette.tertiary)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Symbol(if (on) "checkmark.circle.fill" else "circle", Modifier.padding(top = Space.s2), size = 20.dp, tint = if (on) Palette.accent else Palette.tertiary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(note.description, style = Type.body, color = Palette.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Text("${note.file} → ${note.destination}", style = Type.caption, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Text(tr("{tokens} tokens").replace("{tokens}", "${note.tokens}"), style = Type.caption, color = Palette.tertiary)
                 if (note.imported) Text(tr("Imported"), style = Type.caption.semibold, color = Palette.tertiary)
             }
@@ -99,7 +99,7 @@ import kotlinx.coroutines.launch
                 style = Type.body, color = Palette.text)
         }
         for (skip in result.skipped) row {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Text(skip.file, style = Type.body, color = Palette.text)
                 Text(tr(memoryImportSkipText(skip.reason)), style = Type.caption, color = Palette.secondary)
             }

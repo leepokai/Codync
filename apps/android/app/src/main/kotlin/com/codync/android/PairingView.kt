@@ -55,7 +55,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -89,7 +88,7 @@ private enum class ComputerOS { Mac, Linux }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ScreenHeader({ if (step == Step.Scan) BackButton { step = Step.Install } else leading() }, {
             Row(Modifier.semantics(mergeDescendants = true) { contentDescription = if (step == Step.Install) "Step 1 of 2" else "Step 2 of 2" },
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Box(Modifier.size(18.dp, 4.dp).clip(Capsule()).background(Palette.text))
                 Box(Modifier.size(18.dp, 4.dp).clip(Capsule()).background(if (step == Step.Scan) Palette.text else Palette.accentDim))
             }
@@ -114,30 +113,30 @@ private enum class ComputerOS { Mac, Linux }
 
 /** Past the setup pages without a computer, at the foot of the page (iOS `SkipSetupButton`). */
 @Composable internal fun SkipSetupButton(action: () -> Unit) =
-    Box(Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp)) { WideButton("Skip", primary = false, action = action) }
+    Box(Modifier.padding(horizontal = Space.s24).padding(bottom = Space.s12)) { WideButton("Skip", primary = false, action = action) }
 
 // MARK: - Install
 
 @Composable private fun InstallPage(os: ComputerOS, choose: (ComputerOS) -> Unit, email: String?, startCloud: (() -> Unit)?, next: () -> Unit) {
     val (linkCopied, copyLink) = rememberCopy(WEBSITE_LINK, OutboundLink.InstallLink)
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.s24).padding(bottom = Space.s16),
+            verticalArrangement = Arrangement.spacedBy(Space.s24)) {
             // A bot on the computer's screen: that's where it lives.
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().padding(top = Space.s8), contentAlignment = Alignment.Center) {
                 Laptop(Modifier.size(176.dp, 116.dp), Palette.tertiary)
                 Box(Modifier.offset(y = (-8).dp)) { CharacterAvatar("blob", "blue", 52.dp, "working") }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                 Text(tr("Install Codync\non your computer"), style = PAGE_TITLE, color = Palette.text)
                 Text(tr("Your bots run there. This phone is how you talk to them."), style = Type.body, color = Palette.secondary)
             }
             if (startCloud != null) StartCloudButton(startCloud)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                 Hint("Open the website on your computer to download Codync")
                 SecondaryButton(copyLink, Modifier.fillMaxWidth()) {
                     Crossfade(linkCopied, animationSpec = Motion.morph(), label = "Copy link") { done ->
-                        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.s8, Alignment.CenterHorizontally), Alignment.CenterVertically) {
                             Symbol(if (done) "checkmark" else "doc.on.doc", size = 18.dp, tint = Palette.text)
                             Text(tr(if (done) "Copied" else "Copy website link"), style = Type.headline)
                         }
@@ -150,7 +149,7 @@ private enum class ComputerOS { Mac, Linux }
             SegmentedChoice(os, listOf(ComputerOS.Mac to "Mac", ComputerOS.Linux to "Linux"), choose)
             // Copied here, pasted on the computer (a message to yourself, a shared clipboard).
             Crossfade(os, animationSpec = Motion.fade(), label = "Install steps") { shown ->
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                     if (shown == ComputerOS.Mac) {
                         Hint("Install with Homebrew")
                         CommandBlock("brew install --cask leepokai/codync/codync", records = OutboundLink.InstallCommand)
@@ -168,7 +167,7 @@ private enum class ComputerOS { Mac, Linux }
             }
             DemoButton()
         }
-        Box(Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp)) { WideButton("Continue", action = next) }
+        Box(Modifier.padding(horizontal = Space.s24).padding(bottom = Space.s12)) { WideButton("Continue", action = next) }
     }
 }
 
@@ -207,9 +206,9 @@ private enum class ComputerOS { Mac, Linux }
 /** A terminal command or link with a copy button; copying it counts as opening `records`. */
 @Composable private fun CommandBlock(command: String, records: OutboundLink? = null) {
     val (copied, copy) = rememberCopy(command, records)
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp)).background(Palette.codeBackground).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SelectionContainer(Modifier.weight(1f).padding(vertical = 6.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.m)).background(Palette.codeBackground).padding(start = Space.s14, end = Space.s4, top = Space.s4, bottom = Space.s4),
+        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+        SelectionContainer(Modifier.weight(1f).padding(vertical = Space.s6)) {
             Text(command, style = Type.footnote.monospaced, color = Palette.text)
         }
         Crossfade(copied, animationSpec = Motion.morph(), label = "Copy") { done ->
@@ -241,27 +240,27 @@ private enum class ComputerOS { Mac, Linux }
         if (failure == null) { pasted = ""; paired() }
         else { error = failure; attempt++; store.clearError() }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.s24).padding(bottom = Space.s24),
+        verticalArrangement = Arrangement.spacedBy(Space.s24)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
             Text(tr("Scan the pairing code"), style = PAGE_TITLE, color = Palette.text)
             Text(tr(if (os == ComputerOS.Mac) "On your Mac, click Codync in the menu bar, then Pair phone. The same code pairs this phone."
                 else "On your computer, run this in a terminal:"), style = Type.body, color = Palette.secondary)
             if (os == ComputerOS.Linux) CommandBlock("codync-host pair")
         }
         // The camera, right on the page: no extra sheet between the instruction and the scan.
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedRectangle(24.dp))) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedRectangle(Radius.xl))) {
             key(attempt) { QrViewfinder({ pair(it) }, Modifier.fillMaxSize()) { message -> if (message != null) error = message } }
             val dim by animateFloatAsState(if (state.pairing) 1f else 0f, Motion.fade(), label = "Pairing")
             if (dim > 0f) Column(Modifier.fillMaxSize().graphicsLayer { alpha = dim }.background(Palette.background)
-                .padding(24.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                .padding(Space.s24), Arrangement.spacedBy(Space.s16, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                 Spinner(28.dp)
                 // A computer in no account asks its user first: the same code on both says it's this phone.
                 state.pairingCheck?.let { Text(tr(pairingCheckLine(it)), style = Type.callout.monospacedDigit, color = Palette.text,
                     textAlign = TextAlign.Center) }
             }
         }
-        Row(Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp)).background(Palette.surface).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.m)).background(Palette.surface).padding(start = Space.s14, end = Space.s4, top = Space.s4, bottom = Space.s4),
             verticalAlignment = Alignment.CenterVertically) {
             PlainTextField(pasted, { pasted = it }, Modifier.weight(1f), tr("Pairing link or code"), singleLine = true,
                 style = Type.callout.monospaced, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
@@ -269,7 +268,7 @@ private enum class ComputerOS { Mac, Linux }
             IconButton("Pair", "arrow.right", enabled = pasted.isNotEmpty() && !state.pairing) { pair(pasted) }
         }
         AnimatedVisibility(error != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Text(tr(error.orEmpty()), style = Type.footnote, color = Palette.danger)
                 // The usual cause: the phone has no road to the computer yet.
                 if (state.pairingUnreachable) IconLabel(if (state.account.userId != null) "Check that this phone and the computer are on the same Wi-Fi or both on Tailscale, or that “Reach from anywhere” is on in Codync on the computer."
@@ -282,7 +281,7 @@ private enum class ComputerOS { Mac, Linux }
         // Signed in, account computers show up in Computers, where a tap asks one for access.
         if (state.account.configured && state.account.userId == null) SignInButtons(state, store)
         // How it connects is never a choice here: every paired computer gets every route.
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
             IconLabel(pairingLine(pasted, BuildConfig.URL_SCHEME, state.account.userId != null), "lock.fill")
             if (tailscale) IconLabel("Tailscale is on: Codync connects over it directly.", "checkmark.circle.fill")
             else IconLabel("Use Tailscale? Direct and faster away from home.", "arrow.up.right",
@@ -294,13 +293,13 @@ private enum class ComputerOS { Mac, Linux }
 /** `Label` in footnote type: the icon beside the first line. */
 @Composable internal fun IconLabel(text: String, systemImage: String, color: Color = Palette.tertiary, modifier: Modifier = Modifier,
     style: TextStyle = Type.footnote) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Symbol(systemImage, Modifier.padding(top = 1.dp), size = 16.dp, tint = color)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+        Symbol(systemImage, Modifier.padding(top = Space.s2), size = 16.dp, tint = color)
         Text(tr(text), style = style, color = color)
     }
 }
 
-internal val PAGE_TITLE = Type.system(30f, FontWeight.SemiBold).copy(letterSpacing = (-0.5).sp)
+internal val PAGE_TITLE = Type.title.semibold.copy(letterSpacing = (-0.5).sp)
 
 /** The website: its first button downloads for whatever the computer runs. */
 private const val WEBSITE_LINK = "https://www.codync.dev"

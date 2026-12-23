@@ -10,7 +10,7 @@ export function LevelMark({ level }: { level: string | null | undefined }) {
   const held = heldLevel(level)
   if (!held) return null
   return (
-    <HStack as="span" gap={3} className="conversation-level">
+    <HStack as="span" gap={4} className="conversation-level">
       <Icon name={held.icon} size={11} color="var(--secondary)" />
       <Text size="footnote" weight="medium" tone="secondary">{tr(held.label)}</Text>
     </HStack>

@@ -12,7 +12,7 @@ use crate::LockExt;
 use crate::chat::decision;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Entry, Store, now_ms};
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, ensure};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -120,6 +120,9 @@ pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut
         let why = format!("\"{}\"'s result isn't saved yet: write to it once Codync has restarted", task.title);
         return Err(Refused::error("unsaved", why));
     }
+    // None for one that was stopped or failed: what it was before that is no state to go back to.
+    task.prior_done = (task.status == Status::Done)
+        .then(|| tasks::PriorDone { result: task.result.clone(), ended_at: task.ended_at });
     task.said = task.result.take().or(task.said.take());
     task.status = Status::Working;
     task.restarted = true;
@@ -127,21 +130,22 @@ pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut
     task.ended_at = None;
     task.failure = None;
     task.new_round();
-    // A worktree being looked over (`Settling`: its task just ended) is in use again too, which the look then leaves.
-    // ponytail: that look may still remove an untouched one; the thread then fails to start in it and says so. Hold
-    // the look until no message can come if that ever shows.
+    // A worktree being looked over (`Settling`: its task just ended) is in use again too, and `settle_then` re-checks
+    // under the box lock before touching disk so it leaves a reclaimed folder alone.
     if let Some(kept) = task.worktree.as_mut().filter(|w| worktree::usable(w)) {
         kept.left = worktree::Left::InUse;
     } else {
-        back_to_folder(hub, task.folder(owner), thread)?;
+        let leaves = task.worktree.as_ref().is_some_and(|w| w.leaves(&thread.cwd));
+        back_to_folder(hub, task.folder(owner), thread, leaves)?;
     }
     Ok(())
 }
 
 /// Moves `thread` to `folder` (its task's, the one a thread without a worktree works in) when the one it works in is
-/// gone (its worktree had nothing in it and went, or its thread removed it).
-pub(super) fn back_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig) -> Result<()> {
-    if Path::new(&thread.cwd).is_dir() {
+/// gone (its worktree had nothing in it and went, or its thread removed it), or is a worktree on its way out
+/// (`leaves`, [`worktree::Worktree::leaves`]), whose folder may still be there.
+pub(super) fn back_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig, leaves: bool) -> Result<()> {
+    if !leaves && Path::new(&thread.cwd).is_dir() {
         return Ok(());
     }
     thread.cwd = folder;
@@ -269,6 +273,30 @@ pub(super) fn post(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<En
         crate::chat::messages::hand_on(hub, thread, &entry)?;
     }
     Ok(entry)
+}
+
+/// A press on `option` is on its way to `card`, the question of a plan at rest: its turn ended, so its actor stopped.
+/// The plan works again, as a message would have it, and its actor finds the card open (`Actor::reopen_card`) to take
+/// the press. Any other card is left as it is: the actor that asked waits on it.
+pub fn reopen_for_answer(hub: &Arc<Hub>, card: &Entry, option: &str) -> Result<()> {
+    let bot = |id: &str| Ok::<_, anyhow::Error>(hub.store.bot(id)?.filter(|row| !row.deleted).map(|row| row.config));
+    let Some(mut thread) = bot(&card.bot_id)?.filter(|cfg| cfg.plan) else { return Ok(()) };
+    let owner = bot(thread.owner())?.ok_or_else(|| anyhow!("unknown bot"))?;
+    ensure!(decision::answer_card(card, option, false).is_some(), "no such option on that card");
+    // Under the box's lock, as a message's check and start is (`send`), so the dispatcher can't stop it in between.
+    let reopened = tasks::change(hub, &owner.id, |tasks| {
+        let rests = |task: &&mut Task| task.thread.as_deref() == Some(&thread.id) && task.status.ended();
+        let Some(task) = tasks.iter_mut().find(rests) else { return Ok(false) };
+        reopen(hub, &owner, task, &mut thread)?;
+        if !hub.has_actor(&thread.id) {
+            hub.spawn_bot(thread.clone());
+        }
+        Ok(true)
+    })?;
+    if reopened {
+        super::dispatch(hub, &owner.id);
+    }
+    Ok(())
 }
 
 /// Starts `thread`'s actor for something done to its chat (a rewind) when its task ended and so it stopped. Answers

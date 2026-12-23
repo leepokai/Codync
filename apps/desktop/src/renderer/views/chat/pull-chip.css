@@ -4,7 +4,7 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  padding: 4px 6px;
+  padding: var(--space-4) var(--space-6);
   border-radius: var(--radius-s);
   transition: background-color var(--hover);
 }
@@ -28,7 +28,7 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  padding: 2px 3px;
+  padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-xs);
   cursor: pointer;
 }

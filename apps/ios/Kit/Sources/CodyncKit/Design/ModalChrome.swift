@@ -53,8 +53,8 @@ public struct IconButtonStyle: ButtonStyle {
                 .foregroundStyle(hovering ? Palette.text : Palette.secondary)
                 .frame(width: size, height: size)
                 .background(
-                    Palette.text.opacity(configuration.isPressed ? 0.14 : hovering ? 0.08 : 0),
-                    in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    configuration.isPressed ? Palette.fieldStrong : hovering ? Palette.field : .clear,
+                    in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous)
                 )
                 .opacity(isEnabled ? 1 : 0.35)
                 .scaleEffect(configuration.isPressed ? Motion.pressScale : 1)

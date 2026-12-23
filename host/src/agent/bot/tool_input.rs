@@ -40,25 +40,27 @@ fn secret(key: &str) -> bool {
 
 /// The arguments a step keeps, or `None` when there are none worth showing.
 pub fn kept(input: &Value) -> Option<Value> {
-    within(input, &STEP)
+    within(input, &STEP).0
 }
 
 /// The arguments an approval card shows, or `None` when there are none, and whether some of them didn't fit.
 pub fn whole(input: &Value) -> (Option<Value>, bool) {
-    let cut = trim(input, 0, &CARD).to_string().len() > CARD.total;
-    (within(input, &CARD), cut)
+    within(input, &CARD)
 }
 
-fn within(input: &Value, limits: &Limits) -> Option<Value> {
+/// The arguments within `limits`, or `None` when there are none, and whether they were past its `total`.
+fn within(input: &Value, limits: &Limits) -> (Option<Value>, bool) {
     let mut kept = trim(input, 0, limits);
-    if kept.to_string().len() > limits.total {
+    let over = kept.to_string().len() > limits.total;
+    if over {
         kept = brief(&kept, limits);
     }
-    match &kept {
+    let kept = match &kept {
         Value::Null => None,
         Value::Object(m) if m.is_empty() => None,
         _ => Some(kept),
-    }
+    };
+    (kept, over)
 }
 
 fn trim(value: &Value, depth: usize, limits: &Limits) -> Value {

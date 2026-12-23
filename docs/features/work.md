@@ -927,7 +927,9 @@ is the bot's (`data.author`), numbered with the chat's latest turn, and carries 
   card of its own, never a removed or answered one; Android and iOS `waitingCard`, the terminal UI's
   `waiting_card`); an answered card stays where it came. A thread whose turn
   ends while its card is open waits for the choice (`Held::Choice`): its task isn't over, and goes on with it in the
-  same session.
+  same session. A plan rests instead: its turn is over and its actor stopped, its waiting card alone keeps it at
+  `needsYou` (`tasks::asks_user`), and a press works the plan again to take it (`work::reopen_for_answer`), as a
+  message does.
 - **`send_file`** (a voice note too): the file message is the bot's in the chat. The copy is kept in the bot's files,
   so it outlives the thread.
 - **`publish_artifact`, `list_artifacts`**: the artifact is the bot's (its Library), and its card is in the chat.
@@ -1189,9 +1191,15 @@ another stays in that one's folder, and the bot's own folder never gets one.
 - **In the hourly look** at a box ([restart and cleanup](#restart-and-cleanup)) every kept worktree is looked over
   again the same way (`worktree::kept`, from `sweep`): one the user merged since goes, without a restart.
 - A task that gave way, got a new brief or is tried again starts again in the worktree it had. While an ended
-  task's worktree is being looked over (`Left::Settling`) the task tried again waits; the look notes kept, removed or gone
-  and runs the dispatcher again. A message to the task's thread meanwhile takes the worktree back as in use, which
-  the look then leaves as it is.
+  task's worktree is being looked over (`Left::Settling`) or removed (`Left::Removing`) the task tried again waits; the
+  look notes kept, removed or gone and runs the dispatcher again. A message to the task's thread while it is looked over
+  takes the worktree back as in use, and it stays. Before the look touches the folder it claims it under the box's lock
+  (`claim_removal`, `Removing`): from there a message moves the thread to its task's folder at once, though the old one
+  may still be on disk (`Worktree::leaves`), and an actor still running from before moves at its next turn
+  (`leave_gone_folder`, also when a worktree disappeared on disk). A host that stops halfway finishes the removal when it
+  starts (`recheck`). If a reopened finished task still cannot start, it stays **Done** with its earlier result,
+  reports the failed attempt on its own in plain words naming any missing folder, and counts `work_resume_failed`; work
+  that did start again and failed mid-turn is still **Failed**.
 - A thread in a worktree is told to commit and, by default, not merge, unless the project's own rules or the user
   say otherwise (a repository whose rules merge each change into a branch, say), and to say in its report what it merged; its task's prompt
   counts the steps the user's own instructions require as part of the work, and the report says which ran and which
@@ -1539,8 +1547,8 @@ What a thread and its bot, two threads, or a thread and another bot say to each 
 and the thread each show its [capsule](conversations.md#capsule), never the words: what the bot told the thread, the
 brief of a task its own chat handed out included (`exchange::incoming`), and every answer the thread got to its own
 `send_message` (`tell::pass_on`). What the thread's agent reads doesn't change.
-An answer that failed or was cancelled is the capsule's **Failed**; why is in the conversation. One that waits for the
-thread's next step shows as it will once read.
+An answer that failed is the capsule's **Failed**; one that was cancelled is **Stopped** (quiet, not red); why is in the
+conversation. One that waits for the thread's next step shows as it will once read.
 
 A message the user didn't type and that no conversation has is a quote in the thread's transcript, and so is what an
 outside app writes into the thread it started, which [their conversation](conversations.md#an-outside-party-and-a-thread)

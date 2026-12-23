@@ -99,6 +99,25 @@ pub struct FromGroup {
     pub name: String,
 }
 
+/// What a finished (`Status::Done`) task held before it was reopened: restored if the reopened round fails to start
+/// (`work::end`), cleared as soon as the agent takes the prompt (`work::round_started`).
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PriorDone {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
+}
+
+/// A reopened finished task couldn't start its new round, so it stayed done with its earlier result: transient, never
+/// saved to the box, used to tell whoever sent the words and record `work_resume_failed`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ResumeFailed {
+    pub detail: String,
+    pub reason: &'static str,
+}
+
 /// The chat of the bot's a task was started from: its report goes back there (`work::deliver`). Apart from
 /// [`Source`], which says whose work it is (and so who may steer it): the bot's chats share one box.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
@@ -452,6 +471,13 @@ pub(super) struct Task {
     /// the task as it ends, never saved.
     #[serde(skip)]
     pub undispatched: bool,
+    /// When a `Status::Done` task is reopened, its prior result and end time until the new round's prompt starts
+    /// (`work::round_started`): if the reopened round fails to start, the task stays done with these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior_done: Option<PriorDone>,
+    /// Set only on the snapshot of a finished task whose reopened round failed to start and therefore stayed done.
+    #[serde(skip)]
+    pub resume_failed: Option<ResumeFailed>,
     /// Its thread's session began on it (or on the task it follows, in the same session).
     #[serde(default)]
     pub began: bool,
@@ -600,6 +626,8 @@ impl Task {
             reply_to: ReplyTo::Source,
             failure: None,
             undispatched: false,
+            prior_done: None,
+            resume_failed: None,
             began: false,
             place: Place::Folder,
             worktree: None,
@@ -954,8 +982,7 @@ pub(super) fn seen_by_bot(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
 
 /// Where `task`'s thread works, of its row's folder `cwd`: not a worktree that went (removed, or its folder gone).
 fn folder_of<'a>(task: &Task, cwd: Option<&'a String>) -> Option<&'a String> {
-    let went = |worktree: &Worktree| !worktree.left.there() && cwd == Some(&worktree.cwd);
-    cwd.filter(|_| !task.worktree.as_ref().is_some_and(went))
+    cwd.filter(|cwd| !task.worktree.as_ref().is_some_and(|w| w.leaves(cwd)))
 }
 
 /// The bot's `work` on the wire.
@@ -1231,12 +1258,16 @@ pub fn doing(hub: &Hub, cfg: &BotConfig) -> Vec<Doing> {
     at_work.collect()
 }
 
-/// Whether `task` needs the user: it works (or is a plan resting between turns) and its thread waits on them (a card,
-/// a sign-in, a limit's reset), or it is a plan whose start card waits.
+/// Whether `task` needs the user: it works and its thread waits on them (a card, a sign-in, a limit's reset), or it is
+/// a plan whose start card waits, or one at rest whose question's card does. The card alone says so there: a plan's
+/// actor stops with its turn (`dispatch`), and what its runtime said goes with it.
 pub(super) fn asks_user(hub: &Hub, task: &Task) -> bool {
     super::plan::awaits_start(&hub.store, task)
-        || (task.status == Status::Working || task.kind == Kind::Plan && task.status == Status::Done)
-            && task.thread.as_deref().is_some_and(|thread| thread_asks_user(hub, thread))
+        || task.thread.as_deref().is_some_and(|thread| match task.status {
+            Status::Working => thread_asks_user(hub, thread),
+            Status::Done => task.kind == Kind::Plan && thread_card_waits(hub, thread),
+            _ => false,
+        })
 }
 
 /// Whether thread `thread` waits on the user: its runtime says so while a card of its still waits
@@ -1245,11 +1276,15 @@ pub(super) fn asks_user(hub: &Hub, task: &Task) -> bool {
 /// Needs you behind (#847).
 pub(super) fn thread_asks_user(hub: &Hub, thread: &str) -> bool {
     hub.runtime(thread).status == BotStatus::NeedsYou
-        && (crate::agent::fallback::resend::waits(&hub.store, thread)
-            || hub.store.thread_card_waits(thread).unwrap_or_else(|error| {
-                tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread's waiting cards");
-                true
-            }))
+        && (crate::agent::fallback::resend::waits(&hub.store, thread) || thread_card_waits(hub, thread))
+}
+
+/// Whether a card of thread `thread` waits on the user; one that can't be read counts as waiting.
+fn thread_card_waits(hub: &Hub, thread: &str) -> bool {
+    hub.store.thread_card_waits(thread).unwrap_or_else(|error| {
+        tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread's waiting cards");
+        true
+    })
 }
 
 /// How `cfg` stands to what shows it outside its chat (a Live Activity, an ongoing notification), given its

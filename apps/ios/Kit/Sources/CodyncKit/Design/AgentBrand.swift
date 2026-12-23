@@ -40,3 +40,8 @@ public struct AgentBrand: Sendable {
         return AnyShapeStyle(LinearGradient(colors: brand.gradient.map { Color(hex: $0) }, startPoint: brand.start, endPoint: brand.end))
     }
 }
+
+public extension UsageProvider {
+    /// Gauges add Codex's blue, so two providers' bars tell apart.
+    var widgetTint: Color { id == "codex" ? Color(light: 0x326FAD, dark: 0x70ACDC) : tint }
+}

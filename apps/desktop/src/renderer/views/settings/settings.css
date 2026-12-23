@@ -11,32 +11,32 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 30px 10px 10px;
+  gap: var(--space-2);
+  padding: var(--space-32) var(--space-10) var(--space-10);
   background: var(--surface);
 }
 .settings-group {
   font-size: var(--text-callout);
   font-weight: 500;
   color: var(--tertiary);
-  padding: 0 10px 4px;
+  padding: 0 var(--space-10) var(--space-4);
 }
 .settings-group:not(:first-child) {
-  padding-top: 16px;
+  padding-top: var(--space-16);
 }
 .settings-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   height: 32px;
-  padding: 0 10px;
+  padding: 0 var(--space-10);
   border-radius: var(--radius-s);
   font-size: var(--text-body);
   color: var(--text);
   transition: background-color var(--hover);
 }
 .settings-item.selected {
-  background: rgba(var(--text-rgb), 0.08);
+  background: var(--field);
 }
 /* A row's leading icon, centered in a fixed column so the labels line up. */
 /* A page takes the whole width beside the rail. */
@@ -47,41 +47,42 @@
   flex-direction: column;
 }
 .settings-title {
-  padding: 30px 56px 12px 32px;
+  padding: var(--space-32) var(--space-32) var(--space-12);
 }
 .settings-page {
   flex: 1;
   min-height: 0;
-  padding: 0 18px;
+  /* A page pads its content by 14 of its own, which ends under the title. */
+  padding: 0 calc(var(--space-32) - var(--space-14));
   animation: fade-in var(--fade) both;
 }
 /* One filled group, like a CardSection's. */
 .settings-card {
-  padding: 16px;
+  padding: var(--space-16);
   width: 100%;
   background: var(--surface);
   border-radius: var(--radius-l);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .settings-section-header {
   display: flex;
   align-items: center;
   min-height: 24px;
-  padding: 0 0 10px 2px;
+  padding: 0 0 var(--space-10) var(--space-2);
 }
 .settings-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   width: 100%;
 }
 .settings-stack {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-2);
   min-width: 0;
 }
 .settings-field {
@@ -92,7 +93,7 @@
 .settings-code {
   font-family: var(--mono);
   font-size: var(--text-caption);
-  padding: 6px;
+  padding: var(--space-6);
   flex: 1;
   min-width: 0;
   background: var(--code-background);
@@ -141,7 +142,7 @@
 }
 /* Padding, not a gap: it folds away with an agent turned off, and leaves room for a mascot's alert. */
 .settings-usage-provider {
-  padding: 14px 16px;
+  padding: var(--space-14) var(--space-16);
 }
 .settings-usage-note {
   text-align: right;
@@ -149,17 +150,17 @@
 .settings-usage-card .progress-track.usage-bar {
   flex: none;
   height: 5px;
-  background: rgba(var(--text-rgb), 0.08);
+  background: var(--field);
 }
 .settings-usage-chooser {
-  padding: 4px;
+  padding: var(--space-4);
 }
 .settings-usage-choice {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   min-height: 40px;
-  padding-right: 10px;
+  padding-right: var(--space-10);
   border-radius: var(--radius-m);
   transition: background-color var(--hover);
 }
@@ -191,11 +192,11 @@
   background: var(--background);
 }
 .settings-computers-content {
-  padding: 14px 14px 20px;
+  padding: var(--space-14) var(--space-14) var(--space-20);
 }
 /* Over SSH: room between its note and the SSH config card or hosts under it. */
 .settings-ssh > .reveal + .settings-card {
-  margin-top: 12px;
+  margin-top: var(--space-12);
 }
 /* The SSH config question's icon sits on its title's line. */
 .ssh-config-icon {
@@ -206,16 +207,16 @@
   width: 460px;
 }
 .settings-ssh-editor-body {
-  padding: 4px 20px 20px;
+  padding: var(--space-4) var(--space-20) var(--space-20);
 }
 .settings-approval {
   width: 420px;
 }
 .settings-approval-body {
-  padding: 0 24px 24px;
+  padding: 0 var(--space-24) var(--space-24);
 }
 .settings-analytics-icon {
-  padding-top: 2px;
+  padding-top: var(--space-2);
 }
 
 /* Voice chat: its own sheet outside Settings; rows that need a key dim until there is one. */
@@ -254,8 +255,8 @@
 
 /* Codync Cloud: the commands that make a provider's key, selectable and scrolled sideways, with their copy button. */
 .settings-commands {
-  padding: 8px 6px 8px 12px;
-  border-radius: 12px;
+  padding: var(--space-8) var(--space-6) var(--space-8) var(--space-12);
+  border-radius: var(--radius-m);
   background: var(--bubble-user);
 }
 .settings-commands-text {
@@ -290,7 +291,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .cloud-provider-pick::after {
   content: '';
@@ -307,7 +308,7 @@
   place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--radius-xs);
   background: var(--field);
 }
 /* A setup step's number, in a column so the sentences line up. */
@@ -320,5 +321,5 @@
 .settings-token {
   user-select: text;
   word-break: break-all;
-  margin: 0 20px 12px;
+  margin: 0 var(--space-20) var(--space-12);
 }

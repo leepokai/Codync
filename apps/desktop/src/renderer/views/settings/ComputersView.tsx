@@ -60,7 +60,7 @@ export function ComputersView() {
 
   return (
     <ScrollPage className="settings-computers">
-      <VStack gap={44} className="settings-computers-content">
+      <VStack gap={40} className="settings-computers-content">
         {/* With this computer present, the SSH computers sit in its "can use" section. */}
         {managed.filter((store) => !app.local || store === app.local).map((store) => (
           <ManagedComputerCard key={store.computer.id} store={store} ssh={sshState.isSSH(store.computer.id)} />

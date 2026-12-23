@@ -46,7 +46,7 @@ fn file(card: &Value) -> Option<Summary> {
         card["diffs"].as_array().into_iter().flatten().filter_map(|diff| diff["path"].as_str()).collect();
     paths.dedup();
     match paths[..] {
-        [] => argument(&card["input"], &["file_path", "path"]).map(|path| format!("{verb} {}", last(path))),
+        [] => argument(&card["arguments"], &["file_path", "path"]).map(|path| format!("{verb} {}", last(path))),
         [path] => Some(format!("{verb} {}", last(path))),
         _ => Some(format!("Change {} files", paths.len())),
     }
@@ -54,27 +54,24 @@ fn file(card: &Value) -> Option<Summary> {
 }
 
 fn note(card: &mut Value) -> Option<Summary> {
-    let input = card["input"].as_object_mut()?;
+    let arguments = card.get_mut("arguments")?.as_object_mut()?;
     let key = NOTES
         .into_iter()
-        .find(|key| input.get(*key).and_then(Value::as_str).is_some_and(|words| !words.trim().is_empty()))?;
-    let words = input.remove(key)?;
-    if input.is_empty() {
-        card.as_object_mut()?.remove("input");
-    }
+        .find(|key| arguments.get(*key).and_then(Value::as_str).is_some_and(|words| !words.trim().is_empty()))?;
+    let words = arguments.remove(key)?;
     Some(Summary::Note(one_line(words.as_str()?)))
 }
 
 /// The page or file a call reads.
 fn page(card: &Value) -> Option<Summary> {
-    let input = &card["input"];
+    let arguments = &card["arguments"];
     let name = match card["toolKind"].as_str() {
         Some("fetch") => {
-            let url = argument(input, &["url"])?;
+            let url = argument(arguments, &["url"])?;
             let bare = url.split_once("://").map_or(url, |(_, rest)| rest);
             bare.split(['?', '#']).next()?.trim_end_matches('/')
         }
-        Some("read") => last(argument(input, &["file_path", "path"])?),
+        Some("read") => last(argument(arguments, &["file_path", "path"])?),
         _ => return None,
     };
     Some(Summary::Phrase(format!("Read {}", one_line(name))))
@@ -119,8 +116,8 @@ fn last(path: &str) -> &str {
     if start == bare.len() { path } else { &path[start..] }
 }
 
-fn argument<'a>(input: &'a Value, keys: &[&str]) -> Option<&'a str> {
-    keys.iter().find_map(|key| input[*key].as_str()).filter(|value| !value.trim().is_empty())
+fn argument<'a>(arguments: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter().find_map(|key| arguments[*key].as_str()).filter(|value| !value.trim().is_empty())
 }
 
 fn one_line(text: &str) -> String {
@@ -157,14 +154,14 @@ mod tests {
     #[test]
     fn the_agents_own_words_say_what_a_command_did_and_leave_the_arguments() {
         for key in NOTES {
-            let mut card = json!({"toolKind": "execute", "command": "python3 x.py", "input": {key: "Restart the\n watch", "timeout": 5}});
+            let mut card = json!({"toolKind": "execute", "command": "python3 x.py", "arguments": {key: "Restart the\n watch", "timeout": 5}});
             write(&mut card);
             assert_eq!(card["summary"], json!({"kind": "note", "text": "Restart the watch"}), "{key}");
-            assert_eq!(card["input"], json!({"timeout": 5}));
+            assert_eq!(card["arguments"], json!({"timeout": 5}));
         }
-        let mut alone = json!({"toolKind": "execute", "command": "ls", "input": {"description": "List it"}});
+        let mut alone = json!({"toolKind": "execute", "command": "ls", "arguments": {"description": "List it"}});
         write(&mut alone);
-        assert!(alone.get("input").is_none(), "{alone}");
+        assert_eq!(alone["arguments"], json!({}), "set, so no app falls back to the step's input");
     }
 
     #[test]
@@ -185,19 +182,20 @@ mod tests {
     #[test]
     fn a_change_and_a_page_read_as_sentences_of_their_names() {
         let diff = |path: &str| json!({"path": path});
-        let edit = |diffs: Value| summary(json!({"toolKind": "edit", "diffs": diffs, "input": {"description": "x"}}));
+        let edit =
+            |diffs: Value| summary(json!({"toolKind": "edit", "diffs": diffs, "arguments": {"description": "x"}}));
         assert_eq!(edit(json!([diff("/srv/docs/notes.md")])), json!({"kind": "phrase", "text": "Edit notes.md"}));
         assert_eq!(edit(json!([diff("/a"), diff("/b")]))["text"], "Change 2 files");
-        let fetch = json!({"toolKind": "fetch", "input": {"url": "https://example.com/changelog/?a=1"}});
+        let fetch = json!({"toolKind": "fetch", "arguments": {"url": "https://example.com/changelog/?a=1"}});
         assert_eq!(summary(fetch), json!({"kind": "phrase", "text": "Read example.com/changelog"}));
-        let read = json!({"toolKind": "read", "input": {"file_path": "/srv/docs/notes.md"}});
+        let read = json!({"toolKind": "read", "arguments": {"file_path": "/srv/docs/notes.md"}});
         assert_eq!(summary(read)["text"], "Read notes.md");
     }
 
     #[test]
     fn a_labeled_call_and_a_bare_request_keep_their_title() {
         let labeled =
-            json!({"tool": {"title": "Tracker · Create issue"}, "input": {"description": "Relay test times out"}});
+            json!({"tool": {"title": "Tracker · Create issue"}, "arguments": {"description": "Relay test times out"}});
         assert!(summary(labeled).is_null());
         assert!(summary(json!({"title": "Do it", "toolKind": "other"})).is_null());
     }

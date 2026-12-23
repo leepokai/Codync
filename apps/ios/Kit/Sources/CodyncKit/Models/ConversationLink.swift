@@ -29,7 +29,8 @@ public struct ConversationLink: Codable, Hashable, Sendable {
     }
 
     public var isOpen: Bool { status == "queued" || status == "sent" }
-    public var failed: Bool { status == "failed" || status == "cancelled" }
+    public var failed: Bool { status == "failed" }
+    public var stopped: Bool { status == "cancelled" }
 }
 
 /// What a conversation settled on, which its capsule says. `conversation` is empty for a report that came home alone.
@@ -129,10 +130,11 @@ public struct ConversationCapsule: Equatable, Sendable {
         working = open && !attention
         // Handed out work stands as its task does; else one message that failed is worth a look.
         failed = handed?.failed ?? (links.contains(where: \.failed) || conclusion?.failed == true)
+        let stopped = handed?.stopped ?? (!failed && conclusion == nil && links.contains(where: \.stopped))
         lead = if settled { nil } else if handed != nil { "Handed out" } else if links.count > 1 { "{count} messages with" } else if asked {
             incoming ? "Asked by" : "Asked"
         } else { incoming ? "From" : "Messaged" }
-        state = if attention { "Waiting for you" } else if open { "Working" } else if failed { "Failed" } else if conclusion != nil {
+        state = if attention { "Waiting for you" } else if open { "Working" } else if failed { "Failed" } else if stopped { "Stopped" } else if conclusion != nil {
             work ? "Done" : "Settled"
         } else if asked, !incoming, one?.status == "completed" { "Answered" } else { nil }
         level = (conclusion?.level ?? conversation?.conversation?.level).flatMap(HeldLevel.init)

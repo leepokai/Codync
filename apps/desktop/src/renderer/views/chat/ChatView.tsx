@@ -163,7 +163,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           {bar.end ? createPortal(<PanelBarButtons open={panel.open && !!bot && (!group || panel.layout.some((p) => p.tabs.some(isOwnTab)))} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} split={panel.tabs.split} toggle={toggleDetails} />, bar.end) : null}
           {bar.title ? createPortal(<>
           <Action className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => (bot ? pairName(bot, store.bots) : tr('Conversation')))} title={tr('View conversation details')}>
-            <HStack as="span" gap={7}>
+            <HStack as="span" gap={8}>
               {bot && !bot.conversation ? isGroup(bot) ? <GroupAvatar members={store.members(bot)} size={22} /> : <BotAvatar bot={bot} size={22} /> : null}
               {bot?.conversation ? <ConversationHeader conversation={bot} /> : <Text size="body" weight="medium" tone="text" truncate>{bot?.name ?? ''}</Text>}
               <DevServerTitle summary={devServers} />

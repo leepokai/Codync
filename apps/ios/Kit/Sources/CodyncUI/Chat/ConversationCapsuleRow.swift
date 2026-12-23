@@ -18,7 +18,7 @@ struct ConversationCapsuleRow: View {
         let conversation = entries.last?.conversationId.flatMap { model.bots[$0] }
         let capsule = ConversationCapsule(entries, conversation: conversation)
         let inPlace = conversation == nil ? capsule.conclusion : nil
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s10) {
             Button { tap(capsule, conversation) } label: { label(capsule, conversation) }
                 .buttonStyle(PressScale())
                 .disabled(conversation == nil && inPlace == nil)
@@ -31,8 +31,8 @@ struct ConversationCapsuleRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // On the left edge and at the step of the requests' lines around it.
-        .padding(.top, 6)
-        .padding(.bottom, 2)
+        .padding(.top, Space.s6)
+        .padding(.bottom, Space.s2)
     }
 
     private func tap(_ capsule: ConversationCapsule, _ conversation: Bot?) {
@@ -50,7 +50,7 @@ struct ConversationCapsuleRow: View {
     /// Too long for its line, what it was about gives way first, then the name; the rest is never cut.
     private func label(_ capsule: ConversationCapsule, _ conversation: Bot?) -> some View {
         let quiet = capsule.failed ? Palette.danger : Palette.secondary
-        return HStack(spacing: 6) {
+        return HStack(spacing: Space.s6) {
             if capsule.failed { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger) }
             if let conversation, let other = ConversationCapsule.otherSide(entries, in: conversation, owner: owner) {
                 PartyMark(bot: conversation.sideBot(other))
@@ -60,7 +60,7 @@ struct ConversationCapsuleRow: View {
             if let place = capsule.place { Text(L10n.fill(L10n.tr("on {computer}"), ["computer": place])).layoutPriority(2) }
             if let app = capsule.app { Text(verbatim: "· \(app)").layoutPriority(2) }
             if let topic = capsule.topic { shrinkingAway(topic) }
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 if capsule.working {
                     ThinkingOrb(size: 13, color: Palette.secondary).accessibilityElement().accessibilityLabel(L10n.tr("Working"))
                 } else if let state = capsule.state {
@@ -79,8 +79,8 @@ struct ConversationCapsuleRow: View {
         .lineLimit(1)
         .font(.footnote)
         .foregroundStyle(Palette.secondary)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, Space.s10)
+        .padding(.vertical, Space.s6)
         .background(Palette.field, in: .capsule)
         .contentShape(.capsule)
     }
@@ -117,11 +117,11 @@ struct ConversationTitle: View {
     let sides: [ConversationSide]
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s6) {
             ForEach(sides.indices, id: \.self) { index in
                 let side = sides[index]
                 if index > 0 { Text(verbatim: "⇄").foregroundStyle(Palette.tertiary).layoutPriority(1) }
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s6) {
                     // Both of one bot: its avatar is there already.
                     if let bot = side.bot, index == 0 || bot != sides[0].bot { PartyMark(bot: bot) }
                     Text(side.name)
@@ -138,7 +138,7 @@ struct HeldLevelMark: View {
     let level: HeldLevel
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: Space.s4) {
             Image(systemName: level.symbol).font(.caption2)
             Text(L10n.tr(level.label)).fontWeight(.medium)
         }
@@ -154,7 +154,7 @@ struct ConversationHeldCaption: View {
 
     var body: some View {
         if let level = conversation?.conversation?.level.flatMap(HeldLevel.init) {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.s4) {
                 Text(level.fill("You type at {level} here too"))
                     .foregroundStyle(Palette.tertiary)
                 if let home {
@@ -164,7 +164,7 @@ struct ConversationHeldCaption: View {
                 }
             }
             .font(.caption)
-            .padding(.bottom, 4)
+            .padding(.bottom, Space.s4)
         }
     }
 }

@@ -349,11 +349,15 @@ async fn message_returns_before_approval_and_survives_sender_stop() {
 #[tokio::test]
 async fn failures_reach_the_sender_and_release_capacity() {
     let f = Fixture::new();
-    for (n, message) in ["FAIL agent error", "REFUSE requested refusal", "EMPTY no report"].into_iter().enumerate() {
+    for (n, (message, status)) in
+        [("FAIL agent error", "failed"), ("REFUSE requested refusal", "failed"), ("EMPTY no report", "completed")]
+            .into_iter()
+            .enumerate()
+    {
         let receipt = f.message(message).unwrap();
         f.until(|| f.took("a", n + 1)).await;
         assert_eq!(f.hub.team.0.locked().messages, 0);
-        assert!(f.ended(&receipt, "failed"), "{message}");
+        assert!(f.ended(&receipt, status), "{message}");
         f.sending("a");
     }
     f.hub.update_bot(&json!({"id": "b", "command": "/codync-nonexistent-test-agent"})).unwrap();
@@ -361,9 +365,10 @@ async fn failures_reach_the_sender_and_release_capacity() {
     f.until(|| f.took("a", 4)).await;
     assert!(f.ended(&receipt, "failed"));
     let woke = f.prompts_of("a");
-    for prompt in &woke {
-        assert!(prompt.contains("b couldn't finish your send_message request"), "{woke:?}");
+    for i in [0, 1, 3] {
+        assert!(woke[i].contains("b couldn't finish your send_message request"), "{woke:?}");
     }
+    assert!(woke[2].contains("b had nothing to add to your send_message request"), "{woke:?}");
     assert!(woke[3].contains("couldn't start"), "{woke:?}");
     f.shutdown().await;
 }
@@ -986,6 +991,7 @@ async fn a_report_the_side_session_says_nothing_to_comes_home() {
         worktree: None,
         told: Vec::new(),
         level: None,
+        stayed_done: false,
     };
     let mut tasks: Value = serde_json::from_str(&f.hub.store.kv_get("work.a").unwrap()).unwrap();
     // Delivery is scheduled after the task ends. A working thread keeps its conversation open.
@@ -1025,6 +1031,7 @@ async fn a_report_comes_home_though_its_thread_works_on() {
             worktree: None,
             told: Vec::new(),
             level: None,
+            stayed_done: false,
         };
         let from = FromGroup { id: talk.id.clone(), name: talk.name.clone() };
         crate::chat::group::speak::report(&f.hub, "a", &from, report);

@@ -45,7 +45,7 @@ public struct ScreenView: View {
         ZStack {
             // Orientation from the whole window: the view itself shrinks with the keyboard, which on a small
             // phone would read as landscape.
-            Color.black.ignoresSafeArea()
+            Palette.black.ignoresSafeArea()
                 .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { portrait = $0 }
             if let session, let display, screen?.available == true {
                 ScreenCanvasView(session: session, display: display, mode: mode, interactive: interactive,
@@ -137,7 +137,7 @@ public struct ScreenView: View {
     // MARK: chrome
 
     private var topBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             OverlayButton("Close", "xmark") { if let close { close() } else { dismiss() } }
             if let agentName, !interactive {
                 AgentAtScreen(name: agentName).transition(.opacity)
@@ -177,8 +177,8 @@ public struct ScreenView: View {
             }
         }
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: zoomed)
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
+        .padding(.horizontal, Space.s12)
+        .padding(.top, Space.s6)
     }
 
     private func animate(_ change: () -> Void) {
@@ -210,16 +210,16 @@ public struct ScreenView: View {
             notice
         } else if screen?.input != true {
             Text(L10n.tr("View only. To allow control, open Codync → Settings → Computer access on the computer."))
-                .font(.caption).padding(12)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 24)
+                .font(.caption).padding(Space.s12)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.m))
+                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, Space.s24)
         } else if let error = session.lastError {
             Text(L10n.tr(error))
                 .font(.caption)
-                .padding(8)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                .padding(Space.s8)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.s))
                 .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 24)
+                .padding(.bottom, Space.s24)
         }
     }
 
@@ -259,7 +259,7 @@ private struct IconLabel: View {
             .font(.system(size: 15, weight: .semibold))
             .frame(width: 36, height: 36)
             .background(.ultraThinMaterial, in: Circle())
-            .foregroundStyle(.white)
+            .foregroundStyle(Palette.white)
             .accessibilityLabel(label)
     }
 }
@@ -274,7 +274,7 @@ private struct ModifierBar: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 ForEach(Self.modifiers, id: \.0) { name, icon in
                     let on = armed.contains(name)
                     Button {
@@ -283,28 +283,28 @@ private struct ModifierBar: View {
                         }
                     } label: {
                         Image(systemName: icon).frame(width: 40, height: 34)
-                            .background(on ? Color.white : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                            .foregroundStyle(on ? Color.black : Color.white)
+                            .background(on ? Palette.accentFill : Palette.fieldStrong, in: RoundedRectangle(cornerRadius: Radius.xs))
+                            .foregroundStyle(on ? Palette.onAccent : Palette.text)
                     }
                     .buttonStyle(PressScale())
                     .accessibilityLabel(name)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                Rectangle().fill(.white.opacity(0.3)).frame(width: 0.5, height: 24)
+                Rectangle().fill(Palette.border).frame(width: 0.5, height: 24)
                 ForEach(Self.keys, id: \.0) { name, icon in
                     Button { press(name) } label: {
                         Image(systemName: icon).frame(width: 40, height: 34)
-                            .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                            .foregroundStyle(.white)
+                            .background(Palette.fieldStrong, in: RoundedRectangle(cornerRadius: Radius.xs))
+                            .foregroundStyle(Palette.text)
                     }
                     .buttonStyle(PressScale())
                     .accessibilityLabel(name)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, Space.s12)
+            .padding(.vertical, Space.s6)
         }
-        .background(.black.opacity(0.85))
+        .background(Palette.black)
     }
 }
 

@@ -17,7 +17,7 @@ struct CloudStartView<Leading: View>: View {
             ScreenHeader { leading } title: { EmptyView() } trailing: { EmptyView() }
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: Space.s24) {
                     // A bot on a cloud: that's where it lives now.
                     ZStack {
                         Image(systemName: "cloud")
@@ -27,16 +27,16 @@ struct CloudStartView<Leading: View>: View {
                             .offset(y: 10)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
+                    .padding(.top, Space.s8)
 
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: Space.s10) {
                         Text(L10n.tr("Starting your cloud computer")).pageTitle()
                         Text(verbatim: "\(machine.name) · \(CloudHosting.runsOn(providerName: machine.hosting.providerName, region: machine.hosting.region))")
                             .font(.body)
                             .foregroundStyle(Palette.secondary)
                     }
 
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: Space.s12) {
                         status
                         Button(action: back) {
                             Text(L10n.tr("Back")).font(.headline).frame(maxWidth: .infinity)
@@ -44,8 +44,8 @@ struct CloudStartView<Leading: View>: View {
                         .buttonStyle(.secondary)
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 16)
+                .padding(.horizontal, Space.s24)
+                .padding(.bottom, Space.s16)
             }
 
             SkipSetupButton(action: skip)
@@ -59,8 +59,8 @@ struct CloudStartView<Leading: View>: View {
     private var status: some View {
         switch machine.start {
         case .preparing, .connecting:
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: Space.s10) {
+                HStack(spacing: Space.s10) {
                     Spinner(size: 18)
                     Text(L10n.tr(machine.start == .preparing ? "Preparing your cloud computer…" : "Connecting…"))
                         .font(.body)

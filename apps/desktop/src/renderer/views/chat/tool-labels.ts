@@ -35,7 +35,7 @@ export const toolSymbol = (kind: ToolIconKind): string => SYMBOLS[kind] ?? SYMBO
 export const toolTitle = (data: EntryData, tr: (s: string) => string): string | null => (data.tool ? tr(data.tool.title) : null)
 
 /** A call's arguments as name and value rows (secrets already hidden by the host), or `null` when it kept none. */
-export const toolParams = (data: EntryData): [string, string][] | null => paramRows(data.input)
+export const toolParams = (data: EntryData): [string, string][] | null => paramRows(data.arguments ?? data.input)
 
 /** The labeled call whose mark a folded run of approvals draws: the first, when every one shares its symbol (kind and
  * service); else `null`, for the run's generic icon. */

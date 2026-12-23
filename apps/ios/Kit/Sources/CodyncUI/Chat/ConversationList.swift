@@ -57,7 +57,7 @@ struct ConversationList: View {
                                    size: geometry.size, outsets: UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0))
         }
         .overlay(alignment: .top) {
-            if refresh != nil { PullIndicator(pull: pull).padding(.top, 8) }
+            if refresh != nil { PullIndicator(pull: pull).padding(.top, Space.s8) }
         }
         .overlay(alignment: .bottom) {
             JumpToLatest(visible: !following && !rows.isEmpty) { following = true }
@@ -109,7 +109,7 @@ private struct ConversationCollection: UIViewRepresentable {
             let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(80))
             let group = NSCollectionLayoutGroup.vertical(layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
             let section = NSCollectionLayoutSection(group: group)
-            section.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0)
+            section.contentInsets = NSDirectionalEdgeInsets(top: Space.s8, leading: 0, bottom: Space.s8, trailing: 0)
             let view = ConversationCollectionView(frame: .zero, collectionViewLayout: ConversationLayout(section: section))
             view.backgroundColor = .clear
             view.contentInsetAdjustmentBehavior = .never
@@ -374,7 +374,7 @@ private struct ConversationCell: View {
 
     var body: some View {
         content
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Space.s16)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -390,7 +390,7 @@ struct JumpToLatest: View {
             if visible {
                 jumpButton
                     .help(L10n.tr("Jump to latest"))
-                    .padding(.bottom, 10)
+                    .padding(.bottom, Space.s10)
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
@@ -401,6 +401,7 @@ struct JumpToLatest: View {
         if #available(iOS 26, *) {
             Button(L10n.tr("Jump to latest"), systemImage: "arrow.down", action: action)
                 .labelStyle(.iconOnly)
+                // design-value-ok: its symbol's size, the only thing it shows
                 .font(.system(size: 18, weight: .medium))
                 .controlSize(.large)
                 .buttonStyle(.glass)

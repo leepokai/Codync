@@ -45,10 +45,10 @@ struct PermissionCard: View {
     }
 
     private var card: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s10) {
             // The choice card's form: the question, where it runs, then the whole request, nothing behind a tap: it is
             // what the answer is about.
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Space.s4) {
                 Text(headlineText).font(.headline).foregroundStyle(Palette.text)
                 Text(whereText).font(.caption).foregroundStyle(Palette.tertiary)
             }
@@ -57,17 +57,17 @@ struct PermissionCard: View {
             WorkThreadLine(data: d)
             buttons
         }
-        .padding(16)
+        .padding(Space.s16)
         .frame(maxWidth: 420, alignment: .leading)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .padding(.trailing, 40)
+        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+        .padding(.trailing, Space.s40)
     }
 
     private var request: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             if let title = ToolLabels.title(d) {
                 // A labeled tool: its mark and sentence.
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     ToolMark(data: d, fallback: "terminal", size: 14).frame(width: 18)
                     Text(title).font(.body).foregroundStyle(Palette.text)
                     if let computer = d.remoteComputer {
@@ -95,10 +95,10 @@ struct PermissionCard: View {
 
     private var buttons: some View {
         let options = ordered
-        return VStack(spacing: 2) {
+        return VStack(spacing: Space.s2) {
             ForEach(Array(options.enumerated()), id: \.element.id) { i, o in
                 Button { respond(o.optionId) } label: {
-                    HStack(spacing: 10) {
+                    HStack(spacing: Space.s10) {
                         RowNumber {
                             if answering == o.optionId { Spinner(size: 12) } else { Text(verbatim: "\(i + 1)") }
                         }
@@ -112,7 +112,7 @@ struct PermissionCard: View {
                 .opacity(answering == nil || answering == o.optionId ? 1 : 0.4)
             }
         }
-        .padding(.horizontal, -8)
+        .padding(.horizontal, -Space.s8)
     }
 }
 
@@ -126,20 +126,20 @@ struct WholeBox<Content: View>: View {
             ScrollView(.vertical) {
                 content
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, Space.s10)
+                    .padding(.vertical, Space.s8)
             }
             .scrollBounceBehavior(.basedOnSize)
             Text(L10n.tr("Scroll to see all of it"))
                 .font(.caption)
                 .foregroundStyle(Palette.tertiary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.horizontal, Space.s10)
+                .padding(.vertical, Space.s6)
                 // VoiceOver reads the text itself whole.
                 .accessibilityHidden(true)
         }
         .background(fill)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
     }
 }
 
@@ -176,7 +176,7 @@ struct CodeBox: View {
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(Palette.text)
                 .textSelection(.enabled)
-                .padding(.trailing, copies ? 28 : 0)
+                .padding(.trailing, copies ? Space.s24 : 0)
         }
         .overlay(alignment: .topTrailing) {
             if copies {
@@ -190,8 +190,8 @@ struct DiffView: View {
     let diff: FileDiff
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s6) {
                 Image(systemName: diff.isNew ? "doc.badge.plus" : "doc.text")
                 Text(diff.path)
                 Spacer()

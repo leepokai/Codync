@@ -41,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -160,7 +159,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
 
 /** A chat's time separator: Today 3:27 AM. */
 @Composable internal fun TimeSeparator(at: Long) {
-    Text(RelativeTime.separator(at, tr("Today"), tr("Yesterday")), Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), style = Type.footnote,
+    Text(RelativeTime.separator(at, tr("Today"), tr("Yesterday")), Modifier.fillMaxWidth().padding(top = Space.s16, bottom = Space.s6), style = Type.footnote,
         color = Palette.tertiary, textAlign = TextAlign.Center)
 }
 
@@ -172,18 +171,18 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
     openGroupTask: ((GroupTask) -> Unit)? = null, openAsker: ((String, String) -> Unit)? = null) {
     val group = chat?.kind == "group"
     when (entry.kind) {
-        "user" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
-            horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        "user" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) Space.s12 else Space.s4).animateContentSize(Motion.layoutSize),
+            horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             if (chat?.conversation != null) Text(RelativeTime.clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
             UserBubble(entry, state, store, reply, selectText, openQuote, rewind)
             ReactionsRow(entry, state, store)
             RoundReports(entry)
         }
-        "agent" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        "agent" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) Space.s12 else Space.s4).animateContentSize(Motion.layoutSize),
+            verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             if (group && groupStart) entry.data.text("author").let { author ->
                 // The other side of a conversation may not be a bot of this computer.
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                     Box(Modifier.weight(1f, fill = false)) {
                         AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name, entry.askingThread, chat.hasTwoBots, openAsker)
                     }
@@ -191,38 +190,38 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                 }
             }
             AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
-            Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
+            Box(Modifier.padding(start = if (group) AUTHOR_FACE + Space.s8 else 0.dp)) { ReactionsRow(entry, state, store) }
             RoundReports(entry)
         }
-        "permission" -> Column(Modifier.padding(top = if (entry.isSettledRequest) 4.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        "permission" -> Column(Modifier.padding(top = if (entry.isSettledRequest) Space.s4 else Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             if (group) AuthorLabel(entry.data.text("author"), state, from = entry.askingThread, owned = chat.hasTwoBots, openAsker = openAsker)
             PermissionCard(entry, state.hostName, answering = "permission:" + entry.id in state.busy) {
                 store.respond(entry, it)
             }
         }
-        else -> if (entry.isDecision) Box(Modifier.padding(top = 12.dp)) {
+        else -> if (entry.isDecision) Box(Modifier.padding(top = Space.s12)) {
             DecisionCard(entry, answering = "decision:" + entry.id in state.busy, respond = { store.decide(entry, it) },
                 reply = LocalInThread.current?.reply ?: { store.sendText(entry.botId, it) },
                 sending = queuedKey(entry) in state.busy, sendNow = { store.steer(entry) })
-        } else if (entry.data["connectionRequest"] is JsonObject) Box(Modifier.padding(top = 12.dp)) {
+        } else if (entry.data["connectionRequest"] is JsonObject) Box(Modifier.padding(top = Space.s12)) {
             ConnectionRequestCard(entry, state, store, connect.openApp, connect.install)
-        } else if (entry.data["newSession"]?.jsonPrimitive?.booleanOrNull == true) Box(Modifier.padding(top = 10.dp)) {
+        } else if (entry.data["newSession"]?.jsonPrimitive?.booleanOrNull == true) Box(Modifier.padding(top = Space.s10)) {
             SessionDivider(entry.text)
-        } else if (entry.data["agentSwitch"] is JsonObject) Box(Modifier.padding(top = 10.dp)) {
+        } else if (entry.data["agentSwitch"] is JsonObject) Box(Modifier.padding(top = Space.s10)) {
             val change = entry.data["agentSwitch"] as JsonObject
             val note = change.switchNote(translator(), RelativeTime::clock)
             if (change["manual"]?.jsonPrimitive?.booleanOrNull == true || note != null) SwitchDivider(change, state, note)
             else AgentSwitchLine(tr(entry.text), change.text("carried"))
-        } else if (entry.data["handoff"] is JsonObject) Box(Modifier.padding(top = 10.dp)) {
+        } else if (entry.data["handoff"] is JsonObject) Box(Modifier.padding(top = Space.s10)) {
             // A fresh conversation starts at the left, as on the iPhone.
             HandoffCardRow(entry, entry.data["handoff"] as JsonObject, state, store)
-        } else if (entry.projectSettingsProject != null) Box(Modifier.padding(top = 10.dp)) {
+        } else if (entry.projectSettingsProject != null) Box(Modifier.padding(top = Space.s10)) {
             // An offer to use the default project's agent settings, answered for the chat's own bot.
             val bot = state.bots.firstOrNull { it.id == entry.botId }
             ProjectSettingsNotice(entry, projectSettingsOffer(entry, bot), busy = bot != null && projectSettingsKey(bot) in state.busy) { on ->
                 bot?.let { store.setProjectSettings(it, on, fromOffer = true) }
             }
-        } else Box(Modifier.padding(top = 10.dp)) {
+        } else Box(Modifier.padding(top = Space.s10)) {
             // In a group, the member whose agent failed.
             val owner = noticeOwner(state.bots, entry.data.text("author") ?: entry.botId, chat)
             NoticeRow(entry, openSettings?.let { add -> owner?.let { { add(it) } } }, continuing = "continue:" + entry.id in state.busy,
@@ -242,13 +241,15 @@ internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Un
 internal fun AppState.authorName(id: String?, fallback: String? = null): String =
     bots.firstOrNull { it.id == id }?.name ?: fallback ?: "A deleted bot"
 
+private val AUTHOR_FACE = 26.dp
+
 /** Who wrote a message: their avatar and name in their color, or [name] for a bot on another computer. A thread ([from])
  *  is named by its title under its bot's avatar, with its bot's name after it where [owned]: a page with two bots'. */
 @Composable internal fun AuthorLabel(botId: String?, state: AppState, name: String? = null, from: AskingThread? = null,
     owned: Boolean = true, openAsker: ((String, String) -> Unit)? = null) {
     val bot = state.bots.firstOrNull { it.id == botId } ?: state.bots.firstOrNull { it.id == from?.botId }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (bot != null) CharacterAvatar(bot.avatarShape, bot.avatarColor, 26.dp, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+        if (bot != null) CharacterAvatar(bot.avatarShape, bot.avatarColor, AUTHOR_FACE, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
         val color = bot?.let { AvatarPalette.tint(it.avatarColor) } ?: Palette.secondary
         val title = from?.title
         if (title != null) ThreadName(title, from, bot?.name.takeIf { owned }, color, state, openAsker)
@@ -270,7 +271,7 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     val focus = LocalFocusManager.current
     val attachments = entry.attachments
     val menu = MessageMenu.of(entry, store, reply, selectText, rewind)
-    Column(Modifier.fillMaxWidth().padding(start = 56.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = Space.s40), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
         val owner = state.bots.firstOrNull { it.id == entry.botId }
@@ -279,7 +280,7 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
         LaunchedEffect(entry.id) {
             if (entry.text.startsWith("/") && owner == null && unresolvedReported.add(entry.id)) Analytics.capture(AnalyticsEvent.CommandBubbleUnresolved)
         }
-        if (entry.text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
+        if (entry.text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(entry.text, quote) } }) {
                 menu.textItems(textCopyItem(context, entry.text))
             }) { UserText(entry.text, quote, openQuote, marks) { agentRegistry(state, it) } }
@@ -290,7 +291,7 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
 /** [marks]: the commands [text] names where they act ([SlashCommands.marks]), drawn inline in its words. */
 @Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null,
     marks: List<CommandMark> = emptyList(), agentRegistry: (String) -> String = { it }) {
-    Column(Modifier.background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.background(Palette.bubbleUser).padding(horizontal = Space.s16, vertical = Space.s10), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         if (quote != null) QuoteLine(quote.text, open = openQuote?.let { open -> { open(quote.id) } })
         if (text.isNotEmpty()) CapsuleWords(text, marks, agentRegistry)
     }
@@ -303,7 +304,7 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
  *  With [open] (in a bubble), a tap brings the quoted message into view. */
 @Composable internal fun QuoteLine(text: String, modifier: Modifier = Modifier, open: (() -> Unit)? = null) {
     val tap = if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = tr("Show the quoted message"), onClick = open)
-    Row(modifier.then(tap).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier.then(tap).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol("text.bubble", size = 14.dp, tint = Palette.secondary)
         Text("“${messagePreview(text)}”", style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -348,17 +349,17 @@ private val unresolvedReported = mutableSetOf<String>()
     val context = LocalContext.current
     val user = entry.kind == "user"
     val menu = { listOfNotNull(textCopyItem(context, entry.text), rewind?.let(::rewindItem)) }
-    Column(Modifier.fillMaxWidth().padding(start = if (user) 56.dp else 0.dp, end = if (user) 0.dp else 40.dp),
-        horizontalAlignment = if (user) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = if (user) Space.s40 else 0.dp, end = if (user) 0.dp else Space.s40),
+        horizontalAlignment = if (user) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         if (user) {
             val attachments = entry.attachments
             if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, MessageMenu.copyOnly, state, store)
             val marks = sentCommands(entry, bot, state, inThread = true)
-            if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu)) {
+            if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(Radius.bubble)).contextActions(items = menu)) {
                 UserText(entry.text, marks = marks) { agentRegistry(state, it) }
             }
             SendStatusLine(entry.status)
-        } else Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
+        } else Box(Modifier.clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleAgent)
             .contextActions(preview = { AgentText(entry.text, selectable = true) }, items = menu)) { AgentText(entry.text, selectable = false) }
     }
 }
@@ -370,19 +371,19 @@ private val unresolvedReported = mutableSetOf<String>()
     // A message that didn't go is deleted from its long-press menu, not from a button under it.
     val delete = { listOfNotNull(MenuItem("Delete", icon = "trash", destructive = true, action = discard).takeIf { send.status == SendStatus.Failed }) }
     val menu = { listOfNotNull(textCopyItem(context, send.text).takeIf { send.text.isNotEmpty() }) + delete() }
-    Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).padding(start = 56.dp),
-        horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (file in send.files) Text(file.name + " · " + formatBytes(file.size), Modifier.clip(RoundedRectangle(14.dp))
+    Column(Modifier.fillMaxWidth().padding(top = if (groupStart) Space.s12 else Space.s4).padding(start = Space.s40),
+        horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        for (file in send.files) Text(file.name + " · " + formatBytes(file.size), Modifier.clip(RoundedRectangle(Radius.l))
             .contextActions(enabled = send.status == SendStatus.Failed) { listOf(nameCopyItem(context, file.name)) + delete() }
-            .background(Palette.surface).padding(horizontal = 12.dp, vertical = 8.dp), style = Type.footnote, color = Palette.text)
-        if (send.text.isNotEmpty() || send.replyTo != null) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu)) {
+            .background(Palette.surface).padding(horizontal = Space.s12, vertical = Space.s8), style = Type.footnote, color = Palette.text)
+        if (send.text.isNotEmpty() || send.replyTo != null) Box(Modifier.clip(RoundedRectangle(Radius.bubble)).contextActions(items = menu)) {
             UserText(send.text, send.replyTo)
         }
         when (send.status) {
             SendStatus.Sending -> Text(state.uploadProgress[send.nonce]?.let { "Uploading files · $it%" } ?: "Sending…",
                 style = Type.caption2, color = Palette.tertiary)
             SendStatus.Delivering -> Text("Delivered to the computer", style = Type.caption2, color = Palette.tertiary)
-            SendStatus.Waiting, SendStatus.Held -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SendStatus.Waiting, SendStatus.Held -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                 Text("Waiting for the computer to come online", style = Type.caption2, color = Palette.tertiary)
                 Box(Modifier.clickable(role = Role.Button) { store.cancelQueued(send) }.semantics { contentDescription = "Don't send" }) {
                     Symbol("xmark.circle", size = 14.dp, tint = Palette.tertiary)
@@ -403,9 +404,9 @@ private val unresolvedReported = mutableSetOf<String>()
     val groupTask = entry.groupTask
     val menu = MessageMenu.of(entry, store, reply, selectText)
     val textMenu = { menu.textItems(textCopyItem(context, entry.text)) }
-    Column(Modifier.fillMaxWidth().padding(end = 40.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(end = Space.s40), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         // The message the bot answers (`reply_to`), above its bubble.
-        entry.replyTo?.let { quote -> QuoteLine(quote.text, Modifier.padding(horizontal = 16.dp), open = openQuote?.let { open -> { open(quote.id) } }) }
+        entry.replyTo?.let { quote -> QuoteLine(quote.text, Modifier.padding(horizontal = Space.s16), open = openQuote?.let { open -> { open(quote.id) } }) }
         // An artifact card or a message with files is that: the text is only the computer's fallback. A voice note
         // instead plays inside its bubble, over the message it captions.
         if (artifact != null) ArtifactCardView(artifact, entry.botId, state, store, Modifier.contextActions(reactions = menu.reactions,
@@ -416,7 +417,7 @@ private val unresolvedReported = mutableSetOf<String>()
             val busy = download is FileDownloadState.Downloading
             val save = { store.toggleFile(entry.id, entry.botId, voiceNote) }
             // Its Download follows Copy, as on desktop and iPhone.
-            Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
+            Box(Modifier.clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleAgent)
                 .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() },
                     preview = { VoiceNoteMessage(entry.text, voiceNote, player, download, save, selectable = true) },
                     items = { menu.textItems(textCopyItem(context, entry.text),
@@ -425,27 +426,27 @@ private val unresolvedReported = mutableSetOf<String>()
             }
         }
         // Each card holds its own menu: a picture's copies the picture.
-        else if (files.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        else if (files.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             for (file in files) FileDownloadCard(entry, file, menu, state, store)
         } else if (openGroupTask != null && groupTask != null) {
             val (head, summary) = groupTaskLines(groupTask, translator())
-            Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
+            Box(Modifier.clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleAgent)
                 .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus(); openGroupTask(groupTask) },
                     preview = { GroupTaskMessage(head, summary) }, items = textMenu)) {
                 GroupTaskMessage(head, summary)
             }
-        } else if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
+        } else if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleAgent)
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { AgentText(entry.text, selectable = true) }, items = textMenu)) {
             AgentText(entry.text, selectable = false, foldable = entry.data["foldable"] == JsonPrimitive(true))
         }
-        WorkThreadLine(entry, Modifier.padding(start = 4.dp))
+        WorkThreadLine(entry, Modifier.padding(start = Space.s4))
     }
 }
 
 /** A member's line in a group about a task it started there ([GroupTask]): how the task stands, and what it reported under it. */
 @Composable private fun GroupTaskMessage(head: String, summary: String?) {
-    Column(Modifier.background(Palette.bubbleAgent).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.background(Palette.bubbleAgent).padding(horizontal = Space.s16, vertical = Space.s10), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Symbol("checklist", size = 15.dp, tint = Palette.text)
             Text(head, style = Type.body, color = Palette.text)
         }
@@ -465,8 +466,8 @@ private val unresolvedReported = mutableSetOf<String>()
     val busy = download is FileDownloadState.Downloading
     val caption = detail(file, download, audio, translate)
     val play = { scope.launch { audio.toggle() }; Unit }
-    Column(Modifier.background(Palette.bubbleAgent).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.background(Palette.bubbleAgent).padding(horizontal = Space.s16, vertical = Space.s10),
+        verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Row(Modifier.fillMaxWidth().clearAndSetSemantics {
             contentDescription = "${translate("Voice note")}, $caption"
             audioSeek(audio)
@@ -474,7 +475,7 @@ private val unresolvedReported = mutableSetOf<String>()
                 CustomAccessibilityAction(translate(if (audio.phase == AudioPhase.Playing) "Pause" else "Play")) { play(); true },
                 CustomAccessibilityAction(translate(if (busy) "Cancel download" else "Download")) { save(); true })
             onClick(label = translate(if (audio.phase == AudioPhase.Playing) "Pause" else "Play")) { play(); true }
-        }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
             SharedAudioButton(audio, play)
             if (audio.duration > 0.0) AudioProgress(audio, Modifier.weight(1f))
             // Steady digits, so the bar's end doesn't move as the clock runs.
@@ -492,7 +493,7 @@ private val unresolvedReported = mutableSetOf<String>()
 @Composable private fun AgentText(text: String, selectable: Boolean, foldable: Boolean = false) {
     var unfolded by remember { mutableStateOf(false) }
     val words = @Composable { MarkdownText(text, selectable) }
-    Box(Modifier.background(Palette.bubbleAgent).padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Box(Modifier.background(Palette.bubbleAgent).padding(horizontal = Space.s16, vertical = Space.s10)) {
         if (foldable) MessageFold(unfolded, toggle = { unfolded = !unfolded }, content = words) else words()
     }
 }
@@ -504,21 +505,21 @@ private val unresolvedReported = mutableSetOf<String>()
     val theirs = entry.botReactions.mapValues { (_, ids) -> ids.mapNotNull { id -> state.bots.firstOrNull { it.id == id } } }
         .filterValues { it.isNotEmpty() }
     if (mine.isEmpty() && theirs.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         for (emoji in mine) {
             val (source, pressed) = rememberPress()
             Text(emoji, Modifier.pressScale(pressed).clip(Capsule()).background(Palette.surface)
                 .clickable(source, null, role = Role.Button) { store.command("react", body("entryId" to entry.id, "emoji" to emoji), "react:" + entry.id) }
                 .semantics { contentDescription = "Remove reaction $emoji" }
-                .padding(horizontal = 8.dp, vertical = 3.dp), style = Type.system(15f))
+                .padding(horizontal = Space.s8, vertical = Space.s4), style = Type.subheadline)
         }
         for ((emoji, bots) in theirs) {
             Row(Modifier.clip(Capsule()).background(Palette.surface)
                 .clearAndSetSemantics { contentDescription = "${bots.joinToString { it.name }} reacted $emoji" }
-                .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(emoji, style = Type.system(15f))
-                Row(horizontalArrangement = Arrangement.spacedBy((-5).dp)) {
+                .padding(horizontal = Space.s8, vertical = Space.s4), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+                Text(emoji, style = Type.subheadline)
+                Row(horizontalArrangement = Arrangement.spacedBy(-Space.s4)) {
                     for (bot in bots.take(3)) CharacterAvatar(bot.avatarShape, bot.avatarColor, 16.dp, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
                 }
             }
@@ -535,12 +536,12 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
  *  has a retry button. [runs] runs in a row share one line. */
 @Composable internal fun RoutineNotice(entry: Entry, runs: Int, retrying: Boolean, retry: () -> Unit, open: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        horizontalArrangement = Arrangement.spacedBy(Space.s8, Alignment.CenterHorizontally)) {
         Row(Modifier.plainButton(action = {
             Analytics.capture(AnalyticsEvent.RoutineNoticeOpened(runs))
             open()
-        }).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        }).padding(vertical = Space.s10), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Symbol("clock.arrow.circlepath", size = 15.dp, tint = Palette.secondary)
             Text(tr(entry.text.ifEmpty { "Routine" }), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
             if (runs > 1) Text("($runs)", style = Type.footnote.monospacedDigit, color = Palette.tertiary)
@@ -555,7 +556,7 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
 /** Where the user started a new session: the messages above it stay in sight, but the agent heard none of them (iOS
  *  `SessionDivider`). */
 @Composable private fun SessionDivider(text: String) {
-    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(Space.s10),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).height(1.dp).background(Palette.border))
         Text(tr(text), style = Type.footnote, color = Palette.tertiary)
@@ -577,13 +578,13 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
     when {
         length.isNotEmpty() -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Symbol("waveform", size = 15.dp, tint = Palette.secondary)
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(Space.s6))
             Text(text + length, style = Type.footnote.monospacedDigit, color = Palette.secondary)
         }
-        entry.data.text("style") == "error" -> Row(Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp))
-            .background(Palette.danger.copy(alpha = 0.12f)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        entry.data.text("style") == "error" -> Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.m))
+            .background(Palette.dangerTint).padding(Space.s12), horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             Symbol("exclamationmark.triangle.fill", size = 16.dp, tint = Palette.danger)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                 SelectionContainer { Text(tr(text), style = Type.footnote, color = Palette.text) }
                 WorkThreadLine(entry)
                 resend?.let { ResendLine(it, resendCancel) }
@@ -593,15 +594,15 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
         }
         modelFallback != null -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Symbol("arrow.turn.down.right", size = 13.dp, tint = Palette.secondary)
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(Space.s6))
             Text(modelFallback.phrase.let { fill(tr(it.key), it.values) }, style = Type.footnote, color = Palette.secondary)
         }
         entry.data["continueChain"]?.jsonPrimitive?.booleanOrNull == true -> Column(Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s8)) {
             Text(tr(text), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
             if (continuing) Spinner(14.dp) else SecondaryButton("Continue", action = continueChain)
         }
-        else -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        else -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s8)) {
             Text(tr(text), Modifier.fillMaxWidth(), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
             resend?.let { ResendLine(it, resendCancel) }
         }
@@ -617,7 +618,7 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
         ResendState.Sent -> fill(tr("Resent at {time}"), "time" to time)
         ResendState.Cancelled -> tr("Resend cancelled")
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Symbol("clock.arrow.circlepath", size = 14.dp, tint = Palette.secondary)
         Text(line, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
         if (resend.state == ResendState.Pending) { if (cancel.busy) Spinner(14.dp) else SecondaryButton("Cancel", action = cancel.cancel) }
@@ -628,7 +629,7 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 @Composable private fun AgentSwitchLine(text: String, carried: String?) {
     val label: @Composable RowScope.() -> Unit = {
         Symbol("arrow.turn.down.right", size = 13.dp, tint = Palette.secondary)
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(Space.s6))
         Text(text, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
     }
     var expanded by remember { mutableStateOf(false) }
@@ -639,7 +640,7 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 /** What an agent taking over was told, unfolded under its line. */
 @Composable internal fun CarriedText(text: String) {
     SelectionContainer {
-        Text(text, Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp)).background(Palette.bubbleAgent).padding(12.dp),
+        Text(text, Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.m)).background(Palette.bubbleAgent).padding(Space.s12),
             style = Type.footnote, color = Palette.secondary)
     }
 }
@@ -655,11 +656,11 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
     val state = tr(if (open) "Expanded" else "Collapsed")
     val toggle = if (!details) Modifier
         else Modifier.clickable(role = Role.Button, onClickLabel = action) { expanded = !expanded }.semantics { stateDescription = state }
-    Column(Modifier.fillMaxWidth().padding(top = 6.dp, end = 40.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = Space.s6, end = Space.s40)) {
         Column(Modifier.then(if (open) Modifier.fillMaxWidth() else Modifier).animateContentSize(Motion.layoutSize)
-            .clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            .clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleAgent).padding(horizontal = Space.s16, vertical = Space.s12)) {
             Row(Modifier.then(if (open) Modifier.fillMaxWidth() else Modifier).then(toggle),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 ThinkingOrb(if (needs) ThinkingOrbState.Listening else ThinkingOrbState.Working, 16.dp, if (needs) Palette.warning else Palette.secondary)
                 Text(tr(bot.activity.ifEmpty { "Working…" }), Modifier.weight(1f, fill = open), style = Type.subheadline,
                     color = if (needs) Palette.warning else Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -684,7 +685,7 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
         withFrameNanos {}
         scroll.scrollTo(scroll.maxValue)
     }
-    Column(Modifier.padding(top = 12.dp).heightIn(max = 280.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.padding(top = Space.s12).heightIn(max = 280.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         if (steps.isEmpty()) Text(tr("Nothing yet."), style = Type.body, color = Palette.tertiary)
         for ((entry, depth) in nestedSteps(steps)) key(entry.id) { Box(Modifier.nested(depth)) { StepRow(entry) } }
     }
@@ -706,8 +707,8 @@ internal fun timerText(millis: Long): String {
 /** The start of an empty chat: who the bot is and how it works. */
 @Composable internal fun IntroCard(bot: Bot, state: AppState) {
     val members = bot.memberBots(state.bots)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.s24).padding(top = Space.s40), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.s12)) {
         BotAvatar(bot, state.bots, 72.dp)
         Text(bot.name, style = Type.title2.semibold, color = Palette.text)
         val lines = if (bot.kind == "group") listOfNotNull(
@@ -719,7 +720,7 @@ internal fun timerText(millis: Long): String {
         for (line in lines) Text(line, style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
         Text(if (bot.kind == "group") "Everyone answers in turn. @mention a bot to ask just that one."
             else "Tell it what you need. You'll get a notification when it's done or needs you.",
-            Modifier.padding(top = 4.dp), style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
+            Modifier.padding(top = Space.s4), style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
     }
 }
 

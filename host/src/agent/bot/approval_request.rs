@@ -8,7 +8,7 @@ use super::updates::permission_card;
 use codync_agent::acp::Permission;
 use codync_agent::events::{ToolCall, ToolContent};
 use codync_network::Access;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 /// The approval card of a request that is on no entry of the bot's own (a side agent's, `chat::side`): its data, and
 /// whether some of the request didn't fit.
@@ -19,40 +19,42 @@ pub(crate) fn card(permission: &Permission, title: &str, cwd: &str, held: Access
     (card, cut)
 }
 
-/// Completes `card` with the request of `tool`: its own text (`detail`), each file's change (`diffs`) and its arguments
-/// (`input`), without what another part already says. What the agent left out of the request comes from the entry of the
-/// `running` call. Whether some of it didn't fit.
+/// Completes `card` with the request of `tool`: its own text (`detail`), each file's change (`diffs`) and its whole
+/// `arguments` without what another part already says (its `input` stays a step's, which older apps read). What the
+/// agent left out of the request comes from the entry of the `running` call. Whether some of it didn't fit.
 pub(super) fn complete(card: &mut Value, tool: &ToolCall, running: Option<&Value>) -> bool {
     if calls(card, "chat", Some("report_conclusion")) {
         return false;
     }
     let mut shown = json!({"output": "", "diffs": []});
     let mut cut = merge_tool_content(&mut shown, tool.content.as_deref(), tool_input::MAX_CARD);
-    let from_entry = |key: &str| running.map(|r| r[key].clone()).unwrap_or_default();
-    if shown["diffs"].as_array().is_none_or(Vec::is_empty) && from_entry("diffs").is_array() {
-        shown["diffs"] = from_entry("diffs");
+    let from_entry = |key: &str| running.map(|entry| &entry[key]);
+    if shown["diffs"].as_array().is_none_or(Vec::is_empty)
+        && let Some(diffs) = from_entry("diffs").filter(|diffs| diffs.is_array())
+    {
+        shown["diffs"] = diffs.clone();
     }
     let (input, input_cut) = match &tool.input {
         Some(input) => tool_input::whole(input),
-        None => (Some(from_entry("input")).filter(|input| !input.is_null()), false),
+        None => (from_entry("input").filter(|input| !input.is_null()).cloned(), false),
     };
     cut |= input_cut;
     let input = input.map(|input| without_shown(input, card["command"].as_str(), tool, &shown["diffs"]));
     let detail = shown["output"].as_str().unwrap_or_default();
     card["detail"] = if input.as_ref().is_some_and(|input| repeats(detail, input)) { "" } else { detail }.into();
     card["diffs"] = shown["diffs"].take();
-    if let Some(map) = card.as_object_mut() {
-        match input.filter(|input| input.as_object().is_none_or(|input| !input.is_empty())) {
-            Some(input) => map.insert("input".into(), input),
-            None => map.remove("input"),
-        };
-    }
+    // Set also with nothing more to say, so the apps don't fall back to `input`.
+    card["arguments"] = match input {
+        Some(input) if input.is_object() => input,
+        Some(input) => json!({"input": input}),
+        None => json!({}),
+    };
     cut
 }
 
 /// The arguments that say more than the command and the changes on the card.
 fn without_shown(input: Value, command: Option<&str>, tool: &ToolCall, diffs: &Value) -> Value {
-    let Value::Object(map) = input else { return input };
+    let Value::Object(mut map) = input else { return input };
     let shown = |value: &str| {
         command == Some(value)
             || diffs.as_array().into_iter().flatten().any(|d| d["path"] == value)
@@ -60,15 +62,15 @@ fn without_shown(input: Value, command: Option<&str>, tool: &ToolCall, diffs: &V
                 matches!(item, ToolContent::Diff { old_text, new_text, .. } if value == old_text || value == new_text)
             })
     };
-    let words = |value: &Value| match value {
-        Value::String(text) => Some(text.clone()),
+    map.retain(|_, value| match value {
+        Value::String(text) => !shown(text),
         // A command as its words (`Permission::parse` joins them).
-        Value::Array(words) => words.iter().map(Value::as_str).collect::<Option<Vec<_>>>().map(|words| words.join(" ")),
-        _ => None,
-    };
-    Value::Object(
-        map.into_iter().filter(|(_, value)| !words(value).is_some_and(|text| shown(&text))).collect::<Map<_, _>>(),
-    )
+        Value::Array(words) => {
+            !words.iter().map(Value::as_str).collect::<Option<Vec<_>>>().is_some_and(|words| shown(&words.join(" ")))
+        }
+        _ => true,
+    });
+    Value::Object(map)
 }
 
 /// Whether the request's own text only says its arguments again: as their JSON, fenced or not, or one of them.
@@ -106,7 +108,7 @@ mod tests {
         );
         assert_eq!(card["command"], command);
         assert_eq!(card["diffs"][0]["patch"].as_str().expect("a patch").lines().count(), 1000);
-        assert_eq!(card["input"], json!({"timeout": 5}), "the command is on the card already");
+        assert_eq!(card["arguments"], json!({"timeout": 5}), "the command is on the card already");
         assert!(!cut);
     }
 
@@ -132,19 +134,23 @@ mod tests {
                 "content": [{"type": "diff", "path": "/a", "oldText": "x\n", "newText": "y\n"}]}),
             None,
         );
-        assert_eq!(card["input"], json!({"replace_all": true}));
+        assert_eq!(card["arguments"], json!({"replace_all": true}));
+        let (card, _) = asked(&json!({"toolCallId": "t", "rawInput": "a sentence"}), None);
+        assert_eq!(card["arguments"], json!({"input": "a sentence"}), "arguments of no name still show");
+        let (card, _) = asked(&json!({"toolCallId": "t", "kind": "execute", "rawInput": {"command": "ls"}}), None);
+        assert_eq!(card["arguments"], json!({}), "set with nothing more to say: the apps don't fall back to `input`");
         let text = |text: &str| json!([{"type": "content", "content": {"type": "text", "text": text}}]);
         let (card, _) = asked(
             &json!({"toolCallId": "t", "kind": "execute", "content": text("Run the tests"),
                 "rawInput": {"command": "npm test", "description": "Run the tests"}}),
             None,
         );
-        assert_eq!((&card["detail"], &card["input"]), (&json!(""), &json!({"description": "Run the tests"})));
+        assert_eq!((&card["detail"], &card["arguments"]), (&json!(""), &json!({"description": "Run the tests"})));
         let (card, _) = asked(
             &json!({"toolCallId": "t", "rawInput": {"title": "Fix"}, "content": text("```json\n{\"title\": \"Fix\"}\n```")}),
             None,
         );
-        assert_eq!((&card["detail"], &card["input"]), (&json!(""), &json!({"title": "Fix"})));
+        assert_eq!((&card["detail"], &card["arguments"]), (&json!(""), &json!({"title": "Fix"})));
         let (card, _) = asked(
             &json!({"toolCallId": "t", "rawInput": {"title": "Fix"}, "content": text("Needs the network")}),
             None,
@@ -158,6 +164,6 @@ mod tests {
             "input": {"path": "a.txt", "mode": "fast"}});
         let (card, _) = asked(&json!({"toolCallId": "t", "kind": "edit"}), Some(&running));
         assert_eq!(card["diffs"], running["diffs"]);
-        assert_eq!(card["input"], json!({"mode": "fast"}));
+        assert_eq!(card["arguments"], json!({"mode": "fast"}));
     }
 }

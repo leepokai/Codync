@@ -92,9 +92,9 @@ internal fun openAppSettings(context: android.content.Context) =
             }
             RoundButton("Call settings", "gearshape") { settings = true }
             RoundButton(if (voice.muted) "Unmute" else "Mute", if (voice.muted) "mic.slash" else "mic", on = voice.muted, action = store::muteVoice)
-            Box(Modifier.size(46.dp).clip(Capsule()).background(Palette.danger).plainButton { store.endVoice() }
+            Box(Modifier.size(46.dp).clip(Capsule()).background(Palette.dangerFill).plainButton { store.endVoice() }
                 .semantics { contentDescription = "End call" }, contentAlignment = Alignment.Center) {
-                Symbol("xmark", size = 18.dp, tint = Color.White)
+                Symbol("xmark", size = 18.dp, tint = Palette.onDanger)
             }
         }
         voice.searchResult?.let { CallSearchView(it) }

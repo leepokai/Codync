@@ -127,7 +127,7 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
     val chosen = bot.dreamModels?.get(backend.id)
     val options = listOf("" to cheapestLabel(backend, catalog)) + listed.map { it.id to it.label } +
         listOfNotNull(chosen?.takeIf { c -> listed.none { it.id == c } }?.let { it to it })
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         AgentIcon(agentRegistry(state, backend.id), 18.dp)
         Text(backend.name, Modifier.weight(1f), style = Type.body, color = Palette.text)
         ChoicePicker(chosen ?: "", options, { id ->
@@ -138,7 +138,7 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
 }
 
 @Composable private fun SettingRow(title: String, picker: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Text(tr(title), Modifier.weight(1f), style = Type.body, color = Palette.text)
         picker()
     }

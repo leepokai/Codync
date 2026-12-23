@@ -16,7 +16,7 @@ struct AgentMcpGroup: View {
 
     var body: some View {
         if !servers.isEmpty || empty != nil {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Space.s8) {
                 Text(L10n.tr(title)).font(.caption.weight(.semibold)).foregroundStyle(Palette.secondary)
                 if servers.isEmpty, let empty {
                     Text(L10n.tr(empty)).font(.subheadline).foregroundStyle(Palette.tertiary)
@@ -26,7 +26,7 @@ struct AgentMcpGroup: View {
                     Button {
                         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { showsAll.toggle() }
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: Space.s4) {
                             Text(showsAll ? L10n.tr("Show less") : L10n.fill(L10n.tr("+ {count} more"), ["count": "\(servers.count - Self.shown)"]))
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 10, weight: .semibold))
@@ -44,15 +44,15 @@ struct AgentMcpGroup: View {
 
     private func row(_ server: AgentMcpServer) -> some View {
         let reason = server.reason.flatMap { $0.isEmpty ? nil : $0 }
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
+        return VStack(alignment: .leading, spacing: Space.s4) {
+            HStack(spacing: Space.s8) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(verbatim: server.name).font(.subheadline).foregroundStyle(Palette.text).lineLimit(1)
                     if !server.detail.isEmpty {
                         Text(verbatim: server.detail).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1)
                     }
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 Text(L10n.tr(server.state.label)).font(.subheadline).foregroundStyle(server.state.ink).lineLimit(1)
             }
             if let reason, opened == server.id {
@@ -93,7 +93,7 @@ struct AgentMcpSkeleton: View {
     @State private var dim = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s12) {
             ForEach(0..<3, id: \.self) { _ in
                 HStack {
                     Capsule().frame(width: 130, height: 10)

@@ -11,7 +11,7 @@ export type Tone = 'text' | 'secondary' | 'tertiary' | 'danger' | 'attention' | 
  */
 export function Text({ as = 'span', size, weight, mono = false, tone, truncate = false, lines, grow = false, tabular = false, className, style, children, ref, ...rest }: {
   as?: 'span' | 'div' | 'h2' | 'h3'
-  size?: TextStyleName | number
+  size?: TextStyleName
   weight?: Weight
   mono?: boolean
   tone?: Tone

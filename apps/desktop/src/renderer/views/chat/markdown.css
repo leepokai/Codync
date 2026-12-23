@@ -16,18 +16,18 @@
 }
 /* None above the first line or below the last: the negative margins take the half-leading back. */
 .md-spaced {
-  margin: calc(-2px * var(--md-scale)) 0;
+  margin: calc(-1 * var(--space-2) * var(--md-scale)) 0;
 }
 .md-heading-1 {
-  font-size: calc(15px * var(--md-scale));
+  font-size: var(--md-heading-1);
   font-weight: 700;
 }
 .md-heading-2 {
-  font-size: calc(13px * var(--md-scale));
+  font-size: var(--md-heading-2);
   font-weight: 600;
 }
 .md-heading-3 {
-  font-size: calc(11px * var(--md-scale));
+  font-size: var(--md-heading-3);
   font-weight: 700;
 }
 .md-marker {
@@ -39,7 +39,7 @@
 }
 .md-quote {
   color: var(--secondary);
-  padding-left: 10px;
+  padding-left: var(--space-10);
   box-shadow: inset 3px 0 0 var(--border);
 }
 .md-table-scroll {
@@ -47,22 +47,22 @@
 }
 .md-table {
   display: grid;
-  column-gap: 16px;
-  row-gap: 7px;
+  column-gap: var(--space-16);
+  row-gap: var(--space-8);
   color: var(--text);
-  padding: 2px 0;
+  padding: var(--space-2) 0;
   width: max-content;
 }
 .md-code {
   background: var(--code-background);
-  border-radius: 8px;
+  border-radius: var(--radius-s);
   overflow-x: auto;
 }
 .md-code-text {
   margin: 0;
-  padding: 10px;
+  padding: var(--space-10);
   font-family: var(--mono);
-  font-size: calc(10px * var(--md-scale));
+  font-size: var(--md-code);
   color: var(--text);
   width: max-content;
 }
@@ -70,7 +70,7 @@
 /* Inline styling. */
 .md-code-span {
   font-family: var(--mono);
-  background: rgba(var(--text-rgb), 0.08);
+  background: var(--field);
 }
 .md-link {
   color: var(--accent);
@@ -82,5 +82,5 @@
   font-weight: 600;
 }
 .md-rule {
-  margin: 4px 0;
+  margin: var(--space-4) 0;
 }

@@ -10,7 +10,7 @@ struct RecordingPill: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s6) {
             if dictation.transcribing {
                 Spinner(size: 14)
                     .frame(width: height - 8, height: height - 8)
@@ -36,8 +36,8 @@ struct RecordingPill: View {
                     .accessibilityLabel("Listening")
             }
         }
-        .padding(.leading, 4)
-        .padding(.trailing, 10)
+        .padding(.leading, Space.s4)
+        .padding(.trailing, Space.s10)
         .frame(height: height)
         .background(Palette.bubbleAgent, in: Capsule())
     }

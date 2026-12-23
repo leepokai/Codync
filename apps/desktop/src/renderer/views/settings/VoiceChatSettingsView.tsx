@@ -341,7 +341,7 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
       )}
       <Reveal show={result !== null}>
         {result ? (
-          <HStack as="span" gap={5} className={`settings-key-result ${result.ok ? '' : 'failed'}`}>
+          <HStack as="span" gap={6} className={`settings-key-result ${result.ok ? '' : 'failed'}`}>
             <Icon name={result.ok ? 'checkmark.circle.fill' : 'exclamationmark.circle.fill'} size={10} />
             {result.text}
           </HStack>

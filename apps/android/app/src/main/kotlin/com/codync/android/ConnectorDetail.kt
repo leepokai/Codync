@@ -172,7 +172,7 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
             ConnectionSection(head, detail, busy != null, error)
             AnimatedVisibility(settingUp && (installed == null || failed), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
                 exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-                Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s32)) {
                     if (item.options.size > 1) RunsSection(item, optionId, host) { optionId = it; values = emptyMap() }
                     if (option != null && option.inputs.isNotEmpty() && option.missing == null) {
                         SetupSection(option, values, host) { name, value -> values = values + (name to value) }
@@ -180,7 +180,7 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().padding(start = Space.s20, end = Space.s20, top = Space.s12, bottom = Space.s20), contentAlignment = Alignment.Center) {
             if (disconnects) SecondaryButton("Disconnect", Modifier.widthIn(min = 160.dp), enabled = busy == null) { disconnecting = true }
             else PrimaryButton("Connect", Modifier.widthIn(min = 160.dp), enabled = busy == null && !blocked, action = ::connect)
         }
@@ -193,8 +193,8 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
 
 /** The connector's logo, name and what it does, centered over the card. */
 @Composable private fun Hero(item: MarketConnector) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.s16).padding(top = Space.s4), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         ServiceLogo(item.website, item.title, item.name, 72.dp)
         Text(item.title, style = Type.title2.semibold, color = Palette.text, textAlign = TextAlign.Center)
         item.description?.takeIf { it.isNotBlank() }?.let {
@@ -209,8 +209,8 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
 @Composable private fun ConnectionSection(head: String, detail: String, busy: Boolean, error: String?) {
     CardSection("Connection") {
         row {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(head, style = Type.body.medium, color = Palette.text)
                     Text(detail, style = Type.callout, color = Palette.secondary)
                 }

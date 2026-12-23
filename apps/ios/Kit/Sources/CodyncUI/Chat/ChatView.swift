@@ -69,12 +69,12 @@ public struct ChatView: View {
         .environment(\.ledTo, conversationAnchor)
         .background(Palette.background)
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 6) {
+            VStack(spacing: Space.s6) {
                 if let mismatch = model.mismatch {
                     // Nothing sent now could be read on the other side.
                     UpdateNeededCard(store: model, mismatch: mismatch)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 8)
+                        .padding(.horizontal, Space.s16)
+                        .padding(.bottom, Space.s8)
                         .transition(.opacity)
                 } else {
                     if !work.isIdle {
@@ -93,7 +93,7 @@ public struct ChatView: View {
         }
         // Grok Bot's call: a bar floating over the chat, which stays readable and usable.
         .overlay(alignment: .top) {
-            VStack(spacing: 8) {
+            VStack(spacing: Space.s8) {
                 if calling {
                     CallView(botId: botId, isSpeaking: $callSpeaking, interrupt: $interruptCall) {
                         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { calling = false }
@@ -107,7 +107,7 @@ public struct ChatView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
-            .padding(.top, 4)
+            .padding(.top, Space.s4)
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: calling)
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: find == nil)
@@ -291,7 +291,7 @@ public struct ChatView: View {
             TimeSeparator(date: date)
         case .requests(let entries):
             RequestRun(entries: entries, hostName: model.hostName)
-                .padding(.top, 4)
+                .padding(.top, Space.s4)
         case .conversation(let entries):
             ConversationCapsuleRow(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns(let e, let routine, let count):
@@ -328,7 +328,7 @@ public struct ChatView: View {
     // MARK: chrome
 
     var connectionSubtitle: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s6) {
             Group {
                 if model.shownConnection == .connecting {
                     Spinner(size: 8)
@@ -338,7 +338,7 @@ public struct ChatView: View {
             }
             .frame(width: 12)
             .accessibilityHidden(true)
-            HStack(spacing: 3) {
+            HStack(spacing: Space.s4) {
                 Text(L10n.tr(model.connectionLabel))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -352,7 +352,7 @@ public struct ChatView: View {
                 }
             }
         }
-        .font(.system(size: 10, weight: .medium))
+        .font(.mini.weight(.medium))
         .foregroundStyle(Palette.secondary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([model.hostName, L10n.tr(connectionDescription), devServerLabel].compactMap(\.self).joined(separator: ", "))
@@ -403,7 +403,7 @@ public struct ChatView: View {
     private var sides: [ConversationSide]? { bot?.sides { model.bots[$0]?.name } }
 
     var title: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: Space.s8) {
             Group {
                 if let sides {
                     ConversationTitle(sides: sides)
@@ -415,10 +415,11 @@ public struct ChatView: View {
                     Text(bot?.name ?? "").lineLimit(1)
                 }
             }
-            .font(.system(size: 13, weight: .semibold))
+            .font(.footnote.weight(.semibold))
             .foregroundStyle(Palette.text)
             if let level = bot?.conversation?.level.flatMap(HeldLevel.init) { HeldLevelMark(level: level).font(.caption).fixedSize() }
         }
+        .fixedTextSize()
     }
 
     /// The title in one piece: a conversation's two sides, or the name.
@@ -555,7 +556,7 @@ struct GroupIntroCard: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Space.s12) {
             GroupAvatar(members: model.members(of: group), size: 72)
             Text(group.name).font(.title2.weight(.semibold)).foregroundStyle(Palette.text)
             let names = model.members(of: group).map(\.name)
@@ -575,10 +576,10 @@ struct GroupIntroCard: View {
                 .font(.subheadline)
                 .foregroundStyle(Palette.secondary)
                 .multilineTextAlignment(.center)
-                .padding(.top, 4)
+                .padding(.top, Space.s4)
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, Space.s24)
     }
 }
 
@@ -587,7 +588,7 @@ struct IntroCard: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Space.s12) {
             CharacterAvatar(bot: bot, size: 72)
             Text(bot.name).font(.title2.weight(.semibold)).foregroundStyle(Palette.text)
             Text(bot.managedWorkspace
@@ -606,10 +607,10 @@ struct IntroCard: View {
                 .font(.subheadline)
                 .foregroundStyle(Palette.secondary)
                 .multilineTextAlignment(.center)
-                .padding(.top, 4)
+                .padding(.top, Space.s4)
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, Space.s24)
     }
 }
 
@@ -640,7 +641,7 @@ extension ChatView {
             rows.append(ConversationRow("earlier") {
                 Spinner(size: 14)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
+                    .padding(.vertical, Space.s14)
                     .accessibilityLabel("Loading earlier messages")
                     // A chat shorter than the screen never scrolls, so showing the row is the trigger; while it stays
                     // in sight (a page of rows the chat hides, such as routines' run lines) it keeps paging.
@@ -650,13 +651,13 @@ extension ChatView {
         }
         if items.isEmpty, let bot, !bot.isConversation {
             rows.append(ConversationRow("intro") {
-                if bot.isGroup { GroupIntroCard(group: bot).padding(.top, 40) } else { IntroCard(bot: bot).padding(.top, 40) }
+                if bot.isGroup { GroupIntroCard(group: bot).padding(.top, Space.s40) } else { IntroCard(bot: bot).padding(.top, Space.s40) }
             })
         }
         rows += items.map { item in
             ConversationRow(item.id, isUserMessage: item.isUserMessage) {
                 row(item)
-                    .background(shown?.id == item.id ? Palette.attention.opacity(0.18) : .clear)
+                    .background(shown?.id == item.id ? Palette.findMatch : .clear)
                     .accessibilityAddTraits(shown?.id == item.id ? .isSelected : [])
             }
         }
@@ -666,7 +667,7 @@ extension ChatView {
                 // Each turn starts folded.
                 WorkingIndicator(bot: bot, steps: Entry.workingSteps(model.chat(botId)))
                     .id(bot.startedAt)
-                    .padding(.top, 6)
+                    .padding(.top, Space.s6)
             })
         }
         // Pull to refresh reconnects, like Reconnect in the computer menu, until the link is back.

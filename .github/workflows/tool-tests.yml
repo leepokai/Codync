@@ -55,6 +55,10 @@ jobs:
       - name: No images or videos added outside the asset folders
         if: github.base_ref == 'dev'
         run: node tools/media-check.mjs --range HEAD^1 HEAD^2
+      # Every PR adding a line to the same list conflicted with the others. The merge commit's first parent is dev.
+      - name: Store notes stay in the pull request's description
+        if: github.base_ref == 'dev'
+        run: python3 tools/store_release.py --unwritten HEAD^1
       # What the release's tag would send the App Store and Google Play. Only here, not on the pull requests into dev:
       # several add notes at once, and a file they made too long together would fail every other one.
       - name: Store notes within the stores' limits
@@ -62,7 +66,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh pr list --state merged --limit 200 --json body,mergeCommit > "$RUNNER_TEMP/prs.json"
+          gh pr list --state merged --limit 1000 --json body,mergeCommit > "$RUNNER_TEMP/prs.json"
           PRS="$RUNNER_TEMP/prs.json" python3 tools/store_release.py
       - name: Git hooks (ShellCheck)
         run: shellcheck -s sh .githooks/*

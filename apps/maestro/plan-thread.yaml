@@ -157,6 +157,13 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "Planning · Tidy the docs PLAN:save PLAN:ask"
           timeout: 20000
+      # Android can carry the chat keyboard into the thread, pushing "From the chat" above the viewport.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - hideKeyboard
+            - waitForAnimationToEnd
       - tapOn: "Planning · Tidy the docs PLAN:save PLAN:ask"
       - extendedWaitUntil:
           visible: "Planning · read only"

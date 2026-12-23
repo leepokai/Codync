@@ -1,8 +1,8 @@
 name: iOS e2e
 
-# The iPhone app's end-to-end tests on macOS runners (docs/guides/test-stack.md#phones-in-ci): every Maestro flow CI
+# The iPhone app's end-to-end tests on macOS runners (docs/guides/test-stack/phones-in-ci.md): every Maestro flow CI
 # can run on a simulator, and the reconnect test. Only on release pull requests (dev into main) and every night on dev:
-# a change developed on a Mac walks the iPhone on its own simulator (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os),
+# a change developed on a Mac walks the iPhone on its own simulator (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os),
 # so pull requests into dev don't wait for the account's few macOS runners. tools/pr-gate.py requires every simulator
 # shard and the reconnect test on a pull request into main. The nightly run is ios-e2e-nightly.yml, which calls this
 # file: a schedule only runs from the default branch (`main`), which doesn't have this file until the next release.

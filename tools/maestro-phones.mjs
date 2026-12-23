@@ -1,4 +1,4 @@
-// What a phone needs from maestro-run.mjs, by its kind (docs/guides/test-stack.md#phones-maestro): how Maestro reaches
+// What a phone needs from maestro-run.mjs, by its kind (docs/guides/test-stack/maestro.md): how Maestro reaches
 // that phone and no other, and what an iPhone simulator needs around flows that an Android emulator doesn't. A phone here
 // is {kind: 'ios' | 'android', id: its udid or adb serial, device: its name when it is the sandbox's own}.
 import { execFile } from 'node:child_process'

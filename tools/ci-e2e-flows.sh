@@ -17,7 +17,7 @@ export PROJECT_DIR ADD_DIR
 run() { node tools/maestro-run.mjs --ci --retries 1 "$@"; }
 if [ "$(uname)" = Darwin ]; then
   # Apple ends a virtual machine's push connection at once and the simulator opens the next, over ten a second, each with
-  # lines in its log: a third of what the machine did (docs/guides/test-stack.md#phones-in-ci). No flow waits for a real
+  # lines in its log: a third of what the machine did (docs/guides/test-stack/phones-in-ci.md). No flow waits for a real
   # push. Off, it stays off when the simulator is booted again; where that fails, the flows are only slower.
   for what in disable bootout; do xcrun simctl spawn booted launchctl "$what" user/foreground/com.apple.apsd || true; done
   # The app's stacks whenever Maestro's driver stops answering (main thread busy).

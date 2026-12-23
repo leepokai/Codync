@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the Maestro flows of some tags on a sandbox's phones, set up the way the flows need
-// (docs/guides/test-stack.md#phones-maestro):
+// (docs/guides/test-stack/maestro.md):
 //
 //   node tools/maestro-run.mjs --tags smoke,tasks [--phones ios,android | --devices "<udid>,<serial>"] [--dry-run]
 //   node tools/maestro-run.mjs --flows tasks.yaml,new-session.yaml   (those flows only, set up the same way)
@@ -9,7 +9,7 @@
 //   CI (.github/workflows/android-e2e.yml) adds: --all (every flow), --ci (leave out the flows whose header says
 //   `# maestro-run: not in CI`), --state clearing|keeping (only the flows that do or don't clear the app's state),
 //   --shard 2/6 (every sixth flow, from the second), --retries 1 (run the flows that failed once more),
-//   --repeat 3 (every flow that many times, for a burn-in: docs/guides/test-stack.md#burn-in),
+//   --repeat 3 (every flow that many times, for a burn-in: docs/guides/test-stack/burn-in.md),
 //   --results <file> (append each flow's outcome per attempt, a JSON line, for tools/ci-e2e-summary.mjs) and
 //   --not-run <why> (run nothing: note each flow as not run, and why, in the results, and exit 1).
 //
@@ -294,7 +294,7 @@ async function main() {
   const minutes = minuteLimit(values.minutes)
   const runs = repeated(planRuns(flows), values.repeat)
   const box = sandbox(values.name)
-  // By default the phone this computer covers; CI covers the other (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os).
+  // By default the phone this computer covers; CI covers the other (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os).
   const phones = values.devices ? list(values.devices).map(phoneOf) : sandboxPhones(box.name, list(values.phones ?? coveredPhone))
   if (!phones.length) throw new Error('No phone to run on: --phones and --devices take at least one.')
   if (values['dry-run']) {

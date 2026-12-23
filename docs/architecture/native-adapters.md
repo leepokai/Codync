@@ -97,5 +97,5 @@ which takes the host's 10 s.
 - Real CLIs without a login: point Claude Code at a scripted Anthropic Messages server (`ANTHROPIC_BASE_URL`,
   `ANTHROPIC_API_KEY`) and Codex at a provider of its own in `config.toml` (`wire_api = "responses"`), then drive
   `codync-host agent-native <harness> <cli>` as an ACP client, or a whole `codync-host serve` with a bot on that
-  harness. The daily [upstream check](../guides/test-stack.md#upstream-agents) does the same on aimock with the
+  harness. The daily [upstream check](../guides/test-stack/upstream-agents.md) does the same on aimock with the
   latest CLIs (`registry: false` rows `claude` and `codex`).

@@ -1,4 +1,4 @@
-// One Maestro process of maestro-run.mjs (docs/guides/test-stack.md#several-runs-at-once): what it needs to share nothing
+// One Maestro process of maestro-run.mjs (docs/guides/test-stack/maestro/several-runs.md): what it needs to share nothing
 // with those beside it, its run to the end, and the end of one that a killed runner left behind.
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'

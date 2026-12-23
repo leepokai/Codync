@@ -100,7 +100,7 @@ The R2, rate limit and Durable Object bindings of the Workers need no extra perm
 ## GitHub environment `agent-upstream`
 
 Read only by the last step of the `cursor` job of `agent-upstream.yml`, Cursor's one real turn in the upstream agent
-check ([real agents](../guides/test-stack.md#real-agents)); no other job has the environment, so none of the other
+check ([real agents](../guides/test-stack/real-agents/cursor.md)); no other job has the environment, so none of the other
 agents' CLIs runs beside the key. A fork's pull request gets no secrets and skips the job. Set with
 `gh secret set CURSOR_API_KEY --env agent-upstream`. Not in `.env.<env>`: CI is its only user.
 

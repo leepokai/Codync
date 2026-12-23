@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The Maestro our flows are written against: tools/maestro.json names its version and its release archive's checksum,
-// for this computer and for CI alike (docs/guides/dependency-updates.md#command-line-tools-we-download).
+// for this computer and for CI alike (docs/guides/dependency-updates/tools.md#command-line-tools-we-download).
 //
 //   node tools/maestro-install.mjs   prints the path of its `maestro`, downloaded from GitHub first when it isn't here
 //

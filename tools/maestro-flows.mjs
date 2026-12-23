@@ -1,5 +1,5 @@
 // The Maestro flows in apps/maestro: what each one's header asks for, which ones a run takes, and in what order
-// (docs/guides/test-stack.md#phones-maestro). maestro-run.mjs runs them.
+// (docs/guides/test-stack/maestro.md). maestro-run.mjs runs them.
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 

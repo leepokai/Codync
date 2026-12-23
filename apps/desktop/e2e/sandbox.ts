@@ -194,7 +194,7 @@ export async function connect(options: { timeout?: number } = {}): Promise<{ bro
 
 /**
  * On CI's burn-in, slows the app down while this connection is open: each repeat of a test takes the next rate of
- * CODYNC_E2E_CPU_THROTTLE ("1,2,4"), since a race only shows at some speeds (docs/guides/test-stack.md#burn-in). Not in
+ * CODYNC_E2E_CPU_THROTTLE ("1,2,4"), since a race only shows at some speeds (docs/guides/test-stack/burn-in.md). Not in
  * the run's global setup, which runs in no test.
  */
 async function slowDown(page: Page) {
@@ -357,7 +357,7 @@ export async function agents(page: Page) {
 /** Why a spec that needs a stand-in agent skips itself on Windows. */
 export const NO_STAND_INS = 'The stand-in agents are scripts: not on Windows.'
 
-/** Whether the sandbox host runs `agent` from a stand-in script (docs/guides/test-stack.md#stand-in-agents). */
+/** Whether the sandbox host runs `agent` from a stand-in script (docs/guides/test-stack/stand-ins.md). */
 export const isStandIn = (agent: Agent) => agent.path === join(standIns, agent.id)
 
 /** The agent `id`, which must be the sandbox's stand-in of that name: no real agent runs and no real account is touched. */

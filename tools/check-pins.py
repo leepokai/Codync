@@ -56,7 +56,7 @@ SWIFT_PACKAGE = re.compile(r'\.package\(\s*(?:name:\s*"[^"]*",\s*)?url:\s*"([^"]
 UPGRADE_PACKAGE = ("upgrade every pin of it to that version "
                    "(docs/guides/dependency-updates.md#swift-packages-in-appsprojectyml)")
 UPGRADE_TOOL = ("upgrade its version there, with its checksum when it has one "
-                "(docs/guides/dependency-updates.md#command-line-tools-we-download)")
+                "(docs/guides/dependency-updates/tools.md#command-line-tools-we-download)")
 
 
 @dataclass(frozen=True)
@@ -90,7 +90,7 @@ class Tool:
 
 
 SECURITY = ".github/workflows/security.yml"
-# What isn't here, and why: docs/guides/dependency-updates.md#command-line-tools-we-download.
+# What isn't here, and why: docs/guides/dependency-updates/tools.md#command-line-tools-we-download.
 TOOLS = (
     Tool("mobile-dev-inc/Maestro", "tools/maestro.json", r'"version": "([\d.]+)"', "cli-"),
     Tool("gitleaks/gitleaks", SECURITY, r"/gitleaks/releases/download/v([\d.]+)/"),

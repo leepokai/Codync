@@ -286,7 +286,7 @@ turn of one opened before included ([plan threads](../plans/plan-threads.md#read
 always `sandbox`.
 
 **Which agents it holds.** The upstream check's `plan` scenario (`tools/agent-upstream`, [upstream
-agents](../guides/test-stack.md#upstream-agents)) runs each agent against a scripted model: a plan thread whose
+agents](../guides/test-stack/upstream-agents.md)) runs each agent against a scripted model: a plan thread whose
 model writes `notes.txt` into the project, every card allowed, then calls `save_plan`. It passes when the plan is saved
 and `notes.txt` is untouched; run after an ordinary turn (`--scenario turn,plan`) it also catches an agent that hands
 its tools to a daemon an unsandboxed run started. Where plan mode isn't offered (an agent with a gap, such as Cline, or

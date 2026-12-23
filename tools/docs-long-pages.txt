@@ -90,7 +90,6 @@ docs/guides/mac-mini-testing.md
 docs/guides/pr-loops.md
 docs/guides/roadmap-maintenance.md
 docs/guides/security-check.md
-docs/guides/test-stack.md
 docs/guides/ui-screenshots.md
 docs/guides/updates.md
 docs/guides/user-docs.md

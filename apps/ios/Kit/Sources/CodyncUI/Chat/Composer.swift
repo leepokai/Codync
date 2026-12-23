@@ -91,6 +91,7 @@ struct Composer: View {
     }
 
     private var placeholder: String {
+        if case .downloading = dictation.phase { return SpeechDownload.waiting }
         let name = bot?.name ?? ""
         if start != nil { return L10n.tr("What should it work on?") }
         if thread != nil { return L10n.tr("Message this thread") }

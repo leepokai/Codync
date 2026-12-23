@@ -130,6 +130,17 @@ import Testing
     // Google Search adds whether it was on and how many answers used it, never the query.
     #expect(try json(.voiceCallQuality(.gemini, readyMs: 900, reconnects: 0, stuck: .none, failure: .none, searches: 2))
         == #"{"engine":"gemini","failure":"none","google_search":true,"ready_ms":900,"reconnects":0,"searches":2,"stuck":"none"}"#)
+    // On-device speech: `engine` only once a language was heard, `error` only when it failed; never the language or words.
+    #expect(try json(.onDeviceSpeech(.call, engine: "speech_transcriber", failure: nil))
+        == #"{"engine":"speech_transcriber","outcome":"done","use":"call"}"#)
+    #expect(try json(.onDeviceSpeech(.dictation, engine: nil, failure: "offline"))
+        == #"{"error":"offline","outcome":"failed","use":"dictation"}"#)
+    #expect(try json(.speechModelDownload(engine: "dictation_transcriber", .installed, seconds: 9))
+        == #"{"engine":"dictation_transcriber","outcome":"installed","seconds":9}"#)
+    #expect(try json(.speechModelDownload(engine: "speech_transcriber", .failed("download"), seconds: 30))
+        == #"{"engine":"speech_transcriber","error":"download","outcome":"failed","seconds":30}"#)
+    #expect(AnalyticsEvent.onDeviceSpeech(.call, engine: nil, failure: nil).name == "on_device_speech")
+    #expect(AnalyticsEvent.speechModelDownload(engine: "", .cancelled, seconds: 0).name == "speech_model_download")
     #expect(try json(.linkOpened(.installCommand)) == #"{"link":"install_command"}"#)
     #expect(try json(.linkOpened(.installLink)) == #"{"link":"install_link"}"#)
     #expect(try json(.onboardingStepViewed(.choose)) == #"{"step":"choose"}"#)

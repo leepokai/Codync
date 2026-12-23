@@ -47,7 +47,7 @@ clients) also updates `llms-intro.md`. Each page's canonical URL and `og:url` co
 | `agent-fallbacks` | The fallback chain | [agent fallbacks](../features/agent-fallback.md) |
 | `computer-use` | Remote screen, computer use | [remote screen](../features/remote-screen.md), [computer use](../features/computer-use.md) |
 | `other-computers` | A bot working on the user's other computers: grants, the Allow card, threads and the screen there | [remote computers](../features/remote-computers.md), [plan](../plans/remote-computers-and-groups.md) A.3–A.9 |
-| `voice` | Calls, dictation, engines and keys | [voice calls](../features/voice-call.md) |
+| `voice` | Calls, dictation, engines and keys | [voice calls](../features/voice-call.md), [on-device speech](../features/on-device-speech.md) |
 | `remote-access` | Relay, direct routes, pairing, accounts, reverse proxy, SSH computers | [remote protocol](../reference/remote-relay.md), [accounts and SSH](accounts-and-ssh.md) |
 | `codync-cloud` | Cloud computers on the user's own Boat, InstaBox or E2B account: keys and what Codync does with them, create, add a machine already there, sleep and wake, rename, snapshots, delete, add to the network | [Codync Cloud](../plans/codync-cloud.md), [cloud computer testing](cloud-computer-testing.md), `cloud/src/cloud-credentials.ts` |
 | `linux-servers` | Headless install, reaching it, firewall, approvals | [Linux servers](linux-servers.md) |

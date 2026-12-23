@@ -24,7 +24,7 @@ What you say on a call, and the bot's replies during it, don't fill up the chat.
 
 The bot remembers what matters from the call like from any conversation: its memory picks up what you said, not the voice's wording.
 
-On the iPhone, the first call asks for Microphone and Speech Recognition access. The call keeps going if you leave Codync for the Home Screen, and the bot's Live Activity on the Lock Screen and in the Dynamic Island shows the call, how long it has run and what the bot is doing while you talk, with buttons to mute or end the call without opening Codync.
+On the iPhone, the first call asks for Microphone access. The call keeps going if you leave Codync for the Home Screen, and the bot's Live Activity on the Lock Screen and in the Dynamic Island shows the call, how long it has run and what the bot is doing while you talk, with buttons to mute or end the call without opening Codync.
 
 On Android, the call's notification shows the same: the call's state and what the bot is working on, with Mute and End call.
 
@@ -53,12 +53,14 @@ Under **Engine**, pick one. The choice is kept on this device. Changed during a 
 
 ### On device
 
-- You speak in the language set under **Language** (by default, your device's first language).
+- You speak in the language set under **Language** (by default, your device's first language). Some older devices recognize fewer languages: if yours can't recognize the one you speak, the app says so; pick OpenAI or Gemini instead.
 - A pause ends what you said and sends it to the bot as part of the call. If the bot is busy, it's queued like any other message. Set the pause under **Send after a pause of** (1 s, 1.5 s or 2.5 s).
 - Each reply is read aloud in the language it's written in, skipping code blocks and formatting. Set **Reading speed** to Slower, Normal or Faster. The microphone pauses while a reply is read.
 - When the bot asks for approval or asks you to choose, the call tells you what it asks; answer it in the chat. When the question comes from a [thread](/docs/conversations#work), the call names its task. If it runs into a problem, the call tells you that too.
 - A reply that arrives while the call briefly loses its connection is read once it's back.
-- If speech recognition keeps failing, the call stops and asks you to check the microphone and speech recognition settings.
+- On the iPhone, and on a Mac with Apple silicon and macOS 26 or later, the first call or dictation in a language downloads its speech model once, usually in under a minute. The call bar (or the recording pill) shows how much is here, and nothing is heard until it's done; hang up, or press the pill's X, to stop the download. It needs an internet connection that one time. After that, speech is recognized without one.
+- On a Mac with an older macOS or with Intel, macOS may also ask you to allow Speech Recognition for Codync. If the app says Siri and Dictation are off, turn on **Dictation** in **System Settings → Keyboard**.
+- If speech recognition keeps failing, the call stops and says so. Try again, or pick OpenAI or Gemini.
 
 In the desktop app, on-device speech is available on macOS only. On Windows and Linux, calls use OpenAI or Gemini; without a key, the call asks you to add one in call settings.
 
@@ -101,7 +103,7 @@ The key is stored encrypted in Codync's vault on the computer (with the system k
 
 | You use | Your audio | Your key |
 | --- | --- | --- |
-| On device | Stays on your device. Only the recognized text goes to the computer, as a message. Apple's speech recognition may use Apple's servers when on-device recognition isn't available for your language. On Android, calls are always recognized on the phone; dictation uses the phone's speech service when the phone can't recognize your language itself, and that service may use its provider's servers (Google's on most phones). | Not needed |
+| On device | Stays on your device. Only the recognized text goes to the computer, as a message. The iPhone, and a Mac with Apple silicon and macOS 26 or later, always recognize it themselves; on an older macOS or a Mac with Intel, Apple's servers may be used when the Mac can't recognize your language itself. On Android, calls are always recognized on the phone; dictation uses the phone's speech service when the phone can't recognize your language itself, and that service may use its provider's servers (Google's on most phones). | Not needed |
 | Realtime | Streams directly between your device and the provider (OpenAI over WebRTC, Gemini over a WebSocket). It doesn't pass through your computer or the relay. The written transcript of the call is kept on your computer. | Stays on the computer, which gives your device a short-lived credential for each call |
 | Speech mode, or dictation with a provider | Recordings go to your computer over the encrypted connection, and the computer sends them to the provider, or to the [server of your own](#use-your-own-speech-server) you set for the OpenAI engine, with the names of the bots on the computer as spelling hints. The spoken replies come back the same way. | Stays on the computer, which sends it with each request |
 
@@ -117,12 +119,12 @@ While it listens, the microphone becomes a recording pill with a stop button, th
 
 The small arrow beside the microphone (**Dictation engine**) chooses **On device**, **OpenAI** or **Gemini**. It's kept on this device, separate from the call engine.
 
-- **On device:** words appear as they're recognized, in the language set for calls. On the iPhone and Android, stop keeps what was recognized so far, and dictation tells you why if it can't start or stops on an error; a pause with nothing said just ends it. In the desktop app, dictation keeps listening through pauses until you press stop.
+- **On device:** words appear as they're recognized, in the language set for calls. On the iPhone, and on a Mac with Apple silicon and macOS 26 or later, they come about once a second in most languages, the first ones 1 to 2 seconds after you start speaking. On the iPhone and in the desktop app, dictation keeps listening through pauses until you press stop, and the last words still come in after it. On Android, a pause ends it, and stop keeps what was recognized so far. If dictation can't start or stops on an error, it tells you why.
 - **OpenAI or Gemini:** Codync first checks that the computer has the provider's key (if not, voice settings open so you can configure it before anything is recorded). In the desktop app, the pill appears once the microphone is recording, so nothing you say while it shows is lost. On the iPhone and Android, it appears as soon as the microphone is open; if the microphone is slow to start, your first words can be missed. If the dots don't move as you start speaking, stop and say it again. Nothing is typed while you record. When you press stop, the pill shows "Transcribing…" and the text lands in the box when it arrives. It uses the **Speech to text** model from Voice chat settings, and the recording counts toward that provider's minutes this month. If the provider is busy, your computer asks it up to twice more before showing its error, so an error about a used-up quota can take a few seconds to appear.
 
 If dictation uses a provider that your calls don't, Voice chat settings show a separate section for it ("For dictation in the message box.") with its key status and speech-to-text model.
 
-Sending while dictating sends what you typed and what you said together: with OpenAI or Gemini, and in the desktop app, it waits for the last words first; with On device on the iPhone and Android, it sends what was recognized so far, as stop does. If the transcription fails, nothing is sent and what you typed stays in the box. Starting a call or switching chats drops a dictation that is still recording or transcribing. A call takes the microphone.
+Sending while dictating sends what you typed and what you said together: it waits for the last words first, except with On device on Android, where it sends what was recognized so far, as stop does. If the transcription fails, nothing is sent and what you typed stays in the box. Starting a call or switching chats drops a dictation that is still recording or transcribing. A call takes the microphone.
 
 In the desktop app on Windows and Linux, the microphone works with OpenAI or Gemini; On device is hidden, and an earlier On device selection uses OpenAI instead.
 

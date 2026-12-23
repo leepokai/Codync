@@ -157,6 +157,8 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
                 "its keys answer it"
             } else if picked.as_ref().is_some_and(|e| e.artifact().is_some()) {
                 "j k pick · o open in the browser · f save as HTML · ↵ reply · 1–6 react · c copy"
+            } else if picked.as_ref().is_some_and(|e| e.settled_request()) {
+                "j k pick · o show what it asked"
             } else {
                 "j k pick · ↵ reply · 1–6 react · f save files · c copy"
             };

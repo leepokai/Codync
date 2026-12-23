@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -20,11 +21,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
@@ -196,8 +201,17 @@ private fun children(node: Node): List<Node> = buildList {
 }
 
 /** A command, or what a call returned: wrapped, never cut (iOS `CodeBox`). */
-@Composable fun CodeBox(text: String, style: TextStyle = Type.caption.monospaced) {
-    WholeBox { SelectionContainer { Text(text, style = style, color = Palette.text) } }
+@Composable fun CodeBox(text: String, style: TextStyle = Type.caption.monospaced, copies: Boolean = false) {
+    if (!copies) return WholeBox { SelectionContainer { Text(text, style = style, color = Palette.text) } }
+    val context = LocalContext.current
+    val label = tr("Copy command")
+    Box {
+        WholeBox { SelectionContainer { Text(text, Modifier.padding(end = Space.s24), style = style, color = Palette.text) } }
+        Box(Modifier.align(Alignment.TopEnd).size(32.dp).plainButton { context.copyText(label, text) }.semantics { contentDescription = label },
+            contentAlignment = Alignment.Center) {
+            Symbol("square.on.square", size = 14.dp, tint = Palette.secondary)
+        }
+    }
 }
 
 /** The most of a [WholeBox] that shows at once, the iPhone's and the desktop's too. */

@@ -18,7 +18,7 @@ struct ConversationCapsuleRow: View {
         let conversation = entries.last?.conversationId.flatMap { model.bots[$0] }
         let capsule = ConversationCapsule(entries, conversation: conversation)
         let inPlace = conversation == nil ? capsule.conclusion : nil
-        VStack(spacing: Space.s10) {
+        VStack(alignment: .leading, spacing: Space.s10) {
             Button { tap(capsule, conversation) } label: { label(capsule, conversation) }
                 .buttonStyle(PressScale())
                 .disabled(conversation == nil && inPlace == nil)
@@ -29,8 +29,10 @@ struct ConversationCapsuleRow: View {
                     .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Space.s6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // On the left edge and at the step of the requests' lines around it.
+        .padding(.top, Space.s6)
+        .padding(.bottom, Space.s2)
     }
 
     private func tap(_ capsule: ConversationCapsule, _ conversation: Bot?) {

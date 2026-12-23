@@ -70,12 +70,12 @@ internal val Entry.takesOwnWords: Boolean
     get() = !isFromThread && (data["ownWords"] as? JsonPrimitive)?.booleanOrNull != false
 
 /** Approval card in the choice card's form: what the agent wants, where it runs, and the answers as the choice card's
- *  numbered rows, in one tone. */
+ *  numbered rows, in one tone. Once settled it folds to one line ([SettledRequest]): there is nothing left to answer. */
 @Composable internal fun PermissionCard(entry: Entry, hostName: String, answering: Boolean, respond: (String?) -> Unit) {
     val d = entry.data
-    val pending = d.text("status") == "pending"
+    if (entry.isSettledRequest) return SettledRequest(entry, hostName)
     // Another computer's bot asking to use this one: who asks for what, then Allow and Decline.
-    if (pending && d.isGrantRequest) return GrantRequestCard(d, answering, respond)
+    if (d.isGrantRequest) return GrantRequestCard(d, answering, respond)
     // The bot's sandbox asking about a domain that isn't on its allowlist: the headline says it all.
     val network = d.networkRequest
     var chosen by remember { mutableStateOf<String?>(null) }
@@ -112,44 +112,46 @@ internal val Entry.takesOwnWords: Boolean
             d.text("command")?.takeIf(String::isNotEmpty)?.let { CodeBox(it) }
             for (diff in diffs) DiffView(diff)
             d.toolParams?.let { ParamRows(it) }
-            requestDetail(d.text("detail"))?.let { CodeBox(it) }
+            d.requestText?.let { CodeBox(it) }
+            d.requestSummary?.takeIf { it.kind == "note" }?.let {
+                Text(fill(tr("Agent’s note: {note}"), "note" to it.text), style = Type.footnote, color = Palette.secondary)
+            }
         }
         WorkThreadLine(entry, Modifier.padding(horizontal = Space.s8))
-        if (pending) {
-            val rank = mapOf("allow_once" to 0, "allow_conversation" to 1, "allow_always" to 2, "reject_once" to 3, "reject_always" to 4)
-            val options = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-                .sortedBy { rank[it.text("kind")] ?: 9 }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                for ((index, option) in options.withIndex()) {
-                    val id = option.text("optionId") ?: continue
-                    val waiting = answering && chosen != null
-                    val (source, pressed) = rememberPress()
-                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(Radius.m))
-                        .background(if (pressed) Palette.fieldStrong else Color.Transparent)
-                        .clickable(source, null, enabled = !answering, role = Role.Button) { chosen = id; respond(id) }
-                        .graphicsLayer { alpha = if (!waiting || chosen == id) 1f else 0.4f }
-                        .padding(horizontal = Space.s8, vertical = Space.s4),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
-                        RowNumber {
-                            if (answering && chosen == id) Spinner(12.dp)
-                            else Text("${index + 1}", style = Type.caption.semibold.copy(fontFeatureSettings = "tnum"), color = Palette.secondary)
-                        }
-                        Text(permissionOptionLabel(option, translator()), Modifier.weight(1f), style = Type.body, color = Palette.text)
+        val rank = mapOf("allow_once" to 0, "allow_conversation" to 1, "allow_always" to 2, "reject_once" to 3, "reject_always" to 4)
+        val options = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .sortedBy { rank[it.text("kind")] ?: 9 }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            for ((index, option) in options.withIndex()) {
+                val id = option.text("optionId") ?: continue
+                val waiting = answering && chosen != null
+                val (source, pressed) = rememberPress()
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(Radius.m))
+                    .background(if (pressed) Palette.fieldStrong else Color.Transparent)
+                    .clickable(source, null, enabled = !answering, role = Role.Button) { chosen = id; respond(id) }
+                    .graphicsLayer { alpha = if (!waiting || chosen == id) 1f else 0.4f }
+                    .padding(horizontal = Space.s8, vertical = Space.s4),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
+                    RowNumber {
+                        if (answering && chosen == id) Spinner(12.dp)
+                        else Text("${index + 1}", style = Type.caption.semibold.copy(fontFeatureSettings = "tnum"), color = Palette.secondary)
                     }
+                    Text(permissionOptionLabel(option, translator()), Modifier.weight(1f), style = Type.body, color = Palette.text)
                 }
             }
-        } else Text(outcome(d), Modifier.padding(horizontal = Space.s8), style = Type.caption.medium, color = Palette.secondary)
+        }
     }
 }
 
 /** The agent's own title for a request, on its card; null when it only says the command again. */
 internal val JsonObject.ownTitle: String?
     get() {
-        val title = text("title").orEmpty().trim()
-        // Some agents quote the command as Markdown code.
-        val bare = if (title.length > 1 && title.count { it == '`' } == 2) title.removeSurrounding("`") else title
+        val bare = text("title").orEmpty().trim().unquoted()
         return bare.takeIf { it.isNotEmpty() && it != text("command")?.trim() }
     }
+
+/** Without the Markdown code marks some agents quote a command in. */
+internal fun String.unquoted(): String = if (length > 1 && count { it == '`' } == 2) removeSurrounding("`") else this
 
 /** A request's detail as worth showing: without the Markdown fence agents wrap it in, null when it is empty. */
 internal fun requestDetail(text: String?): String? {
@@ -158,6 +160,10 @@ internal fun requestDetail(text: String?): String? {
         whole.substringAfter('\n').removeSuffix("```").trim() else whole
     return bare.takeIf { it !in listOf("", "{}", "[]") }
 }
+
+/** What a request's own text says beside the agent's note, which its card or line shows already. */
+internal val JsonObject.requestText: String?
+    get() = requestDetail(text("detail")).takeUnless { text -> requestSummary?.let { it.kind == "note" && it.text == text } == true }
 
 /** The domain a network card asks about and the bot it is for (`network`); null for any other request. */
 internal val JsonObject.networkRequest: Pair<String, String>?
@@ -194,10 +200,8 @@ internal fun permissionOutcomeLabel(d: JsonObject, translate: (String) -> String
     }
     "cancelled" -> translate("Cancelled")
     // The last host's card, whose request the agent sent again to the next one: its new card is below.
-    else -> if (d.askedAgain) translate("Asked again below") else translate("Expired — the agent moved on")
+    else -> if (d.askedAgain) translate("Asked again below") else translate("Expired")
 }
-
-@Composable private fun outcome(d: JsonObject): String = permissionOutcomeLabel(d, translator())
 
 /** One file's change: its path and line counts over the whole colored patch. */
 @Composable internal fun DiffView(diff: JsonObject) {

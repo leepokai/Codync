@@ -9,7 +9,7 @@ import sys
 PATH = "~/.codync/worktrees/57af40ee-7585-4ab5-89c1-a85f9684ca46/35a3bece-8238-4de8-8f4e-99b06c507dd9/packages/app"
 TITLE = f"Trust {PATH}"
 OPTIONS = [
-    {"optionId": "allow", "name": f"Yes, trust {PATH}", "kind": "allow_once"},
+    {"optionId": "allow", "name": f"Yes, trust {PATH}", "kind": "allow_always"},
     {"optionId": "no", "name": "No", "kind": "reject_once"},
 ]
 # The prompt being answered: its request id and how many trusts it still asks.

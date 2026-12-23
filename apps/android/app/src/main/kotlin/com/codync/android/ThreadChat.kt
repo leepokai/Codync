@@ -245,6 +245,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                             is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
                                 discard = { store.discardThreadSend(taskId, item.send.nonce) })
                             is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entries, state, store)
+                            is ChatItem.Requests -> RequestRun(item.entries, state.hostName)
                         }
                     }
                 }

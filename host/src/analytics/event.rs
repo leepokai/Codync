@@ -88,6 +88,8 @@ pub enum Event {
     PanelTabsDragged,
     /// A bot's way into a conversation with another bot was clicked.
     ConversationOpened,
+    /// The line answered requests fold to was opened, standing for one or several in a row.
+    RequestsOpened,
     /// A routine's line in the chat was opened, standing for one run or several in a row.
     RoutineNoticeOpened,
     /// A chat's `Planning · …` notice opened its plan thread (in the panel beside the chat, or on Threads).
@@ -893,6 +895,7 @@ impl Event {
             Self::PanelTabsDragged => "panel_tabs_dragged",
             Self::GroupTaskOpened => "group_task_opened",
             Self::ConversationOpened => "conversation_opened",
+            Self::RequestsOpened => "requests_opened",
             Self::RoutineNoticeOpened => "routine_notice_opened",
             Self::PlanNoticeOpened => "plan_notice_opened",
             Self::NeedsYouOpened => "needs_you_opened",

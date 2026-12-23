@@ -32,6 +32,7 @@ import { rewindable } from '@shared/rewind'
 import { REWIND_ACTION, rewindItem } from './rewind'
 import { answerLine, offerOf } from '../bots/project-settings'
 import { PermissionCard, ThreadLine } from './PermissionCard'
+import { isSettledRequest } from './requests'
 import { ConnectionRequestCard } from '../marketplace/ConnectionRequestCard'
 import { AgentSwitchNotice, HandoffNotice, SwitchDivider } from './HandoffNotice'
 import { ModelFallbackNotice, ResendNotice } from './FallbackNotices'
@@ -92,7 +93,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
       )
     case 'permission':
       return (
-        <VStack gap={4} className="chat-row group-start">
+        <VStack gap={4} className={isSettledRequest(entry) ? 'chat-row step' : 'chat-row group-start'}>
           {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} owned={twoBots(chat)} /> : null}
           <LivePermission entry={entry} />
         </VStack>

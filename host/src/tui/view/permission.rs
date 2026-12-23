@@ -1,4 +1,4 @@
-//! Permission cards and their decided lines.
+//! The cards that wait for an answer, and a decided choice's line.
 
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
@@ -30,7 +30,7 @@ fn option_label(name: &str, kind: &str) -> String {
 }
 
 /// What a decided card says was answered: the chosen option's own name, or Codync's outcome words when it has none.
-fn outcome_label(name: &str, kind: &str) -> String {
+pub(super) fn outcome_label(name: &str, kind: &str) -> String {
     if kind == "allow_conversation" {
         return tr("Allowed for this conversation").into_owned();
     }
@@ -206,7 +206,7 @@ pub(super) fn shown_tool_title(data: &serde_json::Value, fallback: &str) -> Stri
 }
 
 /// The computer a call of the `remote` server names (`input.computer`).
-fn remote_computer(data: &serde_json::Value) -> Option<&str> {
+pub(super) fn remote_computer(data: &serde_json::Value) -> Option<&str> {
     let remote = data["tool"]["server"] == "remote";
     remote.then(|| data["input"]["computer"].as_str()).flatten().filter(|c| !c.trim().is_empty())
 }
@@ -215,49 +215,58 @@ fn remote_computer(data: &serde_json::Value) -> Option<&str> {
 /// it goes on.
 const MOST_AT_A_GLANCE: usize = 10;
 
-/// The whole request a card asks about, wrapped, never cut: its command, each file's change, its arguments and its own
-/// text. It is what the answer is about.
-fn whole_request(out: &mut Built, app: &App, e: &Entry, b: &Bot, inner: usize) {
+/// The agent's own words for what a request does.
+fn agents_note(e: &Entry) -> Option<&str> {
+    let summary = &e.data["summary"];
+    summary["text"].as_str().filter(|_| summary["kind"] == "note")
+}
+
+/// The whole request a card asks about, wrapped to `inner`, never cut: its command, each file's change, its arguments and
+/// its own text. It is what the answer is about.
+pub(super) fn whole_request(app: &App, e: &Entry, b: &Bot, inner: usize) -> Vec<Vec<Span<'static>>> {
     let t = theme();
     let home = app.home.as_str();
-    let wrapped = |out: &mut Built, text: &str, style, first: &'static str| {
+    let mut lines = vec![];
+    let mut wrapped = |text: &str, style, first: &'static str| {
         let rest = " ".repeat(w(first));
         let marks = [vec![Span::styled(first, t.dim)], vec![Span::raw(rest)]];
-        for line in md::wrap(&[Span::styled(text.replace('\t', "    "), style)], inner, &marks[0], &marks[1]) {
-            card_row(out, line.spans, inner);
-        }
+        let text = Span::styled(text.replace('\t', "    "), style);
+        lines.extend(md::wrap(&[text], inner, &marks[0], &marks[1]).into_iter().map(|line| line.spans));
     };
     if let Some(cmd) = e.data["command"].as_str().filter(|c| !c.is_empty()) {
-        wrapped(out, cmd, t.bold, "$ ");
+        wrapped(cmd, t.bold, "$ ");
         let cwd = tilde(e.data["cwd"].as_str().unwrap_or(&b.cwd), home);
-        wrapped(out, &fill(&tr("in {path}"), &[("path", &cwd)]), t.dim, "  ");
+        wrapped(&fill(&tr("in {path}"), &[("path", &cwd)]), t.dim, "  ");
     }
     for d in e.data["diffs"].as_array().into_iter().flatten() {
-        wrapped(out, &tilde(d["path"].as_str().unwrap_or_default(), home), t.bold, "");
+        wrapped(&tilde(d["path"].as_str().unwrap_or_default(), home), t.bold, "");
         let stat = format!("+{} −{}", d["added"].as_u64().unwrap_or(0), d["removed"].as_u64().unwrap_or(0));
-        card_row(out, vec![Span::styled(stat, t.secondary)], inner);
+        wrapped(&stat, t.secondary, "");
         for l in d["patch"].as_str().unwrap_or_default().lines() {
             let style = match l.chars().next() {
                 Some('+') => t.added,
                 Some('-') => t.removed,
                 _ => t.secondary,
             };
-            wrapped(out, l, style, "");
+            wrapped(l, style, "");
         }
     }
     if e.data[NETWORK].is_object() {
-        wrapped(out, &tr("Not on its allowlist"), t.secondary, "");
-        return;
+        wrapped(&tr("Not on its allowlist"), t.secondary, "");
+        return lines;
     }
     // A card from before 2.65.0 has only `input`.
     let arguments = e.data["arguments"].as_object().or_else(|| e.data["input"].as_object());
     for (name, value) in arguments.into_iter().flatten() {
         let value = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
-        wrapped(out, &format!("{name}: {value}"), t.secondary, "");
+        wrapped(&format!("{name}: {value}"), t.secondary, "");
     }
-    if let Some(detail) = e.data["detail"].as_str().filter(|d| !d.trim().is_empty()) {
-        wrapped(out, detail, t.secondary, "");
+    // The agent's note is on the card or the line already.
+    let detail = e.data["detail"].as_str().filter(|d| !d.trim().is_empty() && Some(d.trim()) != agents_note(e));
+    if let Some(detail) = detail {
+        wrapped(detail, t.secondary, "");
     }
+    lines
 }
 
 pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, width: usize) {
@@ -278,7 +287,15 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
         card_row(out, vec![Span::styled(truncate(&from, inner), t.dim)], inner);
     }
     let asked = out.lines.len();
-    whole_request(out, app, e, b, inner);
+    for line in whole_request(app, e, b, inner) {
+        card_row(out, line, inner);
+    }
+    if let Some(note) = agents_note(e) {
+        let note = fill(&tr("Agent’s note: {note}"), &[("note", note)]);
+        for line in md::wrap(&[Span::styled(note, t.secondary)], inner, &[], &[]) {
+            card_row(out, line.spans, inner);
+        }
+    }
     let shown = out.lines.len() - asked;
     if shown > MOST_AT_A_GLANCE {
         let above = fill(&tr("{count} lines above: scroll up to see all of it"), &[("count", &shown.to_string())]);
@@ -336,29 +353,6 @@ fn grant_card(out: &mut Built, app: &App, e: &Entry, width: usize) {
         out.buttons.push((li, 3, u(inner), Click::Option { entry: e.id.clone(), option: id }));
     }
     card_foot(out, bw);
-}
-
-pub(super) fn decided_line(out: &mut Built, e: &Entry) {
-    let t = theme();
-    let title = shown_tool_title(&e.data, "Use a tool");
-    let sel = e.data["selected"].as_str();
-    let chosen = sel.and_then(|s| e.options().into_iter().find(|o| o.0 == s));
-    let (g, gs, what) = match (e.data["status"].as_str(), chosen) {
-        (Some("answered"), Some((_, name, kind))) if kind.starts_with("allow") => {
-            ("✓", t.green, outcome_label(&name, &kind))
-        }
-        (Some("answered"), Some((_, name, kind))) => ("×", t.red, outcome_label(&name, &kind)),
-        // The last host's card, whose request the agent sent again to this one: its new card is below.
-        (Some("expired"), _) if e.data["askedAgain"] == true => ("·", t.dim, tr("Asked again below").into_owned()),
-        (Some("expired"), _) => ("·", t.dim, tr("Expired — the agent moved on").into_owned()),
-        _ => ("·", t.dim, tr("Cancelled").into_owned()),
-    };
-    out.lines.push(Line::from(vec![
-        Span::styled(format!(" {g} "), gs),
-        Span::styled(what, t.secondary),
-        Span::styled(format!(" · {title}"), t.dim),
-        Span::styled(format!(" · {}", clock(e.created_at)), t.dim),
-    ]));
 }
 
 #[cfg(test)]
@@ -438,6 +432,10 @@ mod tests {
             "tool": {"title": "Tracker · Create issue"}, "input": {"title": "Relay test times out"}}));
         assert!(short.contains("title: Relay test times out"), "{short}");
         assert!(!short.contains("↑"), "a short one shows whole at a glance: {short}");
+
+        let noted = card(json!({"status": "pending", "title": "npm test", "command": "npm test", "options": [],
+            "detail": "Run them all", "summary": {"kind": "note", "text": "Run them all"}}));
+        assert_eq!(noted.matches("Run them all").count(), 1, "the agent's note once: {noted}");
     }
 
     #[test]
@@ -486,24 +484,16 @@ mod tests {
     #[test]
     fn a_card_asked_again_after_a_restart_says_so() {
         use serde_json::json;
-        let line = |kind: &str, data: serde_json::Value| {
-            let entry = json!({"id": "p", "botId": "a", "seq": 1, "kind": kind, "data": data});
+        let line = |data: serde_json::Value| {
+            let entry = json!({"id": "p", "botId": "a", "seq": 1, "kind": "notice", "data": data});
             let (_, e) = Entry::parse(&entry).expect("an entry parses");
             let mut out = Built::default();
-            if kind == "permission" {
-                decided_line(&mut out, &e);
-            } else {
-                chosen_line(&mut out, &e);
-            }
+            chosen_line(&mut out, &e);
             out.lines[0].to_string()
         };
         let again = tr("Asked again below");
-        let permission =
-            |more: bool| json!({"status": "expired", "title": "Run it", "options": [], "askedAgain": more});
-        assert!(line("permission", permission(true)).contains(&*again));
-        assert!(!line("permission", permission(false)).contains(&*again));
         let question = json!({"decision": true, "status": "expired", "question": "Which?", "askedAgain": true});
-        assert!(line("notice", question).contains(&*again));
+        assert!(line(question).contains(&*again));
     }
 
     #[tokio::test]
@@ -568,7 +558,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cards_and_decided_lines_show_the_agents_option_names() {
+    async fn a_card_shows_the_agents_option_names() {
         use serde_json::json;
         let app = crate::tui::app::test_app();
         let bot = Bot::parse(&json!({"id": "a", "name": "Ada"})).expect("a bot with an id parses");
@@ -588,13 +578,5 @@ mod tests {
             assert!(text.contains(label), "{label} in {text}");
         }
         assert!(!text.contains(&*tr("Allow once")), "{text}");
-
-        let answered = json!({"id": "p", "botId": "a", "seq": 1, "kind": "permission",
-            "data": {"status": "answered", "selected": "session", "title": "chat.send_message", "options": options}});
-        let (_, decided_entry) = Entry::parse(&answered).expect("an entry parses");
-        let mut decided = Built::default();
-        decided_line(&mut decided, &decided_entry);
-        let decided_text = decided.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
-        assert!(decided_text.contains("Always allow `create_issue`"), "{decided_text}");
     }
 }

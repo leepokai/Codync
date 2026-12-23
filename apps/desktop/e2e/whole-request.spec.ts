@@ -46,7 +46,7 @@ test('a waiting approval card shows the whole command and the whole change, and 
 
     await card.getByRole('button', { name: 'Allow' }).click()
     await expect(page.locator('.chat-row', { hasText: 'Answered: allow' })).toBeVisible()
-    // Answered, the line opens to the same.
+    // Answered, its line opens to the same.
     await page.locator('.request-line').last().click()
     await expect(page.locator('.request-detail .diff-line')).toHaveCount(120)
   } finally {

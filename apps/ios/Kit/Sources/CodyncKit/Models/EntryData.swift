@@ -54,6 +54,12 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var bookkeeping: Bool?
     /// tool: the agent's id for the call.
     public var toolCallId: String?
+    /// permission: what the request did, on the one line its answered card folds to; nil where `tool` says it, or the
+    /// title does.
+    public var summary: RequestSummary?
+    /// permission: the call it allowed failed, and the end of what that call returned.
+    public var failed: Bool?
+    public var error: String?
     /// tool: the call that launched the subagent making this one (Claude Code only).
     public var parent: String?
     /// tool: what a subagent's launch says about it (Claude Code only).
@@ -206,6 +212,19 @@ public struct ReplyQuote: Codable, Hashable, Sendable {
         text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
         artifact = try c.decodeIfPresent(String.self, forKey: .artifact)
         part = try c.decodeIfPresent(Bool.self, forKey: .part)
+    }
+}
+
+/// What a request did (`summary` on a permission entry), as the host wrote it.
+public struct RequestSummary: Codable, Hashable, Sendable {
+    /// `note`: the agent's own words; `phrase`: a sentence of Codync's, translated through its `{token}` phrases;
+    /// `code`: the command, shortened.
+    public var kind: String
+    public var text: String
+
+    public init(kind: String, text: String) {
+        self.kind = kind
+        self.text = text
     }
 }
 

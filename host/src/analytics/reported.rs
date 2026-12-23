@@ -184,6 +184,11 @@ pub enum Reported {
         #[serde(default)]
         concluded: bool,
     },
+    /// The line of answered requests in a chat was opened in the desktop app or the terminal.
+    RequestsOpened {
+        /// How many requests the line stands for.
+        count: u32,
+    },
     /// A routine's line in the chat was opened (desktop click).
     RoutineNoticeOpened {
         /// How many runs the line stands for.
@@ -1645,6 +1650,7 @@ mod tests {
                 json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": false, "concluded": true}),
                 Event::ConversationOpened,
             ),
+            (json!({"event": "requests_opened", "app": "desktop", "count": 4}), Event::RequestsOpened),
             (json!({"event": "routine_notice_opened", "app": "desktop", "count": 13}), Event::RoutineNoticeOpened),
             (json!({"event": "plan_notice_opened", "app": "desktop", "panel": false}), Event::PlanNoticeOpened),
             (json!({"event": "needs_you_opened", "app": "desktop", "target": "no_card"}), Event::NeedsYouOpened),

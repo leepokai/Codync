@@ -2,18 +2,13 @@ import CodyncKit
 import SwiftUI
 
 /// Approval card in the choice card's form: what the agent wants, where it runs, and the answers as the choice card's
-/// numbered rows, in one tone. Once settled it folds to one line (`RequestLine`), which opens to where it ran and what
-/// it asked with: no card, there is nothing left to answer.
+/// numbered rows, in one tone. Once settled it folds to one line (`SettledRequest`): there is nothing left to answer.
 struct PermissionCard: View {
     let entry: Entry
     let hostName: String
     /// The option whose answer is on its way to the computer, if any.
     var answering: String?
     let respond: (String?) -> Void
-    /// In a run of requests that ended alike its line leaves the ending to the run's.
-    var showsEnding = true
-    @State private var open = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var d: EntryData { entry.data }
     private var pending: Bool { d.status == "pending" }
@@ -29,27 +24,9 @@ struct PermissionCard: View {
     }
 
     var body: some View {
-        // Settled, there is nothing to answer: no card, one line that opens to where it ran and what it asked with.
+        // Settled, there is nothing to answer: no card, one line that opens in place.
         if !pending {
-            let n = Request.words(d)
-            VStack(alignment: .leading, spacing: 0) {
-                RequestLine(icon: Request.icon(kind: d.toolKind, title: d.title), data: d, name: n.name, source: n.source, literal: n.literal,
-                            ending: showsEnding ? Request.outcome(d) : nil, expanded: open) {
-                    withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { open.toggle() }
-                }
-                if open {
-                    VStack(alignment: .leading, spacing: Space.s6) {
-                        Text(whereText).font(.caption).foregroundStyle(Palette.tertiary)
-                        if let command = d.command, !command.isEmpty { CodeBox(text: command) }
-                        if let params = d.toolParams { ToolParams(params: params) }
-                        if let detail = Request.detail(d.detail) { CodeBox(text: detail) }
-                        ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
-                    }
-                    .padding(.leading, Space.s24)
-                    .padding(.bottom, Space.s6)
-                }
-            }
-            .padding(.trailing, Space.s40)
+            SettledRequest(entry: entry, hostName: hostName)
         } else if d.isGrantRequest {
             GrantRequestCard(data: d, answering: answering, respond: respond)
         } else {
@@ -100,7 +77,10 @@ struct PermissionCard: View {
             if let command = d.command, !command.isEmpty { CodeBox(text: command) }
             ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
             if let params = d.toolParams { ToolParams(params: params) }
-            if let detail = Request.detail(d.detail) { CodeBox(text: detail) }
+            if let detail = Request.text(d) { CodeBox(text: detail) }
+            if let note = d.summary, note.kind == "note" {
+                Text(L10n.fill(L10n.tr("Agent’s note: {note}"), ["note": note.text])).font(.footnote).foregroundStyle(Palette.secondary)
+            }
         }
     }
 
@@ -184,6 +164,8 @@ struct WholeBoxLayout: Layout {
 /// A command, or what a call returned: wrapped, never cut.
 struct CodeBox: View {
     let text: String
+    /// Whether a button in its corner copies it.
+    var copies = false
 
     var body: some View {
         WholeBox {
@@ -191,6 +173,12 @@ struct CodeBox: View {
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(Palette.text)
                 .textSelection(.enabled)
+                .padding(.trailing, copies ? Space.s24 : 0)
+        }
+        .overlay(alignment: .topTrailing) {
+            if copies {
+                IconButton("Copy command", systemImage: "square.on.square", size: 30) { Pasteboard.copy(text) }
+            }
         }
     }
 }

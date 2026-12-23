@@ -148,6 +148,8 @@ export type AnalyticsEvent =
   | { event: 'conversation_find_opened' }
   | { event: 'conversation_find_searched'; found: boolean }
   | { event: 'quote_opened'; found: boolean }
+  /** The line answered requests fold to was opened; `count`: how many it stands for. */
+  | { event: 'requests_opened'; count: number }
   /** A routine's line in the chat was opened; `count`: how many runs it stands for. */
   | { event: 'routine_notice_opened'; count: number }
   | { event: 'routine_runs_shown'; on: boolean }

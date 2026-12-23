@@ -50,7 +50,7 @@ const HELP: [(&str, &str, &str); 92] = [
     ("CHAT", "1…6", "picking: react"),
     ("CHAT", "f", "picking: save its files or artifact"),
     ("CHAT", "o", "picking an artifact: open it in the browser"),
-    ("CHAT", "o", "picking: show a long message, conclusion, summary or handoff"),
+    ("CHAT", "o", "picking: show a long message, conclusion, summary, handoff or what requests asked"),
     ("CHAT", "o O", "picking a thread's message: open the thread (O where o unfolds it)"),
     ("CHAT", "q", "picking a quote: show the quoted message"),
     ("CHAT", "z", "picking your message: rewind the chat to it"),

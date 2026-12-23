@@ -48,7 +48,7 @@ onFlowComplete:
 - assertVisible: "Always"
 - assertNotVisible: "允许一次"
 - tapOn: "Reject"
-# Settled (the options gone), the card shows the answer picked, in the agent's words.
+# Settled (the options gone), the card is a line that says what was asked and how it ended, in the app's language.
 - assertNotVisible: "Allow"
-- assertVisible: "Reject"
-- assertNotVisible: "已拒绝"
+- assertVisible: "(?s).*编辑 a.txt.*已拒绝.*"
+- assertNotVisible: "Reject"

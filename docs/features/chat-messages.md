@@ -285,7 +285,7 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
   `••••`, strings cut at 400 characters, 24 items and 4 levels deep, and at most about 6 KB in all (past it, only
   the top level, briefly) (`agent/bot/tool_input.rs`). Opening a call shows them as name and value rows above its
   output; an approval card shows them instead of the raw request.
-- **An approval card** shows [the whole request, and once answered what the call returned](chat-messages/approval-cards.md).
+- **Approval cards**: what one shows [while it waits](chat-messages/approval-cards.md), and the line [an answered one](chat-messages/answered-requests.md) folds to.
 - The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
   clients translate too) and the push.
 

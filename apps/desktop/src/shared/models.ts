@@ -745,6 +745,13 @@ export interface ToolLabel {
   site?: string
 }
 
+/** `note`: the agent's own words · `phrase`: a sentence of Codync's, translated through its `{token}` phrases · `code`:
+ * the command, shortened. */
+export interface RequestSummary {
+  kind: 'note' | 'phrase' | 'code'
+  text: string
+}
+
 export interface EntryData {
   conversationAnchor?: string
   conversation?: ConversationLink
@@ -797,6 +804,12 @@ export interface EntryData {
   /** tool and permission: the call in words, for one of an MCP server's tools (host 2.58.3+); missing for a command or
    * file, which keep `title`: docs/features/chat-messages.md, "Tool calls". */
   tool?: ToolLabel
+  /** permission: what the request did, on the one line its answered card folds to; missing where `tool` says it, or the
+   * title does. */
+  summary?: RequestSummary
+  /** permission: the call it allowed failed, and the end of what that call returned. */
+  failed?: boolean
+  error?: string
   /** tool and permission: the call's arguments, secrets hidden and long values cut by the host. */
   input?: Record<string, unknown>
   /** permission: the whole arguments, without what the card's command and changes already say (host 2.65.0+). */

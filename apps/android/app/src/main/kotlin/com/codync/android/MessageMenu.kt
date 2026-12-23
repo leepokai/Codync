@@ -42,8 +42,12 @@ internal val AppState.supportsReplyPart: Boolean
 
 /** Copy, for a message's text. */
 internal fun textCopyItem(context: Context, text: String) = MenuItem("Copy", icon = "square.on.square") {
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", text))
+    context.copyText("Message", text)
 }
+
+/** Puts [text] on the clipboard, [label] naming it to the system. */
+internal fun Context.copyText(label: String, text: String) =
+    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
 
 /** Copy name for a file card's menu (iOS `AttachmentList.card`). */
 internal fun nameCopyItem(context: Context, name: String) = MenuItem("Copy name", icon = "square.on.square") {

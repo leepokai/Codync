@@ -3,10 +3,10 @@
 use super::fast_mode::Listing;
 use super::own_tool::Spelling;
 use super::tool_entry::{
-    HubNames, STEP_TEXT, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
+    HubNames, STEP_TEXT, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content, output,
 };
 use super::turn::tool_open;
-use super::{Actor, Adapter, Reacted, Seg, SegKind, approval_request};
+use super::{Actor, Adapter, Allowed, Reacted, Seg, SegKind, approval_request, request_summary};
 use crate::agent::elicitation::Declined;
 use crate::agent::project_settings;
 use crate::analytics::{Citations, CitedVia};
@@ -300,6 +300,12 @@ impl Actor {
             e.data["locations"] = locations;
         }
         merge_tool_content(&mut e.data, call.content.as_deref(), STEP_TEXT);
+        // Before the step's cut, which keeps the start.
+        if let Some(allowed) = self.allowed.get_mut(&call.id)
+            && let Some(returned) = call.content.as_deref().map(output).filter(|returned| !returned.is_empty())
+        {
+            allowed.end = request_summary::end(&returned);
+        }
         merge_subagent(&mut e.data, call.parent, call.subagent);
         self.mark_made_by(&mut e.data, call.made_by);
         self.label_tool(&mut e.data, call.input.as_ref(), true);
@@ -307,8 +313,24 @@ impl Actor {
         crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
         let working = (e.data["status"] == "in_progress").then(|| activity(&e.data).to_owned());
         self.hub.set_entry(&entry_id, &e.data);
+        self.note_failed(&call.id, &e.data);
         if let Some(working) = working {
             self.set_activity(&working);
+        }
+    }
+
+    /// Call `id` ended as its entry's `data` says: one the user allowed that failed says so on its card, which may be in
+    /// another chat than the call (a thread's).
+    fn note_failed(&mut self, id: &str, data: &Value) {
+        if tool_open(data) {
+            return;
+        }
+        let Some(allowed) = self.allowed.remove(id) else { return };
+        if data["status"] == "failed"
+            && let Some(mut card) = self.hub.store.entry(&allowed.card)
+        {
+            request_summary::failed(&mut card.data, &allowed.end);
+            self.hub.set_entry(&card.id, &card.data);
         }
     }
 
@@ -340,6 +362,7 @@ impl Actor {
         if approval_request::complete(&mut data, tool, running.as_ref()) {
             crate::analytics::approval_cut(&self.hub, &self.cfg.backend);
         }
+        request_summary::write(&mut data);
         let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
         if let Some(card) = self.show_card(&shown, data) {
             if let Some(why) = permission.unmatched {
@@ -527,6 +550,13 @@ impl Actor {
         let status = if option_id.is_some() { "answered" } else { "cancelled" };
         let _ = request.choose(option_id.as_deref()).await;
         if let Some(mut e) = self.hub.store.entry(entry_id) {
+            let allows = e.data["options"].as_array().into_iter().flatten().any(|o| {
+                o["optionId"].as_str() == option_id.as_deref()
+                    && o["kind"].as_str().is_some_and(|k| k.starts_with("allow"))
+            });
+            if let Some(call) = e.data["toolCallId"].as_str().filter(|_| allows) {
+                self.allowed.insert(call.to_owned(), Allowed { card: e.id.clone(), end: String::new() });
+            }
             e.data["status"] = status.into();
             e.data["selected"] = option_id.into();
             self.hub.set_entry(entry_id, &e.data);
@@ -763,6 +793,44 @@ mod tests {
             card["options"].as_array().unwrap().iter().map(|o| o["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["allow_once", "reject_once"]);
         assert_eq!(card["ceiling"], "ask");
+    }
+
+    /// A step keeps the start of a long output, but the card of a call that failed needs its end, also when the update
+    /// that says it failed brings no output.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_calls_card_has_the_end_of_a_long_output() {
+        use super::{Allowed, ToolCall};
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use crate::store::EntryKind;
+        use codync_agent::events::ToolContent;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-failed-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("failed", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        let add = |kind, data| actor.hub.add_entry(&actor.lane, kind, 1, &data).expect("an entry").id;
+        let step = add(EntryKind::Tool, json!({"status": "in_progress"}));
+        let card = add(EntryKind::Permission, json!({"status": "answered"}));
+        actor.tools.insert("call".into(), step);
+        actor.allowed.insert("call".into(), Allowed { card: card.clone(), end: String::new() });
+
+        let update = |content: Option<Vec<ToolContent>>, status: &str| {
+            let mut call = ToolCall::default();
+            (call.id, call.content, call.status) = ("call".into(), content, Some(status.into()));
+            call
+        };
+        let long = format!("{}the build failed", "compiling\n".repeat(2000));
+        actor.change_tool(update(Some(vec![ToolContent::Text(long)]), "in_progress"));
+        actor.change_tool(update(None, "failed"));
+
+        let card = actor.hub.store.entry(&card).expect("the card").data;
+        let error = card["error"].as_str().expect("an error");
+        assert_eq!(card["failed"], true);
+        assert!(error.starts_with("…\ncompiling\n") && error.ends_with("\nthe build failed"), "{error}");
     }
 
     /// Codex's adapter marks an approval it couldn't put on a running call: its card is reported, with the agent and

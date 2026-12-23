@@ -220,6 +220,13 @@ impl App {
                     self.answer(&e.id, option);
                 }
             }
+            KeyCode::Char('o') if e.settled_request() => {
+                let count = self.thread_items(&s.bot, &s.thread).iter().find_map(|item| match item {
+                    ThreadItem::Requests(run, _) if run[0].id == e.id => Some(run.len()),
+                    _ => None,
+                });
+                self.toggle_requests(&e.id, count.unwrap_or(1));
+            }
             KeyCode::Char('o') => {
                 if let Some(artifact) = e.artifact() {
                     self.fetch_artifact(&s.bot, artifact, ArtifactTo::Browser);

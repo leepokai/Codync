@@ -551,7 +551,7 @@ taskId, title, botId}`: the sides that are threads, which no list shows) and, fo
 
 ## Analytics
 
-`conversation_turn.fresh` marks a turn prepared with recent history for a fresh session. `session_started` records how it actually opened, including a refused or unsupported fork.
+`conversation_turn.fresh` marks a turn prepared with recent history for a fresh session. `session_started` records how it actually opened, including a refused or unsupported fork, and what it knows of its home's chat ([a session that can't be a fork](agent-fallback/session-that-cant-fork.md)).
 
 Feature use only, never content; the fields are in [analytics events](../reference/analytics-events.md):
 `conversation_started`, `conversation_turn` (whether the guidance keeps conversations short now that nothing stops

@@ -39,4 +39,5 @@ window is known. Half of that when the chat's own recap goes too: a thread that 
 its work. A fork reads the chat's whole context, most of it from the prompt cache. `handoff_carried` counts them as
 `kind: chat`.
 
-It is told once: a compaction may drop it.
+It is told once: a compaction may drop it. A two-bot conversation opens a new session after each
+[settled exchange](../conversations.md#one-history-a-new-fork-after-settlement), so there each exchange pays for it again.

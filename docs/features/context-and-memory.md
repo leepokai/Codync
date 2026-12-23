@@ -38,7 +38,7 @@ its own context and compacts it itself.
     and once more, marked as replacing the earlier one, on the first message after a compaction.
 - A [thread](work.md#how-a-threads-session-begins) begins as a fork of the bot's chat, keeping that chat's snapshot
   ([append-only](../architecture/prompt-format.md#append-only)), and hears its own instructions as a note after the
-  copied history; one that starts new (another agent, model or login) gets a fresh snapshot
+  copied history; one that [can't be a fork](agent-fallback/session-that-cant-fork.md) is told the chat so far and gets a fresh snapshot
   rendered for where its task came from (`render_thread`): a task the bot handed out is told the task
   alone (no name, description or memory, so no memory-change notice or profile update either); a thread the user
   started, a routine's run is told who the bot is, without the chat's own paragraphs. Its

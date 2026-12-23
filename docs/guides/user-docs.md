@@ -1,5 +1,5 @@
 ---
-description: Read before you change the user manual, or when a change makes one of its pages wrong.
+description: Read before you change the user manual, when a change makes one of its pages wrong, or when repo-lint's manual-map or manual-behind fails.
 ---
 
 # User manual (codync.dev/docs)
@@ -37,9 +37,9 @@ clients) also updates `llms-intro.md`. Each page's canonical URL and `og:url` co
 
 *Docs* are the pages a manual page follows: when one of them says something else, [the check](#the-check) asks for the
 manual page. A link with a `#section` follows that section alone, and a detail page (`features/work/<topic>.md`) goes by
-its overview's rows until it has one of its own. *Also read* helps whoever writes the page; no check reads it. A new page in
-`docs/features/` gets its place here, in the *Docs* of the manual page that tells users the same, or a reason in the
-[table below](#feature-pages-the-manual-leaves-out).
+its overview's rows until it has one of its own, which then counts alone. *Also read* helps whoever writes the page; no
+check reads it. A new page in `docs/features/` gets its place here, in the *Docs* of the manual page that tells users the
+same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
 
 | Page | Covers | Docs | Also read |
 | --- | --- | --- | --- |
@@ -91,16 +91,19 @@ its overview's rows until it has one of its own. *Also read* helps whoever write
   - change one of those manual pages, in the same pull request; or
   - when nothing in them has to change (it says so already, the change is internal, a typo), write that on a line of its own
     under *Notes* in the description: `Manual: N/A: <what changed, and why users needn't read about it>`. An empty
-    reason, `N/A` or a single word doesn't count. Saving the description runs the check again, without a push.
+    reason, `N/A`, a single word or that `<…>` left as it stands doesn't count. The one line answers for every page the
+    finding names. Saving the description runs the check again, without a push.
 
   `node tools/repo-lint.mjs` in the worktree says it before the pull request does, and fails nothing there.
 
-A change is a sentence that is new, reworded or gone. Text moved to another docs page, lines wrapped again and a link's new
-target are none; nor is anything in a section for contributors (*Contents*, *Analytics*, *Tests*, *Verification*, *Wire*,
-*Data model*, *How it is built*). Text moved out of `docs/plans/` is one: a plan describes what isn't there yet.
+A change is a sentence that is new, reworded or gone. Text moved to another docs page, lines wrapped again, a link's new
+target and a code block are none; nor is anything under a heading for contributors: *Contents*, *Code*, *Wire*, *Data
+model*, *How it is built*, *Validation*, or any with the word *analytics*, *telemetry*, *test*, *tests*, *testing* or
+*verification* in it. Text moved out of `docs/plans/` is one: a plan describes what isn't there yet.
 
 It can't see a change that touches no docs page, another sentence or a second manual page that needed the change too,
-whether the reason given is true (reviewers judge that), or news for a manual page whose *Docs* is "—".
+what users meet under one of those headings (a section named *Test stack* counts as one), whether the reason given is
+true (reviewers judge that), or news for a manual page whose *Docs* is "—".
 
 **Why one manual page for each docs page.** Over the 400 pull requests merged into `dev` up to 2026-12-23, 173 changed what
 a followed page says, and 14 of them had left the manual behind. Asked for one manual page for each docs page, the check

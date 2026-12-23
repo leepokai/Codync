@@ -10,7 +10,7 @@ task's report comes back as the bot's own message. A run of one of the bot's rou
 | | The chat | A thread |
 |---|---|---|
 | The agent working in it ([names](../architecture/file-structure.md#names)) | The coordinator | A worker |
-| Session | The bot's main one | Its own, new, told its task and nothing of the chat ([how it begins](#how-a-threads-session-begins)) |
+| Session | The bot's main one | Its own: a fork of the chat's, told its task after the copied history, or a new one ([how it begins](#how-a-threads-session-begins)) |
 | Agent process | The bot's | Its own |
 | Transcript | The chat | Its own, read from the task's details |
 | Who talks to it | The user | It gets tasks, one at a time; the user may write to the [thread](#talking-to-a-thread) of the bot's own task |
@@ -970,11 +970,11 @@ and the bot doesn't see it (its box summary, `work_status` and `recall_task` lea
 and `send_message` to `thread:<taskId>` refuse it, `users`). A [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) is
 the exception: it is the user's too, but it opens from the bot's chat, so the bot sees and talks to it
 (`Task::seen_by_bot`). Its thread opens with that message as the
-user's own (no `from: "host"`), in a new session that is told it is a thread the user opened and who the bot is, and
-gets nothing of the chat. It is the bot's own work for the user everywhere else: it takes messages ([talking to a
-thread](#talking-to-a-thread)), can be steered, stopped and tried again, and on the wire it has no `source`. **Its
-result takes no turn of the bot's**: the user reads it in the thread. Only a bot starts one (not a group, not a
-thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host that has the method.
+user's own (no `from: "host"`), in a session that [begins as any thread's does](#how-a-threads-session-begins) and is
+told it is a thread the user opened and who the bot is. It is the bot's own work for the user everywhere else: it takes
+messages ([talking to a thread](#talking-to-a-thread)), can be steered, stopped and tried again, and on the wire it has
+no `source`. **Its result takes no turn of the bot's**: the user reads it in the thread. Only a bot starts one (not a
+group, not a thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host that has the method.
 
 **A plan thread** (`kind: plan`; `/plan <topic>` in the chat, or the user's yes to the
 lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Threads, apart from the seated ones), its
@@ -1001,12 +1001,12 @@ worktree there by the same rule as in the bot's.
 
 A run of one of the bot's routines is a task in the bot's box (`sources.rs`), so the chat stays free while it works
 and it waits for a free thread under `maxThreads` like anything else. Its task's `source` is `routine` with the
-routine's id. It starts, like every task, in a new session that knows nothing of the chat; it is told who the bot is
-([how a thread's session begins](#how-a-threads-session-begins)) and the routine's own prompt, not a task's brief, and
-**its result takes no turn of the bot's**: when a thread takes it, the run begins as it did in the chat (the latest
-instruction and progress note, the `Routine · <name>` line). Its last message is posted in the chat as the bot's
-message, in the turn that line took, and the run's outcome is saved: the alert, `(pass)`, the failure line, the retries
-after 1, 5 and 15 minutes and the Try again button are the routine's as before ([routines](routines.md#execution)).
+routine's id. Its session [begins as any thread's does](#how-a-threads-session-begins); it is told who the bot is and
+the routine's own prompt, not a task's brief, and **its result takes no turn of the bot's**: when a thread takes it, the
+run begins as it did in the chat (the latest instruction and progress note, the `Routine · <name>` line). Its last
+message is posted in the chat as the bot's message, in the turn that line took, and the run's outcome is saved: the
+alert, `(pass)`, the failure line, the retries after 1, 5 and 15 minutes and the Try again button are the routine's as
+before ([routines](routines.md#execution)).
 The routine's time limit stops its thread, its session's setup included (setup it cuts short ends the run as timed out,
 as the limit mid-turn does, not as a start failure: `Outcome::start_failed`), and only while the run is what the
 thread works on (a task that followed the run into its thread has no limit). The task's title is the routine's name.
@@ -1709,7 +1709,7 @@ report turn may hang.
 - A thread's line for what it shared finds that entry only among the chat's messages the client has loaded,
   as a needs-you row does; an older one shows no line, and the line's tap leaves the chat where it was.
 
-Tests: `host/tests/work_e2e.rs` with `tests/fixtures/work_agent.py` (a brief with nothing of the chat, a card with `data.task` answered
+Tests: `host/tests/work_e2e.rs` with `tests/fixtures/work_agent.py` (a task's session forked from the chat's and told its brief, a card with `data.task` answered
 from the chat, refusals in a thread from each server, the ceiling and the order, first, drop, cut in from the user and
 from the bot, replace on a waiting and on a working task, `after` in the same session, stop one and all, retry, an
 agent that can't start, a stopped turn dropping the task it added, a deleted bot taking its box and threads, a host

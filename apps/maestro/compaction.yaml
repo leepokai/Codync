@@ -52,6 +52,17 @@ onFlowComplete:
 - waitForAnimationToEnd
 - takeScreenshot: compaction-panel
 - tapOn: "Summarize long chats.*"
+# Another device changes the bot while the menu is open: it stays where it was scrolled, so the next tap lands on its
+# row. The menu's first time open since the panel is, before anything else has the panel render again.
+- runFlow: subflows/menu-end.yaml
+- runScript:
+    file: compaction.js
+    env:
+      CHANGED: "true"
+- waitForAnimationToEnd
+- tapOn: "Chat size.*"
+- tapOn: "Recommended.*"
+- tapOn: "Summarize long chats.*"
 # The menu opens with the setting's name and what its choices do (the iPhone reads them as one element).
 - assertVisible: ".*Auto leaves it to the agent.*"
 - assertVisible: "Auto \\(default\\)"

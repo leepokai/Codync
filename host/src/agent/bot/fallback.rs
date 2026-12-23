@@ -69,12 +69,12 @@ struct Attempt {
 impl Attempt {
     /// Whether it is a turn the agent began by itself (`relay_own_turn`), also once a message joined it.
     fn own_turn(&self) -> bool {
-        [true, false].iter().any(|&thread| self.text.starts_with(&own_turn_note(thread)))
+        [OWN_TURN_NOTE, CHAT_OWN_TURN_NOTE].iter().any(|note| self.text.starts_with(&own_turn_text(note)))
     }
 }
 
-fn own_turn_note(thread: bool) -> String {
-    prompt::note(NoteKind::ReportDue, if thread { OWN_TURN_NOTE } else { CHAT_OWN_TURN_NOTE })
+fn own_turn_text(note: &str) -> String {
+    prompt::note(NoteKind::ReportDue, note)
 }
 
 /// The running turn's place in the chain.
@@ -217,8 +217,8 @@ impl Actor {
         self.relay.held = None;
         self.relay.new_attempt();
         self.relay.line = None;
-        let text = own_turn_note(self.cfg.is_thread());
-        self.relay.attempt = Some(Attempt { lane: self.lane.clone(), entries: Vec::new(), text });
+        let note = if self.cfg.is_thread() { OWN_TURN_NOTE } else { CHAT_OWN_TURN_NOTE };
+        self.relay.attempt = Some(Attempt { lane: self.lane.clone(), entries: Vec::new(), text: own_turn_text(note) });
     }
 
     /// A turn of before the host restarted, taken over or resumed: as it was, so it can still move on.

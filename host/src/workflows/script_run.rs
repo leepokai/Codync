@@ -1065,12 +1065,16 @@ pub fn schema_miss(schema: &str, output: &str) -> Option<String> {
         return Some("The schema itself can't be read".into());
     };
     match serde_json::from_str::<Value>(output) {
-        Ok(value) => value_miss(&schema, &value, "The value"),
+        Ok(value) => {
+            let mut why = value_miss(&schema, &value, "the value")?;
+            why[..1].make_ascii_uppercase();
+            Some(why)
+        }
         Err(error) => Some(format!("It isn't JSON alone ({error})")),
     }
 }
 
-/// Why `value`, which the reader knows as `at`, doesn't match `schema`: the first thing found.
+/// Why `value`, which the reader knows as `at`, doesn't match `schema`: the first thing found, opening with `at`.
 fn value_miss(schema: &Value, value: &Value, at: &str) -> Option<String> {
     let obj = schema.as_object()?;
     if let Some(kind) = obj.get("type").and_then(Value::as_str) {
@@ -1094,7 +1098,7 @@ fn value_miss(schema: &Value, value: &Value, at: &str) -> Option<String> {
     }
     if let Some(items) = obj.get("items") {
         let Some(array) = value.as_array() else { return Some(format!("{at} isn't of type array")) };
-        let miss = |(i, item)| value_miss(items, item, &format!("Item {i} of {}", lower(at)));
+        let miss = |(i, item)| value_miss(items, item, &format!("item {i} of {at}"));
         if let Some(why) = (1..).zip(array).find_map(miss) {
             return Some(why);
         }
@@ -1113,12 +1117,7 @@ fn value_miss(schema: &Value, value: &Value, at: &str) -> Option<String> {
     if let Some(key) = object.keys().find(|key| !props.contains_key(*key)) {
         return Some(format!("{at} has \"{key}\", which the schema doesn't"));
     }
-    props.iter().find_map(|(key, prop)| value_miss(prop, object.get(key)?, &format!("\"{key}\" in {}", lower(at))))
-}
-
-/// [`value_miss`]'s name for a value, inside a sentence.
-fn lower(at: &str) -> String {
-    at.replacen("The value", "the value", 1).replacen("Item", "item", 1)
+    props.iter().find_map(|(key, prop)| value_miss(prop, object.get(key)?, &format!("\"{key}\" in {at}")))
 }
 
 pub fn start_script(

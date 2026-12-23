@@ -11,7 +11,6 @@ import type { AppUpdateError, AppUpdateStage } from './update-failure'
 /** Screens, sheets and tabs, named the same on every client. */
 export type Screen =
   | 'chat'
-  | 'trace'
   | 'bot_details'
   | 'bot_computer'
   | 'bot_browser'
@@ -147,8 +146,9 @@ export type AnalyticsEvent =
   | { event: 'fallback_reordered'; via: 'drag' | 'keyboard' }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' | 'question' }
-  /** A conversation between two bots opened, from its row in a chat or the bot's list of what it does. */
-  | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean }
+  /** A conversation between two bots opened, from its row in a chat or the bot's list of what it does. `concluded`: the
+   *  row said it had settled, so it opened at its conclusion (in place, with no conversation found). */
+  | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean; concluded?: boolean }
   | { event: 'panel_tabs_dragged'; action: 'reorder' | 'pan'; outcome: 'changed' | 'unchanged' | 'cancelled' }
   | { event: 'group_task_opened'; found: boolean }
   /** A chat's `Planning · …` notice was clicked: whether its plan thread opened in the panel beside the chat (not once it is gone). */

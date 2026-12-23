@@ -14,6 +14,7 @@
 //! reply to one it sent from there, and a thread's question. Nobody else is pulled in after them.
 
 use super::{Answer, Asked, Reply, TurnKind, ask_member, members};
+use crate::agent::shim;
 use crate::analytics::{self, Event};
 use crate::chat::team::{self, BotReply};
 use crate::chat::work::{self, FromGroup, Report};
@@ -140,7 +141,6 @@ pub fn question(
 /// Queues `speak` in `group`'s room, starting its turn when none runs.
 fn place(hub: &Hub, group: &str, speak: Speak) {
     let lane = Lane::main(group);
-    team::conclusion::goes_on(hub, &speak.member, group);
     let Some(turn) = hub.groups.speak(&lane, speak) else { return };
     if let Some(hub) = hub.me() {
         super::spawn(&hub, group.to_owned(), lane, turn);
@@ -159,8 +159,8 @@ pub(super) fn dropped(hub: &Hub, group: &str, speaks: Vec<Speak>) {
 
 /// `speak` won't be heard in `group` (`outcome`): its reports go to the member's own chat, and the group gets each
 /// task's line; its follow-up runs in the member's own chat when it left the group, else it is cancelled. A request
-/// is cancelled; a reply goes to the member's own chat unless it is held (`team::reply_home`); a question closes
-/// unanswered, and its thread hears so.
+/// is cancelled; a reply goes to the member's own chat (`team::reply_home`); a question closes unanswered, and its
+/// thread hears so.
 fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
     let home = outcome == Outcome::Left || matches!(speak.why, Why::Reports(_) | Why::Reply(_));
     captured(hub, speak.kind(), outcome, home, 0);
@@ -220,6 +220,8 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
             let mut asked = Asked::of(TurnKind::Report, Some(work::report_prompt(reports)), hops);
             asked.hold = team::Hold::message(access);
             asked.fallback = Some(came.join("\n\n")).filter(|text| !text.is_empty());
+            asked.title = reports.last().map(|report| report.title.clone());
+            asked.failed = reports.last().is_some_and(|report| report.outcome.is_err());
             Some(asked)
         }
         Why::FollowUp(id) => hub.routines.begin_follow_up(hub, &speak.member, id)?.map(Asked::follow_up),
@@ -230,10 +232,10 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
             asked
         }),
         Why::Reply(reply) => {
-            let prompt = team::reply_prompt(std::slice::from_ref(&**reply), reply.access());
+            let prompt = team::reply_prompt(std::slice::from_ref(&**reply), reply.access(), team::Reads::Side);
             let mut asked = Asked::of(TurnKind::Reply, Some(prompt), reply.hops());
             asked.hold = reply.hold().of_answer();
-            asked.fallback = Some(reply.original().to_owned());
+            asked.fallback = Some(reply.words());
             asked.delivers = reply.entry().map(str::to_owned);
             Some(asked)
         }
@@ -288,7 +290,13 @@ pub(super) async fn run(
                 request.fail(&team::no_reply::not_started("it couldn't answer"));
             }
         }
-        Why::Reply(reply) if outcome == Outcome::Failed => team::reply_home(hub, group_id, &member.id, *reply),
+        Why::Reply(reply) if outcome == Outcome::Failed => {
+            // A turn this stopping host left running in its shim isn't over: its end, on the next host, hands the answer on.
+            let left = hub.is_stopping() && shim::left_running(&hub.store, &super::chats::id(group_id, &member.id));
+            if !left {
+                team::reply_home(hub, group_id, &member.id, *reply);
+            }
+        }
         // The turn's end answers it (`agent::bot`), however late, unless it never gets to run.
         Why::Question { asked, .. } => match answer {
             Ok(Answer::Overdue(late)) => {
@@ -402,4 +410,32 @@ async fn answer_once(
         }
     }
     Ok((named.len(), last))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reports that waited for the same turn are named by the newest, so how it ended is the newest's too.
+    #[tokio::test]
+    async fn reports_read_in_one_turn_failed_when_the_newest_did() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let report = |outcome: Result<&str, &str>| Report {
+            task: "task".into(),
+            title: "Export".into(),
+            outcome: outcome.map(Into::into).map_err(Into::into),
+            hops: 0,
+            worktree: None,
+            told: vec![],
+            level: None,
+        };
+        let (done, cut) = (Ok("exported"), Err("its agent stopped"));
+        for (outcomes, failed) in
+            [(vec![done], false), (vec![cut], true), (vec![cut, done], false), (vec![done, cut], true)]
+        {
+            let why = Why::Reports(outcomes.iter().map(|outcome| report(*outcome)).collect());
+            let asked = asked(&hub, &Speak { member: "a".into(), why }).expect("read").expect("a turn");
+            assert_eq!(asked.failed, failed, "{outcomes:?}");
+        }
+    }
 }

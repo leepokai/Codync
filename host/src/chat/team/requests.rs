@@ -3,7 +3,7 @@
 use super::{Back, BotRequest, Starting};
 use crate::LockExt;
 use crate::analytics::{self, Event};
-use anyhow::{Result, bail};
+use anyhow::Result;
 use serde_json::Map;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -25,6 +25,19 @@ impl std::fmt::Display for Full {
 }
 
 impl std::error::Error for Full {}
+
+/// A request refused because no turn of its sender counts as running (the `bot_message_turn_lost` event, when one does
+/// run).
+#[derive(Clone, Copy, Debug)]
+pub struct NoTurn;
+
+impl std::fmt::Display for NoTurn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("send_message to a bot works only while your turn runs")
+    }
+}
+
+impl std::error::Error for NoTurn {}
 
 /// Nothing waits on a message, so there is no wait graph: capacity bounds what bots can start, and a chain without the
 /// user pauses near the usage limit (`limit`). Hops are counted, capped only by the recipient's
@@ -206,7 +219,7 @@ impl Requests {
 impl RequestState {
     fn next_hop(&self, from: &str) -> Result<u8> {
         match self.active.get(from) {
-            None => bail!("send_message to a bot works only while your turn runs"),
+            None => Err(NoTurn.into()),
             Some(hops) => Ok(hops.saturating_add(1)),
         }
     }

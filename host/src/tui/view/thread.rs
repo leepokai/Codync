@@ -13,11 +13,12 @@ use super::super::manage::{Fetched, PlanLink, ThreadSheet};
 use super::super::md::{self, truncate};
 use super::buffer::{centered, frame_box, hline, put, put_line, rput, u};
 use super::chat::{composer_lines, file_names};
+use super::conversation::held_word;
 use super::queue::{QueueKeys, queued_rows};
 use super::set_cursor;
+use super::step::{push_nested, thread_user_step};
 use super::style::theme;
 use super::time::elapsed;
-use super::trace::{push_nested, thread_user_step};
 use super::transcript::{shared_entry_lines, thread_capsule_lines};
 use super::work::{mark, pull_style, standing};
 use crate::chat::work::pull::{Checks, Pull, State};
@@ -250,7 +251,7 @@ fn thread_composer(buf: &mut Buffer, inner: Rect, app: &App, s: &ThreadSheet, bo
     strip
 }
 
-/// A thread's transcript: its task's title, how it stands and where it works, then its entries in the trace's rows
+/// A thread's transcript: its task's title, how it stands and where it works, then its entries as step rows
 /// and a line for what it put in the chat, the picked one marked. The bot's own task has a composer under them; a
 /// routine's run and another bot's request say why they have none.
 pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &ThreadSheet) {
@@ -519,11 +520,7 @@ pub(super) fn told_by(data: &serde_json::Value) -> Option<String> {
 /// `phrase` with the level a turn was really lowered to (`held`, as the host says it) in the pickers' word; none when
 /// it wasn't, or for a word this app doesn't know.
 pub(super) fn held_line(phrase: &str, held: &serde_json::Value) -> Option<String> {
-    let level = match held.as_str()? {
-        "ask" => "Ask",
-        "auto" => "Auto",
-        _ => return None,
-    };
+    let level = held_word(held.as_str()?)?;
     Some(fill(&tr(phrase), &[("level", &tr(level))]))
 }
 
@@ -1121,10 +1118,7 @@ mod tests {
         };
         let lines = draw(&app, &sheet);
         let capsules: Vec<&str> = lines.iter().map(String::as_str).filter(|line| line.contains('›')).collect();
-        assert_eq!(
-            capsules[..3],
-            ["· 2 messages with Refactor  Allow ›", "· From A Ada  Allow ›", "× From Refactor · Failed  Allow ›"]
-        );
+        assert_eq!(capsules[..3], ["· 2 messages with Refactor ›", "· From A Ada ›", "× From Refactor · Failed ›"]);
         assert!(!lines.iter().any(|line| line.contains("answered")), "never the words: {lines:?}");
 
         // Picked, `↵` opens it.

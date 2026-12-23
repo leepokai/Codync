@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { modeChoices, modeIcon } from './agent-mode.ts'
+import { heldLevel, modeChoices, modeIcon } from './agent-mode.ts'
 import { withBackend } from './fallbacks.ts'
 import type { BotDraft } from './models.ts'
 
@@ -70,6 +70,11 @@ test('each mode has its icon', () => {
     ['hand.raised', 'checkmark.shield', 'list.bullet.clipboard', 'eye', 'pencil', 'exclamationmark.shield', 'exclamationmark.shield',
       'exclamationmark.shield', 'shield'],
   )
+})
+
+test('only a level that holds something back has a word: Allow is the normal one', () => {
+  assert.deepEqual([heldLevel('auto')?.label, heldLevel('ask')?.label], ['Auto', 'Ask'])
+  assert.deepEqual([heldLevel('allow'), heldLevel(null), heldLevel(undefined), heldLevel('a level of a newer host')], [null, null, null, null])
 })
 
 test('another agent keeps the picked mode: one that lacks it runs its stand-in, never Auto for it', () => {

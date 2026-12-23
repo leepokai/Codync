@@ -13,7 +13,7 @@ export function MessageFold({ fold, children }: { fold: Fold; children: React.Re
   return (
     <>
       <div className={fold.expanded ? 'message-fold' : 'message-fold folded'}>{children}</div>
-      <Action className="press message-fold-toggle" aria-expanded={fold.expanded} onClick={fold.toggle}>
+      <Action className="press message-fold-toggle" data-toggles-row aria-expanded={fold.expanded} onClick={fold.toggle}>
         <HStack gap={4}>
           <Text size="caption" weight="medium" tone="secondary">{fold.expanded ? tr('Show less') : tr('Show more')}</Text>
           <Icon name={fold.expanded ? 'chevron.up' : 'chevron.down'} size={9} color="var(--secondary)" />

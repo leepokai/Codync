@@ -25,7 +25,7 @@
     "sandbox": {
      "support": "full"
     },
-    "rev": 96,
+    "rev": 97,
     "analytics": true,
     "threadKeepDays": 30,
     "botThreadStatus": false,
@@ -121,7 +121,7 @@
      "type": "hello",
      "hostId": "demo-mac-host",
      "computerId": "demo-mac",
-     "rev": 96,
+     "rev": 97,
      "usage": {
       "providers": [
        {
@@ -541,7 +541,7 @@
       "kind": "notice",
       "data": {
        "style": "info",
-       "text": "weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.",
+       "text": "",
        "conversation": {
         "id": "scout-pacer",
         "name": "Pacer",
@@ -564,13 +564,16 @@
       "kind": "notice",
       "data": {
        "style": "info",
-       "text": "Settled with Pacer: The pace math matches, and the New Year fix covers weeklyTotals too.",
+       "text": "",
        "conclusion": {
         "conversation": "scout-pacer",
         "from": "Pacer",
+        "to": "Scout",
+        "topic": "Pace math in weeklyTotals",
         "text": "The pace math matches, and the New Year fix covers weeklyTotals too.",
         "level": "allow"
-       }
+       },
+       "conversationAnchor": "c2"
       },
       "id": "s5d",
       "seq": 9,
@@ -614,15 +617,21 @@
          "home": "scout",
          "through": 2,
          "to": "Scout",
+         "from": "Pacer",
+         "topic": "Pace math in weeklyTotals",
          "level": "allow",
-         "text": "The pace calculation is ready to ship."
+         "delivery": "home",
+         "text": "The pace math **matches**, and the New Year fix covers `weeklyTotals` too."
         },
         {
          "home": "pacer",
          "through": 2,
          "to": "Pacer",
+         "from": "Scout",
+         "topic": "Pace math in weeklyTotals",
          "level": "allow",
-         "text": "Keep the year boundary covered in the weekly totals tests."
+         "delivery": "home",
+         "text": "Keep the year boundary covered in the `weeklyTotals` tests."
         }
        ]
       },
@@ -837,7 +846,7 @@
       "kind": "notice",
       "data": {
        "style": "info",
-       "text": "Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.",
+       "text": "",
        "conversation": {
         "id": "relay-notes",
         "name": "Draft the 1.4 release notes",
@@ -861,13 +870,16 @@
       "kind": "notice",
       "data": {
        "style": "info",
-       "text": "Settled with Draft the 1.4 release notes: The draft is in docs/release-1.4.md: weekly totals first, the New Year week fix second.",
+       "text": "",
        "conclusion": {
         "conversation": "relay-notes",
         "from": "Draft the 1.4 release notes",
-        "text": "The draft is in docs/release-1.4.md: weekly totals first, the New Year week fix second.",
+        "to": "Relay",
+        "topic": "Release 1.4",
+        "text": "The 1.4 draft is ready for review.",
         "level": "allow"
-       }
+       },
+       "conversationAnchor": "n2"
       },
       "id": "l7",
       "seq": 23,
@@ -910,6 +922,8 @@
         {
          "home": "relay",
          "to": "Relay",
+         "from": "Draft the 1.4 release notes",
+         "topic": "Release 1.4",
          "level": "allow",
          "through": 2,
          "delivery": "home",
@@ -989,14 +1003,18 @@
         {
          "home": "thread-chart",
          "to": "Add a weekly pace chart",
+         "from": "Offline sync",
+         "topic": "Sync and chart units",
          "level": "allow",
          "through": 2,
          "delivery": "home",
-         "text": "Use seconds in the chart. No sync changes needed."
+         "text": "Use `seconds` in the chart. No sync changes needed."
         },
         {
          "home": "thread-plan-sync",
          "to": "Offline sync",
+         "from": "Add a weekly pace chart",
+         "topic": "Sync and chart units",
          "level": "allow",
          "through": 2,
          "delivery": "home",
@@ -2121,7 +2139,7 @@
     },
     {
      "type": "bot",
-     "rev": 86,
+     "rev": 87,
      "bot": {
       "id": "pacer",
       "kind": "agent",
@@ -2191,7 +2209,7 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 86,
+      "rev": 87,
       "status": "needsYou",
       "activity": "Needs approval: Edit src/pace.js",
       "startedAt": null,
@@ -2301,7 +2319,7 @@
     },
     {
      "type": "bot",
-     "rev": 87,
+     "rev": 88,
      "bot": {
       "id": "scout",
       "kind": "agent",
@@ -2371,7 +2389,7 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 87,
+      "rev": 88,
       "status": "idle",
       "activity": "",
       "startedAt": null,
@@ -2575,7 +2593,7 @@
     },
     {
      "type": "bot",
-     "rev": 88,
+     "rev": 89,
      "bot": {
       "id": "reviewer",
       "kind": "agent",
@@ -2645,7 +2663,7 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 88,
+      "rev": 89,
       "status": "idle",
       "activity": "",
       "startedAt": null,
@@ -2791,7 +2809,7 @@
     },
     {
      "type": "bot",
-     "rev": 89,
+     "rev": 90,
      "bot": {
       "id": "relay",
       "kind": "agent",
@@ -2861,7 +2879,7 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 89,
+      "rev": 90,
       "status": "idle",
       "activity": "",
       "startedAt": null,
@@ -3027,7 +3045,7 @@
     },
     {
      "type": "bot",
-     "rev": 90,
+     "rev": 91,
      "bot": {
       "id": "ship",
       "kind": "group",
@@ -3039,165 +3057,6 @@
       "conversation": null,
       "name": "Ship room",
       "description": "Getting weeklyTotals out",
-      "avatarColor": "gray",
-      "avatarShape": "blob",
-      "backend": "",
-      "command": null,
-      "loginProfile": null,
-      "cwd": "",
-      "managedWorkspace": false,
-      "mode": "auto",
-      "model": null,
-      "modelOptions": {},
-      "fastMode": false,
-      "fastModeSupport": "unknown",
-      "fastModeIssue": null,
-      "fallbacks": [],
-      "selfFallbacks": null,
-      "threadAgent": null,
-      "threadFallbacks": null,
-      "threadMode": null,
-      "threadFastMode": null,
-      "threadCompaction": null,
-      "runningMode": null,
-      "agentStep": null,
-      "agentCommands": [],
-      "sideUnavailable": null,
-      "resting": [],
-      "devServers": [],
-      "pinned": false,
-      "lead": false,
-      "position": 0,
-      "hidden": false,
-      "plain": false,
-      "notify": null,
-      "notificationLevel": null,
-      "connectors": [],
-      "skills": [],
-      "computer": false,
-      "manageTeam": null,
-      "offeredToNetwork": null,
-      "reachableByAssistants": null,
-      "createdBy": null,
-      "sharedMemory": true,
-      "harnessMemory": null,
-      "harnessMemoryShared": false,
-      "codyncMemory": true,
-      "rememberPerson": true,
-      "rememberingPerson": true,
-      "dreamAgent": null,
-      "dreamModelRule": "cheapest",
-      "dreamModels": {},
-      "dreamIdleMinutes": null,
-      "dreamBatch": null,
-      "compaction": null,
-      "compactionTokens": null,
-      "agentCompactSize": null,
-      "idleCompaction": null,
-      "idleCompactionFrom": null,
-      "idleCompactionVia": null,
-      "cacheWarming": null,
-      "cacheWarmingFrom": null,
-      "memoryRev": 0,
-      "autoName": false,
-      "createdAt": 1781602860000,
-      "rev": 90,
-      "status": "idle",
-      "activity": "",
-      "startedAt": null,
-      "workingChat": null,
-      "work": [],
-      "groupChats": [],
-      "threadWorktrees": null,
-      "slowNearLimit": null,
-      "slowNearLimitPercent": null,
-      "pauseNearLimit": null,
-      "pauseNearLimitPercent": null,
-      "agentMessaging": null,
-      "limits": {
-       "backgroundNearLimit": {
-        "on": false,
-        "at": 75
-       },
-       "waitingRequests": {
-        "on": false,
-        "at": 16
-       },
-       "waitingTasks": {
-        "on": false,
-        "at": 20
-       },
-       "conversationRounds": {
-        "on": false,
-        "at": 8
-       },
-       "followUpChain": {
-        "on": false,
-        "at": 24
-       },
-       "waitingFollowUps": {
-        "on": false,
-        "at": 10
-       },
-       "routineQueue": {
-        "on": false,
-        "at": 16
-       },
-       "createdBots": {
-        "on": false,
-        "at": 20
-       },
-       "createdRoutines": {
-        "on": false,
-        "at": 20
-       },
-       "watchdogWakes": {
-        "on": false,
-        "at": 60
-       },
-       "groupRounds": {
-        "on": false,
-        "at": 3
-       },
-       "groupReplies": {
-        "on": false,
-        "at": 10
-       }
-      },
-      "gitRepo": false,
-      "projects": [],
-      "projectGitRepos": [],
-      "projectSettings": null,
-      "sandbox": null,
-      "worktreeMode": null,
-      "sharedFolders": null,
-      "gitInstalled": true,
-      "planUnavailable": null,
-      "outside": null,
-      "unread": 0,
-      "waiting": 0,
-      "dot": null,
-      "lastMessage": "Pacer: Ship it once my `isoWeek` New Year fix lands. Dec 30, 2024 still comes out as 2024-W01 instead of 2025-W01.",
-      "lastAt": 1781688360000
-     }
-    },
-    {
-     "type": "bot",
-     "rev": 91,
-     "bot": {
-      "id": "scout-pacer",
-      "kind": "group",
-      "members": [
-       "scout",
-       "pacer"
-      ],
-      "conversation": {
-       "peer": null,
-       "level": "allow",
-       "threads": []
-      },
-      "name": "Scout ⇄ Pacer",
-      "description": "",
       "avatarColor": "gray",
       "avatarShape": "blob",
       "backend": "",
@@ -3336,34 +3195,26 @@
       "unread": 0,
       "waiting": 0,
       "dot": null,
-      "lastMessage": "Pacer: Checked: it matches mine. It reuses `isoWeek`, so my New Year fix covers it too.",
-      "lastAt": 1781685960000
+      "lastMessage": "Pacer: Ship it once my `isoWeek` New Year fix lands. Dec 30, 2024 still comes out as 2024-W01 instead of 2025-W01.",
+      "lastAt": 1781688360000
      }
     },
     {
      "type": "bot",
      "rev": 92,
      "bot": {
-      "id": "relay-notes",
+      "id": "scout-pacer",
       "kind": "group",
       "members": [
-       "relay",
-       "thread-notes"
+       "scout",
+       "pacer"
       ],
       "conversation": {
-       "topic": "Release 1.4",
        "peer": null,
        "level": "allow",
-       "threads": [
-        {
-         "id": "thread-notes",
-         "taskId": "task-thread-notes",
-         "title": "Draft the 1.4 release notes",
-         "botId": "relay"
-        }
-       ]
+       "threads": []
       },
-      "name": "Relay ⇄ Draft the 1.4 release notes",
+      "name": "Scout ⇄ Pacer",
       "description": "",
       "avatarColor": "gray",
       "avatarShape": "blob",
@@ -3503,40 +3354,34 @@
       "unread": 0,
       "waiting": 0,
       "dot": null,
-      "lastMessage": "A bot: The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.",
-      "lastAt": 1781687400000
+      "lastMessage": "Pacer: Checked: it matches mine. It reuses `isoWeek`, so my New Year fix covers it too.",
+      "lastAt": 1781685960000
      }
     },
     {
      "type": "bot",
      "rev": 93,
      "bot": {
-      "id": "chart-sync",
+      "id": "relay-notes",
       "kind": "group",
       "members": [
-       "thread-chart",
-       "thread-plan-sync"
+       "relay",
+       "thread-notes"
       ],
       "conversation": {
-       "topic": "Sync and chart units",
+       "topic": "Release 1.4",
        "peer": null,
        "level": "allow",
        "threads": [
         {
-         "id": "thread-chart",
-         "taskId": "task-thread-chart",
-         "title": "Add a weekly pace chart",
-         "botId": "scout"
-        },
-        {
-         "id": "thread-plan-sync",
-         "taskId": "task-thread-plan-sync",
-         "title": "Offline sync",
-         "botId": "scout"
+         "id": "thread-notes",
+         "taskId": "task-thread-notes",
+         "title": "Draft the 1.4 release notes",
+         "botId": "relay"
         }
        ]
       },
-      "name": "Add a weekly pace chart ⇄ Offline sync",
+      "name": "Relay ⇄ Draft the 1.4 release notes",
       "description": "",
       "avatarColor": "gray",
       "avatarShape": "blob",
@@ -3676,29 +3521,50 @@
       "unread": 0,
       "waiting": 0,
       "dot": null,
-      "lastMessage": "A bot: No, sync only sends raw runs. Go ahead.",
-      "lastAt": 1781687100000
+      "lastMessage": "A bot: The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.",
+      "lastAt": 1781687400000
      }
     },
     {
      "type": "bot",
      "rev": 94,
      "bot": {
-      "id": "atlas",
-      "kind": "agent",
-      "members": [],
-      "conversation": null,
-      "name": "Atlas",
-      "description": "Keeps the docs",
-      "avatarColor": "yellow",
-      "avatarShape": "teardrop",
-      "backend": "claude",
+      "id": "chart-sync",
+      "kind": "group",
+      "members": [
+       "thread-chart",
+       "thread-plan-sync"
+      ],
+      "conversation": {
+       "topic": "Sync and chart units",
+       "peer": null,
+       "level": "allow",
+       "threads": [
+        {
+         "id": "thread-chart",
+         "taskId": "task-thread-chart",
+         "title": "Add a weekly pace chart",
+         "botId": "scout"
+        },
+        {
+         "id": "thread-plan-sync",
+         "taskId": "task-thread-plan-sync",
+         "title": "Offline sync",
+         "botId": "scout"
+        }
+       ]
+      },
+      "name": "Add a weekly pace chart ⇄ Offline sync",
+      "description": "",
+      "avatarColor": "gray",
+      "avatarShape": "blob",
+      "backend": "",
       "command": null,
       "loginProfile": null,
-      "cwd": "/Users/demo/.codync/bots/atlas/workspace",
-      "managedWorkspace": true,
+      "cwd": "",
+      "managedWorkspace": false,
       "mode": "auto",
-      "model": "opus",
+      "model": null,
       "modelOptions": {},
       "fastMode": false,
       "fastModeSupport": "unknown",
@@ -3758,14 +3624,13 @@
       "startedAt": null,
       "workingChat": null,
       "work": [],
-      "maxThreads": null,
       "groupChats": [],
       "threadWorktrees": null,
-      "slowNearLimit": false,
-      "slowNearLimitPercent": 75,
-      "pauseNearLimit": false,
-      "pauseNearLimitPercent": 90,
-      "agentMessaging": false,
+      "slowNearLimit": null,
+      "slowNearLimitPercent": null,
+      "pauseNearLimit": null,
+      "pauseNearLimitPercent": null,
+      "agentMessaging": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3817,38 +3682,11 @@
        }
       },
       "gitRepo": false,
-      "projects": [
-       "/Users/demo/code/pace"
-      ],
-      "projectGitRepos": [
-       true
-      ],
+      "projects": [],
+      "projectGitRepos": [],
       "projectSettings": null,
-      "sandbox": {
-       "hold": "off",
-       "isolateApps": true,
-       "inEffect": "off",
-       "own": {
-        "state": "off"
-       },
-       "unavailable": null,
-       "appsUnavailable": null,
-       "network": "open",
-       "domains": [],
-       "localPorts": [],
-       "networkUnavailable": null,
-       "folders": [
-        {
-         "path": "/Users/demo/.codync/bots/atlas/workspace",
-         "kind": "own"
-        },
-        {
-         "path": "/Users/demo/code/pace",
-         "kind": "project"
-        }
-       ]
-      },
-      "worktreeMode": "sideBySide",
+      "sandbox": null,
+      "worktreeMode": null,
       "sharedFolders": null,
       "gitInstalled": true,
       "planUnavailable": null,
@@ -3856,45 +3694,34 @@
       "unread": 0,
       "waiting": 0,
       "dot": null,
-      "lastMessage": "You: Add that to the page.",
-      "lastAt": 1781689080000
+      "lastMessage": "A bot: No, sync only sends raw runs. Go ahead.",
+      "lastAt": 1781687100000
      }
     },
     {
      "type": "bot",
      "rev": 95,
      "bot": {
-      "id": "quill",
+      "id": "atlas",
       "kind": "agent",
       "members": [],
       "conversation": null,
-      "name": "Quill",
-      "description": "Tries every card",
-      "avatarColor": "red",
-      "avatarShape": "wedge",
+      "name": "Atlas",
+      "description": "Keeps the docs",
+      "avatarColor": "yellow",
+      "avatarShape": "teardrop",
       "backend": "claude",
       "command": null,
       "loginProfile": null,
-      "cwd": "/Users/demo/.codync/bots/quill/workspace",
+      "cwd": "/Users/demo/.codync/bots/atlas/workspace",
       "managedWorkspace": true,
       "mode": "auto",
-      "model": "sonnet",
+      "model": "opus",
       "modelOptions": {},
       "fastMode": false,
       "fastModeSupport": "unknown",
       "fastModeIssue": null,
-      "fallbacks": [
-       {
-        "backend": "codex",
-        "model": null,
-        "modelOptions": {}
-       },
-       {
-        "backend": "claude",
-        "model": "haiku",
-        "modelOptions": {}
-       }
-      ],
+      "fallbacks": [],
       "selfFallbacks": null,
       "threadAgent": null,
       "threadFallbacks": null,
@@ -4030,6 +3857,197 @@
        "networkUnavailable": null,
        "folders": [
         {
+         "path": "/Users/demo/.codync/bots/atlas/workspace",
+         "kind": "own"
+        },
+        {
+         "path": "/Users/demo/code/pace",
+         "kind": "project"
+        }
+       ]
+      },
+      "worktreeMode": "sideBySide",
+      "sharedFolders": null,
+      "gitInstalled": true,
+      "planUnavailable": null,
+      "outside": null,
+      "unread": 0,
+      "waiting": 0,
+      "dot": null,
+      "lastMessage": "You: Add that to the page.",
+      "lastAt": 1781689080000
+     }
+    },
+    {
+     "type": "bot",
+     "rev": 96,
+     "bot": {
+      "id": "quill",
+      "kind": "agent",
+      "members": [],
+      "conversation": null,
+      "name": "Quill",
+      "description": "Tries every card",
+      "avatarColor": "red",
+      "avatarShape": "wedge",
+      "backend": "claude",
+      "command": null,
+      "loginProfile": null,
+      "cwd": "/Users/demo/.codync/bots/quill/workspace",
+      "managedWorkspace": true,
+      "mode": "auto",
+      "model": "sonnet",
+      "modelOptions": {},
+      "fastMode": false,
+      "fastModeSupport": "unknown",
+      "fastModeIssue": null,
+      "fallbacks": [
+       {
+        "backend": "codex",
+        "model": null,
+        "modelOptions": {}
+       },
+       {
+        "backend": "claude",
+        "model": "haiku",
+        "modelOptions": {}
+       }
+      ],
+      "selfFallbacks": null,
+      "threadAgent": null,
+      "threadFallbacks": null,
+      "threadMode": null,
+      "threadFastMode": null,
+      "threadCompaction": null,
+      "runningMode": null,
+      "agentStep": null,
+      "agentCommands": [],
+      "sideUnavailable": null,
+      "resting": [],
+      "devServers": [],
+      "pinned": false,
+      "lead": false,
+      "position": 0,
+      "hidden": false,
+      "plain": false,
+      "notify": null,
+      "notificationLevel": null,
+      "connectors": [],
+      "skills": [],
+      "computer": false,
+      "manageTeam": null,
+      "offeredToNetwork": null,
+      "reachableByAssistants": null,
+      "createdBy": null,
+      "sharedMemory": true,
+      "harnessMemory": null,
+      "harnessMemoryShared": false,
+      "codyncMemory": true,
+      "rememberPerson": true,
+      "rememberingPerson": true,
+      "dreamAgent": null,
+      "dreamModelRule": "cheapest",
+      "dreamModels": {},
+      "dreamIdleMinutes": null,
+      "dreamBatch": null,
+      "compaction": null,
+      "compactionTokens": null,
+      "agentCompactSize": null,
+      "idleCompaction": null,
+      "idleCompactionFrom": null,
+      "idleCompactionVia": null,
+      "cacheWarming": null,
+      "cacheWarmingFrom": null,
+      "memoryRev": 0,
+      "autoName": false,
+      "createdAt": 1781602860000,
+      "rev": 96,
+      "status": "idle",
+      "activity": "",
+      "startedAt": null,
+      "workingChat": null,
+      "work": [],
+      "maxThreads": null,
+      "groupChats": [],
+      "threadWorktrees": null,
+      "slowNearLimit": false,
+      "slowNearLimitPercent": 75,
+      "pauseNearLimit": false,
+      "pauseNearLimitPercent": 90,
+      "agentMessaging": false,
+      "limits": {
+       "backgroundNearLimit": {
+        "on": false,
+        "at": 75
+       },
+       "waitingRequests": {
+        "on": false,
+        "at": 16
+       },
+       "waitingTasks": {
+        "on": false,
+        "at": 20
+       },
+       "conversationRounds": {
+        "on": false,
+        "at": 8
+       },
+       "followUpChain": {
+        "on": false,
+        "at": 24
+       },
+       "waitingFollowUps": {
+        "on": false,
+        "at": 10
+       },
+       "routineQueue": {
+        "on": false,
+        "at": 16
+       },
+       "createdBots": {
+        "on": false,
+        "at": 20
+       },
+       "createdRoutines": {
+        "on": false,
+        "at": 20
+       },
+       "watchdogWakes": {
+        "on": false,
+        "at": 60
+       },
+       "groupRounds": {
+        "on": false,
+        "at": 3
+       },
+       "groupReplies": {
+        "on": false,
+        "at": 10
+       }
+      },
+      "gitRepo": false,
+      "projects": [
+       "/Users/demo/code/pace"
+      ],
+      "projectGitRepos": [
+       true
+      ],
+      "projectSettings": null,
+      "sandbox": {
+       "hold": "off",
+       "isolateApps": true,
+       "inEffect": "off",
+       "own": {
+        "state": "off"
+       },
+       "unavailable": null,
+       "appsUnavailable": null,
+       "network": "open",
+       "domains": [],
+       "localPorts": [],
+       "networkUnavailable": null,
+       "folders": [
+        {
          "path": "/Users/demo/.codync/bots/quill/workspace",
          "kind": "own"
         },
@@ -4053,7 +4071,7 @@
     },
     {
      "type": "bot",
-     "rev": 96,
+     "rev": 97,
      "bot": {
       "id": "pilot",
       "kind": "agent",
@@ -4123,7 +4141,7 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 96,
+      "rev": 97,
       "status": "working",
       "activity": "Running npm test",
       "startedAt": 1781688900000,
@@ -5351,7 +5369,7 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 86,
+       "rev": 87,
        "status": "needsYou",
        "activity": "Needs approval: Edit src/pace.js",
        "startedAt": null,
@@ -5603,7 +5621,7 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 87,
+       "rev": 88,
        "status": "idle",
        "activity": "",
        "startedAt": null,
@@ -6041,7 +6059,7 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 88,
+       "rev": 89,
        "status": "idle",
        "activity": "",
        "startedAt": null,
@@ -6329,7 +6347,7 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 89,
+       "rev": 90,
        "status": "idle",
        "activity": "",
        "startedAt": null,
@@ -6637,7 +6655,7 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 94,
+       "rev": 95,
        "status": "idle",
        "activity": "",
        "startedAt": null,
@@ -6900,7 +6918,7 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 95,
+       "rev": 96,
        "status": "idle",
        "activity": "",
        "startedAt": null,
@@ -7204,7 +7222,7 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 96,
+       "rev": 97,
        "status": "working",
        "activity": "Running npm test",
        "startedAt": 1781688900000,
@@ -7630,7 +7648,7 @@
         "kind": "notice",
         "data": {
          "style": "info",
-         "text": "I renamed `weeklyTotals().time` to `seconds` for the chart. Does the sync read it?",
+         "text": "",
          "conversation": {
           "id": "chart-sync",
           "name": "Offline sync",
@@ -7646,16 +7664,39 @@
        {
         "id": "thread-chart-2",
         "botId": "thread-chart",
-        "kind": "agent",
+        "kind": "notice",
         "data": {
-         "text": "Done: `WeeklyChart` draws the last 12 weeks from `weeklyTotals`, under the totals card. Tests pass.",
-         "final": true
+         "style": "info",
+         "text": "",
+         "conversationAnchor": "k2",
+         "conclusion": {
+          "conversation": "chart-sync",
+          "from": "Offline sync",
+          "to": "Add a weekly pace chart",
+          "topic": "Sync and chart units",
+          "text": "Use seconds in the chart. No sync changes needed.",
+          "level": "allow"
+         }
         },
         "seq": 75,
         "rev": 75,
         "turn": 1,
         "createdAt": 1781686980000,
         "updatedAt": 1781686980000
+       },
+       {
+        "id": "thread-chart-3",
+        "botId": "thread-chart",
+        "kind": "agent",
+        "data": {
+         "text": "Done: `WeeklyChart` draws the last 12 weeks from `weeklyTotals`, under the totals card. Tests pass.",
+         "final": true
+        },
+        "seq": 76,
+        "rev": 76,
+        "turn": 1,
+        "createdAt": 1781687040000,
+        "updatedAt": 1781687040000
        }
       ]
      }
@@ -7675,8 +7716,8 @@
          "text": "212 of 213 tests pass. `sync › uploads a run recorded offline` timed out.",
          "final": true
         },
-        "seq": 76,
-        "rev": 76,
+        "seq": 77,
+        "rev": 77,
         "turn": 1,
         "createdAt": 1781671260000,
         "updatedAt": 1781671260000
@@ -7698,8 +7739,8 @@
         "data": {
          "text": "Plan how runs recorded offline should sync once the phone is back online."
         },
-        "seq": 77,
-        "rev": 77,
+        "seq": 78,
+        "rev": 78,
         "turn": 1,
         "createdAt": 1781688180000,
         "updatedAt": 1781688180000
@@ -7712,8 +7753,8 @@
          "text": "I read `sync/queue.js` and the upload tests and saved a first plan beside this thread. One question: should a run edited on two devices keep the newer edit, or ask?",
          "final": true
         },
-        "seq": 78,
-        "rev": 78,
+        "seq": 79,
+        "rev": 79,
         "turn": 1,
         "createdAt": 1781688240000,
         "updatedAt": 1781688240000
@@ -7736,8 +7777,8 @@
          "text": "Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.",
          "from": "host"
         },
-        "seq": 79,
-        "rev": 79,
+        "seq": 80,
+        "rev": 80,
         "turn": 1,
         "createdAt": 1781687220000,
         "updatedAt": 1781687220000
@@ -7750,8 +7791,8 @@
          "text": "The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.",
          "final": true
         },
-        "seq": 80,
-        "rev": 80,
+        "seq": 81,
+        "rev": 81,
         "turn": 1,
         "createdAt": 1781687280000,
         "updatedAt": 1781687280000
@@ -7774,8 +7815,8 @@
          "text": "Mention weekly totals in the README.",
          "from": "host"
         },
-        "seq": 81,
-        "rev": 81,
+        "seq": 82,
+        "rev": 82,
         "turn": 1,
         "createdAt": 1781682060000,
         "updatedAt": 1781682060000
@@ -7788,8 +7829,8 @@
          "text": "Added a \"Weekly totals\" section with a screenshot placeholder.",
          "final": true
         },
-        "seq": 82,
-        "rev": 82,
+        "seq": 83,
+        "rev": 83,
         "turn": 1,
         "createdAt": 1781682120000,
         "updatedAt": 1781682120000
@@ -7812,8 +7853,8 @@
          "text": "Fix the flaky sync test",
          "from": "host"
         },
-        "seq": 83,
-        "rev": 83,
+        "seq": 84,
+        "rev": 84,
         "turn": 1,
         "createdAt": 1781688540000,
         "updatedAt": 1781688540000
@@ -7836,8 +7877,8 @@
          "text": "Deploy the staging build",
          "from": "host"
         },
-        "seq": 84,
-        "rev": 84,
+        "seq": 85,
+        "rev": 85,
         "turn": 1,
         "createdAt": 1781688720000,
         "updatedAt": 1781688720000
@@ -7860,8 +7901,8 @@
          "text": "Watch the error rate",
          "from": "host"
         },
-        "seq": 85,
-        "rev": 85,
+        "seq": 86,
+        "rev": 86,
         "turn": 1,
         "createdAt": 1781687460000,
         "updatedAt": 1781687460000
@@ -9059,7 +9100,7 @@
       "kind": "notice",
       "data": {
        "style": "info",
-       "text": "Can you run the e2e suite with my weeklyTotals change?",
+       "text": "",
        "conversation": {
         "id": "tester-scout",
         "name": "Scout on macbook-pro",
@@ -9083,13 +9124,16 @@
       "kind": "notice",
       "data": {
        "style": "info",
-       "text": "Settled with Scout on macbook-pro: The e2e suite passes with weeklyTotals in.",
+       "text": "",
        "conclusion": {
         "conversation": "tester-scout",
         "from": "Scout on macbook-pro",
+        "to": "Tester",
+        "topic": "weeklyTotals in the e2e suite",
         "text": "The e2e suite passes with weeklyTotals in.",
         "level": "auto"
-       }
+       },
+       "conversationAnchor": "x2"
       },
       "id": "t6",
       "seq": 6,
@@ -9127,7 +9171,19 @@
       "data": {
        "text": "All 213 pass with it in.",
        "final": true,
-       "author": "tester"
+       "author": "tester",
+       "reports": [
+        {
+         "home": "tester",
+         "to": "Tester",
+         "from": "Scout on macbook-pro",
+         "topic": "weeklyTotals in the e2e suite",
+         "level": "auto",
+         "through": 2,
+         "delivery": "home",
+         "text": "The e2e suite passes with `weeklyTotals` in."
+        }
+       ]
       },
       "id": "x2",
       "seq": 8,

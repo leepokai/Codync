@@ -9,8 +9,8 @@ import { ThinkingOrb } from '../../components/ThinkingOrb'
 import { prefs, usePref } from '../../lib/prefs'
 import { useTr } from '../../lib/use-language'
 import { useFollowEnd } from './follow-end'
-import { Nested, TraceRow } from './TraceView'
-import { nestedSteps } from './trace-turns'
+import { Nested, StepRow } from './StepRow'
+import { nestedSteps } from './steps'
 
 /** The bot's current activity and elapsed time; with thinking details on (Settings), a click unfolds the turn's steps. */
 export function WorkingIndicator({ bot, steps }: { bot: Bot; steps: Entry[] }) {
@@ -60,7 +60,7 @@ function WorkingSteps({ steps }: { steps: Entry[] }) {
         {steps.length === 0 ? <Text tone="tertiary">{tr('Nothing yet.')}</Text> : null}
         {nestedSteps(steps).map(({ entry, depth }) => (
           <Nested key={entry.id} depth={depth}>
-            <TraceRow entry={entry} unfolded />
+            <StepRow entry={entry} />
           </Nested>
         ))}
       </VStack>

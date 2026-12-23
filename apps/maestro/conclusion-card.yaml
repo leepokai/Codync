@@ -1,0 +1,53 @@
+# Two bots that settled (docs/features/conversations.md, desktop e2e/conversation.spec.ts): the capsule in the chat of the
+# one that answered is one line (whom with, what it was about, "Settled"), and opens their conversation at the conclusion,
+# unfolded however long it is; once the conversation is deleted, the same capsule shows the card in place. The phone must
+# already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
+#   -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - conversation
+onFlowComplete:
+  - runScript:
+      file: conclusion-card.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: conclusion-card.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: "${output.receiver}.*"
+- extendedWaitUntil:
+    visible: ".*${output.sender}.*Review.*Settled.*"
+    timeout: 30000
+- takeScreenshot: conclusion-capsule
+- tapOn: ".*${output.sender}.*Review.*Settled.*"
+- extendedWaitUntil:
+    visible: ".*Conclusion → ${output.receiver}.*"
+    timeout: 20000
+- waitForAnimationToEnd
+- assertVisible: "Show less"
+- takeScreenshot: conclusion-card
+- tapOn: "Show less"
+- extendedWaitUntil:
+    visible: "Show more"
+    timeout: 10000
+- tapOn:
+    text: "Back"
+    index: 0
+- extendedWaitUntil:
+    visible: ".*${output.sender}.*Review.*Settled.*"
+    timeout: 15000
+- runScript:
+    file: conclusion-card.js
+    env:
+      DROP: "true"
+# Nothing to open any more: the card comes under its capsule, and goes again.
+- tapOn: ".*${output.sender}.*Review.*Settled.*"
+- extendedWaitUntil:
+    visible: ".*Conclusion → ${output.receiver}.*"
+    timeout: 15000
+- takeScreenshot: conclusion-in-place
+# By one of its words: on the iPhone the capsule's own name covers the card too, whose middle isn't the capsule.
+- tapOn: ".*Settled.*"
+- extendedWaitUntil:
+    notVisible: ".*Conclusion → ${output.receiver}.*"
+    timeout: 10000

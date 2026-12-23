@@ -171,11 +171,14 @@ pub enum Reported {
         /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
         found: bool,
     },
-    /// The way into two bots' conversation was clicked in the desktop app.
+    /// The way into two bots' conversation was opened in the desktop app or the terminal.
     ConversationOpened {
         from: ConversationFrom,
-        /// Whether the conversation was still there and opened.
+        /// Whether the conversation was still there and opened; without it, a settled one's conclusion opens in place.
         found: bool,
+        /// Its row said it had settled, so it opened at its conclusion.
+        #[serde(default)]
+        concluded: bool,
     },
     /// A routine's line in the chat was opened (desktop click).
     RoutineNoticeOpened {
@@ -853,7 +856,6 @@ pub enum Screen {
     Bots,
     State,
     Chat,
-    Trace,
     BotDetails,
     BotComputer,
     /// The details panel's Browser tab (desktop).
@@ -1487,7 +1489,7 @@ mod tests {
             ),
             (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
             (
-                json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": true}),
+                json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": false, "concluded": true}),
                 Event::ConversationOpened,
             ),
             (json!({"event": "routine_notice_opened", "app": "desktop", "count": 13}), Event::RoutineNoticeOpened),

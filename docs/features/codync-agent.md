@@ -339,7 +339,7 @@ terms; defaults, filters and where it shows are the host's (`agent/bot/updates.r
 | `ConfigOptions` | `config_option_update` | the options as sent, which `Modes::from_session` reads |
 | `ModeChanged` | `current_mode_update` | the mode |
 | `Commands` | `available_commands_update` | the `/` commands offered |
-| `Task` | `async_task_*` (Claude's adapter) | background work that began, moved on or ended: a command, a workflow, a monitor, a turn the agent began by itself |
+| `Task` | `async_task_*` (Claude's adapter) | background work that began, moved on or ended: a command, a workflow, a subagent, a monitor, a turn the agent began by itself |
 | `HookFailed` | `hook_failed` (Codync's Claude Code adapter, when the session asks for `include-hook-events`) | a hook that failed, not one that refused a call (exit 2): the event it ran on, its exit code, the start of its stderr |
 | `Other` | anything else | the update as sent |
 

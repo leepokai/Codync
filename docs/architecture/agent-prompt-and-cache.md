@@ -216,8 +216,8 @@ the first moment all three hold, and before the turn when a message or another t
 
 1. **At rest**: no turn running, nothing queued, no open approval or question card, no background work in the agent,
    none of the bot's threads working, no agent taken over from the last host still to replace, no compaction the agent
-   runs by itself. Held, it is reported once (`rebase` with `outcome: skipped` and what `held` it). A stopped agent
-   doesn't hold it: it is started for it.
+   runs by itself. Held, it is reported once (`rebase`, `outcome: skipped`, `held`), or
+   [only compacts, beside the work](#every-compaction-is-a-rebase). A stopped agent is started for it.
 2. **Something to fold**: a warm patch other than memory, or a context past the idle-compaction size
    ([section 8](#8-idle-compaction-is-the-rebase)).
 3. **Its time has come**, each by its own clock:
@@ -336,7 +336,7 @@ costs 2× instead of 1.25×, on every turn, to save a write only after idle gaps
    away is a safety boundary and always applies now.
 2. **One action, one condition**: the rebase above, run by the condition above, the same for every agent.
 3. *Dropped.* It separated a rebase from a compaction that keeps the old prompt. Now every compaction Codync
-   triggers is a rebase ([section 6](#every-compaction-is-a-rebase)), so there is nothing left to decide.
+   triggers is a rebase, but for one [beside running work](#every-compaction-is-a-rebase).
 4. **Two per-bot switches**: *Compact while idle* on by default, with its time and size recommended until the user
    picks their own; keep-warm pings off by default; the user's own agent config wins.
 

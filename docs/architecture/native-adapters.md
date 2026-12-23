@@ -48,7 +48,8 @@ After the answer to `session/new`, `load`, `resume` or `fork` has gone out, the 
 doesn't have answers `-32002` (Claude Code's `startup_failure_reason: resume_target_not_found`). Claude Code's own
 turns (with no prompt waiting, or a `/compact` it hasn't begun, to answer what background work reported) go out as a `turn` task, announced before
 the prompt's answer when that work ended after the turn's last model request began (the turn of its own follows
-for sure; [work](../features/work.md#background-work-its-agent-reports)). A client that asks only for them
+for sure; [work](../features/work.md#background-work-its-agent-reports)). One that crossed a new prompt goes out at its
+own `result`, before that prompt's answer. A client that asks for them apart
 (`clientCapabilities._meta.codync.ownTurns`, a bot's own chat) gets each as it begins, after the prompt's answer, with
 the background work as it starts and ends, subagents too; `session/cancel` interrupts one as it does a prompt's. A background task Claude Code stops
 listing, or every one when it exits, ends `lost`; its compaction

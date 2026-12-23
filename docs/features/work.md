@@ -524,7 +524,7 @@ thread that still waits comes first (`thread::unheard`).
 
 A thread's Claude session asks its adapter to report the work it runs apart from its turn (`Background::Reported`
 in `agent/bot/launch.rs`: `_meta.jetbrains.air` with `asyncTasks` in `initialize`'s `clientCapabilities._meta`, so
-once for the agent's process; a chat's asks for [less](chat-messages.md#turns-the-agent-begins-by-itself)). The adapter then sends `async_task_*` updates, which the `codync-agent` crate reads as
+once for the agent's process; a chat's asks for [its own turns apart](chat-messages.md#turns-the-agent-begins-by-itself) too). The adapter then sends `async_task_*` updates, which the `codync-agent` crate reads as
 `Event::Task` (`events/task.rs`): a command sent to the background, a workflow (Claude's `Workflow` tool), a
 monitor, and a turn the agent begins by itself to answer what such work said as it ended. In this mode the adapter
 leaves out what a tool call's later updates said before (`_meta.claudeCode`) and a permission request's kind and

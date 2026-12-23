@@ -452,7 +452,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   patches; the condition doesn't run for it. The agent's own compaction, at its limit or
   [at rest](#a-compaction-at-rest), is not a rebase: it keeps its process and session as before. The user's own
   `/compact` doesn't count toward the loop guard (its notice says `byHost: false`). The keep-list is also in the opening. It is one text for every agent
-  (`chat::context::keep_list`): codync-mem's `KEEP` (what a summary keeps word for word), then a sentence naming the
+  (`chat::context::keep_list`): codync-mem's `KEEP` (what a summary keeps), then a sentence naming the
   tags whose content Codync gives again after a summary (`codync_instructions`, the profiles, `bot_skills`,
   `bot_memory` and their updates), for the summary to leave out; `codync_note` isn't among them, since most notes
   are sent once.
@@ -671,8 +671,8 @@ So the same chat isn't compacted twice. PostHog `context_compacted` with `idle: 
 
 - An agent without ACP `systemPrompt` gets the instructions as a user message, which models follow less firmly
   than system text.
-- The harness writes every summary. Codync chooses when the bot's own chat compacts and what it asks the summary
-  to keep, and re-applies the instructions afterwards; it can't make a harness keep anything.
+- The harness writes every summary. Codync chooses when a bot's chat or waiting thread compacts and what it asks the
+  summary to keep, and re-applies the instructions afterwards; it can't make a harness keep anything.
 - A session a harness has deleted (for example, one cleaned up after a month) can't be resumed. The bot
   starts fresh, but its memory remains.
 - An idle compaction that failed isn't tried again until a new message, turn or change. With an

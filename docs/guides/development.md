@@ -18,11 +18,10 @@ npm run dev
 Before launching a new build, quit only that variant. Production and Dev may coexist; see [Dev app isolation](dev-app.md). For a development rebuild:
 
 ```sh
-osascript -e 'tell application id "com.pokai.Codync.dev" to quit'
-pkill -x "Codync Dev"
+tools/stop-desktop.sh "/Applications/Codync Dev.app"
 ```
 
-`pkill` can return nonzero when no process exists.
+On macOS the installer uses the same helper locally and over SSH. It matches the executable path, sends TERM to that PID and waits up to ten seconds before replacing the bundle. An absent app is fine. Stopping by name can also quit an iPhone simulator's app. For an isolated worktree use `node tools/stop-port.mjs --sandbox` instead.
 
 The website's live demo (`src/renderer/demo/`, served at `/demo/desktop/`) is rebuilt into `web/public/demo/` with `npm run build:demo` (macOS only: it exports the SF Symbols first); commit the rebuilt bundle with the change. Its fake host (`demo/fake-host.ts`, data in `story.ts`, `network.ts`, `catalog.ts`, …) answers every screen's reads with demo data; what only the installed app can do (sign in, pair a phone, install an agent) shows the demo's notice ("Install Codync to do this", `demo/notice.ts`) and does nothing, never an error dialog. A new host method a screen reads on open needs a demo answer there, or the page opens with that notice.
 

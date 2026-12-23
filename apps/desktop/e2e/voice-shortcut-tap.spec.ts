@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join, resolve } from 'node:path'
+import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, echoBot, frames, openGeneralSettings, openPage, pick, setPref } from './sandbox.ts'
 
 // The voice input shortcut's tap after its double tap (#385): Settings → General picks Send or Stop without
@@ -18,18 +20,23 @@ async function voiceKey(page: Page, key: 'double' | 'tap') {
   }, key)
 }
 
-async function dictateByShortcut(page: Page) {
+async function recordByShortcut(page: Page) {
   // A double tap reaches the window as the key watcher reports it (CommandTaps): its first tap, then the double.
   await voiceKey(page, 'tap')
   await voiceKey(page, 'double')
   await expect(page.locator('.composer-recording')).toBeVisible()
   // A recording must last half a second to be sent: its timer reads 0:01 once it has.
   await expect(page.locator('.composer-recording')).toContainText('0:01', { timeout: 5_000 })
+}
+
+async function dictateByShortcut(page: Page) {
+  await recordByShortcut(page)
   await voiceKey(page, 'tap')
   await expect(page.locator('.composer-recording')).toHaveCount(0, { timeout: 20_000 })
 }
 
-test('Tap again to: Stop without sending keeps the words in the box, Send sends them', async () => {
+/** Runs `check` where dictation hears "check the parser" in whatever is said, on the bot it creates with `createBot`. */
+async function dictating(check: (page: Page, add: (bot: { id: string }) => void) => Promise<void>) {
   const { browser, page } = await attach()
   test.skip(!(await page.evaluate(() => window.codync.speech.available)), 'The voice input shortcut needs on-device speech (macOS).')
   const compatible = createServer((req, res) => {
@@ -39,27 +46,12 @@ test('Tap again to: Stop without sending keeps the words in the box, Send sends 
   })
   await new Promise<void>((done) => compatible.listen(0, '127.0.0.1', done))
   const address = `http://127.0.0.1:${(compatible.address() as AddressInfo).port}`
-  const name = `Voice tap e2e ${Date.now()}`
-  let botId: string | undefined
+  const bots: string[] = []
   const before = await page.evaluate(() => window.codync.speech.shortcut())
   try {
     await page.evaluate(() => window.codync.speech.setShortcut('off'))
     await setPref(page, 'voiceShortcutTap', 'send')
     await page.reload()
-
-    // Settings: the row shows only while the shortcut is on, and its choice changes the shortcut's detail.
-    await openGeneralSettings(page)
-    const shortcutRow = page.locator('.value-row', { hasText: 'Voice input shortcut' })
-    await expect(shortcutRow).toBeVisible()
-    await expect(page.locator('.value-row', { hasText: 'Tap again to' })).toHaveCount(0)
-    await pick(page, 'Off', 'Right ⌘ twice', 'Voice input shortcut')
-    await expect(page.locator('.value-row', { hasText: 'Tap again to' })).toBeVisible()
-    await expect(shortcutRow).toContainText('tap the key once more to send.')
-    await pick(page, 'Send', 'Stop without sending', 'Tap again to')
-    await expect(shortcutRow).toContainText('tap the key once more to stop without sending.')
-    expect(await page.evaluate(() => localStorage.getItem('voiceShortcutTap'))).toBe('"stop"')
-    await openPage(page, 'Bots')
-
     await api(page, 'setVoiceServer', { provider: 'openai', url: address })
     await api(page, 'setVoiceKey', { provider: 'openai', key: 'sk-e2e-local' })
     await setPref(page, 'dictationEngine', 'openai')
@@ -73,32 +65,72 @@ test('Tap again to: Stop without sending keeps the words in the box, Send sends 
         return out.stream
       }
     })
-    botId = (await echoBot(page, name)).id
-    await page.locator('.roster-row', { hasText: name }).click()
-    await page.locator('.composer .composer-input').fill('Please')
-
-    // Stop: the words land in the box and nothing is sent.
-    await dictateByShortcut(page)
-    await expect(page.locator('.composer .composer-input')).toHaveAttribute('data-value', 'Please check the parser')
-    // The words landing in the box is the app's decision to keep them there: a send would have shown within a few frames.
-    await frames(page, 5)
-    await expect(page.locator('.message.user')).toHaveCount(0)
-
-    // Send: the same tap sends what was said.
-    await setPref(page, 'voiceShortcutTap', 'send')
-    await page.locator('.composer .composer-input').fill('Also')
-    await dictateByShortcut(page)
-    await expect(page.locator('.message.user').last()).toHaveText('Also check the parser', { timeout: 20_000 })
-    await expect(page.locator('.composer .composer-input')).toHaveAttribute('data-value', '')
+    await check(page, (bot) => bots.push(bot.id))
   } finally {
     await setPref(page, 'voiceShortcutTap', 'send')
     await setPref(page, 'dictationEngine', 'device')
     await page.evaluate((s) => window.codync.speech.setShortcut(s), before).catch(() => {})
     await api(page, 'setVoiceKey', { provider: 'openai', key: '' }).catch(() => {})
     await api(page, 'setVoiceServer', { provider: 'openai', url: '' }).catch(() => {})
-    if (botId) await api(page, 'deleteBot', { botId })
+    for (const botId of bots) await api(page, 'deleteBot', { botId })
     await page.reload().catch(() => {})
     await browser.close()
     compatible.close()
   }
-})
+}
+
+test('Tap again to: Stop without sending keeps the words in the box, Send sends them', () => dictating(async (page, add) => {
+  // Settings: the row shows only while the shortcut is on, and its choice changes the shortcut's detail.
+  await openGeneralSettings(page)
+  const shortcutRow = page.locator('.value-row', { hasText: 'Voice input shortcut' })
+  await expect(shortcutRow).toBeVisible()
+  await expect(page.locator('.value-row', { hasText: 'Tap again to' })).toHaveCount(0)
+  await pick(page, 'Off', 'Right ⌘ twice', 'Voice input shortcut')
+  await expect(page.locator('.value-row', { hasText: 'Tap again to' })).toBeVisible()
+  await expect(shortcutRow).toContainText('tap the key once more to send.')
+  await pick(page, 'Send', 'Stop without sending', 'Tap again to')
+  await expect(shortcutRow).toContainText('tap the key once more to stop without sending.')
+  expect(await page.evaluate(() => localStorage.getItem('voiceShortcutTap'))).toBe('"stop"')
+  await openPage(page, 'Bots')
+
+  const name = `Voice tap e2e ${Date.now()}`
+  add(await echoBot(page, name))
+  await page.locator('.roster-row', { hasText: name }).click()
+  await page.locator('.composer .composer-input').fill('Please')
+
+  // Stop: the words land in the box and nothing is sent.
+  await dictateByShortcut(page)
+  await expect(page.locator('.composer .composer-input')).toHaveAttribute('data-value', 'Please check the parser')
+  // The words landing in the box is the app's decision to keep them there: a send would have shown within a few frames.
+  await frames(page, 5)
+  await expect(page.locator('.message.user')).toHaveCount(0)
+
+  // Send: the same tap sends what was said.
+  await setPref(page, 'voiceShortcutTap', 'send')
+  await page.locator('.composer .composer-input').fill('Also')
+  await dictateByShortcut(page)
+  await expect(page.locator('.message.user').last()).toHaveText('Also check the parser', { timeout: 20_000 })
+  await expect(page.locator('.composer .composer-input')).toHaveAttribute('data-value', '')
+}))
+
+test("A double tap opens an artifact's message box, which folds away with the words said", () => dictating(async (page, add) => {
+  const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
+  const name = `Voice artifact e2e ${Date.now()}`
+  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+    name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
+  })
+  add(bot)
+  await api(page, 'send', { botId: bot.id, text: 'make-artifact' })
+  await page.locator('.roster-row', { hasText: name }).click()
+  await page.locator('.artifact-card').last().click()
+  const layer = page.locator('.artifact-layer')
+  const unfold = layer.getByRole('button', { name: 'Message about “Weekly report”', exact: true })
+  await expect(unfold).toBeVisible()
+  await recordByShortcut(page)
+  await expect(layer.locator('.composer-recording')).toBeVisible()
+  // Folded while still recording: the box goes once the words are in it, and keeps them.
+  await layer.getByRole('button', { name: 'Collapse', exact: true }).click()
+  await expect(layer.locator('.composer')).toHaveCount(0, { timeout: 20_000 })
+  await unfold.click()
+  await expect(layer.locator('.composer .composer-input')).toHaveAttribute('data-value', 'check the parser')
+}))

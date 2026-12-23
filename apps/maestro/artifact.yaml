@@ -1,5 +1,7 @@
-# Opening a bot's artifact on the phones: the card in the chat opens the viewer, which reads the HTML from the host chunk
-# by chunk and shows the page (its heading, inside the web view, besides the viewer's title). The phone must already be
+# A bot's artifact on the phones: the card in the chat opens the viewer, which reads the HTML from the host chunk by chunk
+# and shows the page (its heading, inside the web view, besides the viewer's title). A button in the corner opens a box
+# for a message about it, over the page: what the page has at its bottom stays in reach beside both, and the message
+# stays in the box until it is sent. The phone must already be
 # signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart
 # from `welcome`; the flow makes its own bot there:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags artifacts \
@@ -40,8 +42,60 @@ onFlowComplete:
 # The viewer's title and the page's own heading: the second shows only once the HTML was read and decoded.
 - extendedWaitUntil:
     visible:
-      text: "Weekly report"
+      text: "Bottom report"
       index: 1
     timeout: 30000
 - assertNotVisible: "Couldn't open the artifact"
+# The page's own buttons count their taps. One is at the foot of a screen as tall as the page's window (`height: 100%`):
+# tapped where that is, right above the message button, whatever the phone's size. One is pinned to the window.
+- tapOn:
+    point: 25%, 86.5%
+- assertVisible: "Foot button 1"
+- tapOn: "Pinned button"
+- assertVisible: "Pinned button 1"
 - takeScreenshot: artifact-open
+- tapOn: "Message about “Bottom report”"
+- extendedWaitUntil:
+    visible: "Collapse"
+    timeout: 10000
+- inputText: "Add a chart"
+- waitForAnimationToEnd
+- takeScreenshot: artifact-message
+- tapOn: "Foot button 1"
+- assertVisible: "Foot button 2"
+- tapOn: "Pinned button 1"
+- assertVisible: "Pinned button 2"
+# The very end of the page scrolls clear of the open box.
+- scrollUntilVisible:
+    element: "Last button"
+    speed: 80
+- repeat:
+    times: 2
+    commands:
+      - swipe:
+          start: 50%, 40%
+          end: 50%, 15%
+- waitForAnimationToEnd
+- tapOn: "Last button"
+- assertVisible: "Last button 1"
+- tapOn: "Collapse"
+- extendedWaitUntil:
+    notVisible: "Collapse"
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn: "Last button 1"
+- assertVisible: "Last button 2"
+# The words wait in the box, and go to the bot from there; the page has the screen to itself again.
+- tapOn: "Message about “Bottom report”"
+- extendedWaitUntil:
+    visible: "Add a chart"
+    timeout: 10000
+- tapOn: "Send"
+- extendedWaitUntil:
+    notVisible: "Collapse"
+    timeout: 10000
+- assertVisible: "Message about “Bottom report”"
+- tapOn: "Close.*"
+- extendedWaitUntil:
+    visible: "Add a chart"
+    timeout: 10000

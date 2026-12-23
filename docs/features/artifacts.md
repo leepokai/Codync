@@ -83,35 +83,50 @@ All four clients show the same things; layout follows each platform.
     the system share sheet with `<title>.html`. On the iPhone these sit in the sheet's system bar (`ModalHeader`: the
     system Close, share as a system glass button); Android draws them as glass buttons at the same corners.
     The artifact runs under the header, which blurs it there as it scrolls (the chat's soft scroll edge: the iPhone's
-    system bar, Android's `ScrollEdge` in a `GlassStage`, the desktop's `.scroll-edge`), and its page starts below the
-    header: the iPhone through the web view's content inset, Android and the desktop through what the viewer adds after
-    the page's doctype and any comments before it (`artifact-viewer-inset.ts`, mirrored by Android's
-    `ArtifactViewerInset.kt`; the card and the saved or shared file are unchanged): a top margin, and a script that moves
-    what the page pins to its top (`position: fixed`, or `sticky` against the page's own scroll, at `top: 0`) below the
-    header, as WebKit does by itself on the iPhone; a bar sticky inside its own scrolling box, or fixed inside a box that
-    holds it (a transform, a filter, containment), stays put. A box the page places from its window's top with no
-    positioned ancestor (`position: absolute`, such as a full-page `main` at `inset: 0`) moves down too. A page sized to the window (`html, body { height: 100% }`)
-    shrinks by the header so its bottom stays in view, and what the script writes goes back before each recheck, so a
-    later class, media query or the page's own value takes effect. Android draws the viewer's web view in a hardware
-    layer, since drawn straight into the blur's backdrop it left parts of the page unpainted.
-  - Desktop: the viewer takes focus when it opens, so `Tab` reaches its close key and `Escape` closes it back to the
-    chat. A field (the title being renamed, the message box) and the share menu keep `Escape` for themselves: there it
-    only cancels that, and the artifact stays open. Left open, it is there again when its conversation (a bot's chat, a
-    thread on the Threads page) comes back, with the panel beside it, at once and without taking the focus, until it is
-    closed or the app quits (`store/side-panels.ts`); its page loads again. What arrives in the conversation under it
-    stays unread until it closes. A thread shown as a tab of the details panel or beside a workflow keeps none: its
-    artifact closes when it leaves the view. The phones' viewer covers the whole screen and the terminal opens the browser, so
-    neither has one to bring back.
-  - Bottom: a message box, "Message about “<title>”", that sends a reply to the artifact's card (`entryId`) to its
-    bot. It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's. The box has its own space
-    below the page, not over it: on the desktop (`.artifact-layer` in `library.css`) the page gets shorter as the box
-    grows (more lines, attachments), so a button at the page's end, or one it pins to the bottom of its window, stays
-    clickable. The phones lay the box out below the page too (iPhone `safeAreaInset` in `ArtifactView.swift`, Android a
-    `Column` in `ArtifactViewer.kt`); that is read from the code, with such a page not yet checked on a device. The
-    viewer stays open; when the bot publishes the artifact again, it reloads. An artifact without a card has no
-    message box: there is nothing to reply to. The message goes to the
+    system bar, Android's `ScrollEdge` in a `GlassStage`, the desktop's `.scroll-edge`).
+  - Bottom: a round glass button in the right corner (`text.bubble`, "Message about “<title>”"), so the page has the
+    screen to itself. It grows into a message box with the keyboard up (`ArtifactMessage` on each client), whose messages
+    are replies to the artifact's card (`entryId`), sent to its bot. "Collapse" (`chevron.down`) and a message sent fold
+    it into the button again, and so do Android's Back and the desktop's `Escape`; a tap on the page doesn't, since that
+    tap is the page's own. The box keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's, with its
+    files, also while it is folded: an artifact left with one opens with the box open, without the keyboard. Folding
+    waits for the last dictated words. On the desktop the box is up to 480 px wide in the corner, and the voice input
+    shortcut's double tap opens it to dictate. The viewer stays open; when the bot publishes the artifact again, it
+    reloads. An artifact without a card has neither button nor box: there is nothing to reply to. The message goes to the
     chat the viewer was opened from, quoting the card even when it is in another chat of the bot's (its own chat or a
     group it is in, `replies::artifact_card_for`).
+    The button and the box are the app's own glass in the app's theme, denser than the chat's
+    ([glass over a page](../design/visual-language.md#color)): the page behind them can be light in a dark app or dark in
+    a light one, and the text on them reads over both.
+  - The page fills the viewer to its edges, under the header and under the box or its button, on its own background, and
+    nothing of it is out of reach: it starts below the header, its end scrolls clear of the box, what it pins to its
+    window's top or bottom (`position: fixed`, or `sticky` against the page's own scroll) stays between the two, and a
+    page as tall as its window (`height: 100%`, `100vh`) keeps its last row above the box. That follows the box as it
+    opens, grows and folds. The strip beside the button, and beside the desktop's box, takes the page's own clicks.
+    The card's preview and the saved or shared file are the page unchanged.
+    - iPhone (`ArtifactPage`): WebKit is told what covers the page (`obscuredContentInsets`) and does most of it. A
+      script in the page adds the room at its end, as the root's padding so the page's background runs on under the box,
+      and turns `vh` into `dvh`, since WebKit measures `vh` by the whole screen.
+    - Android and the desktop: Chromium has no such insets, so the viewer adds a style and a script after the page's
+      doctype and any comments before it (`artifact-viewer-inset.ts`, mirrored by Android's `ArtifactViewerInset.kt`),
+      and posts it the box's height as that changes. The root is padded at both ends; the script moves what the page pins
+      to its window, or places from it with no positioned ancestor (`position: absolute`, such as a full-page `main` at
+      `inset: 0`), and measures `vh` and a percentage of the window's height by what shows between the two. A bar sticky
+      inside its own scrolling box, or fixed inside a box that holds it (a transform, a filter, containment), stays with
+      that box. What the script writes goes back before each recheck, so a later class, media query or the page's own
+      value takes effect.
+    - On both, a style from another origin can't be read, so a `vh` in it still measures the whole window, and a script
+      that reads `innerHeight` on Android or the desktop gets the whole window too.
+    - Android draws the viewer's web view in a hardware layer, since drawn straight into the blur's backdrop it left parts
+      of the page unpainted. With the keyboard up its page ends at the keyboard.
+  - Desktop: the viewer takes focus when it opens, so `Tab` reaches its close key and the message button, `Return` opens
+    the box, and `Escape` folds an open box, then closes the artifact back to the chat. The title being renamed and an open
+    menu keep `Escape` for themselves: there it only cancels that. Left open, the artifact is there again when its
+    conversation (a bot's chat, a thread on the Threads page) comes back, with the panel beside it, at once and without
+    taking the focus, until it is closed or the app quits (`store/side-panels.ts`); its page loads again. What arrives in
+    the conversation under it stays unread until it closes. A thread shown as a tab of the details panel or beside a
+    workflow keeps none: its artifact closes when it leaves the view. The phones' viewer covers the whole screen and the
+    terminal opens the browser, so neither has one to bring back.
   - Loading shows the shared spinner; a failure shows "Couldn't open the artifact" with the error.
 - **Library**: the chat's artifacts and the files shared in it, grouped Today / Yesterday / This week (the last
   seven days) / Earlier. An artifact row is the artifact symbol and its title, opens the viewer, and its menu has

@@ -50,6 +50,12 @@ const workflows = async (page: Page) => {
   await fit.click()
   await fit.click()
 }
+/** The artifact in Atlas's chat. Its page stays blank here: only Electron serves it. */
+const artifact = async (page: Page) => {
+  await chat('Atlas')(page)
+  await page.locator('.artifact-card').click()
+  await expect(button(page, 'Message about “Weekly pace report”')).toBeVisible()
+}
 const settings = (title: string) => async (page: Page) => {
   await rail('settings')(page)
   await button(page, title).click()
@@ -74,6 +80,12 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
   'chat-quote': chat('Relay'),
   'chat-notice': chat('Reviewer'),
   'chat-files': tall(chat('Atlas'), 2600),
+  artifact,
+  'artifact-message': async (page) => {
+    await artifact(page)
+    await button(page, 'Message about “Weekly pace report”').click()
+    await expect(button(page, 'Collapse')).toBeVisible()
+  },
   'chat-cards': tall(chat('Quill'), 2600),
   'chat-working': chat('Pilot'),
   'chat-command-menu': async (page) => {

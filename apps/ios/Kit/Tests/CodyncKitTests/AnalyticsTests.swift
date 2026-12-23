@@ -93,6 +93,8 @@ import Testing
     #expect(try json(.composerFilesPasted(.field, files: 0, failure: .tooLarge))
         == #"{"error":"too_large","files":0,"from":"field","outcome":"failed"}"#)
     #expect(AnalyticsEvent.composerFilesPasted(.field, files: 1).name == "composer_files_pasted")
+    #expect(AnalyticsEvent.artifactBoxToggled(open: true, by: .button, draft: false).name == "artifact_box_toggled")
+    #expect(try json(.artifactBoxToggled(open: false, by: .sent, draft: false)) == #"{"by":"sent","draft":false,"open":false}"#)
     #expect(AnalyticsEvent.planUnavailable(reason: "agent", at: .menu).name == "plan_unavailable")
     #expect(try json(.planUnavailable(reason: "temp_folder", at: .command)) == #"{"at":"command","reason":"temp_folder"}"#)
     #expect(AnalyticsEvent.draftFilesRestoreFailed(files: 2).name == "draft_files_restore_failed")

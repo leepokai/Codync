@@ -47,13 +47,28 @@ test('artifact keyboard navigation preserves renaming, menus and the message box
     await title.press('Enter')
     await expect(layer.getByTitle('Rename artifact')).toContainText('Renamed report')
     await expect(layer).toBeFocused()
-    await layer.getByTitle('Rename artifact').click()
+    // The message box starts as a button, which Tab reaches after the page; Return opens it, ready to type.
     const composer = layer.locator('.composer .composer-input')
-    await composer.click()
+    const unfold = layer.getByRole('button', { name: 'Message about “Renamed report”', exact: true })
+    await expect(composer).toHaveCount(0)
+    for (let i = 0; i < 8 && !(await unfold.evaluate((button) => button === document.activeElement)); i++) await page.keyboard.press('Tab')
+    await expect(unfold).toBeFocused()
+    await page.keyboard.press('Enter')
     await expect(composer).toBeFocused()
     await composer.fill('Draft stays here')
-    await composer.press('Escape')
+    // Escape folds the box first and only then leaves the artifact, which opens again on what was left unsent.
+    await page.keyboard.press('Escape')
+    await expect(composer).toHaveCount(0)
+    await expect(unfold).toBeFocused()
     await expect(layer).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(layer).toBeHidden()
+    await card.click()
+    await expect(composer).toHaveAttribute('data-value', 'Draft stays here')
+    await expect(layer).toBeFocused()
+    await layer.getByRole('button', { name: 'Collapse', exact: true }).click()
+    await expect(composer).toHaveCount(0)
+    await unfold.click()
     await expect(composer).toHaveAttribute('data-value', 'Draft stays here')
 
     await layer.getByRole('button', { name: 'Share artifact' }).click()
@@ -151,50 +166,72 @@ test("an artifact's own layout survives the viewer header", () =>
   }))
 
 // A full-page element placed from the window, with no positioned ancestor, doesn't follow the page's margin by itself.
-test("an artifact's absolutely placed page starts below the viewer header", () =>
+test("an artifact's absolutely placed page fits between the viewer header and the message button", () =>
   inViewer('Artifact absolute', 'absolute-artifact', async (layer) => {
     const frame = layer.locator('iframe').contentFrame()
     const top = (id: string) => frame.locator(id).evaluate((el) => el.getBoundingClientRect().top)
     await expect.poll(() => top('#page')).toBe(60)
-    expect(await frame.locator('#page').evaluate((page) => page.getBoundingClientRect().bottom - innerHeight)).toBe(0)
+    const { height } = (await layer.locator('.composer-dock').boundingBox())!
+    expect(await frame.locator('#page').evaluate((page) => innerHeight - page.getBoundingClientRect().bottom), 'it ends above the message button').toBeCloseTo(height, 0)
     expect(await top('#first'), 'what it holds moves with it, once').toBe(60)
     expect(await top('#skip'), 'a link hidden above the top stays hidden').toBe(-40)
   }))
 
-// The message box sits below the page, not over it: what the page has at its bottom can be clicked, however tall the box gets.
-test("an artifact's bottom buttons stay above the message box", () =>
+// The page runs on behind the message box and the button it folds into, and keeps what it has at its end clear of them:
+// each button there can be clicked, folded or open, however tall the box gets.
+test("an artifact's bottom buttons stay clear of the message box", () =>
   inViewer('Artifact bottom', 'bottom-artifact', async (layer) => {
     const page = layer.page()
     const cdp = await page.context().newCDPSession(page)
     const frame = layer.locator('iframe').contentFrame()
     const composer = layer.locator('.composer .composer-input')
     const dock = layer.locator('.composer-dock')
-    const clickBoth = async () => {
-      for (const id of ['#pinned', '#last']) {
+    const unfold = layer.getByRole('button', { name: 'Message about “Bottom report”', exact: true })
+    let clicks = 0
+    const clickAll = async () => {
+      clicks += 1
+      for (const [id, name, end] of [['#foot', 'Foot button', false], ['#last', 'Last button', true], ['#pinned', 'Pinned button', true]] as const) {
         const button = frame.locator(id)
-        await button.evaluate((el) => { el.textContent = 'Ready' })
-        await frame.locator('html').evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+        await button.evaluate((_, y) => window.scrollTo(0, y), end ? 1e6 : 0)
+        // Without another scroll: the window's end, the page's end and what is pinned to the window all meet the box's edge.
+        await expect.poll(async () => {
+          const [at, box] = await Promise.all([button.boundingBox(), dock.boundingBox()])
+          return Math.round(box!.y - at!.y - at!.height)
+        }, `${name} ends where the message box starts`).toBe(0)
         // A real click: it fails when anything of the app's lies over the button.
         await button.click()
-        await expect(button).toHaveText('Clicked')
+        await expect(button).toHaveText(`${name} ${clicks}`)
       }
-      const view = (await layer.locator('iframe').boundingBox())!
-      const box = (await dock.boundingBox())!
-      expect(view.y + view.height, 'the page ends where the message box starts').toBeCloseTo(box.y, 0)
-      return box.height
+      const [view, whole] = await Promise.all([layer.locator('iframe').boundingBox(), layer.boundingBox()])
+      expect(view!.y + view!.height, 'the page runs on to the end of the window').toBe(whole!.y + whole!.height)
+      return (await dock.boundingBox())!.height
     }
     try {
       await setViewport(cdp, 1180, 760)
-      await expect(composer).toBeVisible()
-      const oneLine = await clickBoth()
+      await expect(unfold).toBeVisible()
+      const folded = await clickAll()
+      await shoot(layer, test.info().outputPath('artifact-bottom-folded.png'))
+      // Beside the button the strip is the page's.
+      const strip = (await dock.boundingBox())!
+      await frame.locator('html').evaluate(() => addEventListener('click', () => { document.body.dataset.beside = 'yes' }, { once: true }))
+      await page.mouse.click(strip.x + 40, strip.y + strip.height / 2)
+      await expect(frame.locator('body')).toHaveAttribute('data-beside', 'yes')
+
+      await unfold.click()
+      await expect(composer).toBeFocused()
+      const oneLine = await clickAll()
+      expect(oneLine).toBeGreaterThan(folded)
       await shoot(layer, test.info().outputPath('artifact-bottom.png'))
       await composer.fill(Array.from({ length: 8 }, (_, line) => `Line ${line}`).join('\n'))
       await expect.poll(async () => (await dock.boundingBox())!.height).toBeGreaterThan(oneLine + 40)
-      await clickBoth()
+      await clickAll()
       await shoot(layer, test.info().outputPath('artifact-bottom-tall-box.png'))
       await setViewport(cdp, 720, 520)
-      await clickBoth()
+      await clickAll()
       await shoot(layer, test.info().outputPath('artifact-bottom-small-window.png'))
+      await layer.getByRole('button', { name: 'Collapse', exact: true }).click()
+      await expect(composer).toHaveCount(0)
+      await clickAll()
     } finally {
       await cdp.send('Emulation.clearDeviceMetricsOverride')
     }

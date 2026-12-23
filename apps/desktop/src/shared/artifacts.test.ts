@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { artifactFrameURL, artifactQuote, followsUser, isArtifactURL, isArtifactViewer, readArtifactHTML, type Artifact } from './artifacts.ts'
-import * as artifacts from './artifacts.ts'
+import { artifactCardURL, artifactQuote, artifactViewerURL, bottomInsetMessage, followsUser, isArtifactURL, isArtifactViewer, readArtifactHTML, viewerCovered, viewerPage, type Artifact } from './artifacts.ts'
 import { FILE_CHUNK_SIZE } from './files.ts'
 
 function version(text: string, updatedAt: number) {
@@ -46,8 +45,8 @@ test('only a card takes messages about its artifact', () => {
 })
 
 test('an artifact opens only what the user just followed in its viewer', () => {
-  const viewer = artifactFrameURL('a1', 5, false)
-  const card = artifactFrameURL('a1', 5, true)
+  const viewer = artifactViewerURL('a1', 5, 66)
+  const card = artifactCardURL('a1', 5)
   assert.equal(isArtifactURL(card), true)
   assert.equal(isArtifactURL('https://example.com/'), false)
   assert.equal(isArtifactViewer(viewer), true)
@@ -60,27 +59,35 @@ test('an artifact opens only what the user just followed in its viewer', () => {
   assert.equal(followsUser(0, 0, 10), false, 'no input yet')
 })
 
-const viewed = (html: string) => new TextDecoder().decode(artifacts.underViewerHeader(new TextEncoder().encode(html)))
-const INSET_STYLE = '<style>html{margin-top:60px!important;scroll-padding-top:60px}</style><script>'
+const viewed = (html: string) => new TextDecoder().decode(viewerPage(new TextEncoder().encode(html), 66))
+const INSET_STYLE = '<style>html{--codync-top:60px;--codync-bottom:66px;'
 
-test("the viewer's artifact starts below its header, keeping its doctype first", () => {
+test("the viewer's artifact keeps clear of its header and message box, its doctype still first", () => {
   const page = viewed('\uFEFF <!DOCTYPE html>\n<html><body><h1>Top</h1></body></html>')
   assert.ok(page.startsWith(` <!DOCTYPE html>${INSET_STYLE}`))
   assert.ok(page.endsWith('</script>\n<html><body><h1>Top</h1></body></html>'))
 })
 
-test("the viewer's artifact keeps the comments before its doctype ahead of the inset", () => {
+test("the viewer's artifact keeps the comments before its doctype ahead of the insets", () => {
   const page = viewed('<!-- report -->\n<!doctype html><h1>Top</h1>')
   assert.ok(page.startsWith(`<!-- report -->\n<!doctype html>${INSET_STYLE}`))
   assert.ok(page.endsWith('</script><h1>Top</h1>'))
 })
 
-test("the viewer's artifact without a doctype gets the inset first", () => {
+test("the viewer's artifact without a doctype gets the insets first", () => {
   const page = viewed('<h1>Weekly report</h1>')
   assert.ok(page.startsWith(INSET_STYLE))
   assert.ok(page.endsWith('</script><h1>Weekly report</h1>'))
 })
 
-test("the viewer's script moves what the page pins to its top by the header's height", () => {
-  assert.match(viewed(''), /const inset = '60px'/)
+test('a viewer loads with the room its message box takes, and only a count of pixels passes for it', () => {
+  assert.equal(viewerCovered(artifactViewerURL('a1', 5, 66)), 66)
+  for (const wrong of ['', '&covered=', '&covered=-5', '&covered=1e9', '&covered=6px}', '&covered=99999']) {
+    assert.equal(viewerCovered(`codync-artifact://a1/?v=5${wrong}`), 0, wrong)
+  }
+})
+
+test("the page takes the viewer's message about the box over its end", () => {
+  const pattern = /\/(\^codync-bottom:.+?\$)\/\.exec\(event\.data\)/.exec(viewed(''))![1]!
+  assert.equal(new RegExp(pattern).exec(bottomInsetMessage(214))![1], '214')
 })

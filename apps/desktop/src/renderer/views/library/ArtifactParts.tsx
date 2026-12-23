@@ -1,30 +1,55 @@
 import { TextInput } from '../../components/Primitives'
-import { useEffect, useRef, useState } from 'react'
-import { artifactFrameURL, type Artifact } from '@shared/artifacts'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { artifactCardURL, artifactViewerURL, bottomInsetMessage, type Artifact } from '@shared/artifacts'
 import type { MenuItem } from '../../components/Menu'
 import type { BotStore } from '../../store/bot-store'
 import type { ArtifactHTML } from '../../store/artifacts'
 import { useTr } from '../../lib/use-language'
 import './library.css'
 
+/** A viewer's page and how much of its end the message box covers: the page keeps what it has there clear of the box. */
+export interface CoveredPage {
+  frame: RefObject<HTMLIFrameElement | null>
+  height: RefObject<number>
+  /** Says the height to the page, which needs it again each time it loads. */
+  tell: () => void
+}
+
+/** `CoveredPage`, and what hears the box's height (`PageFrame`). */
+export function useCoveredPage(): [CoveredPage, (height: number) => void] {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const height = useRef(0)
+  // To any origin: a count of pixels, for whatever page the frame holds.
+  const tell = useCallback(() => frame.current?.contentWindow?.postMessage(bottomInsetMessage(height.current), '*'), [])
+  const cover = useCallback((next: number) => {
+    height.current = next
+    tell()
+  }, [tell])
+  return [{ frame, height, tell }, cover]
+}
+
 /**
- * An artifact in a frame of its own origin (`main/artifacts.ts`): the whole artifact, or for a card its top, scaled down and
- * out of reach of the pointer.
+ * An artifact in a frame of its own origin (`main/artifacts.ts`): the whole artifact in its viewer (`covered`), or in a
+ * card its top, scaled down and out of reach of the pointer.
  */
-export function ArtifactFrame({ id, html, title, preview = false }: { id: string; html: ArtifactHTML; title: string; preview?: boolean }) {
-  const [shown, setShown] = useState<number | null>(null)
+export function ArtifactFrame({ id, html, title, covered }: { id: string; html: ArtifactHTML; title: string; covered?: CoveredPage }) {
+  const preview = !covered
+  const [src, setSrc] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    void window.codync.artifacts.show(id, html.bytes).then(() => live && setShown(html.updatedAt), console.error)
+    const address = () => (covered ? artifactViewerURL(id, html.updatedAt, covered.height.current) : artifactCardURL(id, html.updatedAt))
+    void window.codync.artifacts.show(id, html.bytes).then(() => live && setSrc(address()), console.error)
     return () => {
       live = false
     }
   }, [id, html])
-  if (shown === null) return null
+  if (src === null) return null
   return (
     <iframe
+      ref={covered?.frame}
+      onLoad={covered?.tell}
       className={preview ? 'artifact-frame preview' : 'artifact-frame'}
-      src={artifactFrameURL(id, shown, preview)}
+      src={src}
       title={title}
       // Its own origin already keeps it from the app; same-origin lets the artifact keep its own storage. A card opens nothing.
       sandbox={preview ? 'allow-scripts allow-same-origin' : 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads'}

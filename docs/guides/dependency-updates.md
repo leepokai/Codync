@@ -100,7 +100,7 @@ only, and for a security update of a folder with a `target-branch` the folder's 
   steer agents and reviewers (`AGENTS.md`, `.claude/`, …), which Dependabot never touches: it is GitHub's own app
   (login `dependabot[bot]`, user type `Bot`), it opens branches in this repository only, and only people with write
   access can push onto them. Anyone else's pull request is still checked in full
-  ([build and dependency changes from outside](security-check.md#build-and-dependency-changes-from-outside)).
+  ([build and dependency changes from outside](security-check/outside-code.md#build-and-dependency-changes-from-outside)).
 - **Once we push to its branch, CI runs as ours**, with our secrets, and the walk runs its install scripts on this
   Mac. So the diff is read first (step 1 below).
 - `gradle/actions/setup-gradle` is on v6 with the MIT `cache-provider: basic` in every workflow that uses it

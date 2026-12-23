@@ -14,7 +14,7 @@ As it is on `dev` at 18a9080c5 (how it works: [after code change](../guides/afte
 1. **Simplify** ([step 1](../guides/after-code-change.md)): our own change at the standard or full tier goes through
    the built-in `/simplify`, which commits cleanups as `refactor: …`.
 2. **Walk** the change end to end, then open the pull request into `dev`.
-3. **Cloud reviewers** ([the reviewers](../guides/after-code-change.md#the-reviewers)) all follow the root
+3. **Cloud reviewers** ([the reviewers](../guides/after-code-change/reviewers.md#the-reviewers)) all follow the root
    [`REVIEW.md`](../../REVIEW.md):
    - **Claude** (`.github/workflows/claude-review.yml`) finds only, with no verify step. The base branch's
      `tools/after-code-change/plan.mjs` decides the tier, and a light pull request gets no review. A probe call tries
@@ -25,7 +25,7 @@ As it is on `dev` at 18a9080c5 (how it works: [after code change](../guides/afte
      `tools/pr-gate.py`).
    - **Greptile** reads `REVIEW.md` through `.greptile/files.json` and has strictness 2.
    - **Codex** reads the `## Code Review Rules` section of `AGENTS.md`.
-4. **Local reviewer** ([the local reviewer](../guides/after-code-change.md#the-local-reviewer)) runs on someone else's
+4. **Local reviewer** ([the local reviewer](../guides/after-code-change/reviewers.md#the-local-reviewer)) runs on someone else's
    pull request, with `localReview`, or by itself when the cloud Claude review skipped the head.
 5. **Settle** the findings, two rounds at most. The settling agent checks each P0, P1 or unrated finding by running a
    test or a reproduction where it can, else replies `not reproduced: <why>`. It walks again if code changed, then

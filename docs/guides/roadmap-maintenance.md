@@ -65,4 +65,4 @@ from its detailed plan; never mark unavailable validation as passed.
 
 If maintenance is automated later, define its owner, permissions, schedule and failure reporting separately.
 No routine described here authorizes skipping review gates. Comments to external contributors follow
-[comments to authors](issue-pr-review.md#comments-to-authors).
+[comments to authors](issue-pr-review/comments-to-authors.md).

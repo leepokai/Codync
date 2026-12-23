@@ -25,7 +25,7 @@ there.
 |---|---|---|
 | `cloud/` on a branch (a worktree) | that worktree's own local Cloudflare Worker (`wrangler dev --env local`, a local D1, its own port); `npm run dev` in `apps/desktop` starts one for the sandbox by itself | `npm run e2e` (a real host, a fake agent, test tokens), [real phones against a local cloud](#real-phones-against-a-local-cloud), and for cloud computers `npm run e2e:cloud` or `npm run cloud:stack` ([cloud computer testing](cloud-computer-testing.md)) |
 | only the apps or the host | the dev cloud as deployed | Codync Dev builds, or a worktree sandbox with `npm run dev -- --cloud` |
-| `cloud/` merged into `dev` | `dev-api.codync.dev` | CI deploys it after the push to `dev` (migrations first, routes checked: `cloudflare-deploy.yml`), so `dev-api` always runs what `dev` has ([deploying from CI](environments-and-deployment.md#deploying-from-ci)) |
+| `cloud/` merged into `dev` | `dev-api.codync.dev` | CI deploys it after the push to `dev` (migrations first, routes checked: `cloudflare-deploy.yml`), so `dev-api` always runs what `dev` has ([deploying from CI](environments-and-deployment/deploying-from-ci.md#deploying-from-ci)) |
 | `cloud/` released | `api.codync.dev` | CI deploys it after the merge into `main`, and Auto Tag tags the release only once that succeeded, so no host ships ahead of its cloud |
 | `relay/` (push) or `discord/` | their tests (`npm test`); each has one production Cloudflare Worker that dev phones and hosts share too, with no dev env | CI deploys them after the merge into `main` (the same run as `cloud/`), then check the real path ([releasing Cloudflare Worker changes](environments-and-deployment.md#releasing-cloudflare-worker-changes)); nothing deploys them after a merge into `dev` |
 

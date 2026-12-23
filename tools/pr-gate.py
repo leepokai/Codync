@@ -12,7 +12,7 @@ is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork r
 or a reviewer hasn't reported yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
 Exit 5: fork runs await an approval this call can't give: security-check the head, then rerun with --approve-ci SHA.
 Exit 6 (final_due): the inner loop is done (docs/guides/pr-loops.md): everything else passes, but the head's slow jobs
-(Desktop e2e, Android e2e, agent-upstream, the iPhone's unit tests, the host's test suite) only deferred themselves to the final gate. Each such
+(Desktop e2e, Android e2e, agent-upstream, the host's test suite) only deferred themselves to the final gate. Each such
 workflow leaves a pending `final run: <workflow>` commit status, which is what `deferred` lists; a workflow its paths
 didn't start leaves none and holds nothing. --final runs the final gate: on a final_due verdict it labels the pull
 request FINAL_LABEL, which runs those workflows in full on the same head, and waits for them. When only their jobs
@@ -47,7 +47,7 @@ to gate-<pr>.json in a temp folder of this user's (codync-gate-<uid>), each fail
 (its failed jobs' log tails beside run-<id>.json), 2 the budget ran out. --approve-ci SHA pins the gate to SHA, a commit whose whole
 diff has had its security check (docs/guides/security-check.md), and approves fork CI runs awaiting approval while
 the PR's head is SHA.
-A pull request into main (a release) also needs the iPhone's macOS checks (into dev only its unit tests run, deferred as above),
+A pull request into main (a release) also needs the iPhone's macOS checks, which pull requests into dev never run,
 and the upstream agent check on every agent (RELEASE_CHECKS): until each has passed on the head commit, the gate isn't settled. A `fix:` pull request into dev
 likewise needs its Prove check (.github/workflows/prove.yml). `proven` says that check saw the PR's tests fail without
 its fix (never for a PR that edits the check itself, PROVE_PATHS); --require-proven isn't ready without it.
@@ -143,8 +143,8 @@ ADVISORY = {("Claude review", "review"), ("UI screenshots", "ios / pictures")}
 # its event carried (a rerun too), so on one head the newest run's answer is the one that counts (superseded()).
 READS_TEXT = {"PR validation"}
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
-# (workflow, job) of the checks a release needs beyond dev's: the iPhone's macOS checks (kit.yml and ios-e2e.yml, whatever
-# a pull request into main changed, docs/guides/test-stack.md#phones-in-ci) and the upstream agent check with every agent,
+# (workflow, job) of the checks a release needs beyond dev's: the iPhone's macOS checks (kit.yml and ios-e2e.yml run only
+# on pull requests into main, docs/guides/test-stack.md#phones-in-ci) and the upstream agent check with every agent,
 # Cursor's real turn its own job (agent-upstream.yml, on each push to a release/* branch: docs/guides/test-stack.md#upstream-agents). A sharded job's
 # checks are named "<job> · <i> of <n>" (SHARD): it has passed once each of its n shards has.
 RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "iPhone simulator"), ("iOS e2e", "iphone-reconnect"),
@@ -174,7 +174,7 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: S
       nodes { isResolved path line comments(first: 100) { nodes { author { login } body url createdAt } } }
     } } } }"""
 # The commit status a slow workflow leaves while it defers its jobs to the final run, and the label that starts
-# that run (desktop-e2e.yml, android-e2e.yml, agent-upstream.yml, kit-dev.yml, host.yml: their `final` job, final-run.yml).
+# that run (desktop-e2e.yml, android-e2e.yml, agent-upstream.yml, host.yml: their `final` job, final-run.yml).
 FINAL_CONTEXT = "final run: "
 FINAL_LABEL = "ready-to-merge"
 REVIEWED = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-f]{40})\)")

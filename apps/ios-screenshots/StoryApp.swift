@@ -83,7 +83,8 @@ struct StoryApp {
     private func ask(_ request: String) throws {
         let done = XCTDarwinNotificationExpectation(notificationName: "com.pokai.Codync.story.done")
         notify_post("com.pokai.Codync.story.\(request)")
-        guard XCTWaiter.wait(for: [done], timeout: 60) == .completed else {
+        // The first picture is asked for while iOS still does its first boot's work: a busy Mac takes minutes for it.
+        guard XCTWaiter.wait(for: [done], timeout: 240) == .completed else {
             throw StoryProblem(app.state == .runningForeground ? "it never stands still" : "the app is gone")
         }
         let problems = drawn.appending(path: "problems.txt")

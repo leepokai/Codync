@@ -3538,6 +3538,34 @@ async fn a_question_whose_turn_the_user_stopped_leaves_no_thread_waiting() {
     .await;
 }
 
+/// A thread that waited for its background work goes on by itself once that ended: what it then tells another thread is
+/// sent like in any other turn, and answered.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_woken_by_its_own_background_work_messages_another_thread() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Build|HOLD:build").await;
+    let build = task(&host, &bot, "Build", "working").await;
+    host.reply(&bot, "ADD Measure|SHELL:tests WOKEN:woken").await;
+    let measure = task(&host, &bot, "Measure", "working").await["thread"].clone();
+    thread_turn_ended(&host, &bot, &measure).await;
+    release(&host, &bot, "tests");
+    wait_for_row(&host, &bot, "Measure", |i| i["phase"] == "turn").await;
+
+    let to = format!("thread:{}", id(&build));
+    let tell = json!({"botId": measure, "name": "send_message", "arguments": {"to": to, "text": "go now"}});
+    host.call("chatCall", tell).await;
+    wait("the other thread's answer", async || sibling_heard(&host, &bot, "go now")).await;
+    let measure = measure.as_str().expect("the thread has an id");
+    wait("the answer to reach the thread that asked", async || {
+        history(&host, measure).await.into_iter().find(|e| e["data"]["botReply"] == true)
+    })
+    .await;
+    release(&host, &bot, "woken");
+    release(&host, &bot, "build");
+}
+
 /// The words a thread's side session in a conversation was asked: its sibling's `<thread_message>`.
 fn sibling_heard(host: &Host, bot: &str, words: &str) -> Option<Value> {
     let prompts = logged(&host.workspace(bot), "prompts.jsonl");

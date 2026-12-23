@@ -191,6 +191,8 @@ impl Actor {
         self.turn = Some(turn);
         self.network.turn_began();
         self.agent_turn = Some(AgentTurn::Own(id));
+        self.hub.team.start_own_turn(&self.cfg.id);
+        work::thread_turn_starts(&self.hub, &self.cfg, &[]);
         if let Some(session) = session {
             self.turn_session = Some(session.to_owned());
         }
@@ -404,6 +406,8 @@ mod tests {
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
         let actor = &mut fixture.actor;
         hub.ceilings.hold("own-moves", Hold::message(Access::Ask));
+        hub.team.start_turn("own-moves", 3);
+        hub.end_turn("own-moves");
         actor.agent_turn_began("own".into(), Some(SID));
         actor.agent_turn = None;
 
@@ -413,6 +417,29 @@ mod tests {
         assert!(actor.cfg.command.is_some(), "the turn runs on the fallback");
         assert_eq!(hub.ceilings.held("own-moves").carried, Access::Ask);
         assert!(actor.host_turn == Some(HostTurn::Own), "it is still the agent's own turn");
+        assert_eq!(hub.team.chain_hops("own-moves"), Some(3), "as far into its chain as it was");
+    }
+
+    /// A chain of bots with no message of the user's in between keeps its count through a turn an agent begins by
+    /// itself, so the user's limit on rounds still ends it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_the_agent_begins_itself_is_as_far_into_its_chain_as_the_one_before() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        use codync_network::Access;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-own-chain-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("thread-chain", &dir, Some("owner"), false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        let id = actor.cfg.id.clone();
+        hub.team.start_turn(&id, 3);
+        hub.end_turn(&id);
+        assert_eq!(hub.team.chain_hops(&id), None, "between turns it sends nothing");
+        actor.turn = None;
+        actor.agent_turn_began("own".into(), None);
+        assert_eq!(hub.team.chain_hops(&id), Some(3));
     }
 
     #[test]

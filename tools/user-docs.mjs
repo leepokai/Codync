@@ -154,9 +154,10 @@ const inSections = (titles) => (titles.length ? ` (${titles.slice(0, 4).join(', 
 export const manualBehind = (src) => {
   const map = src.base && src.exists(GUIDE) ? mapOf(src.read(GUIDE)) : undefined
   if (!map || saysWhy(waiver(src.description, 'Manual') ?? '')) return []
+  // With one of its manual pages changed, whoever wrote that had the manual open for what the docs page says.
   const docs = changedDocs(src, map, mapOf(src.base.read(GUIDE) ?? '') ?? map)
-  // One of them changed: whoever wrote it had the manual open for this change.
-  if (!docs.length || docs.some(({ manual }) => manual.some((page) => src.base.changed(manualFile(page))))) return []
+    .filter(({ manual }) => !manual.some((page) => src.base.changed(manualFile(page))))
+  if (!docs.length) return []
   return [
     ...docs.map(({ file, sections, manual }) => `${file}${inSections(sections)}: read ${manual.map(manualFile).join(', ')}`),
     ...(src.description === undefined ? [] : ['and the description has no line "Manual: N/A: <why>" with a reason on it (N/A or one word is none)']),

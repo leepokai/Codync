@@ -84,9 +84,10 @@ its overview's rows until it has one of its own. *Also read* helps whoever write
 - **`manual-map`**, on every run: each manual page has a row, each page of `docs/features/` is followed or left out with a
   reason, and nothing the tables name is gone.
 - **`manual-behind`**, on a pull request into `dev`: it changes what a followed page says, and none of the manual pages that
-  follow it. The finding names the docs page, the sections and the manual pages to read. Then either
-  - change the manual page, in the same pull request; or
-  - when nothing in it has to change (it says so already, the change is internal, a typo), write that on a line of its own
+  follow it. Each docs page is asked about by itself. The finding names it, the sections and the manual pages to read. Then
+  either
+  - change one of those manual pages, in the same pull request; or
+  - when nothing in them has to change (it says so already, the change is internal, a typo), write that on a line of its own
     under *Notes* in the description: `Manual: N/A: <what changed, and why users needn't read about it>`. An empty
     reason, `N/A` or a single word doesn't count. Saving the description runs the check again, without a push.
 
@@ -96,13 +97,13 @@ A change is a sentence that is new, reworded or gone. Text moved to another docs
 target are none; nor is anything in a section for contributors (*Contents*, *Analytics*, *Tests*, *Verification*, *Wire*,
 *Data model*, *How it is built*). Text moved out of `docs/plans/` is one: a plan describes what isn't there yet.
 
-It can't see a change that touches no docs page, a second manual page that needed the change too, whether the reason given
-is true (reviewers judge that), or news for a manual page whose *Docs* is "—".
+It can't see a change that touches no docs page, another sentence or a second manual page that needed the change too,
+whether the reason given is true (reviewers judge that), or news for a manual page whose *Docs* is "—".
 
-**Why it asks once per pull request.** Over the 400 pull requests merged into `dev` up to 2026-12-23, 173 changed what a
-followed page says, and 12 of them had left the manual behind. Satisfied by any one manual page that follows them, the
-check stops 70 and catches 11 of the 12. Asked for one per docs page it stops 97 for the same 11, and for every manual
-page 125 for all 12.
+**Why one manual page for each docs page.** Over the 400 pull requests merged into `dev` up to 2026-12-23, 173 changed what
+a followed page says, and 14 of them had left the manual behind. Asked for one manual page for each docs page, the check
+stops 97 and catches 13 of the 14. Satisfied by any one manual page in the pull request it stops 70 and catches 11; asked
+for every manual page that follows, it stops 125 and catches all 14.
 
 ## Writing rules
 

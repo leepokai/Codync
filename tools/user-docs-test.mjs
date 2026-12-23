@@ -81,8 +81,11 @@ const flagged = behind(edited)
 check(flagged.join() === 'docs/features/chats.md (Sending): read web/content/docs/chats.mdx', `names the docs page, the section and the manual page: ${flagged}`)
 check(!behind({ ...edited, 'web/content/docs/chats.mdx': '## Chats\n\nPress Command-Enter.\n' }).length, 'passes with the manual page changed')
 check(behind({ ...edited, 'web/content/docs/work.mdx': '## Work\n\nMore.\n' }).length === 1, 'another manual page changed is no answer')
-// One pull request, one answer: why is in docs/guides/user-docs.md.
-check(!behind({ ...edited, 'docs/features/work.md': WORK.replace('opens one', 'opens two'), 'web/content/docs/work.mdx': '## Work\n\nTwo.\n' }).length, 'one of the manual pages is enough')
+// Each docs page has its own answer, any one of the manual pages that follow it: why is in docs/guides/user-docs.md.
+const both = { ...edited, 'docs/features/work.md': WORK.replace('works on a task', 'works on two') }
+check(!behind({ ...both, 'web/content/docs/chats.mdx': '## Chats\n\nBoth.\n' }).length, 'one manual page answers for every docs page it follows')
+const halfway = behind({ ...both, 'web/content/docs/work.mdx': '## Work\n\nTwo.\n' })
+check(halfway.join() === 'docs/features/chats.md (Sending): read web/content/docs/chats.mdx', `a manual page doesn't answer for a docs page it doesn't follow: ${halfway}`)
 
 // The reason: its own line in the description, saying something.
 for (const reason of ['the manual says so already', 'only a typo', '只改了錯字', '手冊已經這樣寫']) {

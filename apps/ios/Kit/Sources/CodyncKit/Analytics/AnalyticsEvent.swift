@@ -142,6 +142,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case groupTaskOpened(found: Bool)
     /// A routine's line in the chat was tapped; `count`: how many runs it stands for.
     case routineNoticeOpened(count: Int)
+    /// The line answered requests fold to was opened: how many it stands for.
+    case requestsOpened(count: Int)
     /// Settings › Chat › Show routine runs was switched on this device.
     case routineRunsShown(on: Bool)
     /// A bot's fallbacks (or its threads') were put in another order in its settings form: dragged, or with VoiceOver.
@@ -538,6 +540,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationOpened: "conversation_opened"
         case .groupTaskOpened: "group_task_opened"
         case .routineNoticeOpened: "routine_notice_opened"
+        case .requestsOpened: "requests_opened"
         case .routineRunsShown: "routine_runs_shown"
         case .fallbackReordered: "fallback_reordered"
         case .needsYouOpened: "needs_you_opened"
@@ -580,7 +583,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]
         case let .planViewed(version): return ["version": .int(version)]
         case let .planUnavailable(reason, at): return ["reason": .string(reason), "at": .string(at.rawValue)]
-        case let .routineNoticeOpened(count): return ["count": .int(count)]
+        case let .routineNoticeOpened(count), let .requestsOpened(count): return ["count": .int(count)]
         case let .routineRunsShown(on): return ["on": .bool(on)]
         case let .fallbackReordered(via): return ["via": .string(via.rawValue)]
         case let .planLinkOpened(to, stacked): return ["to": .string(to.rawValue), "stacked": .bool(stacked)]

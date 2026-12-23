@@ -28,6 +28,7 @@ mod plan;
 mod project_files;
 mod project_settings;
 mod queue;
+mod requests;
 mod roster;
 mod sandbox;
 mod skill;

@@ -402,6 +402,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                 }
                 is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store)
                 is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entries, state, store)
+                is ChatItem.Requests -> RequestRun(item.entries, state.hostName)
             }
             } }
         }

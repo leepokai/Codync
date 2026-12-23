@@ -144,6 +144,7 @@ export type AnalyticsEvent =
   | { event: 'conversation_find_searched'; found: boolean }
   | { event: 'quote_opened'; found: boolean }
   /** A routine's line in the chat was opened; `count`: how many runs it stands for. */
+  | { event: 'requests_opened'; count: number }
   | { event: 'routine_notice_opened'; count: number }
   | { event: 'routine_runs_shown'; on: boolean }
   /** A bot's fallbacks (or its threads') were put in another order in its settings form. */

@@ -1,5 +1,5 @@
 //! A chat's rows: the entries it draws, a routine's runs in a row as one, and so the requests in a row in one
-//! conversation between bots.
+//! conversation between bots and the answered approvals with nothing between them.
 
 use super::{Entry, Kind};
 
@@ -9,6 +9,8 @@ pub enum Item<'a> {
     Entry(&'a Entry),
     /// Never empty, oldest first.
     Conversation(Vec<&'a Entry>),
+    /// Answered approvals with nothing between them. Never empty, oldest first.
+    Requests(Vec<&'a Entry>),
     /// `last` has the routine's current name.
     Runs {
         last: &'a Entry,
@@ -60,7 +62,7 @@ fn joins_runs<'a>(out: &mut [Item<'a>], e: &'a Entry) -> bool {
     let (last, count) = match item {
         Item::Entry(last) => (*last, 1),
         Item::Runs { last, count } => (*last, *count),
-        Item::Conversation(_) => return false,
+        Item::Conversation(_) | Item::Requests(_) => return false,
     };
     if last.routine_run() != Some(routine) {
         return false;
@@ -89,6 +91,18 @@ fn joins_conversation<'a>(out: &mut Vec<Item<'a>>, e: &'a Entry) -> bool {
     true
 }
 
+/// Adds `e` to the answered approvals at the end of `out`, or starts their line; false when `e` is none.
+fn joins_requests<'a>(out: &mut Vec<Item<'a>>, e: &'a Entry) -> bool {
+    if !e.settled_request() {
+        return false;
+    }
+    match out.last_mut() {
+        Some(Item::Requests(run)) => run.push(e),
+        _ => out.push(Item::Requests(vec![e])),
+    }
+    true
+}
+
 /// The chat's rows, in order; steps neither break nor appear in them, and neither do routines' run lines
 /// unless `routine_runs` (Show routine runs).
 pub fn group<'a>(entries: &[&'a Entry], routine_runs: bool) -> Vec<Item<'a>> {
@@ -97,6 +111,7 @@ pub fn group<'a>(entries: &[&'a Entry], routine_runs: bool) -> Vec<Item<'a>> {
         if is_visible(e)
             && (routine_runs || !e.is_routine_status())
             && !joins_conversation(&mut out, e)
+            && !joins_requests(&mut out, e)
             && !joins_runs(&mut out, e)
         {
             out.push(Item::Entry(e));
@@ -138,7 +153,7 @@ mod tests {
                 .map(|item| {
                     let e = match item {
                         Item::Entry(e) | Item::Runs { last: e, .. } => e,
-                        Item::Conversation(run) => &run[0],
+                        Item::Conversation(run) | Item::Requests(run) => &run[0],
                     };
                     e.data["text"].as_str().unwrap_or_default().to_owned()
                 })
@@ -166,7 +181,7 @@ mod tests {
             .iter()
             .map(|item| match item {
                 Item::Runs { count, .. } => *count,
-                Item::Entry(_) | Item::Conversation(_) => 1,
+                Item::Entry(_) | Item::Conversation(_) | Item::Requests(_) => 1,
             })
             .collect();
         assert_eq!(counts, [13, 1, 1]);
@@ -193,7 +208,7 @@ mod tests {
             .iter()
             .map(|item| match item {
                 Item::Conversation(run) => run.len(),
-                Item::Entry(_) | Item::Runs { .. } => 0,
+                Item::Entry(_) | Item::Runs { .. } | Item::Requests(_) => 0,
             })
             .collect();
         assert_eq!(runs, [2, 1, 1]);
@@ -205,5 +220,25 @@ mod tests {
         let entries = [asked("dex"), settled, asked("dex")];
         let refs: Vec<&Entry> = entries.iter().collect();
         assert_eq!(group(&refs, true).len(), 2);
+    }
+
+    #[test]
+    fn answered_approvals_are_one_row_until_something_comes_between_them() {
+        let entry = |kind, data| Entry { id: String::new(), seq: 0, turn: 0, kind, data, created_at: 0 };
+        let approval = |status: &str| entry(Kind::Permission, json!({"status": status}));
+        let entries = [
+            approval("answered"),
+            entry(Kind::Tool, json!({"title": "npm test"})),
+            approval("expired"),
+            entry(Kind::Agent, json!({"text": "Done", "final": true})),
+            approval("answered"),
+            entry(Kind::Notice, json!({"text": "Review it", "conversation": {"id": "dex", "name": "Dex"}})),
+            approval("answered"),
+            approval("pending"),
+        ];
+        let refs: Vec<&Entry> = entries.iter().collect();
+        let rows: Vec<usize> =
+            group(&refs, true).iter().map(|item| if let Item::Requests(run) = item { run.len() } else { 0 }).collect();
+        assert_eq!(rows, [2, 0, 1, 0, 1, 0], "a step isn't in the chat; one that waits is a card");
     }
 }

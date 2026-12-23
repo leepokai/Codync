@@ -73,7 +73,7 @@ struct ChatRow: View {
                     model.respond(entry, option: option)
                 }
             }
-            .padding(.top, 12)
+            .padding(.top, Request.isSettled(entry) ? 4 : 12)
         default:
             if entry.kind == "notice", entry.data.decision == true {
                 DecisionCard(entry: entry, answering: model.answering[entry.id]) { option in

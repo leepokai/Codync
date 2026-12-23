@@ -7,23 +7,23 @@ import { api, attach, rosterRow, setViewport } from './sandbox.ts'
 // (host/tests/fixtures/long_outcome_agent.py).
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/long_outcome_agent.py')
 
-/** Where a settled request's outcome ends and its chevron starts, and whether anything runs out of the line. */
+/** Where a settled request's words and ending stop and its chevron starts, and whether anything runs out of the line. */
 const measure = (line: Locator) =>
   line.evaluate((row) => {
-    const end = row.querySelector('.request-line-end')!
+    const right = (selector: string) => row.querySelector(selector)!.getBoundingClientRect().right
+    const words = row.querySelector('.request-line-words')!
     return {
-      endRight: end.getBoundingClientRect().right,
+      wordsRight: right('.request-line-words'),
+      endLeft: row.querySelector('.request-line-end')!.getBoundingClientRect().left,
+      endRight: right('.request-line-end'),
       chevronLeft: row.querySelector('.disclosure-chevron')!.getBoundingClientRect().left,
-      endTruncated: end.scrollWidth > end.clientWidth,
+      wordsCut: words.scrollWidth > words.clientWidth,
       rowOverflows: row.scrollWidth > row.clientWidth,
     }
   })
 
-for (const { kind, asks, rowText } of [
-  { kind: 'single', asks: 1, rowText: 'Trust' },
-  { kind: 'grouped', asks: 2, rowText: '· 2' },
-]) {
-  test(`a long outcome on a ${kind} settled approval ends with an ellipsis before its chevron`, async () => {
+for (const { kind, asks } of [{ kind: 'single', asks: 1 }, { kind: 'grouped', asks: 2 }]) {
+  test(`a ${kind} settled approval with long words and a long answer keeps its line and its caption inside the chat`, async () => {
     const { browser, page } = await attach()
     const cdp = await page.context().newCDPSession(page)
     let botId: string | undefined
@@ -45,17 +45,26 @@ for (const { kind, asks, rowText } of [
       }
       await expect(page.locator('.chat-row', { hasText: 'done' })).toBeVisible()
 
-      const line = page.locator('.request-line', { hasText: rowText }).last()
-      await expect(line).toContainText('Yes, trust')
+      if (asks > 1) {
+        const run = page.locator('.request-line').first()
+        await expect(run).toHaveText(`Used ${asks} tools${asks} always allowed`)
+        await run.click()
+      }
+      const line = page.locator('.request-line', { hasText: 'Trust' }).last()
+      await expect(line).toContainText('Always allowed')
       const box = await measure(line)
       expect(box.rowOverflows, 'nothing runs out of the line').toBe(false)
-      expect(box.endRight, 'the outcome ends before the chevron').toBeLessThanOrEqual(box.chevronLeft)
-      expect(box.endTruncated, 'the outcome ends with an ellipsis').toBe(true)
+      expect(box.wordsCut, 'its words end with an ellipsis').toBe(true)
+      expect(box.wordsRight, 'before how it ended').toBeLessThanOrEqual(box.endLeft)
+      expect(box.endRight, 'which ends before the chevron').toBeLessThanOrEqual(box.chevronLeft)
       await page.screenshot({ path: test.info().outputPath(`request-line-${kind}.png`) })
 
-      // The line still opens what was asked.
+      // Opened, the answer's own words wrap.
       await line.click()
       await expect(line).toHaveAttribute('aria-expanded', 'true')
+      const caption = page.locator('.request-caption').last()
+      await expect(caption).toContainText('Yes, trust')
+      expect(await caption.evaluate((el) => el.scrollWidth > el.clientWidth), 'nothing runs out of the caption').toBe(false)
     } finally {
       if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
       await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})

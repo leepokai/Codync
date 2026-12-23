@@ -290,10 +290,8 @@ public struct ChatView: View {
         case .separator(let date):
             TimeSeparator(date: date)
         case .requests(let entries):
-            RequestRun(entries: entries) { e in
-                PermissionCard(entry: e, hostName: model.hostName, answering: model.answering[e.id], respond: { model.respond(e, option: $0) }, showsEnding: false)
-            }
-            .padding(.top, 12)
+            RequestRun(entries: entries, hostName: model.hostName)
+                .padding(.top, 4)
         case .conversation(let entries):
             ConversationCapsuleRow(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns(let e, let routine, let count):
@@ -526,12 +524,12 @@ struct ChatItem: Identifiable {
                 lastAuthor = nil
                 continue
             }
-            if let ending = Request.ending(e), let last = out.last {
+            if Request.isSettled(e), let last = out.last {
                 switch last.kind {
-                case .entry(let prev, _) where Request.ending(prev) == ending:
+                case .entry(let prev, _) where Request.isSettled(prev):
                     out[out.count - 1] = ChatItem(id: last.id, kind: .requests([prev, e]))
                     continue
-                case .requests(let run) where run.first.flatMap(Request.ending) == ending:
+                case .requests(let run):
                     out[out.count - 1] = ChatItem(id: last.id, kind: .requests(run + [e]))
                     continue
                 default: break

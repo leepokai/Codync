@@ -7,8 +7,8 @@
   background: var(--bubble-agent);
   border-radius: var(--radius-xl);
 }
-/* A settled approval, or several that ended alike: one quiet line, its symbol, name, source and ending; a click opens
-   it (the card, or the run's own lines). */
+/* An answered approval, or several in a row: one quiet line, its symbol, what it did and what stands out; a click opens
+   it in place. */
 .request-line {
   display: flex;
   align-items: center;
@@ -33,14 +33,14 @@
   flex: 0 1 auto;
   min-width: 0;
 }
-/* How it ended, right after its name, the chevron beside it (never pushed to the far end); a long ending (a path) gives
-   way with an ellipsis, as the name does, so the chevron stays in the line. */
-.request-line-end {
-  padding-left: 4px;
+/* Its words give way with an ellipsis; what stands out and the chevron stay beside them. */
+.request-line-end,
+.request-line-counts {
+  white-space: nowrap;
 }
 /* The run's own lines, under its line and tight together, each as wide as the run. */
 .request-run-list {
-  padding: 2px 0 0 20px;
+  padding: 0 0 0 20px;
 }
 .request-run-list .chat-row,
 .request-run-list .chat-row.group-start {
@@ -181,13 +181,30 @@ button.decision-option:hover:not(:disabled),
 .message > .thread-line {
   padding: 3px 2px 0;
 }
-/* The run's line says how they all ended. */
-.request-run-list .request-line-end {
-  display: none;
-}
 /* What a settled request asked with, under its line, where its name starts. */
 .request-detail {
   padding: 2px 0 6px 20px;
+}
+/* A command with its copy button in the corner, clear of the words. */
+.copy-box {
+  position: relative;
+}
+.copy-box .code-box-text {
+  padding-right: 28px;
+}
+.copy-box > .icon-button {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+}
+/* The small words wrap as text; Details stays whole after them. */
+.request-caption {
+  flex-wrap: wrap;
+}
+.request-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 /* A grant request's lines, one per grant it asks for, as the host wrote them. */
 .grant-card-lines {

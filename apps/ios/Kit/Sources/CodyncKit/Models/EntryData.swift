@@ -52,6 +52,12 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var bookkeeping: Bool?
     /// tool: the agent's id for the call.
     public var toolCallId: String?
+    /// permission: what the request did, on the one line its answered card folds to; nil where `tool` says it, or the
+    /// title does.
+    public var summary: RequestSummary?
+    /// permission: the call it allowed failed, and the end of what that call returned.
+    public var failed: Bool?
+    public var error: String?
     /// tool: the call that launched the subagent making this one (Claude Code only).
     public var parent: String?
     /// tool: what a subagent's launch says about it (Claude Code only).
@@ -209,6 +215,18 @@ public struct ReplyQuote: Codable, Hashable, Sendable {
 
 /// A tool call in words (`tool` on a tool or permission entry): the host reads every way an agent names an MCP tool.
 /// It decodes whatever a newer host sends: a missing field is empty, and `icon` stays a string.
+public struct RequestSummary: Codable, Hashable, Sendable {
+    /// `note`: the agent's own words; `phrase`: a sentence of Codync's, translated through its `{token}` phrases;
+    /// `code`: the command, shortened.
+    public var kind: String
+    public var text: String
+
+    public init(kind: String, text: String) {
+        self.kind = kind
+        self.text = text
+    }
+}
+
 public struct ToolLabel: Codable, Hashable, Sendable {
     /// The server as Codync names it (`chat`), or the outside one's.
     public var server: String

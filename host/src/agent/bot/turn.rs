@@ -554,6 +554,7 @@ impl Actor {
         self.joined_failure = None;
         self.seg = Seg::None;
         self.tools.clear();
+        self.allowed.clear();
         self.subagents.clear();
         self.plan_entry = None;
         self.last_text = None;

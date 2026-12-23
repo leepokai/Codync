@@ -57,7 +57,8 @@ import com.codync.android.design.*
         if (conversation != null || !shown) Analytics.capture(AnalyticsEvent.ConversationOpened(conversation != null, capsule.conclusion != null))
         if (conversation != null) { closeSheet(); store.openExchange(conversation.id, capsule.anchor) } else { rowWillToggle(); shown = !shown }
     }
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    // On the left edge and at the step of the requests' lines around it.
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp)) {
         Row(Modifier.plainButton(enabled = conversation != null || inPlace != null, action = open)
             .clearAndSetSemantics { contentDescription = label; onClick(hint) { open(); true } }
             .clip(CircleShape).background(Palette.field).padding(horizontal = 10.dp, vertical = 7.dp),

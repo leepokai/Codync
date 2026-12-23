@@ -15,11 +15,13 @@ enum Request {
         return (words.prefix(1).uppercased() + words.dropFirst(), server, false)
     }
 
-    /// How a request reads: the host's sentence for an MCP tool (with the other computer a remote tool ran on as its
-    /// source), else its own title as `name` reads it.
+    /// How a request reads on its line: the host's sentence for an MCP tool (with the other computer a remote tool ran on
+    /// as its source), what the host says it did, else its title as `name` reads it.
     static func words(_ d: EntryData) -> (name: String, source: String?, literal: Bool) {
         if let title = networkTitle(d) { return (title, nil, false) }
-        return ToolLabels.title(d).map { ($0, d.remoteComputer, false) } ?? name(d.title ?? "")
+        if let title = ToolLabels.title(d) { return (title, d.remoteComputer, false) }
+        guard let summary = d.summary else { return name(d.title ?? "") }
+        return (summary.kind == "phrase" ? L10n.tr(summary.text) : summary.text, nil, summary.kind == "code")
     }
 
     /// The agent's own title for a request, on its card; nil when it only says the command again.
@@ -53,15 +55,89 @@ enum Request {
 
     private static let fallbackIcon = "terminal"
 
-    /// What an answered (or cancelled, or expired) approval ended in; nil while it waits or for any other entry. The
-    /// chosen option's name is part of it, so a folded run's one line is true of every request in it.
-    static func ending(_ e: Entry) -> String? {
-        guard e.kind == "permission", let status = e.data.status, status != "pending" else { return nil }
-        let chosen = e.data.options?.first { $0.optionId == e.data.selected }
-        let name = nativeName(chosen)
-        // A card asked again after a restart reads unlike a plainly expired one, so the two don't fold together.
-        let again = e.data.askedAgain == true ? ":again" : ""
-        return "\(status)\(again):\(chosen?.kind ?? "")\(name.isEmpty ? "" : ":\(name)")"
+    /// Whether an entry is an approval that no longer waits: neighbours of these fold into one line.
+    static func isSettled(_ e: Entry) -> Bool {
+        e.kind == "permission" && e.data.status.map { $0 != "pending" } == true
+    }
+
+    /// How a settled request stands out; nil for the usual one, allowed once and done.
+    enum State: Hashable {
+        case failed, denied, never, always, conversation, answered, cancelled, expired, again
+
+        /// Whether the call went ahead with the user's yes; the others never ran.
+        static func ran(_ state: State?) -> Bool {
+            switch state {
+            case nil, .failed, .always, .conversation, .answered: true
+            case .denied, .never, .cancelled, .expired, .again: false
+            }
+        }
+
+        /// Its words on a request's own line.
+        var words: String {
+            switch self {
+            case .failed: L10n.tr("Failed")
+            case .denied: L10n.tr("Denied")
+            case .never: L10n.tr("Never allowed")
+            case .always: L10n.tr("Always allowed")
+            case .conversation: L10n.tr("Allowed for this conversation")
+            case .answered: L10n.tr("Answered")
+            case .cancelled: L10n.tr("Cancelled")
+            case .expired: L10n.tr("Expired")
+            case .again: L10n.tr("Asked again below")
+            }
+        }
+
+        var color: Color {
+            switch self {
+            case .failed: Palette.danger
+            case .denied, .never: Palette.text
+            default: Palette.tertiary
+            }
+        }
+    }
+
+    static func state(_ d: EntryData) -> State? {
+        if d.status == "cancelled" { return .cancelled }
+        // The last host's card, whose request the agent sent again to the next one: its new card is below.
+        if d.status != "answered" { return d.askedAgain == true ? .again : .expired }
+        if d.failed == true { return .failed }
+        return switch d.options?.first(where: { $0.optionId == d.selected })?.kind {
+        case "allow_once": nil
+        case "allow_conversation": .conversation
+        case "allow_always": .always
+        case "reject_once": .denied
+        case "reject_always": .never
+        default: .answered
+        }
+    }
+
+    /// What neighbouring requests did, on their one line: how many ran, then how many ended otherwise, the failed first.
+    static func run(_ entries: [Entry]) -> (title: String, ends: [LineEnd]) {
+        let states = entries.map { state($0.data) }
+        let done = zip(entries, states).filter { State.ran($1) }.map(\.0)
+        let commands = done.allSatisfy { $0.data.command?.isEmpty == false && $0.data.tool == nil }
+        let title = switch done.count {
+        case 0: L10n.fill(L10n.tr("{count} tool requests"), ["count": "\(entries.count)"])
+        case 1: L10n.tr(commands ? "Ran 1 command" : "Used 1 tool")
+        default: L10n.fill(L10n.tr(commands ? "Ran {count} commands" : "Used {count} tools"), ["count": "\(done.count)"])
+        }
+        let ends: [(String, [State])] = [("{count} failed", [.failed]), ("{count} denied", [.denied, .never]), ("{count} always allowed", [.always]),
+                                         ("{count} cancelled", [.cancelled]), ("{count} expired", [.expired, .again])]
+        return (title, ends.compactMap { words, same in
+            let count = states.count { $0.map(same.contains) == true }
+            return count == 0 ? nil : LineEnd(text: L10n.fill(L10n.tr(words), ["count": "\(count)"]), color: same[0].color)
+        })
+    }
+
+    /// A settled request's ending in the small words under it: plain for a yes or a no given once, else the chosen
+    /// option's own words, which alone say how far it reaches.
+    static func ending(_ d: EntryData) -> String {
+        let kind = d.status == "answered" ? d.options?.first { $0.optionId == d.selected }?.kind : nil
+        return switch kind {
+        case "allow_once": L10n.tr("Allowed")
+        case "reject_once": L10n.tr("Denied")
+        default: outcome(d)
+        }
     }
 
     /// The agent's own name for an option, trimmed; empty when it sent none.
@@ -101,7 +177,7 @@ enum Request {
             default: L10n.tr("Answered")
             }
         case "cancelled": return L10n.tr("Cancelled")
-        default: return d.askedAgain == true ? L10n.tr("Asked again below") : L10n.tr("Expired — the agent moved on")
+        default: return d.askedAgain == true ? L10n.tr("Asked again below") : L10n.tr("Expired")
         }
     }
 
@@ -126,7 +202,13 @@ enum Request {
     }
 }
 
-/// A settled request (or a run of them) as one quiet line: its symbol, name and source, how it ended.
+/// What a line says beside its words, only when it isn't the usual end.
+struct LineEnd: Hashable {
+    let text: String
+    let color: Color
+}
+
+/// A settled request (or a run of them) as one quiet line: its symbol, what it did and what stands out.
 struct RequestLine: View {
     let icon: String
     /// The request it stands for, when one: its label's mark replaces `icon`.
@@ -134,9 +216,11 @@ struct RequestLine: View {
     let name: String
     var source: String?
     var literal = false
-    var ending: String?
-    /// A run's line: whether its own lines show.
-    var expanded: Bool?
+    /// The lines a change adds and removes.
+    var diffs: [FileDiff] = []
+    var ends: [LineEnd] = []
+    /// Whether what it opens to shows.
+    let expanded: Bool
     let action: () -> Void
 
     var body: some View {
@@ -146,48 +230,131 @@ struct RequestLine: View {
                     if let data { ToolMark(data: data, fallback: icon, size: 14) } else { Image(systemName: icon).foregroundStyle(Palette.secondary) }
                 }
                 .font(.caption).frame(width: 16)
-                Text(name).font(literal ? .subheadline.monospaced() : .subheadline).foregroundStyle(Palette.text).lineLimit(1)
+                Text(name).font(literal ? .footnote.monospaced() : .subheadline).foregroundStyle(Palette.secondary).lineLimit(1)
                 if let source { Text(source).font(.subheadline).foregroundStyle(Palette.tertiary).lineLimit(1) }
-                Spacer(minLength: 8)
-                if let ending { Text(ending).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1) }
-                if let expanded {
+                Group {
+                    if !diffs.isEmpty {
+                        HStack(spacing: 6) {
+                            Text(verbatim: "+\(diffs.reduce(0) { $0 + $1.added })").foregroundStyle(Palette.added)
+                            Text(verbatim: "−\(diffs.reduce(0) { $0 + $1.removed })").foregroundStyle(Palette.removed)
+                        }
+                        .font(.caption.monospaced())
+                    }
+                    ForEach(ends, id: \.self) { Text($0.text).font(.footnote).foregroundStyle($0.color) }
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.tertiary)
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
+                // Its words give way; what stands out is never cut.
+                .lineLimit(1).fixedSize()
             }
-            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .frame(minHeight: 32, alignment: .leading)
             .padding(.horizontal, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowStyle())
         .padding(.horizontal, -8)
-        .accessibilityValue(expanded.map { $0 ? "Expanded" : "Collapsed" } ?? "")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityValue(L10n.tr(expanded ? "Expanded" : "Collapsed"))
     }
 }
 
-/// Approvals in a row that ended alike, as one line: how many, where they come from and how they ended, with each
-/// one's own line under it on demand.
-struct RequestRun<Row: View>: View {
-    let entries: [Entry]
-    @ViewBuilder let row: (Entry) -> Row
+/// An answered request: one line that says what it did, and how it ended only when it isn't "allowed once and done". It
+/// opens to the command or the change, once, why it failed when it did, then in small words how it was answered, when and
+/// where, with what else was asked behind Details.
+struct SettledRequest: View {
+    let entry: Entry
+    let hostName: String
     @State private var open = false
+    @State private var more = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.rowWillToggle) private var rowWillToggle
+
+    private var d: EntryData { entry.data }
+    private var diffs: [FileDiff] { d.diffs ?? [] }
+    private var command: String? { d.command.flatMap { $0.isEmpty ? nil : $0 } }
+    /// With no command and no change, its arguments are the request.
+    private var bare: Bool { command == nil && diffs.isEmpty }
 
     var body: some View {
-        var sources: [String] = []
-        for e in entries { if let s = Request.words(e.data).source, !sources.contains(s) { sources.append(s) } }
-        return VStack(alignment: .leading, spacing: 0) {
-            RequestLine(icon: Request.icon(of: entries), data: ToolLabels.runMark(entries),
-                        name: L10n.fill(L10n.tr("{count} tool requests"), ["count": "\(entries.count)"]),
-                        source: sources.isEmpty ? nil : sources.joined(separator: ", "),
-                        ending: entries.first.map { Request.outcome($0.data) }, expanded: open) {
-                withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { open.toggle() }
-            }
+        let words = Request.words(d)
+        VStack(alignment: .leading, spacing: 0) {
+            RequestLine(icon: Request.icon(kind: d.toolKind, title: d.title), data: d, name: words.name, source: words.source, literal: words.literal,
+                        diffs: diffs, ends: Request.state(d).map { [LineEnd(text: $0.words, color: $0.color)] } ?? [], expanded: open) {
+                            if !open { Analytics.shared.capture(.requestsOpened(count: 1)) }
+                            toggle($open)
+                        }
             if open {
-                VStack(alignment: .leading, spacing: 0) { ForEach(entries) { row($0) } }
-                    .padding(.leading, 20)
+                VStack(alignment: .leading, spacing: 6) {
+                    if let command { CodeBox(text: command, copies: true) }
+                    ForEach(diffs, id: \.self) { DiffView(diff: $0) }
+                    if bare { arguments }
+                    if let error = d.error { CodeBox(text: error) }
+                    caption
+                    if more { arguments }
+                }
+                .padding(.leading, 24)
+                .padding(.bottom, 6)
             }
         }
         .padding(.trailing, 40)
+    }
+
+    @ViewBuilder private var arguments: some View {
+        if let params = d.toolParams { ToolParams(params: params) }
+        if let detail = Request.detail(d.detail) { CodeBox(text: detail) }
+    }
+
+    private var caption: some View {
+        let folder = d.cwd.map { ($0 as NSString).lastPathComponent }
+        let words = [Request.ending(d), entry.date.formatted(date: .omitted, time: .shortened), d.remoteComputer ?? hostName, d.thread?.title ?? folder]
+            .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
+        let hasMore = !bare && (d.toolParams != nil || Request.detail(d.detail) != nil)
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(verbatim: words).foregroundStyle(Palette.tertiary)
+            if hasMore {
+                Button { toggle($more) } label: {
+                    HStack(spacing: 4) {
+                        Text(L10n.tr("Details")).fontWeight(.medium)
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(more ? 90 : 0))
+                    }
+                    .foregroundStyle(Palette.secondary)
+                    .fixedSize()
+                    .contentShape(Rectangle().inset(by: -12))
+                }
+                .buttonStyle(PressScale())
+            }
+        }
+        .font(.caption)
+    }
+
+    private func toggle(_ shown: Binding<Bool>) {
+        rowWillToggle()
+        withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { shown.wrappedValue.toggle() }
+    }
+}
+
+/// Answered requests with nothing between them, as one line: how many ran and how many ended otherwise, with each one's
+/// own line under it on demand.
+struct RequestRun: View {
+    let entries: [Entry]
+    let hostName: String
+    @State private var open = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.rowWillToggle) private var rowWillToggle
+
+    var body: some View {
+        let run = Request.run(entries)
+        VStack(alignment: .leading, spacing: 0) {
+            RequestLine(icon: Request.icon(of: entries), data: ToolLabels.runMark(entries), name: run.title, ends: run.ends, expanded: open) {
+                if !open { Analytics.shared.capture(.requestsOpened(count: entries.count)) }
+                rowWillToggle()
+                withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { open.toggle() }
+            }
+            .padding(.trailing, 40)
+            if open {
+                VStack(alignment: .leading, spacing: 0) { ForEach(entries) { SettledRequest(entry: $0, hostName: hostName) } }
+                    .padding(.leading, 24)
+            }
+        }
     }
 }

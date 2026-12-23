@@ -131,6 +131,10 @@
 .chat-row.notice {
   padding-top: 10px;
 }
+/* What the agent did, its requests' lines and its conversations' capsules: one step from each to the next. */
+.chat-row.step {
+  padding-top: 6px;
+}
 /* A group message's reactions and thread line up past its author's avatar. */
 .chat-row-indent {
   padding-left: 34px;
@@ -478,11 +482,9 @@ button.bubble-quote:focus-visible {
 .thread-name > :not(:first-child) {
   flex: none;
 }
-/* A conversation in one of its sides' chats: one centered capsule. */
+/* A conversation in one of its sides' chats: one capsule, on the left edge the lines of what the agent did start at. */
 .conversation-settled {
   max-width: 100%;
-  margin: 0 auto;
-  padding: 6px 0;
 }
 .conversation-capsule {
   display: flex;

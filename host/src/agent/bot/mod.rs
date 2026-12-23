@@ -50,6 +50,7 @@ mod own_tool;
 mod queue;
 mod rebase;
 mod recall;
+mod request_summary;
 mod rewind;
 mod session;
 mod side_turn;
@@ -197,6 +198,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
+        allowed: HashMap::new(),
         subagents: HashMap::new(),
         detached_before: None,
         agent_turn: None,
@@ -599,6 +601,9 @@ struct Actor {
     seg: Seg,
     #[handoff(durable)]
     tools: HashMap<String, String>,
+    /// The cards the user allowed this turn, by the call each let through: one that fails says so on its card.
+    #[handoff(derived = "not handed over: a call that fails after the restart says so in its step alone")]
+    allowed: HashMap<String, String>,
     /// The subagents whose start or end the agent said this turn, by their own id (`subagents`).
     #[handoff(
         derived = "not handed over: a call's entry names its subagent, so an end heard after the restart ends it"
@@ -1266,6 +1271,7 @@ for line in sys.stdin:
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
+            allowed: std::collections::HashMap::new(),
             subagents: std::collections::HashMap::new(),
             detached_before: None,
             agent_turn: None,

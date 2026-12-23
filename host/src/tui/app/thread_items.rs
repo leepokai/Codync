@@ -9,6 +9,8 @@ use super::{App, Bot, Entry, Kind, nested, waiting_card};
 pub enum ThreadItem<'a> {
     /// What it put in its bot's chat (`is_shared`), which that chat draws too.
     Shared(&'a Entry, &'a Bot),
+    /// Answered requests of its own with nothing between them, in its bot's chat. Never empty, oldest first.
+    Requests(Vec<&'a Entry>, &'a Bot),
     /// Messages in a row in one conversation. Never empty, oldest first.
     Conversation(Vec<&'a Entry>),
     /// An entry of its own, so many calls deep.
@@ -20,7 +22,7 @@ impl<'a> ThreadItem<'a> {
     fn pick(&self) -> Option<&'a Entry> {
         match self {
             Self::Shared(e, _) => Some(e),
-            Self::Conversation(run) => run.first().copied(),
+            Self::Conversation(run) | Self::Requests(run, _) => run.first().copied(),
             Self::Own(..) => None,
         }
     }
@@ -54,6 +56,8 @@ impl App {
         let mut items = vec![];
         for ((e, chat), depth) in nested(&entries, |(e, _)| e) {
             match (chat, items.last_mut()) {
+                (Some(_), Some(ThreadItem::Requests(run, _))) if e.settled_request() => run.push(e),
+                (Some(b), _) if e.settled_request() => items.push(ThreadItem::Requests(vec![e], b)),
                 (Some(b), _) => items.push(ThreadItem::Shared(e, b)),
                 (None, Some(ThreadItem::Conversation(run))) if joins(run, e) => run.push(e),
                 (None, _) if e.capsule() => items.push(ThreadItem::Conversation(vec![e])),
@@ -86,6 +90,7 @@ mod tests {
     fn rows(app: &App) -> Vec<String> {
         let row = |item: &ThreadItem<'_>| match item {
             ThreadItem::Shared(e, _) => format!("chat {}", e.id),
+            ThreadItem::Requests(run, _) => format!("{} requests", run.len()),
             ThreadItem::Conversation(run) => format!("{} in {}", run.len(), run[0].conversation().unwrap_or_default()),
             ThreadItem::Own(e, _) => e.id.clone(),
         };

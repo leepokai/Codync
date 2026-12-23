@@ -6,7 +6,7 @@ use super::tool_entry::{
     HubNames, STEP_TEXT, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
 };
 use super::turn::tool_open;
-use super::{Actor, Adapter, Reacted, Seg, SegKind, approval_request};
+use super::{Actor, Adapter, Reacted, Seg, SegKind, approval_request, request_summary};
 use crate::agent::elicitation::Declined;
 use crate::agent::project_settings;
 use crate::analytics::{Citations, CitedVia};
@@ -276,8 +276,22 @@ impl Actor {
         crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
         let working = (e.data["status"] == "in_progress").then(|| activity(&e.data).to_owned());
         self.hub.set_entry(&entry_id, &e.data);
+        self.note_failed(&call.id, &e.data);
         if let Some(working) = working {
             self.set_activity(&working);
+        }
+    }
+
+    /// Call `id` ended as its entry's `data` says: one the user allowed that failed says so on its card, which may be in
+    /// another chat than the call (a thread's).
+    fn note_failed(&mut self, id: &str, data: &Value) {
+        if tool_open(data) {
+            return;
+        }
+        let Some(mut card) = self.allowed.remove(id).and_then(|card| self.hub.store.entry(&card)) else { return };
+        if data["status"] == "failed" {
+            request_summary::failed(&mut card.data, data);
+            self.hub.set_entry(&card.id, &card.data);
         }
     }
 
@@ -309,6 +323,7 @@ impl Actor {
         if approval_request::complete(&mut data, tool, running.as_ref()) {
             crate::analytics::approval_cut(&self.hub, &self.cfg.backend);
         }
+        request_summary::write(&mut data);
         let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
         if let Some(card) = self.show_card(&shown, data) {
             if let Some(why) = permission.unmatched {
@@ -496,6 +511,13 @@ impl Actor {
         let status = if option_id.is_some() { "answered" } else { "cancelled" };
         let _ = request.choose(option_id.as_deref()).await;
         if let Some(mut e) = self.hub.store.entry(entry_id) {
+            let allows = e.data["options"].as_array().into_iter().flatten().any(|o| {
+                o["optionId"].as_str() == option_id.as_deref()
+                    && o["kind"].as_str().is_some_and(|k| k.starts_with("allow"))
+            });
+            if let Some(call) = e.data["toolCallId"].as_str().filter(|_| allows) {
+                self.allowed.insert(call.to_owned(), e.id.clone());
+            }
             e.data["status"] = status.into();
             e.data["selected"] = option_id.into();
             self.hub.set_entry(entry_id, &e.data);

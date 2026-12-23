@@ -629,6 +629,8 @@ pub enum Click {
     Steps,
     /// A conversation's capsule, by the first entry of its run.
     Capsule(String),
+    /// The line of answered requests that starts with this one.
+    Requests(String),
     /// The thread whose question the chat's row tells of, by its bot and its task's id.
     ThreadAsk {
         bot: String,

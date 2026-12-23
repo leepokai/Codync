@@ -1,0 +1,61 @@
+# Answered requests with nothing between them are one line that says what ran and what stands out; it opens to each one's
+# own line, and that to its command and how it was answered. Both phones, already paired to the isolated dev host, in
+# English.
+# Env: HOST_PORT, HOST_TOKEN and FAKE_AGENT (absolute path to host/tests/fixtures/request_rows_agent.py). No production
+# endpoint or clearState.
+#   node tools/maestro-run.mjs --tags tool-request-rows   (passes -e FAKE_AGENT="$PWD/host/tests/fixtures/request_rows_agent.py")
+appId: com.pokai.Codync.ios.dev
+tags:
+  - tool-request-rows
+onFlowComplete:
+  - runScript:
+      file: waiting-approval.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: waiting-approval.js
+- runFlow: subflows/bot-list.yaml
+- runScript:
+    file: waiting-approval.js
+    env:
+      SEND: "true"
+- extendedWaitUntil:
+    visible: ".*Needs approval.*"
+    timeout: 60000
+- tapOn: "${output.bot.name}.*"
+- extendedWaitUntil:
+    visible: ".*shard 1/2.*"
+    timeout: 20000
+- tapOn: "Allow"
+- extendedWaitUntil:
+    visible: "Agent’s note: Upload the sample build"
+    timeout: 20000
+- tapOn: "Allow"
+- extendedWaitUntil:
+    visible: ".*tail -n 80.*"
+    timeout: 20000
+- tapOn: "Reject"
+- extendedWaitUntil:
+    visible: ".*notes.md.*"
+    timeout: 20000
+- tapOn: "Allow"
+- extendedWaitUntil:
+    visible: "All done."
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: tool-request-rows-folded
+- tapOn: "(?s).*Used 3 tools.*"
+- extendedWaitUntil:
+    visible: "(?s).*Upload the sample build.*"
+    timeout: 10000
+- assertVisible: "(?s).*Edit notes.md.*"
+- assertVisible: "(?s).*Denied.*"
+- waitForAnimationToEnd
+- takeScreenshot: tool-request-rows-open
+- tapOn: "(?s).*Upload the sample build.*"
+- extendedWaitUntil:
+    visible: ".*refused the connection.*"
+    timeout: 10000
+- assertVisible: "Allowed · .*"
+- waitForAnimationToEnd
+- takeScreenshot: tool-request-rows-failed

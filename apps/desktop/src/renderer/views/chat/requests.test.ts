@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@shared/models'
-import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, saysMore, settledAs } from './requests.ts'
+import type { Entry, EntryData } from '@shared/models'
+import {
+  grantOptionLabel, isGrantRequest, isNetworkRequest, isSettledRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestEnding,
+  requestIcon, requestLine, requestName, requestParams, requestState, runWords, saysMore,
+} from './requests.ts'
 
 test('an MCP tool reads as its name in words and its server', () => {
   assert.deepEqual(requestName('memory-read_memory: read_memory'), { name: 'Read memory', source: 'memory', literal: false })
@@ -13,18 +16,58 @@ test('anything else stays as the agent wrote it', () => {
   assert.deepEqual(requestName('Edit src/app.ts'), { name: 'Edit src/app.ts', source: null, literal: true })
 })
 
-test('only a settled approval has an ending, and the answer is part of it', () => {
-  const entry = (status: string, selected?: string) =>
-    ({ kind: 'permission', data: { status, selected, options: [{ optionId: 'a', kind: 'allow_once' }, { optionId: 'r', kind: 'reject_once' }] } }) as unknown as Entry
-  assert.equal(settledAs(entry('pending')), null)
-  assert.equal(settledAs(entry('cancelled')), 'cancelled:')
-  assert.notEqual(settledAs(entry('answered', 'a')), settledAs(entry('answered', 'r')))
+const options = [
+  { optionId: 'a', name: 'Yes', kind: 'allow_once' }, { optionId: 'always', name: 'Always allow `npm test`', kind: 'allow_always' },
+  { optionId: 'r', name: 'No', kind: 'reject_once' }, { optionId: 'n', name: '', kind: 'reject_always' },
+]
+const card = (data: Partial<EntryData>) =>
+  ({ id: 'p', kind: 'permission', data: { status: 'answered', selected: 'a', command: 'ls', options, ...data } }) as unknown as Entry
+const same = (s: string) => s
+
+test('only an approval that no longer waits is settled', () => {
+  assert.equal(isSettledRequest(card({ status: 'pending' })), false)
+  assert.equal(isSettledRequest(card({})), true)
+  assert.equal(isSettledRequest(card({ status: 'expired' })), true)
+  assert.equal(isSettledRequest({ kind: 'agent', data: { status: 'sent' } } as unknown as Entry), false)
 })
 
-test('a card asked again after a restart does not fold with a plainly expired one', () => {
-  const expired = (askedAgain?: boolean) => ({ kind: 'permission', data: { status: 'expired', askedAgain } }) as unknown as Entry
-  assert.notEqual(settledAs(expired(true)), settledAs(expired()))
-  assert.equal(settledAs(expired(true)), settledAs(expired(true)))
+test('a request allowed once and done stands out in nothing; any other end says so', () => {
+  const state = (data: Partial<EntryData>) => requestState(card(data).data)
+  assert.equal(state({}), null)
+  assert.equal(state({ failed: true }), 'failed')
+  assert.equal(state({ selected: 'always' }), 'always')
+  assert.equal(state({ selected: 'r' }), 'denied')
+  assert.equal(state({ selected: 'n' }), 'never')
+  assert.equal(state({ status: 'cancelled', selected: undefined }), 'cancelled')
+  assert.equal(state({ status: 'expired', selected: undefined }), 'expired')
+  assert.equal(state({ status: 'expired', selected: undefined, askedAgain: true }), 'again')
+})
+
+test('neighbouring requests count the ones that ran, then how the others ended', () => {
+  const words = (...cards: Entry[]) => { const { title, ends } = runWords(cards, same); return [title, ...ends.map((e) => e.text)] }
+  assert.deepEqual(words(card({}), card({})), ['Ran 2 commands'])
+  assert.deepEqual(words(card({}), card({ failed: true }), card({ selected: 'r' })), ['Ran 2 commands', '1 failed', '1 denied'])
+  assert.deepEqual(words(card({}), card({ selected: 'n' })), ['Ran 1 command', '1 denied'])
+  assert.deepEqual(words(card({}), card({ command: undefined, toolKind: 'edit' })), ['Used 2 tools'])
+  assert.deepEqual(words(card({ status: 'expired' }), card({ status: 'cancelled' })), ['2 tool requests', '1 cancelled', '1 expired'])
+})
+
+test('a request reads as what it did: a tool\'s sentence, the agent\'s words, a sentence of Codync\'s, or its command', () => {
+  const tr = (s: string) => `«${s}»`
+  const line = (data: Partial<EntryData>) => requestLine(card(data).data, tr)
+  const tool = { server: 'chat', name: 'add_task', title: 'Add task: Fix login', icon: 'task' as const }
+  assert.deepEqual(line({ tool }), { text: '«Add task: Fix login»', source: null, code: false })
+  assert.deepEqual(line({ summary: { kind: 'note', text: 'Restart the watch' } }), { text: 'Restart the watch', source: null, code: false })
+  assert.deepEqual(line({ summary: { kind: 'phrase', text: 'Edit notes.md' } }), { text: '«Edit notes.md»', source: null, code: false })
+  assert.deepEqual(line({ summary: { kind: 'code', text: 'npm test' } }), { text: 'npm test', source: null, code: true })
+  assert.deepEqual(line({ title: '`ls -la`' }), { text: 'ls -la', source: null, code: true })
+})
+
+test('under an opened request its ending is plain for one answer, the agent\'s own words for one that reaches further', () => {
+  assert.equal(requestEnding(card({}).data, same), 'Allowed')
+  assert.equal(requestEnding(card({ selected: 'r' }).data, same), 'Denied')
+  assert.equal(requestEnding(card({ selected: 'always' }).data, same), 'Always allow `npm test`')
+  assert.equal(requestEnding(card({ status: 'expired' }).data, same), 'Expired')
 })
 
 test('a request that says more than its title on the island opens its chat', () => {
@@ -81,17 +124,6 @@ test('an approval option reads as the agent named it; a blank name falls back to
   const missing = [{ optionId: 'a1', name: null, kind: 'allow_once' }] as unknown as typeof options
   assert.equal(permissionOptionLabel(missing[0], tr), '«Allow once»')
   assert.equal(permissionOutcomeLabel('answered', 'a1', missing, tr), '«Allowed once»')
-})
-
-test('settled approvals fold together only when they ended in the same named option', () => {
-  const options = [
-    { optionId: 'session', name: 'Always allow `create_issue`', kind: 'allow_always' },
-    { optionId: 'forever', name: 'Always allow for all sessions', kind: 'allow_always' },
-  ]
-  const entry = (selected: string, status = 'answered') => ({ kind: 'permission', data: { status, selected, options } }) as unknown as Entry
-  assert.equal(settledAs(entry('session')), settledAs(entry('session')))
-  assert.notEqual(settledAs(entry('session')), settledAs(entry('forever')))
-  assert.equal(settledAs(entry('session', 'pending')), null)
 })
 
 test("a grant request's card (Codync's approval_card for a remoteGrant action) answers Allow or Decline", () => {

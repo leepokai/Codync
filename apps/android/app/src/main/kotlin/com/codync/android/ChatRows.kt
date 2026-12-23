@@ -79,19 +79,22 @@ internal sealed interface ChatItem {
     data class Pending(override val id: String, val send: PendingSend, val groupStart: Boolean) : ChatItem
     /** Requests in a row in one conversation between bots, as one line. */
     data class Conversation(override val id: String, val entries: List<Entry>) : ChatItem
+    /** Settled approvals with nothing between them, as one line. */
+    data class Requests(override val id: String, val entries: List<Entry>) : ChatItem
 }
 
 /** The row to bring into view for [target], a row's id or its message's entry id (a user row is keyed by its nonce); null for none. */
 internal fun List<ChatItem>.rowOf(target: String?): Int? =
     if (target == null) null else indexOfFirst { row ->
         row.id == target || (row is ChatItem.Message && row.entry.id == target) ||
-            (row is ChatItem.Conversation && row.entries.any { it.id == target })
+            (row is ChatItem.Conversation && row.entries.any { it.id == target }) ||
+            (row is ChatItem.Requests && row.entries.any { it.id == target })
     }.takeIf { it >= 0 }
 
 private const val HOUR_MS = 3_600_000L
 
 /** Chat-visible entries plus time separators (gaps over an hour) and author grouping. Requests in a row in one
- *  conversation between bots are one line, and so are one routine's runs in a row however far apart: the line stands
+ *  conversation between bots are one line, so are settled approvals with nothing between them, and one routine's runs in a row however far apart: the line stands
  *  where its latest run would, with that run's separator before it. While the bot is [busy], queued
  *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. The
  *  entry [lastId] (the card a thread waits on) is the last of the entries, wherever it came. */
@@ -123,6 +126,16 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
         val run = out.lastOrNull() as? ChatItem.Conversation
         if (slot is Entry && run != null && run.entries.joinedBy(slot)) {
             out[out.lastIndex] = run.copy(entries = run.entries + slot)
+            last = at
+            continue
+        }
+        val asked = when (val item = out.lastOrNull()) {
+            is ChatItem.Requests -> item.entries
+            is ChatItem.Message -> listOf(item.entry).filter(Entry::isSettledRequest)
+            else -> emptyList()
+        }
+        if (slot is Entry && slot.isSettledRequest && asked.isNotEmpty() && at - (last ?: at) <= HOUR_MS) {
+            out[out.lastIndex] = ChatItem.Requests(out.last().id, asked + slot)
             last = at
             continue
         }
@@ -181,7 +194,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
             RoundReports(entry)
         }
-        "permission" -> Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        "permission" -> Column(Modifier.padding(top = if (entry.isSettledRequest) 4.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (group) AuthorLabel(entry.data.text("author"), state, from = entry.askingThread, owned = chat.hasTwoBots, openAsker = openAsker)
             PermissionCard(entry, state.hostName, answering = "permission:" + entry.id in state.busy) {
                 store.respond(entry, it)

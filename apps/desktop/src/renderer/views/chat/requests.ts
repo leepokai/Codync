@@ -86,17 +86,74 @@ export function requestName(title: string): { name: string; source: string | nul
   return { name: words.charAt(0).toUpperCase() + words.slice(1), source: tool[1], literal: false }
 }
 
-/**
- * What an answered (or cancelled, or expired) approval ended in; null while it waits or for any other entry. The chosen
- * option's name is part of it, so a folded run's one line ("Always allow `create_issue`") is true of every row in it.
- */
-export function settledAs(e: Entry): string | null {
-  if (e.kind !== 'permission' || !e.data.status || e.data.status === 'pending') return null
-  const chosen = e.data.options?.find((o) => o.optionId === e.data.selected)
-  const name = nativeName(chosen?.name)
-  // A card asked again after a restart reads unlike a plainly expired one, so the two don't fold together.
-  const again = e.data.askedAgain === true ? ':again' : ''
-  return `${e.data.status}${again}:${chosen?.kind ?? ''}${name ? `:${name}` : ''}`
+/** Whether an entry is an approval that no longer waits: neighbours of these fold into one line. */
+export const isSettledRequest = (e: Entry) => e.kind === 'permission' && !!e.data.status && e.data.status !== 'pending'
+
+/** How a settled request stands out; `null` for the usual one, allowed once and done. */
+export type RequestState = 'failed' | 'denied' | 'never' | 'always' | 'conversation' | 'answered' | 'cancelled' | 'expired' | 'again'
+
+export function requestState(d: EntryData): RequestState | null {
+  if (d.status === 'cancelled') return 'cancelled'
+  // The last host's card, whose request the agent sent again to the next one: its new card is below.
+  if (d.status !== 'answered') return d.askedAgain ? 'again' : 'expired'
+  if (d.failed) return 'failed'
+  switch (d.options?.find((o) => o.optionId === d.selected)?.kind) {
+    case 'allow_once': return null
+    case 'allow_conversation': return 'conversation'
+    case 'allow_always': return 'always'
+    case 'reject_once': return 'denied'
+    case 'reject_always': return 'never'
+    default: return 'answered'
+  }
+}
+
+/** A state's words on a request's own line. */
+export const STATE_WORDS: Record<RequestState, string> = {
+  failed: 'Failed', denied: 'Denied', never: 'Never allowed', always: 'Always allowed', conversation: 'Allowed for this conversation',
+  answered: 'Answered', cancelled: 'Cancelled', expired: 'Expired', again: 'Asked again below',
+}
+
+/** What a request that went ahead with the user's yes did; the others never ran. */
+const ran = (state: RequestState | null) => state === null || state === 'failed' || state === 'always' || state === 'conversation' || state === 'answered'
+
+/** What neighbouring requests did, on their one line: how many ran, then how many ended otherwise, the failed first. */
+export function runWords(entries: Entry[], tr: (s: string) => string): { title: string; ends: { text: string; state: RequestState }[] } {
+  const states = entries.map((e) => requestState(e.data))
+  const done = entries.filter((_, i) => ran(states[i]))
+  const commands = done.every((e) => !!e.data.command && !e.data.tool)
+  const title = done.length === 0 ? fill(tr('{count} tool requests'), { count: String(entries.length) })
+    : done.length === 1 ? tr(commands ? 'Ran 1 command' : 'Used 1 tool')
+      : fill(tr(commands ? 'Ran {count} commands' : 'Used {count} tools'), { count: String(done.length) })
+  const count = (words: string, state: RequestState, ...same: RequestState[]) => {
+    const n = states.filter((s) => s === state || same.includes(s!)).length
+    return n ? [{ text: fill(tr(words), { count: String(n) }), state }] : []
+  }
+  return {
+    title,
+    ends: [
+      ...count('{count} failed', 'failed'), ...count('{count} denied', 'denied', 'never'), ...count('{count} always allowed', 'always'),
+      ...count('{count} cancelled', 'cancelled'), ...count('{count} expired', 'expired', 'again'),
+    ],
+  }
+}
+
+/** How a request reads on its line: the host's sentence for an MCP tool, what the host says it did, else its title as
+ * `requestName` reads it. `code` is monospaced. */
+export function requestLine(d: EntryData, tr: (s: string) => string): { text: string; source: string | null; code: boolean } {
+  const title = networkTitle(d, tr) ?? (d.tool ? tr(d.tool.title) : null)
+  if (title) return { text: title, source: null, code: false }
+  if (d.summary) return { text: d.summary.kind === 'phrase' ? tr(d.summary.text) : d.summary.text, source: null, code: d.summary.kind === 'code' }
+  const { name, source, literal } = requestName(d.title ?? '')
+  return { text: name, source, code: literal }
+}
+
+/** A settled request's ending in the small words under it: plain for a yes or a no given once, else the chosen option's
+ * own words, which alone say how far it reaches. */
+export function requestEnding(d: EntryData, tr: (s: string) => string): string {
+  const kind = d.status === 'answered' ? d.options?.find((o) => o.optionId === d.selected)?.kind : undefined
+  if (kind === 'allow_once') return tr('Allowed')
+  if (kind === 'reject_once') return tr('Denied')
+  return permissionOutcomeLabel(d.status, d.selected ?? undefined, d.options, tr, d.askedAgain === true)
 }
 
 /** The longest title the notch island shows on its one line. */

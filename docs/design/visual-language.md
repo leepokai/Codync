@@ -112,7 +112,11 @@ two cards next to each other read as one family:
 4. **Answers**: one row per answer, 36 px tall, a 22 px badge (`field` fill, its number or key in `secondary`
    semibold) and the label in `body` `text`; the row fills with `field` on hover or press. No filled buttons, no red,
    the first answer the safe one. The terminal draws the same rows with its own keys.
-5. **Settled**: the card folds to one line, `radius-l`: the question's subject and how it ended, in `secondary`.
+5. **Settled**: the card folds to one line, `radius-l`: the question's subject and how it ended, in `secondary`. An
+   approval's line has no fill: its mark, what it did in `secondary` (a command in the mono face), a change's line counts,
+   and an ending only when it isn't "allowed once and done": failed in `danger`, denied in `text`, any other in
+   `tertiary`. Its words give way first, never the ending or the chevron. These lines and the conversation capsules
+   between them share the left edge and one even step ([contents](../features/chat-messages.md#tool-calls)).
 
 ## Controls
 
@@ -134,7 +138,7 @@ two cards next to each other read as one family:
 
 ## The conversation capsule
 
-A pill 28 tall, `field` fill, no line, centred in the transcript: the one row that stands for what two sides said to each
+A pill 28 tall, `field` fill, no line, at the transcript's left edge: the one row that stands for what two sides said to each
 other ([contents](../features/conversations.md#capsule)). Words in `footnote`, `secondary`; the other side's name
 semibold in `text`, and after it, once they settled, what it was about in `text`. Working is the thinking orb, waiting on the user words in `attention` and the amber orb, failed in `danger` with a warning mark.
 Held below Allow, the level is there too, a symbol and a word in `secondary`: `checkmark.shield` Auto, `hand.raised` Ask.

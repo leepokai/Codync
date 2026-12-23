@@ -19,7 +19,7 @@ use super::set_cursor;
 use super::step::{push_nested, thread_user_step};
 use super::style::theme;
 use super::time::elapsed;
-use super::transcript::{shared_entry_lines, thread_capsule_lines};
+use super::transcript::{shared_entry_lines, thread_capsule_lines, thread_request_lines};
 use super::work::{mark, pull_style, standing};
 use crate::chat::work::pull::{Checks, Pull, State};
 use crate::usage::{Level, Ring};
@@ -440,6 +440,7 @@ fn detail_lines(
         // As the chat draws them: what it put there, its conversations, and a plan thread's own card.
         let (e, lines) = match item {
             ThreadItem::Shared(e, b) => (*e, shared_entry_lines(app, b, e, sends_now.as_deref(), width)),
+            ThreadItem::Requests(run, b) => (run[0], thread_request_lines(app, b, run, width)),
             ThreadItem::Conversation(run) => (run[0], thread_capsule_lines(app, &s.thread, &s.bot, run, width)),
             ThreadItem::Own(e, depth) => {
                 let Some(b) = bot.filter(|_| e.kind == Kind::Decision) else {

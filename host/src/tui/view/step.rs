@@ -106,7 +106,7 @@ fn push_step(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, width: usize, f
                 Span::styled(" ◆ ", t.amber),
                 label("asked"),
                 Span::styled(
-                    truncate(&super::permission::shown_tool_title(&e.data, ""), text_rest(width).saturating_sub(12)),
+                    truncate(&super::requests::request_words(&e.data), text_rest(width).saturating_sub(12)),
                     t.text,
                 ),
                 Span::styled(format!("  {st}"), t.dim),

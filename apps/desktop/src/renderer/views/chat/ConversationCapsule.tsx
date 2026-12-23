@@ -33,7 +33,7 @@ export function ConversationCapsule({ owner, entries }: { owner: string; entries
   const { label, place } = conversation?.conversation?.peer ?? {}
   const inPlace = conversation ? null : conclusion
   return (
-    <VStack align="center" className="conversation-settled">
+    <VStack align="start" className="conversation-settled">
       <Action
         className={failed ? 'press conversation-capsule failed' : 'press conversation-capsule'}
         title={tr(!inPlace ? 'Open conversation' : shown ? 'Show less' : 'Show more')}

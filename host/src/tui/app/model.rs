@@ -266,14 +266,21 @@ impl Entry {
         if self.is_final() { self.data["artifact"]["id"].as_str() } else { None }
     }
 
-    /// A line that folds away a longer text: a handoff, a long message or conclusion, or a voice call's conversation
-    /// (`o` shows it).
+    /// A line that folds away a longer text: a handoff, a long message or conclusion, an answered request, or a voice
+    /// call's conversation (`o` shows it).
     pub fn unfolds(&self) -> bool {
         self.folds_text() || self.folds_card()
     }
 
+    /// An approval that no longer waits: neighbours of these are one line.
+    pub fn settled_request(&self) -> bool {
+        self.kind == Kind::Permission && !self.pending()
+    }
+
     pub(super) fn folds_text(&self) -> bool {
-        crate::tui::view::unfoldable(self).is_some() || (self.kind == Kind::Notice && self.call().is_some())
+        crate::tui::view::unfoldable(self).is_some()
+            || self.settled_request()
+            || (self.kind == Kind::Notice && self.call().is_some())
     }
 
     /// Whether a conclusion on this message is long enough to fold.

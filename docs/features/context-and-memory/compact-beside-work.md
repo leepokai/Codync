@@ -24,7 +24,7 @@ So a five-minute cache, compacted only as a turn comes back, never brings one in
 3. What changed since the session opened stays in warm patches, for a rebase once nothing runs.
 4. What ends meanwhile waits in the agent for the summary, and the turn it then begins about it answers in the compacted session. A message waits too. Both answered at once are one reply, a paragraph each.
 
-**One a wait.** It is noted before it starts, and only a turn, a message or a change allows the next. The loop guard (three a day) holds as well. In a chat, Stop ends it within 15 seconds and leaves the work; stopping a thread stops its work too, as in any wait.
+**One a wait.** It is noted before it starts, and only a turn, a message or a change allows the next. The loop guard (three a day) holds as well. In a chat, Stop ends it within 15 seconds and its commands go on, but Claude Code (2.1.354) ends its own workflows and subagents at any Stop, a turn's too. Stopping a thread stops all its work, as in any wait.
 
 ## Limits
 

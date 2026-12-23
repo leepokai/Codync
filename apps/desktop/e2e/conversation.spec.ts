@@ -297,6 +297,53 @@ test("handed-out work is one line by its task alone, Done or a red Failed; its p
   }
 })
 
+test("what a bot's side concludes on its thread's question reaches the chat while the thread still works, and the report doesn't bring it again", async () => {
+  test.setTimeout(150_000)
+  const { browser, page } = await attach()
+  const name = `Concludes early ${Date.now()}`
+  let botId: string | undefined
+  try {
+    await setPref(page, 'appLanguage', 'en')
+    await page.reload()
+    // `steer`: the thread takes the answer into its running turn, and works on until it is released.
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: `${fixtureCommand(agent)} steer`, connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const capsules = page.locator('.transcript .conversation-capsule')
+    // Whole messages: the thread's report quotes the answer it got.
+    const answer = page.locator('.transcript .message.agent').getByText('Chat: which branch?', { exact: true })
+    const report = page.locator('.transcript .message.agent', { hasText: 'Relayed: Report Ship it' })
+    const status = async () => (await api<{ bot: { work: { status: string }[] } }>(page, 'updateBot', { id: botId })).bot.work[0]?.status
+
+    await api(page, 'send', { botId, text: 'ADD Ship it|CHATQ:which branch?;HOLD:early' })
+    // The bot's agent, the thread's and the side session's each start first.
+    await expect(answer).toHaveCount(1, { timeout: 45_000 })
+    // Its conversation is one capsule there, which goes on saying that the thread works.
+    await expect(capsules).toHaveCount(1)
+    await expect(capsules.getByRole('img', { name: 'Working' })).toBeVisible()
+    expect(await status()).toBe('working')
+    await page.screenshot({ path: test.info().outputPath('concluded-while-working.png'), animations: 'disabled' })
+
+    writeFileSync(join(sandbox().home, 'bots', bot.id, 'workspace', 'release-early'), '')
+    await expect(report).toHaveCount(1, { timeout: 30_000 })
+    expect(await status()).toBe('done')
+    await expect(answer).toHaveCount(1)
+    await expect(capsules.getByRole('img', { name: 'Working' })).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('reported.png'), animations: 'disabled' })
+  } finally {
+    if (botId) {
+      await api(page, 'stopWork', { botId }).catch(() => {})
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await page.evaluate(() => localStorage.removeItem('appLanguage'))
+    await page.reload()
+    await browser.close()
+  }
+})
+
 test("while a bot answers in a conversation, its Details list the conversation under Threads, called one, and the row opens it", async () => {
   const { browser, page } = await attach()
   const stamp = Date.now()

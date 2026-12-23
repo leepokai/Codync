@@ -137,12 +137,20 @@ export function runWords(entries: Entry[], tr: (s: string) => string): { title: 
   }
 }
 
+/** The host's sentence of what a request did, in the app's language. `tr` can't tell one with this few words of its own
+ * from free text, so its phrase is named here. */
+function requestSentence(text: string, tr: (s: string) => string): string {
+  if (text.startsWith('Edit ')) return fill(tr('Edit {file}'), { file: text.slice('Edit '.length) })
+  if (text.startsWith('Read ')) return fill(tr('Read {page}'), { page: text.slice('Read '.length) })
+  return tr(text)
+}
+
 /** How a request reads on its line: the host's sentence for an MCP tool, what the host says it did, else its title as
  * `requestName` reads it. `code` is monospaced. */
 export function requestLine(d: EntryData, tr: (s: string) => string): { text: string; source: string | null; code: boolean } {
   const title = networkTitle(d, tr) ?? (d.tool ? tr(d.tool.title) : null)
   if (title) return { text: title, source: null, code: false }
-  if (d.summary) return { text: d.summary.kind === 'phrase' ? tr(d.summary.text) : d.summary.text, source: null, code: d.summary.kind === 'code' }
+  if (d.summary) return { text: d.summary.kind === 'phrase' ? requestSentence(d.summary.text, tr) : d.summary.text, source: null, code: d.summary.kind === 'code' }
   const { name, source, literal } = requestName(d.title ?? '')
   return { text: name, source, code: literal }
 }

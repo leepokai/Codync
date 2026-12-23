@@ -152,13 +152,19 @@ import Testing
         #expect(text("Run the tests", "code") == "Run the tests")
     }
 
+    @Test func theHostsSentencesReadInTheAppsLanguageHoweverFewTheirWords() {
+        let inChinese = { (text: String) in Request.sentence(text) { L10n.tr($0, preference: .zh) } }
+        #expect(["Edit notes.md", "Read docs.example.com", "Delete notes.md", "Change 3 files"].map(inChinese)
+            == ["编辑 notes.md", "读取 docs.example.com", "删除 notes.md", "改了 3 个文件"])
+    }
+
     @Test func aRequestSaysWhatItDidAndStandsOutOnlyWhenItIsntAllowedOnceAndDone() {
         #expect(Request.state(ran()) == nil)
         #expect(Request.state(ran { $0.failed = true }) == .failed)
         #expect(Request.state(ran("session")) == .always)
         #expect(Request.state(ran("deny")) == .denied)
         #expect(Request.words(ran { $0.summary = RequestSummary(kind: "note", text: "Run the tests") }).name == "Run the tests")
-        #expect(Request.words(ran { $0.summary = RequestSummary(kind: "phrase", text: "Edit notes.md") }).name == L10n.tr("Edit notes.md"))
+        #expect(Request.words(ran { $0.summary = RequestSummary(kind: "phrase", text: "Edit notes.md") }).name == Request.sentence("Edit notes.md"))
         #expect(Request.words(ran { $0.summary = RequestSummary(kind: "code", text: "npm test") }).literal)
         #expect(Request.words(ran { $0.title = "`ls -la`" }).name == "ls -la")
     }

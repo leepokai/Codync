@@ -90,10 +90,22 @@ fn chosen(e: &Entry) -> Option<(String, String)> {
 pub(super) fn request_words(data: &Value) -> String {
     let summary = &data["summary"];
     match summary["text"].as_str().filter(|_| data["tool"].is_null() && data[NETWORK].is_null()) {
-        Some(text) if summary["kind"] == "phrase" => tr(text).into_owned(),
+        Some(text) if summary["kind"] == "phrase" => sentence(text),
         Some(text) => text.to_owned(),
         None => shown_tool_title(data, "Use a tool").trim_matches('`').to_owned(),
     }
+}
+
+/// The host's sentence of what a request did, in the app's language. `tr` can't tell one with this few words of its own
+/// from free text, so its phrase is named here.
+fn sentence(text: &str) -> String {
+    if let Some(file) = text.strip_prefix("Edit ") {
+        return fill(&tr("Edit {file}"), &[("file", file)]);
+    }
+    if let Some(page) = text.strip_prefix("Read ") {
+        return fill(&tr("Read {page}"), &[("page", page)]);
+    }
+    tr(text).into_owned()
 }
 
 /// What requests with nothing between them did: how many ran, then how many ended otherwise, the failed first.
@@ -222,6 +234,7 @@ fn ending(e: &Entry) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::l10n::set_language;
     use super::*;
     use serde_json::json;
 
@@ -267,6 +280,17 @@ mod tests {
         }
         let long = one(json!({"selected": "n", "summary": {"kind": "note", "text": "word ".repeat(40)}}));
         assert!(long.contains('…') && long.contains(&*tr("Denied")), "its words give way: {long}");
+    }
+
+    #[test]
+    fn the_hosts_sentences_read_in_the_apps_language_however_few_their_words() {
+        let previous = set_language("zh");
+        let words = |text: &str| request_words(&json!({"summary": {"kind": "phrase", "text": text}}));
+        assert_eq!(
+            ["Edit notes.md", "Read docs.example.com", "Delete notes.md", "Change 3 files"].map(words),
+            ["编辑 notes.md", "读取 docs.example.com", "删除 notes.md", "改了 3 个文件"]
+        );
+        set_language(previous);
     }
 
     #[tokio::test]

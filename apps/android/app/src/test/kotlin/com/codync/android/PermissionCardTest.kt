@@ -2,6 +2,8 @@ package com.codync.android
 
 import androidx.compose.ui.graphics.Color
 import com.codync.android.core.Entry
+import com.codync.android.design.AppLanguage
+import com.codync.android.design.translate
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -132,6 +134,13 @@ class PermissionCardTest {
         val words = { data: Map<String, JsonElement> -> requestWords(request(1, data = data).data, tr) }
         assertEquals(RequestWords("Run the tests"), words(summary("note", "Run the tests")))
         assertEquals(RequestWords("«Edit notes.md»"), words(summary("phrase", "Edit notes.md")))
+        // Through the real translation: a sentence with this few words of Codync's own is still translated.
+        val phrases = mapOf("Edit {file}" to "编辑 {file}", "Read {page}" to "读取 {page}", "Delete {file}" to "删除 {file}")
+        val inChinese = { text: String ->
+            requestWords(request(1, data = summary("phrase", text)).data) { translate(it, AppLanguage.Zh, true, phrases) }.name
+        }
+        assertEquals(listOf("编辑 notes.md", "读取 docs.example.com", "删除 notes.md"),
+            listOf("Edit notes.md", "Read docs.example.com", "Delete notes.md").map(inChinese))
         assertEquals(RequestWords("npm test", literal = true), words(summary("code", "npm test")))
         assertEquals(RequestWords("ls -la", literal = true), words(mapOf("title" to JsonPrimitive("`ls -la`"))))
         assertEquals(RequestWords("Read memory", "memory"), words(mapOf("title" to JsonPrimitive("memory-read_memory: read_memory"))))

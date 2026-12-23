@@ -101,10 +101,18 @@ internal data class RequestWords(val name: String, val source: String? = null, v
 internal fun requestWords(d: JsonObject, translate: (String) -> String): RequestWords {
     d.networkRequest?.let { (host, _) -> return RequestWords(fill(translate("Connect to {host}"), "host" to host)) }
     d.toolLabel?.let { return RequestWords(translate(it.title), d.remoteComputer) }
-    d.requestSummary?.let { return RequestWords(if (it.kind == "phrase") translate(it.text) else it.text, literal = it.kind == "code") }
+    d.requestSummary?.let { return RequestWords(if (it.kind == "phrase") requestSentence(it.text, translate) else it.text, literal = it.kind == "code") }
     val title = d.text("title").orEmpty().trim()
     val (server, tool) = mcpTool(title) ?: return RequestWords(title.unquoted(), literal = true)
     return RequestWords(tool.replace('_', ' ').replaceFirstChar(Char::uppercase), server)
+}
+
+/** The host's sentence of what a request did, in the app's language. [translate] can't tell one with this few words of
+ *  its own from free text, so its phrase is named here. */
+private fun requestSentence(text: String, translate: (String) -> String): String = when {
+    text.startsWith("Edit ") -> fill(translate("Edit {file}"), "file" to text.removePrefix("Edit "))
+    text.startsWith("Read ") -> fill(translate("Read {page}"), "page" to text.removePrefix("Read "))
+    else -> translate(text)
 }
 
 private val mcpTitle = Regex("""^(.+)-(\w+): \2$""")

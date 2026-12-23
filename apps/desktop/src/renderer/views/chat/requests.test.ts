@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, EntryData } from '@shared/models'
+import { translate } from '../../../shared/l10n.ts'
 import {
   grantOptionLabel, isGrantRequest, isNetworkRequest, isSettledRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestEnding,
   requestIcon, requestLine, requestName, requestParams, requestState, requestText, runWords, saysMore,
@@ -59,6 +60,10 @@ test('a request reads as what it did: a tool\'s sentence, the agent\'s words, a 
   assert.deepEqual(line({ tool }), { text: '«Add task: Fix login»', source: null, code: false })
   assert.deepEqual(line({ summary: { kind: 'note', text: 'Restart the watch' } }), { text: 'Restart the watch', source: null, code: false })
   assert.deepEqual(line({ summary: { kind: 'phrase', text: 'Edit notes.md' } }), { text: '«Edit notes.md»', source: null, code: false })
+  // The real phrases: a sentence with this few words of Codync's own is still translated.
+  const inChinese = (text: string) => requestLine(card({ summary: { kind: 'phrase', text } }).data, (s) => translate(s, 'zh')).text
+  assert.deepEqual(['Edit notes.md', 'Read docs.example.com', 'Delete notes.md', 'Change 3 files'].map(inChinese),
+    ['编辑 notes.md', '读取 docs.example.com', '删除 notes.md', '改了 3 个文件'])
   assert.deepEqual(line({ summary: { kind: 'code', text: 'npm test' } }), { text: 'npm test', source: null, code: true })
   assert.deepEqual(line({ title: '`ls -la`' }), { text: 'ls -la', source: null, code: true })
 })

@@ -21,7 +21,15 @@ enum Request {
         if let title = networkTitle(d) { return (title, nil, false) }
         if let title = ToolLabels.title(d) { return (title, d.remoteComputer, false) }
         guard let summary = d.summary else { return name(d.title ?? "") }
-        return (summary.kind == "phrase" ? L10n.tr(summary.text) : summary.text, nil, summary.kind == "code")
+        return (summary.kind == "phrase" ? sentence(summary.text) : summary.text, nil, summary.kind == "code")
+    }
+
+    /// The host's sentence of what a request did, in the app's language. `L10n.tr` can't tell one with this few words of
+    /// its own from free text, so its phrase is named here.
+    static func sentence(_ text: String, tr: (String) -> String = { L10n.tr($0) }) -> String {
+        if text.hasPrefix("Edit ") { return L10n.fill(tr("Edit {file}"), ["file": String(text.dropFirst("Edit ".count))]) }
+        if text.hasPrefix("Read ") { return L10n.fill(tr("Read {page}"), ["page": String(text.dropFirst("Read ".count))]) }
+        return tr(text)
     }
 
     /// The agent's own title for a request, on its card; nil when it only says the command again.

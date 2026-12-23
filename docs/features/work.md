@@ -820,7 +820,7 @@ two tools of these names (the chat's are unchanged):
     task ended takes none: the conclusion is dropped (`conclusion_lost` `why: home_ended`), so nothing reopens a task
     for it and nothing loops.
   - **Both transcripts show their conversation's [capsule](conversations.md#capsule)**, never the words: the thread told
-    has a link row, which no turn takes (`conversation::open`), and the teller's the request's, which the answer joins,
+    has a link row, which no turn takes (`conversation::capsules`), and the teller's the request's, which the answer joins,
     as for `send_message` to `bot:<id>`.
 - Between the two threads of an [overlap notice](#overlap-notice) a conversation is one round at most, by prompt
   alone (no host block): `overlap: "opened"` marks the told thread's message to the earlier one, which hears it may

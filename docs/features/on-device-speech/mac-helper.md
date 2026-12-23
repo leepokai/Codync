@@ -9,8 +9,8 @@ time ([dictation](../voice-call.md#dictation)).
 
 - `--locale` is the saved language, `--pause` a call's pause; `--languages <setting>` prints the languages and the one
   that setting is.
-- SIGTERM closes the microphone and ends it once the last words are out; SIGINT stops a model's download too; it ends
-  when the app quits.
+- SIGTERM closes the microphone and ends it once the last words are out; SIGINT stops a model's download too. It also
+  ends when the app quits, or the page that started it crashes or reloads.
 - It runs on macOS 14 and later as one universal binary: what needs macOS 26 is linked weakly.
 
 ## The older recognizer

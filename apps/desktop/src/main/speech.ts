@@ -33,8 +33,23 @@ function emit(event: SpeechEvent) {
   if (listener && !listener.isDestroyed()) listener.send('speech:event', event)
 }
 
+const watched = new WeakSet<WebContents>()
+
+/** A page that crashed, reloaded or closed never says it's done: the microphone closes with it. */
+function closeWithPage(page: WebContents) {
+  if (watched.has(page)) return
+  watched.add(page)
+  const close = () => {
+    if (page === listener) stop('SIGTERM')
+  }
+  page.on('did-navigate', close)
+  page.on('render-process-gone', close)
+  page.on('destroyed', close)
+}
+
 function start(sender: WebContents, locale: string | null, pause: number | null) {
   stop('SIGTERM')
+  closeWithPage(sender)
   // Another window's dictation or call loses the helper, and its exit (an older generation) won't say so.
   if (listener && listener !== sender) emit({ type: 'stopped' })
   listener = sender

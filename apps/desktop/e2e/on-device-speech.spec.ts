@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
 import { rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { animationsDone, api, attach, echoBot, openVoiceSettings, sandbox, setPref, shoot, useEnglish, valueRow, withPrefs } from './sandbox.ts'
@@ -21,9 +22,14 @@ async function shot(target: Locator, name: string) {
 }
 const NO_INTERNET = 'Speech for this language has to be downloaded once. Connect to the internet, then try again.'
 
+/** Where the app looks for the speech helper first. */
+const helperPath = () => join(sandbox().home, 'codync-speech')
+/** Whether a helper runs, which has the microphone open. */
+const microphoneIsOpen = () => execFileSync('ps', ['-axwwo', 'command='], { encoding: 'utf8' }).includes(helperPath())
+
 /** Runs `use` in the chat of a bot that repeats what it's told, with on-device speech heard in `language`. */
 async function chatting(language: string, use: (page: Page) => Promise<void>) {
-  const helper = join(sandbox().home, 'codync-speech')
+  const helper = helperPath()
   rmSync(helper, { force: true })
   symlinkSync(join(__dirname, 'speech-helper-stand-in.mjs'), helper)
   const { browser, page } = await attach()
@@ -56,6 +62,14 @@ test('Dictated words go after what was typed, and a send takes the last ones alo
   await expect(page.locator('.message.user').last()).toHaveText('First: Run the tests again.')
   await expect(box(page)).toHaveAttribute('data-value', '')
   await expect(pill(page)).toHaveCount(0)
+}))
+
+test('A page that reloads while dictating closes the microphone', () => chatting('en-US', async (page) => {
+  await dictate(page).click()
+  await expect(pill(page).getByRole('button', { name: 'Stop dictating' })).toBeVisible()
+  expect(microphoneIsOpen()).toBe(true)
+  await page.reload()
+  await expect.poll(microphoneIsOpen).toBe(false)
 }))
 
 test("A language's first dictation waits for its speech model, and X stops that", () => chatting('de-DE', async (page) => {

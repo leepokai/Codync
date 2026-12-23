@@ -173,8 +173,9 @@ export const parse = (text) => {
 }
 
 const ASSIGNMENT = /^([A-Za-z_]\w*)=(.*)$/s
-// A redirect before the program (`2>/dev/null …`); with nothing after the arrow its file is the next word.
-const REDIRECT = /^(?:\d+|&)?(?:<<<|<>|>>|<|>)(.*)$/s
+// A redirect before the program (`2>/dev/null …`); with nothing after the arrow its file is the next word. A word
+// with a space after its arrow is quoted text that starts with one (`sh -c ">&2 echo …"`), not a redirect.
+const REDIRECT = /^(?:\d+|&)?(?:<<<|(?:<>|>>|<|>)(?!.*\s))(.*)$/s
 // Words that run what follows them, with what they take before it: `letters`, their one-letter options with a value
 // (`-n 10`, `-n10`, last in a cluster: `-kt 0`), `values`, their longer ones (`--signal INT`, not `--signal=INT`),
 // `operands`, their own leading words (`timeout 600 …`, `lockf <file> …`). Two take a command as text: `splits`, an

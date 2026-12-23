@@ -160,7 +160,7 @@ for (const bad of [
   `echo "${BAD}" | sh`, `printf '%s\n' "${BAD}" | bash -s`, `cat <<'EOF' | bash\n${BAD}\nEOF`, `echo "${BAD}" |\n  sh`,
   `find . -name x -exec ${BAD} \\;`, `find . -execdir sh -c "${BAD}" +`, `su -c "${BAD}"`, `su - root --command "${BAD}"`,
   'G="git -C /tmp"; $G push --no-verify', 'S="sudo -u root" && ${S} git push --no-verify',
-  `cat <<EOF\n\\"$(${BAD})\\"\nEOF`, `nice -n 10 \\\n  ${BAD}`, `# don't stop here\n${BAD}`, `ls # it's fine\n${BAD}`, `echo "\`${BAD}\`"`, `cat <<EOF\n$(${BAD})\nEOF`,
+  `cat <<EOF\n\\"$(${BAD})\\"\nEOF`, `bash -c ">&2 echo pushing; ${BAD}"`, `sh -c "2>/dev/null ${BAD}" > /tmp/log`, `nice -n 10 \\\n  ${BAD}`, `# don't stop here\n${BAD}`, `ls # it's fine\n${BAD}`, `echo "\`${BAD}\`"`, `cat <<EOF\n$(${BAD})\nEOF`,
   `git commit -m "$(cat <<'EOF'\nfix: don't stop (here\nEOF\n)" && ${BAD}`,
 ]) check(skipsHooks(bad), `refuses: ${bad}`)
 for (const ok of [

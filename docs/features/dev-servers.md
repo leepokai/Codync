@@ -94,6 +94,8 @@ On the existing `chat` helper (`dev_servers/tools.rs`): a new MCP server would a
 No guessing what counts as a dev server: **one that listens gets its port shown**, one that doesn't (a watch build) shows
 only its status.
 
+A trial sentence for the check of the user manual.
+
 - `dev_servers/ports.rs` reads TCP listeners with the [`listeners`](https://crates.io/crates/listeners) crate and keeps
   those in the server's tree (`Process::members`: its session on Unix, its job on Windows).
 - `dev_servers/scan.rs` reads them every second for a server's first 30 s, then every 10 s, and tells clients only of

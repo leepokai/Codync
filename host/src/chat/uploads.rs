@@ -72,9 +72,18 @@ pub fn resolve(root: &Path, upload: &str) -> Result<(PathBuf, Value)> {
     Ok((file.path(), json!({"id": upload, "name": name, "size": size})))
 }
 
-/// The chat metadata of each of a message's uploads (`resolve`): each must be there.
+/// The chat metadata of each of a message's uploads (`resolve`), a picture's with its `width` and `height`: each must be
+/// there.
 pub fn resolve_all(root: &Path, uploads: &[impl AsRef<str>]) -> Result<Vec<Value>> {
-    uploads.iter().map(|upload| resolve(root, upload.as_ref()).map(|(_, meta)| meta)).collect()
+    let resolved = |upload: &str| {
+        let (path, mut meta) = resolve(root, upload)?;
+        if let Some(size) = crate::chat::pixels::of(&path) {
+            meta["width"] = size.width.into();
+            meta["height"] = size.height.into();
+        }
+        Ok(meta)
+    };
+    uploads.iter().map(|upload| resolved(upload.as_ref())).collect()
 }
 
 /// Where a sent attachment (`{id, name}` chat metadata) lives, without touching the disk.
@@ -142,6 +151,20 @@ mod tests {
         assert!(clean_name("..").is_err());
         assert!(clean_name(".ssh").is_err());
         assert!(clean_name("dir/").is_err());
+    }
+
+    #[test]
+    fn a_sent_picture_carries_its_size_and_another_file_none() {
+        let root = std::env::temp_dir().join(format!("codync-uploads-{}", uuid::Uuid::new_v4()));
+        let (picture, note) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(40, 30).write_to(&mut png, image::ImageFormat::Png).expect("encoded");
+        append(&root, &picture, "a.png", 0, png.get_ref(), true).expect("upload");
+        append(&root, &note, "a.txt", 0, b"hi", true).expect("upload");
+        let sent = resolve_all(&root, &[&picture, &note]).expect("resolved");
+        assert_eq!((&sent[0]["width"], &sent[0]["height"]), (&json!(40), &json!(30)));
+        assert_eq!(sent[1], json!({"id": note, "name": "a.txt", "size": 2}));
+        std::fs::remove_dir_all(&root).expect("clean up");
     }
 
     #[test]

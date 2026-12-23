@@ -215,8 +215,7 @@ public struct ReplyQuote: Codable, Hashable, Sendable {
     }
 }
 
-/// A tool call in words (`tool` on a tool or permission entry): the host reads every way an agent names an MCP tool.
-/// It decodes whatever a newer host sends: a missing field is empty, and `icon` stays a string.
+/// What a request did (`summary` on a permission entry), as the host wrote it.
 public struct RequestSummary: Codable, Hashable, Sendable {
     /// `note`: the agent's own words; `phrase`: a sentence of Codync's, translated through its `{token}` phrases;
     /// `code`: the command, shortened.
@@ -229,6 +228,8 @@ public struct RequestSummary: Codable, Hashable, Sendable {
     }
 }
 
+/// A tool call in words (`tool` on a tool or permission entry): the host reads every way an agent names an MCP tool.
+/// It decodes whatever a newer host sends: a missing field is empty, and `icon` stays a string.
 public struct ToolLabel: Codable, Hashable, Sendable {
     /// The server as Codync names it (`chat`), or the outside one's.
     public var server: String

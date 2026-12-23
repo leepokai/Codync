@@ -215,6 +215,12 @@ pub(super) fn remote_computer(data: &serde_json::Value) -> Option<&str> {
 /// it goes on.
 const MOST_AT_A_GLANCE: usize = 10;
 
+/// The agent's own words for what a request does.
+fn agents_note(e: &Entry) -> Option<&str> {
+    let summary = &e.data["summary"];
+    summary["text"].as_str().filter(|_| summary["kind"] == "note")
+}
+
 /// The whole request a card asks about, wrapped to `inner`, never cut: its command, each file's change, its arguments and
 /// its own text. It is what the answer is about.
 pub(super) fn whole_request(app: &App, e: &Entry, b: &Bot, inner: usize) -> Vec<Vec<Span<'static>>> {
@@ -256,8 +262,7 @@ pub(super) fn whole_request(app: &App, e: &Entry, b: &Bot, inner: usize) -> Vec<
         wrapped(&format!("{name}: {value}"), t.secondary, "");
     }
     // The agent's note is on the card or the line already.
-    let note = e.data["summary"]["text"].as_str().filter(|_| e.data["summary"]["kind"] == "note");
-    let detail = e.data["detail"].as_str().filter(|d| !d.trim().is_empty() && Some(d.trim()) != note);
+    let detail = e.data["detail"].as_str().filter(|d| !d.trim().is_empty() && Some(d.trim()) != agents_note(e));
     if let Some(detail) = detail {
         wrapped(detail, t.secondary, "");
     }
@@ -285,7 +290,7 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
     for line in whole_request(app, e, b, inner) {
         card_row(out, line, inner);
     }
-    if let Some(note) = e.data["summary"]["text"].as_str().filter(|_| e.data["summary"]["kind"] == "note") {
+    if let Some(note) = agents_note(e) {
         let note = fill(&tr("Agent’s note: {note}"), &[("note", note)]);
         for line in md::wrap(&[Span::styled(note, t.secondary)], inner, &[], &[]) {
             card_row(out, line.spans, inner);

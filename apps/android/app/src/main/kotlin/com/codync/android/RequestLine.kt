@@ -107,9 +107,11 @@ internal fun requestWords(d: JsonObject, translate: (String) -> String): Request
     return RequestWords(tool.replace('_', ' ').replaceFirstChar(Char::uppercase), server)
 }
 
+private val mcpTitle = Regex("""^(.+)-(\w+): \2$""")
+
 /** An MCP tool's call as some agents title it ("memory-read_memory: read_memory"): its server and its tool. */
 private fun mcpTool(title: String): Pair<String, String>? =
-    Regex("""^(.+)-(\w+): \2$""").find(title)?.destructured?.let { (server, tool) -> server to tool }
+    mcpTitle.find(title)?.destructured?.let { (server, tool) -> server to tool }
 
 /** A settled request's ending in the small words under it: plain for a yes or a no given once, else the chosen option's
  *  own words, which alone say how far it reaches. */

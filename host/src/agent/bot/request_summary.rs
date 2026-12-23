@@ -3,7 +3,7 @@
 //! call it allowed has failed, that it did and why (`failed`, `error`).
 
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// Where agents put their own words for a call, among its arguments: Antigravity, Claude Code.
 const NOTES: [&str; 2] = ["toolSummary", "description"];
@@ -45,12 +45,12 @@ fn file(card: &Value) -> Option<Summary> {
     let mut paths: Vec<&str> =
         card["diffs"].as_array().into_iter().flatten().filter_map(|diff| diff["path"].as_str()).collect();
     paths.dedup();
-    match paths[..] {
-        [] => argument(&card["arguments"], &["file_path", "path"]).map(|path| format!("{verb} {}", last(path))),
-        [path] => Some(format!("{verb} {}", last(path))),
-        _ => Some(format!("Change {} files", paths.len())),
-    }
-    .map(Summary::Phrase)
+    let words = match paths[..] {
+        [] => format!("{verb} {}", last(argument(&card["arguments"], &["file_path", "path"])?)),
+        [path] => format!("{verb} {}", last(path)),
+        _ => format!("Change {} files", paths.len()),
+    };
+    Some(Summary::Phrase(words))
 }
 
 fn note(card: &mut Value) -> Option<Summary> {
@@ -138,15 +138,19 @@ pub(super) fn failed(card: &mut Value, call: &Value) {
         return;
     }
     let from = output.ceil_char_boundary(output.len().saturating_sub(ERROR));
-    // From the start of a line, when there is one to start from.
     let end = &output[from..];
-    let whole = if from == 0 { end } else { end.split_once('\n').map_or(end, |(_, rest)| rest) };
-    card["error"] = if from == 0 { json!(whole) } else { json!(format!("…\n{whole}")) };
+    card["error"] = if from == 0 {
+        end.into()
+    } else {
+        // From the start of a line, when there is one to start from.
+        format!("…\n{}", end.split_once('\n').map_or(end, |(_, rest)| rest)).into()
+    };
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn summary(mut card: Value) -> Value {
         write(&mut card);

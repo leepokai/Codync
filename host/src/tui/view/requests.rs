@@ -131,17 +131,23 @@ fn one_words(e: &Entry) -> (String, Vec<(String, Style)>) {
     (request_words(&e.data), end.into_iter().collect())
 }
 
+/// A request's own line.
+fn one_line(e: &Entry, chevron: &'static str, width: usize) -> Line<'static> {
+    let diffs = e.data["diffs"].as_array().map_or(&[][..], Vec::as_slice);
+    request_line(one_words(e), diffs, e.created_at, chevron, width)
+}
+
 /// One line: what was done, the lines its change adds and removes, what stands out, when, and `chevron`. Its words give
 /// way first; what stands out is never cut.
 fn request_line(
-    e: &Entry,
-    words: (String, Vec<(String, Style)>),
+    (words, ends): (String, Vec<(String, Style)>),
+    diffs: &[Value],
+    at: i64,
     chevron: &'static str,
     width: usize,
 ) -> Line<'static> {
     let t = theme();
-    let (words, ends) = words;
-    let changes = e.data["diffs"].as_array().filter(|diffs| !diffs.is_empty()).map(|diffs| {
+    let changes = (!diffs.is_empty()).then(|| {
         let sum = |key: &str| diffs.iter().filter_map(|d| d[key].as_u64()).sum::<u64>();
         [
             Span::styled(format!("  +{}", sum("added")), t.added),
@@ -150,7 +156,7 @@ fn request_line(
     });
     let mut after: Vec<Span<'static>> = changes.into_iter().flatten().collect();
     after.extend(ends.into_iter().map(|(words, style)| Span::styled(format!(" · {words}"), style)));
-    after.push(Span::styled(format!(" · {}{chevron}", clock(e.created_at)), t.dim));
+    after.push(Span::styled(format!(" · {}{chevron}", clock(at)), t.dim));
     let room = width.saturating_sub(w(MARK) + after.iter().map(|s| w(&s.content)).sum::<usize>());
     let mut line = vec![Span::styled(MARK, t.dim), Span::styled(truncate(&words, room), t.secondary)];
     line.extend(after);
@@ -169,16 +175,15 @@ pub(super) fn request_run(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], w
     let from = out.lines.len();
     let chevron = if open { " ▴" } else { " ▾" };
     let line = if run.len() == 1 {
-        request_line(first, one_words(first), chevron, width)
+        one_line(first, chevron, width)
     } else {
-        let bare = Entry { data: Value::Null, ..(*last).clone() };
-        request_line(&bare, run_words(run), chevron, width)
+        request_line(run_words(run), &[], last.created_at, chevron, width)
     };
     out.buttons.push((from, u(w(MARK)), u(line.width().saturating_sub(w(MARK))), Click::Requests(first.id.clone())));
     out.lines.push(line);
     for e in run.iter().filter(|_| open) {
         if run.len() > 1 {
-            let line = request_line(e, one_words(e), "", width.saturating_sub(2));
+            let line = one_line(e, "", width.saturating_sub(2));
             out.lines.push(Line::from([vec![Span::raw("  ")], line.spans].concat()));
         }
         opened(out, app, b, e, width);
@@ -191,19 +196,15 @@ fn opened(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
     let t = theme();
     let bar = || Span::styled("   │ ", t.dim);
     let inner = width.saturating_sub(w("   │ ")).max(20);
+    let wrapped =
+        |text: String, style| md::wrap(&[Span::styled(text, style)], inner, &[], &[]).into_iter().map(|l| l.spans);
     let mut lines = whole_request(app, e, b, inner);
-    if let Some(error) = e.data["error"].as_str() {
-        for line in error.lines() {
-            lines.extend(
-                md::wrap(&[Span::styled(line.replace('\t', "    "), t.secondary)], inner, &[], &[])
-                    .into_iter()
-                    .map(|l| l.spans),
-            );
-        }
+    for line in e.data["error"].as_str().unwrap_or_default().lines() {
+        lines.extend(wrapped(line.replace('\t', "    "), t.secondary));
     }
     let place = remote_computer(&e.data).or_else(|| e.data["thread"]["title"].as_str()).map(str::to_owned);
     let caption = [Some(ending(e)), place].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-    lines.extend(md::wrap(&[Span::styled(caption, t.dim)], inner, &[], &[]).into_iter().map(|l| l.spans));
+    lines.extend(wrapped(caption, t.dim));
     out.lines.extend(lines.into_iter().map(|line| Line::from([vec![bar()], line].concat())));
 }
 

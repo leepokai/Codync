@@ -1,6 +1,6 @@
 //! Cards belong to the owner's transcript only. The lane retains an opaque marker, never
 //! the private reports. Its last message keeps its position, even after another round starts.
-use super::{Conclusion, conversation, pending_key, settled_key, words, work};
+use super::{Conclusion, conversation, pending_key, settled_key, waiting_key, words, work};
 use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Store};
@@ -10,12 +10,14 @@ fn key(entry: &Entry) -> String {
     format!("conversation.cards.{}.{}", entry.bot_id, entry.id)
 }
 
-fn destination(store: &Store, id: &str) -> Option<String> {
+/// What the card of a conclusion that goes to `id` calls it.
+pub(super) fn destination(store: &Store, id: &str) -> Option<String> {
     let cfg = store.bot(id).ok().flatten().filter(|row| !row.deleted)?.config;
     Some(work::side_name(store, &cfg))
 }
 
-/// Commit the delivery, watermark and card together. Updating the same entry for both sides
+/// Commit the delivery, watermark and card together, and take away the row the words waited in, so
+/// they are in one place or the other whenever the host stops. Updating the same entry for both sides
 /// leaves the high-water mark alone. Reactions use this same lock.
 pub(super) fn keep(
     hub: &Hub,
@@ -24,7 +26,6 @@ pub(super) fn keep(
     newest: i64,
     conclusion: &Conclusion,
     delivery: super::Delivery,
-    topic: Option<&str>,
 ) -> anyhow::Result<bool> {
     let guard = hub.emit_lock.locked();
     // History is durable but never eligible for a prompt, including during restart.
@@ -42,13 +43,14 @@ pub(super) fn keep(
             hub.store.kv_read(&k)?.map(|s| serde_json::from_str(&s)).transpose()?.unwrap_or_default();
         cards.retain(|c| c["home"] != home || c["through"] != newest);
 
-        if let Some(title) = topic {
-            set.push((format!("conversation.topic.{}", conclusion.conversation), title.to_owned()));
+        if let Some(title) = &conclusion.topic {
+            set.push((format!("conversation.topic.{}", conclusion.conversation), title.clone()));
         }
         let route = if delivery == super::Delivery::History { "history" } else { "home" };
-        cards.push(
-            json!({"home":home,"to":name,"delivery":route,"topic":topic,"level":conclusion.level.word(),"text":conclusion.text,"through":newest}),
-        );
+        cards.push(json!({
+            "home": home, "to": name, "delivery": route, "from": conclusion.from, "topic": conclusion.topic,
+            "level": conclusion.level.word(), "failed": conclusion.failed, "text": conclusion.text, "through": newest,
+        }));
         set.push((k, serde_json::to_string(&cards)?));
         anchor.data["hasReports"] = true.into();
         changes.push((anchor.id, anchor.data));
@@ -58,6 +60,7 @@ pub(super) fn keep(
         newest,
         &super::boundary_key(&conclusion.conversation),
         &changes,
+        &[waiting_key(side)],
         &set,
     )?
     else {
@@ -71,6 +74,25 @@ pub(super) fn keep(
         hub.emit_bot(&conclusion.conversation);
     }
     Ok(true)
+}
+
+/// The most lines and characters of a text that shows whole.
+pub const FOLD_LINES: usize = 6;
+pub const FOLD_CHARS: usize = 600;
+
+/// Past either: the clients fold it, a message as well as a conclusion.
+fn long(text: &str) -> bool {
+    text.lines().nth(FOLD_LINES).is_some() || text.chars().nth(FOLD_CHARS).is_some()
+}
+
+/// The conclusions kept on `e`, as the clients draw them: one card an exchange (`through`), the delivered one first.
+fn cards(store: &Store, e: &Entry) -> Vec<Value> {
+    let mut cards: Vec<Value> = store.kv_get_json(&key(e)).unwrap_or_default();
+    cards.sort_by_key(|card| (card["through"].as_i64(), card["delivery"] == "history"));
+    for card in &mut cards {
+        card["foldable"] = card["text"].as_str().is_some_and(long).into();
+    }
+    cards
 }
 
 /// The same projection for history, reconnect and live updates. Old transcripts have no
@@ -101,14 +123,13 @@ pub fn wire(store: &Store, e: &Entry) -> Value {
     if v["kind"] == "agent"
         && v["data"]["final"] == true
         && e.data["author"].is_string()
-        && let Some(text) = v["data"]["text"].as_str()
-        && (text.lines().take(7).count() > 6 || text.chars().take(601).count() > 600)
+        && v["data"]["text"].as_str().is_some_and(long)
         && conversation::get(store, &e.bot_id).is_some()
     {
         v["data"]["foldable"] = true.into();
     }
     if e.data["hasReports"] == true {
-        v["data"]["reports"] = store.kv_get_json::<Value>(&key(e)).unwrap_or(Value::Null);
+        v["data"]["reports"] = cards(store, e).into();
     }
     if e.kind == EntryKind::Agent.as_str()
         && e.data["final"] == true
@@ -126,8 +147,10 @@ pub fn wire(store: &Store, e: &Entry) -> Value {
             && e.data["sideReply"] != true
             && e.data["hasReports"] != true
         {
-            v["data"]["reports"] =
-                json!([{"home":home,"to":name,"text":report,"level":e.data["level"],"through":e.seq}]);
+            v["data"]["reports"] = json!([{
+                "home": home, "to": name, "text": report, "level": e.data["level"], "through": e.seq,
+                "foldable": long(&report),
+            }]);
         }
     }
     v
@@ -165,14 +188,16 @@ mod tests {
         let report = Conclusion {
             conversation: talk.id.clone(),
             from: "Ada".into(),
+            topic: None,
             text: "private history".into(),
             level: crate::access::Level::Ask,
             work: true,
+            failed: false,
             hops: 1,
         };
-        assert!(keep(&hub, &side, "b", newest, &report, Delivery::History, None).unwrap());
+        assert!(keep(&hub, &side, "b", newest, &report, Delivery::History).unwrap());
         assert!(hub.store.kv_get(&pending_key(&side, newest)).is_none());
-        assert!(!keep(&hub, &side, "b", newest, &report, Delivery::Home, None).unwrap());
+        assert!(!keep(&hub, &side, "b", newest, &report, Delivery::Home).unwrap());
         assert!(take(&hub, "b").is_none());
         assert_eq!(super::super::covered(&hub.store, &talk.id).unwrap(), newest);
         let anchor = hub.store.history(&talk.id, i64::MAX, 1).unwrap().remove(0);
@@ -181,6 +206,53 @@ mod tests {
         assert_eq!(reports.as_array().unwrap().len(), 1);
         assert_eq!(reports[0]["level"], "ask");
         assert_eq!(reports[0]["text"], "private history");
+    }
+
+    /// Both sides of this computer concluded one exchange: one card, the delivered conclusion first however late it
+    /// was written, then one kept before cards said more.
+    #[tokio::test]
+    async fn an_exchanges_delivered_conclusion_comes_before_the_one_only_kept() {
+        use super::super::Delivery;
+
+        let hub = hub();
+        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).unwrap();
+        }
+        let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).unwrap();
+        hub.add_entry(
+            &Lane::main(&talk.id),
+            EntryKind::Agent,
+            1,
+            &json!({"final":true, "text":"answer", "author":"b"}),
+        );
+        let newest = hub.store.last_seq(&talk.id);
+        let said = |from: &str, text: &str| Conclusion {
+            conversation: talk.id.clone(),
+            from: from.into(),
+            topic: Some("Backups".into()),
+            text: text.into(),
+            level: crate::access::Level::Allow,
+            work: false,
+            failed: false,
+            hops: 0,
+        };
+        let long = "a line\n".repeat(7);
+        for (home, from, text, delivery) in
+            [("b", "Ada", "kept", Delivery::History), ("a", "Bo", long.as_str(), Delivery::Home)]
+        {
+            assert!(keep(&hub, &chats::id(&talk.id, home), home, newest, &said(from, text), delivery).unwrap());
+        }
+        let anchor = hub.store.exchange_anchor(&talk.id, newest).unwrap().unwrap();
+        let cards = wire(&hub.store, &anchor)["data"]["reports"].clone();
+        let part = |i: usize| (cards[i]["to"].clone(), cards[i]["from"].clone(), cards[i]["foldable"].clone());
+        assert_eq!(part(0), (json!("Ada"), json!("Bo"), json!(true)), "{cards}");
+        assert_eq!(part(1), (json!("Bo"), json!("Ada"), json!(false)), "{cards}");
+
+        let old = json!([{"home":"a","to":"Ada","delivery":"home","topic":null,"level":"allow","text":long,"through":newest}]);
+        hub.store.kv_set_json(&key(&anchor), &old).unwrap();
+        let card = wire(&hub.store, &anchor)["data"]["reports"][0].clone();
+        assert_eq!((&card["text"], &card["foldable"]), (&json!(long), &json!(true)), "{card}");
     }
 
     #[tokio::test]
@@ -202,6 +274,7 @@ mod tests {
         assert_eq!(local["data"]["text"], words::EMPTY);
         assert_eq!(local["data"]["reports"][0]["to"], "Ada");
         assert_eq!(local["data"]["reports"][0]["text"], "done");
+        assert_eq!(local["data"]["reports"][0]["foldable"], false);
         assert_eq!(wire(&hub.store, &rows[1]), json!(rows[1]));
         let unknown = wire(&hub.store, &rows[2]);
         assert_eq!(unknown["data"]["text"], words::EMPTY);
@@ -240,10 +313,12 @@ mod tests {
                     &talk.id,
                     &Ended {
                         topic: None,
+                        title: None,
                         explicit: Some(&format!("report {id} {round}")),
                         said: Some(&raw),
                         hops: 0,
                         report: false,
+                        failed: false,
                         card_open: false,
                         waiting: &[],
                     },
@@ -255,15 +330,15 @@ mod tests {
                 let duplicate = Conclusion {
                     conversation: talk.id.clone(),
                     from: "other".into(),
+                    topic: None,
                     text: "duplicate".into(),
                     level: crate::access::Level::Allow,
                     work: false,
+                    failed: false,
                     hops: 0,
                 };
-                assert!(
-                    !keep(&hub, &chats::id(&talk.id, id), id, newest, &duplicate, super::super::Delivery::Home, None)
-                        .unwrap()
-                );
+                let home = super::super::Delivery::Home;
+                assert!(!keep(&hub, &chats::id(&talk.id, id), id, newest, &duplicate, home).unwrap());
                 assert!(take(&hub, id).is_none());
                 assert_eq!(super::super::covered(&hub.store, &talk.id).unwrap(), newest);
                 assert_eq!(hub.store.kv_get(&settled_key(&chats::id(&talk.id, id))), Some(newest.to_string()));

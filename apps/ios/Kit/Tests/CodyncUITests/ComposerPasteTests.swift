@@ -175,7 +175,7 @@ private func text(_ string: String) -> NSItemProvider { NSItemProvider(object: s
     }
 }
 
-private extension UIView {
+extension UIView {
     var firstTextView: UITextView? {
         if let view = self as? UITextView { return view }
         return subviews.lazy.compactMap(\.firstTextView).first

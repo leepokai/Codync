@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.Entry
@@ -161,6 +162,41 @@ class WorkingIndicatorTest {
         compose.waitForIdle()
         compose.runOnIdle { assertFalse(list.canScrollForward) }
         compose.onNodeWithText("Message 299").assertIsDisplayed()
+    }
+
+    /** What the reader opens in the newest row is read from its start, however long; closed again, the list is back at its end. */
+    @Test fun whatTheReaderOpensAtTheEndIsReadFromItsStart() {
+        compose.mainClock.autoAdvance = false
+        val newest = mutableStateOf(48.dp)
+        lateinit var list: LazyListState
+        lateinit var follow: Follow
+        compose.setContent {
+            Hosted {
+                list = rememberLazyListState()
+                follow = rememberFollowing(list, "message 0", "message 29", 1, working = false, bottom = 100.dp)
+                LazyColumn(Modifier.size(320.dp), state = list, contentPadding = PaddingValues(top = 60.dp, bottom = 100.dp)) {
+                    items(30) { Box(Modifier.height(if (it == 29) newest.value else 48.dp)) { Text("Message $it") } }
+                }
+            }
+        }
+        fun toggle(height: Dp) {
+            compose.runOnIdle { follow.toggled = true; newest.value = height }
+            compose.mainClock.advanceTimeBy(1000)
+            compose.waitForIdle()
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.runOnIdle { assertFalse(list.canScrollForward) }
+        // Shorter than the room, it opens with the list still at its end.
+        toggle(100.dp)
+        compose.runOnIdle { assertFalse(list.canScrollForward); assertTrue(follow.following) }
+        toggle(600.dp)
+        compose.runOnIdle {
+            assertEquals(0, list.layoutInfo.visibleItemsInfo.last().offset)
+            assertFalse(follow.following)
+        }
+        toggle(48.dp)
+        compose.runOnIdle { assertFalse(list.canScrollForward); assertTrue(follow.following) }
     }
 
     /** A new last row, laid out under the message box, is glided to: the rows are seen moving up instead of jumping there. */

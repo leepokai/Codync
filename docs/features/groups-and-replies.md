@@ -254,7 +254,7 @@ artifact's message box works where the user opened it.
 
 ## Client checklist
 
-Roster row for groups (member avatars), a trace per turn, author label on group replies,
+Roster row for groups (member avatars), author label on group replies,
 **Reply** on user messages and final replies (desktop: the hover footer beside the time, with
 quick reactions and copy, never on the bubble, and the context menu; iPhone and Android:
 long-press, reactions on top of the menu; terminal: `r` picks a message, ↵ or `r` replies, esc

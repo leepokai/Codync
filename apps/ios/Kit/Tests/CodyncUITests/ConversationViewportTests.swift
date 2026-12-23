@@ -100,9 +100,11 @@ import UIKit
     list.contentSize = CGSize(width: 390, height: 2_000)
     list.pinToEnd()
     // The last row: the list is already where bringing it into view would leave it.
-    #expect(list.centeredOffset(of: CGRect(x: 0, y: 1_800, width: 390, height: 200)) == list.contentOffset.y)
-    #expect(list.centeredOffset(of: CGRect(x: 0, y: 900, width: 390, height: 200)) == 650)
-    #expect(list.centeredOffset(of: CGRect(x: 0, y: 0, width: 390, height: 200)) == 0)
+    #expect(list.revealOffset(of: CGRect(x: 0, y: 1_800, width: 390, height: 200)) == list.contentOffset.y)
+    #expect(list.revealOffset(of: CGRect(x: 0, y: 900, width: 390, height: 200)) == 650)
+    #expect(list.revealOffset(of: CGRect(x: 0, y: 0, width: 390, height: 200)) == 0)
+    // A row taller than the view is brought in from its start.
+    #expect(list.revealOffset(of: CGRect(x: 0, y: 400, width: 390, height: 900)) == 400)
 }
 
 @MainActor @Test func stationaryTouchResumesViewportFollowingWithoutADragCallback() async throws {

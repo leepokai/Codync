@@ -118,7 +118,7 @@ pub enum Cmd {
         reply: super::Handover<String>,
     },
     /// Its turn in a group's room turn.
-    Group(GroupTurn),
+    Group(Box<GroupTurn>),
     /// The group's room turns stopped: drop its queued turns, stop a running one.
     CancelGroup {
         chat: String,
@@ -224,7 +224,7 @@ pub(super) enum Queued {
     },
     /// A rebase the host decided on (`rebase`): the threshold's at a turn's end, or the condition's.
     Rebase(super::rebase::Rebase),
-    Group(GroupTurn),
+    Group(Box<GroupTurn>),
 }
 
 /// A turn the host starts in the bot's own chat, with no message of the user's.

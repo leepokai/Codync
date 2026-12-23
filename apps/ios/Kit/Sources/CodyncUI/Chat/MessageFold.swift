@@ -6,6 +6,7 @@ import SwiftUI
 struct MessageFold<Content: View>: View {
     @Binding var expanded: Bool
     @ViewBuilder let content: Content
+    @Environment(\.rowWillToggle) private var rowWillToggle
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -16,6 +17,7 @@ struct MessageFold<Content: View>: View {
                 .clipped()
                 .mask { fade }
             Button {
+                rowWillToggle()
                 Motion.animate { expanded.toggle() }
             } label: {
                 HStack(spacing: 4) {

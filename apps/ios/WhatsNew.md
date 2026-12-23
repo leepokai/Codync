@@ -14,6 +14,7 @@ tools/asc-submit.py reads the released version's section; a version without one 
 - Bot 設定新增「沙盒」（Beta，預設關閉）：Bot 只能改自己的資料夾、專案和你加的資料夾，看不到你的憑證；網路也能限制成允許清單。
 - 推播預設改成「Important」：Bot 回你、做完工作，以及需要你處理時會響，thread 的回覆安靜送達。原本是「All」的電腦也會變成「Important」，想要每則都響，請在「管理電腦」重新選「All」。
 - Bot 和 thread 之間的往來統一成一顆膠囊，寫明對方是誰、目前進度和結論；點一下就能依序看完整段對話。
+- 移除「完整對話」頁；想看 Bot 做了哪些步驟，請到「設定」的「對話」打開「顯示思考細節」，在它工作時點狀態那行。
 - Bot 切換到其他 agent 時，聊天會顯示雙方名稱、切換原因和用量重置時間。模型標籤也會寫出推理強度，例如「Opus · High」。
 - 「摘要長對話」新增「閒置時壓縮」（預設開）：你離開時先摘要長對話，讓下一則訊息更省用量。
 - Bot 還在忙時也能回答選項卡：Claude、Codex 和 omp 馬上讀到，其他代理在這一輪結束後讀到，也可以按「立即送出」。
@@ -33,6 +34,7 @@ tools/asc-submit.py reads the released version's section; a version without one 
 - A bot's settings have a Sandbox (Beta, off by default): the bot can change only its own folder, its projects and the folders you add, and can't see your credentials. You can limit its network to an allowlist too.
 - Push notifications now default to Important: a bot's replies, finished work and anything that needs you make a sound, and thread replies arrive silently. Computers set to All move to Important too; to hear everything, pick All again in Manage computers.
 - Talk between bots and threads shows as one capsule: who it is with, how it stands and what they settled on. Tap it to read the whole conversation in order.
+- The Full conversation page is gone. To follow a bot's steps, turn on Show thinking details in Settings, under Chat, then tap its status while it works.
 - When a bot switches to another agent, the chat names both, says why and shows when usage resets. Model labels now include the effort, such as Opus · High.
 - Summarize long chats gains Compact while idle (on by default): it summarizes a long chat while you're away, so your next message uses less.
 - Answer a choice card while the bot works: Claude, Codex and omp read it right away, other agents once the turn ends, or tap Send now.

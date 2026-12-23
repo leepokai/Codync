@@ -20,9 +20,8 @@ test("a thread's panel puts its buttons in the window's bar as a bot's chat does
     await page.locator('.roster-row', { hasText: name }).click()
     await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
     await expect(sidePanel(page)).toBeVisible()
-    // Full conversation covers bot history. Threads show their own steps in the transcript.
     const panelButtons = ['Create template', 'Maximize panel', 'Split panel', 'Conversation details']
-    await expect.poll(() => barButtons(page)).toEqual(['Full conversation', ...panelButtons])
+    await expect.poll(() => barButtons(page)).toEqual(panelButtons)
     await page.screenshot({ path: info.outputPath('bot-panel.png') })
 
     await openPage(page, 'Threads')

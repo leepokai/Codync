@@ -66,9 +66,9 @@ test("a request between bots is a row in the sender's chat that opens their conv
     const panel = page.locator('.details-panel .side-chat')
     await expect(panel.locator('.transcript')).toContainText('review the login branch')
     await expect(panel.locator('.conversation-speaker').first()).toContainText(sender)
-    await expect(panel.locator('.conversation-speaker').last()).toContainText(receiver)
-    await expect(panel.locator('.round-report').first()).toContainText('Conclusion → ', { timeout: 20_000 })
-    await expect(panel.locator('.round-report').first()).toContainText('Same as the message above')
+    await expect(panel.locator('.conversation-speaker').last()).toContainText(receiver, { timeout: 20_000 })
+    // The answer went to whoever asked, so nobody takes a conclusion home.
+    await expect(panel.locator('.round-report')).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('conversation-round.png'), animations: 'disabled' })
     const box = panel.locator('.composer-input')
     await box.fill('also check the session expiry')
@@ -213,7 +213,7 @@ test('held to Ask, a settled conversation says so on its capsule, its page and b
     }
     await api(page, 'setAccessRules', { local: 'ask' })
     await page.locator('.roster-row', { hasText: receiver }).click()
-    await api(page, 'send', { botId: bots[0], text: `MESSAGE ${bots[1]}|is the release ready?` })
+    await api(page, 'send', { botId: bots[0], text: `MESSAGE ${bots[1]}|REPORTS:1 is the release ready?` })
     const link = page.locator('.transcript .conversation-capsule')
     await expect(link).toHaveText(`${sender}· Review· SettledAsk`, { timeout: 30_000 })
     conversation = (await api<{ entries: Entry[] }>(page, 'history', { botId: bots[1], limit: 50 })).entries.find((e) => e.data.conversation)?.data.conversation?.id
@@ -285,6 +285,8 @@ test("handed-out work is one line by its task alone, Done or a red Failed; its p
     await capsule('Settled').click()
     await expect(cards.filter({ hasText: 'Ship it · History only' })).toContainText('Query history B')
     await expect(cards.last()).toContainText(`Conclusion → ${name}`)
+    // What a side said and handed on in the same words stands there once.
+    await expect(cards.last()).toContainText('Same as the message above')
     await page.screenshot({ path: test.info().outputPath('history-only.png'), animations: 'disabled' })
   } finally {
     if (botId) {

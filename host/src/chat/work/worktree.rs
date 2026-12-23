@@ -322,7 +322,13 @@ async fn discard(workspace: &Path, dir: &Path, branch: &str) {
 /// never touched. One that should go and can't is counted (`hub`, `worktree_remove_failed` with its reason), again at
 /// each later look while it stays (the hourly sweep, host start).
 pub async fn settle(hub: Option<&Hub>, worktree: &Worktree) -> Left {
-    match remove_if_done(hub, worktree).await {
+    settle_with(hub, worktree, || true).await
+}
+
+/// [`settle`], asking `claim_remove` right before touching the folder on disk: returning `false` leaves the worktree
+/// intact as [`Left::InUse`] (a task reopened while its worktree was being looked over).
+async fn settle_with(hub: Option<&Hub>, worktree: &Worktree, claim_remove: impl FnOnce() -> bool) -> Left {
+    match remove_if_done(hub, worktree, claim_remove).await {
         Ok(left) => left,
         Err(error) => {
             tracing::warn!(path = worktree.path, error = format!("{error:#}"), "left a thread's worktree as it is");
@@ -367,7 +373,7 @@ impl std::fmt::Display for NotRemoved {
     }
 }
 
-async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree) -> Result<Left> {
+async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree, claim_remove: impl FnOnce() -> bool) -> Result<Left> {
     ensure!(ours(worktree), "not a worktree Codync made");
     let dir = Path::new(&worktree.path);
     // Removed by its thread or the user: nothing is left here to keep. Git prunes its record of it by itself.
@@ -376,7 +382,11 @@ async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree) -> Result<Left> 
         Err(e) => return Err(e).context("can't tell whether its folder is there"),
         Ok(meta) => ensure!(meta.is_dir(), "it isn't a folder"),
     }
-    if finish_cut_short(hub, dir).await? {
+    if tokio::fs::symlink_metadata(dir.join(".git")).await.is_err() {
+        if !claim_remove() {
+            return Ok(Left::InUse);
+        }
+        finish_cut_short(hub, dir).await?;
         return Ok(Left::Removed);
     }
     let git = |args: &'static [&'static str]| crate::git::run(dir, args, LIMIT);
@@ -399,6 +409,9 @@ async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree) -> Result<Left> 
     }
     let admin = crate::git::rev_parse_path(dir, &["--git-dir"], LIMIT).await?;
     ensure!(!tokio::fs::try_exists(admin.join("locked")).await.unwrap_or(false), NotRemoved::Locked);
+    if !claim_remove() {
+        return Ok(Left::InUse);
+    }
     super::leftovers::stop(hub, dir, super::leftovers::When::Removal).await;
     remove(dir, &repo, worktree).await?;
     Ok(Left::Removed)
@@ -618,7 +631,28 @@ pub(super) fn settle_then(
     let (hub, bot, task) = (hub.clone(), bot.to_owned(), task.to_owned());
     runtime.spawn(async move {
         // A host that stops here looks it over again when it starts (`recheck`).
-        let left = settle(Some(&hub), &worktree).await;
+        let (hub_claim, bot_claim, task_claim) = (hub.clone(), bot.clone(), task.clone());
+        let left = settle_with(Some(&hub), &worktree, move || {
+            super::tasks::change(&hub_claim, &bot_claim, |tasks| {
+                let Some(w) = tasks
+                    .iter_mut()
+                    .find(|i| i.id == task_claim)
+                    .and_then(|i| i.worktree.as_mut())
+                    .filter(|w| w.left == Left::Settling)
+                else {
+                    return Ok(false);
+                };
+                // Claim removal under the box lock before touching disk: a reopen before this sets `InUse` (so we
+                // leave the folder alone), and one after sees `Removed` (so it moves the thread back to its folder).
+                w.left = Left::Removed;
+                Ok(true)
+            })
+            .unwrap_or(false)
+        })
+        .await;
+        if left == Left::InUse {
+            return then(&hub);
+        }
         if !left.there() {
             end_servers_in(&hub, &worktree);
         } else if let Some(when) = stop {
@@ -626,7 +660,9 @@ pub(super) fn settle_then(
         }
         let noted = super::tasks::change(&hub, &bot, |tasks| {
             let task = tasks.iter_mut().find(|i| i.id == task);
-            if let Some(w) = task.and_then(|i| i.worktree.as_mut()).filter(|w| w.left == Left::Settling) {
+            if let Some(w) =
+                task.and_then(|i| i.worktree.as_mut()).filter(|w| matches!(w.left, Left::Settling | Left::Removed))
+            {
                 w.left = left;
             }
             Ok(())
@@ -957,11 +993,11 @@ mod tests {
         let Some(repo) = repo().await else { return };
         let made = create(&repo.to_string_lossy(), BOT, &task(), "Locked").await.expect("a worktree");
         crate::git::run(&repo, &["worktree", "lock", &made.path], LIMIT).await.expect("locked");
-        let error = remove_if_done(None, &made).await.expect_err("git refuses a locked worktree");
+        let error = remove_if_done(None, &made, || true).await.expect_err("git refuses a locked worktree");
         assert_eq!(error.downcast_ref::<NotRemoved>(), Some(&NotRemoved::Locked), "worktree_remove_failed: {error:#}");
         assert_eq!(settle(None, &made).await, Left::Kept);
         let foreign = Worktree { path: repo.to_string_lossy().into_owned(), ..made.clone() };
-        let error = remove_if_done(None, &foreign).await.expect_err("not Codync's");
+        let error = remove_if_done(None, &foreign, || true).await.expect_err("not Codync's");
         assert!(error.downcast_ref::<NotRemoved>().is_none(), "one it never meant to remove isn't counted");
 
         crate::git::run(&repo, &["worktree", "remove", "--force", "--force", &made.path], LIMIT).await.expect("gone");
@@ -1085,5 +1121,59 @@ mod tests {
         assert!(!in_repo(&plain));
         assert!(create(&plain, BOT, &task(), "x").await.is_err());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Reopening a finished task while its untouched worktree is being looked over (`Settling`) must not let the
+    /// background `settle_then` delete that folder out from under the reopened thread.
+    #[tokio::test]
+    async fn a_reopened_task_keeps_its_settling_worktree_from_being_removed() {
+        let Some(repo) = repo().await else { return };
+        let web = repo.join("web").to_string_lossy().into_owned();
+        let (bot_id, task_id) = (task(), task());
+        let made = create(&web, &bot_id, &task_id, "Settling").await.expect("a worktree");
+        let hub = crate::chat::calls::context::tests::hub();
+        let owner = crate::chat::calls::context::tests::bot(&bot_id, "Mika", &web);
+        let mut thread = BotConfig {
+            thread_of: Some(bot_id.clone()),
+            ..crate::chat::calls::context::tests::bot("thread-1", "Mika", &made.cwd)
+        };
+        hub.store.save_bot(&owner).expect("owner saved");
+        hub.store.save_bot(&thread).expect("thread saved");
+        let t: Task = serde_json::from_value(serde_json::json!({
+            "id": task_id, "title": "Settling", "brief": "x", "status": "done", "order": 1,
+            "createdAt": 0, "endedAt": 10, "result": "All green.", "thread": "thread-1",
+            "worktree": made,
+        }))
+        .expect("a task");
+        let mut tasks = vec![t];
+        let claimed = claim(&mut tasks, &task_id).expect("claimed as Settling");
+        assert_eq!(claimed.left, Left::Settling);
+        // Save the task in `Settling`, then reopen it (just as `intent: "resume"` does while `settle_then` runs).
+        super::super::tasks::change(&hub, &bot_id, |all| {
+            *all = tasks.clone();
+            Ok(())
+        })
+        .expect("saved");
+        super::super::tasks::change(&hub, &bot_id, |all| {
+            super::super::thread::reopen(&hub, &owner, &mut all[0], &mut thread)
+        })
+        .expect("reopened");
+        assert_eq!(thread.cwd, made.cwd, "reopen kept the worktree");
+
+        // Now `settle_then`, which already claimed the worktree before reopen, finishes looking it over.
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+        settle_then(&hub, &bot_id, &task_id, claimed, None, move |_| {
+            let _ = done_tx.send(());
+        });
+        done_rx.await.expect("settle_then finished");
+
+        assert!(
+            Path::new(&thread.cwd).is_dir(),
+            "the reopened thread's worktree folder was deleted out from under it: {}",
+            thread.cwd
+        );
+        let _ = crate::git::run(&repo, &["worktree", "remove", "--force", &made.path], LIMIT).await;
+        let _ = std::fs::remove_dir_all(&made.path);
+        let _ = std::fs::remove_dir_all(repo);
     }
 }

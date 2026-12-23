@@ -1183,8 +1183,12 @@ another stays in that one's folder, and the bot's own folder never gets one.
   again the same way (`worktree::kept`, from `sweep`): one the user merged since goes, without a restart.
 - A task that gave way, got a new brief or is tried again starts again in the worktree it had. While an ended
   task's worktree is being looked over (`Left::Settling`) the task tried again waits; the look notes kept, removed or gone
-  and runs the dispatcher again. A message to the task's thread meanwhile takes the worktree back as in use, which
-  the look then leaves as it is.
+  and runs the dispatcher again. A message to the task's thread meanwhile takes the worktree back as in use, and the look
+  re-checks under the box lock before touching disk so it either leaves the reclaimed worktree intact or claims removal
+  first so a later reopen falls back to the task's folder (and `leave_gone_folder` falls back there too if a worktree
+  disappeared on disk). If a reopened finished task still cannot start, it stays **Done** with its earlier result,
+  reports the failed attempt on its own in plain words naming any missing folder, and counts `work_resume_failed`; work
+  that did start again and failed mid-turn is still **Failed**.
 - A thread in a worktree is told to commit and, by default, not merge, unless the project's own rules or the user
   say otherwise (a repository whose rules merge each change into a branch, say), and to say in its report what it merged; its task's prompt
   counts the steps the user's own instructions require as part of the work, and the report says which ran and which
@@ -1532,8 +1536,8 @@ What a thread and its bot, two threads, or a thread and another bot say to each 
 and the thread each show its [capsule](conversations.md#capsule), never the words: what the bot told the thread, the
 brief of a task its own chat handed out included (`exchange::incoming`), and every answer the thread got to its own
 `send_message` (`tell::pass_on`). What the thread's agent reads doesn't change.
-An answer that failed or was cancelled is the capsule's **Failed**; why is in the conversation. One that waits for the
-thread's next step shows as it will once read.
+An answer that failed is the capsule's **Failed**; one that was cancelled is **Stopped** (quiet, not red); why is in the
+conversation. One that waits for the thread's next step shows as it will once read.
 
 A message the user didn't type and that no conversation has is a quote in the thread's transcript, and so is what an
 outside app writes into the thread it started, which [their conversation](conversations.md#an-outside-party-and-a-thread)

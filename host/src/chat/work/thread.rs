@@ -120,6 +120,9 @@ pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut
         let why = format!("\"{}\"'s result isn't saved yet: write to it once Codync has restarted", task.title);
         return Err(Refused::error("unsaved", why));
     }
+    if task.status == Status::Done {
+        task.prior_done = Some(tasks::PriorDone { result: task.result.clone(), ended_at: task.ended_at });
+    }
     task.said = task.result.take().or(task.said.take());
     task.status = Status::Working;
     task.restarted = true;
@@ -127,9 +130,8 @@ pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut
     task.ended_at = None;
     task.failure = None;
     task.new_round();
-    // A worktree being looked over (`Settling`: its task just ended) is in use again too, which the look then leaves.
-    // ponytail: that look may still remove an untouched one; the thread then fails to start in it and says so. Hold
-    // the look until no message can come if that ever shows.
+    // A worktree being looked over (`Settling`: its task just ended) is in use again too, and `settle_then` re-checks
+    // under the box lock before touching disk so it leaves a reclaimed folder alone.
     if let Some(kept) = task.worktree.as_mut().filter(|w| worktree::usable(w)) {
         kept.left = worktree::Left::InUse;
     } else {

@@ -99,6 +99,25 @@ pub struct FromGroup {
     pub name: String,
 }
 
+/// What a finished (`Status::Done`) task held before it was reopened: restored if the reopened round fails to start
+/// (`work::end`), cleared as soon as the agent takes the prompt (`work::round_started`).
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PriorDone {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
+}
+
+/// A reopened finished task couldn't start its new round, so it stayed done with its earlier result: transient, never
+/// saved to the box, used to tell whoever sent the words and record `work_resume_failed`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ResumeFailed {
+    pub detail: String,
+    pub reason: &'static str,
+}
+
 /// The chat of the bot's a task was started from: its report goes back there (`work::deliver`). Apart from
 /// [`Source`], which says whose work it is (and so who may steer it): the bot's chats share one box.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
@@ -452,6 +471,13 @@ pub(super) struct Task {
     /// the task as it ends, never saved.
     #[serde(skip)]
     pub undispatched: bool,
+    /// When a `Status::Done` task is reopened, its prior result and end time until the new round's prompt starts
+    /// (`work::round_started`): if the reopened round fails to start, the task stays done with these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior_done: Option<PriorDone>,
+    /// Set only on the snapshot of a finished task whose reopened round failed to start and therefore stayed done.
+    #[serde(skip)]
+    pub resume_failed: Option<ResumeFailed>,
     /// Its thread's session began on it (or on the task it follows, in the same session).
     #[serde(default)]
     pub began: bool,
@@ -600,6 +626,8 @@ impl Task {
             reply_to: ReplyTo::Source,
             failure: None,
             undispatched: false,
+            prior_done: None,
+            resume_failed: None,
             began: false,
             place: Place::Folder,
             worktree: None,

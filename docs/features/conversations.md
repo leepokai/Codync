@@ -493,7 +493,7 @@ and `failed`.
   thread's `send_message` to `coordinator`), **From** / **Messaged**.
 - **How it stands**, the first that holds: **Waiting for you** with the amber orb (a card waits in the conversation),
   working (the thinking orb, no word; the terminal writes **Working**),
-  **Failed** (danger, with a warning mark), **Settled**, **Answered** (a thread's question to its bot's chat, while the
+  **Failed** (danger, with a warning mark), **Stopped** (quiet tone, for a cancelled request or stopped task), **Settled**, **Answered** (a thread's question to its bot's chat, while the
   answer isn't in the same capsule). Work that was handed out stands as its task does: a message that failed on the way
   doesn't make it failed. It ends as **Done**, and is named by its task, so it says no subject.
 - **Level, only below Allow** (decided 2026-12-22): Auto (`checkmark.shield`) and Ask (`hand.raised`) are a symbol and a
@@ -530,7 +530,7 @@ taskId, title, botId}`: the sides that are threads, which no list shows) and, fo
 - **Deleting the bot that asked, while the other bot still works on it, leaves the capsule in the other bot's chat
   working for good.** Their conversation goes with it, and a request's state reaches its capsules through the request's
   message, which is gone by the time the request is cancelled (`Hub::delete_bot`). Deleting the bot that was asked ends
-  its requests first (`conversation::forget_bot`), so that capsule reads **Failed**.
+  its requests first (`conversation::forget_bot`), so that capsule reads **Stopped**.
 
 ## Analytics
 

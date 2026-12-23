@@ -709,6 +709,8 @@ pub(super) enum End<'a> {
         /// however far the conversation itself lets it go.
         held: Access,
     },
+    /// The recipient finished with nothing to add (`(pass)` / empty turn): ended normally, no reply written.
+    Passed,
     Failed(&'a str),
     Cancelled(&'a str),
 }
@@ -717,12 +719,17 @@ pub(super) enum End<'a> {
 /// bot here asked, whose turn hasn't taken the outcome yet; the whole reply is kept for a restart to send.
 pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
     let (status, detail) = match end {
-        End::Replied { .. } => (RequestStatus::Completed, None),
+        End::Replied { .. } | End::Passed => (RequestStatus::Completed, None),
         End::Failed(why) => (RequestStatus::Failed, Some((*why).to_owned())),
         End::Cancelled(why) => (RequestStatus::Cancelled, Some((*why).to_owned())),
     };
+    let kept = match end {
+        End::Replied { text, .. } => Some(*text),
+        End::Passed => Some(""),
+        End::Failed(_) | End::Cancelled(_) => None,
+    };
     if relaying
-        && let End::Replied { text, .. } = end
+        && let Some(text) = kept
         && let Err(error) = hub.store.kv_set(&super::relaying_key(entry), text)
     {
         tracing::warn!(entry, error = format!("{error:#}"), "couldn't keep a reply for its sender's turn");
@@ -752,7 +759,7 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
             }
             hub.add_entry(&lane, EntryKind::Agent, turn, &data);
         }
-        End::Replied { .. } => {}
+        End::Replied { .. } | End::Passed => {}
         End::Failed(why) | End::Cancelled(why) => {
             hub.add_entry(&lane, EntryKind::Notice, turn, &json!({"text": why, "style": "error"}));
         }
@@ -860,7 +867,7 @@ pub fn turn_ended(
             (Some(text), ..) => request.complete(text, true, held),
             (None, Some(report), _) => request.complete(report, false, held),
             (None, None, Err(error)) => request.fail(&no_reply::did_not_finish(&format!("{error:#}"))),
-            (None, None, Ok(_)) => request.fail(&no_reply::no_text()),
+            (None, None, Ok(_)) => request.pass(),
         }
     }
 }
@@ -1115,5 +1122,105 @@ mod tests {
             peer.rule = None;
         }
         assert_eq!(level(&hub, &old, "a"), Access::Ask);
+    }
+
+    /// A recipient that finishes with nothing to add (`(pass)` / `Ok(None)`) ends the request normally instead of
+    /// marking it failed, posts no error notice, and tells waiting askers it had nothing to add.
+    #[tokio::test]
+    async fn a_passed_request_completes_normally_and_tells_waiting_senders_nothing_to_add() {
+        let hub = hub();
+        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let talk = between(&hub, &a, Side::Bot(&b), Access::Allow).expect("made");
+        let entry = open(
+            &hub,
+            &talk.id,
+            &New {
+                id: "req-pass",
+                from: Side::Bot(&a),
+                to: Side::Bot(&b),
+                text: "FYI no reply needed",
+                hops: 0,
+                origin: None,
+                asker: None,
+            },
+        )
+        .expect("opened");
+        finish(&hub, &entry, &End::Passed, true);
+        let rec = record(&hub, &entry).expect("record");
+        assert_eq!(rec.status, RequestStatus::Completed);
+        assert_eq!(rec.detail, None);
+        let history = hub.store.history(&talk.id, i64::MAX, 20).expect("history");
+        assert!(history.iter().all(|e| e.data["style"] != "error"), "no error notice: {history:?}");
+        assert_eq!(hub.store.kv_get(&super::super::relaying_key(&entry)).as_deref(), Some(""));
+
+        // Sender-side wording for both bot-to-bot and thread-to-thread replies.
+        let mut reply = super::super::BotReply::with_access(Access::Allow);
+        reply.outcome = Ok(String::new());
+        assert!(reply.words().contains("had nothing to add"), "{}", reply.words());
+        assert!(
+            reply.line().contains("outcome=\"replied\"") && reply.line().contains("had nothing to add"),
+            "{}",
+            reply.line()
+        );
+        reply.via = super::super::Via::TellThread;
+        assert!(reply.words().contains("had nothing to add"), "{}", reply.words());
+
+        // `turn_ended` with `Ok(None)` uses `pass()`, never `failed`.
+        let open_entry = open(
+            &hub,
+            &talk.id,
+            &New {
+                id: "req-pass-2",
+                from: Side::Bot(&a),
+                to: Side::Bot(&b),
+                text: "just letting you know",
+                hops: 0,
+                origin: None,
+                asker: None,
+            },
+        )
+        .expect("opened");
+        let back = super::super::Back::Assistant { request: "req-pass-2".into() };
+        let mut lifetime =
+            super::super::MessageLifetime::new(&hub, "req-pass-2", "just letting you know", back, "Bo", 0);
+        lifetime.entry = Some(open_entry.clone());
+        let req = super::super::BotRequest {
+            lead: String::new(),
+            member: "b".into(),
+            conversation: talk.id.clone(),
+            asked_at: 0,
+            lifetime,
+        };
+        hub.team.push(req, true);
+        let (reply_tx, _reply_rx) = tokio::sync::oneshot::channel();
+        let turn = GroupTurn {
+            local_conversation: true,
+            lane: Lane::main(&talk.id),
+            asked: crate::chat::group::Asked {
+                kind: TurnKind::Request,
+                lead: None,
+                hops: 0,
+                hold: super::super::Hold::FREE,
+                fallback: None,
+                title: None,
+                failed: false,
+                request: None,
+                delivers: None,
+                question: None,
+            },
+            prompt: String::new(),
+            shown: 0,
+            epoch: 0,
+            fresh: false,
+            reply: reply_tx,
+            answers: Vec::new(),
+        };
+        turn_ended(&hub, "b", &turn, &Ok(None), false, &[]);
+        let rec2 = record(&hub, &open_entry).expect("record");
+        assert_eq!(rec2.status, RequestStatus::Completed);
+        assert_eq!(rec2.detail, None);
     }
 }

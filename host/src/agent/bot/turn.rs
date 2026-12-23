@@ -417,6 +417,7 @@ impl Actor {
         let sent = SystemTime::now();
         self.network.turn_began();
         let answer = acp.session(&sid).prompt(prompt).await?;
+        work::round_started(&self.hub, &self.cfg);
         self.prompt_id = Some(answer.id());
         self.prompt_sent = Some(sent);
         self.keep_row().await;
@@ -494,7 +495,13 @@ impl Actor {
                 return;
             }
         };
-        let Some(cwd) = row.map(|row| row.config.cwd).filter(|cwd| *cwd != self.cfg.cwd) else { return };
+        let cwd = row.map(|row| row.config.cwd).filter(|cwd| *cwd != self.cfg.cwd);
+        let cwd = match cwd {
+            Some(cwd) => Some(cwd),
+            None if work::is_worktree(&self.cfg.cwd) => work::back_to_task_folder(&self.hub, &self.cfg),
+            None => None,
+        };
+        let Some(cwd) = cwd else { return };
         self.work_in(&cwd);
         self.kill_agent().await;
     }

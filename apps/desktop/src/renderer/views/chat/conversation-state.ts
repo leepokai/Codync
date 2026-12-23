@@ -30,7 +30,8 @@ export function otherSide(entries: Entry[], { members, conversation }: Pick<Bot,
   return answered ? owner : members.find((member) => member !== side)
 }
 
-const isOver = (l: ConversationLink) => l.status === 'failed' || l.status === 'cancelled'
+const isFailed = (l: ConversationLink) => l.status === 'failed'
+const isStopped = (l: ConversationLink) => l.status === 'cancelled'
 
 /**
  * What the capsule of a run of entries says: who it is with, its leading words (null once it settled: it says what it
@@ -48,7 +49,8 @@ export function capsule(entries: Entry[], conversation: Pick<Bot, 'waiting' | 'c
   const settled = !!conclusion && !open
   const attention = open && !!conversation && conversation.waiting > 0
   // Handed out work stands as its task does; else one message that failed is worth a look.
-  const failed = handed ? isOver(handed) : links.some(isOver) || !!conclusion?.failed
+  const failed = handed ? isFailed(handed) : links.some(isFailed) || !!conclusion?.failed
+  const stopped = handed ? isStopped(handed) : !failed && !conclusion && links.some(isStopped)
   const one = links.length === 1 ? last! : null
   const asked = one?.lead === 'asked'
   const lead = settled ? null
@@ -59,8 +61,9 @@ export function capsule(entries: Entry[], conversation: Pick<Bot, 'waiting' | 'c
   const state = attention ? 'Waiting for you'
     : open ? 'Working'
       : failed ? 'Failed'
-        : conclusion ? (work ? 'Done' : 'Settled')
-          : asked && !one!.incoming && one!.status === 'completed' ? 'Answered' : null
+        : stopped ? 'Stopped'
+          : conclusion ? (work ? 'Done' : 'Settled')
+            : asked && !one!.incoming && one!.status === 'completed' ? 'Answered' : null
   return {
     lead, count: links.length, state, attention, failed, working: open && !attention,
     name: conversation?.conversation?.counterparts?.[entries[0]!.botId] ?? last?.name ?? conclusion?.from ?? '', app: last?.app?.label ?? null,

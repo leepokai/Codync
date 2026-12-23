@@ -81,7 +81,7 @@ fn close(
         round.sides.iter().filter_map(|(side, state)| conclusion::handed(hub, &talk, side, state, round.n)).collect();
     round.state = how;
     round.settled_at = Some(now_ms());
-    round.topic = handed.iter().find_map(|h| h.topic.clone());
+    round.topic = handed.iter().find_map(|h| h.conclusion.topic.clone());
     round.conclusions = handed
         .iter()
         .filter(|h| h.by_fork)
@@ -107,9 +107,12 @@ impl Closed {
     fn go_home(self, hub: &Hub) {
         let Self { talk, round, handed } = self;
         let turns: u32 = round.sides.values().map(|side| side.turns).sum();
+        let submissions: usize = round.sides.values().map(|side| side.said.len()).sum();
         let properties = json!({
             "kind": conversation::kind(hub, &talk), "level": round.level.word(), "turns": turns,
-            "how": round.state.word(), "conclusions": round.conclusions.len(),
+            "how": round.state.word(), "topic": round.topic.is_some(), "conclusions": round.conclusions.len(),
+            // How often a fork handed something on, all of it one conclusion of its side.
+            "submissions": submissions,
             // What a home hears as it came, since its fork handed on nothing.
             "originals": handed.len() - round.conclusions.len(),
         });
@@ -204,8 +207,8 @@ pub fn forget(hub: &Hub, page: &str) {
     }
 }
 
-/// The running turn of `chat`, a side's fork, hands `text` to its home (`report_conclusion`), which hears it once the
-/// round is over. Its next one in the round replaces it.
+/// The running turn of `chat`, a side's fork, hands `text` to its home (`report_conclusion`), which hears all it was
+/// handed once the round is over. The same words again add nothing.
 pub fn submit(hub: &Hub, chat: &str, text: String, topic: Option<String>) -> Result<()> {
     let (page, side) = chats::place(chat).ok_or_else(|| anyhow!("requires a conversation side"))?;
     let talk = conversation::get(&hub.store, page).ok_or_else(|| anyhow!("not a conversation"))?;
@@ -217,7 +220,10 @@ pub fn submit(hub: &Hub, chat: &str, text: String, topic: Option<String>) -> Res
     hub.change_rounds(|c| {
         let round = c.open_round(page)?.ok_or_else(|| anyhow!("this round is over"))?;
         c.side(page, round.n, side, |round, side| {
-            round.sides.entry(side.to_owned()).or_default().said = Some(said);
+            let handed = &mut round.sides.entry(side.to_owned()).or_default().said;
+            if handed.iter().all(|earlier| earlier.text != said.text) {
+                handed.push(said);
+            }
         })?;
         Ok(())
     })

@@ -49,7 +49,7 @@ export function ApprovalSheet({ approval }: { approval: Approval }) {
         </VStack>
         {request.code ? (
           <>
-            <Text as="div" size={48} weight="semibold" mono tone="text" className="selectable settings-appear" aria-label={tr('Code {value}').replaceAll('{value}', request.code.split('').join(' '))}>
+            <Text as="div" size="display" weight="semibold" mono tone="text" className="selectable settings-appear" aria-label={tr('Code {value}').replaceAll('{value}', request.code.split('').join(' '))}>
               {spacedCode(request.code)}
             </Text>
             <Text as="div" size="callout" tone="secondary" className="settings-centered">

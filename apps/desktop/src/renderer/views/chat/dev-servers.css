@@ -5,7 +5,7 @@
 }
 
 .dev-server-row {
-  padding-right: 8px;
+  padding-right: var(--space-8);
 }
 .dev-server-row + .dev-server-row {
   box-shadow: inset 0 0.5px 0 var(--border);
@@ -16,8 +16,8 @@
   min-height: 44px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 6px 0 14px;
+  gap: var(--space-8);
+  padding: 0 var(--space-6) 0 var(--space-14);
   font-size: var(--text-body);
   text-align: left;
 }
@@ -42,8 +42,8 @@
 }
 
 .dev-server-logs {
-  margin: 8px 16px 16px;
-  padding: 12px;
+  margin: var(--space-8) var(--space-16) var(--space-16);
+  padding: var(--space-12);
   height: min(420px, 60vh);
   overflow: auto;
   border-radius: var(--radius-m);
@@ -56,5 +56,5 @@
 }
 .dev-server-logs-state {
   min-height: 160px;
-  padding: 16px;
+  padding: var(--space-16);
 }

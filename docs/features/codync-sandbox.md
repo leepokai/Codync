@@ -26,8 +26,8 @@ Sources of truth: [plan threads](../plans/plan-threads.md) (read-only enforcemen
 ## Layers
 
 ```
-clients        plan unavailable / side unavailable with the host's reason (the Bot Sandbox field is planned)
-host           Profile {Off, PlanReadOnly, SideReadOnly, AppThread} + agent footprint + Codync lock/hide lists → Policy
+clients        the bot's Sandbox section; plan unavailable / side unavailable with the host's reason
+host           Profile {Off, PlanReadOnly, SideReadOnly, AppThread, Bot} + agent footprint + Codync lock/hide lists → Policy
 codync-agent   per-agent footprint: state folders it writes, settings/hooks to lock, how to turn its sandbox off
 codync-sandbox Policy → kernel rules at spawn (Seatbelt / bubblewrap / Landlock / MXC); probe(); no agent or Codync knowledge
 ```
@@ -107,8 +107,8 @@ own job holds the container, so stopping the agent ends both). There the line is
 the policy and the agent's command line go in its launch environment (`CODYNC_SANDBOX_POLICY`,
 `CODYNC_SANDBOX_COMMAND`, taken out again by the helper): `cmd` can't quote JSON, and a policy can be longer than a
 `cmd` line may be (8191 characters). The helper runs the command line with `cmd` inside the container, as the host
-runs any agent's (`codync_agent::shell::line`). The agent's own command line, not the helper's, is what Turbo and dev
-servers are read off (`Conn.command`). The host keeps the `Snapshot` of the
+runs any agent's (`codync_agent::shell::line`). The agent's own command line, not the helper's, is what dev servers are
+read off, and Turbo when the next host takes the agent over (`Conn.command`). The host keeps the `Snapshot` of the
 locked paths and restores them after each turn and when the agent exits (Linux and Windows), and then says so in the chat
 (`sandbox::restore`: a notice naming the files, and an error notice naming any it couldn't put back; `side: true` for a side question's). Known limit, accepted by the
 owner (2026-12-14): the restore compares with the snapshot, not who wrote, so a change the user or another agent made
@@ -119,7 +119,8 @@ too; the notice says so. macOS (Seatbelt refuses those writes) never restores.
 turn: below), or `SideReadOnly` (`Profile::side`) for a [side question](../features/marketplace.md#commands): the same
 policy in the bot's own folder. A side question's agent starts through `chat::oneshot` with the same steps as a
 thread's (`sandbox::ready`: `prepare`, then the lock snapshot; `wrap_command`; `sandbox::restore` once it ends), in the
-bot's own permission mode, and its requests are approval cards the user answers (`chat/side/cards.rs`); where
+mode the bot's chat works in; what that mode asks about is an approval card the user answers (`chat/side/cards.rs`).
+In one that asks nothing, Antigravity's Turbo with its launch flag included, this policy alone holds it. Where
 `unavailable_for` gives a reason, side questions don't run and the bot carries that reason (`sideUnavailable`). The
 policy:
 
@@ -170,7 +171,8 @@ policy:
   endpoint variables (`footprint::PROVIDER_ENV`: `ANTHROPIC_*`, `OPENAI_*`, `GEMINI_API_KEY`…), and an agent's own
   (Copilot's GitHub token; `AWS_*` for Claude Code on Bedrock). Without them an agent signed in by its environment
   asked to sign in (found by the upstream check's `plan` scenario);
-- network: on (v1 has no switch: the agent must reach its model).
+- network: on (the agent must reach its model), unless the bot's Sandbox setting [limits it](#a-bots-network), which
+  holds these too.
 
 **The agent keeps its own permission profile.** Since 2026-12-13, agents start and ask only the
 official way and Codync never answers an agent's requests on its behalf: a plan thread in the sandbox starts as its
@@ -183,8 +185,9 @@ turn.
 
 **What it doesn't stop**: the sandbox holds files, not actions that leave the computer. With the network on and the
 user's own credentials reachable where the agent's tools reach them (the macOS keychain's git helper, an ssh agent's
-socket), a plan thread can `git push`, call `gh` or send a request when the user allows it on its card (or its bot
-runs in Bypass): they are the user's call, as in any thread.
+socket), a plan thread or a side question can `git push`, call `gh` or send a request when the user allows it on its
+card, or with no card in a mode that asks nothing (such as Bypass permissions; for a side question Antigravity's
+Turbo too, which a plan thread never gets): they are the user's call, as in any thread.
 
 **Programs already running outside** (an accepted trade-off, the maintainer's call of 2026-12-16): the sandbox decides
 which files the tree reads and writes, not every channel to a program that runs outside it, which acts with its own
@@ -414,8 +417,9 @@ on; while the agent's own does, it isn't, since that one doesn't hold apps' thre
 
 **On the wire**: `sandbox` on a bot is the computed view (`inEffect`, `own`, `unavailable`, `appsUnavailable`, `folders`
 with their `kind` and `refused`, `network`, `domains`, `localPorts`, `networkUnavailable`), null for a group and for the box of threads without a bot, absent from older hosts
-(the section isn't shown). `botSandbox` reads it fresh when the section opens, since the agent's settings change without
-the host. `hello.sandbox` says what this computer holds (`support`, `gaps`, `reason`).
+(the section isn't shown). `botSandbox` reads it fresh when the section opens, and on iPhone, Android and desktop
+again when the bot's agent, login or mode changes or the computer is back online, since the agent's settings change
+without the host. `hello.sandbox` says what this computer holds (`support`, `gaps`, `reason`).
 
 **Per platform**:
 
@@ -430,7 +434,10 @@ the host. `hello.sandbox` says what this computer holds (`support`, `gaps`, `rea
 do happens outside: the computer's screen tools, tools on another computer, connectors, and messages to a bot that
 isn't sandboxed. `git init` in a listed folder's top is refused, since `.git/config` and `.git/hooks` are locked there.
 Hooks of a repository nested below a listed folder's top aren't locked. The threads of outside apps without a bot have no
-settings page, and keep the default.
+settings page, and keep the default. On Linux a sandboxed agent stops with the host, mid-turn too, since the host puts
+its locked files back: the next host starts it again to resume its turn, and
+[an update waits](../guides/updates.md#what-an-update-waits-for) for a turn it runs. On macOS it goes on through a
+restart, unless its network is limited.
 
 ### A bot's network
 
@@ -453,7 +460,8 @@ runs themselves (`HTTPS_PROXY` in the agent's environment) carries what Codync's
 once more itself, so where an allowed name leads is then that proxy's to decide.
 
 - **Always open**: the agent's model and sign-in domains (`codync_agent::network`, with the address a custom endpoint
-  names, such as `ANTHROPIC_BASE_URL`; on Amazon Bedrock only its own hosts and the AWS sign-in's, by region, since anyone can have a bucket under
+  names, such as `ANTHROPIC_BASE_URL`, a Codex provider's `base_url` or an OpenCode provider's or model's `baseURL`, read from
+  the user's own settings and never a project's; on Amazon Bedrock only its own hosts and the AWS sign-in's, by region, since anyone can have a bucket under
   `amazonaws.com`)
   and the host's port. An agent's own telemetry is refused without a card.
 - **Domains**: `example.com`, `*.example.com` (its subdomains), `**.example.com` (both), or an IP address; every port of
@@ -474,6 +482,8 @@ once more itself, so where an allowed name leads is then that proxy's to decide.
   threads, on another agent too, since any of them would be a way out for the rest. One whose agent's own sandbox holds it
   follows that one's network instead. A dev server follows the user's choice even then.
 - **The proxy can't start**: the turn ends with the reason. If it stops, nothing connects.
+- **A host restart**: the proxy ends with its host, so the agent stops with it, on macOS too, and starts again to resume
+  its turn. [An update waits](../guides/updates.md#what-an-update-waits-for) for a turn it runs.
 
 | Computer | Network limit |
 | --- | --- |

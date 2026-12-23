@@ -29,9 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import com.codync.android.core.Entry
@@ -52,17 +52,21 @@ import kotlinx.serialization.json.jsonPrimitive
  * from the bot's work, and which task. Nothing for the chat's own.
  */
 @Composable internal fun WorkThreadLine(entry: Entry, modifier: Modifier = Modifier) {
-    if (LocalInThread.current) return
+    if (LocalInThread.current != null) return
     val title = (entry.data["thread"] as? JsonObject)?.let { (it["title"] as? JsonPrimitive)?.contentOrNull }?.takeIf(String::isNotEmpty) ?: return
     // A clock leads it, as the computer leads "Runs on" (iOS `Label(…, systemImage: "clock")`).
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol("clock", size = 14.dp, tint = Palette.tertiary)
         Text(tr("Work") + " · " + title, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** Rows drawn inside a thread's own chat (iOS `workThread` in the environment). */
-internal val LocalInThread = androidx.compose.runtime.compositionLocalOf { false }
+/** Rows drawn inside a thread's own chat (iOS `workThread` in the environment), null in a chat. */
+internal val LocalInThread = androidx.compose.runtime.compositionLocalOf<ThreadRows?> { null }
+
+/** The thread whose rows these are: [reply] writes the user's own words on one of its cards to it (`sendToThread`), as a
+ *  card in its transcript carries the thread's own id, which is no bot to send to. */
+internal class ThreadRows(val reply: (String) -> Unit)
 
 /** One of the bot's threads put [this] in the chat (iOS `EntryData.isFromThread`): it names its thread's task, by title or by id. */
 internal val Entry.isFromThread: Boolean
@@ -97,42 +101,42 @@ internal val Entry.takesOwnWords: Boolean
     // A labeled tool's arguments, drawn in place of the request's raw detail.
     val params = d.toolParams.takeIf { tool != null }
     val hasDetail = network == null && (!d.text("command").isNullOrEmpty() || !d.text("detail").isNullOrEmpty() || diffs.isNotEmpty())
-    Column(Modifier.padding(end = 40.dp).widthIn(max = 420.dp).clip(RoundedRectangle(22.dp)).background(Palette.bubbleAgent).padding(vertical = 16.dp, horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.padding(end = Space.s40).widthIn(max = 420.dp).clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent).padding(vertical = Space.s16, horizontal = Space.s8),
+        verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         // The rows run 8dp wider than the rest, so their numbers line up under the text, as on the choice card.
         // The choice card's form: the question, where it runs with Details, the request in a well.
-        Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(horizontal = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(network?.let { (host, bot) -> fill(tr("{name} wants to connect to {host}"), mapOf("name" to bot, "host" to host)) } ?: tr(headline),
                 style = Type.headline, color = Palette.text)
             val path = d.text("cwd")?.let { " · " + it.trimEnd('/').substringAfterLast('/') } ?: ""
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 Text(if (network != null) "$hostName · ${tr("Not on its allowlist")}"
                     else tr("Runs on {name}{path}").replace("{name}", hostName).replace("{path}", path), Modifier.weight(1f),
                     style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (hasDetail) {
                     val turn by animateFloatAsState(if (expanded) 90f else 0f, Motion.layout(), label = "Chevron")
                     Row(Modifier.clickable(role = Role.Button) { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                         Text(tr("Details"), style = Type.caption.medium, color = Palette.secondary)
                         Symbol("chevron.right", Modifier.rotate(turn), size = 10.dp, tint = Palette.secondary)
                     }
                 }
             }
             if (network == null && tool != null) {
-                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(top = Space.s4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                     ToolMark(d, 15.dp, "terminal")
                     Text(tr(tool.title), Modifier.weight(1f, fill = false), style = Type.body.medium, color = Palette.text)
                     RemoteComputerTag(d, Type.body)
                 }
                 params?.let { ParamRows(if (expanded) it else it.take(4)) }
-            } else if (network == null) Text(d.text("title").orEmpty(), Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedRectangle(10.dp))
-                .background(Palette.field).padding(horizontal = 10.dp, vertical = 8.dp),
+            } else if (network == null) Text(d.text("title").orEmpty(), Modifier.padding(top = Space.s4).fillMaxWidth().clip(RoundedRectangle(Radius.s))
+                .background(Palette.field).padding(horizontal = Space.s10, vertical = Space.s8),
                 style = Type.subheadline.monospaced, color = Palette.secondary, maxLines = if (expanded) Int.MAX_VALUE else 3)
         }
-        WorkThreadLine(entry, Modifier.padding(horizontal = 8.dp))
-        AnimatedVisibility(hasDetail && expanded, Modifier.padding(horizontal = 8.dp), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
+        WorkThreadLine(entry, Modifier.padding(horizontal = Space.s8))
+        AnimatedVisibility(hasDetail && expanded, Modifier.padding(horizontal = Space.s8), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
             exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                 d.text("command")?.takeIf(String::isNotEmpty)?.let { CodeBox(it) }
                 if (params == null) d.text("detail")?.takeIf(String::isNotEmpty)?.let { CodeBox(it.take(2000)) }
                 for (diff in diffs) DiffView(diff)
@@ -142,17 +146,17 @@ internal val Entry.takesOwnWords: Boolean
             val rank = mapOf("allow_once" to 0, "allow_conversation" to 1, "allow_always" to 2, "reject_once" to 3, "reject_always" to 4)
             val options = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
                 .sortedBy { rank[it.text("kind")] ?: 9 }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 for ((index, option) in options.withIndex()) {
                     val id = option.text("optionId") ?: continue
                     val waiting = answering && chosen != null
                     val (source, pressed) = rememberPress()
-                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(12.dp))
-                        .background(Palette.text.copy(alpha = if (pressed) 0.08f else 0f))
+                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(Radius.m))
+                        .background(if (pressed) Palette.fieldStrong else Color.Transparent)
                         .clickable(source, null, enabled = !answering, role = Role.Button) { chosen = id; respond(id) }
                         .graphicsLayer { alpha = if (!waiting || chosen == id) 1f else 0.4f }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        .padding(horizontal = Space.s8, vertical = Space.s4),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                         RowNumber {
                             if (answering && chosen == id) Spinner(12.dp)
                             else Text("${index + 1}", style = Type.caption.semibold.copy(fontFeatureSettings = "tnum"), color = Palette.secondary)
@@ -161,16 +165,13 @@ internal val Entry.takesOwnWords: Boolean
                     }
                 }
             }
-        } else Text(outcome(d), Modifier.padding(horizontal = 8.dp), style = Type.caption.medium, color = Palette.secondary)
+        } else Text(outcome(d), Modifier.padding(horizontal = Space.s8), style = Type.caption.medium, color = Palette.secondary)
     }
 }
 
 /** The domain a network card asks about and the bot it is for (`network`); null for any other request. */
 internal val JsonObject.networkRequest: Pair<String, String>?
     get() = (this["network"] as? JsonObject)?.let { n -> n.text("host")?.let { it to n.text("bot").orEmpty() } }
-
-/** How a network card reads in a line; null for any other request. */
-@Composable internal fun networkTitle(d: JsonObject): String? = d.networkRequest?.let { (host, _) -> fill(tr("Connect to {host}"), mapOf("host" to host)) }
 
 /** The agent's own name for an option, trimmed; empty when it sent none. */
 private fun nativeName(option: JsonObject?): String = option?.text("name").orEmpty().trim()
@@ -212,16 +213,16 @@ internal fun permissionOutcomeLabel(d: JsonObject, translate: (String) -> String
 @Composable internal fun DiffView(diff: JsonObject) {
     val path = diff.text("path").orEmpty()
     val isNew = diff["isNew"]?.jsonPrimitive?.booleanOrNull == true
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Symbol(if (isNew) "doc.badge.plus" else "doc.text", size = 14.dp, tint = Palette.secondary)
             Text(path.substringAfterLast('/'), Modifier.weight(1f), style = Type.caption.monospaced, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("+" + (diff["added"]?.jsonPrimitive?.intOrNull ?: 0), style = Type.caption.monospaced, color = Palette.added)
             Text("−" + (diff["removed"]?.jsonPrimitive?.intOrNull ?: 0), style = Type.caption.monospaced, color = Palette.removed)
         }
-        Box(Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedRectangle(8.dp)).background(Palette.codeBackground)
+        Box(Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedRectangle(Radius.s)).background(Palette.codeBackground)
             .horizontalScroll(rememberScrollState())) {
-            Column(Modifier.padding(8.dp)) {
+            Column(Modifier.padding(Space.s8)) {
                 for (line in diff.text("patch").orEmpty().split("\n").take(80)) Text(line.ifEmpty { " " }, style = Type.caption2.monospaced,
                     color = if (line.startsWith("+")) Palette.added else if (line.startsWith("-")) Palette.removed else Palette.secondary, softWrap = false)
             }

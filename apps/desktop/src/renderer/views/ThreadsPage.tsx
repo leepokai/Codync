@@ -85,7 +85,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
         plan={planMark && isPlan(task)}
         selected={picked !== null && picked.taskId === task.id && sameRef(picked.ref, of.ref)}
         open={task.thread ? () => pick({ ref: of.ref, taskId: task.id }) : undefined}
-        items={() => threadMenuItems(of.bot, task, threadBots([of]).length > 0 || plainStores([of]).length > 0, of.store.hello?.home ?? '', {
+        items={() => threadMenuItems(of.bot, task, threadBots([of]).length > 0 || plainStores([of]).length > 0, of.store.hello?.home ?? '', of.store.routineRunsTalk, {
           open: () => pick({ ref: of.ref, taskId: task.id }),
           openChat: () => openChat(of.ref),
           startAnother: () => start(of.ref),
@@ -108,7 +108,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   )
   // Grouped by status, each heading also counts its threads.
   const byStatus = grouping === 'status'
-  const label = (title: string, count?: number) => <HStack gap={5} className="thread-label">
+  const label = (title: string, count?: number) => <HStack gap={6} className="thread-label">
     <Text size="caption" tone="tertiary" grow>{tr(title)}</Text>
     {count === undefined ? null : <Text size="caption" tone="tertiary" tabular>{count}</Text>}
   </HStack>

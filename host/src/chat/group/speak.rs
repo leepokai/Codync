@@ -146,6 +146,9 @@ fn hand_home(hub: &Hub, bot: &str, group: &str, reports: Vec<Report>) {
 
 /// The group's line with how `report`'s task ended, from `bot`.
 pub(in crate::chat) fn ended_line(hub: &Hub, bot: &str, group: &str, report: &Report) {
+    if report.stayed_done {
+        return;
+    }
     let Some(from) = super::chats::live(hub, group, bot) else { return };
     let (line, result) = match &report.outcome {
         Ok(text) => (super::work::Line::Done, text),

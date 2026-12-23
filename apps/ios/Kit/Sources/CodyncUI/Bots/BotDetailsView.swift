@@ -36,10 +36,13 @@ struct BotDetailsView: View {
     @Environment(BotStore.self) private var model
     @Environment(\.dismissModal) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var draft: BotDraft?
+    @State private var form: AutosavedDraft?
     @State private var saveError: String?
     /// Off once the page closes: a save that fails after that shows over the app instead.
     @State private var presence = PagePresence()
+    /// The save waiting for a pause in the edits, dropped by the next one.
+    @State private var pending: Task<Void, Never>?
+    /// The save on the way: never dropped (the host applies it anyway), and awaited before the next one.
     @State private var saving: Task<Void, Never>?
     @State private var template: EditorRequest?
     /// The memory page's data and the section its tabs picked.
@@ -89,7 +92,7 @@ struct BotDetailsView: View {
                     identity(bot).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { identityHeight = $0 }
                 }
                 Section {
-                    page.padding(.top, 12)
+                    page.padding(.top, Space.s12)
                         .environment(\.cardStyle, .outlined)
                         .environment(\.noteLines, 2)
                 } header: {
@@ -105,8 +108,8 @@ struct BotDetailsView: View {
                     }
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 24)
+            .padding(.horizontal, Space.s20)
+            .padding(.bottom, Space.s24)
         }
         .scrollPosition($scroll)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > identityHeight } action: {
@@ -119,12 +122,12 @@ struct BotDetailsView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Palette.background)
         .tracked(.screenViewed(.botDetails))
-        .task(id: botId) { draft = bot.map(BotDraft.init) }
+        .task(id: botId) { form = bot.map(AutosavedDraft.init) }
         // A change made elsewhere (a bot that manages the team, another device) replaces each field not edited here.
-        .onChange(of: bot.map(BotDraft.init)) { base, fresh in
-            if let base, let fresh, base.id == fresh.id { draft = draft?.rebased(from: base, onto: fresh) }
+        .onChange(of: bot.map(BotDraft.init)) {
+            if let bot, bot.id == form?.draft.id { form?.follow(bot) }
         }
-        .onChange(of: draft) { _, draft in autosave(draft) }
+        .onChange(of: form?.draft) { autosave() }
         .onAppear { presence.shown = true }
         .onDisappear { presence.shown = false }
         .codyncSheet(item: $template) { BotTemplateView(draft: $0.draft) }
@@ -136,12 +139,12 @@ struct BotDetailsView: View {
 
     /// The pages' tabs (and the memory page's own), pinned under the corner buttons while the page scrolls.
     private var tabs: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Space.s6) {
             TabChoice(selection: $tab, options: [(.details, "Details"), (.computer, "Computer")]
                 + (model.hasLibrary ? [(.library, "Library")] : []) + [(.memory, "Memory"), (.settings, "Settings")])
             if tab == .memory { MemoryTabs(botId: botId, memory: memory, section: $memorySection) }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Space.s8)
         .frame(maxWidth: .infinity)
         .background(Palette.background)
     }
@@ -158,14 +161,14 @@ struct BotDetailsView: View {
 
     /// The bot's avatar and name, and what runs it.
     private func identity(_ bot: Bot) -> some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Space.s4) {
             LeadAgentAvatar(bot: bot)
-                .padding(.bottom, 10)
+                .padding(.bottom, Space.s10)
             Text(bot.name)
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(Palette.text)
                 .multilineTextAlignment(.center)
-            HStack(spacing: 5) {
+            HStack(spacing: Space.s6) {
                 AgentIcon(registry: model.agentRegistry(bot.backend), size: 13)
                 Text(bot.model.map { "\(model.backendName(bot.backend)) · \($0)" } ?? model.backendName(bot.backend))
             }
@@ -173,7 +176,7 @@ struct BotDetailsView: View {
             .foregroundStyle(Palette.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 64)
+        .padding(.top, Space.s40)
     }
 
     @ViewBuilder private var page: some View {
@@ -194,27 +197,32 @@ struct BotDetailsView: View {
         case .memory:
             MemoryCard(botId: botId, memory: $memory, section: $memorySection)
         case .settings:
-            if let draft = Binding($draft) {
-                BotSettingsForm(draft: draft, error: saveError, scrolls: false, inDetails: true)
+            if let form {
+                BotSettingsForm(draft: Bindable(form).draft, error: saveError, scrolls: false, inDetails: true)
             }
         }
     }
 
     /// Saves a moment after the last change, like the desktop inspector.
-    private func autosave(_ draft: BotDraft?) {
-        saving?.cancel()
-        guard let draft, let bot, draft.isValid else { return }
-        // Only what was edited since the page took the bot goes out, on top of the bot as the host has it by then: a
-        // draft that missed an agent change must not save the old agent back.
-        let loaded = BotDraft(bot)
-        saving = Task {
+    private func autosave() {
+        pending?.cancel()
+        guard let form else { return }
+        let botId = botId
+        pending = Task {
             try? await Task.sleep(for: .milliseconds(600))
-            guard !Task.isCancelled, let live = self.bot, let edits = draft.edits(from: loaded, onto: BotDraft(live)) else { return }
-            do {
-                _ = try await model.save(edits.normalized(saved: live))
-                saveError = nil
-            } catch {
-                if presence.shown { saveError = error.localizedDescription } else { model.lastError = error.localizedDescription }
+            guard !Task.isCancelled else { return }
+            await saving?.value
+            // Only what was edited goes out, on top of the bot as the host has it by now: a draft that missed an agent
+            // change must not save the old agent back.
+            guard !Task.isCancelled, let live = model.bots[botId], form.draft.isValid, let edits = form.send(over: live) else { return }
+            saving = Task {
+                do {
+                    form.landed(try await model.save(edits.normalized(saved: live)))
+                    saveError = nil
+                } catch {
+                    form.landed(nil)
+                    if presence.shown { saveError = error.localizedDescription } else { model.lastError = error.localizedDescription }
+                }
             }
         }
     }

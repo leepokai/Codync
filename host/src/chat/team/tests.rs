@@ -505,6 +505,28 @@ async fn a_request_that_ended_before_its_turn_began_is_not_asked() {
     f.shutdown().await;
 }
 
+/// An answer that comes as the host starts may be told again once that took up what the last one left: its asker's chat
+/// reads it once, whether the first still waits there or was read.
+#[tokio::test]
+async fn an_answer_told_twice_is_read_once() {
+    let f = Fixture::new();
+    f.send_to("a", "BLOCK user work").await;
+    f.until(|| f.prompts_of("a").len() == 1).await;
+    let receipt = f.message("work").unwrap();
+    f.until(|| f.ended(&receipt, "completed")).await;
+    let answer = f.question(&receipt);
+    let tell_again = || f.hub.send_cmd("a", Cmd::BotReply(BotReply::of(&f.hub, &answer, "a"))).unwrap();
+    tell_again();
+    f.release("a");
+    f.until(|| f.unheard().is_empty() && f.took("a", 2)).await;
+    tell_again();
+    f.send_to("a", "next").await;
+    f.until(|| f.prompts_of("a").last().is_some_and(|last| last == "next")).await;
+    let read = f.prompts_of("a").iter().map(|p| p.matches("<bot_reply").count()).sum::<usize>();
+    assert_eq!(read, 1, "{:?}", f.prompts_of("a"));
+    f.shutdown().await;
+}
+
 /// A request whose turn waits behind one the page stopped waiting for isn't answered by that one's end.
 #[tokio::test]
 async fn a_request_waiting_behind_a_long_turn_gets_its_own_answer() {
@@ -914,6 +936,10 @@ async fn an_answer_to_a_threads_question_carries_what_its_turn_read() {
     let answer = told(&f, "thread-u").remove(0);
     assert_eq!(answer["text"], "reply: group", "{answer}");
     assert_eq!(answer["level"], "ask", "{answer}");
+    // The thread shows where it was said; said there once, by the side that answered.
+    assert_eq!(answer["conversation"]["id"], talk.id.as_str(), "{answer}");
+    let said = f.hub.store.history(&talk.id, i64::MAX, 50).unwrap();
+    assert_eq!(said.iter().filter(|e| e.data["text"] == "reply: group").count(), 1, "{said:?}");
     f.shutdown().await;
 }
 
@@ -970,6 +996,7 @@ async fn a_report_the_fork_says_nothing_to_comes_home() {
         worktree: None,
         told: Vec::new(),
         level: None,
+        stayed_done: false,
     };
     let mut tasks: Value = serde_json::from_str(&f.hub.store.kv_get("work.a").unwrap()).unwrap();
     tasks[0]["status"] = json!("done");
@@ -985,6 +1012,81 @@ async fn a_report_the_fork_says_nothing_to_comes_home() {
     f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("SILENT REPORT"))).await;
     f.until(|| !kept()).await;
     f.shutdown().await;
+}
+
+/// A thread goes on to its next task before its first report was read: that one comes home all the same, without
+/// waiting for the second, and each comes once, named after its own task. On a page with another bot a report carries
+/// that bot's name.
+#[tokio::test]
+async fn a_report_comes_home_though_its_thread_works_on() {
+    use crate::chat::work::Report;
+    let f = Fixture::new();
+    working_threads(&f, &[("thread-u", None)]);
+    let talk = conversation::handed(&f.hub, "a", "thread-u", "one").unwrap();
+    let task = |id: &str, status: &str, report: Option<&Report>| {
+        json!({"id": id, "title": id, "brief": "x", "status": status, "order": 1, "createdAt": 0, "startedAt": 1,
+            "thread": "thread-u", "report": report})
+    };
+    // The report on task `id`, `text`, comes back to `page`, beside the box's other tasks.
+    let comes = |page: &str, id: &str, text: &str, others: &[Value]| {
+        let report = Report {
+            task: id.into(),
+            title: id.into(),
+            outcome: Ok(text.into()),
+            hops: 0,
+            worktree: None,
+            told: Vec::new(),
+            level: None,
+            stayed_done: false,
+        };
+        let tasks = [&[task(id, "done", Some(&report))], others].concat();
+        f.hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();
+        assert!(rounds::report(&f.hub, "a", page, None, &report));
+    };
+    comes(&talk.id, "one", "FIRST", &[task("two", "working", None)]);
+    f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("FIRST"))).await;
+    comes(&talk.id, "two", "SECOND", &[]);
+    f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("SECOND"))).await;
+    comes(&f.page("a", "b").id, "three", "THIRD", &[]);
+    f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("THIRD"))).await;
+    let heard = f.conclusions_of("a");
+    for (words, from) in [("FIRST", "one"), ("SECOND", "two"), ("THIRD", "b")] {
+        let named: Vec<bool> = heard
+            .iter()
+            .filter(|p| p.contains(words))
+            .map(|p| p.starts_with(&format!("<{} from=\"{from}\"", Tag::Conclusion.name())))
+            .collect();
+        assert_eq!(named, [true], "{words} once, from {from}: {heard:?}");
+    }
+    f.shutdown().await;
+}
+
+/// A side hands something on while its peer's next request already waits for it: that one's turn doesn't take its
+/// place. It comes home once, when the round is over, also with a restart in the middle of that turn.
+#[tokio::test]
+async fn a_submission_outlives_the_sides_next_turn_and_a_restart() {
+    for restarts in [false, true] {
+        let f = Fixture::new();
+        let first = f.message("BLOCK one").unwrap();
+        f.until(|| f.prompts().len() == 1).await;
+        let second = f.message("PERMISSION two").unwrap();
+        f.submit(&f.conversation(&first), "b").await;
+        f.release("b");
+        // The second's turn waits on its card.
+        f.until(|| f.ended(&first, "completed") && f.prompts().len() == 2).await;
+        assert_eq!(f.conclusions_of("b"), Vec::<String>::new(), "the talk goes on");
+        let f = if restarts {
+            f.restart().await
+        } else {
+            f.allow(&second).await;
+            f
+        };
+        f.until(|| f.conclusions_of("b").iter().any(|p| p.contains("Private result"))).await;
+        f.until(|| f.idle("b") && f.ended(&second, "completed")).await;
+        let heard = f.conclusions_of("b");
+        assert_eq!(heard.iter().filter(|p| p.contains("Private result")).count(), 1, "restarts: {restarts}, {heard:?}");
+        f.shutdown().await;
+    }
 }
 
 /// The user's row from Y's app to X's holds what comes back to X's thread, and at Deny closes it: X's thread hears only
@@ -1030,9 +1132,11 @@ async fn an_answer_goes_back_only_as_far_as_the_row_that_way_lets_it() {
     assert!(rounds::waits(&f.hub, "thread-x"));
     f.release("a");
     f.until(|| !rounds::waits(&f.hub, "thread-x")).await;
-    let words = told(&f, "thread-x").iter().map(|d| d["text"].to_string()).collect::<Vec<_>>().join("\n");
+    let heard = told(&f, "thread-x");
+    assert!(heard.iter().all(|d| d.get("conversation").is_none()), "no way to the answer it didn't get: {heard:?}");
+    let words = heard.iter().map(|d| d["text"].to_string()).collect::<Vec<_>>().join("\n");
     assert!(words.contains("no answer comes"), "{words}");
-    assert!(!words.contains("hello") && !words.contains("nothing to add"), "{words}");
+    assert!(!words.contains("reply:") && !words.contains("nothing to add"), "{words}");
     f.shutdown().await;
 }
 
@@ -1067,7 +1171,8 @@ async fn stopping_the_conversation_leaves_an_unread_answer_where_it_was_given() 
     let receipt = ask(&f.hub, "a", &chats::id(&page, "a"), "c", "ping").unwrap();
     f.until(|| f.ended(&receipt, "completed")).await;
     crate::chat::group::stop(&f.hub, &page);
-    f.until(|| f.settled(&page) && f.unheard().is_empty() && f.idle("a")).await;
+    let stopped = || !f.hub.runtime(&chats::id(&page, "a")).turn_runs();
+    f.until(|| f.settled(&page) && f.unheard().is_empty() && stopped()).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(f.prompts_of("a").len(), 1, "{:?}", f.prompts_of("a"));
     assert_eq!(f.finals(&f.conversation(&receipt)), ["ping", "reply: ping"]);
@@ -1170,6 +1275,27 @@ async fn a_held_reply_to_the_private_chat_goes_to_its_side_session() {
     assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
     f.until(|| f.hub.runtime(&side).status == BotStatus::Idle).await;
     assert_eq!(answers(&f), in_chat, "no turn of the private chat read it");
+    f.shutdown().await;
+}
+
+/// The private chat asks a bot below Allow, and its fork reads the answer and hands on nothing: the chat gets the answer
+/// all the same, in its own words and framed at its level, once.
+#[tokio::test]
+async fn a_held_answer_reaches_the_chat_that_asked_when_its_fork_hands_on_nothing() {
+    let f = Fixture::new();
+    f.careful("a");
+    f.careful("b");
+    access::set_local(&f.hub.store, access::Level::Auto).unwrap();
+    f.sending("a");
+    let receipt = f.message("what is the answer").unwrap();
+    f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("reply: what is the answer"))).await;
+    f.until(|| f.idle("a") && f.settled(&f.conversation(&receipt))).await;
+    let heard = f.conclusions_of("a");
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    let id = receipt["requestId"].as_str().unwrap();
+    assert!(heard[0].contains(&format!("b replied to your send_message request {id}")), "{heard:?}");
+    assert!(heard[0].contains(r#"level="auto""#) && heard[0].contains("that party's words"), "{heard:?}");
+    assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
     f.shutdown().await;
 }
 
@@ -1492,9 +1618,11 @@ async fn a_full_sender_queue_reports_bot_message_queue_full() {
         for _ in 0..32 {
             ask(&hub, "b", "b", "to", "work").expect("off by default: no limit");
         }
-        let limits = json!({"id": "b", "limits": {"waitingRequests": {"on": true, "at": 33}}});
-        hub.update_bot(&limits).unwrap();
-        ask(&hub, "b", "b", "to", "work").unwrap();
+        let limits = serde_json::from_value(json!({"waitingRequests": {"on": true, "at": 36}})).unwrap();
+        hub.store.save_bot(&BotConfig { limits, ..bot("b").unwrap() }).unwrap();
+        for _ in 32..36 {
+            ask(&hub, "b", "b", "to", "work").unwrap();
+        }
         let refusal = ask(&hub, "b", "b", "to", "work").unwrap_err().to_string();
         assert!(refusal.contains("send more once some start"), "{refusal}");
     });
@@ -1502,10 +1630,31 @@ async fn a_full_sender_queue_reports_bot_message_queue_full() {
     let full = of("bot_message_queue_full");
     assert_eq!(full.len(), 1, "{sent:?}");
     assert_eq!(full[0]["queue"], "sender");
-    assert_eq!(full[0]["limit"], 33);
+    assert_eq!(full[0]["limit"], 36);
     assert_eq!(full[0]["agent"], "opencode");
-    assert_eq!(of("bot_message_sent").len(), 33);
+    assert_eq!(of("bot_message_sent").len(), 36);
     assert_eq!(of("bot_message_sent")[0]["hops"], 1);
+}
+
+/// A refusal as sent outside a turn is counted only while its sender's turn runs: one that ended is refused as it
+/// should be.
+#[test]
+fn only_a_running_turn_that_cant_send_reports_bot_message_turn_lost() {
+    let source: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode"})).unwrap();
+    let sent = analytics::tests::queued(|hub| {
+        let refused = || assert!(hops(hub, &source, "b", None).unwrap_err().is::<requests::NoTurn>());
+        refused();
+        hub.set_runtime("b", |r| {
+            r.status = BotStatus::Working;
+            r.started_at = Some(1);
+        });
+        refused();
+        hub.mark_turn_ended("b");
+        refused();
+    });
+    let lost: Vec<_> = sent.iter().filter(|e| e["event"] == "bot_message_turn_lost").collect();
+    assert_eq!(lost.len(), 1, "{sent:?}");
+    assert_eq!(lost[0]["properties"]["agent"], "opencode");
 }
 
 /// *New session* (the bot's menu, or `/new`) puts its divider in the chat after what was said before; the messages

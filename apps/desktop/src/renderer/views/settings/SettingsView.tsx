@@ -78,8 +78,8 @@ export function SettingsView({ page, setPage }: { page: SettingsPage; setPage: (
       )}
       <div className="settings-main">
         <HStack gap={12} className="settings-title">
-          <Icon name={current.icon} size={30} weight="medium" />
-          <Text as="h2" size={24} weight="semibold" tone="text">{tr(current.title)}</Text>
+          <Icon name={current.icon} size={24} weight="medium" />
+          <Text as="h2" size="title" weight="semibold" tone="text">{tr(current.title)}</Text>
         </HStack>
         <div key={page} className="settings-page">
           <PageContent page={page} />

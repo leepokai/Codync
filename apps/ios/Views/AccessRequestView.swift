@@ -31,9 +31,9 @@ struct AccessRequestView: View {
     private var approved: Bool { requestId != nil && accounts.approvedAccess[computer.computerId] == requestId }
 
     var body: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: Space.s24) {
             ComputerBadge(Computer(id: computer.computerId, name: computer.name, signKey: computer.signKey, device: computer.device), size: 64)
-                .padding(.top, 32)
+                .padding(.top, Space.s32)
 
             if confirmRenewal {
                 Text(L10n.tr("This phone already has approval. If access no longer works, request a new approval on the computer."))
@@ -54,12 +54,12 @@ struct AccessRequestView: View {
                     .font(.headline)
                     .foregroundStyle(Palette.added)
             } else if let ticket {
-                VStack(spacing: 10) {
+                VStack(spacing: Space.s10) {
                     Text(L10n.tr("Check the code on \(computer.name)"))
                         .font(.headline)
                         .foregroundStyle(Palette.text)
                     Text(spaced(ticket.code))
-                        .font(.system(size: 52, weight: .semibold, design: .monospaced))
+                        .font(.display.weight(.semibold).monospaced())
                         .foregroundStyle(Palette.text)
                         .textSelection(.enabled)
                         .accessibilityLabel("\(L10n.tr("Code")) \(ticket.code.map(String.init).joined(separator: " "))")
@@ -68,7 +68,7 @@ struct AccessRequestView: View {
                         .foregroundStyle(Palette.secondary)
                         .multilineTextAlignment(.center)
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     Spinner()
                     Text(L10n.tr("Waiting for approval…")).foregroundStyle(Palette.secondary)
                     IconButton("Cancel request", systemImage: "xmark.circle.fill") {
@@ -97,7 +97,7 @@ struct AccessRequestView: View {
                 }
                 .buttonStyle(.secondary)
             } else {
-                VStack(spacing: 10) {
+                VStack(spacing: Space.s10) {
                     Spinner()
                     Text(L10n.tr(computer.isOnline ? "Asking \(computer.name)…" : "\(computer.name) is offline. Turn it on to continue."))
                         .font(.subheadline)
@@ -108,7 +108,7 @@ struct AccessRequestView: View {
             }
             Spacer()
         }
-        .padding(24)
+        .padding(Space.s24)
         .frame(maxWidth: .infinity)
         .background(Palette.background)
         // Closing keeps waiting in the background; the computer shows up once approved.

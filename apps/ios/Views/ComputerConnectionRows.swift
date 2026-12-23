@@ -34,10 +34,10 @@ private struct ConnectionRowLabel: View {
     let showsChevron: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Image(systemName: route.icon).font(.system(size: 17)).frame(width: 26)
             Text(L10n.tr("Connection"))
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             Text(L10n.tr(RelayCopy.routeShortTitle(route, cloud: cloud)))
                 .foregroundStyle(Palette.secondary)
                 .lineLimit(1)
@@ -56,7 +56,7 @@ struct AddToAccountRow: View {
 
     var body: some View {
         if let check = accounts.addToAccountCheck(store.computer.id) {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s12) {
                 Spinner(size: 17).frame(width: 26)
                 Text(L10n.tr("Confirm on the computer. It shows {code}.").replacingOccurrences(of: "{code}", with: check))
                     .font(.footnote)
@@ -67,9 +67,9 @@ struct AddToAccountRow: View {
             Button {
                 accounts.addToAccount(store.computer.id, deviceName: UIDevice.current.name, platform: "ios")
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: Space.s12) {
                     Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 17)).frame(width: 26)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Space.s2) {
                         Text(L10n.tr("Add to account"))
                         Text(L10n.tr("Reach this computer from anywhere, not only over Wi-Fi or Tailscale."))
                             .font(.footnote)

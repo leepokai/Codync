@@ -14,6 +14,7 @@
 //!   environment on every launch (on a Codync Cloud computer, provider keys through its keeper: `proxied`).
 
 use crate::LockExt;
+use crate::hub::Hub;
 use crate::keeper::client::Grants;
 use crate::remote::managed::is_managed;
 use crate::store::Store;
@@ -25,7 +26,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -193,18 +194,17 @@ pub fn launch_reads_vault(store: &Store, backend: &str, login_profile: Option<&s
         || crate::agent::login_profiles::reads_vault(store, backend, login_profile))
 }
 
-/// Whether [`launch_env`] sets variable `name`, answered from the saved names alone (no vault, no grant).
-pub fn launch_sets(store: &Store, backend: &str, login_profile: Option<&str>, name: &str) -> bool {
-    !launch_sets_of(store, backend, login_profile, &[name]).is_empty()
+/// Opens the vault where [`launch_env`] reads it: a restarted host keeps it closed until something opens it, and an
+/// agent with saved keys can't start before (#1370).
+pub async fn open_vault(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>) -> Result<()> {
+    if launch_reads_vault(&hub.store, backend, login_profile)? {
+        crate::market::vault::unlock(hub.clone()).await?;
+    }
+    Ok(())
 }
 
-/// Which of `names` [`launch_env`] sets, as [`launch_sets`] answers for each, the saved names read once.
-pub fn launch_sets_of<'a>(
-    store: &Store,
-    backend: &str,
-    login_profile: Option<&str>,
-    names: &[&'a str],
-) -> Vec<&'a str> {
+/// Which of `names` [`launch_env`] sets, answered from the saved names alone (no vault, no grant), read once.
+pub fn launch_sets<'a>(store: &Store, backend: &str, login_profile: Option<&str>, names: &[&'a str]) -> Vec<&'a str> {
     let saved = saved_env(store, backend).unwrap_or_default();
     let in_saved = |name: &str| saved.iter().any(|k| k == name);
     let own = crate::agent::login_profiles::vars(store, backend, login_profile);

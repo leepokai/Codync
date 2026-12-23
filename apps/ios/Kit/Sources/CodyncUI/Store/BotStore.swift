@@ -406,10 +406,10 @@ public final class BotStore {
     /// The box of threads that run without a bot: a hidden bot of the host's own, listed only on the Threads tab.
     public var plainBox: Bot? { bots.values.first(where: \.plain) }
 
-    /// Everything in a bot's or group's chat this device has, oldest first (trace included).
-    /// A chat as the views read it. A message taken back (`unqueue`) stays only in `entries`, for `upsert`'s rev guard
-    /// against a late response.
-    public func chat(_ botId: String) -> [Entry] { (entries[botId] ?? []).filter { $0.data.removed != true } }
+    /// Everything in a bot's or group's chat this device has, oldest first (steps included).
+    /// A chat as the views read it (`Entry.isShown`). The rest stays only in `entries`, for `upsert`'s rev guard against
+    /// a late response.
+    public func chat(_ botId: String) -> [Entry] { (entries[botId] ?? []).filter(\.isShown) }
 
     /// Not while everything is fetched again (`refetchAll`): a page would sit below entries about to go.
     public func canLoadOlder(_ botId: String) -> Bool {
@@ -431,10 +431,9 @@ public final class BotStore {
     /// The model list `login` offers as this computer gave it last.
     func models(for login: AgentLogin) -> AgentModels? { modelLists[Self.listed(login)] }
 
-    /// The model `pick` runs on, as its chip says it.
+    /// The model `pick` runs on, as its chip says it: its name and effort level, as the desktop's chip.
     func chipName(_ pick: ThreadPick) -> String {
-        guard let id = pick.model.id else { return L10n.tr("Default") }
-        return models(for: pick.login)?.chipName(id) ?? id
+        AgentModels.chipText(models(for: pick.login), model: pick.model.id, options: pick.model.options, default: L10n.tr("Default"))
     }
 
     func keepModels(_ list: AgentModels, for login: AgentLogin) { modelLists[Self.listed(login)] = list }

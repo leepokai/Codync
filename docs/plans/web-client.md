@@ -63,6 +63,7 @@ the account's computers (`GET /v1/computers`), each attached through `channel` o
 | `updates.*` | `supported: false`: a reload serves the latest deploy |
 | `artifacts.show/openInBrowser`, `previews.*` | Artifact HTML and PDFs in a sandboxed `<iframe sandbox>` with a `blob:` URL (no `allow-same-origin`), so they never run on the app's origin |
 | `files.begin/write/finish/cancel` | Downloads through the File System Access API where present, else a `Blob` + `<a download>` |
+| `textMenu.*` | No-ops, as in the website's demo: a browser opens its own menu on a text field |
 | `app.attended/onAttended` | `document.visibilityState` + focus (keeps the channel rule: open only while someone looks) |
 | `app.reportError` | Straight to PostHog error tracking (no host to relay it), under this browser's own analytics setting ([PostHog events](#posthog-events)) |
 | `app.openExternal`, `app.copy` | `window.open(url, '_blank', 'noopener')`, `navigator.clipboard.writeText` |
@@ -200,15 +201,15 @@ Codync Cloud computer (the existing setup flow, `cloud.request`).
 
 Options:
 
-1. **A fifth client** with its own row in AGENTS.md's cross-platform rule. Duplicates the desktop's rule for code that
+1. **A fifth client** with its own row in apps/AGENTS.md's cross-platform rule. Duplicates the desktop's rule for code that
    is the desktop's.
 2. **A build of the desktop client** (recommended, adopted): every desktop UI change already reaches the web build;
-   AGENTS.md's desktop line gains "and the web build (`platform: 'web'`)", and `npm run typecheck` / the Playwright
+   apps/AGENTS.md's desktop line gains "and the web build (`platform: 'web'`)", and `npm run typecheck` / the Playwright
    suite build and run it too. Differences go through `window.codync.platform === 'web'`, never a fork of a view,
    which is the rule the desktop already has for macOS, Linux and Windows.
 3. **Outside the rules** (best effort). The web build would break silently on every desktop change.
 
-The AGENTS.md line changes when the first phase lands, not with this plan.
+The apps/AGENTS.md line changes when the first phase lands, not with this plan.
 
 ## Phases
 

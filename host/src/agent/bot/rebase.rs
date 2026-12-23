@@ -9,11 +9,12 @@
 //! change it.
 
 use super::{Actor, Adapter, Done, Queued};
-use crate::analytics::{self, RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia};
+use crate::analytics::{self, IdleBy, RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia};
 use crate::chat::{context, handoff, memory};
 use crate::prompt::PatchKind;
 use crate::store::{Lane, now_ms};
-use codync_mem::compaction::{self as rules, Cache, IdleCompaction};
+use codync_mem::cache_ttl::CacheTtl;
+use codync_mem::compaction::{self as rules, Cache, Conversation, Idle, When};
 use tokio::sync::mpsc;
 
 /// A rebase decided on: what started it, the cache it runs on, and what it folds in (read as it starts).
@@ -24,12 +25,41 @@ pub(super) struct Rebase {
     pub(super) patches: Vec<PatchKind>,
     /// The context was past the size alone rebases it for.
     pub(super) size: bool,
+    /// Whose time and size made it due, where those did.
+    pub(super) idle: Option<IdleBy>,
 }
 
 impl Rebase {
     pub(super) fn new(cause: RebaseCause, cache: Cache) -> Self {
-        Self { cause, cache, patches: Vec::new(), size: false }
+        Self { cause, cache, patches: Vec::new(), size: false, idle: None }
     }
+}
+
+impl RebaseCause {
+    /// Whether it is a turn about to begin in the chat, which the rebase goes before.
+    pub(super) fn returning(self) -> bool {
+        match self {
+            Self::Message | Self::ThreadEnd | Self::NextTurn => true,
+            Self::Manual
+            | Self::Threshold
+            | Self::IdleTick
+            | Self::TurnEnd
+            | Self::BackgroundEnd
+            | Self::Patch
+            | Self::Wake => false,
+        }
+    }
+}
+
+/// Whose time and size `idle` compacts by; none for a time that never comes.
+fn idle_by(idle: &Idle) -> Option<IdleBy> {
+    let (When::Idle(ms) | When::Return(ms)) = idle.when() else { return None };
+    Some(IdleBy { own_time: idle.own_time(), minutes: ms / 60_000, own_size: idle.own_size() })
+}
+
+/// How conversation `c`'s cache stands `now`, where it lasts `ttl`.
+fn cache_of(c: &Conversation, ttl: CacheTtl, now: i64) -> Cache {
+    if c.last_turn != 0 && ttl.cold(now - c.last_turn) { Cache::Cold } else { Cache::Warm }
 }
 
 /// A wall-clock gap between two of the actor's ticks (300 ms apart) past this is the computer waking from sleep, or the
@@ -54,29 +84,35 @@ impl Actor {
         }
     }
 
-    /// The rebase condition ([the rule](../../../../docs/plans/cold-rebase.md#the-rule)): the bot at rest, something
-    /// to fold, and the cache about to expire or gone, with *Compact while idle* on and not already tried on these
-    /// inputs. When it holds, the rebase goes first in the queue (a `Message`'s turn waits behind it) and the attempt
-    /// is recorded before it starts; when only the bot's work holds it, `rebase` says so once. A rollover that is due
-    /// goes first: its new session is rendered fresh. Whether it queued one.
+    /// The rebase condition ([the rule](../../../../docs/plans/cold-rebase.md#the-rule)): the bot at rest, *Compact
+    /// while idle* on and not already tried on these inputs, and either the conversation past its size once its time is
+    /// up, or changes to fold and the cache about to expire or gone. When it holds, the rebase goes first in the queue
+    /// (a waiting turn runs behind it) and the attempt is recorded before it starts; when only the bot's work holds it,
+    /// `rebase` says so once. A rollover that is due goes first: its new session is rendered fresh. Nobody asked for one
+    /// that comes with time alone (`IdleTick`, `Wake`), so a test's host starts none (`Hub::built_in_schedules`). Whether
+    /// it queued one.
     pub(super) async fn check_rebase(&mut self, cause: RebaseCause) -> bool {
-        let Some(sid) = self.session_id.clone().filter(|_| self.rebases()) else { return false };
-        if !self.can_rebase() || self.compacting.is_some() || self.queue.iter().any(|q| matches!(q, Queued::Rebase(_)))
-        {
+        if matches!(cause, RebaseCause::IdleTick | RebaseCause::Wake) && !self.hub.built_in_schedules() {
             return false;
         }
-        let (mut c, at, ttl, now) = (self.conversation(&sid), self.threshold(), self.cache_ttl(), now_ms());
-        if rules::rebase_cache(&c, ttl, now).is_none()
+        let Some(sid) = self.session_id.clone().filter(|_| self.folds()) else { return false };
+        if self.compacting.is_some() || self.queue.iter().any(|q| matches!(q, Queued::Rebase(_))) {
+            return false;
+        }
+        let (mut c, idle, now) = (self.conversation(&sid), self.idle(), now_ms());
+        let (size, changes) = (idle.due_for_size(&c, cause.returning(), now), idle.due_for_changes(&c, now));
+        if !(size || changes)
             || handoff::pending(&self.hub.store, &self.cfg.id).is_some()
-            || rules::rollover_due(&c, at, ttl, now)
+            || rules::rollover_due(&c, self.threshold(), &idle, now)
         {
             return false;
         }
-        let patches = self.waiting_patches(&sid).await;
-        let Some(due) = rules::rebase_due(&c, at, self.idle_compaction(), !patches.is_empty(), ttl, now) else {
+        let patches = if changes { self.waiting_patches(&sid).await } else { Vec::new() };
+        if !size && patches.is_empty() {
             return false;
-        };
-        let rebase = Rebase { cause, cache: due.cache, patches, size: due.size };
+        }
+        let by = if size { idle_by(&idle) } else { None };
+        let rebase = Rebase { cause, cache: cache_of(&c, idle.ttl, now), patches, size, idle: by };
         if let Some(held) = self.rebase_held(cause).await {
             if !std::mem::replace(&mut c.rebase_held, true) {
                 self.save_conversation(&sid, &c);
@@ -92,9 +128,9 @@ impl Actor {
         true
     }
 
-    /// What holds a rebase that is otherwise due: a turn or a card waiting on the user, something queued (but the
-    /// message or thread report a `Message` or `ThreadEnd` check runs ahead of), work the agent runs detached, a thread of the bot's at work, or an
-    /// agent taken over from the last host still to be replaced.
+    /// What holds a rebase that is otherwise due: a turn or a card waiting on the user, something queued (but the turn
+    /// it is checked ahead of, `RebaseCause::returning`), a compaction the agent began by itself, work it runs detached,
+    /// a thread of the bot's at work, or an agent taken over from the last host still to be replaced.
     async fn rebase_held(&self, cause: RebaseCause) -> Option<RebaseHeld> {
         let busy = self.turn.is_some()
             || !self.perms.is_empty()
@@ -105,8 +141,10 @@ impl Actor {
             || self.cancel_deadline.is_some();
         if busy {
             Some(RebaseHeld::Turn)
-        } else if !matches!(cause, RebaseCause::Message | RebaseCause::ThreadEnd) && !self.queue.is_empty() {
+        } else if !cause.returning() && !self.queue.is_empty() {
             Some(RebaseHeld::Queue)
+        } else if self.agent_compacts() {
+            Some(RebaseHeld::Compacting)
         } else if self.runs_detached().await {
             Some(RebaseHeld::Background)
         } else if crate::chat::work::threads_working(&self.hub.store, &self.cfg.id) {
@@ -159,14 +197,17 @@ impl Actor {
         kinds
     }
 
-    /// Whether a rebase can ever come to this session, the one answer a change that would wait for it reads
-    /// (`tools_change`, a warm reopen's servers): the bot's own chat, with *Compact while idle* on, a TTL that can hold
-    /// the condition (`rules::can_rebase`), and an agent that can reopen its session after compacting (or has no
-    /// compact command, so a new session follows). Anywhere else a change applies now.
+    /// Whether a change may wait for a rebase of this session, the one answer every one that would reads
+    /// (`tools_change`, a warm reopen's servers): one can run here at all ([`Self::folds`]), and its cache ends soon
+    /// enough to wait for (`Idle::folds_changes`). Anywhere else a change applies now.
     pub(super) fn can_rebase(&self) -> bool {
-        self.rebases()
-            && rules::can_rebase(self.idle_compaction(), self.cache_ttl())
-            && (self.compact_command().is_none() || self.reopens())
+        self.folds() && self.idle().folds_changes()
+    }
+
+    /// Whether the condition can rebase this session: the bot's own chat, and an agent that can reopen its session
+    /// after compacting (or has no compact command, so a new session follows).
+    fn folds(&self) -> bool {
+        self.rebases() && (self.reopens() || self.compact_command().is_none())
     }
 
     /// Whether a tool given to this chat waits while its session's cache is warm, told as a warm patch meanwhile:
@@ -231,11 +272,10 @@ impl Actor {
         self.compact_command().is_some_and(|command| typed_compact(self.adapter(), &command, text))
     }
 
-    /// The cache as it stands now, for a rebase that doesn't wait for the condition (the user's, the threshold's).
+    /// The cache as it stands now, for a rebase that doesn't wait for the condition (the user's).
     pub(super) fn cache_now(&self) -> Cache {
         let c = self.session_id.as_deref().map(|sid| self.conversation(sid)).unwrap_or_default();
-        let away = now_ms() - c.last_turn;
-        if c.last_turn != 0 && self.cache_ttl().cold(away) { Cache::Cold } else { Cache::Warm }
+        cache_of(&c, self.cache_ttl(), now_ms())
     }
 
     /// A rebase's compaction turn ended (`ok`: it went through): the agent stops, and the session's records start over
@@ -306,7 +346,7 @@ impl Actor {
     async fn read_reasons(&self, rebase: &mut Rebase) {
         let Some(sid) = self.session_id.clone() else { return };
         rebase.patches = self.waiting_patches(&sid).await;
-        rebase.size = rules::rebase_for_size(&self.conversation(&sid), self.threshold(), now_ms());
+        rebase.size = self.idle().large(&self.conversation(&sid), now_ms());
     }
 
     /// A rebase's compaction that couldn't run (its session turned out new, with nothing to compact, or the turn
@@ -328,9 +368,9 @@ impl Actor {
     }
 
     fn report(&self, rebase: &Rebase, via: RebaseVia, outcome: RebaseOutcome) {
-        let Rebase { cause, cache, ref patches, size } = *rebase;
+        let Rebase { cause, cache, ref patches, size, idle } = *rebase;
         let agent = &self.cfg.backend;
-        analytics::rebase(&self.hub, &analytics::Rebase { agent, cache, cause, via, patches, size, outcome });
+        analytics::rebase(&self.hub, &analytics::Rebase { agent, cache, cause, via, patches, size, idle, outcome });
     }
 
     /// The bot's own chat's turn that just finished is the first after a rebase: the cache it ran on, once.
@@ -367,13 +407,14 @@ impl Actor {
         }
     }
 
-    /// The user's *Compact while idle*, read off the bot as saved: a fallback agent doesn't change it.
-    pub(super) fn idle_compaction(&self) -> IdleCompaction {
-        // The user's switch, or what their own agent config sets (`agent::idle_compaction`).
-        if crate::agent::idle_compaction::on(&self.hub.store, &self.cfg) {
-            IdleCompaction::On
-        } else {
-            IdleCompaction::Off
+    /// What decides when this chat is compacted while idle: *Compact while idle* with the time and size the user chose
+    /// (read off the bot as saved, a fallback agent doesn't change it), and what is known of its session's cache.
+    pub(super) fn idle(&self) -> Idle {
+        let cache = self.prompt_cache();
+        Idle {
+            compaction: crate::agent::idle_compaction::setting(&self.hub.store, &self.cfg),
+            ttl: cache.ttl,
+            pays_from: cache.pays_from(),
         }
     }
 }

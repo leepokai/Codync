@@ -22,6 +22,7 @@ mod agent_flip;
 mod auto_resend;
 mod bot_thread_status;
 mod bots;
+pub(crate) mod cut_off;
 mod dot;
 mod groups;
 mod lead;
@@ -206,6 +207,8 @@ pub struct Hub {
     bots: Mutex<HashMap<String, BotHandle>>,
     /// `shutdown` began: no actor starts any more (a group's room turn would start one's agent as the host stops).
     stopping: AtomicBool,
+    /// [`Self::built_in_schedules`].
+    built_in_schedules: AtomicBool,
     /// Turns the last host left running in their agents' shims, until each bot takes its own.
     pub adoptions: crate::agent::shim::Adoptions,
     runtime: Mutex<HashMap<String, Runtime>>,
@@ -254,14 +257,15 @@ pub(crate) fn entry_event(store: &Store, e: &Entry) -> Value {
 }
 
 impl Hub {
-    /// Whether something runs that a host restart would cut off: a turn, a thread whose task waits between turns, a
-    /// terminal. A bot's own chat whose card waits between turns is not: a choice left open doesn't hold back updates.
-    pub fn busy(&self) -> bool {
-        self.runtime
-            .locked()
-            .iter()
-            .any(|(id, r)| r.turn_runs() || (r.status == BotStatus::NeedsYou && crate::store::is_side_id(id)))
-            || self.terms.busy()
+    /// Whether this host starts agents on its own clock (`test_host::built_in_schedules`).
+    pub fn built_in_schedules(&self) -> bool {
+        self.built_in_schedules.load(Ordering::Relaxed)
+    }
+
+    /// Runs them in a unit test, whose host is a test's.
+    #[cfg(test)]
+    pub fn run_built_in_schedules(&self) {
+        self.built_in_schedules.store(true, Ordering::Relaxed);
     }
 
     pub fn new(store: Store, host_id: String, identity: Identity, token: String, port: u16) -> Arc<Self> {
@@ -311,6 +315,7 @@ impl Hub {
             connected: Mutex::default(),
             cloud_synced: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
+            built_in_schedules: AtomicBool::new(crate::test_host::built_in_schedules()),
             adoptions: crate::agent::shim::Adoptions::default(),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,
@@ -337,11 +342,14 @@ impl Hub {
         projects::migrate(self);
         projects::unstamp_shared_memory(self);
         crate::agent::project_settings::migrate(self);
-        self.routines.restore(&self.store)?;
+        let paused = self.routines.restore(&self.store)?;
+        crate::routines::report_paused(self, paused);
         crate::market::turn_on_installed_once(&self.store)?;
         for row in self.store.bots()? {
             if row.deleted {
-                self.routines.disable_bot(&self.store, &row.config.id)?;
+                for _ in 0..self.routines.disable_bot(&self.store, &row.config.id)? {
+                    crate::routines::left_for_a_deleted_chat(self);
+                }
             } else if !row.config.is_group() {
                 self.spawn_bot(row.config);
             }

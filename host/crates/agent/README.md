@@ -101,7 +101,8 @@ cargo add codync-agent --features usage
   config option of Claude's and Codex's adapters, with why the agent turned it off.
 - **`shell`** is the one place Unix and Windows differ in how a command line starts (`sh -c`, `cmd /c`): quoting,
   leading `KEY=value` words, and the `PATH` and variables a fresh login would get.
-- **`own_memory`** turns each harness's own memory off for a launch where it can be, and says which can't.
+- **`own_memory`** turns each harness's own memory off for a launch where it can be, and says which can't;
+  **`own_servers`** does the same with its own MCP servers, for sessions that must reach only the app's.
 - **`mcp_names`** renames an app's MCP servers that Codex's or pi's own config would hide; **`pi`** hands pi the
   servers pi-acp drops, and the error a failed turn ends in.
 - **`accounts`** gives an agent more than one login on the same computer (below).
@@ -145,7 +146,8 @@ What an agent sends arrives on the channel `Acp::spawn` returns, as `Incoming`:
 
 - **`Incoming::Update`**: a `session/update` as a typed `events::Event` with the session it is about: reply text,
   reasoning, tool calls and their changes (`ToolCall`, only what was sent is `Some`; with Claude's adapter also the
-  subagent call that launched it, `parent`, and on a subagent's launch what it reported, `subagent`), the plan, context usage,
+  subagent call that launched it, `parent`, and on a subagent's launch what it reported, `subagent`; with Devin's the
+  subagent that made it, `made_by`, which ends only with that subagent: `subagent.ended`), the plan, context usage,
   compactions, modes, config options and `/` commands. Work Claude runs apart from its turn (a command or workflow
   in the background, a monitor, a turn it begins by itself) is `Event::Task`, for an app whose `initialize` adds
   `acp::claude::background_tasks_meta()` to `clientCapabilities._meta` (`Capabilities::tasks` says the adapter took

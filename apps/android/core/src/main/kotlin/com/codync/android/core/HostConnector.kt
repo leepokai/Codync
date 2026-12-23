@@ -24,6 +24,9 @@ private val Throwable?.isNoAnswer get() = this == null || this is java.net.Socke
     this is java.net.UnknownHostException || this is java.io.InterruptedIOException
 
 object HostConnector {
+    /** Opens the socket to a computer or its relay; a test that plays the computer puts its own here. */
+    internal var dial: suspend (Request) -> ChannelSocket = OkHttpChannelSocket::dial
+
     /**
      * Pairs with [certificate] as the account proof; a computer in no account first asks its user (up to 90 seconds),
      * then signs [claim] to join the phone's account. `appVersion` goes to the Codync cloud with a relay connection ([appHeader]).
@@ -86,7 +89,7 @@ object HostConnector {
                 var channel: EncryptedChannel? = null
                 try {
                     val url = base.toHttpUrl().newBuilder().encodedPath("/channel").query("v=1").build()
-                    val socket = OkHttpChannelSocket.dial(Request.Builder().url(url).build())
+                    val socket = dial(Request.Builder().url(url).build())
                     channel = EncryptedChannel(socket, HostRoute.Direct, computer, identity, pairing != null)
                     val started = channel.start()
                     attempts.send(Result.success(started))
@@ -132,7 +135,7 @@ object HostConnector {
     private suspend fun relay(computer: Computer, identity: DeviceIdentity, pairing: Pairing?, appVersion: String?): EncryptedChannel {
         var socket: ChannelSocket? = null
         for (attempt in 0..3) {
-            try { socket = OkHttpChannelSocket.dial(relayRequest(computer, identity, pairing, appVersion)); break }
+            try { socket = dial(relayRequest(computer, identity, pairing, appVersion)); break }
             catch (error: SocketRefused) {
                 if (error.status == 426) throw HostError(426, error.appFloor ?: "Update Codync to connect to this computer.")
                 if (error.status != 403) throw error

@@ -17,7 +17,7 @@ pub(super) fn incoming(hub: &Hub, thread: &BotConfig, task: &Task, data: &mut Va
     }
     let owner = thread.owner();
     let talk = conversation::handed(hub, owner, &thread.id, &task.id)?;
-    data["conversation"] = json!({"id":talk.id,"name":hub.bot_name(owner),"incoming":true,"status":"completed"});
+    data["conversation"] = conversation::target(&talk.id, &hub.bot_name(owner), None, true, RequestStatus::Completed);
     Ok(Some(talk.id))
 }
 
@@ -57,9 +57,15 @@ pub(super) fn assigned(hub: &Hub, group: &str, bot: &str, task: &Task) -> Result
 
 pub(super) fn reported(hub: &Hub, group: &str, task: &Task, report: &Report) -> Result<()> {
     if let Some(thread) = task.thread.as_deref() {
-        let source = format!("{}:{}", task.id, task.ended_at.unwrap_or(task.created_at));
-        let words = report.outcome.as_ref().unwrap_or_else(|reason| reason);
-        mirror(hub, group, thread, &source, "report", words, report.access())?;
+        let (source, words) = if report.stayed_done {
+            let source = format!("{}:resume-failed:{}", task.id, task.started_at.unwrap_or(task.created_at));
+            (source, super::prompts::report_words(report))
+        } else {
+            let source = format!("{}:{}", task.id, task.ended_at.unwrap_or(task.created_at));
+            let words = report.outcome.as_ref().unwrap_or_else(|reason| reason).clone();
+            (source, words)
+        };
+        mirror(hub, group, thread, &source, "report", &words, report.access())?;
     }
     Ok(())
 }
@@ -99,12 +105,19 @@ pub(super) fn app_wrote(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &mu
 }
 
 /// How `task`, a thread an app started, ended, as the app hears it.
-fn app_outcome(task: &Task) -> (RequestStatus, &str) {
+fn app_outcome(task: &Task) -> (RequestStatus, std::borrow::Cow<'_, str>) {
+    if let Some(failed) = &task.resume_failed {
+        let words = super::prompts::resume_failed_words(&task.title, &failed.detail);
+        return (RequestStatus::Failed, std::borrow::Cow::Owned(words));
+    }
     let result = task.result.as_deref().unwrap_or_default();
     match task.status {
-        Status::Done => (RequestStatus::Completed, result),
-        Status::Failed => (RequestStatus::Failed, result),
-        _ => (RequestStatus::Cancelled, "The thread was stopped before it finished. Partial work may have happened."),
+        Status::Done => (RequestStatus::Completed, std::borrow::Cow::Borrowed(result)),
+        Status::Failed => (RequestStatus::Failed, std::borrow::Cow::Borrowed(result)),
+        _ => (
+            RequestStatus::Cancelled,
+            std::borrow::Cow::Borrowed("The thread was stopped before it finished. Partial work may have happened."),
+        ),
     }
 }
 
@@ -113,9 +126,13 @@ pub(super) fn app_ended(hub: &Hub, bot: &str, task: &Task) {
     let (_, words) = app_outcome(task);
     let thread = task.thread.as_deref().and_then(|id| hub.store.bot(id).ok().flatten()).map(|row| row.config);
     let (Some(thread), Some(by)) = (thread, task.started_by.as_ref()) else { return };
-    let source = format!("{}:{}", task.id, task.ended_at.unwrap_or(task.created_at));
+    let source = if task.resume_failed.is_some() {
+        format!("{}:resume-failed:{}", task.id, task.started_at.unwrap_or(task.created_at))
+    } else {
+        format!("{}:{}", task.id, task.ended_at.unwrap_or(task.created_at))
+    };
     let kept = conversation::with_app(hub, &thread, by, &task.id)
-        .and_then(|talk| mirror(hub, &talk.id, &thread.id, &source, "report", words, by.level.ceiling()));
+        .and_then(|talk| mirror(hub, &talk.id, &thread.id, &source, "report", &words, by.level.ceiling()));
     if let Err(error) = kept {
         tracing::warn!(bot, task = task.id, error = format!("{error:#}"), "couldn't record how an app's thread ended");
     }
@@ -126,7 +143,7 @@ pub(super) fn app_ended(hub: &Hub, bot: &str, task: &Task) {
 /// that lock.
 pub(super) fn app_answered(hub: &Hub, task: &Task, asked: &[Asked]) {
     let (status, words) = app_outcome(task);
-    crate::chat::team::assistant::thread_answered(hub, asked, &task.id, status, words);
+    crate::chat::team::assistant::thread_answered(hub, asked, &task.id, status, &words);
 }
 
 /// No turn of `thread` could be held to its messages `entries`, so its agent never had them: the app that sent one into
@@ -189,5 +206,50 @@ mod tests {
         let visible = timeline::wire(&hub.store, &rows[0]);
         assert_eq!(visible["data"]["author"], "t");
         assert_eq!(visible["kind"], "agent");
+    }
+
+    /// No client lists a thread, so a message of one that doesn't name it reads "A deleted bot". Its report is written
+    /// once its task has ended.
+    #[tokio::test]
+    async fn an_ended_threads_message_names_it_until_it_is_removed() {
+        let hub = hub();
+        let thread = BotConfig { thread_of: Some("a".into()), ..bot("t", "Bot", "/tmp") };
+        for cfg in [&bot("a", "Bot", "/tmp"), &thread] {
+            hub.store.save_bot(cfg).unwrap();
+        }
+        let task = json!({"id":"task","title":"Docs cleanup","brief":"docs","status":"done","order":1,"createdAt":0,"endedAt":5,"thread":"t"});
+        hub.store.kv_set_json("work.a", &json!([task])).unwrap();
+        let talk = conversation::handed(&hub, "a", "t", "task").unwrap();
+        mirror(&hub, &talk.id, "t", "task:5", "report", "done", Access::Allow).unwrap();
+        let mut row = hub.store.history(&talk.id, i64::MAX, 20).unwrap().remove(0);
+        let named = json!({"taskId":"task","title":"Docs cleanup","botId":"a"});
+        assert_eq!(row.data["fromThread"], named);
+
+        // One an earlier host saved without the name gets it as it is read, its task in the box or archived.
+        row.data.as_object_mut().unwrap().remove("fromThread");
+        let read = || timeline::wire(&hub.store, &row)["data"]["fromThread"].clone();
+        assert_eq!(read(), named);
+        hub.store.kv_set_json("work.a", &json!([])).unwrap();
+        hub.store.archive_tasks("a", &[("task".into(), Some("t".into()), 5, task.to_string())]).unwrap();
+        hub.store.park_thread(&thread).unwrap();
+        assert_eq!(read(), named);
+
+        hub.store.unpark_thread("t").unwrap();
+        hub.store.delete_bot("t").unwrap();
+        assert!(read().is_null(), "a removed thread has no name");
+    }
+
+    #[test]
+    fn a_reopened_app_thread_that_cannot_start_tells_the_app_the_missing_folder() {
+        let mut task: Task = serde_json::from_value(json!({
+            "id": "task", "title": "Docs cleanup", "brief": "docs", "status": "done", "order": 1,
+            "createdAt": 0, "endedAt": 5, "result": "All done."
+        }))
+        .unwrap();
+        task.resume_failed =
+            Some(tasks::ResumeFailed { detail: "folder /gone/dir does not exist".into(), reason: "missing_folder" });
+        let (status, words) = app_outcome(&task);
+        assert_eq!(status, RequestStatus::Failed);
+        assert!(words.contains("/gone/dir") && words.contains("still done with its result"), "{words}");
     }
 }

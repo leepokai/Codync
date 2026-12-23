@@ -105,6 +105,27 @@ assert gate.ci([gone, prove_run(second, "SKIPPED", "37:37", name="other")], {sec
 for conclusion in sorted(gate.FAILED - {"CANCELLED"}):
     assert gate.ci([prove_run(first, conclusion, "37:09", name="proven"), skip], {second}) == ("fail", ["proven"]), conclusion
 
+# PR validation reads the title and description its event carried (#1503: failed, the description fixed, passed, and the
+# gate stayed red until the next push): its newest run on the head is the answer, also over an older one rerun after it.
+def validation(run, conclusion, done, name="validation"):
+    return prove_run(run, conclusion, done, name=name, workflow="PR validation")
+
+
+for conclusion in sorted(gate.FAILED):
+    old = validation(51187048687, conclusion, "31:20")
+    assert gate.ci([old]) == ("fail", ["validation"]), conclusion
+    assert gate.ci([old, validation(51189042537, "SUCCESS", "53:10")]) == ("pass", []), conclusion
+    assert gate.ci([{**old, "completedAt": "2026-12-15T04:59:00Z"}, validation(51189042537, "SUCCESS", "53:10")]) == ("pass", []), conclusion
+    # A newer run that failed is red, whatever an older one said; one still going is waited for.
+    assert gate.ci([validation(51187048687, "SUCCESS", "31:20"), validation(51189042537, conclusion, "53:10")]) == ("fail", ["validation"]), conclusion
+    assert gate.ci([old, validation(51189042537, "", "53:10")])[0] == "pending", conclusion
+    # Another job's success says nothing about this one.
+    assert gate.ci([old, validation(51189042537, "SUCCESS", "53:10", name="outside-files")]) == ("fail", ["validation"]), conclusion
+# The newest run's three jobs after a cancelled one: `to-dev` is skipped on every pull request but Dependabot's into main.
+jobs = ("validation", "outside-files", "to-dev")
+assert gate.ci([validation(1, "CANCELLED", "31:20", name=n) for n in jobs]
+               + [validation(2, "SKIPPED" if n == "to-dev" else "SUCCESS", "31:40", name=n) for n in jobs], {2}) == ("pass", [])
+
 # A release pull request needs the iPhone's macOS checks and the upstream agent check passed; one into dev never waits for them.
 kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
 shards = [{**kit, "workflowName": "iOS e2e", "name": f"iPhone simulator · {i} of 3"} for i in (1, 2, 3)]
@@ -176,16 +197,17 @@ for body, by in ((GREPTILE_P1, "greptile-apps"), (CODEX_P1, "chatgpt-codex-conne
     assert why(thread(body, (ME, "Fixed in 1a2b3c4: guard"), by=by)) == []
     assert why(thread(body, (ME, "False positive: a.py:3 checks it"), by=by)) == []
 assert why(thread(GREPTILE_P1, (ME, "Fixed in the next push")))[0].startswith("no reply starting")
-# The Claude review's threads, exactly as tools/claude-review.py writes them: a P1 ends fixed or shown wrong, a
-# pre-existing bug (not the change's) needs a reply and the resolve. Its nits are no thread but lines of the review
-# that marks the commit, which the gate never reads, so they hold no merge.
+# The Claude review's threads, exactly as tools/claude-review.py writes them: a P1 ends fixed or shown wrong; a P2 and
+# a pre-existing bug (not the change's) hold the merge until each has a reply, the fix or why not, and is resolved. Its
+# nits are no thread but lines of the review that marks the commit, which the gate never reads, so they hold no merge.
 spec = importlib.util.spec_from_file_location("review", pathlib.Path(__file__).with_name("claude-review.py"))
 review = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(review)
 claude = lambda severity: review.text({"severity": severity, "trigger": "t", "body": "b"})
 assert why(thread(claude("P1"), (ME, "won't fix, rare"), by="github-actions"))[0].startswith("no reply starting")
 assert why(thread(claude("pre_existing"), (ME, "filed #1"), by="github-actions")) == []
-assert [f["severity"] for f in gate.unhandled([thread(claude(s), by="github-actions") for s in ("pre_existing", "P1")], [])] == ["P1", "P2"]
+assert why(thread(claude("P2"), (ME, "stays: the host answers within a second, a.rs:9"), by="github-actions")) == []
+assert [f["severity"] for f in gate.unhandled([thread(claude(s), by="github-actions") for s in ("pre_existing", "P2", "P1")], [])] == ["P1", "P2", "P2"]
 nits = review.summary([{"severity": "nit", "path": "a.rs", "line": 9, "trigger": "t", "body": "b"}], "a" * 40, "x", 1, True)
 assert "1 nit(s) below" in nits and gate.unhandled([], [{"user": {"login": "github-actions[bot]"}, "body": nits,
                                                          "html_url": "https://x/pull/1#pullrequestreview-1"}]) == []
@@ -212,6 +234,17 @@ assert gate.unhandled([], [comment(f"{gate.OUTSIDE}\nsomething new")])[0]["url"]
 assert gate.unhandled([], [comment(outside["body"], "someone")]) == []
 
 
+# Screens CI found changed are named until a person says why these very changes were made; the newest pictures count.
+CI_USER = "github-actions[bot]"
+listed = comment("<!-- ui-screenshots desktop:0123456789ab android:ba9876543210 -->\n### Desktop", CI_USER)
+assert gate.unexplained([]) == [] == gate.unexplained([comment("<!-- ui-screenshots -->\nNo screen changed.", CI_USER)])
+assert gate.unexplained([listed]) == ["android", "desktop"]
+assert gate.unexplained([listed, comment("<!-- ui-screenshots-explained desktop:0123456789ab -->\nWhy", ME)]) == ["android"]
+assert gate.unexplained([listed, comment("<!-- ui-screenshots-explained desktop:aaaaaaaaaaaa android:ba9876543210 -->", ME)]) == ["desktop"]
+assert gate.unexplained([comment(listed["body"], ME), listed, comment("<!-- ui-screenshots-explained desktop:0123456789ab -->", CI_USER)]) == ["android", "desktop"]
+assert gate.unexplained([comment("quoted: <!-- ui-screenshots desktop:0123456789ab -->", CI_USER)]) == []
+
+
 def codex(status, login="chatgpt-codex-connector[bot]"):
     return comment('<!-- codex-review-state:v1 {"code_review":{"status":"%s"}} -->' % status, login)
 
@@ -234,7 +267,7 @@ for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/
              "apps/ios/Kit/Sources/CodyncKit/Client/RelayCrypto.swift", "host/src/agent/auth/proxied.rs",
              "host/crates/agent/src/acp/auth.rs", "host/src/market/oauth/device.rs", "host/src/market/vault.rs",
              "tools/pr-gate.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md",
-             "tools/security-scan.py", "tools/semgrep/capabilities.yml", ".semgrepignore", ".gitleaks.toml",
+             "tools/security-scan.py", "tools/swift-plugins.json", "tools/trust-swift-plugins.py", "tools/semgrep/capabilities.yml", ".semgrepignore", ".gitleaks.toml",
              ".env.production.example", "apps/ios/NotificationService/NotificationService.swift", ".greptile/config.json", "REVIEW.md",
              "apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt"):
     assert gate.sensitive([path]) == [path], path
@@ -586,7 +619,7 @@ assert gate.head_since(dated, "fix/x", ["2026-12-20T14:30:00Z"]) == "2026-12-20T
 assert gate.head_since(dated[:2], "fix/x", ["2026-12-20T14:30:00Z"]) is None
 
 
-def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=()):
+def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=(), workflows=("CI",)):
     """state() of a green pull request against a fake GitHub; `repository` is every comment in it, or an error."""
     def answer(*args):
         path = next((a for a in args if a == "graphql" or a.startswith("repos/")), "")
@@ -596,7 +629,8 @@ def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notic
         if "/collaborators/" in path:
             return {"permission": "admin"}
         if "/actions/runs?" in path:
-            return [{"id": 1, "name": "CI", "status": "completed", "conclusion": "success", "run_attempt": 1, **started(HEAD_AT, branch="feat/x")}]
+            return [{"id": i, "name": name, "status": "completed", "conclusion": "success", "run_attempt": 1, **started(HEAD_AT, branch="feat/x")}
+                    for i, name in enumerate(workflows, 1)]
         if "/issues/comments?" in path:
             assert status == "COMPLETED", "read the repository while checks still run"
             if isinstance(repository, Exception):
@@ -618,6 +652,13 @@ s = gated()
 assert s["ready"] and s["greptile"]["out_of_credits"] == {
     "reason": "credits_used_up", "url": notice["html_url"], "since": notice["created_at"]}, s
 assert s["greptile"]["note"].startswith("Merging aaaaaaa without a Greptile score: its credits are used up") and notice["html_url"] in s["greptile"]["note"]
+changed_screens = [comment("<!-- ui-screenshots desktop:0123456789ab -->", CI_USER)]
+s = gated(comments=changed_screens, workflows=("CI", "UI screenshots"))
+assert s["ready"] and s["pictures"] == ["desktop"]
+# Every change a picture can show taken back: CI draws nothing on this head, so nobody could explain the older list.
+assert gated(comments=changed_screens)["pictures"] == []
+# A release gathers changes whose own pull requests said why.
+assert gated("main", comments=changed_screens, workflows=("CI", "UI screenshots"))["pictures"] == []
 # A sensitive path may merge too, and `sensitive` still names it (after-code-change's local reviewer reads it then).
 s = gated(paths=("tools/pr-gate.py",))
 assert s["ready"] and s["sensitive"] == ["tools/pr-gate.py"] and s["min_score"] == 5
@@ -740,6 +781,11 @@ for change, code_want, want in (({}, 0, "GATE ready pr=934 head=aaaaaaa ci=pass 
     gate.judge(s)
     code, out, *_ = watched([s])
     assert code == code_want and out.startswith(want), out
+# Changed screens nobody has explained are named in the line, and the gate passes all the same.
+s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "pictures": ["android", "desktop"]}
+gate.judge(s)
+code, out, *_ = watched([s])
+assert code == 0 and " pictures=unexplained:android,desktop details=" in out, out
 # --hold: a settled verdict waits once for an event (a reviewer's answer), then is checked again; the hold also caps an
 # unsettled wait.
 clock = [0.0]
@@ -829,6 +875,8 @@ with tempfile.TemporaryDirectory() as scratch:
         assert "no time left" in (gate.DETAILS / "t-job1.log").read_text() and len(calls) == 2
     finally:
         gate.subprocess.run, gate.STOP = saved_run, None
+# A last check that hangs until STOP still leaves time to print the verdict inside the shell call's 5 minutes.
+assert gate.BUDGET + gate.LOG_ROOM <= 300 - 15, (gate.BUDGET, gate.LOG_ROOM)
 # Quotes in a check name can't close the field.
 assert gate.quoted('a "b"\nc') == "\"a 'b' c\""
 

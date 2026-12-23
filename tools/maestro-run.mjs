@@ -2,8 +2,9 @@
 // Runs the Maestro flows of some tags on this worktree's phones, set up the way the flows need
 // (docs/guides/test-stack.md#phones-maestro):
 //
-//   node tools/maestro-run.mjs --tags smoke,tasks [--devices "<simulator udid>,<adb serial>"] [--dry-run]
+//   node tools/maestro-run.mjs --tags smoke,tasks [--phones ios,android | --devices "<udid>,<serial>"] [--dry-run]
 //   node tools/maestro-run.mjs --flows tasks.yaml,new-session.yaml   (those flows only, set up the same way)
+//   (--name <sandbox>: on that sandbox of this worktree; by default the one named after the worktree's folder)
 //   node tools/maestro-run.mjs --android-sandboxes a,b --tags onboarding (split between two local Android hosts)
 //   CI (.github/workflows/android-e2e.yml) adds: --all (every flow), --ci (leave out the flows whose header says
 //   `# maestro-run: not in CI`), --state clearing|keeping (only the flows that do or don't clear the app's state),
@@ -26,16 +27,18 @@
 //   line the flow needs, stays up through the run and is stopped (SIGTERM, which cleans up after it) once the run ends.
 // - Flows whose header asks for a value only a person can give (`-e LOGIN_PROFILE=<…>`) run without it
 //   (they sit out, as their header says) unless it is in the environment.
-// - One batch per Mac (including --android-sandboxes a,b): the run holds the Maestro lock (/private/tmp/claude-<uid>/maestro.lock).
+// - One batch per Mac (including --android-sandboxes a,b): the run holds the Maestro lock (maestro-lock.mjs, /private/tmp/claude-<uid>/maestro.lock).
 //
 // Exits non-zero when a run fails; prints each run's command first.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir, userInfo } from 'node:os'
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { avdName, emulators, serialOf } from './android-emulator.mjs'
+import { sandboxName } from '../apps/desktop/src/shared/dev-sandbox.ts'
+import { lock } from './maestro-lock.mjs'
+import { coveredPhone, phones, runningSerial } from './sandbox-phones.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const flowsDir = join(root, 'apps/maestro')
@@ -43,6 +46,8 @@ const flowsDir = join(root, 'apps/maestro')
 const IOS_APP = 'com.pokai.Codync.ios.dev'
 /** iOS's Reduce Motion setting, as `defaults` names it (`simctl ui` has no switch for it). */
 const REDUCE_MOTION = ['com.apple.Accessibility', 'ReduceMotionEnabled']
+/** Where iOS keeps its answers to "Open in …?": who hands it the link (simctl, which Maestro's `openLink` runs) and the link's scheme, then the app that may have it. */
+const LINK_ANSWER = ['com.apple.launchservices.schemeapproval', 'com.apple.CoreSimulator.CoreSimulatorBridge-->codync-dev', IOS_APP]
 
 /**
  * A flow's tags, the `-e` variables its header names (KEY → value, null when a person must give it), whether it clears
@@ -132,7 +137,7 @@ export function outcomes(files, report, passed) {
 async function maestro(args, files, retries, results, lane) {
   for (let attempt = 1, left = retries; ; attempt += 1, left -= 1) {
     lane?.signal.throwIfAborted()
-    if (lane && serialOf(avdName(lane.name)) !== lane.serial) throw new Error(`Android device changed for ${lane.name}.`)
+    if (lane && runningSerial(phones.android, lane.name) !== lane.serial) throw new Error(`Android device changed for ${lane.name}.`)
     const attemptDir = lane && mkdtempSync(join(lane.dir, 'attempt-'))
     const extra = lane ? ['--driver-host-port', String(lane.port), '--debug-output', attemptDir, '--test-output-dir', attemptDir] : []
     const xml = lane ? join(attemptDir, 'report.xml') : join(tmpdir(), `maestro-report-${process.pid}.xml`)
@@ -168,6 +173,15 @@ function rebootSimulators(ids) {
     spawnSync('xcrun', ['simctl', 'shutdown', id], { stdio: 'inherit' })
     spawnSync('xcrun', ['simctl', 'bootstatus', id, '-b'], { stdio: 'inherit' })
   }
+}
+
+/**
+ * Answers iOS's "Open in “Codync Dev”?" on the iPhone simulators among `ids` before the flows open their links, as a tap
+ * on Open would. Left to a flow, it can come up after the flow has stopped looking for it, and then covers the screen for
+ * every flow after that one too.
+ */
+function answerLinks(ids) {
+  for (const id of simulators(ids)) execFileSync('xcrun', ['simctl', 'spawn', id, 'defaults', 'write', ...LINK_ANSWER], { stdio: 'inherit' })
 }
 
 /**
@@ -233,32 +247,27 @@ function flowsWith(tags, files, all) {
     .filter((flow) => all || files.includes(flow.file) || flow.tags.some((tag) => tags.includes(tag)))
 }
 
-/** This worktree's sandbox: its port and token (`npm run dev` in apps/desktop made it). */
-function sandbox(name = basename(root).replace(/[^A-Za-z0-9._-]+/g, '-'), owned = false) {
+/** A sandbox of this worktree, by default the one named after its folder: its port and token (`npm run dev` in apps/desktop made it). */
+function sandbox(name = sandboxName(basename(root)), owned = false) {
   if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new Error('Invalid sandbox name.')
   const home = join(homedir(), `.codync-dev-${name}`)
   const file = join(home, 'sandbox.json')
   if (!existsSync(file)) throw new Error(`No sandbox at ${home}: start it with \`npm run dev -- --cdp\` in apps/desktop.`)
   const { port, worktree, headless } = JSON.parse(readFileSync(file, 'utf8'))
-  if (owned && (worktree !== root || !headless || !Number.isInteger(port) || port < 19300 || port > 19399)) {
+  if (worktree !== root) throw new Error(`The sandbox ${name} belongs to ${worktree}: name one of this worktree's with --name <name>.`)
+  if (owned && (!headless || !Number.isInteger(port) || port < 19300 || port > 19399)) {
     throw new Error(`Start ${name} in this worktree with npm run dev -- --cdp --name ${name}.`)
   }
   return { name, port, home, token: readFileSync(join(home, 'token'), 'utf8').trim() }
 }
 
-/**
- * The phone this computer walks, as Maestro's `--device` (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os): on a
- * Mac the worktree's booted simulator `Codync <name>`, elsewhere its running emulator `codync-<name>`. CI covers the other phone;
- * `--devices` names any others.
- */
-function devices(name) {
-  if (process.platform === 'darwin') {
-    const booted = output('xcrun', ['simctl', 'list', 'devices', 'booted', '-j'])
-    const sim = booted && Object.values(JSON.parse(booted).devices).flat().find((d) => d.name === `Codync ${name}`)
-    return [sim?.udid].filter(Boolean)
-  }
-  // CI's emulator (reactivecircus/android-emulator-runner) has its own AVD name and is the only one there.
-  return [serialOf(avdName(name)) ?? (process.env.CI ? emulators()[0] : null)].filter(Boolean)
+/** The sandbox's running phones of these kinds (`ios`, `android`), as Maestro's `--device`. */
+function devices(name, kinds) {
+  return kinds.map((kind) => {
+    const phone = phones[kind]
+    if (!phone) throw new Error(`No phone ${kind}: --phones takes ${Object.keys(phones).join(',')}.`)
+    return runningSerial(phone, name)
+  })
 }
 
 /** What `command` prints; null on a computer that doesn't have it (Linux has no `xcrun`). */
@@ -268,16 +277,6 @@ function output(command, args) {
   } catch (error) {
     if (error.code === 'ENOENT') return null
     throw error
-  }
-}
-
-/** Whether process `pid` still runs. */
-function running(pid) {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return error.code === 'EPERM'
   }
 }
 
@@ -322,32 +321,6 @@ function startSetup(script, box) {
   })
 }
 
-/**
- * Takes the Mac's Maestro lock (docs/guides/test-stack.md#phones-maestro); a stale one is taken over: its worktree gone,
- * or the runner its `pid` names gone (a run killed by `timeout` never reaches its `finally`), or, with no `pid`, over an
- * hour old. Returns its release, which removes the lock only while it is still this run's.
- */
-function lock() {
-  const tmp = process.platform === 'darwin' ? '/private/tmp' : '/tmp'
-  const dir = `${tmp}/claude-${userInfo().uid}/maestro.lock`
-  mkdirSync(resolve(dir, '..'), { recursive: true })
-  if (existsSync(dir)) {
-    const owner = existsSync(join(dir, 'owner')) ? readFileSync(join(dir, 'owner'), 'utf8').trim() : ''
-    const pid = existsSync(join(dir, 'pid')) ? Number(readFileSync(join(dir, 'pid'), 'utf8')) : 0
-    const alive = pid > 0 ? running(pid) : Date.now() - statSync(dir).mtimeMs <= 3_600_000
-    const stale = (owner && !existsSync(owner)) || !alive
-    if (!stale) throw new Error(`Another Maestro run holds ${dir} (${owner || 'no owner'}): wait for it.`)
-    rmSync(dir, { recursive: true, force: true })
-  }
-  mkdirSync(dir)
-  writeFileSync(join(dir, 'owner'), root)
-  writeFileSync(join(dir, 'pid'), String(process.pid))
-  const pidFile = join(dir, 'pid')
-  return () => {
-    if (existsSync(pidFile) && readFileSync(pidFile, 'utf8') === String(process.pid)) rmSync(dir, { recursive: true, force: true })
-  }
-}
-
 // One JVM home per attempt also isolates Library/Logs/maestro, adb keys and session state.
 function runAndroid(command, dir, signal) {
   console.log(`Android outputs: ${dir}`)
@@ -381,7 +354,7 @@ async function runPair(values, flows) {
     throw new Error('--android-sandboxes requires local Apple Silicon Maestro 2.13.0 without --devices or --results.')
   }
   const pair = androidPair(values['android-sandboxes'].split(',').map((name) => ({
-    ...sandbox(name, true), serial: serialOf(avdName(name)),
+    ...sandbox(name, true), serial: runningSerial(phones.android, name),
   })), flows)
   for (const { box } of pair) {
     const response = await fetch(`http://127.0.0.1:${box.port}/api/hello`, {
@@ -412,11 +385,11 @@ async function runPair(values, flows) {
 async function main() {
   const text = { type: 'string' }
   const flag = { type: 'boolean' }
-  const { values } = parseArgs({ options: { 'android-sandboxes': text, tags: text, flows: text, devices: text, state: text, shard: text, retries: text, repeat: text, results: text, 'not-run': text, all: flag, ci: flag, 'dry-run': flag } })
+  const { values } = parseArgs({ options: { 'android-sandboxes': text, name: text, tags: text, flows: text, phones: text, devices: text, state: text, shard: text, retries: text, repeat: text, results: text, 'not-run': text, all: flag, ci: flag, 'dry-run': flag } })
   const list = (value) => (value ?? '').split(',').map((t) => t.trim()).filter(Boolean)
   const tags = list(values.tags)
   const files = list(values.flows)
-  if (!tags.length && !files.length && !values.all) throw new Error('Usage: node tools/maestro-run.mjs --tags smoke,<area>[,…] | --flows <file>.yaml[,…] | --all [--devices "<udid>,<serial>"] [--dry-run]')
+  if (!tags.length && !files.length && !values.all) throw new Error('Usage: node tools/maestro-run.mjs --tags smoke,<area>[,…] | --flows <file>.yaml[,…] | --all [--name <sandbox>] [--phones ios,android | --devices "<udid>,<serial>"] [--dry-run]')
   const named = flowsWith(tags, files, values.all)
   const missing = files.filter((file) => !named.some((flow) => flow.file === file))
   if (missing.length) throw new Error(`No flow ${missing.join(', ')} in apps/maestro.`)
@@ -432,9 +405,10 @@ async function main() {
   const release = values['dry-run'] ? () => {} : lock()
   try {
     if (values['android-sandboxes'] !== undefined) return await runPair(values, flows)
-    const box = sandbox()
-    const ids = values.devices ? values.devices.split(',') : devices(box.name)
-    if (!ids.length) throw new Error(process.platform === 'darwin' ? `No booted simulator "Codync ${box.name}": boot it first (docs/guides/dev-app.md#worktree-sandboxes).` : `No running emulator "${avdName(box.name)}": \`node tools/android-emulator.mjs start ${box.name}\` boots it (docs/guides/dev-app.md#worktree-sandboxes).`)
+    const box = sandbox(values.name)
+    // By default the phone this computer covers; CI covers the other (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os).
+    const ids = values.devices ? list(values.devices) : devices(box.name, list(values.phones ?? coveredPhone))
+    if (!ids.length) throw new Error('No phone to run on: --phones and --devices take at least one.')
     await runFlows(values, flows, box, ids)
   } finally {
     release()
@@ -444,6 +418,7 @@ async function main() {
 async function runFlows(values, flows, box, ids, lane) {
   const retries = retryCount(values.retries)
   const runs = repeated(planRuns(flows), values.repeat)
+  if (!values['dry-run']) answerLinks(ids)
   let failed = 0
   for (const [i, run] of runs.entries()) {
     // A setup that fails fails its run only: the runs after it still go.

@@ -195,6 +195,8 @@ pub fn told(hub: &Hub, bot: &str, task: &str, question: &Question) {
         ended: Ended::Refuse,
         hold,
         question: None,
+        // Its capsule opens at the question. None for the host's own words, which are in no conversation.
+        answers: answer.map(|_| question.entry.as_str()),
     };
     // Under the box's lock, as the words go: it may have asked again meanwhile.
     let mut newest = false;
@@ -353,8 +355,8 @@ mod tests {
         }
         let [earlier, newest] = asked(&hub, "thread-x").try_into().expect("two");
         let row = |q: &Question, at: usize| hub.store.entry(&q.links[at]).expect("a row").data["conversation"].clone();
-        assert_eq!(newest.links.len(), 2, "one in the chat, one in the thread");
-        let chat = row(&newest, 0);
+        assert_eq!(newest.links.len(), 2, "one in the thread, one in the chat");
+        let chat = row(&newest, 1);
         assert_eq!(
             (&chat["name"], &chat["lead"], &chat["incoming"]),
             (&json!("From X"), &json!("asked"), &json!(true))

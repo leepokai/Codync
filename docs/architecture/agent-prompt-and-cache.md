@@ -22,17 +22,28 @@ first difference is written again.
 description or one sentence of the system prompt and nothing after it matches, so the entire conversation behind it
 is written again. A change at the end of messages (a new message) costs only itself.
 
-**Example** (Anthropic's prices: a cache write costs 1.25× the normal input price, a cache read 0.1×). A bot's
-conversation is 100k tokens.
+**What the cache costs** on Anthropic, as multiples of a model's normal input price
+([pricing](https://platform.claude.com/docs/en/about-claude/pricing#prompt-caching), checked 2026-12-23). A write
+costs 1.25× on a five-minute cache and 2× on a one-hour one, on every model; what a read costs depends on the model:
+
+| Models | Cache read |
+|---|---|
+| Claude Opus and Sonnet 5.5 and 5.6 | 0.05× |
+| Claude Fable and Mythos 5.1 and 5.2 | 0.025× |
+| Every other Claude model, Haiku 5.5 included | 0.1× |
+
+The examples on this page use 0.05× and the five-minute 1.25×.
+
+**Example.** A bot's conversation is 100k tokens.
 
 | What changed before the next turn | Read from cache | Written | Cost in input-token units |
 |---|---|---|---|
-| Nothing; the user sends a short message | 100k × 0.1 | ~0.5k × 1.25 | ≈ 10.6k |
-| One line appended to the new message (a [warm patch](#5-warm-patch)) | 100k × 0.1 | ~0.6k × 1.25 | ≈ 10.8k |
+| Nothing; the user sends a short message | 100k × 0.05 | ~0.5k × 1.25 | ≈ 5.6k |
+| One line appended to the new message (a [warm patch](#5-warm-patch)) | 100k × 0.05 | ~0.6k × 1.25 | ≈ 5.8k |
 | One tool added upfront, or one sentence of the system prompt changed | ~0 | 100k × 1.25 | ≈ 125k |
 
-So a change in front costs about twelve times a normal turn. Everything below follows from keeping tools and system
-byte for byte the same while the cache is warm.
+So a change in front costs about twenty times a normal turn (about forty where a read is 0.025×, twelve where it is
+0.1×). Everything below follows from keeping tools and system byte for byte the same while the cache is warm.
 
 ## 2. Where Codync's instructions live, per agent
 
@@ -138,7 +149,7 @@ supports `tool_search`, so Codex counts as upfront.
 **Why tell it, instead of letting the model find out through a tool:** a note of a few tokens costs almost nothing
 and the model reads it every time. Leaving it to discovery costs a tool call (a round trip, its output in the
 history forever) and fails silently when the model doesn't think to look: it says "your MacBook is offline" from an
-old picture. Why not rewrite the instructions: that is the twelve-times turn of [section 1](#1-how-a-turn-reaches-the-model).
+old picture. Why not rewrite the instructions: that is the turn that writes everything again, of [section 1](#1-how-a-turn-reaches-the-model).
 
 ## 6. The rebase
 
@@ -163,14 +174,14 @@ An agent that can **reopen no session** (neither `session/resume` nor `session/l
 compaction: stopping it would lose the session, so its changes stay warm patches and the condition doesn't run for it.
 
 Built in `host/src/agent/bot/rebase.rs` (the sequence, the condition's inputs, analytics `rebase`), with the rules in
-`codync_mem::compaction` (`rebase_due`) and the re-render in `chat::context::rebase`. The agent stops right after the
+`codync_mem::compaction` (`Idle`) and the re-render in `chat::context::rebase`. The agent stops right after the
 compaction; it starts again lazily, on the next turn, which is when its current servers and instructions are read.
 
 **Why the order matters.** Compacting first, with tools and system unchanged, means the summary request matches the
-cache and reads the whole history at 0.1×. Reloading first would change the front, and the summary would write the
+cache and reads the whole history at 0.05×. Reloading first would change the front, and the summary would write the
 whole history at 1.25×.
 
-**Example.** A 100k session. Compact first: the summary request reads ~100k × 0.1 ≈ 10k; the restarted session then
+**Example.** A 100k session. Compact first: the summary request reads ~100k × 0.05 ≈ 5k; the restarted session then
 writes its new front (tools + instructions + a ~5k summary) once. Reload first: the summary request writes ~100k ×
 1.25 ≈ 125k before it even starts, and the new front is written anyway.
 
@@ -182,13 +193,14 @@ one ([section 7](#7-when-the-rebase-runs-one-condition)). There is no "compact w
 
 *Why*: the extra over a plain compaction is writing tools and system once more, a few thousand tokens, small next to
 the compaction, and it folds every pending warm patch. *Example*: the user compacts a 100k chat by hand. The summary
-reads ~10k from the cache; the restarted session writes ~3k of tools and instructions plus the ~5k summary once;
+costs ~5k of cache reads; the restarted session writes ~3k of tools and instructions plus the ~5k summary once;
 the two warm patches that waited (a connector, a profile change) are in the new opening instead of trailing in the
 history.
 
-The one compaction Codync can't make a rebase is the agent's own automatic one **mid-turn at its context limit**: it
-happens inside the agent, which can't be restarted mid-turn. Codync sends the warm patches again after it, as today,
-and once the turn ends the normal condition applies.
+The compactions Codync can't make a rebase are the agent's own: the automatic one **mid-turn at its context limit**,
+inside an agent that can't be restarted mid-turn, and one an agent runs by itself between turns
+([section 8](#8-idle-compaction-is-the-rebase)). Codync sends the warm patches again after either, and then the normal
+condition applies.
 
 **Why one sequence for all:** a per-agent menu of routes (reopen losslessly here, rebuild there, skip the restart when
 nothing changed) is more code, more tests and more ways to be wrong, for a saving only on the rare session where
@@ -197,17 +209,23 @@ nothing changed. The compaction is lossy, but every agent has one (or the carry)
 ## 7. When the rebase runs: one condition
 
 There is no separate idle rebase and cold fallback: **one condition, checked whenever its inputs change** (a turn
-ends, background work ends, a thread ends, a warm patch is added, the host or computer wakes, a message arrives, the
-idle tick passes `warm_for`). The rebase runs at the first moment all three hold, and before that message's turn when
-a message is what made it hold:
+ends, background work ends, a thread ends, a warm patch is added, the host or computer wakes, a message arrives,
+another turn is about to begin in the chat, the idle tick passes `warm_for` or the user's own time). The rebase runs at
+the first moment all three hold, and before the turn when a message or another turn is what made it hold:
 
 1. **At rest**: no turn running, nothing queued, no open approval or question card, no background work in the agent,
-   none of the bot's threads working, no agent taken over from the last host still to replace. Held, it is reported
-   once (`rebase` with `outcome: skipped` and what `held` it). A stopped agent doesn't hold it: it is started for it.
-2. **Something to fold**: a warm patch other than memory, or a context past the idle-compaction size (100k by default).
-3. **The cache about to expire or already cold**: past `warm_for` minus five minutes when `warm_for` is at least 30
-   minutes (read at most up to an hour), or past `cold_after` ([section 9](#9-live-ttl)). A five-minute cache uses
-   only the cold side: it expires before compacting ahead would pay off.
+   none of the bot's threads working, no agent taken over from the last host still to replace, no compaction the agent
+   runs by itself. Held, it is reported once (`rebase` with `outcome: skipped` and what `held` it). A stopped agent
+   doesn't hold it: it is started for it.
+2. **Something to fold**: a warm patch other than memory, or a context past the idle-compaction size
+   ([section 8](#8-idle-compaction-is-the-rebase)).
+3. **Its time has come**, each by its own clock:
+   - *a warm patch*: the cache about to expire or already cold: past `warm_for` minus five minutes when `warm_for` is
+     at least 30 minutes (read at most up to an hour), or past `cold_after` ([section 9](#9-live-ttl));
+   - *the size*: the user's own *Idle time*, else the recommended one: the same five minutes before the cache expires,
+     and for a cache not sure to last 30 minutes (a five-minute one, or one with only its longest life known), once it
+     is cold and a turn is about to begin in the chat. *Why not earlier:* a short one expires before compacting ahead
+     would pay off, and once it's cold a summary saves nothing until someone needs the chat again.
 
 **Why one condition covers every case:**
 
@@ -216,7 +234,7 @@ a message is what made it hold:
 - *A busy bot*: not at rest until after expiry; when its turn or thread ends, the condition holds (cold).
 - *A change made while the cache was already cold*: the warm patch is added, the check runs, the condition holds.
 - *An agent whose TTL is unknown*: it is never "about to expire" or "cold", so it stays on warm patches until a turn
-  teaches its TTL. It never throws a warm cache away on a guess.
+  teaches its TTL. It never throws a warm cache away on a guess. An *Idle time* the user picks needs no TTL.
 - *A memory-only change*: memory alone never triggers it; the bot reads memory when it matters.
 
 **Worked timeline** (a Claude bot, one-hour cache, 120k context):
@@ -237,38 +255,74 @@ moment costs).
 
 - *Compact while idle*, a per-bot setting, **on by default**: switches the idle trigger. Off, nothing rebases on its
   own; the user's manual compaction and the *Summarize long chats* threshold still rebase.
+- **When, and from what size on, is the user's to choose**: *Idle time* and *Chat size*, two rows below the switch, on
+  the recommended ones until they pick or type their own. The recommended ones are worked out from what each provider
+  says of its cache ([prompt caches](../reference/prompt-caches.md)), and the menu says the number, the reason, and
+  what another choice costs.
+- **Beside *Summarize long chats*, not a copy of it**: that one is for a chat in use, when it grows too large; these
+  are for one left alone. Neither reads the other: a chat left alone is compacted from the user's own *Chat size* on,
+  else from the recommended one. *Why:* a long chat is cheap to carry on with while its cache lasts, so a large size
+  is a sound choice there; left until the cache goes, it is paid for whole again. *Example:* with *Summarize long
+  chats* at 400K, a 180K chat left for two hours is compacted at 55 minutes. If it waited for 400K, every such return
+  would write 180K again ([what was measured](../reference/prompt-caches.md#held-against-real-use)).
+- **A time of the user's own moves only what the size brings.** *Why:* a change waiting to be folded in would
+  otherwise wait for hours; it keeps the cache's clock. With such a time a cold chat isn't started over with a summary
+  card either: that would come before the moment they chose.
+- **No agent waits in memory for it.** The idle stop goes on as before, and the agent is started again for the
+  compaction when its time comes, or as the computer wakes past it.
 - **The compaction is always the agent's official command**, and the settings row says which truthfully: "On · Codync
   runs <agent>'s own /compact", or "On · a new session with a summary".
 - **Agents' own self-triggered idle compaction stays off in Codync's launch.** *Why:* it can't swap in the new prompt
   or servers, and it would compact a session Codync is about to rebase (twice the cost, two summaries deep). Claude
   Code's never runs under Codync's `-p` stream-json anyway (its idle timer needs an attended session, read from the
-  2.1.337 binary); OpenCode's experimental one would, so Codync keeps it off for its process.
+  2.1.337 binary); OpenCode had an experimental one up to 2.6.6, which Codync keeps off for its process.
+- **An agent that compacts an idle chat all the same is heard.** Hermes can, with no setting against it (read in its
+  source, not yet seen in a run). Its report, or a context that is suddenly less than half as large, is taken with no
+  turn running too: the compaction and the new size are recorded, and Codync's own holds off, so the chat is compacted
+  once ([details](../features/context-and-memory.md#a-compaction-at-rest)).
 - **The user's own agent config wins**: a value the user set for the agent's own idle compaction is the switch's
   value, shown read-only as "From your agent's settings".
 - **Keep-warm pings, off by default.** Some agents (pi, oh-my-pi, Hermes, Devin, Droid) can ping the provider while
-  idle to keep the cache alive. *Why off:* each ping re-reads the whole prefix. On a 100k context a ping costs ~10k
-  (100k × 0.1), and about twelve of them cost as much as one cold restart (~125k), while one idle compaction costs
-  ~35–50k once and leaves a small session. Where the agent has no off switch (Hermes, Devin), the row says so.
+  idle to keep the cache alive. *Why off:* each ping re-reads the whole prefix. On a 100k context a ping costs ~5k
+  (100k × 0.05), so about eight of them already cost what one idle compaction does: ~40k once (~5k read, a ~5k summary
+  at the 5× output price, ~8k of new opening at 1.25×), which leaves a small session. About twenty-five cost as much
+  as one cold restart (~125k). Where the agent has no off switch (Hermes, Devin), the row says so.
 
 ## 9. Live TTL
 
 The condition needs to know when a session's cache expires, per session (a thread, a group chat and the chat each
-have their own prefix). No provider has an API to ask; Codync learns it from what each turn reports and keeps two
-bounds:
+have their own prefix). No provider has an API to ask, but some say with each answer how long they keep what it wrote.
+Codync goes by whoever says it best, and keeps two bounds:
 
 - `warm_for`: the cache is certainly still there until the last model call + `warm_for`;
 - `cold_after`: it is certainly gone after the last model call + `cold_after`.
 
-Per agent:
+**Each source is a module of its own, and all answer with the same type**: `CacheTtl`, the two bounds and who says so.
+The condition, the recommended time, the idle stop and the apps read that one answer, never which agent it is or where
+it came from. The first source that says something counts
+([who says what](../reference/prompt-caches.md#what-decides-a-chats-values)):
 
-- **Claude Code, exact**: each turn's usage splits what it wrote into five-minute and one-hour buckets
-  (`cache_creation.ephemeral_5m_input_tokens`, `ephemeral_1h_input_tokens`), and the rate-limit event's
-  `isUsingOverage` marks the five-minute TTL of usage credits. `warm_for` = `cold_after`.
-- **Codex, an estimate**: OpenAI documents at least 30 minutes on GPT-5.6+ and Codex sends no TTL; Codex was measured
-  reading the cache after 107 and 345 minutes. `warm_for` is 30 minutes and rises with observed reads; `cold_after`
-  is the 24-hour bound.
-- **Others**: the provider's documented default, else what turns show (`observed`), else a documented longest life
-  (24 h), else unknown, which is never treated as cold.
+1. **Reported**: the provider's API says it and the agent passes it on, so both bounds are the same. Claude Code does,
+   with each turn (`cache_creation.ephemeral_5m_input_tokens`, `ephemeral_1h_input_tokens`), and its rate-limit event
+   marks the five minutes of usage credits (`isUsingOverage`). GitHub Copilot does with each model call, to a client
+   that asks for its events (`assistant.usage`).
+2. **Set**: a time the agent was started with (Claude Code's environment variables).
+3. **Observed**: a turn after a pause surely still read the chat from the cache, which raises `warm_for`, or surely
+   read none of it on the same prefix, which lowers `cold_after`. Agents count a turn's tokens in different ways, so
+   only what holds in each of them counts ([the rule](../plans/cold-rebase.md#live-ttl)).
+4. **Stated**: what the provider's own pages say, for the agent, its sign-in and its model, from one file with its
+   sources and dates. For Codex that is at least 30 minutes, with 24 hours as the bound: OpenAI documents it for
+   GPT-5.6+ with a key and nothing for a ChatGPT sign-in, whose Codex logs show the same (505 of 507 requests within an
+   hour read the cache, one computer, October to December 2026).
+5. **Unknown**, which is never treated as cold.
+
+An agent whose own keep-warm pings are on has no `cold_after` until its turns show one: its cache outlives what the
+provider states.
+
+*Why this order:* a number the API gives for this very chat needs no guess, while a documented one can miss what the
+account or the model gets. *Example:* a new chat on Claude Code starts on the documented hour, and is due for its
+compaction after 55 minutes. Its first turn reports a five-minute write, as the account ran on usage credits. From then
+on the recommended time is "when you come back", and the settings row says that Claude Code reported it.
 
 **Considered and not chosen: pinning the TTL** (asking every Claude request for a one-hour cache). An hour's write
 costs 2× instead of 1.25×, on every turn, to save a write only after idle gaps that the rebase already handles.
@@ -282,8 +336,8 @@ costs 2× instead of 1.25×, on every turn, to save a write only after idle gaps
 2. **One action, one condition**: the rebase above, run by the condition above, the same for every agent.
 3. *Dropped.* It separated a rebase from a compaction that keeps the old prompt. Now every compaction Codync
    triggers is a rebase ([section 6](#every-compaction-is-a-rebase)), so there is nothing left to decide.
-4. **Two per-bot settings**: *Compact while idle* on by default; keep-warm pings off by default; the user's own agent
-   config wins.
+4. **Two per-bot switches**: *Compact while idle* on by default, with its time and size recommended until the user
+   picks their own; keep-warm pings off by default; the user's own agent config wins.
 
 **Remote computers.** The `<computers>` block (which of the user's computers the bot may use, and their state) lives
 in Codync's instructions; while warm, a change to it is a `computers` warm patch, and the rebase renders the block

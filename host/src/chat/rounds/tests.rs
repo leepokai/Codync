@@ -7,6 +7,7 @@ use crate::chat::calls::context::tests::{bot, hub};
 use crate::chat::group::{GroupTurn, HISTORY_LINES};
 use crate::chat::team::conversation::Side;
 use crate::chat::work;
+use crate::chat::work::thread_reply::Asker;
 use crate::hub::BotStatus;
 use crate::store::rounds::{Back, Concluded, Lead, Letter, Reason, RoundState, State, Via};
 use crate::store::{INTERRUPTED, PeerRule};
@@ -27,6 +28,8 @@ struct With<'a> {
     from: Option<(&'a str, Option<&'a str>)>,
     level: Option<Access>,
     via: Option<Via>,
+    /// Who hears the answer, when that isn't a bot.
+    back: Option<Back>,
 }
 
 impl<'a> With<'a> {
@@ -72,7 +75,7 @@ impl Talk {
             text: id,
             via: with.via.unwrap_or(Via::ToBot),
             lead: Some(Lead::Words { prompt: format!("ASKED {id}") }),
-            back: Back::Bot { bot: from.to_owned() },
+            back: with.back.clone().unwrap_or_else(|| Back::Bot { bot: from.to_owned() }),
             place: with.from.map(|(page, _)| page),
             serves: with.from.and_then(|(_, question)| question.map(str::to_owned)),
             hops: 1,
@@ -200,6 +203,12 @@ impl Talk {
     fn reports(&self, bot: &str, page: &str, id: &str, question: Option<&str>) {
         let came = work::report_of(&self.hub.store, bot, id).expect("a report");
         assert!(report(&self.hub, bot, page, question.map(str::to_owned), &came));
+    }
+
+    /// Ada has a thread `id`.
+    fn has_thread(&self, id: &str) {
+        let thread = BotConfig { id: id.to_owned(), thread_of: Some("a".into()), ..setup(&self.hub, "a") };
+        self.hub.store.save_bot(&thread).unwrap();
     }
 
     /// `side`'s fork on `page` has a session of its own, as it has from its first turn on.
@@ -443,6 +452,7 @@ async fn what_an_agent_left_running_is_part_of_its_turn() {
     // Its agent begins a turn about it by itself.
     let talk = left_running();
     let turn = own_turn(&talk.hub, &talk.page, "b").expect("a turn of the open round");
+    assert_eq!(turn.asked.hops, 1, "as far into its chain as the turn that left it running");
     talk.ends("b", &turn, Ok(Some("Built.")), false);
     assert_eq!(talk.question("q").state, State::Answered);
     assert!(talk.settles(&talk.page));
@@ -503,15 +513,134 @@ async fn what_a_side_hands_on_goes_home_once_nobody_has_a_turn_left() {
     let (side, turn) = talk.begins(page);
     talk.hands_on(page, &side, "Ada asked.").unwrap();
     talk.hands_on(page, &side, "We sell shoes.").unwrap();
+    talk.hands_on(page, &side, "Ada asked.").unwrap();
     assert!(!talk.settles(page) && talk.homes_hear().is_empty(), "Bo is at it");
     talk.ends(&side, &turn, Ok(Some("Shoes.")), false);
     assert!(talk.hands_on(page, &side, "too late").is_err());
     assert!(talk.settles(page));
-    assert_eq!(talk.homes_hear(), ["b: We sell shoes."]);
+    assert_eq!(talk.homes_hear(), ["b: Ada asked.\n\nWe sell shoes."], "each thing once");
     let record = talk.record(page);
-    let handed = Concluded { by: "b".into(), text: "We sell shoes.".into(), level: Level::Allow };
+    let handed = Concluded { by: "b".into(), text: "Ada asked.\n\nWe sell shoes.".into(), level: Level::Allow };
     assert_eq!((record.state, record.topic.as_deref()), (RoundState::Settled, Some("The shop")));
     assert_eq!(record.conclusions, [handed]);
+}
+
+/// A side with several turns in a round hands something on in each: its home hears all of it as one conclusion, held as
+/// the strictest of them, also what a turn that failed after had handed on, and what a restart left.
+#[tokio::test]
+async fn every_turn_of_a_side_adds_to_the_one_conclusion_its_home_hears() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    talk.asks("q1", "a", "b", &With::default());
+    let (side, turn) = talk.begins(page);
+    talk.hands_on(page, &side, "The first.").unwrap();
+    talk.ends(&side, &turn, Ok(Some("Yes.")), false);
+    talk.asks("q2", "a", "b", &With { level: Some(Access::Ask), ..With::default() });
+    let (side, turn) = talk.begins(page);
+    talk.hands_on(page, &side, "The second.").unwrap();
+    talk.ends(&side, &turn, Err("the agent crashed"), false);
+    assert!(talk.settles(page));
+    let both = Concluded { by: "b".into(), text: "The first.\n\nThe second.".into(), level: Level::Ask };
+    assert_eq!(talk.record(page).conclusions, [both]);
+    let events = talk.hub.analytics.take_events();
+    let settled: Vec<_> = events.iter().filter(|e| e["event"] == "round_settled").map(|e| &e["properties"]).collect();
+    assert_eq!(settled.len(), 1, "{settled:?}");
+    assert_eq!((&settled[0]["conclusions"], &settled[0]["submissions"]), (&json!(1), &json!(2)), "{settled:?}");
+    assert_eq!(settled[0]["topic"], true, "{settled:?}");
+
+    let talk = Talk::new();
+    let page = &talk.page;
+    talk.asks("q", "a", "b", &With::default());
+    let (side, _) = talk.begins(page);
+    talk.hands_on(page, &side, "Before it went down.").unwrap();
+    talk.restarts();
+    talk.restarts();
+    assert!(talk.settles(page));
+    assert_eq!(talk.homes_hear(), ["b: Before it went down."], "once");
+}
+
+/// A bot's own chat asked, and the answer is held below Allow: its fork on the page reads it, and the chat hears it once,
+/// framed at its level, whatever becomes of that turn. Unless the fork hands on something of its own.
+#[tokio::test]
+async fn a_chat_that_asked_hears_a_held_answer_once_whatever_becomes_of_its_forks_turn() {
+    type Read = fn(&Talk);
+    let read_by = |read: Read| {
+        let talk = Talk::new();
+        talk.asks("which colour?", "a", "b", &With { level: Some(Access::Ask), ..With::default() });
+        talk.runs(&talk.page, Ok(Some("Blue.")));
+        assert_eq!(talk.due(&talk.page), ["a Answers"], "never the chat");
+        assert!(!talk.settles(&talk.page));
+        read(&talk);
+        assert!(talk.settles(&talk.page));
+        assert!(talk.question("which colour?").heard);
+        talk
+    };
+    let as_it_came: [(&str, Read); 3] = [
+        ("its fork hands on nothing", |talk| {
+            talk.runs(&talk.page, Ok(Some("Fine.")));
+        }),
+        ("its turn fails", |talk| {
+            talk.runs(&talk.page, Err("the agent crashed"));
+        }),
+        ("its turn never begins", |talk| {
+            let (side, _, turn) = talk.takes_up(&talk.page);
+            talk.ends(&side, &turn, Err("no such agent"), false);
+        }),
+    ];
+    for (case, read) in as_it_came {
+        let talk = read_by(read);
+        let heard = talk.homes_hear();
+        assert_eq!(heard.len(), 1, "{case}: {heard:?}");
+        for told in ["a: ", "Bo replied to your send_message request", "Blue."] {
+            assert!(heard[0].contains(told), "{case}: {told}: {heard:?}");
+        }
+        let prompt = crate::chat::team::conclusion::take(&talk.hub, "a").expect("it waits for Ada's chat").prompt;
+        assert!(prompt.contains("level=\"ask\""), "{case}: {prompt}");
+    }
+    let talk = read_by(|talk| {
+        let (side, turn) = talk.begins(&talk.page);
+        talk.hands_on(&talk.page, &side, "It's blue.").unwrap();
+        talk.ends(&side, &turn, Ok(None), false);
+    });
+    assert_eq!(talk.homes_hear(), ["a: It's blue."]);
+}
+
+/// Reports that share a turn go by the newest: the conclusion is named after its task, and says whether that failed.
+#[tokio::test]
+async fn a_conclusion_on_finished_work_goes_by_the_newest_report_its_fork_read() {
+    let (done, cut) = (Ok("exported"), Err("its agent stopped"));
+    let read = |outcomes: &[(Result<&str, &str>, bool)]| {
+        let talk = Talk::new();
+        let tasks: Vec<Value> = outcomes
+            .iter()
+            .enumerate()
+            .map(|(n, (outcome, stayed_done))| {
+                let (id, title) = (format!("t{n}"), format!("Export {n}"));
+                let report =
+                    json!({"task": id, "title": title, "outcome": outcome, "hops": 1, "stayedDone": stayed_done});
+                json!({"id": id, "title": title, "brief": "x", "status": "done", "order": n, "createdAt": 0,
+                    "startedAt": 1, "source": {"kind": "bot"}, "report": report})
+            })
+            .collect();
+        talk.hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();
+        for n in 0..outcomes.len() {
+            talk.reports("a", &talk.page, &format!("t{n}"), None);
+        }
+        let (_, turn) = talk.begins(&talk.page);
+        let state = talk.round(&talk.page).side("a");
+        (state.reported.expect("it read reports"), state.owed.expect("its home waits for them").text, turn)
+    };
+    let cases: [(&[_], _); 4] = [(&[done], false), (&[cut], true), (&[cut, done], false), (&[done, cut], true)];
+    for (outcomes, failed) in cases {
+        let last = outcomes.len() - 1;
+        let (reported, owed, _) = read(&outcomes.iter().map(|outcome| (*outcome, false)).collect::<Vec<_>>());
+        assert_eq!((reported.failed, reported.title), (failed, format!("Export {last}")), "{outcomes:?}");
+        assert_eq!(owed.matches("exported").count(), outcomes.iter().filter(|o| o.is_ok()).count(), "{owed}");
+    }
+    // One that stayed done as its thread couldn't go on is still done, and says why.
+    let (reported, owed, _) = read(&[(Err("folder /gone does not exist"), true)]);
+    assert!(!reported.failed, "a failed resume of a done task does not mark the card failed");
+    assert!(owed.contains("/gone") && owed.contains("still done"), "{owed}");
 }
 
 #[tokio::test]
@@ -536,11 +665,77 @@ async fn a_home_hears_its_works_report_as_it_came_unless_its_fork_hands_somethin
     assert!(!heard.iter().any(|told| told.contains("It passes.")), "{heard:?}");
 }
 
+/// A thread is gone by the time a held answer to it comes: its bot's chat has no fork on their page to read it, and is
+/// never held, so it hears the answer as a conclusion at its level.
+#[tokio::test]
+async fn a_held_answer_its_thread_cant_take_comes_home_to_its_bot() {
+    let talk = Talk::new();
+    talk.has_thread("t");
+    let page = page_of(&talk.hub, "t", "b");
+    let gone = Asker { task_id: "gone".into(), title: "Build".into(), bot_id: "a".into(), app: None, to_chat: true };
+    let with = With { level: Some(Access::Ask), back: Some(Back::Thread(gone)), ..With::default() };
+    talk.asks("which colour?", "t", "b", &with);
+    talk.runs(&page, Ok(Some("Blue.")));
+    assert!(talk.question("which colour?").heard && talk.settles(&page));
+    let heard = talk.homes_hear();
+    assert!(heard.len() == 1 && heard[0].starts_with("a: ") && heard[0].contains("Blue."), "{heard:?}");
+    let prompt = crate::chat::team::conclusion::take(&talk.hub, "a").expect("it waits for Ada's chat").prompt;
+    assert!(prompt.contains("level=\"ask\""), "{prompt}");
+}
+
+/// What the user told a thread since is no part of the round its report opened.
+#[tokio::test]
+async fn a_thread_the_user_told_to_go_on_holds_no_round_of_its_report() {
+    let talk = Talk::new();
+    talk.has_thread("t");
+    talk.works("a", "task", None, Some(Ok("It builds.")));
+    let page = conversation::handed(&talk.hub, "a", "t", "task").unwrap().id;
+    talk.reports("a", &page, "task", None);
+    talk.hub.set_runtime("t", |r| r.status = BotStatus::Working);
+    talk.runs(&page, Ok(None));
+    assert!(talk.settles(&page));
+    assert_eq!(talk.homes_hear(), ["a: It builds."]);
+}
+
+/// A conclusion on its way to a thread waits for its box's lock, and whoever holds that may ask about any page.
+#[tokio::test]
+async fn a_conclusion_going_home_to_a_thread_holds_up_no_page() {
+    let talk = Talk::new();
+    talk.has_thread("t");
+    let task = json!({"id": "task", "title": "Build", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+        "startedAt": 1, "thread": "t"});
+    talk.hub.store.kv_set("work.a", &json!([task]).to_string()).unwrap();
+    let page = page_of(&talk.hub, "b", "t");
+    talk.asks("q", "b", "t", &With { via: Some(Via::ToThread), ..With::default() });
+    let (side, turn) = talk.begins(&page);
+    talk.hands_on(&page, &side, "Bo asked.").unwrap();
+    talk.ends(&side, &turn, Ok(Some("Yes.")), false);
+    talk.hub.rounds.locked().held = false;
+    let (hub, runtime) = (talk.hub.clone(), tokio::runtime::Handle::current());
+    let settles = work::with_boxes_held(&talk.hub, || {
+        let settles = std::thread::spawn(move || {
+            let _runtime = runtime.enter();
+            settle::settle(&hub, &page);
+        });
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while talk.homes_hear().is_empty() {
+            assert!(std::time::Instant::now() < until, "it is kept before it goes home");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(talk.hub.rounds.pages.try_lock().is_ok(), "the pages go on meanwhile");
+        settles
+    });
+    settles.join().unwrap();
+    assert!(talk.homes_hear().is_empty(), "handed over");
+    let heard = talk.hub.store.history("t", i64::MAX, 10).unwrap();
+    assert_eq!(heard.iter().filter(|e| e.data["concluded"] == true).count(), 1, "{heard:?}");
+}
+
 #[tokio::test]
 async fn what_a_finished_threads_fork_hands_on_stays_in_the_record() {
     let talk = Talk::new();
-    let thread = BotConfig { id: "t".into(), thread_of: Some("a".into()), ..setup(&talk.hub, "a") };
-    talk.hub.store.save_bot(&thread).unwrap();
+    talk.has_thread("t");
     let page = page_of(&talk.hub, "a", "t");
     let finished = With { via: Some(Via::Finished), ..With::from(&page, None) };
     talk.asks("q", "a", "t", &finished);
@@ -697,6 +892,18 @@ async fn the_next_host_asks_again_what_hadnt_started_and_goes_on_once_with_a_tur
     assert!(talk.settles(page));
 }
 
+/// An agent the last host left running, or the user, may write before this one took up what that left.
+#[tokio::test]
+async fn what_comes_in_as_the_host_starts_is_taken_up_once() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    talk.asks("q", "a", "b", &With::default());
+    let row = conversation::get(&talk.hub.store, page).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Ada look at this"})).unwrap();
+    take_up(&talk.hub).unwrap();
+    assert_eq!(talk.due(page), ["b Question", "a User"]);
+}
+
 #[tokio::test]
 async fn a_turn_whose_session_went_with_the_last_host_ends() {
     let talk = Talk::new();
@@ -840,6 +1047,7 @@ fn question(id: &str, recipient: &str, asked_at: i64) -> Question {
         entry: String::new(),
         asker: "asker".to_owned(),
         from: None,
+        for_home: false,
         recipient: recipient.to_owned(),
         name: recipient.to_owned(),
         state: State::Waiting,

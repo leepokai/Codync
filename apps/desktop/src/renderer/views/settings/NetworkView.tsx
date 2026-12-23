@@ -1,4 +1,5 @@
 import { VStack } from '../../components/Stack'
+import { ScrollPage } from '../../components/PageFrame'
 import { useApp } from '../../store/context'
 import { NetworkSection } from './NetworkSection'
 
@@ -6,12 +7,12 @@ import { NetworkSection } from './NetworkSection'
 export function NetworkView() {
   const managed = useApp().managedStores
   return (
-    <div className="settings-computers scroll-edges">
-      <VStack gap={26} className="settings-computers-content">
+    <ScrollPage className="settings-computers">
+      <VStack gap={24} className="settings-computers-content">
         {managed.map((store) => (
           <NetworkSection key={store.computer.id} store={store} heading={managed.length > 1 ? store.hostName : undefined} />
         ))}
       </VStack>
-    </div>
+    </ScrollPage>
   )
 }

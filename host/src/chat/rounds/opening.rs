@@ -40,9 +40,9 @@ send_message with their address: once everyone you asked has answered or failed,
 
 /// What a bot's fork hands its home, and when.
 const HAND_ON: &str = "Your own chat hears only what you hand it with report_conclusion, once this talk is over: call \
-it when you have what that chat needs, with a short topic; a later call replaces an earlier one. Whoever started this \
-talk takes its outcome home: if that wasn't your side, hand yours only what it needs to know and won't hear otherwise. \
-What you hand on is kept with this conversation, where the other side reads it too.";
+it when you have what that chat needs, with a short topic; another call adds to it, so say each thing once. Whoever \
+started this talk takes its outcome home: if that wasn't your side, hand yours only what it needs to know and won't \
+hear otherwise. What you hand on is kept with this conversation, where the other side reads it too.";
 
 /// How a thread's fork talks: it answers, and its thread works on.
 const ANSWER: &str = "Answer from what you know of your thread's work: your final message is the answer. Your thread \
@@ -178,7 +178,7 @@ fn peers(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> String {
 /// `side` of `talk` as `me` may name it: a thread sees some siblings only as a stand-in (`work::peer`).
 fn seen(hub: &Hub, me: &BotConfig, talk: &BotConfig, side: &str) -> String {
     let row = hub.store.bot(side).ok().flatten();
-    row.and_then(|row| work::peer::seen_title(hub, me, &row.config)).unwrap_or_else(|| named(hub, talk, side))
+    row.and_then(|row| work::peer::seen_title(&hub.store, me, &row.config)).unwrap_or_else(|| named(hub, talk, side))
 }
 
 /// What the page is, who takes part and how to talk there.

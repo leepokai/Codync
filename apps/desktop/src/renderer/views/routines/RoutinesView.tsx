@@ -124,7 +124,7 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
             {followUps.map((followUp) => (
               <HStack key={followUp.id} gap={10} align="flex-start" className="outlined-card dashed follow-up-card">
                 <IconSlot width={14} tone="secondary" className="follow-up-icon"><Icon name="clock" size={13} /></IconSlot>
-                <VStack gap={3} grow>
+                <VStack gap={2} grow>
                   <Text tone="text" lines={2}>{followUp.note}</Text>
                   <Text size="caption" tone="secondary" tabular>{followUpLine(followUp, locale)}</Text>
                 </VStack>

@@ -1,6 +1,7 @@
 import { Action, TextInput } from './Primitives'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { tileRadius } from '../lib/design-values'
 import { reduceMotion } from '../lib/theme'
 import { afterExit } from '../lib/exit-delay'
 import { useTr } from '../lib/use-language'
@@ -216,7 +217,7 @@ export function ModalHeader({ title, subtitle, icon, trailing, onClose, closeTit
           <Icon name={icon} size={15} />
         </span>
       ) : icon}
-      <VStack gap={1} className="modal-title">
+      <VStack gap={2} className="modal-title">
         <Text as="h2" id={titleId} size="title3" weight="semibold" tone="text" lines={2}>{title}</Text>
         {subtitle !== undefined ? <Text size="callout" tone="secondary" lines={2} title={typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</Text> : null}
       </VStack>
@@ -251,7 +252,7 @@ export function IconButtonBase({ title, icon, onClick, selected = false, size = 
     <Action
       ref={buttonRef}
       className={`icon-button ${selected ? 'selected' : ''} ${className ?? ''}`}
-      style={{ width: size, height: size, borderRadius: size * 0.28 }}
+      style={{ width: size, height: size, borderRadius: tileRadius(size) }}
       title={systemTip ? label : undefined}
       aria-label={label}
       aria-haspopup={menuOpen === undefined ? undefined : 'menu'}

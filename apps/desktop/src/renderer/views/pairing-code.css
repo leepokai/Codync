@@ -1,11 +1,11 @@
 /* PairingCode: the pairing window and the Computers page's pairing sheet. */
 .pairing {
-  padding: 16px;
+  padding: var(--space-16);
 }
 /* White in both schemes, so cameras read the code. */
 .pairing-qr {
-  padding: 10px;
-  background: #fff;
+  padding: var(--space-10);
+  background: var(--white);
   border-radius: var(--radius-m);
 }
 .pairing-qr img {

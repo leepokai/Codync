@@ -6,11 +6,12 @@ use super::level as msg_level;
 use super::tasks::{self, Kind, Status, Task};
 use super::thread::{Refused, bots_own, note, post_to, reopen, thread_of};
 use crate::agent::bot::Cmd;
-use crate::chat::team::Hold;
+use crate::analytics::{self, Event};
+use crate::chat::team::{Hold, conversation};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry};
 use anyhow::{Result, anyhow};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
 /// Where words passed on to a thread went (`tell`).
@@ -73,6 +74,9 @@ pub(super) struct Words<'a> {
     /// The question the turn passing them on answers: work they reopen in the conversation it was handed out in is for
     /// it now.
     pub question: Option<&'a str>,
+    /// The message in a conversation they answer, whose capsule the thread shows for them: they are written there too.
+    /// None for words nobody wrote there (the host's own, say).
+    pub answers: Option<&'a str>,
 }
 
 /// [`tell`] with an answer the thread waits for: `close` ends that wait under the box's lock, just before the answer is
@@ -120,7 +124,7 @@ pub(super) fn tell_closing(
             // A task waiting on the user (never saved so) works all the same.
             Status::Working | Status::NeedsYou => {
                 let thread = thread_of(&hub.store, task)?;
-                let (entry, queued) = pass_on(hub, task, &thread, text, passed, hold)?;
+                let (entry, queued) = pass_on(hub, task, &thread, words)?;
                 Ok((Told::Working { queued }, (now && queued).then_some((thread.id, entry.id))))
             }
             Status::Done | Status::Failed if ended == Ended::Reopen => {
@@ -175,8 +179,8 @@ pub fn conclude(hub: &Arc<Hub>, thread: &BotConfig, shown: &str, told: &str, car
 }
 
 /// The user's choice on thread `thread`'s open `request_decision` card (`data`, their message) goes to it as its next
-/// message, under its box's lock as words passed on do: at its next step, or as a turn of its own when its turn ended
-/// waiting for it. Refused once its task ended.
+/// message, under its box's lock as words passed on do: its actor hands it to the turn that runs, or starts one when that
+/// ended waiting for it (`agent::bot::answers`). Refused once its task ended.
 pub fn tell_choice(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<()> {
     tasks::change(hub, thread.owner(), |tasks| {
         let task = tasks::of_thread(tasks, &thread.id);
@@ -293,6 +297,15 @@ impl Passed {
         }
     }
 
+    /// Whose words they are, for analytics (`answer_unlinked`'s `from`).
+    fn giver(self) -> &'static str {
+        match self {
+            Self::Told => "chat",
+            Self::Replied { here: true } => "here",
+            Self::Replied { here: false } => "elsewhere",
+        }
+    }
+
     /// How many of a task's kept words (`Task::relayed`) the words passed on among `posted` (transcript entries'
     /// `data`, in order) are: a repeat of the last is kept once.
     pub fn kept<'a>(posted: impl IntoIterator<Item = &'a Value>) -> usize {
@@ -313,36 +326,33 @@ impl Passed {
     }
 }
 
-/// Posts `text` to `task`'s `thread` as `passed`. Words passed on are kept with the task (`relayed`). Answers the
-/// posted entry and whether it waits behind a running turn.
-fn pass_on(
-    hub: &Arc<Hub>,
-    task: &mut Task,
-    thread: &BotConfig,
-    text: &str,
-    passed: Passed,
-    hold: Hold,
-) -> Result<(Entry, bool)> {
+/// Posts `words` to `task`'s `thread`, as the capsule of the conversation they are in, if they are in one. Words passed
+/// on are kept with the task (`relayed`). Answers the posted entry and whether it waits behind a running turn.
+fn pass_on(hub: &Arc<Hub>, task: &mut Task, thread: &BotConfig, words: &Words) -> Result<(Entry, bool)> {
+    let Words { text, passed, hold, answers, .. } = *words;
     let mut data = passed.data(text);
     msg_level::stamp_hold(&mut data, hold);
-    match passed {
-        Passed::Told => {
-            // Kept words have no level: a new session would read held ones freely.
-            if !hold.access().is_ceiling() {
-                note(&mut task.relayed, text);
-            }
-            let group = super::exchange::incoming(hub, thread, task, &mut data)?;
-            let posted = post_to(hub, thread, data)?;
-            if let Some(group) = group
-                && let Err(error) =
-                    super::exchange::mirror(hub, &group, thread.owner(), &posted.0.id, "followup", text, hold.access())
-            {
-                tracing::warn!(error = format!("{error:#}"), "couldn't record the follow-up");
-            }
-            Ok(posted)
-        }
-        Passed::Replied { .. } => post_to(hub, thread, data),
+    // Kept words have no level: a new session would read held ones freely.
+    if passed == Passed::Told && !hold.access().is_ceiling() {
+        note(&mut task.relayed, text);
     }
+    // An answer is in its conversation already: only what the bot says there first is copied to theirs.
+    let answered = answers.is_some_and(|message| conversation::link_answer(hub, &thread.id, message, &mut data));
+    let group = match passed {
+        Passed::Told if !answered => super::exchange::incoming(hub, thread, task, &mut data)?,
+        _ => None,
+    };
+    if answers.is_some() && data.get("conversation").is_none() {
+        analytics::capture(hub, Event::AnswerUnlinked, Map::from_iter([("from".to_owned(), passed.giver().into())]));
+    }
+    let posted = post_to(hub, thread, data)?;
+    if let Some(group) = group
+        && let Err(error) =
+            super::exchange::mirror(hub, &group, thread.owner(), &posted.0.id, "followup", text, hold.access())
+    {
+        tracing::warn!(error = format!("{error:#}"), "couldn't record the follow-up");
+    }
+    Ok(posted)
 }
 
 /// The bot's words reopen its ended task `id` (`tell`): its thread goes on with them in the session it kept. Unlike
@@ -361,7 +371,7 @@ fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, words
     };
     task.question = words.question.filter(asked_there).map(str::to_owned);
     hub.work.carry(&thread.id, hops);
-    pass_on(hub, task, &thread, words.text, words.passed, words.hold)?;
+    pass_on(hub, task, &thread, words)?;
     Ok(Told::Reopened { kind: task.kind })
 }
 
@@ -389,7 +399,7 @@ mod tests {
     }
 
     fn words(text: &str, ended: Ended) -> Words<'_> {
-        Words { text, now: false, passed: Passed::Told, ended, hold: Hold::FREE, question: None }
+        Words { text, now: false, passed: Passed::Told, ended, hold: Hold::FREE, question: None, answers: None }
     }
 
     fn told(hub: &Arc<Hub>, id: &str, text: &str) -> Result<Told> {

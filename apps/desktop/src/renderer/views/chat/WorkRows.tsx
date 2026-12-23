@@ -13,7 +13,7 @@ import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { OpenBot } from '../NavRail'
-import { OpenConversation } from './DetailsPanel'
+import { OpenBeside } from './panel-opener'
 import { threadMark } from '../../lib/notification-dot'
 import { CutInDialog, StopWorkDialog } from './WorkDialogs'
 import { WorkDot } from './WorkMark'
@@ -175,12 +175,12 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
   const store = useStore()
   const openBot = useContext(OpenBot)
   const group = store.bots.get(chat.group)
-  const openConversation = useContext(OpenConversation)
+  const beside = useContext(OpenBeside)
   const open = () => {
     analytics.track({ event: 'outside_thread_opened', kind: 'reply' })
-    if (group?.conversation) {
+    if (group?.conversation && beside) {
       analytics.track({ event: 'conversation_opened', from: 'work', found: true })
-      openConversation(group.id)
+      beside.conversation(group.id)
     } else openBot?.({ computerId: store.computer.id, botId: chat.group })
   }
   return (
@@ -188,7 +188,7 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
       <Action className="work-row-open" onClick={open}>
         <WorkDot mark={chat.status === 'needsYou' ? 'attention' : 'live'} />
         <HStack as="span" gap={8} grow shrink className="work-row-title">
-          <HStack as="span" gap={5} className="work-row-name">
+          <HStack as="span" gap={6} className="work-row-name">
             <Icon name="bubble.left.and.bubble.right" size={11} color="var(--secondary)" title={tr(group?.conversation ? 'Conversation' : 'Group chat')} className="work-row-source" />
             <Text tone="text" truncate>{group?.name ?? tr('Group chat')}</Text>
           </HStack>
@@ -222,7 +222,7 @@ export function WorkRow({ task, number, line, time, open, always, onHover }: { t
         <VStack as="span" gap={2} align="flex-start" grow shrink>
           {/* The title and how it stands share the first line, a gap apart. */}
           <HStack as="span" gap={8} className="work-row-title">
-            <HStack as="span" gap={5} className="work-row-name">
+            <HStack as="span" gap={6} className="work-row-name">
               <SourceMark task={task} />
               <Text tone="text" truncate>{task.title}</Text>
             </HStack>

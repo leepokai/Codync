@@ -33,11 +33,12 @@ async fn say(host: &Host, chat: &str, text: &str) {
     host.call("send", json!({"botId": chat, "text": text})).await;
 }
 
-/// The final words said in `chat`, oldest first.
+/// The final words said in `chat`, oldest first, without Codync's own lines about work handed out there.
 async fn finals(host: &Host, chat: &str) -> Vec<String> {
     let history = host.call("history", json!({"botId": chat})).await;
     let entries = history["entries"].as_array().expect("entries is a list");
-    let said = entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true);
+    let words = |e: &&Value| e["kind"] == "agent" && e["data"]["final"] == true && e["data"]["groupTask"].is_null();
+    let said = entries.iter().filter(words);
     said.map(|e| e["data"]["text"].as_str().expect("text is a string").to_owned()).collect()
 }
 

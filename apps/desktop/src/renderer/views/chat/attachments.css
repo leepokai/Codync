@@ -35,7 +35,7 @@
   place-items: center;
 }
 .attachment-file {
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
   background: var(--bubble-user);
   border-radius: var(--radius-l);
 }
@@ -45,7 +45,7 @@
 .attachment-viewer {
   flex: 1;
   min-height: 0;
-  padding: 12px;
+  padding: var(--space-12);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
@@ -73,7 +73,7 @@
 }
 
 .file-card {
-  padding: 14px;
+  padding: var(--space-14);
   background: var(--bubble-agent);
   border-radius: var(--radius-l);
   max-width: 380px;
@@ -86,7 +86,7 @@
    text bubble's padding: the play glyph sits on the text's edge, its button's hover chip inside the bubble. */
 .voice-note {
   min-width: 220px;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
   border-radius: var(--radius-m);
 }
 .voice-note:focus-visible {
@@ -94,11 +94,11 @@
   outline-offset: 2px;
 }
 .voice-note .file-card-play {
-  width: 21px;
+  width: 20px;
   height: 24px;
 }
 .voice-note .file-card-play > button {
-  margin: -6px -7.5px;
+  margin: calc(-1 * var(--space-6)) calc(-1 * var(--space-8));
 }
 .voice-note .file-card-progress {
   flex: 1;
@@ -134,7 +134,7 @@
 .file-card-progress {
   appearance: none;
   height: 12px;
-  margin: 2px 0 -4px;
+  margin: var(--space-2) 0 calc(-1 * var(--space-4));
   background: transparent;
   cursor: pointer;
   transition: --played 0.2s linear;
@@ -151,8 +151,8 @@
 .seek-track {
   width: 100%;
   height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--text) calc(var(--played) * 100%), color-mix(in srgb, var(--tertiary) 30%, transparent) 0);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(to right, var(--text) calc(var(--played) * 100%), var(--field-strong) 0);
 }
 .file-card-progress .seek-thumb {
   appearance: none;
@@ -181,10 +181,10 @@
   place-items: center;
 }
 .file-card-play > button {
-  margin: 0 -6px;
+  margin: 0 calc(-1 * var(--space-6));
 }
 .attachment-viewer-note {
-  padding: 0 16px;
+  padding: 0 var(--space-16);
   overflow-wrap: anywhere;
 }
 
@@ -204,8 +204,9 @@
 .file-preview-text {
   flex: 1;
   margin: 0;
-  padding: 4px 16px 16px;
+  padding: var(--space-4) var(--space-16) var(--space-16);
   overflow: auto;
+  --edge-end: var(--space-16);
   font: var(--text-caption) / 1.6 var(--mono);
   color: var(--text);
   white-space: pre-wrap;
@@ -215,6 +216,6 @@
 
 .file-preview-status {
   margin: auto;
-  padding: 24px;
+  padding: var(--space-24);
   text-align: center;
 }

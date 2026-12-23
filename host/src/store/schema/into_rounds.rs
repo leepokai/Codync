@@ -12,8 +12,8 @@
 use super::super::bots::drop_kept;
 use super::super::entries::{ENTRY_COLS, row_entry};
 use super::super::rounds::{
-    Back, Cause, Change, Concluded, Lead, Place, Question, Reason, Round, RoundState, Running, Said, SideState, State,
-    UnderWay, Via,
+    Back, Cause, Change, Concluded, Lead, Place, Question, Reason, Reported, Round, RoundState, Running, Said,
+    SideState, State, UnderWay, Via,
 };
 use super::super::{Entry, EntryKind, INTERRUPTED, Lane, group_chat_member, is_side_id, next_rev, now_ms};
 use crate::access::Level;
@@ -302,6 +302,9 @@ struct Speaking {
     shown: i64,
     read: Level,
     started: i64,
+    /// The answer it reads, for the chat that asked when the turn hands on nothing.
+    #[serde(default)]
+    fallback: Option<String>,
 }
 
 /// What that turn answers (the request's id), or what it reads the answer to (its message).
@@ -325,25 +328,58 @@ fn speaking(c: &Connection, page: &Page) -> Result<BTreeMap<String, Speaking>> {
     Ok(sides)
 }
 
-/// What `member` had handed on when its page wasn't quiet yet, or in the turn it is still in; and whether it wrote that
-/// itself, rather than a report's own words standing in.
-fn said(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>) -> Result<Option<(Said, bool)>> {
+/// Where `member` stands in its page's round: what it had handed on when the page wasn't quiet yet, and in the turn it
+/// is still in (`turn`). None when there is neither.
+fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>) -> Result<Option<SideState>> {
     let fork = fork_of(&page.id, member);
-    let read = |key: String| -> Result<Option<Value>> {
-        Ok(kept_at(c, &key)?.and_then(|text| serde_json::from_str(&text).ok()))
+    let read = |key: &str| -> Result<Option<Value>> {
+        Ok(kept_at(c, &format!("conversation.{key}.{fork}"))?.and_then(|text| serde_json::from_str(&text).ok()))
     };
-    let topic = |of: &Value| of["topic"].as_str().map(str::to_owned);
-    if let Some(turn) = turn {
-        let draft = read(format!("conversation.draft.{fork}"))?.filter(|draft| draft["started"] == turn.started);
-        let of = draft.as_ref().map_or(&Value::Null, |draft| &draft["submission"]);
-        let said = Said::of(of["text"].as_str().unwrap_or_default().to_owned(), turn.read, turn.hops);
-        return Ok(said.map(|said| (Said { topic: topic(of), ..said }, true)));
+    let word = |of: &Value| of.as_str().map(str::to_owned);
+    let said = |text: &Value, topic: &Value, held, hops| {
+        let said = Said::of(word(text).unwrap_or_default(), held, hops)?;
+        Some(Said { topic: word(topic), ..said })
+    };
+    let mut side = SideState::default();
+    if let Some(ready) = read("ready")? {
+        let hops = ready["hops"].as_u64().and_then(|hops| u8::try_from(hops).ok()).unwrap_or_default();
+        let words = said(&ready["text"][0], &ready["topic"], level(ready["held"].as_str()), hops);
+        // Else a report's own words, or an answer's, stand in.
+        if ready["text"][1] == true {
+            side.said.extend(words);
+        } else {
+            side.owed = words;
+        }
+        side.reported = word(&ready["title"]).map(|title| Reported { title, failed: ready["failed"] == true });
     }
-    let Some(ready) = read(format!("conversation.ready.{fork}"))? else { return Ok(None) };
-    let hops = ready["hops"].as_u64().and_then(|hops| u8::try_from(hops).ok()).unwrap_or_default();
-    let text = ready["text"][0].as_str().unwrap_or_default().to_owned();
-    let said = Said::of(text, level(ready["held"].as_str()), hops);
-    Ok(said.map(|said| (Said { topic: topic(&ready), ..said }, ready["text"][1] == true)))
+    if let Some(turn) = turn {
+        if let Some(draft) = read("draft")?.filter(|draft| draft["started"] == turn.started) {
+            let of = &draft["submission"];
+            side.said.extend(said(&of["text"], &of["topic"], turn.read, turn.hops));
+        }
+        let (why, question) = match &turn.delivery {
+            Delivery::Request(id) => (Cause::Question, Some(id.clone())),
+            Delivery::Reply(asked) => {
+                if asked_at_home(c, asked)?
+                    && let Some(answer) = turn.fallback.clone().and_then(|text| Said::of(text, turn.read, turn.hops))
+                {
+                    side.owed = Some(answer.after(side.owed.take()));
+                }
+                (Cause::Answers, None)
+            }
+        };
+        // Its session knows what it was asked, not what the page is: its next turn says that.
+        (side.turns, side.read) = (1, turn.shown);
+        side.turn = Some(Running::of(why, question, turn.hops));
+    }
+    Ok((side != SideState::default()).then_some(side))
+}
+
+/// Whether the request on message `asked` came from its asker's own chat, not from another page.
+fn asked_at_home(c: &Connection, asked: &str) -> Result<bool> {
+    let origin =
+        "SELECT json_extract(data, '$.request.origin') IS NULL FROM entries WHERE id = ?1 AND json_valid(data)";
+    Ok(c.query_row(origin, [asked], |r| r.get(0)).optional()?.unwrap_or_default())
 }
 
 /// Puts what `page` had under way in a round, for the host that starts now to go on with (`chat::rounds::restore`), and
@@ -432,24 +468,9 @@ fn record_waiting(c: &mut Change<'_>, tx: &Transaction<'_>, page: &Page, last: i
 fn sides(c: &Connection, page: &Page, speaking: &BTreeMap<String, Speaking>) -> Result<BTreeMap<String, SideState>> {
     let mut sides = BTreeMap::new();
     for member in &page.members {
-        let turn = speaking.get(member);
-        let mut side = SideState::default();
-        match said(c, page, member, turn)? {
-            Some((said, true)) => side.said = Some(said),
-            Some((said, false)) => side.owed = Some(said),
-            None if turn.is_none() => continue,
-            None => {}
+        if let Some(side) = side(c, page, member, speaking.get(member))? {
+            sides.insert(member.clone(), side);
         }
-        if let Some(turn) = turn {
-            let (why, question) = match &turn.delivery {
-                Delivery::Request(id) => (Cause::Question, Some(id.clone())),
-                Delivery::Reply(_) => (Cause::Answers, None),
-            };
-            // Its session knows what it was asked, not what the page is: its next turn says that.
-            (side.turns, side.read) = (1, turn.shown);
-            side.turn = Some(Running::of(why, question, turn.hops));
-        }
-        sides.insert(member.clone(), side);
     }
     Ok(sides)
 }
@@ -535,6 +556,7 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
             .origin
             .as_ref()
             .map(|origin| Place { page: origin.clone(), round: if *origin == page.id { n } else { 0 } }),
+        for_home: false,
         recipient: request.to.clone(),
         name: called.unwrap_or_else(|| name(to.as_ref(), &request.to)),
         state,
@@ -833,7 +855,8 @@ mod tests {
         let question = |id: &str| store.question(id).expect("read").unwrap_or_else(|| panic!("no {id}"));
         let shown = |id: &str| found(&store, id).data["request"]["status"].clone();
         let round = store.open_round(PAGE).expect("read").expect("open");
-        assert_eq!((round.n, round.since, round.opener.as_str()), (1, found(&store, "before").seq, "a"));
+        let before_it = found(&store, "worked").seq - 1;
+        assert_eq!((round.n, round.since, round.opener.as_str()), (1, before_it, "a"), "from the oldest one on");
 
         let worked = question("worked");
         assert!(worked.waits() && worked.begun && worked.under_way.is_some());
@@ -888,7 +911,7 @@ mod tests {
         db.say("m", PAGE, ("agent", 1), &said("hi"));
         let ready = |text: &Value, boundary: i64| {
             json!({"topic": "Build", "boundary": boundary, "through": boundary + 1, "text": text, "held": "auto",
-                "hops": 3, "report": false})
+                "hops": 3, "report": false, "title": "Export", "failed": true})
         };
         db.keep(&format!("conversation.boundary.{PAGE}"), &json!(7))
             .keep(&format!("conversation.ready.{}", fork_of(PAGE, "a")), &ready(&json!(["Green.", true]), 7))
@@ -896,27 +919,50 @@ mod tests {
         let store = db.opened();
         let round = store.open_round(PAGE).expect("read").expect("open");
         assert_eq!(round.sides.len(), 1, "what a talk ended without is over");
-        let said = round.side("a").said.expect("what it handed on");
-        assert_eq!(
-            (said.text.as_str(), said.topic.as_deref(), said.level, said.hops),
-            ("Green.", Some("Build"), Level::Auto, 3)
-        );
+        let side = round.side("a");
+        assert_eq!(side.said, [Said { topic: Some("Build".into()), ..words("Green.", Level::Auto, 3) }]);
+        assert_eq!(side.reported, Some(Reported { title: "Export".into(), failed: true }), "the report it read");
     }
 
-    /// The report a side wrote in the turn it is still in goes home with the round.
+    fn words(text: &str, level: Level, hops: u8) -> Said {
+        Said::of(text.into(), level, hops).expect("words")
+    }
+
+    /// What a side handed on in the turn it is still in goes home with the round, behind what it had ready before.
     #[test]
-    fn a_draft_of_the_turn_that_runs_on_is_kept() {
+    fn a_draft_of_the_turn_that_runs_on_is_kept_behind_what_was_ready() {
         let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
-        let draft = |started: i64| json!({"started": started, "boundary": 0, "submission": {"text": "Green."}});
+        let draft = |started: i64| json!({"started": started, "submission": {"text": "Green."}});
+        let ready = json!({"through": 1, "text": ["It builds.", true], "held": "allow", "hops": 1, "report": false});
         db.keep(&format!("conversation.draft.{}", fork_of(PAGE, "a")), &draft(7))
+            .keep(&format!("conversation.ready.{}", fork_of(PAGE, "a")), &ready)
             .keep(&format!("conversation.draft.{}", fork_of(PAGE, "b")), &draft(6))
             .speaks(PAGE, "a", &json!({"Reply": "m"}))
             .speaks(PAGE, "b", &json!({"Request": "gone"}));
         let store = db.opened();
         let round = store.open_round(PAGE).expect("read").expect("open");
-        assert_eq!(round.side("a").said.map(|said| said.text).as_deref(), Some("Green."));
+        assert_eq!(round.side("a").said, [words("It builds.", Level::Allow, 1), words("Green.", Level::Auto, 2)]);
         assert_eq!(round.side("a").turn.map(|turn| turn.why), Some(Cause::Answers));
-        assert_eq!(round.side("b").said, None, "an earlier turn's");
+        assert_eq!(round.side("b").said, [], "an earlier turn's");
+    }
+
+    /// A chat asked and its side was reading the held answer: the chat still hears it, whatever that turn hands on. What
+    /// another page asked is that page's.
+    #[test]
+    fn a_chat_is_owed_the_answer_its_side_was_reading() {
+        for (more, owed) in [
+            (json!({"relaying": true}), Some(words("Bo replied: Green.", Level::Auto, 2))),
+            (json!({"relaying": true, "origin": PAGE}), None),
+        ] {
+            let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
+            db.say("q", PAGE, ("agent", 1), &asked("q", "completed", &more));
+            let side = json!({"delivery": {"Reply": "q"}, "group": PAGE, "hops": 2, "shown": 1, "read": "auto",
+                "carried": "auto", "row": "allow", "started": 7, "fallback": "Bo replied: Green."});
+            let row = "INSERT INTO durable(kind, key, version, value) VALUES('actor', ?1, 6, ?2)";
+            db.run(row, [fork_of(PAGE, "a"), json!({ "side": side }).to_string()]);
+            let store = db.opened();
+            assert_eq!(store.open_round(PAGE).expect("read").expect("open").side("a").owed, owed);
+        }
     }
 
     #[test]

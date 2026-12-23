@@ -16,8 +16,8 @@ As it is on `dev` at 18a9080c5 (how it works: [after code change](../guides/afte
      `tools/after-code-change/plan.mjs` decides the tier, and a light pull request gets no review. A probe call tries
      account FFA (Mythos), then PERSONAL and PERSONAL_SCHOOL (Fable; the third since 2026-12-17). When none is usable,
      the pull request gets "Claude did not review
-     `<sha>`: no usable Claude token (…)". Findings carry P1, pre_existing or nit, with at most 3 nits, and are posted
-     with the badge the gate reads (P1, P2, P3). The model job failing is red but holds no merge (`ADVISORY` in
+     `<sha>`: no usable Claude token (…)". Findings carry P1, P2 (since 2026-12-22), pre_existing or nit, with at most 3 nits, and are posted
+     with the badge the gate reads (P1, P2). The model job failing is red but holds no merge (`ADVISORY` in
      `tools/pr-gate.py`).
    - **Greptile** reads `REVIEW.md` through `.greptile/files.json` and has strictness 2.
    - **Codex** reads the `## Code Review Rules` section of `AGENTS.md`.
@@ -39,13 +39,14 @@ As it is on `dev` at 18a9080c5 (how it works: [after code change](../guides/afte
 | A missing test or PostHog event is a nit | It doesn't break anything for users |
 | Skip the review (green) when no token is usable, with a visible comment, and re-review those commits on the next push | A dead token shouldn't block merges, but the pull request must not look reviewed |
 | A failed Claude run holds no merge (#985) | Same reason. Its check still goes red |
-| Claude's nits only on a pull request's first review, as lines of its summary review, not threads; later reviews post P1s only (2026-12-15) | Each push's review added up to 3 new nit threads to answer, so a pull request never settled. Greptile's P2/P3 threads on each push have the same shape and were left as they are |
+| Claude's nits only on a pull request's first review, as lines of its summary review, not threads; later reviews post P1s only (2026-12-15) | Each push's review added up to 3 new nit threads to answer, so a pull request never settled. Greptile's P2 threads on each push have the same shape and were left as they are |
+| Claude has a P2 between P1 and nit: wrong behavior that is no P1, on the first review only, fixed or answered before the merge (2026-12-22) | Its reviews of 31 pull requests that day found no P1 and 33 nits. About 18 of those were wrong behavior, and since a nit holds nothing, nobody had to look at them |
 | No verify stage or per-angle finders yet | Wait for these two weeks of numbers |
 
 ## Not yet verified
 
-- Whether Greptile follows `REVIEW.md`, and whether it keeps to at most three P2/P3 comments. On #988 it posted
-  nothing, so we couldn't tell.
+- Whether Greptile follows `REVIEW.md`, and whether it keeps to at most three nits. On #988 it posted nothing, so we
+  couldn't tell. It has no P3: a nit is a P2, which it is asked to start with `Nit:` since 2026-12-22.
 - Whether Codex reads `REVIEW.md` through `AGENTS.md`.
 - Whether Claude follows the base copy of `REVIEW.md`. The first pull request whose base has it came after #988.
 - The no-usable-token path on a real runner. The real CLI's 401 is confirmed; the shape of an out-of-usage error is
@@ -65,7 +66,8 @@ gh pr list --repo leepokai/Codync --base dev --state merged --search "merged:202
 |---|---|
 | False positives per reviewer | List each pull request's review threads with `gh api graphql` (`pullRequest.reviewThreads { comments(first: 20) { nodes { author { login } body } } }`). Group them by the first comment's author (`github-actions` = Claude, `chatgpt-codex-connector`, `greptile-apps`). Count replies that start `False positive:` against replies that start `Fixed in`. |
 | Missed bugs | Take each `fix:` pull request merged in the window, or up to a week after it. Find the pull request that introduced the bug (`git log -L` or `git blame` on the fixed lines, then `gh pr list --search <sha>`), and check whether any reviewer had a thread on those lines. This part is manual. |
-| Does Greptile follow `REVIEW.md`, and does it stay at 3 nits or fewer? | Count Greptile threads with a P2 or P3 badge per reviewed commit (the comment's `original_commit_id`) and list the reviews that had more than 3. Sample 10 Greptile threads and mark any that fall under *Do not report*. |
+| Is Claude's P2 wrong behavior, and not everything? | Each review's text counts its threads (`3 finding(s) in threads (1 P1, 1 P2, 1 pre-existing)`: `gh api repos/leepokai/Codync/pulls/<n>/reviews`). Read every P2 thread, leaving out those that open with `Pre-existing`: would someone meet it, or is it a missing test or code quality, so a nit? Count the replies that start `Fixed in`, those that start `False positive:` and the rest. Read the same reviews' nits for wrong behavior that should have been a P2. |
+| Does Greptile follow `REVIEW.md`, and does it stay at 3 nits or fewer? | Count Greptile threads with a P2 badge per reviewed commit (the comment's `original_commit_id`; since 2026-12-22 only those that start with `Nit:`) and list the reviews that had more than 3. Sample 10 Greptile threads and mark any that fall under *Do not report*. |
 | Cloud review usage and skips, by account | `gh run list --repo leepokai/Codync --workflow claude-review.yml --created 2026-12-14..2026-12-27 --json databaseId,conclusion --limit 500`. For each run, `gh api repos/leepokai/Codync/actions/runs/<id>/jobs` shows which of `Find (account FFA, Mythos)` / `Find (account PERSONAL, Fable)` / `Find (account PERSONAL_SCHOOL, Fable)` ran, its conclusion and its duration. Skips are reviews whose body starts `Claude did not review`. A failed run is the `review` job's conclusion `failure`. Turns and cost are only in each run's job summary ("Turns and time"), which the API doesn't return: open a sample of runs, or extend the step to write the numbers to the log first. |
 | Local reviewer runs | Not on GitHub. Each after-code-change run's journal on this Mac (`~/.claude/projects/*/*/subagents/workflows/wf_*/journal.jsonl`) has a result for the agent labeled `review` when it ran, and the report says why. Codex's runs of the skill leave no record. |
 | Is `/simplify` worth it? | In the same journals, the `simplify` agent's `applied` and `noted` lists. On GitHub, count the `refactor:` commits on each pull request (`gh pr view <n> --json commits`) and any reviewer finding on those lines. Compare the time it took against the 20-minute limit. |

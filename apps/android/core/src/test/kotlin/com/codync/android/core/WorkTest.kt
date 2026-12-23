@@ -586,7 +586,9 @@ class WorkTest {
         val removed = entry("e4", "user", """{"text":"Never mind","status":"cancelled","removed":true}""")
         // What the host told it later (a session that starts again) stays in its place.
         val again = entry("e5", "user", """{"text":"Pick it up again","from":"host"}""")
-        assertEquals(ThreadTranscript(told, listOf(tool, mine, again)), threadTranscript(listOf(told, tool, mine, removed, again)))
+        // An option pressed on its card waits on that card, not in the thread.
+        val pressed = entry("e6", "user", """{"text":"Ship","status":"queued","from":"decision"}""")
+        assertEquals(ThreadTranscript(told, listOf(tool, mine, again)), threadTranscript(listOf(told, tool, mine, removed, again, pressed)))
         assertEquals(listOf(true, false, false, true), listOf(told, tool, mine, again).map { it.isToldToThread })
         assertEquals(ThreadTranscript(null, listOf(tool)), threadTranscript(listOf(tool)))
         assertEquals(ThreadTranscript(null, emptyList()), threadTranscript(emptyList()))
@@ -698,14 +700,19 @@ class WorkTest {
             listOf(75.0, 75.5, 99.9, 100.0).map(PlanRing.Level::of))
     }
 
-    @Test fun `a thread's header offers Try again after a failure, and only routines and requests keep their names`() {
+    @Test fun `a thread's header offers Try again after a failure`() {
         val failed = task("a", WorkStatus.Failed)
         assertEquals(WorkAction.Retry, quickAction(failed, listOf(failed), null))
         val working = task("b", WorkStatus.Working)
         assertNull("Stop is the composer's", quickAction(working, listOf(working), null))
-        assertTrue(failed.canRename)
-        assertTrue("a routine's run, as any thread", failed.copy(source = WorkSource(SourceKind.Routine, "r")).canRename)
-        assertFalse(failed.copy(source = WorkSource(SourceKind.Request)).canRename)
+    }
+
+    @Test fun `a routine's run is renamed only where its host renames it, and another bot's request never`() {
+        // On a host whose routine runs take messages, then on an older one.
+        fun renamed(source: WorkSource?) = listOf(true, false).map { task("a", WorkStatus.Done).copy(source = source).canRename(it) }
+        assertEquals("the bot's own and the user's", listOf(true, true), renamed(null))
+        assertEquals("a host before 2.63.0 refuses it", listOf(true, false), renamed(WorkSource(SourceKind.Routine, "r")))
+        assertEquals("its owner named it", listOf(false, false), renamed(WorkSource(SourceKind.Request, "bot-2")))
     }
 
     @Test fun `a box held for usage says so`() {

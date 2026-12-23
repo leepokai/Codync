@@ -13,7 +13,7 @@ struct BotSandboxSection: View {
 
     var body: some View {
         CardSection("Sandbox", fold: "bot.sandbox") {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Space.s14) {
                 heading("This bot")
                 let choices = sandbox.choices(agent: model.backendName(bot.backend))
                 ChoiceList(selection: Binding(get: { sandbox.inEffect }, set: { if $0 != .agent { model.setBotSandbox(bot, SandboxChange(hold: $0)) } }),
@@ -25,7 +25,7 @@ struct BotSandboxSection: View {
                 folders.disabled(saving).transition(.opacity)
                 if sandbox.network != nil { BotSandboxNetwork(bot: bot, sandbox: sandbox, saving: saving).transition(.opacity) }
             }
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Space.s14) {
                 heading("Threads outside apps start here")
                 appThreads
             }
@@ -54,9 +54,9 @@ struct BotSandboxSection: View {
     }
 
     private var folders: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Space.s14) {
             ValueRow("Folders it can change") {
-                IconButton("Add folder", systemImage: "plus") { picking = true }.padding(.vertical, -8)
+                IconButton("Add folder", systemImage: "plus") { picking = true }.padding(.vertical, -Space.s8)
             }
             ForEach(sandbox.folders) { row($0) }
             if let gaps = model.hello?.sandbox?.gaps, !gaps.isEmpty {
@@ -68,9 +68,9 @@ struct BotSandboxSection: View {
     }
 
     private func row(_ folder: BotSandbox.Folder) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Image(systemName: "folder").foregroundStyle(Palette.secondary)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(verbatim: folder.kind == "own" ? L10n.tr("Bot's folder") : folder.path.folderName)
                     .foregroundStyle(Palette.text).lineLimit(1)
                 Text(verbatim: folder.path).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
@@ -78,12 +78,12 @@ struct BotSandboxSection: View {
                     Text(L10n.tr(refused)).font(.caption).foregroundStyle(Palette.attention).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: Space.s4)
             if folder.kind == "added" {
                 IconButton("Remove folder", systemImage: "minus.circle") {
                     model.setBotSandbox(bot, SandboxChange(writable: sandbox.added.filter { $0 != folder.path }))
                 }
-                .padding(.vertical, -8)
+                .padding(.vertical, -Space.s8)
             } else {
                 Text(L10n.tr(folder.kind == "own" ? "Always included" : "Project")).font(.caption).foregroundStyle(Palette.secondary)
             }
@@ -96,7 +96,7 @@ struct BotSandboxSection: View {
         Toggle(isOn: Binding(get: { sandbox.appsIsolated }, set: { on in
             if on { model.setBotSandbox(bot, SandboxChange(isolateApps: true)) } else { confirming = true }
         })) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 if sandbox.appsIsolated {
                     Text(L10n.tr("Run in a sandbox")).foregroundStyle(Palette.text)
                 } else {

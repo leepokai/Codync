@@ -35,20 +35,20 @@ struct OtherComputersSection: View {
     @ViewBuilder private var content: some View {
         switch state {
         case .loading, .unsupported:
-            LoadingRow().padding(.vertical, 4)
+            LoadingRow().padding(.vertical, Space.s4)
         case let .failed(message):
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
                 Text(message).font(.subheadline).foregroundStyle(Palette.danger).textSelection(.enabled)
-                Spacer(minLength: 4)
+                Spacer(minLength: Space.s4)
                 IconButton("Try again", systemImage: "arrow.clockwise") { Task { await read() } }
             }
         case let .loaded(list) where !list.inNetwork:
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Space.s8) {
                 Text(L10n.tr("Add this computer to a network to let its bots work on other computers."))
                     .font(.subheadline).foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Button { showsNetwork = true } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Space.s6) {
                         Image.codyncNetwork.renderingMode(.template).resizable().scaledToFit().frame(width: 16, height: 16)
                         Text(L10n.tr("Network"))
                     }
@@ -59,7 +59,7 @@ struct OtherComputersSection: View {
             Text(L10n.tr("No other computers in this computer's networks yet."))
                 .font(.subheadline).foregroundStyle(Palette.secondary)
         case let .loaded(list):
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Space.s16) {
                 ForEach(list.computers) { row in
                     BotComputerRow(botId: botId, row: row, change: change, stop: { await stop($0, on: row) })
                 }

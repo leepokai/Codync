@@ -39,24 +39,24 @@ import com.codync.android.design.*
     val start = machine.start
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ScreenHeader(leading)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.s24).padding(bottom = Space.s16),
+            verticalArrangement = Arrangement.spacedBy(Space.s24)) {
             // A bot on a cloud: that's where it lives now.
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().padding(top = Space.s8), contentAlignment = Alignment.Center) {
                 Cloud(Modifier.size(174.dp, 120.dp), Palette.tertiary)
                 Box(Modifier.offset(y = 10.dp)) {
                     CharacterAvatar("blob", "blue", 52.dp, if (start == CloudMachine.Start.Failed) "needsYou" else "working")
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                 Text(tr("Starting your cloud computer"), style = PAGE_TITLE, color = Palette.text)
                 Text("${machine.name} · ${runsOn(machine.providerName, machine.region)}", style = Type.body, color = Palette.secondary)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s12)) {
                 Crossfade(start == CloudMachine.Start.Failed, animationSpec = Motion.fade(), label = "Cloud start") { failed ->
                     if (failed) Text(tr("Cloud computer failed"), style = Type.body, color = Palette.danger)
-                    else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    else Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                             Spinner(18.dp)
                             Crossfade(start == CloudMachine.Start.Preparing, animationSpec = Motion.fade(), label = "Cloud start stage") { preparing ->
                                 Text(tr(if (preparing) "Preparing your cloud computer…" else "Connecting…"), style = Type.body, color = Palette.text)

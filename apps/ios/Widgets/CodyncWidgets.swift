@@ -285,7 +285,7 @@ private struct EmptyWidget: View {
     let text: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             CharacterAvatar(shape: "blob", color: "gray", size: 26, mood: .idle)
             Spacer(minLength: 0)
             Text(text).font(.caption).foregroundStyle(Palette.secondary)
@@ -393,9 +393,9 @@ struct UsageWidgetView: View {
             case .accessoryRectangular:
                 AccessoryWidgetCard(kind: .usage, family: .rectangular, usage: entry.usage).widgetAccentable()
             case .systemMedium:
-                HStack(alignment: .top, spacing: 18) {
+                HStack(alignment: .top, spacing: Space.s16) {
                     hero(top).frame(width: 118, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 9) {
+                    VStack(alignment: .leading, spacing: Space.s8) {
                         ForEach(Array(rest.prefix(4).enumerated()), id: \.offset) { _, item in bar(item) }
                         Spacer(minLength: 0)
                     }
@@ -403,8 +403,8 @@ struct UsageWidgetView: View {
             default:
                 VStack(alignment: .leading, spacing: 0) {
                     hero(top)
-                    Spacer(minLength: 6)
-                    VStack(alignment: .leading, spacing: 7) {
+                    Spacer(minLength: Space.s6)
+                    VStack(alignment: .leading, spacing: Space.s6) {
                         ForEach(Array(rest.prefix(2).enumerated()), id: \.offset) { _, item in bar(item) }
                     }
                 }
@@ -418,11 +418,12 @@ struct UsageWidgetView: View {
     }
 
     private func hero(_ item: (provider: String, window: UsageWindow)) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Space.s2) {
             Text("\(item.provider) · \(L10n.tr(item.window.title))").font(.caption).foregroundStyle(Palette.secondary).lineLimit(1)
             Text(percent(item.window))
-                .font(.system(size: 34, weight: .semibold, design: .rounded))
+                .font(.system(.largeTitle, design: .rounded, weight: .semibold))
                 .monospacedDigit()
+                .fixedTextSize()
                 .foregroundStyle(item.window.percent >= 90 ? Palette.danger : Palette.text)
                 .minimumScaleFactor(0.7)
             resetLine(item.window).font(.caption2).foregroundStyle(Palette.tertiary).lineLimit(1)
@@ -430,10 +431,10 @@ struct UsageWidgetView: View {
     }
 
     private func bar(_ item: (provider: String, window: UsageWindow)) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             HStack {
                 Text("\(item.provider) \(L10n.tr(item.window.title))").lineLimit(1)
-                Spacer(minLength: 4)
+                Spacer(minLength: Space.s4)
                 Text(percent(item.window)).monospacedDigit()
             }
             .font(.caption2)
@@ -624,19 +625,20 @@ struct BotLiveActivity: Widget {
                 // Centered under the camera, between the avatar and the orb, so nothing reaches
                 // the island's 44 pt corners (HIG: concentric margins, wrap around the camera).
                 DynamicIslandExpandedRegion(.center) {
-                    VStack(spacing: 3) {
-                        Text(context.attributes.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text)
-                        Text(state.caption).font(.system(size: 13)).foregroundStyle(state.captionTint)
+                    VStack(spacing: Space.s2) {
+                        Text(context.attributes.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
+                        Text(state.caption).font(.footnote).foregroundStyle(state.captionTint)
                             .contentTransition(.interpolate)
                     }
                     .lineLimit(1)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
+                    .fixedTextSize()
                     .animation(Motion.activityPhase, value: state)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     ActivityIslandFooter(state: state, startedAt: since(context), link: context.attributes.link)
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, Space.s4)
                 }
             } compactLeading: {
                 avatar(context, state: state, size: 20)
@@ -727,6 +729,7 @@ struct WorkingBotFace: View {
     var body: some View {
         let shape = Self.shapes.contains(shape) ? shape : "blob"
         ZStack {
+            // design-value-ok: the ink of the bot's drawn dots
             TimerFrames(font: "CodyncBot-\(shape)-Ink", since: since, size: size).foregroundStyle(Palette.text.opacity(0.6))
             TimerFrames(font: "CodyncBot-\(shape)-Tint", since: since, size: size).foregroundStyle(AvatarPalette.color(color))
         }

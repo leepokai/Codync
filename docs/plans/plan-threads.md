@@ -56,7 +56,7 @@ What exists and is reused (file refs are the starting points, not the whole chan
 | Choice cards | `request_decision`, `respondDecision`, `work::card_actor` | A thread's card today goes to the bot's chat (`work::mark`); a plan thread's must stay in the plan thread |
 | Permission requests | `Actor::on_permission` (`agent/bot/updates.rs`), `request.rs` (kind, title, `rawInput.command`, locations, options) | No gating by kind, no command classifier; the only deny is `cancelled` |
 | Agent-level config at session start | Claude's session `_meta.settings` (`launch.rs::claude_options`), Codex's `CODEX_CONFIG` (`codex_config`) | Plan-thread settings |
-| Latest-version document | Artifacts (`chat/artifacts.rs`); ACP `plan` entries (the agent's todo list, `EntryKind::Plan`, shown in the trace) | The todo list is not the plan: it is the agent's own steps, rewritten every turn |
+| Latest-version document | Artifacts (`chat/artifacts.rs`); ACP `plan` entries (the agent's todo list, `EntryKind::Plan`, one of the turn's steps) | The todo list is not the plan: it is the agent's own steps, rewritten every turn |
 
 Two traps the research turned up:
 
@@ -101,14 +101,15 @@ The thread page as it is, with:
   plans by `mode`, `gate` or `copy` or named no hold, the line stands alone and claims no sandbox.
 - **Cards stay in the plan thread.** Its choice cards (`request_decision`, the start card) are entries of the plan
   thread's own transcript, never posted in the bot's chat (`BotConfig::cards_in_chat` is false for a plan thread). A
-  card is drawn after the other entries of the turn that posted it (the agent may go on after `request_decision`),
-  so the card to answer is at the bottom, by the message box: every client's thread transcript builder does it
-  (`cardsLast`; the TUI sorts by the turn's end). A
-  typed message in the thread answers or ends the open one. The plan thread raises no permission cards at all: the
+  pending card the thread waits on is drawn last (the agent may go on after `request_decision`), so the card to
+  answer is at the bottom, by the message box: every client's thread transcript builder does it (`waitingCard`, the
+  TUI's `waiting_card`), as for a task's card from the bot's chat. A typed message in the thread, or own words on
+  the card's **Something else** row, answers or ends the open one. The plan thread raises no permission cards at all: the
   host answers every request itself.
 - **Its links**: once work started from it, a `Working · <title>` line per working thread, which opens it. The working
   thread's page shows `From plan · <title> · v3`, which opens the plan thread. On the phones a link opens its thread
-  over the one it is on, so Back returns there.
+  over the one it is on, so Back returns there; on the desktop it opens as a tab of the panel
+  ([threads open beside the user](../design/ui-conventions.md#threads-open-beside-the-user)).
 
 ### Turning it into work
 
@@ -201,8 +202,8 @@ refuses every write outside temp folders and the agent's own state. It follows f
 bot's mode, so the bot's approvals never loosen it.
 
 Inside it the agent starts and works as its bot's does, in the bot's mode (never its read-only or `plan` mode; a bot
-in Antigravity's Turbo plans in its Default stand-in, as the launch flag is never given to a plan thread:
-`turbo_process_allowed`), and its permission requests reach the user as any thread's do. A request from its work
+in Antigravity's Turbo plans in Turbo's stand-in, Auto, as the launch flag is never given to a plan thread:
+`agent/bot/modes/pick.rs`), and its permission requests reach the user as any thread's do. A request from its work
 outside a turn (a background subagent) is cancelled, as a thread's is where the bot's mode would ask.
 
 **Where plan mode is unavailable** (`sandbox::unavailable_for`, `sandbox::Why`, checked in this order):
@@ -325,7 +326,7 @@ flat part (Recent, a status group, no grouping) a plan keeps its normal place an
 answered. On a bot's Details an open plan (working, or ended with no work started from it: `planOpen`)
 lists under **Threads**, apart from the seated ones with an info button (`seat: false`), on every client, the terminal's included. Every entry point shows only with `hello.planThreads`. The chat's `Planning · …` and `Working from plan · …` notices
 open the plan thread on every client, without leaving the chat: the desktop opens it as a tab of the panel beside the
-conversation (Threads only once it has left the bot's work), the iPhone pushes its thread page over the chat, Android
+conversation, the iPhone pushes its thread page over the chat, Android
 opens it in the bot's details sheet and the terminal opens its thread sheet. On the desktop that thread's tab opens its
 plan (its `v<n>` button, a `Plan saved` row) as one more tab of the same panel, named by the thread with the plan's
 symbol: the bot's panel has no Plan view of its own.
@@ -350,7 +351,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_work_started` | `via` (`card`, `command`), `threads`, `version` |
 | `plan_viewed` (iOS, Android, desktop) | `version` |
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |
-| `plan_notice_opened` (desktop) | `panel` (`false`: the plan thread had left the bot's work, so Threads opened) |
+| `plan_notice_opened` (desktop) | `panel` (`false`: the plan thread is gone, so nothing opened) |
 | `plan_tab_opened` (desktop) | `outcome` (`shown`, `no_tab`: the panel had no tab for it) |
 
 `work_added` and `work_finished` gain `kind` (`plan` / `work`) and `fromPlan`; a plan's `work_finished` carries

@@ -6,8 +6,8 @@ a real one shows.
 
 - `run.py`: short scenes, each with bots of its own. It says what a user would, waits until none of them works any
   more, and checks what the host kept: who was asked, what came back, how many turns it took.
-- `usage.py`: what a talk costs. Forks of a chat that just spoke, of one that was quiet for over an hour, and of a
-  thread, from the agents' own session logs.
+- `usage.py`: what a talk costs. Forks of a chat that just spoke, of one that was quiet for over an hour, condensed
+  meanwhile and not, and of a thread, from the agents' own session logs.
 
 | Scene | Passes when |
 | --- | --- |
@@ -20,13 +20,17 @@ a real one shows.
 Each also fails when its bots took more than 12 turns without the user.
 
 Run them on a disposable host with agents that are installed and signed in, since they create and delete bots and use
-real usage. Its output goes to a file, which the turns and the usage are counted from:
+real usage. Its output goes to a file, which the turns and the usage are counted from. `CODYNC_BUILT_IN_SCHEDULES=on` has
+a development build do what a released host does by itself, which condenses the chats that rest:
 
 ```sh
-CODYNC_HOME=/tmp/eval-home host/target/debug/codync-host serve --port 19555 > /tmp/eval-host.log
+CODYNC_HOME=/tmp/eval-home CODYNC_BUILT_IN_SCHEDULES=on host/target/debug/codync-host serve --port 19555 \
+  > /tmp/eval-host.log
 tools/conversation-eval/run.py --home /tmp/eval-home --log /tmp/eval-host.log --runs 5
 tools/conversation-eval/run.py --home /tmp/eval-home --log /tmp/eval-host.log --backend codex --only longer_work
 tools/conversation-eval/usage.py measure --home /tmp/eval-home
+tools/conversation-eval/usage.py measure --home /tmp/eval-home --backends claude --model haiku --parts 3 \
+  --tokens 13000 --condense-from 50000  # the same round on a small chat, for less
 tools/conversation-eval/usage.py report --home /tmp/eval-home --log /tmp/eval-host.log
 ```
 

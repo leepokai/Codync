@@ -130,6 +130,11 @@ export interface Bot {
   /** What *Compact while idle* runs: the agent's own compact command (`/compact`), or null where it has none and
    *  Codync starts a new session with a summary. */
   idleCompactionVia: string | null
+  /** The user's own time (minutes) and size (tokens) for *Compact while idle*; null: the recommended ones. */
+  idleCompactionAfter: number | null
+  idleCompactionSize: number | null
+  /** What to show beside them; null where the switch isn't shown, or from a host without them. */
+  idleCompactionAdvice: IdleAdvice | null
   /** *Keep the cache warm*: the agent's own keep-warm pings; null where the agent sends none, or (with
    *  `cacheWarmingFrom` set) where its own config's state is unknown. */
   cacheWarming: boolean | null
@@ -278,6 +283,9 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     idleCompaction: raw.idleCompaction ?? null,
     idleCompactionFrom: raw.idleCompactionFrom === 'agent' ? 'agent' : null,
     idleCompactionVia: typeof raw.idleCompactionVia === 'string' ? raw.idleCompactionVia : null,
+    idleCompactionAfter: raw.idleCompactionAfter ?? null,
+    idleCompactionSize: raw.idleCompactionSize ?? null,
+    idleCompactionAdvice: raw.idleCompactionAdvice ?? null,
     cacheWarming: raw.cacheWarming ?? null,
     cacheWarmingFrom: raw.cacheWarmingFrom === 'agent' ? 'agent' : null,
     memoryRev: raw.memoryRev ?? 0,
@@ -608,12 +616,37 @@ export interface ConversationLink {
   app?: { label: string }
 }
 
-/** notice: what a conversation settled on, under its capsule. `conversation` is empty for a report that came home alone. */
+/** notice: what a conversation settled on, which its capsule says. `conversation` is empty for a report that came home alone. */
 export interface Conclusion {
   conversation: string
   from: string
+  /** Whose it is, as its card names them. */
+  to?: string | null
+  /** What it was about, when its side said. */
+  topic?: string | null
+  /** The words, cut short where the conversation's page has them all. */
   text: string
   level: string
+  /** The task it reports didn't finish. */
+  failed?: boolean
+}
+
+/** One side's conclusion of an exchange, on the message that exchange ended with. */
+export interface RoundReport {
+  /** `history`: kept here, never told to its side. */
+  delivery?: 'home' | 'history'
+  home: string
+  /** Its side, and the other one, by name. */
+  to?: string | null
+  from?: string | null
+  topic?: string | null
+  level?: string | null
+  text: string
+  /** The exchange: both sides' conclusions of one share it. */
+  through: number
+  failed?: boolean
+  /** Long enough to fold. */
+  foldable?: boolean
 }
 
 /** Where a setting's value comes from: `agent`, the user's own agent config (read-only in Codync). */
@@ -628,6 +661,15 @@ export interface CompactionSizes {
   max: number
   step: number
   presets: number[]
+}
+
+/** What the host says of *Compact while idle*'s time and size, in English. `text` and `tokens` are the recommended ones,
+ *  `reason` why. A time costs what the last of `past` it reaches says, a size smaller than `tokens` what `under` says.
+ *  `minutes` bounds a time of the user's own. */
+export interface IdleAdvice {
+  time: { text: string; reason: string; past: { minutes: number; note: string }[] }
+  size: { tokens: number; reason: string; under: string }
+  minutes: { min: number; max: number; presets: number[] }
 }
 
 /** "Earlier context was summarized": the harness's summary, when it gave one. */
@@ -708,7 +750,7 @@ export interface EntryData {
   conversation?: ConversationLink
   conclusion?: Conclusion
   foldable?: boolean
-  reports?: { delivery?: 'home' | 'history'; home: string; to: string; text: string; level?: string | null; through: number }[]
+  reports?: RoundReport[]
   /** notice: why a turn ended early (`cancelled`: the user stopped it). */
   stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */
@@ -745,7 +787,7 @@ export interface EntryData {
   final?: boolean
   /** user: queued | sent | cancelled | failed · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired */
   status?: string
-  /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`withoutRemoved`). */
+  /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`isShown`). */
   removed?: boolean
   /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
   steering?: boolean
@@ -783,6 +825,9 @@ export interface EntryData {
   recommended?: number | null
   /** decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too. */
   ownWords?: boolean
+  /** decision: answered, but the agent hasn't read the answer yet: why (the host's word for it; the card only says that it
+   * waits). */
+  answerWaits?: string
   /** decision: the bot's chat answered a thread's card for the user, on their word in their message `message`. */
   forUser?: { message?: string }
   /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
@@ -861,16 +906,27 @@ export interface Entry {
   updatedAt: number
 }
 
+/** A message of the user's waiting behind the bot's work: the computer hasn't given it to the agent yet. */
+export function isQueued(e: Entry): boolean {
+  return e.kind === 'user' && e.data.status === 'queued'
+}
+
+/** Whether the views list `e`: not a message taken back (`unqueue`), nor an option pressed on a choice card that the
+ *  agent hasn't read yet, which only its card shows (`answerWaits`). */
+export function isShown(e: Entry): boolean {
+  return !e.data.removed && !(isQueued(e) && e.data.from === 'decision')
+}
+
 const shownOf = new WeakMap<Entry[], Entry[]>()
 
 /**
- * `list` as the views read it, without the messages taken back (`unqueue`): the store keeps those for its rev guard
- * against a late response. One array per list, because the chat's memos depend on its identity.
+ * `list` as the views read it (`isShown`): the store keeps the rest, for its rev guard against a late response. One array
+ * per list, because the chat's memos depend on its identity.
  */
-export function withoutRemoved(list: Entry[]): Entry[] {
+export function shownEntries(list: Entry[]): Entry[] {
   let shown = shownOf.get(list)
   if (!shown) {
-    shown = list.filter((e) => !e.data.removed)
+    shown = list.filter(isShown)
     shownOf.set(list, shown)
   }
   return shown
@@ -1160,8 +1216,8 @@ export interface Hello {
   threadAgent?: boolean
   /** A thread can be renamed (`renameWork`). */
   renameThreads?: boolean
-  /** A routine's run takes messages like any thread (`talk` false only before its thread is there). Absent from
-   *  older hosts, whose runs take none. */
+  /** A routine's run takes messages like any thread (`talk` false only before its thread is there), and can be
+   *  renamed. Absent from older hosts, whose runs take none and keep their name. */
   routineRunsTalk?: boolean
   /** A bot whose every agent rests sends its turn again once the first resets (`setAutoResend`; on by default).
    *  Absent from older hosts. */
@@ -1352,6 +1408,9 @@ export interface BotDraft {
    *  a value read from that config is never saved as the bot's. Left out, the host keeps what it has. */
   idleCompaction?: boolean
   cacheWarming?: boolean
+  /** *Compact while idle*'s own time and size, null for the recommended ones; left out for a host without them. */
+  idleCompactionAfter?: number | null
+  idleCompactionSize?: number | null
   /** The most threads at once, 1 to 99 or null for no limit; left out for a host before the box. */
   maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
@@ -1408,6 +1467,7 @@ export function draftOf(bot: Bot): BotDraft {
     compaction: bot.compaction ?? undefined,
     ...(bot.idleCompaction === null || bot.idleCompactionFrom ? {} : { idleCompaction: bot.idleCompaction }),
     ...(bot.cacheWarming === null || bot.cacheWarmingFrom ? {} : { cacheWarming: bot.cacheWarming }),
+    ...(bot.idleCompactionAdvice === null ? {} : { idleCompactionAfter: bot.idleCompactionAfter, idleCompactionSize: bot.idleCompactionSize }),
     maxThreads: wireMaxThreads(bot.maxThreads),
     slowNearLimit: bot.slowNearLimit ?? undefined,
     slowNearLimitPercent: bot.slowNearLimitPercent ?? undefined,

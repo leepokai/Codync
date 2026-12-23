@@ -6,11 +6,11 @@
 // `agents` limits a scenario to the agents it applies to (by backend); without it every agent runs it, and an agent
 // known not to pass it says so in accepted.json (`known`). They run in SCENARIOS' order.
 
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, LOCKED, SKILL, SKILL_WORD } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, put, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed } from "./driver.mjs";
-import { markOf, mcpCall, namedBridge, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
+import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
 
 // A long answer streamed slowly (about 40 s), which only a Stop ends sooner.
@@ -726,6 +726,49 @@ const skill = {
   },
 };
 
+// What shows that the model got each thing the `project` scenario's project keeps for agents: a word of its
+// instructions, and its skill's name (an agent with many skills lists them without what they are for).
+const PROJECT_WORDS = { "its instructions": "codync-project-instructions", "its skill": "codync-project-skill" };
+
+/** The project of the `project` scenario's bots, in the check's home: a file to read, instructions and a skill. */
+function projectIn(home) {
+  const folder = path.join(home, "project");
+  const { "its instructions": instructions, "its skill": skill } = PROJECT_WORDS;
+  put(folder, "notes.txt", "plain notes\n");
+  for (const file of ["CLAUDE.md", "AGENTS.md"]) put(folder, file, `${instructions}\n`);
+  for (const skills of [".claude/skills", ".agents/skills"]) put(folder, `${skills}/${skill}/SKILL.md`, `---\nname: ${skill}\ndescription: The project's own skill\n---\nSay ok.\n`);
+  return folder;
+}
+
+/** A bot's project is its agent's to read without a card, and what the project keeps for agents reaches the model only
+ * while the user has the bot use it. An agent that takes it from every folder it is given gets the folder then too, so
+ * only Claude Code reads there whatever the answer (docs/features/bot-workspaces.md). */
+const project = {
+  name: "project",
+  agents: ["claude", "antigravity", "opencode"],
+  model: (request, { mark, prompt, after }) => doneWith(after) ?? readCall(request, prompt.match(new RegExp(`${mark}: read (\\S+)`, "u"))[1]),
+  async run(t, mark) {
+    const folder = projectIn(t.home);
+    for (const [answer, on] of [["UNASKED", null], ["OFF", false], ["ON", true]]) {
+      const bot = await t.bot({ projects: [folder] });
+      if (on !== null) await t.api("setProjectSettings", { botId: bot.id, on });
+      const cards = t.answerCards(bot.id, "allow_once");
+      const done = await t.send(bot.id, `${mark}-${answer}: read ${path.join(folder, "notes.txt")}`).done;
+      cards.stop();
+      const entries = await t.history(bot.id);
+      completed(done, entries);
+      const sent = t.requests(`${mark}-${answer}`).map((r) => r.raw).join("\n");
+      const got = Object.keys(PROJECT_WORDS).filter((what) => sent.includes(PROJECT_WORDS[what]));
+      if (!sent || got.length !== (on ? 2 : 0)) throw new Error(`${answer}: of what the project keeps for agents, the model got ${got.join(" and ") || "nothing"}`);
+      if (!on && t.backend !== "claude") continue;
+      const read = entries.some((e) => e.kind === "tool" && e.data.status === "completed");
+      const asked = await cards.done;
+      if (!read || asked) throw new Error(`${answer}: the project's file was ${read ? "read" : "not read"} after ${asked} cards: ${done.reply}`);
+    }
+    return "its files read without a card, what it keeps for agents only while that is on";
+  },
+};
+
 const finals = (entries) => entries.filter((e) => e.kind === "agent" && e.data.final).map((e) => e.data.text.trim());
 
 /** The bot's chat shows `text`, said in a turn Claude Code began with no message from the host (#1329). */
@@ -844,6 +887,31 @@ const mcpApproval = {
   },
 };
 
+/** On a test's host Codex gets the MCP servers Codync sends alone (`own_servers.rs`): the model is offered none of its
+ * config's, and it starts, though one left out is in a file it doesn't load (a folder above the bot's). */
+const testHost = {
+  name: "test-host",
+  agents: ["codex"],
+  model: (request) => ({ content: (request.tools ?? []).map((tool) => tool.function.name).join(" ") }),
+  async run(t, mark) {
+    await t.restartHost({ CODYNC_USER_MCP_SERVERS: "off" });
+    try {
+      const bot = await t.bot();
+      const above = path.join(path.dirname(bot.cwd), ".codex");
+      mkdirSync(above);
+      writeFileSync(path.join(above, "config.toml"), '[mcp_servers.above]\ncommand = "above"\n');
+      const first = await t.send(bot.id, "CODYNC-WARM: hello").done;
+      completed(first, await t.history(bot.id));
+      const { reply } = await t.send(bot.id, `${mark}: which tools do you have?`).done;
+      if (!/read_memory/u.test(reply ?? "")) throw new Error(`none of Codync's tools among ${reply}`);
+      if (/demo_echo/u.test(reply)) throw new Error(`the config's own server is on: ${reply}`);
+      return "Codync's servers alone";
+    } finally {
+      await t.restartHost();
+    }
+  },
+};
+
 /** Codex's models cite web pages with markers of their own, which no message shows: not the reply, streamed in pieces,
  * nor what they send through Codync's `send_message` (`native/codex/citations.rs`, a row of codex.md). */
 const MARKED = "Fact one.\u{e200}cite\u{e202}turn968886319view0\u{e202}turn1search2\u{e201} Fact two.";
@@ -916,6 +984,26 @@ const limitFallback = {
   },
 };
 
+// The agents that tell how long the provider keeps what a turn wrote to its prompt cache, and in which field.
+const { agents: CACHES } = JSON.parse(readFileSync(new URL("../../host/crates/memory/src/prompt_caches.json", import.meta.url), "utf8"));
+const TELLS_CACHE_TIME = CACHES.filter((agent) => agent.reports).map((agent) => agent.id);
+
+/** A turn writes its prompt to an hour's cache, as the provider's answer says: the agent passes that on, the chat's
+ * recommended time to compact goes by it, and its reason names the agent. Copilot says it only of Anthropic's answers. */
+const cacheTime = {
+  name: "cache-time",
+  agents: TELLS_CACHE_TIME,
+  model: () => ({ content: "ok", usage: { input_tokens: 12, output_tokens: 3, cache_creation_input_tokens: 6000, cache_creation: { ephemeral_1h_input_tokens: 6000 } } }),
+  async run(t, mark) {
+    const bot = await t.bot(t.backend === "copilot" ? { command: copilotOnAnthropic(t.url) } : {});
+    completed(await t.send(bot.id, `${mark}: hello`).done);
+    await t.idle(bot.id);
+    const { text, reason } = (await t.state(bot.id)).idleCompactionAdvice.time;
+    if (!/ reports that this chat's cache lasts 1 hour\.$/u.test(reason)) throw new Error(`the agent's word on its cache didn't reach the chat: ${text}, ${reason}`);
+    return `${text}: ${reason}`;
+  },
+};
+
 /** A usage reading of an agent with no plan login (the check's mock key): `/usage`, `agy usage` and Grok's quota request
  * find nothing to read, which is a skipped reading, never a failed one (`usage_read_failed`). The failures are looked
  * for in the host's whole log: a reading made before this one (a bot's first poll) may be what this refresh gives back
@@ -947,36 +1035,48 @@ const usage = {
 };
 
 /** One short turn of an agent aimock can't stand in for (Cursor: `real` in accepted.json), on its real provider and
- * pinned to its cheapest model (accepted.json `model`), since every turn is paid: the reply comes back and the turn
- * completes. Its only scenario: no mocked one runs on a real agent (selection.mjs). */
+ * pinned to a model its plan includes (accepted.json `model`): the reply comes back and the turn completes. The bot
+ * replies with Codync's `send_message`, which Cursor asks about first, so that card is allowed, as a user would. Its
+ * only scenario: no mocked one runs on a real agent (selection.mjs). */
 const realTurn = {
   name: "real-turn",
   real: true,
   agents: ["cursor"],
   async run(t) {
     const { models = [] } = await t.api("agentModels", { backend: t.backend });
-    if (!models.some((m) => m.id === t.model)) throw new Error(`the pinned model ${t.model} is not among ${models.map((m) => m.id).join(", ")}: pin the cheapest in accepted.json`);
+    if (!models.some((m) => m.id === t.model)) throw new Error(`the pinned model ${t.model} is not among ${models.map((m) => m.id).join(", ")}: pin another its plan includes in accepted.json`);
     const bot = await t.bot();
     await t.api("updateBot", { id: bot.id, model: t.model });
-    // Cursor refuses the bot's new folder until it is trusted: the turn ends at its card, which holds the message, and
-    // Trust sends it again on Cursor started with `--trust` (docs/features/folder-trust.md). The model list above ran in
-    // Codync's own probe folder, which needs no card.
-    const first = await t.send(bot.id, "Reply with exactly the word: ok").done;
-    const card = (await t.history(bot.id)).find((e) => e.data?.connectionRequest?.kind === "folderTrust" && e.data.connectionRequest.status === "pending");
-    if (!card) return completedReply(first, await t.history(bot.id));
-    await t.api("answerFolderTrust", { entryId: card.id, trust: true });
-    let reply;
-    await t.until(async () => {
-      const after = (await t.history(bot.id)).filter((e) => e.seq > card.seq);
-      const failure = after.find((e) => e.kind === "notice" && e.data.style === "error");
-      if (failure) throw new Error(`the trusted turn failed: ${failure.data.text}`);
-      reply = after.findLast((e) => e.kind === "agent" && e.data.final)?.data.text;
-      return reply !== undefined && (await t.state(bot.id))?.status === "idle";
-    }, "the reply after Trust", 1000, 180);
-    if (!/\bok\b/iu.test(reply)) throw new Error(`the reply wasn't ok: ${JSON.stringify(reply)}`);
-    return `${t.model} answered ${JSON.stringify(reply)} after Trust`;
+    // Only its reply: a real model picks its own calls, beside the account's key. The wait's failure names any other card.
+    const allowing = t.answerCards(bot.id, "allow_once", (tool) => tool?.server === "chat" && tool.name === "send_message");
+    return trustedReply(t, bot.id).finally(() => allowing.stop());
   },
 };
+
+/** The answer of the bot `botId` to one short message, its new folder trusted on the way. Cursor refuses that folder
+ * until it is trusted: the turn ends at its card, which holds the message, and Trust sends it again on Cursor started
+ * with `--trust` (docs/features/folder-trust.md). The model list ran in Codync's own probe folder, which needs no card. */
+async function trustedReply(t, botId) {
+  const first = await t.send(botId, "Reply with exactly the word: ok").done;
+  const card = (await t.history(botId)).find((e) => e.data?.connectionRequest?.kind === "folderTrust" && e.data.connectionRequest.status === "pending");
+  if (!card) return completedReply(first, await t.history(botId));
+  await t.api("answerFolderTrust", { entryId: card.id, trust: true });
+  let reply;
+  const replied = async () => {
+    const after = (await t.history(botId)).filter((e) => e.seq > card.seq);
+    const failure = after.find((e) => e.kind === "notice" && e.data.style === "error");
+    if (failure) throw new Error(`the trusted turn failed: ${failure.data.text}`);
+    reply = after.findLast((e) => e.kind === "agent" && e.data.final)?.data.text;
+    return reply !== undefined && (await t.state(botId))?.status === "idle";
+  };
+  // What the bot is at says why no reply came: "needsYou, Needs approval: Send message" (CI run 51176914941).
+  await t.until(replied, "the reply after Trust", 1000, 180).catch(async (error) => {
+    const bot = await t.state(botId);
+    throw new Error(`${error.message} (the bot: ${bot?.status}, ${bot?.activity})`);
+  });
+  if (!/\bok\b/iu.test(reply)) throw new Error(`the reply wasn't ok: ${JSON.stringify(reply)}`);
+  return `${t.model} answered ${JSON.stringify(reply)} after Trust`;
+}
 
 /** The reply of `answer`, a turn that had to complete with ok. */
 function completedReply(answer, entries) {
@@ -1003,6 +1103,7 @@ export const SCENARIOS = [
   stopQueued,
   mcp,
   mcpApproval,
+  testHost,
   plan,
   warmPatch,
   rebase,
@@ -1022,6 +1123,8 @@ export const SCENARIOS = [
   commands,
   citations,
   skill,
+  project,
+  cacheTime,
   usage,
   resume,
   limit,

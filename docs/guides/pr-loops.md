@@ -36,7 +36,7 @@ flowchart TD
 Any number of rounds, no cap. Each round:
 
 1. **The reviewers read the head**: Claude, Codex and Greptile ([the reviewers](after-code-change.md#the-reviewers)), and CI runs only the fast jobs ([which jobs run when](#which-jobs-run-when)).
-2. **Wait until all of them are in** on this head: `python3 tools/pr-gate.py <n> --watch --approve-ci <sha>` settles only then.
+2. **Wait until all of them are in** on this head: `python3 tools/pr-gate.py <n> --watch --approve-ci <sha>` settles only then. One call waits 4 minutes at most, shorter than a step's prompt cache lives, and is run again as its line says ([waiting for CI](clean-code.md#waiting-for-ci)); a build or test run here is waited for the same way, with `tools/run-long.py`.
 3. **Fix every real finding and red check together, then push once** ([one push a round](#one-push-a-round)), each finding answered in its thread. Before the push, the [host tests of what changed](#host-tests-before-each-push) run here when `host/` changed.
 
 It ends when no reviewer has an open real finding and every fast check is green: the gate then exits 6, `final_due`. It stops unmerged only on a finding that needs the user, a real one the writer can't fix, or rounds that change nothing on the same commit.
@@ -47,7 +47,9 @@ Every push to a pull request cancels its CI runs still in progress and starts ev
 
 ### Host tests before each push
 
-The host's whole test suite runs in CI only on the final gate ([why](#the-host-tests-at-the-final-gate)), so before every push that changes `host/`, the writer commits and runs the tests of what the branch changed here: `python3 tools/host-tests.py` (`--print` shows the command without running it). It reads the branch's diff since `git merge-base origin/dev HEAD` and runs `cargo nextest` as CI does (`--profile ci`, in a home of its own): each changed crate under `host/crates/` whole, each changed top-level module of the host (`host/src/chat/…`, `host/src/hub.rs`) its unit tests, each changed file under `host/tests/` its binary (a module or file with no tests of its own passes), the version lines a bump changes in a `Cargo.toml` or `Cargo.lock` nothing, and the whole workspace for what every test goes through (the manifests, `main.rs`, `host/tests/common/`, `vendor/`). A pass on a committed `host/` is recorded in the git folder by its `host/` tree, and the `pre-push` hook refuses a push whose `host/` tree has no passing record. A push that can't run them (a host that doesn't build on this computer) goes with `CODYNC_PUSH_UNTESTED='<why>' git push`, which prints the reason; the final gate still runs everything.
+The host's whole test suite runs in CI only on the final gate ([why](#the-host-tests-at-the-final-gate)), so before every push that changes `host/`, the writer commits and runs the tests of what the branch changed here: `python3 tools/host-tests.py` (`--print` shows the command without running it). It reads the branch's diff since `git merge-base origin/dev HEAD` and runs `cargo nextest` as CI does (`--profile ci`, in a home of its own): each changed crate under `host/crates/` whole, each changed top-level module of the host (`host/src/chat/…`, `host/src/hub.rs`) its unit tests, each changed file under `host/tests/` its binary (a module or file with no tests of its own passes), the version lines a bump changes in a `Cargo.toml` or `Cargo.lock` and an `AGENTS.md` nothing, and the whole workspace for what every test goes through (the manifests, `main.rs`, `host/tests/common/`, `vendor/`). A pass on a committed `host/` is recorded in the git folder by its `host/` tree, and the `pre-push` hook refuses a push whose `host/` tree has no passing record. A push that can't run them (a host that doesn't build on this computer) goes with `CODYNC_PUSH_UNTESTED='<why>' git push`, which prints the reason; the final gate still runs everything.
+
+**Decision (2026-12-22, the maintainer): a push whose host tests have waited more than 30 minutes for their turn goes without them**, with the same `CODYNC_PUSH_UNTESTED`, its reason naming the wait. Sessions that share a computer build one at a time, and with ten of them queued a turn took longer to come than the 60 minutes a review step has: #1453 and #1471 each lost two whole steps waiting. The push's own CI still checks formatting, clippy and, on a `fix:`, that its tests prove the fix, and nothing merges before the whole suite has passed at the final gate. A broken host test then shows only there, and costs one more pass of the outer loop (about 38 minutes, [the trade-off](#the-host-tests-at-the-final-gate)). With a shorter queue the tests run here first, as always.
 
 ## The outer loop: final gate
 
@@ -69,6 +71,7 @@ On a pull request into `dev`, each only when the pull request touches its paths:
 |---|---|---|---|
 | `Repository lint`, `Tool tests`, `Security scan`, `PR validation` | yes | from the round before (no new run) | 1 to 2 min |
 | `Release desktop` (desktop typecheck, lint, unit tests, `tr()` catalogs) | yes | from the round before | 2 min |
+| `UI screenshots` (the desktop's and Android's main screens before and after; a difference fails nothing: [how](ui-screenshots.md)) | yes | from the round before | desktop 2 min 38 s, Android 8 min 25 s (in parallel, [run](https://github.com/leepokai/Codync/actions/runs/51265245834)) |
 | `Android` (build, unit tests), `codync-cloud` | yes | from the round before | not measured |
 | `codync-host / lint` (formatting, clippy) | yes | from the round before | not measured yet |
 | `Prove` (a `fix:` pull request) | yes | from the round before | 7 min |
@@ -102,7 +105,7 @@ Each step is decided by a script or a CI job reading the head's state, never by 
 | Step | Decided by |
 |---|---|
 | A push waits until every check and reviewer is in | `tools/push-guard.py` (the `pre-push` hook), from `pr-gate.py`'s `busy()` on the pull request's head |
-| A push that changes `host/` ran its host tests | `tools/host-tests.py` (records a pass by the `host/` tree), checked by `tools/push-guard.py` |
+| A push that changes `host/` ran its host tests | `tools/host-tests.py` (records a pass by the `host/` tree), checked by `tools/push-guard.py`; `CODYNC_PUSH_UNTESTED` lets one through that can't run them or waited over 30 minutes to |
 | The inner loop is done | `tools/pr-gate.py` (`decide()`, exit 6 `final_due`): every fast check passed on the head, Greptile scored that head at its `min_score` or higher (or is [out of credits](clean-code.md#when-greptile-is-out-of-credits) where the gate allows that), Codex reported, every reviewer's finding answered and its thread resolved, `Prove` passed on a `fix:` pull request, no conflict, a valid title |
 | The label `ready-to-merge` goes on | `tools/pr-gate.py --final`, only on that `final_due` verdict. The after-code-change workflow passes `--final` once its loop has walked again and written the docs; the Codex skill runs it on exit 6 |
 | The slow jobs run now or wait | `.github/workflows/final-run.yml`: the label's `labeled` event runs them; any other event of the pull request defers them |

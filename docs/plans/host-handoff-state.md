@@ -205,8 +205,9 @@ actions(id TEXT PRIMARY KEY, bot TEXT, call TEXT UNIQUE, kind TEXT, version INTE
   compare-and-set, then the waiters are woken. It works after a restart, when no actor holds the card.
 - **The bridge waits across a restart.** The `codync-host mcp` bridge sends `callId` with every tool call. When the
   answer breaks off after the request went out, it asks `awaitAction {callId}` (which waits through a host that isn't
-  listening yet, as `host_call` does) and returns the row's result. Only when no row has that key does it fall back to
-  the unanswered text (`mcp/unanswered.rs`, #1195). `awaitAction` only reads, and only the row's own bot may read it.
+  listening yet, as `host_call` does; one still starting holds it until its API is ready, `api::startup`) and returns
+  the row's result. Only when no row has that key does it fall back to the unanswered text
+  (`mcp/unanswered.rs`, #1195). `awaitAction` only reads, and only the row's own bot may read it.
 - **Executing what was approved: prepare, approve, execute(payload).** The handler's locals die with a host, so each
   kind's payload carries everything its execution needs, and the result goes into the row; the live call and a
   restored one read the same result. Execution starts on the press, not in the waiting handler.

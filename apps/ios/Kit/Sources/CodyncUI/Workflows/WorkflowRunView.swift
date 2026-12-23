@@ -22,7 +22,7 @@ struct WorkflowRunView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Space.s16) {
                 if let run {
                     overview(run)
                     if let error {
@@ -42,7 +42,7 @@ struct WorkflowRunView: View {
                     Spinner()
                 }
             }
-            .padding(20)
+            .padding(Space.s20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Palette.background)
@@ -75,43 +75,43 @@ struct WorkflowRunView: View {
     }
 
     private func overview(_ run: WorkflowRunDetail) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack(alignment: .center, spacing: Space.s10) {
                 Text(subtitle(run))
                     .font(.subheadline)
                     .foregroundStyle(Palette.secondary)
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 RunMark(status: run.status)
             }
             if let fraction = progressFraction(run) {
                 RunProgress(fraction: fraction, status: run.status)
             }
         }
-        .padding(14)
+        .padding(Space.s14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
     }
 
     private func stepCard(_ step: WorkflowStep) -> some View {
         let open = expanded.contains(step.id)
         let inputOpen = expandedInput.contains(step.id)
         let live = step.status == "running" || step.status == "stopping"
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
+        return VStack(alignment: .leading, spacing: Space.s10) {
+            HStack(alignment: .center, spacing: Space.s10) {
                 Image(systemName: kindSymbol(step.kind))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Palette.text)
                     .frame(width: 32, height: 32)
-                    .background(Palette.background, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
                 Text(shownTitle(step))
                     .font(.body.weight(.medium))
                     .foregroundStyle(Palette.text)
                     .lineLimit(2)
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 RunStatusPill(status: step.status)
             }
             if step.status == "approval" {
-                HStack(spacing: 10) {
+                HStack(spacing: Space.s10) {
                     Button(L10n.tr("Approve")) { Task { await decide(step, approved: true) } }
                         .buttonStyle(.primary)
                     Button(L10n.tr("Reject")) { Task { await decide(step, approved: false) } }
@@ -139,19 +139,19 @@ struct WorkflowRunView: View {
                 if open { quote(output) }
             }
         }
-        .padding(14)
+        .padding(Space.s14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(live ? Palette.bubbleUser : Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(live ? Palette.bubbleUser : Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
     }
 
     private func disclosure(_ title: String, open: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 Text(title)
                     .font(.callout)
                     .foregroundStyle(Palette.secondary)
                     .lineLimit(2)
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Palette.tertiary)
@@ -168,8 +168,8 @@ struct WorkflowRunView: View {
             .foregroundStyle(Palette.text)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(Palette.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(Space.s12)
+            .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
     }
 
     private func outputLabel(_ step: WorkflowStep, open: Bool) -> String {
@@ -298,7 +298,7 @@ private struct RunStatusPill: View {
 
     var body: some View {
         let ink = RunTone.ink(status)
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             if let mark = RunTone.mark(status) {
                 Image(systemName: mark).font(.caption2.weight(.bold))
             }
@@ -307,8 +307,8 @@ private struct RunStatusPill: View {
                 .lineLimit(1)
         }
         .foregroundStyle(ink)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.horizontal, Space.s8)
+        .padding(.vertical, Space.s4)
         .background(ink.opacity(0.14), in: Capsule())
     }
 }
@@ -364,15 +364,15 @@ struct WorkflowRunsList: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Space.s4) {
                 if let error {
                     Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger)
                 }
                 ForEach(runs) { run in
                     Button { opened = WorkflowRunRoute(.run(run.id)) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Space.s2) {
                             Text(WorkflowCopy.runTitle(run.number)).foregroundStyle(Palette.text)
-                            HStack(spacing: 6) {
+                            HStack(spacing: Space.s6) {
                                 if let status = WorkflowCopy.status(run.status) {
                                     Text(L10n.tr(status))
                                 }
@@ -384,7 +384,7 @@ struct WorkflowRunsList: View {
                             .font(.caption)
                             .foregroundStyle(Palette.secondary)
                         }
-                        .padding(.vertical, 10)
+                        .padding(.vertical, Space.s10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                     }
@@ -396,10 +396,10 @@ struct WorkflowRunsList: View {
                         Task { await reload(before: (startedAt: last.startedAt, id: last.id)) }
                     }
                     .buttonStyle(.secondary)
-                    .padding(.top, 8)
+                    .padding(.top, Space.s8)
                 }
             }
-            .padding(20)
+            .padding(Space.s20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Palette.background)

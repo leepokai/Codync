@@ -16,7 +16,7 @@ struct Submission {
 pub fn tool() -> Value {
     json!({
         "name": "report_conclusion",
-        "description": "Only during your turn in a conversation (with another bot, a thread or someone outside): hand your own chat, or your thread, what it should know of this talk. It hears that once the talk is over; calling this again replaces what you handed before. It answers nobody here and ends nothing. It is kept with the conversation, where the other side reads it too, so leave out what is private to your own chat.",
+        "description": "Only during your turn in a conversation (with another bot, a thread or someone outside): hand your own chat, or your thread, what it should know of this talk. It hears that once the talk is over; calling this again adds to what you handed before. It answers nobody here and ends nothing. It is kept with the conversation, where the other side reads it too, so leave out what is private to your own chat.",
         "inputSchema": {
             "type": "object",
             "properties": {

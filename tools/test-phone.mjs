@@ -1,0 +1,49 @@
+// What a worktree sandbox's two test phones share (docs/guides/dev-app.md#worktree-sandboxes): the iPhone simulator
+// (ios-simulator.mjs) and the Android emulator (android-emulator.mjs) take the same commands and print the same things.
+// Each describes itself as a `phone`:
+//   kind, script, prefix              what it is called, the tool that runs it, what its device names start with
+//   problem()                         why this computer can't run it, else null
+//   exists(device), serialOf(device)  whether it was made; its adb serial or udid while it runs, else null
+//   start(device, { window })         boots it, made first when missing, and returns its serial once it has booted
+//                                     (the iPhone's also takes what its iOS runs with: startSimulator)
+//   stop(device), remove(device)      false when there was nothing to stop or delete
+// A `device` is the phone's own name for a sandbox's: the prefix, then the sandbox's name.
+import { realpathSync } from 'node:fs'
+import { basename, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { sandboxName } from '../apps/desktop/src/shared/dev-sandbox.ts'
+
+/** Whether `device` is a sandbox's: the phone's prefix, then one plain word (no separator, no `..`: an AVD's name is
+ * its files' too). Any other device is someone's own. */
+export function isOurs({ prefix }, device) {
+  return device.startsWith(prefix) && /^[A-Za-z0-9._-]+$/.test(device.slice(prefix.length)) && !device.includes('..')
+}
+
+export function mustBeOurs(phone, device) {
+  if (!isOurs(phone, device)) throw new Error(`${device} isn't a worktree ${phone.kind} (${phone.prefix}<name>).`)
+}
+
+async function answer(phone, command, device, options) {
+  switch (command) {
+    case 'start': return phone.start(device, options)
+    case 'serial': return phone.serialOf(device) ?? ''
+    case 'stop': return await phone.stop(device) ? `stopped ${device}` : `${device} isn't running`
+    case 'delete': return await phone.remove(device) ? `deleted ${device}` : `no ${device}`
+    default: throw new Error(`Usage: node ${phone.script} start|serial|stop|delete [sandbox name] [--window]`)
+  }
+}
+
+/** The command line of the phone's tool (`url` is its module): the named sandbox's device, by default this worktree's. */
+export async function phoneCommand(phone, url) {
+  if (!process.argv[1] || realpathSync(process.argv[1]) !== fileURLToPath(url)) return
+  const args = process.argv.slice(2)
+  const [command, sandbox = sandboxName(basename(resolve(import.meta.dirname, '..')))] = args.filter((a) => !a.startsWith('--'))
+  try {
+    const problem = phone.problem()
+    if (problem) throw new Error(problem)
+    console.log(await answer(phone, command, phone.prefix + sandbox, { window: args.includes('--window') }))
+  } catch (e) {
+    console.error(e.message)
+    process.exit(1)
+  }
+}

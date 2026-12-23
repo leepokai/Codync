@@ -745,6 +745,31 @@ mod tests {
         assert!(!shim::left_running(&hub.store, &fixture.actor.cfg.id), "the previous host's row is gone");
     }
 
+    /// The row keeps the agent's own command, so the host that takes it over knows the launch flag it runs with, and a bot
+    /// moved to another mode meanwhile gets another process for it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_kept_agent_keeps_its_launch_mode() {
+        use crate::agent::bot::test_support::{SID, turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-adopt-launch-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("adopt-launch", &dir, None, false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, Some(true)).await;
+        let actor = &mut fixture.actor;
+        let mut conn = actor.conn.take().expect("connected");
+        conn.loaded.insert(SID.to_owned(), Instant::now());
+        let kept = actor.kept(&conn, dir.join("unused.sock"), 0).expect("an idle agent in the bot's session");
+        let Conn { acp, rx, .. } = conn;
+        actor.restore_conn(Conn::new(acp, rx, kept.init.clone(), &kept.command), &kept);
+
+        actor.enforce_turn_turbo_boundary().await;
+        assert!(actor.conn.as_ref().is_some_and(|conn| conn.turbo), "launched in Turbo, which the bot still works in");
+        actor.cfg.mode = Some("default".into());
+        actor.enforce_turn_turbo_boundary().await;
+        assert!(actor.conn.is_none(), "its next turn starts another process");
+    }
+
     /// Text checkpointed into `Kept::seg` before it reached the chat entry is flushed when the restored segment closes,
     /// even if the agent sends no further chunks before finishing the turn.
     #[cfg(unix)]

@@ -449,7 +449,14 @@ mod tests {
     #[test]
     fn a_plan_whose_question_card_waits_needs_you_and_is_not_marked_open() {
         let hub = ended_plan(&[]);
-        hub.set_runtime(THREAD, |rt| rt.status = crate::hub::BotStatus::NeedsYou);
+        let data = crate::chat::decision::card(
+            "Which branch?",
+            &["main".into(), "dev".into()],
+            None,
+            crate::chat::decision::Answers::OptionsOnly,
+        );
+        // Its turn is over and its actor stopped with it, so no runtime says that it waits.
+        hub.add_entry(&Lane::main(THREAD), EntryKind::Notice, 1, &data).expect("a card");
         let cfg = hub.store.bot("b1").expect("read").expect("a bot").config;
         let row = &tasks::wire(&hub, &cfg)[0];
         assert_eq!(

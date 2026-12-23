@@ -515,9 +515,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             {
                 return Ok(ControlFlow::Break(json!({"entry": e})));
             }
-            // A thread is written to through its bot and task (`taskId`), never by its own id.
-            let row = hub.store.bot(bot)?.filter(|r| !r.deleted && !r.config.is_thread());
-            let row = row.ok_or_else(|| anyhow!("unknown bot"))?;
+            // A thread is written to through its bot and task (`taskId`), never by its own id: what a thread's card's
+            // own words did in older apps, counted so a later version shows whether any client still does.
+            let Some(row) = hub.store.bot(bot)?.filter(|r| !r.deleted) else { bail!("unknown bot") };
+            if row.config.is_thread() {
+                crate::analytics::capture(hub, crate::analytics::Event::ThreadMessageMisrouted, serde_json::Map::new());
+                bail!("unknown bot");
+            }
             // `replyTo`: the message of this chat it answers, and `replyPart` the text selected in it (`chat::replies`).
             let reply = match b["replyTo"].as_str().filter(|id| !id.is_empty()) {
                 Some(id) => Some(crate::chat::replies::quote(&hub.store, bot, id, b["replyPart"].as_str())?),
@@ -594,16 +598,23 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
             json!({})
         }
-        // A message of the user's waiting for its turn: handled now (`steer`) or taken back (`unqueue`).
+        // A message of the user's waiting for its turn: handled now (`steer`, also by the card it answers) or taken back
+        // (`unqueue`).
         "steer" | "unqueue" => {
             let (bot, entry_id) = (str_arg(&b, "botId")?, str_arg(&b, "entryId")?.to_owned());
             // `taskId`: the message waits in the thread of one of the bot's own tasks. The caller names the task,
             // never its thread.
             let thread = b["taskId"].as_str().map(|task| work::thread_of(hub, bot, task)).transpose()?;
-            if thread.is_none() && crate::store::is_side_id(bot) {
+            // *Send now* on a choice card whose answer waits: that answer, with whoever asked, wherever its card is.
+            let on_card =
+                if method == "steer" { crate::chat::decision::waiting_answer(&hub.store, &entry_id) } else { None };
+            if on_card.is_none() && thread.is_none() && crate::store::is_side_id(bot) {
                 bail!("unknown bot");
             }
-            let bot = thread.as_deref().unwrap_or(bot);
+            let (bot, entry_id) = match on_card {
+                Some(answer) => (answer.bot_id, answer.id),
+                None => (thread.unwrap_or_else(|| bot.to_owned()), entry_id),
+            };
             let queued = hub
                 .store
                 .entry(&entry_id)
@@ -612,7 +623,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 bail!("that message isn't waiting any more");
             }
             let cmd = if method == "steer" { Cmd::Steer { entry_id } } else { Cmd::Unqueue { entry_id } };
-            hub.send_cmd(bot, cmd)?;
+            hub.send_cmd(&bot, cmd)?;
             json!({})
         }
         // Edit on a queued message: it comes back for the message box, unless the agent has it (`refused`). The bot's

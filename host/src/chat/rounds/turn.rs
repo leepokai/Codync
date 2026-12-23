@@ -9,11 +9,11 @@ use crate::access::Level;
 use crate::agent::bot::{Cmd, NoticeStyle};
 use crate::analytics::{self, Event};
 use crate::chat::group::{self, Asked, GroupTurn, TurnKind, chats};
-use crate::chat::team::{self, BotReply, Hold, conversation};
+use crate::chat::team::{self, BotReply, Hold, conclusion, conversation};
 use crate::chat::work::{self, Report};
 use crate::hub::Hub;
 use crate::prompt::{NoteKind, note};
-use crate::store::rounds::{Back, Cause, Question, Reason, Running, Said, Via};
+use crate::store::rounds::{Back, Cause, Question, Reason, Reported, Running, Said, Via};
 use crate::store::{BotConfig, EntryKind, INTERRUPTED, Lane};
 use anyhow::{Result, anyhow};
 use serde_json::json;
@@ -33,6 +33,7 @@ impl Turn {
             round: 0,
             reads: vec![],
             owed: None,
+            reported: None,
             held: Level::Allow,
             begun: false,
         }
@@ -106,7 +107,7 @@ fn hand_over(hub: &Arc<Hub>, page: &str, token: u64, due: &Due, cut_off: bool) -
     let (chat, ..) = chats::sync(hub, page, &side)?;
     let turn = Turn { cut_off, ..Turn::new(due.why.clone(), due.question.clone(), token) };
     let (turn, ends) = turn.on(page, 0);
-    hub.send_cmd(&chat, Cmd::Group(turn))?;
+    hub.send_cmd(&chat, Cmd::Group(Box::new(turn)))?;
     Ok(ends)
 }
 
@@ -141,13 +142,20 @@ fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
     }
 }
 
-/// Answers `side`'s fork on `page` won't read go to its chat, unless they are held: the page shows them.
+/// Answers `side`'s fork on `page` won't read go to its chat: one held below Allow as a conclusion at its level, since
+/// the chat itself is never held.
 fn home_with_answers(hub: &Hub, page: &str, side: &str, question: Option<&str>) {
     let Ok(open) = hub.store.open_questions() else { return };
     let unread = ask::to_read(&hub.rounds.locked(), &open, side, page, question);
     for question in unread.iter().filter(|q| !q.waits()) {
         let reply = BotReply::of(hub, question, side);
-        if reply.hold().access().is_ceiling() || hub.send_cmd(side, Cmd::BotReply(reply)).is_err() {
+        let over = if reply.hold().access().is_ceiling() {
+            conclusion::answer_home(hub, side, page, &reply)
+        } else {
+            // A chat that took it says so as its turn on it begins.
+            hub.send_cmd(side, Cmd::BotReply(reply)).is_err()
+        };
+        if over {
             ask::heard(hub, std::slice::from_ref(&question.id), &[]);
         }
     }
@@ -163,7 +171,7 @@ fn reports(hub: &Hub, side: &str, tasks: &[String]) -> Vec<Report> {
 fn hand_home(hub: &Hub, side: &str, page: &str, question: Option<&str>, reports: &[Report]) {
     for report in reports {
         group::speak::ended_line(hub, side, page, report);
-        if team::conclusion::report_home(hub, side, Some(page), report) {
+        if conclusion::report_home(hub, side, Some(page), report) {
             work::reported(hub, side, std::slice::from_ref(&report.task));
         }
     }
@@ -234,15 +242,9 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             let replies: Vec<BotReply> = read.iter().map(|q| BotReply::of(hub, q, side)).collect();
             let hops = replies.iter().map(BotReply::hops).max().unwrap_or(0);
             let brings = replies.iter().fold(Hold::FREE, |hold, reply| hold.joined(reply.hold().of_answer()));
-            // What a home asked about its thread's finished work is its to hear, whether its fork hands it on or not,
-            // unless that was for somebody else.
-            let finished = read.iter().zip(&replies);
-            let finished = finished.filter(|(q, _)| question.is_none() && q.via == Via::Finished && !q.waits());
-            let (answers, level) = finished.fold((Vec::new(), Level::Allow), |(mut words, level), (q, reply)| {
-                words.push(reply.original().to_owned());
-                (words, level.min(q.held))
-            });
-            of.owed = Said::of(answers.join("\n\n"), level, hops);
+            if question.is_none() {
+                of.owed = asked_at_home(&read, &replies, hops);
+            }
             (opening::Lead::Answers { replies, question }, hops, brings)
         }
         Why::Reports(tasks) => {
@@ -252,6 +254,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             }
             let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
             let brings = reports.iter().fold(Hold::FREE, |hold, r| hold.joined(Hold::message(r.access())));
+            of.reported = reports.last().map(|r| Reported { title: r.title.clone(), failed: r.failed() });
             // Whoever asked for the work hears what came of it; else its home does, whatever its fork hands on.
             if question.is_none() {
                 of.owed = Said::of(came(&reports), strictest(&reports), hops);
@@ -319,7 +322,7 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
         ..Running::of(of.why.cause(), of.question.clone(), turn.asked.hops)
     };
     let (level, shown, cut) = (of.held, turn.shown, of.cut_off);
-    let owed = of.owed.take();
+    let (owed, reported) = (of.owed.take(), of.reported.take());
     let (round, asked, reads) = (of.round, of.question.clone().filter(|_| of.why == Why::Question), of.reads.clone());
     let _pages = hub.rounds.locked();
     let saved = hub.change_rounds(|c| {
@@ -332,6 +335,9 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
             state.turn = Some(running);
             if let Some(owed) = owed {
                 state.owed = Some(owed.after(state.owed.take()));
+            }
+            if reported.is_some() {
+                state.reported = reported;
             }
         })?;
         if let Some(mut question) = asked.map(|id| c.question(&id)).transpose()?.flatten().filter(Question::waits) {
@@ -396,7 +402,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         Fate::Over(end) => end.line(hub, question),
         Fate::Waits | Fate::UnderWay => None,
     });
-    let said = result.as_ref().ok().and_then(Option::clone).map(|text| team::conclusion::outward(&text));
+    let said = result.as_ref().ok().and_then(Option::clone).map(|text| conclusion::outward(&text));
     let saved = hub.change_rounds(|c| {
         c.side(page, of.round, side, |round, side| {
             let state = round.sides.entry(side.to_owned()).or_default();
@@ -534,15 +540,35 @@ pub fn rested(hub: &Hub, page: &str, side: &str) {
     }
 }
 
-/// What `reports` say, as they came.
+/// What the home asked itself, of `read` with `replies`, which it hears whether its fork hands it on or not: what its
+/// thread said of finished work as it came, another answer with what it answers.
+fn asked_at_home(read: &[Question], replies: &[BotReply], hops: u8) -> Option<Said> {
+    let (mut answers, mut level) = (Vec::new(), Level::Allow);
+    for (question, reply) in read.iter().zip(replies).filter(|(question, _)| !question.waits()) {
+        if question.via == Via::Finished {
+            answers.push(reply.original().to_owned());
+        } else if question.for_home {
+            answers.push(reply.words());
+        } else {
+            continue;
+        }
+        level = level.min(question.held);
+    }
+    Said::of(answers.join("\n\n"), level, hops)
+}
+
+/// What `reports` say, as they came: of a task that couldn't start again, that its earlier result stands.
 fn came(reports: &[Report]) -> String {
-    let words = reports.iter().map(|r| r.outcome.as_ref().unwrap_or_else(|why| why).as_str());
+    let words = reports.iter().map(|r| match &r.outcome {
+        Err(_) if r.stayed_done => work::report_words(r),
+        Ok(text) | Err(text) => text.clone(),
+    });
     words.filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
 }
 
 /// What `reports` come to by themselves: what they say, or why none of the work finished. None when they say nothing.
 fn came_to(reports: &[Report]) -> Option<std::result::Result<String, String>> {
-    let (words, finished) = (came(reports), reports.iter().any(|r| r.outcome.is_ok()));
+    let (words, finished) = (came(reports), !reports.iter().all(Report::failed));
     (!words.is_empty()).then_some(if finished { Ok(words) } else { Err(words) })
 }
 
@@ -568,7 +594,7 @@ impl Outcome<'_> {
         let original = came_to(self.reports);
         let text = match self.result {
             Err(error) if original.is_none() => return Fate::Over(self.failed(error)),
-            Ok(Some(text)) => Some(team::conclusion::outward(text)),
+            Ok(Some(text)) => Some(conclusion::outward(text)),
             Ok(None) | Err(_) => None,
         };
         if pages.live(open, question) {

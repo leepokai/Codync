@@ -56,11 +56,11 @@ struct MemoryInfoSheet: View {
             CardForm {
                 CardSection {
                     ForEach(points, id: \.title) { item in
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.s12) {
                             Image(systemName: item.icon)
                                 .foregroundStyle(Palette.secondary)
                                 .frame(width: 22)
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: Space.s2) {
                                 Text(L10n.tr(item.title))
                                 Text(L10n.tr(item.detail))
                                     .font(.footnote)

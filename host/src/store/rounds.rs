@@ -101,16 +101,36 @@ pub struct SideState {
     pub read: i64,
     /// Its turns so far.
     pub turns: u32,
-    /// What it last handed its home, which hears it once the round is over.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub said: Option<Said>,
+    /// What it handed its home, each time it did: the home hears all of it once the round is over.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub said: Vec<Said>,
     /// What its home is owed if it hands on nothing: a report's own words, or the answer to what the home asked. Not
     /// what somebody else asked for, which goes to them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owed: Option<Said>,
+    /// The newest report it read there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reported: Option<Reported>,
     /// The turn it is in, or what its agent still runs in the background after one ([`Cause::Background`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<Running>,
+}
+
+impl SideState {
+    /// What its home hears of the round: all its fork handed on, else what the home is owed.
+    pub fn for_home(&self) -> Option<Said> {
+        let said = self.said.iter().cloned().fold(None, |before, next| Some(next.after(before)));
+        said.or_else(|| self.owed.clone())
+    }
+}
+
+/// A report as a side read it: what its home hears goes by that task's name, and says when it didn't finish.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Reported {
+    pub title: String,
+    #[serde(default)]
+    pub failed: bool,
 }
 
 /// Words on their way to a side's home.
@@ -216,6 +236,9 @@ pub struct Question {
     /// Where it was asked from, whose fork there reads the answer; none: the asker's home did, or an outside party.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<Place>,
+    /// The asker's home did, but its answer is held, so the fork on its page reads that: the home is owed it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub for_home: bool,
     pub recipient: String,
     /// What whoever asked calls the recipient.
     pub name: String,
@@ -779,6 +802,7 @@ mod tests {
             entry: entry.into(),
             asker: "a".into(),
             from: None,
+            for_home: false,
             recipient: "b".into(),
             name: "Bo".into(),
             state: State::Waiting,

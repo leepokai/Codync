@@ -57,7 +57,7 @@ struct FilePreviewView: View {
     @ViewBuilder private var content: some View {
         switch preview.state {
         case .loading(let received):
-            VStack(spacing: 12) {
+            VStack(spacing: Space.s12) {
                 Spinner(size: 20)
                 Text(FileDownloadCard.detail(.downloading(received), size: file.size))
                     .font(.caption).foregroundStyle(Palette.secondary)
@@ -81,15 +81,15 @@ struct FilePreviewView: View {
     }
 
     private func notice(_ title: String, detail: String?, action: String, perform: @escaping () -> Void) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Space.s8) {
             Text(L10n.tr(title)).font(.headline).foregroundStyle(Palette.text)
             if let detail {
                 Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary).textSelection(.enabled)
             }
-            Button(L10n.tr(action), action: perform).buttonStyle(SecondaryButtonStyle()).padding(.top, 8)
+            Button(L10n.tr(action), action: perform).buttonStyle(SecondaryButtonStyle()).padding(.top, Space.s8)
         }
         .multilineTextAlignment(.center)
-        .padding(24)
+        .padding(Space.s24)
     }
 
     private func load() async {
@@ -139,9 +139,12 @@ private struct SourceText: UIViewRepresentable {
         view.backgroundColor = .clear
         view.textColor = UIColor(Palette.text)
         view.font = UIFontMetrics(forTextStyle: .footnote)
+            // design-value-ok: `.footnote` in monospace, which UIKit has no text style for
             .scaledFont(for: .monospacedSystemFont(ofSize: 13, weight: .regular))
         view.adjustsFontForContentSizeCategory = true
-        view.textContainerInset = UIEdgeInsets(top: 12, left: 11, bottom: 12, right: 11)
+        // The text container keeps some room of its own at each end of a line.
+        let side = Space.s16 - view.textContainer.lineFragmentPadding
+        view.textContainerInset = UIEdgeInsets(top: Space.s12, left: side, bottom: Space.s12, right: side)
         view.text = text
         return view
     }

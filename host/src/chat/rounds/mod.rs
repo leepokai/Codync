@@ -22,7 +22,7 @@ mod tests;
 
 #[cfg(test)]
 pub use ask::count_waiting;
-pub use ask::{Ask, End, ask, asked_of, end, gone, heard, task_over, waited, waits, work_over};
+pub use ask::{Ask, End, ask, asked_of, end, gone, heard, task_over, unheard, waited, waits, work_over};
 pub(crate) use ask::{answer, answering, end_after, refused, took, wait_over};
 pub use opening::PAGE;
 pub(crate) use restart::{CLOSED, RECIPIENT_GONE};
@@ -39,7 +39,7 @@ use crate::chat::group::{self, chats};
 use crate::chat::team::conversation;
 use crate::chat::work::Report;
 use crate::hub::Hub;
-use crate::store::rounds::{Cause, Question, Round, Said, USER};
+use crate::store::rounds::{Cause, Question, Reported, Round, Said, USER};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::anyhow;
 use serde_json::{Value, json};
@@ -174,6 +174,8 @@ pub struct Turn {
     reads: Vec<String>,
     /// What its home is owed of them if it hands on nothing.
     owed: Option<Said>,
+    /// The newest of the reports it reads.
+    reported: Option<Reported>,
     /// The strictest of what it reads there, which holds the rest of its round. The rules are no part of it: every
     /// turn reads them as they are then.
     held: Level,
@@ -217,15 +219,16 @@ impl Page {
         !self.running && self.due.is_empty() && self.speaking.is_empty() && self.busy.is_empty()
     }
 
-    /// Adds `due`, unless a turn that waits already covers it: the user's words a side hasn't read yet, answers to
-    /// the same question. Reports on work for the same question share one turn.
+    /// Adds `due`, unless a turn that waits already covers it: the same question, which may have come in while the host
+    /// took up what the last one left ([`restore`]), the user's words a side hasn't read yet, answers to the same
+    /// question. Reports on work for the same question share one turn.
     fn add(&mut self, due: Due) {
         for waiting in self.due.iter_mut().filter(|w| w.side == due.side && w.question == due.question) {
             match (&mut waiting.why, &due.why) {
                 // One the last host left read them already.
                 (Why::Reports(have), Why::Reports(more)) if more.iter().all(|task| have.contains(task)) => return,
                 _ if waiting.left.is_some() => {}
-                (Why::User, Why::User) | (Why::Answers, Why::Answers) => return,
+                (Why::Question, Why::Question) | (Why::User, Why::User) | (Why::Answers, Why::Answers) => return,
                 (Why::Reports(have), Why::Reports(more)) => {
                     have.extend(more.iter().filter(|task| !have.contains(task)).cloned().collect::<Vec<_>>());
                     return;

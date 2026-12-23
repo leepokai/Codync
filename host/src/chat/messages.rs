@@ -2,6 +2,7 @@
 
 use crate::agent::bot::Cmd;
 use crate::analytics;
+use crate::chat::decision::{self, Expiry};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::{Context, Result, anyhow};
@@ -90,14 +91,20 @@ pub fn left_queued(hub: &Hub) -> Vec<Entry> {
 
 /// At host start, once the bots' actors run: the messages [`left_queued`] read go to their bots again, oldest first,
 /// each behind whatever its bot takes over or resumes. One with no chat to run in (its bot gone, a thread whose task
-/// ended) is marked failed.
+/// ended) is marked failed, and a card it answered expires.
 pub fn hand_on_queued(hub: &Arc<Hub>, queued: Vec<Entry>) {
     for e in queued {
         let outcome = hand_on_again(hub, &e);
-        if !matches!(outcome, analytics::QueuedRestore::Sent) {
+        let lost = match outcome {
+            analytics::QueuedRestore::Sent => None,
+            analytics::QueuedRestore::TaskEnded => Some(Expiry::TaskEnded),
+            analytics::QueuedRestore::NoBot => Some(Expiry::Restart),
+        };
+        if let Some(why) = lost {
             let mut data = e.data.clone();
             data["status"] = "failed".into();
             hub.set_entry(&e.id, &data);
+            decision::unanswered(hub, &e, why);
         }
         analytics::queued_message_restored(hub, outcome);
     }

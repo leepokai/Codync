@@ -1,9 +1,9 @@
-/* The approval card in the chat, and the command and diff boxes it shares with the trace. */
+/* The approval card in the chat, and the command and diff boxes it shares with the working line's steps. */
 .permission-card {
   width: fit-content;
   min-width: min(100%, 300px);
   max-width: min(100%, 420px);
-  padding: 14px;
+  padding: var(--space-14);
   background: var(--bubble-agent);
   border-radius: var(--radius-xl);
 }
@@ -12,13 +12,13 @@
 .request-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   /* The hover fill hugs the line's words, not the whole column. */
   width: fit-content;
   max-width: calc(100% + 16px);
   min-height: 28px;
-  margin-inline: -8px;
-  padding: 4px 8px;
+  margin-inline: calc(-1 * var(--space-8));
+  padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-s);
   text-align: start;
   transition: background-color var(--hover);
@@ -33,13 +33,14 @@
   flex: 0 1 auto;
   min-width: 0;
 }
-/* How it ended, right after its name, the chevron beside it (never pushed to the far end). */
+/* How it ended, right after its name, the chevron beside it (never pushed to the far end); a long ending (a path) gives
+   way with an ellipsis, as the name does, so the chevron stays in the line. */
 .request-line-end {
-  padding-left: 4px;
+  padding-left: var(--space-4);
 }
 /* The run's own lines, under its line and tight together, each as wide as the run. */
 .request-run-list {
-  padding: 2px 0 0 20px;
+  padding: var(--space-2) 0 0 var(--space-20);
 }
 .request-run-list .chat-row,
 .request-run-list .chat-row.group-start {
@@ -48,7 +49,7 @@
 /* Under a run its lines sit as a list: one short line each. */
 .request-run-list .request-line {
   min-height: 24px;
-  padding-block: 2px;
+  padding-block: var(--space-2);
 }
 .request-run-list .agent-inset {
   padding-right: 0;
@@ -59,8 +60,8 @@
 /* The approval card, in the choice card's form: the question, where it runs with Details, the request, the answers. */
 /* The request, quoted in a well under the question, as the choice card's question is never boxed. */
 .approval-card .permission-card-title.selectable {
-  margin-top: 4px;
-  padding: 8px 10px;
+  margin-top: var(--space-4);
+  padding: var(--space-8) var(--space-10);
   line-height: 1.45;
   border-radius: var(--radius-s);
   background: var(--field);
@@ -75,8 +76,8 @@
 .param-rows {
   display: grid;
   grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
-  column-gap: 12px;
-  row-gap: 4px;
+  column-gap: var(--space-12);
+  row-gap: var(--space-4);
   margin: 0;
 }
 .param-row {
@@ -93,14 +94,14 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin: -3px -6px;
-  padding: 3px 6px;
+  gap: var(--space-4);
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-6));
+  padding: var(--space-4) var(--space-6);
   border-radius: var(--radius-xs);
   transition: background-color var(--hover);
 }
 .approval-card-details:hover {
-  background: rgba(var(--text-rgb), 0.06);
+  background: var(--field);
 }
 .approval-card-details:focus:not(:focus-visible),
 .request-line:focus:not(:focus-visible) {
@@ -127,15 +128,15 @@
 }
 /* The rows' fill reaches past the question's edge so their numbers line up under it. */
 .decision-options {
-  margin-inline: -8px;
+  margin-inline: calc(-1 * var(--space-8));
 }
 .decision-option {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   width: 100%;
   min-height: 36px;
-  padding: 4px 8px;
+  padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-s);
   text-align: start;
   transition: background var(--hover), opacity var(--fade);
@@ -174,7 +175,7 @@ button.decision-option:hover:not(:disabled),
 
 .code-box {
   background: var(--code-background);
-  border-radius: 8px;
+  border-radius: var(--radius-s);
   overflow: auto;
   max-height: 240px;
 }
@@ -183,9 +184,9 @@ button.decision-option:hover:not(:disabled),
 }
 .code-box-text {
   margin: 0;
-  padding: 8px;
+  padding: var(--space-8);
   font-family: var(--mono);
-  font-size: calc(10px * var(--scale));
+  font-size: var(--md-code);
   color: var(--text);
   width: max-content;
 }
@@ -200,7 +201,7 @@ button.decision-option:hover:not(:disabled),
 
 /* Under a message a thread put in the chat (ThreadLine): which task it comes from. */
 .message > .thread-line {
-  padding: 3px 2px 0;
+  padding: var(--space-4) var(--space-2) 0;
 }
 /* The run's line says how they all ended. */
 .request-run-list .request-line-end {
@@ -208,7 +209,7 @@ button.decision-option:hover:not(:disabled),
 }
 /* What a settled request asked with, under its line, where its name starts. */
 .request-detail {
-  padding: 2px 0 6px 20px;
+  padding: var(--space-2) 0 var(--space-6) var(--space-20);
 }
 /* A grant request's lines, one per grant it asks for, as the host wrote them. */
 .grant-card-lines {

@@ -20,9 +20,11 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Dp
@@ -43,6 +44,9 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.design.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/** What a row calls right before the reader opens or closes something in it: opened, it is read from its start. */
+internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
 
 /**
  * A conversation's scrolling list (iOS `ConversationList`): it opens at the newest message (then `onOpened`) and follows
@@ -84,12 +88,14 @@ import kotlinx.coroutines.launch
             if (follow.atEnd) clipRect(bottom = size.height - bottom.toPx()) { this@drawWithContent.drawContent() }
             else drawContent()
         }
-        if (refresh == null) LazyColumn(clipped, state = list, contentPadding = padding) { content(arrivals) }
-        else PullToRefresh(refresh, Modifier.fillMaxSize(), indicatorTop) {
-            LazyColumn(clipped, state = list, contentPadding = padding) { content(arrivals) }
+        CompositionLocalProvider(LocalRowWillToggle provides { follow.toggled = true }) {
+            if (refresh == null) LazyColumn(clipped, state = list, contentPadding = padding) { content(arrivals) }
+            else PullToRefresh(refresh, Modifier.fillMaxSize(), indicatorTop) {
+                LazyColumn(clipped, state = list, contentPadding = padding) { content(arrivals) }
+            }
         }
         // 10 above the composer, as on iOS: the list already keeps 8 under its last row.
-        JumpToLatest(!follow.following && newest != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 2.dp)) {
+        JumpToLatest(!follow.following && newest != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + Space.s2)) {
             follow.jumpBack()
             scope.launch { list.scrollToEnd(animated = true) }
         }
@@ -105,6 +111,8 @@ internal class Follow {
     var following by mutableStateOf(true)
     /** The reader's drag and its fling, until it settles: a new step never pulls it back down meanwhile. */
     var touched by mutableStateOf(false)
+    /** The reader just opened or closed something in a row: until the chat itself changes, the newest row resizing is that. */
+    var toggled = false
     /** A jump back down, until it reaches the end: what lies under the composer on the way shows as it scrolls past. */
     private var landing by mutableStateOf(false)
     val follows get() = following && !touched
@@ -165,7 +173,14 @@ internal class Follow {
             // it here made the rows jump up with no motion.
             val grew = size.first == newest
             newest = size.first
-            if (grew && follow.follows) list.scrollToEnd(animated = false)
+            when {
+                !grew || follow.touched -> {}
+                // What the reader opened is read from its row's start: longer than the room, the list stays there.
+                follow.following && follow.toggled && list.newestOutgrowsRoom() -> { follow.following = false; list.requestScrollToNewestStart() }
+                follow.following -> list.scrollToEnd(animated = false)
+                // Closed again, the list is back at its end.
+                follow.toggled && !list.canScrollForward -> follow.following = true
+            }
         }
     }
     // Rows loaded above (an opened chat's window replacing its preview: hundreds of them) land past where the list looks
@@ -176,6 +191,7 @@ internal class Follow {
     SideEffect { seen[0] = first; seen[1] = last }
     // A new message: glide down to it. Sending always brings the list back down, unless a drag holds it.
     LaunchedEffect(last, rev, working) {
+        follow.toggled = false
         if (sent && !follow.following && !follow.touched) follow.jumpBack()
         if (!follow.follows) return@LaunchedEffect
         // A frame first, so the new row is laid out and the glide knows how far it goes.
@@ -217,14 +233,19 @@ private fun LazyListState.requestScrollToEnd() {
     if (count > 0) requestScrollToItem(count - 1, Int.MAX_VALUE)
 }
 
+/** Whether the newest row is taller than what shows between the title and the composer. */
+private fun LazyListState.newestOutgrowsRoom() = layoutInfo.run { (visibleItemsInfo.lastOrNull()?.size ?: 0) > viewportEndOffset - afterContentPadding }
+
+/** The newest row's start comes to the top, unless it is past it already. */
+private fun LazyListState.requestScrollToNewestStart() {
+    layoutInfo.visibleItemsInfo.lastOrNull()?.takeIf { it.offset > 0 }?.let { requestScrollToItem(it.index) }
+}
+
 /** Scrolled away from the newest messages: a round button back down to them. */
 @Composable private fun JumpToLatest(visible: Boolean, modifier: Modifier, action: () -> Unit) {
     AnimatedVisibility(visible, modifier, enter = fadeIn(Motion.layout()) + scaleIn(Motion.layout(), initialScale = 0.8f),
         exit = fadeOut(Motion.layout()) + scaleOut(Motion.layout(), targetScale = 0.8f)) {
-        // iOS `frosted(in: Circle())`: grey over a blur, lifted by a soft shadow. Without the blur
-        // underneath (it sits in the content), the grey is nearly opaque so text behind can't show through.
-        val frosted = Color(if (LocalDark.current) 0xFF232323 else 0xFFF4F4F4).copy(alpha = 0.97f)
-        Box(Modifier.shadow(8.dp, CircleShape).background(frosted, CircleShape)) {
+        Box(Modifier.shadow(8.dp, CircleShape).background(Palette.surface, CircleShape)) {
             IconButton("Jump to latest", "arrow.down", action = action)
         }
     }

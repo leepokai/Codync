@@ -4,10 +4,11 @@ In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<her
 `TELL title|words[|now]` (passes words on to a thread), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
 `RECALL words` (looks back at the first task `recall_task` finds with them: its status, result, thread's steps and, while it works, phase). In a thread, the brief says what it does: `HOLD:<name>`
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
-`release-<name>` is there), `ASK` asks the user to
+`release-<name>` is there; `PERM_DENY`: it can be refused) and reports it `approved`, `refused` or, answered with no option, `dismissed`, `ASK` asks the user to
 choose, `SHARE` sends a file (`QUOTE`: quoting the chat message that added the task), `ARTIFACT` publishes one,
 `NEST` tries what a thread may not, `BOTQ:<bot id> <words>;` asks another bot (`send_message`, its result logged to `bot_messages.jsonl`), `CHATQ:<question>;` asks its chat (`ask_chat`, its result logged to `ask_chat.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
-one out (both once it is released), `REMOVE` deletes its folder once released (as a project's rules may ask of a
+one out (both once it is released), `HISTORY:<id>,<id>` written to a thread searches its history for "Report", then
+from each id (each result logged to `search_history.jsonl`), `REMOVE` deletes its folder once released (as a project's rules may ask of a
 worktree), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a command in a
 session of its own (its pid in `detached.pid`) that writes `detached-done` once `release-<name>` is there, and ends its
 turn while that command still runs: asked by the host for its report once that command ended, it reports, or (`AGAIN`
@@ -19,20 +20,21 @@ ends its turn; once `release-<name>` is there the workflow ends and the agent be
 (`AFTER:<seconds>` in the brief: it ends after that long; `GAP:<seconds>`: the agent's own turn begins that long
 after the workflow's end, as Claude's does once it has read the notice; `STOP`: the workflow is stopped instead, and no such turn
 follows; `LOST`: the same, the workflow lost (gone without an end); `JOIN`: the workflow ends as its
-turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command; `SHELL:<name>` reports another background command (`npm test`) that ends once `release-<name>` is there, after which the agent begins a turn by itself that reports (with `STOP`: it is stopped, and no such turn follows; asked by the host what came of it, it answers `Asked: it was stopped`); with `LATE` the server listens only once `release-serve` is there. `LOOP` makes the same tool call six
+turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command; `SHELL:<name>` reports another background command (`npm test`) that ends once `release-<name>` is there, after which the agent begins a turn by itself that reports (with `STOP`: it is stopped, no such turn follows, and asked by the host what came of it the agent answers `Asked: it was stopped`; `WOKEN:<name>`: that turn goes on until `release-<name>` is there); with `LATE` the server listens only once `release-serve` is there. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
 `CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
 A thread's question (`ask_chat`, each `CHATQ:` in a brief) the bot's side session answers with its reply,
 `Chat: <the question>`; `QUIET` in it: it passes, so no answer comes; `DECIDE`: it tries `request_decision` first
 (logged to `chat_decision.jsonl`) and answers that only the user can decide.
 A side of a conversation hands its own chat what its turns came to (`report_conclusion`), but not what goes to whoever
-asked: another bot, or a thread, whose report is still to come.
+asked, nor anything in a turn that goes on after a restart.
 The watchdog's turn in the chat answers `Watchdog: <why the task looks stuck>`, or `(pass)` for a task whose title
 has `PASS`.
 
 A routine run and another bot's request read the same words in the routine's instruction or the request, and also
 `SEND` (a message to the user), `PROGRESS` (saves the routine's progress note), `FOLLOW` (sets a follow-up) and
-`PASS` (nothing to tell); a request also `SHELL:<name>`.
+`PASS` (nothing to tell); a request also `SHELL:<name>`. With `REPORTS:<n>` in a request, each side hands its own chat
+`n` lines instead of its replies, also the side that was asked.
 
 What the chat passes on to a working task's thread is a turn of its own unless it joins the running one: it answers
 `Heard <the words>`.
@@ -119,6 +121,8 @@ left = {}
 output_lock = threading.Lock()
 cancel = threading.Event()
 permission = threading.Event()
+# The option picked for the approval it asked for; none when it was dismissed.
+picked = {}
 servers = []
 # The host asked for the work it runs in the background (`asyncTasks`).
 reports_tasks = False
@@ -441,23 +445,27 @@ def start_shell(session, words, title):
         return []
     send_updates(session, [
         {"sessionUpdate": "async_task_spawned", "asyncTaskId": "shell", "name": "npm test", "taskType": "shell"}])
-    threading.Thread(target=run_shell, daemon=True, args=(session, shell.group(1), title, "STOP" in words)).start()
+    threading.Thread(target=run_shell, daemon=True, args=(session, shell.group(1), title, words)).start()
     return ["the tests run"]
 
 
-def run_shell(session, name, title, stopped):
+def run_shell(session, name, title, brief):
     """The command `SHELL:<name>` started, detached as Claude Code runs one: it ends once `release-<name>` is there,
-    and the agent's own turn reports; `stopped`: it is stopped instead, and no such turn follows."""
+    and the agent's own turn reports, after holding on any `WOKEN:<name>` in `brief`; with `STOP` there it is stopped
+    instead, and no such turn follows."""
     wait = f'while [ ! -e release-{name} ]; do sleep 0.05; done'
     subprocess.Popen(["/bin/sh", "-c", wait], start_new_session=True, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
-    if stopped:
+    if "STOP" in brief:
         send_updates(session, [{"sessionUpdate": "async_task_state_update", "asyncTaskId": "shell", "state": "stopped"}])
         return
     send_updates(session, [
         {"sessionUpdate": "async_task_state_update", "asyncTaskId": "shell", "state": "completed"},
         {"sessionUpdate": "async_task_spawned", "asyncTaskId": "turn-2", "name": "Claude is working",
          "taskType": "turn", "description": 'Background command "npm test" completed'},
+    ])
+    hold(brief, "WOKEN")
+    send_updates(session, [
         {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"Report {title}: the tests passed"}},
         {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn-2", "state": "completed"},
     ])
@@ -497,13 +505,16 @@ def ask_permission(session, text, notes):
         options = [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}]
         if "PERM_ALWAYS" in text:
             options.append({"optionId": "always", "name": "Always allow", "kind": "allow_always"})
+        if "PERM_DENY" in text:
+            options.append({"optionId": "deny", "name": "Deny", "kind": "reject_once"})
         send({"id": "permission", "method": "session/request_permission", "params": {
             "sessionId": session, "toolCall": {"toolCallId": "edit", "title": "Run the tests"},
             "options": options,
         }})
         while not cancel.is_set() and not permission.wait(0.01):
             pass
-        notes.append("approved")
+        option = picked.get("option")
+        notes.append("refused" if option == "deny" else "approved" if option else "dismissed")
 
 
 def hooks():
@@ -540,6 +551,11 @@ def thread(text, session):
     relayed = first(text, "passed_on")
     if relayed:
         notes.append("Heard " + relayed.lines()[0])
+    history = re.search(r"HISTORY:(\S+),(\S+)", joined_words)
+    if history:
+        for arguments in ({"query": "Report"}, {"from": history.group(1)}, {"from": history.group(2)}):
+            log("search_history.jsonl", {"arguments": arguments, "result": server_tool("memory", "search_history", arguments)})
+        notes.append("searched")
     if any("ASK" in word for word in words):
         notes.append(ask())
     if any("HOOKS" in word for word in words):
@@ -579,6 +595,8 @@ def settled(text, session):
         return "Report after the stop"
     if "Nothing of yours runs" in text:
         return "Report at the idle stop"
+    if "no answer is coming" in text:
+        return "Report without an answer"
     if "has ended" in text and "The work you ran in the background" in text:
         return "Report after the work ended"
     if left.get("mute"):
@@ -742,22 +760,28 @@ def prompt(request):
         running -= 1
 
 
-# What each side of a conversation said in its round: it hands on all of it, as an agent that has its session would. A
-# session is one from the turn that told it how to hand something on; each round has sessions of its own.
-rounds = {}
+# The sessions of conversations' sides, each from the turn that told it how to hand something on. Every round has sessions
+# of its own.
+sides = set()
 
 
 def hand_on(text, session, reply):
-    """A side of a conversation hands its own chat what this turn came to, unless that goes to whoever asked."""
+    """A side of a conversation hands its own chat what this turn came to, unless that goes to whoever asked. Only this
+    turn's words: what the ones before it handed on is the host's to bring along."""
     if "with report_conclusion" in text:
-        rounds.setdefault(session, [])
-    # A turn whose words say so (`AWAIT:sideanswer`) hands on nothing; one asked for its status did already.
+        sides.add(session)
+    # A turn whose words say so (`AWAIT:sideanswer`) hands on nothing, nor does one that goes on after a restart; one asked
+    # for its status did already.
     quiet = not reply or reply == "(pass)" or reply.startswith("Heard thread: status please")
-    asked = has(text, "bot_request") or has(text, "thread_question") or "goes to them as your answer" in text
-    if session not in rounds or quiet or asked or "AWAIT:sideanswer" in text:
+    if session not in sides or quiet or "AWAIT:sideanswer" in text or note(text, "restart") is not None:
         return
-    rounds[session].append(reply)
-    chat_tool("report_conclusion", {"text": "\n\n".join(rounds[session]), "topic": "Review"})
+    lines = re.search(r"REPORTS:(\d+)", text)
+    asked = has(text, "bot_request") or has(text, "thread_question") or "goes to them as your answer" in text
+    if lines:
+        reply = "\n\n".join(f"Report line {i + 1}: nothing blocks the release." for i in range(int(lines.group(1))))
+    elif asked:
+        return
+    chat_tool("report_conclusion", {"text": reply, "topic": "Review"})
 
 
 def respond(request):
@@ -843,6 +867,7 @@ for line in sys.stdin:
     elif method == "session/cancel":
         cancel.set()
     elif message.get("id") == "permission" and method is None:
+        picked["option"] = message.get("result", {}).get("outcome", {}).get("optionId")
         permission.set()
     elif str(message.get("id", "")).startswith("plan-perm-") and method is None:
         plan_answers[message["id"]] = message.get("result", {}).get("outcome", {})

@@ -2,7 +2,7 @@
 //! turn left running in the background (#634), or an answer it waits for (its card's, its chat's).
 
 use super::Actor;
-use crate::chat::work::Outcome;
+use crate::chat::work::{self, Outcome, SettleWhy};
 
 /// Why a thread's task goes on past its turn's end: the messages of a turn that failed for a sign-in, held or sent
 /// again, what the turn left running in the background, or the answer to its open question.
@@ -16,7 +16,8 @@ pub(super) enum Held {
     /// folder (`market::folder_trust`).
     FolderTrust { name: String, backend: String },
     /// The turn ended while work it started in the background still ran: a message from the host asks the thread to
-    /// wait for it and report then, or one the user wrote takes the turn first (`work::finished`, #634).
+    /// wait for it and report then, or one the user wrote takes the turn first (`work::finished`, #634). Also once the
+    /// host asked for the report the turn's end owes (`work::settle`).
     Background,
     /// Every agent of its chain rests: its messages go out again at `at` (ms), when the first one recovers
     /// (`fallback::resend`), unless the user cancels it.
@@ -48,9 +49,11 @@ impl Held {
 
 impl Actor {
     /// The turn is over: a thread's task ends with `outcome` (its last message is its report to its bot), unless it
-    /// goes on past a sign-in (its message held for one, or sent again) or waits on what it left running in the
-    /// background, which this returns. The bot's own turns always end.
+    /// goes on past a sign-in (its message held for one, or sent again), waits on what it left running in the
+    /// background, or is told that no answer comes to the question it asked (`asked_in_vain`), which this returns. The
+    /// bot's own turns always end.
     pub(super) fn end_task(&mut self, outcome: impl FnOnce() -> Outcome) -> Option<Held> {
+        let asked_in_vain = std::mem::take(&mut self.asked_in_vain);
         let held = self.relay.held.take().filter(|_| self.cfg.is_thread());
         if held.is_some() {
             return held;
@@ -58,6 +61,12 @@ impl Actor {
         let outcome = outcome();
         if let Some(waits) = self.waits_for_answer(&outcome) {
             return Some(waits);
+        }
+        if asked_in_vain
+            && matches!(outcome, Outcome::Done(_))
+            && work::settle(&self.hub, &self.cfg, SettleWhy::QuestionTakenBack)
+        {
+            return Some(Held::Background);
         }
         self.turn_over(outcome).then_some(Held::Background)
     }

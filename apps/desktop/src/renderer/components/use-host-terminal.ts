@@ -11,14 +11,15 @@ import { useDark } from '../lib/theme'
 import { useStore } from '../store/context'
 
 const openLink = (uri: string) => {
-  if (/^https?:/i.test(uri)) window.codync.app.openExternal(uri)
+  if (/^https?:/i.test(uri)) void window.codync.app.openExternal(uri)
 }
 
 /** The app's own colors: no ground of its own (the page shows through), the ink as text and cursor. */
 function appTheme() {
   const css = getComputedStyle(document.documentElement)
-  const ink = css.getPropertyValue('--text').trim()
-  return { background: 'rgba(0, 0, 0, 0)', foreground: ink, cursor: ink, cursorAccent: css.getPropertyValue('--background').trim(), selectionBackground: `rgba(${css.getPropertyValue('--text-rgb').trim()}, 0.2)` }
+  const token = (name: string) => css.getPropertyValue(name).trim()
+  const ink = token('--text')
+  return { background: 'rgba(0, 0, 0, 0)', foreground: ink, cursor: ink, cursorAccent: token('--background'), selectionBackground: token('--selection') }
 }
 
 /** A terminal on the computer, drawn in `surface`: `open` starts it (or finds the one running) and answers its id. */

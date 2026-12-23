@@ -584,6 +584,7 @@ fn told(
         ended: if args["resume"] == true { Ended::Reopen } else { Ended::Refuse },
         hold: Hold::FREE,
         question,
+        answers: None,
     };
     let to = tell::tell(hub, bot, id, &words)?;
     Ok((id.to_owned(), to))

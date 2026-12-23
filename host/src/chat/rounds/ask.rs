@@ -98,6 +98,7 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
             entry,
             asker: ask.from.id().to_owned(),
             from,
+            for_home: false,
             recipient: ask.to.id().to_owned(),
             name: ask.name.to_owned(),
             state: State::Waiting,
@@ -328,9 +329,11 @@ pub(super) fn tell(hub: &Hub, question: &Question) {
         Back::Thread(asker) => {
             let reply = BotReply::of(hub, question, &asker.bot_id);
             let (words, here) = (reply.words(), reply.is_from_here());
-            let took = hub.me().is_some_and(|hub| {
-                thread_reply::answer(&hub, asker, &question.id, &words, reply.hops(), reply.hold(), here)
-            });
+            // The page has the question and its answer, not that no answer comes.
+            let message = (!reply.is_closed()).then_some(question.entry.as_str());
+            let (hops, hold) = (reply.hops(), reply.hold());
+            let answer = thread_reply::Answer { asked: &question.id, message, text: &words, hops, hold, here };
+            let took = hub.me().is_some_and(|hub| thread_reply::answer(&hub, asker, &answer));
             // A sibling's answer is the thread's alone: one it can't take any more goes nowhere else.
             if took || question.via == Via::ToThread {
                 heard(hub, std::slice::from_ref(&question.id), &[]);
@@ -353,7 +356,7 @@ pub(super) fn tell(hub: &Hub, question: &Question) {
 
 /// `bot` asked `question`: its fork where it asked reads how that ended, or its chat. The chat is never held
 /// (docs/features/conversations.md#the-private-chat-is-never-held): an answer from a side below Allow is read by its
-/// fork on the question's own page instead.
+/// fork on the question's own page instead, or, on a page of its thread's, comes home as a conclusion at that level.
 fn to_bot(hub: &Hub, bot: &str, question: &Question) {
     let done = || heard(hub, std::slice::from_ref(&question.id), &[]);
     // A deleted bot has nobody to hear it; the page shows it.
@@ -376,7 +379,7 @@ fn to_bot(hub: &Hub, bot: &str, question: &Question) {
     if reply.hold().access().is_ceiling() {
         if chats::member_of(hub, &question.page, bot) {
             to_fork(hub, bot, &question.page, question, reply.hold());
-        } else {
+        } else if team::conclusion::answer_home(hub, bot, &question.page, &reply) {
             done();
         }
     } else if let Err(error) = hub.send_cmd(bot, Cmd::BotReply(reply)) {
@@ -391,11 +394,12 @@ fn to_fork(hub: &Hub, bot: &str, page: &str, question: &Question, hold: Hold) {
     let mut pages = hub.rounds.locked();
     let asked = hub.change_rounds(|c| {
         let (round, opened) = c.join(page, &question.recipient, Level::of(hold.without_row()), c.last_seq(page)?)?;
-        // Asked from the chat, which doesn't read it: from here on it was asked here.
+        // Asked from the chat, which doesn't read it: from here on it was asked here, for that chat.
         if question.from.is_none()
             && let Some(mut kept) = c.question(&question.id)?
         {
             kept.from = Some(Place { page: page.to_owned(), round: round.n });
+            kept.for_home = true;
             c.save(&kept)?;
         }
         Ok((c.open_questions()?, opened.then_some(round)))
@@ -463,6 +467,11 @@ pub fn heard(hub: &Hub, questions: &[String], put: &[Put]) {
     if let Err(error) = saved {
         crate::analytics::errors::host_error!(hub, "couldn't note an answer was heard", error: &error);
     }
+}
+
+/// Whether whoever asked question `id` still has to read how it ended.
+pub fn unheard(hub: &Hub, id: &str) -> bool {
+    hub.store.question(id).ok().flatten().is_none_or(|question| !question.heard)
 }
 
 /// Whoever asked `question` read how it ended, or that it is under way.

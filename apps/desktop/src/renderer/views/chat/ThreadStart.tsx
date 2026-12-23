@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AUTO_MODE } from '@shared/agent-mode'
 import { plainLogin } from '@shared/fallbacks'
 import { folderName, type Bot } from '@shared/models'
@@ -8,6 +8,7 @@ import { BotAvatar, NoBotAvatar } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
 import type { MenuItem } from '../../components/Menu'
 import { Sheet } from '../../components/Overlay'
+import { PageFrame } from '../../components/PageFrame'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { refKey, sameRef, type BotRef } from '../../lib/bot-ref'
@@ -21,7 +22,7 @@ import { RemoteFolderPicker } from './RemoteFolderPicker'
 import { useAgentModels } from '../bots/agent-models'
 import { lastPathComponent } from '../bots/drafts'
 import { FolderPicker } from '../bots/FolderPicker'
-import { ChatLog, useDockHeight } from './ChatLog'
+import { ChatLog } from './ChatLog'
 import { Composer } from './Composer'
 import { ModelPicker } from '../bots/ModelPicker'
 import { readySeats } from '../bots/seats'
@@ -102,9 +103,6 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
     backends: store.hello?.backends ?? [], on: { backend, loginProfile }, tr, profiles: logins,
     pick: (b, id) => change({ backend: b.id, ...(logins ? { loginProfile: id ?? '' } : {}), ...(b.id === backend ? {} : { model: undefined, approval: undefined }) }),
   })
-  const root = useRef<HTMLDivElement>(null)
-  const dock = useRef<HTMLDivElement>(null)
-  useDockHeight(root, dock)
 
   const many = new Set(bots.map((r) => r.ref.computerId)).size > 1
   const plainOn = store.startsThreadsWithoutBot
@@ -203,7 +201,22 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   const draftKey = bot ? `${bot.id}/thread/new` : `${of.ref.computerId}/thread/new`
   return (
     <div className="chat-view thread-chat new-thread">
-      <div className="conversation" ref={root}>
+      <PageFrame className="conversation" composer={<>
+          {/* What it runs on, in the box's row as in a bot's chat: who it is with first (with one bot and no other way
+              there is nothing to choose). */}
+          <Composer key={refKey(of.ref) + (bot ? '' : '/plain')} botId={bot?.id ?? ''} thread={{ draftKey, placeholder: placeholder ?? tr('What should it work on?'), working: false, files: store.startsThreadsWithFiles, keepFiles: `thread/new/${base?.workflow ?? ''}`, send, controls: <>
+            <Option title="Choose a bot" items={others} search={bots.length > 8 ? 'Search bots' : undefined} disabled={bots.length + (plainOn ? 1 : 0) < 2} leading={bot ? <BotAvatar bot={bot} size={16} animated={false} /> : <NoBotAvatar size={16} />} label={bot ? bot.name : tr('No bot')} strong />
+            {bot ? null : <Option title="Computer" items={computerItems} disabled={computers.length < 2} leading={<Icon name="desktopcomputer" size={11} />} label={store.hostName} />}
+            <Option title="Workspace" items={folders} leading={<Icon name={remote ? 'desktopcomputer' : 'folder'} size={11} />} label={remote ? `${remote.computer}:${lastPathComponent(remote.path)}` : setup.cwd ? (setup.cwd === bot?.cwd ? tr('Own folder') : lastPathComponent(setup.cwd)) : ownFolder} />
+            {placeOn ? <Option title="Worktree mode" items={places} leading={<Icon name="arrow.triangle.branch" size={11} />} label={tr(PLACES.find((p) => p.id === place)?.label ?? 'Side by side')} /> : null}
+            {/* The agent and its login are in the panel's rail; another agent starts from its own defaults. */}
+            <ModelPicker
+              backend={backend} model={model} models={models} set={(m) => change({ model: m })} modes={ways} seats={seats}
+            />
+          </> }} />
+          {failed ? <Text as="div" size="caption" tone="danger" className="thread-start-failed" role="alert">{failed}</Text> : null}
+        </>}
+      >
         <ChatLog
           items={[]}
           fresh={() => []}
@@ -219,23 +232,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
             </div>
           }
         />
-        <div className="composer-dock" ref={dock}>
-          <div className="scroll-edge bottom composer-fade" />
-          {/* What it runs on, in the box's row as in a bot's chat: who it is with first (with one bot and no other way
-              there is nothing to choose). */}
-          <Composer key={refKey(of.ref) + (bot ? '' : '/plain')} botId={bot?.id ?? ''} thread={{ draftKey, placeholder: placeholder ?? tr('What should it work on?'), working: false, files: store.startsThreadsWithFiles, keepFiles: `thread/new/${base?.workflow ?? ''}`, send, controls: <>
-            <Option title="Choose a bot" items={others} search={bots.length > 8 ? 'Search bots' : undefined} disabled={bots.length + (plainOn ? 1 : 0) < 2} leading={bot ? <BotAvatar bot={bot} size={16} animated={false} /> : <NoBotAvatar size={16} />} label={bot ? bot.name : tr('No bot')} strong />
-            {bot ? null : <Option title="Computer" items={computerItems} disabled={computers.length < 2} leading={<Icon name="desktopcomputer" size={11} />} label={store.hostName} />}
-            <Option title="Workspace" items={folders} leading={<Icon name={remote ? 'desktopcomputer' : 'folder'} size={11} />} label={remote ? `${remote.computer}:${lastPathComponent(remote.path)}` : setup.cwd ? (setup.cwd === bot?.cwd ? tr('Own folder') : lastPathComponent(setup.cwd)) : ownFolder} />
-            {placeOn ? <Option title="Worktree mode" items={places} leading={<Icon name="arrow.triangle.branch" size={11} />} label={tr(PLACES.find((p) => p.id === place)?.label ?? 'Side by side')} /> : null}
-            {/* The agent and its login are in the panel's rail; another agent starts from its own defaults. */}
-            <ModelPicker
-              backend={backend} model={model} models={models} set={(m) => change({ model: m })} modes={ways} seats={seats}
-            />
-          </> }} />
-          {failed ? <Text as="div" size="caption" tone="danger" className="thread-start-failed" role="alert">{failed}</Text> : null}
-        </div>
-      </div>
+      </PageFrame>
       <Sheet open={browsing && !!remote && !!computersModel} onClose={() => setBrowsing(false)} width={460} height={520}>
         {remote && computersModel ? (
           <RemoteFolderPicker model={computersModel} computer={remote.computer} roots={remoteRoots} onPick={(path) => {

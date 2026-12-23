@@ -208,8 +208,10 @@ same record in four places:
 
 Decided 2026-12-22, the same on every client:
 
-- **The capsule stands alone.** It shows who, the topic, the state and the level, and no text of the conclusion. Tapping
-  it opens the page at that round.
+- **The capsule stands alone.** It shows who, the topic and the state, and no text of the conclusion. Tapping it opens the
+  page at that round.
+- **Allow is never written out.** It is the normal level: the capsule, a page's title and a card name only Auto and Ask,
+  which mean something is held back. Where a level is chosen, in settings, all of them stay.
 - **Up to three names fit in one capsule**, each with its own state. From four on it shows a count, such as 3/4. On a
   phone three are faces only, so the topic keeps its room.
 - **An outcome that comes later moves its capsule** to the newest spot. No second one appears.
@@ -352,7 +354,7 @@ lists without either (`notes`, `relayed`), and a stop doesn't say whose it was.
   thread's fork may only answer
 - **Words that go straight into a thread's session**: `now` and `intent` on `send_message`, `replace` on `steer_task`,
   and refusing new words while the user writes in that thread or while no thread is free
-- **Conclusions waiting for the round to settle**: replacing one, and waking a home for every one
+- **Conclusions waiting for the round to settle**: joining a round's into one, and waking a home for every one
 - **Rooms' own path**: the 60-turn rollover (`chats::MAX_TURNS`), three late turns (`rooms::MAX_LATE_TURNS`), one answer
   each after a member speaks up, dropping reports and follow-ups when the user writes, and refusing `send_message` to a
   bot in a group (`work::tools::acting_as`)
@@ -369,7 +371,7 @@ In [conversations](../features/conversations.md), until each part is built the p
 | Decided there | Becomes |
 |---|---|
 | A conclusion wakes its home, like a report ([conclusions](../features/conversations.md#conclusions)) | The fork decides; without `now` it waits quietly |
-| One submission per turn, handed on only at settlement | Each goes home at once |
+| What a side submitted goes home as one conclusion, once its round is over | Each goes home at once |
 | A question asked from a chat or a thread is answered there ([questions](../features/conversations.md#questions)) | The asker's fork reads it, on the page they share |
 | Ordinary rooms stay apart: @-mentions, 60-turn sessions, no conclusions | The same path as every page |
 | `MAX_LATE_TURNS`, `MAX_TURNS` stay ([round limits](../features/conversations.md#round-limits)) | Gone. The ten-minute wait stays |
@@ -418,6 +420,9 @@ replaces them.
 | Words to whoever asked, while something started for it still runs? | Count as "so far". Naming the question in `replyTo` answers it at once | A fork can report on the way without ending its question |
 | What an agent leaves running in the background? | Is part of its turn: the question waits and the round stays open, while the page goes on. If the agent says nothing once it ended, it is asked once | Only that session can tell what came of it |
 | What somebody else asked for? | Goes to them alone. A report or an answer goes home by itself only when nobody waits for it | One matter reaches a home one way |
+| A fork that hands something on more than once in a round? | Its home hears all of it as one conclusion, in order, at the strictest of those turns' levels. The same words again add nothing | Nothing it handed on is lost, and its home is woken once |
+| An answer below Allow to what a chat itself asked? | Its fork there reads it, and the chat hears what the fork hands on, else the answer as it came, framed at its level. That also holds when the fork's turn failed or never ran | A chat is never held, and the outcome always arrives |
+| What names a conclusion on finished work? | The newest of the reports its fork read, which also says whether that work failed. A task that stayed done because it couldn't be taken up again hasn't | It says what the task says |
 | An answer to something asked from a page the user stopped? | Stays where it was given | The user ended the talk that wanted it |
 | A turn that was cut off, when the rules changed? | Goes on under the rules as they are then | Rules are read at every turn |
 | A letter for a computer that is away? | Holds no round, is sent again by the next host, and ends after a day. An answer to another computer counts as heard once that computer has it | It has no turn to take here |
@@ -425,10 +430,10 @@ replaces them.
 
 **Until the later parts are built:**
 
-- A conclusion goes home once its round is over, and the last one a fork submitted counts, also when its turn failed or
-  the user stopped the round. Work holds no round, so a talk about a task and that task's report are two rounds, and a
-  home can hear of each: the forks' guidance keeps that to what the home needs. 2 makes them records it reads with its
-  next turn.
+- A conclusion goes home once its round is over: all a fork submitted there as one, also when its turn failed or the
+  user stopped the round. Work holds no round, so a talk about a task and that task's report are two rounds, and a home
+  can hear of each: the forks' guidance keeps that to what the home needs. 2 makes them records it reads with its next
+  turn.
 - What a finished thread's fork hands on stays in the record, since a conclusion doesn't take up ended work again.
 - The clients show `passed` as completed, and a question that was stopped or whose task ended as cancelled, until 2
   brings the one set of states.

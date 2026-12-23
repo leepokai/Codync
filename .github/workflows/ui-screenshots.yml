@@ -1,0 +1,179 @@
+name: UI screenshots
+
+# The apps' main screens, light and dark, before and after a pull request (docs/guides/ui-screenshots.md). A job per
+# platform draws both sides on one runner, on made-up data, and compares them; the comment job lists what changed on
+# the pull request, with a link to the page that shows both sides. A difference fails nothing, a screen that can no
+# longer be drawn does. The iPhone needs one of the account's few macOS runners, so only a release pull request pictures
+# it here, and dev's nightly run: into dev, the comment asks whoever runs the pull request for it. Defenses:
+# - the branch's code runs with a token that only reads and with no secret, so a fork's pull request runs it too;
+# - the job that may write checks out its script alone, runs nothing else of the branch's and reads the reports as data;
+#   a fork's pull request has no such job, and its report is on the run's page.
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - apps/android/**
+      - apps/desktop/**
+      - apps/ios/**
+      - apps/ios-screenshots/**
+      - docs/reference/fixtures/ui-story.json
+      - web/public/demo/desktop/symbols/**
+      - tools/ui-screenshots/**
+      - .github/workflows/ui-screenshots*.yml
+
+permissions: {}
+
+# A newer push to the same PR supersedes the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Which platforms have a changed file that a picture can show: the others have nothing to install or draw.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      platforms: ${{ steps.changed.outputs.platforms }}
+      ios: ${{ steps.changed.outputs.ios }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # The merge commit's parents: the base it is compared with, and the pull request's head.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - id: changed
+        run: node tools/ui-screenshots/changed.mjs --base HEAD^1 --head HEAD^2
+
+  desktop:
+    needs: plan
+    if: github.base_ref == 'dev' && contains(fromJSON(needs.plan.outputs.platforms), 'desktop')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.compare.outputs.report }}
+      page: ${{ steps.page.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install packages
+        working-directory: apps/desktop
+        run: npm ci --ignore-scripts
+      - id: compare
+        run: node tools/ui-screenshots/run.mjs desktop --base HEAD^1
+      # The page as it is, not zipped: a click on its link opens it in the browser.
+      - id: page
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: tools/ui-screenshots/out/desktop/desktop.html
+          archive: false
+          retention-days: 30
+      # What tools/ui-screenshots/post.mjs reads.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-screenshots-desktop
+          path: |
+            tools/ui-screenshots/out/desktop/report.json
+            tools/ui-screenshots/out/desktop/before
+            tools/ui-screenshots/out/desktop/after
+          compression-level: 0
+          retention-days: 30
+
+  android:
+    needs: plan
+    if: github.base_ref == 'dev' && contains(fromJSON(needs.plan.outputs.platforms), 'android')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.compare.outputs.report }}
+      page: ${{ steps.page.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # The app's build, as android.yml sets it up (why each step is so is said there).
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+      - run: sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Use Google's Maven Central mirror
+        run: install -D .github/gradle/maven-central-mirror.init.gradle ~/.gradle/init.d/maven-central-mirror.init.gradle
+      - id: compare
+        run: node tools/ui-screenshots/run.mjs android --base HEAD^1
+      - id: page
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: tools/ui-screenshots/out/android/android.html
+          archive: false
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-screenshots-android
+          path: |
+            tools/ui-screenshots/out/android/report.json
+            tools/ui-screenshots/out/android/before
+            tools/ui-screenshots/out/android/after
+          compression-level: 0
+          retention-days: 30
+
+  ios:
+    needs: plan
+    if: github.base_ref == 'main' && contains(fromJSON(needs.plan.outputs.platforms), 'ios')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ui-screenshots-ios.yml
+
+  comment:
+    needs: [plan, desktop, android, ios]
+    # A platform with nothing to draw is skipped; one that failed to draw leaves the comment as it was.
+    if: ${{ !cancelled() && !failure() && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            tools/ui-screenshots/comment.mjs
+            tools/ui-screenshots/report.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          DESKTOP_REPORT: ${{ needs.desktop.outputs.report }}
+          DESKTOP_PAGE: ${{ needs.desktop.outputs.page }}
+          ANDROID_REPORT: ${{ needs.android.outputs.report }}
+          ANDROID_PAGE: ${{ needs.android.outputs.page }}
+          IOS_REPORT: ${{ needs.ios.outputs.report }}
+          IOS_PAGE: ${{ needs.ios.outputs.page }}
+          IOS_ASKED: ${{ github.base_ref == 'dev' && needs.plan.outputs.ios || '' }}
+        run: node tools/ui-screenshots/comment.mjs

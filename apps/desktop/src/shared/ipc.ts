@@ -1,4 +1,4 @@
-import type { AnalyticsEvent, SignInEnd, SignInProvider } from './analytics'
+import type { AnalyticsEvent, SignInEnd, SignInProvider, TextMenuAction } from './analytics'
 import type { SharedFile } from './models'
 import type { SSHBridge } from './ssh'
 import type { ScreenAgentState } from './computer-access'
@@ -213,6 +213,18 @@ export type StreamStamp = { sentAt: number; awakeSince: number }
 /** One event's JSON from a stream, and its stamp when the main process passed it on. */
 export type StreamData = (line: string, stamp?: StreamStamp) => void
 
+/** The editing commands of a text field's menu. */
+export type TextEdit = Exclude<TextMenuAction, 'suggestion' | 'learn'>
+
+/** What a right-click in a text field found: where, the misspelled word under it ('' for none), and what can be done. */
+export interface TextMenuTarget {
+  x: number
+  y: number
+  misspelled: string
+  suggestions: string[]
+  can: Record<TextEdit, boolean>
+}
+
 export interface CodyncBridge {
   platform: 'darwin' | 'linux' | 'win32'
   appName: string
@@ -343,13 +355,22 @@ export interface CodyncBridge {
     finish(id: string): Promise<void>
     cancel(id: string): Promise<void>
   }
+  /** The right-click menu of the chat window's text fields (`main/text-menu.ts`). */
+  textMenu: {
+    onOpen(cb: (target: TextMenuTarget) => void): () => void
+    /** Runs in the field that has the focus. */
+    edit(command: TextEdit): void
+    /** Adds a word to the spelling dictionary: false when it wasn't taken. */
+    learn(word: string): Promise<boolean>
+  }
   app: {
     /** Whether someone is looking at this window (shown, and the computer in use), then each change. */
     attended(): Promise<boolean>
     onAttended(cb: (attended: boolean) => void): () => void
     /** Error tracking: an uncaught error in this window (shared/error-report.ts). */
     reportError(report: ErrorReport): void
-    openExternal(url: string): void
+    /** Opens a web or mail address (or macOS settings) in its app: false when it isn't one, or nothing opened it. */
+    openExternal(url: string): Promise<boolean>
     copy(text: string): void
     /** The remote screen keyboard took or lost focus: while it has it, shortcuts go to the other computer, not the menu. */
     remoteKeyboard(on: boolean): void

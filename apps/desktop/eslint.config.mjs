@@ -1,3 +1,4 @@
+import { designValues } from './tools/design-values-tsx.mjs'
 import { rendererControls } from './tools/renderer-controls.mjs'
 // Rules an agent would otherwise have to remember from CLAUDE.md. Each message says what to do instead.
 import { defineConfig } from 'eslint/config'
@@ -101,8 +102,14 @@ const elementScreenshot = {
   message: 'Use shoot(locator, path) from e2e/sandbox.ts: locator.screenshot() resizes the app to an element that does not fit the window, and a stuck capture leaves it that size for the next specs (docs/guides/test-stack.md#flaky-specs).',
 }
 
+// A picture of another size than the window has Chromium resize the page to it first.
+const clippedScreenshot = {
+  selector: "CallExpression[callee.property.name='screenshot'] Property[key.name='clip']",
+  message: 'Use shoot(locator, path) from e2e/sandbox.ts: a clip resizes the page to the part it shows, and a capture that then gets no frame never returns (docs/guides/test-stack.md#flaky-specs).',
+}
+
 export default defineConfig([
-  { ignores: ['out/**', 'dist/**', 'release/**', 'node_modules/**'] },
+  { ignores: ['out/**', 'dist/**', 'release/**', 'node_modules/**', 'test-results/**'] },
   {
     plugins: { local },
     rules: { 'local/disable-reason': 'error' },
@@ -120,7 +127,7 @@ export default defineConfig([
     languageOptions: { parser: tseslint.parser },
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     rules: {
-      'no-restricted-syntax': ['error', fixedSleep, elementScreenshot],
+      'no-restricted-syntax': ['error', fixedSleep, elementScreenshot, clippedScreenshot],
     },
   },
   {
@@ -139,6 +146,14 @@ export default defineConfig([
       'no-restricted-properties': ['error', ...rendererProperties],
       'no-restricted-syntax': ['error', ...rendererSyntax],
     },
+  },
+  {
+    // The design's values in the views, as Stylelint checks them in the stylesheets. The island is a drawing over the
+    // screen, sized to the camera housing it grows from; the demo's data is content, not styling.
+    files: ['src/renderer/**/*.tsx'],
+    ignores: ['src/renderer/views/island/**', 'src/renderer/demo/**'],
+    plugins: { design: { rules: { values: designValues } } },
+    rules: { 'design/values': 'error' },
   },
   {
     // A promise nobody awaits or catches ends as an unhandled rejection report: await it, return it, `.catch` it, or

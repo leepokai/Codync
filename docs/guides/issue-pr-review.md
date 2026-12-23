@@ -43,8 +43,11 @@ the [Prove check](test-stack.md#the-prove-check) reads the type: *PR validation*
 
 Every PR, the maintainer's own included, must fill in the template's *Validation* section: every checklist item of
 the template kept and ticked (an item that doesn't apply is ticked with "N/A: <why>"; *Notes* below it is optional). The *PR validation*
-check (`.github/workflows/pr-validation.yml` → `tools/pr-validation.py`, against the base branch's template) fails
-until it is; only bots' PRs are skipped. The same check fails a PR that adds an image or video outside the folders
+check (`.github/workflows/pr-validation.yml` → `tools/pr-validation.py`, against `main`'s template) fails
+until it is; only bots' PRs are skipped. Editing the title or description runs it again with no push: the newest run takes an
+older one's place (`concurrency`, by pull request), and it alone counts at the gate (`READS_TEXT` in `tools/pr-gate.py`), so a fixed
+description clears an older failure. `pull_request_target` runs `main`'s copy of the workflow and its script, so a change to
+either works from the next release; the gate runs from the checkout it is started in. The same check fails a PR that adds an image or video outside the folders
 that hold them on purpose (`tools/media-policy.json`: screenshots are uploaded to the PR description, [never
 committed](after-code-change.md#screenshots); README and doc figures go in `docs/images/`, as `docs/screenshots/` and `docs/reviews/` take no new ones), that changes a client's UI files (`UI_PATHS`: the iPhone app's views, widgets, share sheet and `CodyncUI`/`CodyncKit/Design`, Android's `app` and `design` modules, the desktop renderer but its host client, `host/src/tui/`, and the site's `web/app/components/`, `web/public/screens/` and `web/public/demo/`; test files never count) and ticks the *UI change* item with no image or video in the description (markdown or HTML image, a `github.com/user-attachments/` or `user-images.githubusercontent.com` link, or an image or video URL, outside comments and code; "N/A: <why>" on that item passes, when nothing visible changes or the [screenshot can't be uploaded](after-code-change.md#screenshots)), or whose description or added lines carry a secret-shaped string (MCP tokens, API keys, GitHub, Slack and AWS
 tokens, private keys; masked forms and lines marked `secret-scan: allow` pass, and the log names only the file, line and kind; test keys are generated at run time, never committed; a text file GitHub sends no diff for, such as a built bundle, gets a warning to check it by hand). Release PRs into `main` pass the same way (the `release-pr` workflow

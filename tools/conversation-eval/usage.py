@@ -5,8 +5,10 @@ Bots on real agents are given a long chat, then a small one asks each of them so
 their cache has expired. Every answer comes from a fork, so the forks' own model calls are what the talk costs. The
 last step has each chat answer the user itself, which shows whether it reads back what its cold fork wrote.
 
-Run it on a disposable host whose output goes to a file, and keep that host for `report`:
-    CODYNC_HOME=/tmp/eval-home host/target/debug/codync-host serve --port 19555 > /tmp/eval-host.log
+Run it on a disposable host whose output goes to a file, and keep that host for `report`. A development build on a home
+of its own condenses no resting chat unless it is told to run what a host does by itself:
+    CODYNC_HOME=/tmp/eval-home CODYNC_BUILT_IN_SCHEDULES=on host/target/debug/codync-host serve --port 19555 \
+        > /tmp/eval-host.log
     tools/conversation-eval/usage.py measure --home /tmp/eval-home --quiet 70
     tools/conversation-eval/usage.py report --home /tmp/eval-home --log /tmp/eval-host.log
 `measure` takes the quiet minutes and about fifteen more. What it did goes into <home>/usage.json step by step, so a run
@@ -102,9 +104,9 @@ def measure(args):
     backends = args.backends.split(",")
     names = []
     if "claude" in backends:
-        # Over 100k tokens a resting chat is condensed, unless the user turned that off.
+        # A long chat is condensed while it rests, unless the user turned that off.
         run.bot("Quill", "claude", idleCompaction=False)
-        run.bot("Quince", "claude")
+        run.bot("Quince", "claude", idleCompactionSize=args.condense_from)
         names += ["Quill", "Quince"]
     if "codex" in backends:
         run.bot("Cobalt", "codex")
@@ -184,6 +186,9 @@ def main():
     m.add_argument("--model", default="", help="the model of the Claude bots (default: the agent's own)")
     m.add_argument("--parts", type=int, default=6, help="how many parts each chat reads")
     m.add_argument("--tokens", type=int, default=18000, help="the tokens of a part")
+    m.add_argument("--condense-from", type=int, metavar="TOKENS",
+                   help="the size a resting chat is condensed from, 50000 at least (default: the one Codync recommends, "
+                        "about 100000): with a lower one, fewer and smaller parts are enough")
     m.add_argument("--quiet", type=float, default=70, help="minutes without a word before the cold round")
     m.set_defaults(run=measure)
     r = steps.add_parser("report")

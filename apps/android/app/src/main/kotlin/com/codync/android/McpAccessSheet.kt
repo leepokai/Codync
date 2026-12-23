@@ -8,7 +8,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.codync.android.core.McpApp
 import com.codync.android.core.fill
 import com.codync.android.design.*
@@ -53,8 +52,8 @@ import com.codync.android.design.*
 @Composable private fun McpAppRow(app: McpApp, busy: Boolean, revoke: () -> Unit) {
     val left = app.daysLeft()
     val until = if (left == 0) tr("Expired") else fill(tr("Expires in {count} days"), mapOf("count" to "$left"))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(app.label, style = Type.body, color = Palette.text)
             Text("${tr(app.levelName)} · $until", style = Type.footnote, color = Palette.secondary)
         }

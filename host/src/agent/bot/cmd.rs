@@ -118,7 +118,7 @@ pub enum Cmd {
         reply: super::Handover<String>,
     },
     /// Its turn in a group's room turn.
-    Group(GroupTurn),
+    Group(Box<GroupTurn>),
     /// The group's room turns stopped: drop its queued turns, stop a running one.
     CancelGroup {
         chat: String,
@@ -139,6 +139,11 @@ pub enum Cmd {
     /// A thread's task ended or was set aside (`work::task_over`): its open choice card in its bot's chat goes
     /// unanswered.
     TaskOver,
+    /// A rewind of its bot's chat took back the thread's choice cards there (`ids`): they no longer wait on the user
+    /// (#847).
+    CardsTakenBack {
+        ids: Vec<String>,
+    },
     /// A `request_decision` call (`chat::decision`): its card in the turn's chat, open until the user answers;
     /// `reply` gets the card's id once it is up.
     Ask {
@@ -222,7 +227,7 @@ pub(super) enum Queued {
     },
     /// A rebase the host decided on (`rebase`): the threshold's at a turn's end, or the condition's.
     Rebase(super::rebase::Rebase),
-    Group(GroupTurn),
+    Group(Box<GroupTurn>),
 }
 
 /// A turn the host starts in the bot's own chat, with no message of the user's.

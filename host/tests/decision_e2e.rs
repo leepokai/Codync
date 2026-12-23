@@ -48,12 +48,20 @@ impl Host {
     }
 
     fn prompts(&self) -> Vec<String> {
-        std::fs::read_to_string(common::folder(&self.home, "Ada").join("prompts.jsonl"))
-            .expect("read the file")
-            .lines()
-            .map(str::to_owned)
-            .collect()
+        self.logged("prompts.jsonl")
     }
+
+    /// The lines the agent logged to `file` in its folder; none before its first.
+    fn logged(&self, file: &str) -> Vec<String> {
+        let log = std::fs::read_to_string(common::folder(&self.home, "Ada").join(file)).unwrap_or_default();
+        log.lines().map(str::to_owned).collect()
+    }
+
+    /// Lets the turn that holds (`ASK_HOLD`) end.
+    fn release(&self) {
+        std::fs::write(common::folder(&self.home, "Ada").join("release"), "continue").expect("write the file");
+    }
+
     async fn start() -> Self {
         let home = std::env::temp_dir().join(format!("codync-decision-e2e-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&home).expect("create the test folder");
@@ -61,6 +69,17 @@ impl Host {
         let mut host = Self { child, home, base, token: String::new() };
         std::fs::read_to_string(host.home.join("token")).expect("read the file").trim().clone_into(&mut host.token);
         host
+    }
+
+    /// Another host on the same home. `crash`: this one is killed (SIGKILL).
+    async fn restart(&mut self, crash: bool) {
+        if crash {
+            common::kill(&self.child.id().to_string());
+            let _ = self.child.wait();
+        } else {
+            common::stop(&mut self.child);
+        }
+        (self.child, self.base) = common::serve(&self.home).await;
     }
 
     async fn call(&self, method: &str, body: Value) -> Value {
@@ -79,12 +98,16 @@ impl Host {
     }
 
     async fn bot(&self) -> String {
-        let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
+        self.bot_with("").await
+    }
+
+    /// A bot whose agent is started with `flags` (`--steer`: it takes a message into its running turn).
+    async fn bot_with(&self, flags: &str) -> String {
         self.call(
             "createBot",
             json!({
                 "name": "Ada", "backend": "custom", "notify": false,
-                "command": common::python_agent(&agent),
+                "command": common::fixture_command("team_agent.py", flags),
             }),
         )
         .await["bot"]["id"]
@@ -225,20 +248,214 @@ async fn a_typed_number_selects_the_twelfth_option_and_reaches_the_bot_with_it()
     );
 }
 
-#[tokio::test]
-async fn a_press_while_the_asking_turn_still_works_waits_behind_it() {
-    let host = Host::start().await;
-    let bot = host.bot().await;
+/// Asks in a turn that goes on until [`Host::release`]: its card, pending while that turn runs.
+async fn ask_and_hold(host: &Host, bot: &str) -> Value {
     host.call("send", json!({"botId":bot,"text":"ASK_HOLD Which?|Left|Right"})).await;
-    let card = host.card(&bot).await;
-    host.call("respondDecision", json!({"entryId":card["id"],"option":"Right"})).await;
+    host.card(bot).await
+}
+
+/// `card` once it is answered and says whether its answer still waits for the running turn (`waits`).
+async fn answered(host: &Host, bot: &str, card: &Value, waits: bool) -> Value {
+    let says = |e: &Value| e["data"]["status"] == "answered" && e["data"]["answerWaits"].is_string() == waits;
+    host.wait_for(bot, "notice", |e| e["id"] == card["id"] && says(e)).await
+}
+
+/// How the user answers a card with "Right".
+#[derive(Clone, Copy)]
+enum Answer {
+    Press,
+    /// These words in the message box: the option, or its number.
+    Type(&'static str),
+}
+
+impl Answer {
+    /// Answers `card`: the message that carries it, as saved.
+    async fn right(self, host: &Host, bot: &str, card: &Value) -> Value {
+        match self {
+            Self::Press => host.call("respondDecision", json!({"entryId":card["id"],"option":"Right"})).await,
+            Self::Type(words) => host.call("send", json!({"botId":bot,"text":words})).await,
+        };
+        host.wait_for(bot, "user", |e| e["data"]["decisionId"] == card["id"]).await
+    }
+}
+
+/// The agent hears the answer in the turn that asked, at its next step: that turn may go on for hours.
+async fn an_answer_joins_the_asking_turn(answer: Answer) {
+    let host = Host::start().await;
+    let bot = host.bot_with("--steer").await;
+    let card = ask_and_hold(&host, &bot).await;
+    let said = answer.right(&host, &bot, &card).await;
+    let said = host.wait_for(&bot, "user", |e| e["id"] == said["id"] && e["data"]["status"] == "sent").await;
+    assert_eq!(said["turn"], card["turn"], "the running turn's: {said}");
+    answered(&host, &bot, &card, false).await;
+    let steered = host.logged("steered.jsonl");
+    assert_eq!(steered.len(), 1, "handed over once: {steered:?}");
+    assert!(steered[0].contains("Right") && steered[0].contains("Which?"), "{steered:?}");
+
+    host.release();
+    host.wait_for(&bot, "agent", |e| {
+        e["data"]["final"] == true && e["data"]["text"].as_str().is_some_and(|text| text.contains("Heard: "))
+    })
+    .await;
+    host.status(&bot, "idle").await;
+    assert_eq!(host.prompts().len(), 1, "no turn of its own");
+    assert!(host.logged("cancels.jsonl").is_empty(), "never stopped for it");
+}
+
+#[tokio::test]
+async fn a_press_joins_the_asking_turn_of_an_agent_that_takes_messages_mid_turn() {
+    an_answer_joins_the_asking_turn(Answer::Press).await;
+}
+
+#[tokio::test]
+async fn a_typed_answer_joins_the_asking_turn_of_an_agent_that_takes_messages_mid_turn() {
+    an_answer_joins_the_asking_turn(Answer::Type("Right")).await;
+}
+
+/// An agent that can't take the answer mid-turn (started with `flags`) is never stopped for it: the card says the
+/// answer waits, and it is the next turn.
+async fn an_answer_waits_behind_the_asking_turn(answer: Answer, flags: &str) {
+    let host = Host::start().await;
+    let bot = host.bot_with(flags).await;
+    let card = ask_and_hold(&host, &bot).await;
+    let said = answer.right(&host, &bot, &card).await;
+    answered(&host, &bot, &card, true).await;
     host.status(&bot, "working").await;
     assert_eq!(host.prompts().len(), 1, "the asking turn goes on");
-    std::fs::write(common::folder(&host.home, "Ada").join("release"), "continue").unwrap();
+
+    host.release();
+    let said = host.wait_for(&bot, "user", |e| e["id"] == said["id"] && e["data"]["status"] == "sent").await;
+    assert!(said["turn"].as_i64() > card["turn"].as_i64(), "a turn of its own: {said}");
+    answered(&host, &bot, &card, false).await;
     host.status(&bot, "idle").await;
     let prompts = host.prompts();
     assert_eq!(prompts.len(), 2, "then the choice is a turn of its own");
+    assert!(prompts[1].contains("Right") && prompts[1].contains("Which?"), "{}", prompts[1]);
+    assert!(host.logged("cancels.jsonl").is_empty(), "never stopped for it");
+}
+
+#[tokio::test]
+async fn a_press_while_the_asking_turn_still_works_waits_behind_it() {
+    an_answer_waits_behind_the_asking_turn(Answer::Press, "").await;
+}
+
+#[tokio::test]
+async fn a_typed_answer_while_the_asking_turn_still_works_waits_behind_it() {
+    an_answer_waits_behind_the_asking_turn(Answer::Type("Right"), "").await;
+}
+
+#[tokio::test]
+async fn a_press_the_agent_refuses_mid_turn_waits_behind_the_asking_turn() {
+    an_answer_waits_behind_the_asking_turn(Answer::Press, "--steer=refuse").await;
+}
+
+#[tokio::test]
+async fn a_press_the_agent_leaves_for_its_next_turn_waits_behind_the_asking_turn() {
+    an_answer_waits_behind_the_asking_turn(Answer::Press, "--steer=next").await;
+}
+
+/// *Send now* on the card of an answer that waits: the turn of an agent that takes nothing mid-turn stops for it.
+#[tokio::test]
+async fn send_now_on_an_answered_card_hands_over_the_answer_that_waits() {
+    let host = Host::start().await;
+    let bot = host.bot().await;
+    let card = ask_and_hold(&host, &bot).await;
+    Answer::Press.right(&host, &bot, &card).await;
+    answered(&host, &bot, &card, true).await;
+    host.call("steer", json!({"botId":bot,"entryId":card["id"]})).await;
+    answered(&host, &bot, &card, false).await;
+    host.status(&bot, "idle").await;
+    assert_eq!(host.logged("cancels.jsonl").len(), 1, "the turn stopped for it");
+    let prompts = host.prompts();
+    assert_eq!(prompts.len(), 2);
     assert!(prompts[1].contains("Right"), "{}", prompts[1]);
+    // Heard: there is nothing left to hand over.
+    let again = host.post("steer", json!({"botId":bot,"entryId":card["id"]})).await;
+    assert!(!again.status().is_success());
+}
+
+/// A card never says it is answered when the agent doesn't hear the answer: taken back while it waits, the card asks
+/// again. An app from before the card said so still shows the answer as a queued message, with *Edit* and *Remove*.
+#[tokio::test]
+async fn taking_back_an_answer_that_waits_asks_again_on_its_card() {
+    let host = Host::start().await;
+    let bot = host.bot().await;
+    let card = ask_and_hold(&host, &bot).await;
+    let pending = async || {
+        let asks = |e: &Value| e["data"]["status"] == "pending" && e["data"]["selected"].is_null();
+        let open = host.wait_for(&bot, "notice", |e| e["id"] == card["id"] && asks(e)).await;
+        assert_eq!(open["data"]["text"], card["data"]["text"], "as it was asked");
+        assert!(open["data"]["answerWaits"].is_null(), "{open}");
+        host.status(&bot, "needsYou").await;
+    };
+    // Removed.
+    let pressed = Answer::Press.right(&host, &bot, &card).await;
+    answered(&host, &bot, &card, true).await;
+    host.call("unqueue", json!({"botId":bot,"entryId":pressed["id"]})).await;
+    pending().await;
+    // Edited: typed, it comes back to the message box.
+    host.call("send", json!({"botId":bot,"text":"Neither"})).await;
+    let typed = host.wait_for(&bot, "user", |e| e["data"]["decisionId"] == card["id"]).await;
+    answered(&host, &bot, &card, true).await;
+    let back = host.call("recallQueued", json!({"botId":bot,"entryId":typed["id"]})).await;
+    assert_eq!(back["text"], "Neither");
+    pending().await;
+
+    // The answer given last is the one the agent hears.
+    host.call("respondDecision", json!({"entryId":card["id"],"option":"Left"})).await;
+    answered(&host, &bot, &card, true).await;
+    host.release();
+    answered(&host, &bot, &card, false).await;
+    host.status(&bot, "idle").await;
+    let prompts = host.prompts();
+    assert_eq!(prompts.len(), 2, "{prompts:?}");
+    assert!(prompts[1].contains("Left") && !prompts[1].contains("Right") && !prompts[1].contains("Neither"));
+}
+
+#[tokio::test]
+async fn stopping_drops_an_answer_that_waits_and_its_card_expires() {
+    let host = Host::start().await;
+    let bot = host.bot().await;
+    let card = ask_and_hold(&host, &bot).await;
+    Answer::Press.right(&host, &bot, &card).await;
+    answered(&host, &bot, &card, true).await;
+    host.call("stop", json!({"botId":bot})).await;
+    let left = host.wait_for(&bot, "notice", |e| e["id"] == card["id"] && e["data"]["status"] == "expired").await;
+    assert!(left["data"]["answerWaits"].is_null(), "{left}");
+    host.status(&bot, "idle").await;
+    assert_eq!(host.prompts().len(), 1, "the agent never hears it");
+}
+
+/// An answer that waits outlives the host: the next one hands it over, and its card stops saying it waits.
+async fn restart_keeps_an_answer_that_waits(answer: Answer, crash: bool) {
+    let mut host = Host::start().await;
+    let bot = host.bot().await;
+    let card = ask_and_hold(&host, &bot).await;
+    answer.right(&host, &bot, &card).await;
+    answered(&host, &bot, &card, true).await;
+    host.restart(crash).await;
+    host.release();
+    answered(&host, &bot, &card, false).await;
+    host.status(&bot, "idle").await;
+    let prompts = host.prompts();
+    let hears = |p: &&String| p.contains("Which?") && p.contains("Right") && !p.contains("ASK_HOLD");
+    assert_eq!(prompts.iter().filter(hears).count(), 1, "{prompts:?}");
+}
+
+#[tokio::test]
+async fn host_restart_keeps_an_answer_that_waits() {
+    restart_keeps_an_answer_that_waits(Answer::Press, false).await;
+}
+
+#[tokio::test]
+async fn host_crash_keeps_an_answer_that_waits() {
+    restart_keeps_an_answer_that_waits(Answer::Press, true).await;
+}
+
+/// The agent still hears which option the number names, though the card it answers is closed by then.
+#[tokio::test]
+async fn host_restart_keeps_the_option_of_a_typed_number_that_waits() {
+    restart_keeps_an_answer_that_waits(Answer::Type("2"), false).await;
 }
 
 #[tokio::test]
@@ -321,15 +538,7 @@ async fn restart_keeps_the_open_card(crash: bool) {
     let bot = host.bot().await;
     let card = open_card(&host, &bot, "ASK Which?|Left|Right").await;
     host.status(&bot, "idle").await;
-    if crash {
-        common::kill(&host.child.id().to_string());
-        let _ = host.child.wait();
-    } else {
-        common::stop(&mut host.child);
-    }
-    let (child, base) = common::serve(&host.home).await;
-    host.child = child;
-    host.base = base;
+    host.restart(crash).await;
     host.status(&bot, "idle").await;
     let history = host.call("history", json!({"botId": bot})).await;
     let kept = history["entries"]

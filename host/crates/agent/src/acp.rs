@@ -26,6 +26,7 @@ pub(crate) mod calls;
 mod capabilities;
 pub mod claude;
 pub mod codebuddy;
+pub mod copilot;
 pub(crate) mod exit;
 pub mod first_session;
 mod late_stop;
@@ -37,7 +38,9 @@ mod session;
 pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};
 pub use exit::{exit_tail, stderr_reason};
 pub use late_stop::StoppedPrompt;
-pub use request::{ELICITATION, METHOD_NOT_FOUND, PERMISSION, Permission, PermissionOption, Request};
+pub use request::{
+    ELICITATION, METHOD_NOT_FOUND, PERMISSION, Permission, PermissionOption, Request, UnmatchedApproval,
+};
 pub use session::{Session, Steered, StopReason};
 
 /// A JSON string with its text trimmed, when any is left.
@@ -84,7 +87,7 @@ impl Started {
 /// What the agent sends the app.
 #[derive(Debug)]
 pub enum Incoming {
-    /// A `session/update`.
+    /// A `session/update`, or an agent's own notification that says as much of a session ([`copilot`]).
     Update(Update),
     /// Any other notification.
     Notification { method: String, params: Value },
@@ -604,7 +607,11 @@ fn dispatch(
             queued(inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok())
         }
         (Some(method), _) => {
-            queued(inbox.send(Incoming::Notification { method, params: msg["params"].clone() }).is_ok())
+            let incoming = match copilot::model_call(&method, &msg["params"]) {
+                Some(update) => Incoming::Update(update),
+                None => Incoming::Notification { method, params: msg["params"].clone() },
+            };
+            queued(inbox.send(incoming).is_ok())
         }
         (None, Some(id)) => {
             if let Some(id) = id.as_i64()

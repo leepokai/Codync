@@ -9,16 +9,18 @@
 //!   in `config.yml` (global, or the project's `.omp/`); turned off per process by an overlay file the app owns
 //!   (`PI_CONFIG_FILES`), which ranks above both, so only where the user set neither.
 //!   <https://github.com/can1357/oh-my-pi/blob/main/docs/settings.md>
-//! - OpenCode: `warming` (default off), in `opencode.json(c)`; turned on per process through
-//!   `OPENCODE_CONFIG_CONTENT`. <https://opencode.ai/docs/warming>
+//! - OpenCode: `warming` (default off), in `opencode.json(c)`, or `settings.cache.warming` of a provider or a model
+//!   for its sessions only; turned on per process through `OPENCODE_CONFIG_CONTENT`. <https://opencode.ai/docs/warming>
 //! - Factory Droid: `anthropicConversationCacheMode` (`5m`/`1h`/`5m-1h-keepalive`), in `.factory/settings(.local).json`.
 //!   Its default is undocumented, so an app reads it but never sets it.
 //! - Hermes Agent and Devin: always on for ACP sessions, with no setting to turn them off (Hermes' developer guide:
 //!   "no config key"; Devin's comes from its server).
 
-use crate::user_config::{json_file, merge_opencode_config, opencode_configs, set, var, yaml_file};
+use crate::user_config::{
+    OPENCODE_CONFIG_CONTENT, json_file, merge_inline_config, opencode_configs, set, var, yaml_file,
+};
 use anyhow::{Context, Result};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// Whether an app can set an agent's pings for one process.
@@ -98,7 +100,7 @@ pub fn apply(id: &str, on: bool, app: &str, env: &mut Vec<(String, String)>, dir
                 .context("an overlay path holds the list separator")?;
             set(env, OMP_OVERLAY, files.to_string_lossy().into_owned());
         }
-        ("opencode", true) => merge_opencode_config(env, |config| config["warming"] = Value::Bool(true)),
+        ("opencode", true) => merge_inline_config(env, OPENCODE_CONFIG_CONTENT, &json!({"warming": true})),
         _ => {}
     }
     Ok(())
@@ -115,18 +117,21 @@ fn omp_pings(config: &Value) -> Option<bool> {
     }
 }
 
-/// OpenCode's warming in one of its config files: at the top, or on any provider's model.
+/// OpenCode's warming in one of its config files, for all its sessions, a provider's or a model's: on where any of them
+/// is, as nothing here says which model a session runs.
 fn opencode_pings(config: &Value) -> Option<bool> {
-    let on = |w: &Value| match w {
+    let own = |v: &Value| match &v["warming"] {
         Value::Bool(b) => Some(*b),
         Value::Object(_) => Some(true),
         _ => None,
     };
-    on(&config["warming"]).or_else(|| {
-        let providers = config["provider"].as_object()?;
-        let mut models = providers.values().filter_map(|p| p["models"].as_object()).flat_map(|m| m.values());
-        models.find_map(|m| on(&m["cache"]["warming"]))
-    })
+    let under = |v: &Value| own(&v["settings"]["cache"]);
+    let providers = config["providers"].as_object().into_iter().flat_map(|p| p.values());
+    let narrower = providers.flat_map(|p| {
+        let models = p["models"].as_object().into_iter().flat_map(|m| m.values());
+        std::iter::once(under(p)).chain(models.map(under))
+    });
+    own(config).into_iter().chain(narrower.flatten()).reduce(|any, on| any || on)
 }
 
 /// Written aside and renamed: a process reading it at the same moment never sees half of it.
@@ -141,8 +146,6 @@ fn write_whole(file: &Path, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::user_config::OPENCODE_CONFIG_CONTENT;
-    use serde_json::json;
     use std::path::PathBuf;
 
     fn scratch() -> PathBuf {
@@ -206,11 +209,17 @@ mod tests {
     }
 
     #[test]
-    fn opencode_is_turned_on_only_and_reads_warming_on_a_model_too() {
+    fn opencode_is_turned_on_only_and_reads_warming_on_a_provider_or_model_too() {
         assert_eq!(opencode_pings(&json!({"warming": false})), Some(false));
         assert_eq!(opencode_pings(&json!({"warming": {"interval": 240}})), Some(true));
-        let on_model = json!({"provider": {"anthropic": {"models": {"x": {"cache": {"warming": true}}}}}});
-        assert_eq!(opencode_pings(&on_model), Some(true));
+        let narrower = |provider: Value, model: Value| {
+            let cache = |warming: Value| json!({"cache": {"ttl": "5m", "warming": warming}});
+            let models = json!({"claude-haiku-5-5": {"settings": cache(model)}});
+            json!({"warming": false, "providers": {"anthropic": {"settings": cache(provider), "models": models}}})
+        };
+        assert_eq!(opencode_pings(&narrower(json!(true), json!(false))), Some(true), "one provider's sessions");
+        assert_eq!(opencode_pings(&narrower(Value::Null, json!({"duration": "1 hour"}))), Some(true), "one model's");
+        assert_eq!(opencode_pings(&narrower(Value::Null, json!(false))), Some(false));
         assert_eq!(opencode_pings(&json!({"model": "x"})), None);
         let dir = scratch();
         std::fs::write(dir.join("opencode.jsonc"), "{\n  // warm it\n  \"warming\": true, \"u\": \"http://x\"\n}")

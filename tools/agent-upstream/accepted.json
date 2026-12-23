@@ -1,5 +1,5 @@
 {
-  "$comment": "Agents the upstream check (check.mjs) runs. A registry adapter keeps the version it last passed: raise it after a green run on its new version. registry: false marks an agent Codync runs from its installed CLI, which runs every day. server: for an agent that runs either on its installed CLI or on its registry build, the one this entry checks (cli or registry; registry replaces the CLI with one too old to run, agents.mjs), and the check fails when the other one ran. mode: the bot mode in which its shell tool asks first. known: scenario -> { reason: why the agent doesn't pass it yet, naming its row on the agent's docs/upstream-agents page; match: a regex of the failure it expects }; that failure doesn't fail the check (any other failure of the scenario does), and a pass says to drop the entry. real: an agent aimock can't stand in for (no mock: its scenarios marked real make real model turns on a paid account, pinned to the cheapest model in model); it runs only when --only names it, in the workflow's own job that alone holds its key (the env var named by key, kept from the job's environment; renew says what to do when it is missing or refused).",
+  "$comment": "Agents the upstream check (check.mjs) runs. A registry adapter keeps the version it last passed: raise it after a green run on its new version. registry: false marks an agent Codync runs from its installed CLI, which runs every day. server: for an agent that runs either on its installed CLI or on its registry build, the one this entry checks (cli or registry; registry replaces the CLI with one too old to run, agents.mjs), and the check fails when the other one ran. mode: the bot mode in which its shell tool asks first. known: scenario -> { reason: why the agent doesn't pass it yet, naming its row on the agent's docs/upstream-agents page; match: a regex of the failure it expects }; that failure doesn't fail the check (any other failure of the scenario does), and a pass says to drop the entry. real: an agent aimock can't stand in for (no mock: its scenarios marked real make real model turns on an account of ours, pinned to model, one its plan includes); it runs only when --only names it, in the workflow's own job that alone holds its key (the env var named by key, kept from the job's environment; renew says what to do when it is missing or refused).",
   "agents": {
     "claude": {
       "backend": "claude",
@@ -134,8 +134,8 @@
       "backend": "cursor",
       "registry": false,
       "real": true,
-      "model": "gpt-5.4-nano",
-      "$model": "the cheapest of the models Cursor offers this account (CI run 50224336793 listed them; nano is OpenAI's lowest-price tier, below the flash and mini ones): never default (auto) or a bigger model, as every turn is paid",
+      "model": "composer-2.5",
+      "$model": "one of Cursor's own models, which count against the plan of the key's account. Another company's (GPT, Claude, Gemini) is paid from prepaid credit from its first request (docs.grok.com/x-subscription/usage-limits): with no credit and no card Cursor answers \"Add a payment method to continue\" (gpt-5.4-nano, CI run 51164837779). Never default (auto), which may pick one of those",
       "key": "CURSOR_API_KEY",
       "renew": "renew CURSOR_API_KEY (Grok Build key, dashboard grok.com/dashboard) in the agent-upstream GitHub environment"
     }

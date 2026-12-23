@@ -2,12 +2,15 @@ import CodyncKit
 import SwiftUI
 
 /// The host owns selection and expiry; a tap only requests an answer and waits for its streamed state.
-/// The last row sends the user's own words as an ordinary message, which the host takes as the answer.
+/// The last row sends the user's own words as an ordinary message, which the host takes as the answer. An answer that
+/// waits for the running turn to end says so here (`answerWaits`), and a tap on an option is in no queue: `sendNow` hands
+/// it over.
 struct DecisionCard: View {
     let entry: Entry
     var answering: String?
     let respond: (String) -> Void
     let reply: (String) -> Void
+    let sendNow: () -> Void
     @State private var expanded = false
     @State private var shownHeight: CGFloat = 0
     @State private var fullHeight: CGFloat = 0
@@ -18,8 +21,8 @@ struct DecisionCard: View {
     private var clamped: Bool { fullHeight > shownHeight + 1 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack(alignment: .top, spacing: Space.s8) {
                 Text(d.question ?? "")
                     .font(.headline).foregroundStyle(Palette.text)
                     .lineLimit(expanded ? nil : 4).textSelection(.enabled)
@@ -37,7 +40,7 @@ struct DecisionCard: View {
                 }
             }
             if pending {
-                VStack(spacing: 2) {
+                VStack(spacing: Space.s2) {
                     ForEach(Array((d.choices ?? []).enumerated()), id: \.offset) { index, choice in
                         option(choice, index: index)
                     }
@@ -47,23 +50,43 @@ struct DecisionCard: View {
                             .disabled(answering != nil).opacity(answering == nil ? 1 : 0.4)
                     }
                 }
-                .padding(.horizontal, -8)
+                .padding(.horizontal, -Space.s8)
             } else {
-                Text(d.decisionOutcome)
-                    .font(.caption.weight(.medium)).foregroundStyle(Palette.secondary)
-                    .accessibilityIdentifier("decision-outcome")
+                settled
             }
             WorkThreadLine(data: d)
         }
-        .padding(16).frame(maxWidth: 420, alignment: .leading)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .padding(.trailing, 40)
+        .padding(Space.s16).frame(maxWidth: 420, alignment: .leading)
+        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+        .padding(.trailing, Space.s40)
         .accessibilityElement(children: .contain).accessibilityIdentifier("decision-card")
+    }
+
+    /// What was picked, and under it that the agent has yet to read it.
+    private var settled: some View {
+        HStack(spacing: Space.s8) {
+            VStack(alignment: .leading, spacing: Space.s4) {
+                Text(d.decisionOutcome)
+                    .font(.caption.weight(.medium)).foregroundStyle(Palette.secondary)
+                    .accessibilityIdentifier("decision-outcome")
+                if d.answerWaits != nil {
+                    Text(L10n.tr("The bot reads it once this turn ends"))
+                        .font(.caption).foregroundStyle(Palette.tertiary)
+                        .accessibilityIdentifier("decision-waits")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if d.answerWaits != nil {
+                IconButton("Send now", systemImage: "arrow.turn.down.right", action: sendNow)
+                    .disabled(answering != nil)
+                    .accessibilityIdentifier("decision-send-now")
+            }
+        }
     }
 
     private func option(_ choice: String, index: Int) -> some View {
         Button { respond(choice) } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: Space.s10) {
                 RowNumber {
                     if answering == choice { Spinner(size: 12) } else { Text(verbatim: "\(index + 1)") }
                 }
@@ -92,7 +115,7 @@ private struct OwnAnswer: View {
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             RowNumber { Image(systemName: "pencil") }
             TextField(L10n.tr("Something else"), text: $text,
                       prompt: Text(L10n.tr("Something else")).foregroundStyle(Palette.tertiary))
@@ -105,7 +128,7 @@ private struct OwnAnswer: View {
             }
         }
         .decisionRow()
-        .background(Palette.text.opacity(typing ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(typing ? Palette.field : .clear, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
         .animation(Motion.hover, value: typing)
         .onTapGesture { typing = true }
     }
@@ -126,7 +149,7 @@ struct RowNumber<Content: View>: View {
         content
             .font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.secondary)
             .frame(width: 24, height: 24)
-            .background(Palette.field, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -135,8 +158,8 @@ struct RowNumber<Content: View>: View {
 struct RowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(Palette.text.opacity(configuration.isPressed ? 0.08 : 0),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(configuration.isPressed ? Palette.fieldStrong : .clear,
+                        in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             .animation(Motion.press, value: configuration.isPressed)
     }
 }
@@ -144,6 +167,6 @@ struct RowStyle: ButtonStyle {
 extension View {
     func decisionRow() -> some View {
         frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.horizontal, 8).padding(.vertical, 4).contentShape(Rectangle())
+            .padding(.horizontal, Space.s8).padding(.vertical, Space.s4).contentShape(Rectangle())
     }
 }

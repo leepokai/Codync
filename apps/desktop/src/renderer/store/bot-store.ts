@@ -23,7 +23,7 @@ import {
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
+import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup, type WorkTask } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
@@ -393,7 +393,7 @@ export class BotStore extends BotSync {
     return this.hello?.renameThreads === true
   }
 
-  /** A routine's run takes messages here like any thread (`hello.routineRunsTalk`). */
+  /** A routine's run takes messages here, and can be renamed, like any thread (`hello.routineRunsTalk`). */
   get routineRunsTalk() {
     return this.hello?.routineRunsTalk === true
   }
@@ -495,13 +495,25 @@ export class BotStore extends BotSync {
       .catch((e: unknown) => this.setError(errorText(e)))
   }
 
-  /** Whether the Threads page can show `botId`'s thread `taskId`: in the bot's work, else found among the older threads;
+  /** The thread of task `taskId` and its bot, whichever that is: in its work, or among the older threads held. */
+  threadOf(taskId: string): { bot: Bot; task: WorkTask } | undefined {
+    for (const bot of this.bots.values()) {
+      const task = bot.work.find((t) => t.id === taskId && t.thread)
+      if (task) return { bot, task }
+    }
+    const older = this.olderThreads.held(taskId)
+    const bot = older && this.bots.get(older.botId)
+    return bot && older.thread ? { bot, task: older } : undefined
+  }
+
+  /** Whether `botId`'s thread `taskId` can be shown (`threadOf`): in a bot's work, else found among the older threads;
    * one that is gone says so. */
   async findThread(botId: string, taskId: string): Promise<boolean> {
-    if (this.bots.get(botId)?.work.some((t) => t.id === taskId)) return true
+    if (this.threadOf(taskId)) return true
     try {
-      const found = this.hello?.threadKeepDays !== undefined && await this.olderThreads.find(taskId, async (before) =>
+      if (this.hello?.threadKeepDays !== undefined) await this.olderThreads.find(taskId, async (before) =>
         (await this.ready()).call('olderThreads', { botId, ...(before === undefined ? {} : { before }) }))
+      const found = !!this.threadOf(taskId)
       if (!found) this.setError(trNow('That thread is no longer here'))
       return found
     } catch (e) {
@@ -590,8 +602,9 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** Has a queued message handled now (`steer`): the computer's update takes it out of the queue. One in a
-   *  `thread` is named by its bot and task, never by its own id. */
+  /** Has a queued message handled now (`steer`), or the answer a choice card waits with: the computer's update takes it
+   *  out of the queue, or the wait off its card. A message in a `thread` is named by its bot and task, never by its own
+   *  id. */
   steer(entry: Entry, thread?: ThreadRef) {
     this.answer(entry, 'steer', (c) => c.call('steer', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }))
   }

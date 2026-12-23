@@ -9,9 +9,10 @@ use super::external::Asked;
 use super::tasks::{self, Source, Status, Task};
 use super::{prompts, worktree};
 use crate::LockExt;
+use crate::chat::decision;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Entry, Store, now_ms};
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, ensure};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -63,14 +64,30 @@ pub(super) fn carry(store: &Store, task: &mut Task, thread: &str) {
     // ponytail: a waiting message's files stay behind (only their names go); move them to the new thread if users
     // miss them.
     for entry in waiting(store, thread).into_iter().filter(|e| e.data["from"] != "host") {
-        note(&mut task.notes, &carried(&entry.data));
+        note(&mut task.notes, &carried(store, &entry.data));
     }
 }
 
-/// A waiting message as the task that starts again keeps it: its words and the names of the files left behind.
-fn carried(data: &Value) -> String {
+/// A waiting message as the task that starts again keeps it: its words, the names of the files left behind, and for the
+/// answer to a card, what that asked, which the new session doesn't know.
+fn carried(store: &Store, data: &Value) -> String {
     let left = data["attachments"].as_array().is_some_and(|a| !a.is_empty());
-    format!("{}{}", written(data), if left { " (those files stayed behind)" } else { "" })
+    let asked = decision::answered_card(store, data)
+        .and_then(|card| Some(format!(" (answers your card: {})", card.data["question"].as_str()?)));
+    let files = if left { " (those files stayed behind)" } else { "" };
+    format!("{}{}{files}", written(data), asked.unwrap_or_default())
+}
+
+/// The answers to cards that waited in `thread` went with its task ([`carry`]), whose cards stay answered: the Stop that
+/// closes the thread now finds none to drop.
+pub(super) fn answers_left(hub: &Hub, thread: &str) {
+    for mut answer in waiting(&hub.store, thread) {
+        if decision::answered_card(&hub.store, &answer.data).is_some() {
+            answer.data["status"] = json!(crate::chat::team::RequestStatus::Cancelled);
+            hub.set_entry(&answer.id, &answer.data);
+            decision::answer_waits(hub, &answer.data, None);
+        }
+    }
 }
 
 /// One message the user wrote to a thread, as its task keeps it: the words, and the names of the files sent with them.
@@ -103,6 +120,9 @@ pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut
         let why = format!("\"{}\"'s result isn't saved yet: write to it once Codync has restarted", task.title);
         return Err(Refused::error("unsaved", why));
     }
+    // None for one that was stopped or failed: what it was before that is no state to go back to.
+    task.prior_done = (task.status == Status::Done)
+        .then(|| tasks::PriorDone { result: task.result.clone(), ended_at: task.ended_at });
     task.said = task.result.take().or(task.said.take());
     task.status = Status::Working;
     task.restarted = true;
@@ -110,21 +130,22 @@ pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut
     task.ended_at = None;
     task.failure = None;
     task.new_round();
-    // A worktree being looked over (`Settling`: its task just ended) is in use again too, which the look then leaves.
-    // ponytail: that look may still remove an untouched one; the thread then fails to start in it and says so. Hold
-    // the look until no message can come if that ever shows.
+    // A worktree being looked over (`Settling`: its task just ended) is in use again too, and `settle_then` re-checks
+    // under the box lock before touching disk so it leaves a reclaimed folder alone.
     if let Some(kept) = task.worktree.as_mut().filter(|w| worktree::usable(w)) {
         kept.left = worktree::Left::InUse;
     } else {
-        back_to_folder(hub, task.folder(owner), thread)?;
+        let leaves = task.worktree.as_ref().is_some_and(|w| w.leaves(&thread.cwd));
+        back_to_folder(hub, task.folder(owner), thread, leaves)?;
     }
     Ok(())
 }
 
 /// Moves `thread` to `folder` (its task's, the one a thread without a worktree works in) when the one it works in is
-/// gone (its worktree had nothing in it and went, or its thread removed it).
-pub(super) fn back_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig) -> Result<()> {
-    if Path::new(&thread.cwd).is_dir() {
+/// gone (its worktree had nothing in it and went, or its thread removed it), or is a worktree on its way out
+/// (`leaves`, [`worktree::Worktree::leaves`]), whose folder may still be there.
+pub(super) fn back_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig, leaves: bool) -> Result<()> {
+    if !leaves && Path::new(&thread.cwd).is_dir() {
         return Ok(());
     }
     thread.cwd = folder;
@@ -252,6 +273,30 @@ pub(super) fn post(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<En
         crate::chat::messages::hand_on(hub, thread, &entry)?;
     }
     Ok(entry)
+}
+
+/// A press on `option` is on its way to `card`, the question of a plan at rest: its turn ended, so its actor stopped.
+/// The plan works again, as a message would have it, and its actor finds the card open (`Actor::reopen_card`) to take
+/// the press. Any other card is left as it is: the actor that asked waits on it.
+pub fn reopen_for_answer(hub: &Arc<Hub>, card: &Entry, option: &str) -> Result<()> {
+    let bot = |id: &str| Ok::<_, anyhow::Error>(hub.store.bot(id)?.filter(|row| !row.deleted).map(|row| row.config));
+    let Some(mut thread) = bot(&card.bot_id)?.filter(|cfg| cfg.plan) else { return Ok(()) };
+    let owner = bot(thread.owner())?.ok_or_else(|| anyhow!("unknown bot"))?;
+    ensure!(decision::answer_card(card, option, false).is_some(), "no such option on that card");
+    // Under the box's lock, as a message's check and start is (`send`), so the dispatcher can't stop it in between.
+    let reopened = tasks::change(hub, &owner.id, |tasks| {
+        let rests = |task: &&mut Task| task.thread.as_deref() == Some(&thread.id) && task.status.ended();
+        let Some(task) = tasks.iter_mut().find(rests) else { return Ok(false) };
+        reopen(hub, &owner, task, &mut thread)?;
+        if !hub.has_actor(&thread.id) {
+            hub.spawn_bot(thread.clone());
+        }
+        Ok(true)
+    })?;
+    if reopened {
+        super::dispatch(hub, &owner.id);
+    }
+    Ok(())
 }
 
 /// Starts `thread`'s actor for something done to its chat (a rewind) when its task ended and so it stopped. Answers
@@ -404,9 +449,10 @@ mod tests {
         assert_eq!(written(&json!({"text": "", "attachments": files})), "(sent files: shot.png, log.txt)");
         assert_eq!(written(&json!({"text": " see ", "attachments": files})), "see (sent files: shot.png, log.txt)");
         assert_eq!(written(&json!({"text": "see", "attachments": []})), "see");
-        let carried_files = carried(&json!({"text": "see", "attachments": files}));
+        let hub = hub();
+        let carried_files = carried(&hub.store, &json!({"text": "see", "attachments": files}));
         assert_eq!(carried_files, "see (sent files: shot.png, log.txt) (those files stayed behind)");
-        assert_eq!(carried(&json!({"text": "see"})), "see");
+        assert_eq!(carried(&hub.store, &json!({"text": "see"})), "see");
     }
 
     #[tokio::test]

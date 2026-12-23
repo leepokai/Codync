@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, setPref } from './sandbox.ts'
+import { api, attach, openSteps, setPref } from './sandbox.ts'
 
 // A scripted agent that calls Codync's and outside MCP tools, and asks to approve one whose arguments hold a
 // token (host/tests/fixtures/mcp_tools_agent.py).
@@ -32,34 +32,28 @@ test('MCP tool calls read as sentences with their symbols, and their arguments o
     await expect(card).not.toContainText('github-create_pull_request')
     await expect(page.locator('.working')).toContainText('Needs approval: GitHub · Create pull request')
     await page.screenshot({ path: test.info().outputPath('approval.png') })
-    await card.getByRole('button', { name: 'Allow once' }).click()
 
-    // The steps: every call in words, none by its raw name.
-    const pill = page.locator('.working').first()
-    await pill.locator('.working-toggle').click()
-    const steps = pill.locator('.working-steps')
+    // The steps, read while it waits for the answer: every call in words, none by its raw name.
+    const steps = await openSteps(page)
     await expect(steps).toContainText('Add task: Fix login redirect')
     await expect(steps).toContainText('Message thread: nope')
     await expect(steps).toContainText('Linear · Create issue')
     await expect(steps).toContainText('GitHub · Create pull request')
-    await expect(steps).not.toContainText('mcp__')
     await expect(steps.locator('[data-symbol="checklist"]')).toHaveCount(1)
     await expect(steps.locator('[data-symbol="arrow.triangle.branch"]')).toHaveCount(1)
+    // A call opens to its arguments, the token hidden there too.
+    await steps.getByText('Add task: Fix login redirect').click()
+    await expect(steps).toContainText('Keep the return URL across sign-in.')
+    await steps.getByText('GitHub · Create pull request').click()
+    await expect(steps).toContainText('••••')
+    await expect(steps).not.toContainText('mcp__')
+    await expect(steps).not.toContainText('github-create_pull_request')
+    await expect(steps).not.toContainText('ghp_secret123')
     await page.screenshot({ path: test.info().outputPath('working-steps.png') })
 
-    // Once it replied: Full conversation opens a call to its arguments.
-    const answer = page.locator('.message.agent', { hasText: 'Opened the pull request.' }).last()
-    await expect(answer).toBeVisible({ timeout: 20_000 })
-    await page.getByRole('button', { name: 'Full conversation', exact: true }).click()
-    const trace = page.locator('.trace-content')
-    await trace.getByText('Add task: Fix login redirect').click()
-    await expect(trace).toContainText('Keep the return URL across sign-in.')
-    await expect(trace).not.toContainText('mcp__')
-    await expect(trace).not.toContainText('github-create_pull_request')
-    await expect(trace).not.toContainText('ghp_secret123')
-    await page.screenshot({ path: test.info().outputPath('full-conversation.png') })
+    await card.getByRole('button', { name: 'Allow once' }).click()
+    await expect(page.locator('.message.agent', { hasText: 'Opened the pull request.' })).toBeVisible({ timeout: 20_000 })
   } finally {
-    await page.keyboard.press('Escape').catch(() => {})
     await setPref(page, 'showThinkingDetails', false).catch(() => {})
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
@@ -85,9 +79,7 @@ for (const { backend, reads, others } of [
       await page.locator('.roster-row', { hasText: name }).click()
       await api(page, 'send', { botId, text: 'go' })
 
-      const pill = page.locator('.working').first()
-      await pill.locator('.working-toggle').click()
-      const steps = pill.locator('.working-steps')
+      const steps = await openSteps(page)
       await expect(steps).toContainText(`Add task: ${reads}`)
       await expect(steps.locator('[data-symbol="checklist"]')).toHaveCount(1)
       for (const title of others) await expect(steps).toContainText(title)

@@ -1,7 +1,8 @@
 # Review instructions
 
-The one source of review rules for Claude, Codex and Greptile. P1 is Claude's P1 and Greptile's or Codex's P0/P1;
-a nit is Claude's nit and Greptile's P2/P3. Report only what this diff causes or touches.
+The one source of review rules for Claude, Codex and Greptile. P1 is Claude's P1 and Greptile's or Codex's P0/P1; P2
+is the P2 of all three; a nit is Claude's nit and Codex's P3. Greptile has no badge below P2, so it posts a nit as a
+P2 that starts with `Nit:`. Report only what this diff causes or touches.
 
 ## What P1 means here
 
@@ -17,13 +18,22 @@ Merging this diff would:
   the old way. Not a finding when the capability exists on one platform only (AGENTS.md: Apple-only or Android-only)
   and the pull request description says so and why.
 
-Everything else is a nit at most: a missing test or PostHog event is a nit, and so is a small problem that the
-author's own fix of an earlier finding introduces.
+Everything else is a P2 or a nit.
+
+## What P2 means here
+
+Merging this diff would ship wrong behavior that is none of the P1 cases: an option dropped without a word, a
+promised answer that never comes, a control that does nothing, a state that stays wrong until a restart, a fix that
+misses the case it is for. Name the input or state that triggers it and what the person or agent then sees.
+
+A P2 is fixed, or answered with why it isn't, before the merge. A missing test or PostHog event, or code that is hard
+to change safely, stays a nit, and so does a small problem that the author's own fix of an earlier finding
+introduces.
 
 ## Cap the nits
 
-At most three nits per review, the most useful first: an error that is swallowed, a missing test or PostHog event,
-code that will be hard to change safely. Not naming, formatting or "could be shorter".
+At most three nits per review, the most useful first: a swallowed error that changes nothing for anyone, a missing
+test or PostHog event, code that will be hard to change safely. Not naming, formatting or "could be shorter".
 
 ## Evidence
 

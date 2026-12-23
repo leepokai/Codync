@@ -10,7 +10,7 @@ struct ProjectSettingsOfferRow: View {
 
     var body: some View {
         let prompt = entry.data.projectSettingsPrompt(bot: model.bots[entry.botId])
-        VStack(spacing: 8) {
+        VStack(spacing: Space.s8) {
             Text(L10n.tr(entry.data.text ?? ""))
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
@@ -35,7 +35,7 @@ struct ProjectSettingsOfferRow: View {
         if model.answering[entry.id] != nil {
             Spinner(size: 14)
         } else {
-            HStack(spacing: 10) {
+            HStack(spacing: Space.s10) {
                 Button(L10n.tr("Use project settings")) { model.answerProjectSettings(entry, on: true) }
                     .buttonStyle(.primary)
                 Button(L10n.tr("Not now")) { model.answerProjectSettings(entry, on: false) }

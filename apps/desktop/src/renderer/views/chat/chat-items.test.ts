@@ -10,7 +10,7 @@ const notice = (text: string, routineId: string, data: object = {}, after = 0) =
 }
 const run = (routineId: string, name: string, after = 0) => notice(`Routine · ${name}`, routineId, { runId: 'r' }, after)
 const lines = (entries: Entry[]) =>
-  buildChat(entries).map((item) => (item.kind === 'separator' ? '—' : item.kind === 'routineRuns' ? `${item.entry.data.text} (${item.count})` : item.entry.data.text))
+  buildChat(entries).map((item) => (item.kind === 'separator' ? '—' : item.kind === 'routineRuns' ? `${item.entry.data.text} (${item.entries.length})` : item.entry.data.text))
 
 test("a routine's runs in a row are one counted line under its latest name", () => {
   const scouts = [...Array.from({ length: 12 }, () => run('a', 'Scout')), run('a', 'Scout triage')]
@@ -39,7 +39,7 @@ test("a twice-daily routine's runs, days apart, are one line under the latest ru
   const latest = runs.at(-1)!
   assert.deepEqual(buildChat(runs), [
     { id: 'sep-c0', kind: 'separator', date: latest.createdAt },
-    { id: 'c0', kind: 'routineRuns', entry: latest, count: 13 },
+    { id: 'c0', kind: 'routineRuns', entry: latest, entries: runs },
   ])
   // A reply right after the latest run is no new section.
   const reply = { id: 'reply', seq: 99, kind: 'agent', createdAt: latest.createdAt + 60_000, data: { text: 'All good', final: true } } as unknown as Entry

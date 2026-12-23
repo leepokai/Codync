@@ -74,9 +74,9 @@ import kotlinx.coroutines.CancellationException
         CardForm(Modifier.weight(1f)) {
             CardSection {
                 row {
-                    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(Modifier.padding(vertical = Space.s4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s14)) {
                         AppLogo(app.logo, app.name, 52.dp)
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                             Text(app.name, style = Type.title3.semibold, color = Palette.text)
                             app.description?.let { Text(it, style = Type.subheadline, color = Palette.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis) }
                         }
@@ -97,7 +97,7 @@ import kotlinx.coroutines.CancellationException
                     plan?.url?.let { url ->
                         row {
                             SecondaryButton({ open(url) }) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                                     Symbol("safari", size = 18.dp, tint = Palette.text)
                                     Text("Open the sign-in page")
                                 }

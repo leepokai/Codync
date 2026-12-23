@@ -733,6 +733,11 @@ async fn a_conclusion_from_a_computer_under_ask_wakes_the_chat_framed_and_only_o
     assert!(conclusion.contains(r#"from="Lead on laptop" level="ask""#), "{conclusion}");
     assert!(conclusion.contains("that party's words"), "{conclusion}");
 
+    // It is handed on once the chat's turn on it ends. The agent logs a prompt as that turn begins, and a restart
+    // before its end rightly hands the conclusion on again.
+    let answered =
+        async || common::bot(&common::snapshot(&desk.base, &desk.token).await, &reviewer)["status"] == "idle";
+    common::eventually("the chat's turn on the conclusion ended", Duration::from_secs(40), answered).await;
     desk.restart(|_| {}).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(read().len(), 1, "handed on once");

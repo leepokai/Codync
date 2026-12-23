@@ -20,9 +20,9 @@ struct CustomIconEditor: View {
     }
 
     private var content: some View {
-        VStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .center, spacing: Space.s12) {
             Text("Custom icon").font(.subheadline.weight(.semibold))
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s12) {
                 if let icon { CustomIconView(icon: icon, size: 40) }
                 Button("Upload image") { requireAccount { Motion.animate { choosing = true } } }.buttonStyle(.secondary)
             }
@@ -32,7 +32,7 @@ struct CustomIconEditor: View {
                 if editor.busy { ThinkingOrb(size: 18) }
             } }
             if showURL {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Space.s6) {
                     Text("Image URL").font(.caption).foregroundStyle(Palette.secondary)
                     HStack {
                         TextField("https://…", text: $url).textInputAutocapitalization(.never).autocorrectionDisabled().fieldBox()
@@ -48,7 +48,7 @@ struct CustomIconEditor: View {
                 Toggle("Tint icon", isOn: Binding(get: { icon.tinted }, set: { save(.init(target: target, tinted: $0)) }))
                     .toggleStyle(.codync)
             }
-            VStack(spacing: 2) {
+            VStack(spacing: Space.s2) {
                 Text("PNG, JPEG, WebP up to 5 MiB; SVG up to 256 KiB.")
                 Text("Saved immediately. Custom images stay still.")
             }

@@ -34,7 +34,7 @@ pub mod limit;
 pub mod mailbox;
 pub mod remote;
 mod requests;
-pub use ceilings::{Ceilings, Hold, ceiling_of};
+pub use ceilings::{Ceilings, Hold, access_allows_automatic_approval, ceiling_of};
 pub(crate) use remote::expire_loop;
 pub use requests::{Full, Requests};
 
@@ -45,6 +45,8 @@ pub(in crate::chat) const MAX_MESSAGE_BYTES: usize = 32_000;
 const REQUEST_QUOTE_BYTES: usize = 1000;
 /// How a request the recipient's user stopped ends, for a sender that isn't on this computer.
 const STOPPED: &str = "Stopped by the user before finishing. Partial work may have happened.";
+/// How a request the recipient passed on (`(pass)`) ends, for a sender that isn't on this computer.
+const NOTHING_TO_ADD: &str = "The other side had nothing to add.";
 
 /// Why a request failed, where the reason itself may quote the recipient's agent and this computer's own row limits what
 /// its bots say to each other ([`under_row`]).
@@ -103,10 +105,6 @@ pub mod no_reply {
 
     pub fn did_not_finish(why: &str) -> Error {
         anyhow!("recipient did not finish ({why}); partial work may have happened")
-    }
-
-    pub fn no_text() -> Error {
-        anyhow!("recipient finished without a text reply")
     }
 
     pub fn not_started(why: impl std::fmt::Display) -> Error {
@@ -251,6 +249,11 @@ impl BotReply {
         .to_string()
     }
 
+    /// The user closed the way back to whoever asked: all they hear is that no answer comes.
+    pub fn is_closed(&self) -> bool {
+        matches!(&self.outcome, Came::Failed(why) if why == NO_WAY_BACK)
+    }
+
     /// What came back, without a word around it.
     pub fn original(&self) -> &str {
         match &self.outcome {
@@ -322,7 +325,7 @@ fn told_outside(question: &Question) -> (RequestStatus, String) {
     match question.state {
         State::Waiting => (question.status(), String::new()),
         State::Answered => (RequestStatus::Completed, question.answer.clone().unwrap_or_default()),
-        State::Passed => (RequestStatus::Failed, no_reply::no_text().to_string()),
+        State::Passed => (RequestStatus::Completed, NOTHING_TO_ADD.into()),
         State::Failed if question.status() == RequestStatus::Cancelled => (RequestStatus::Cancelled, STOPPED.into()),
         State::Failed => (RequestStatus::Failed, question.detail.clone().unwrap_or_default()),
     }
@@ -528,12 +531,23 @@ fn hops(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>) -
     let through = limit::brake(hub, &source.id, turn, limit::Via::Message, std::iter::once(source).chain(target))
         .map_err(|why| anyhow!(why))?;
     // The chain's hops so far, also when they came through work (`limit::hops`).
-    let hops = hub.team.next_hop(turn)?.max(through.saturating_add(1));
+    let next = hub.team.next_hop(turn).inspect_err(|_| turn_lost(hub, source, turn))?;
+    let hops = next.max(through.saturating_add(1));
     // A bot elsewhere holds its own brake on rounds, on the computer that takes the letter (`remote::requested`).
     if let Some(Err(why)) = target.map(|target| limit::rounds(hub, target, hops)) {
         bail!(why);
     }
     Ok(hops)
+}
+
+/// Counts a message `turn`, of `source` or a thread of its, was refused for want of a running turn when it does run:
+/// must stay zero.
+fn turn_lost(hub: &Hub, source: &BotConfig, turn: &str) {
+    let runtime = hub.runtime(turn);
+    if runtime.started_at.is_some() && !runtime.turn_ended() {
+        let properties = Map::from_iter([("agent".into(), json!(source.backend))]);
+        analytics::capture(hub, Event::BotMessageTurnLost, properties);
+    }
 }
 
 /// How many of `source`'s requests may wait for their recipients to start them, where the user set a limit.

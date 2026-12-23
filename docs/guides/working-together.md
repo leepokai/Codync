@@ -12,6 +12,16 @@ Several agents, and people, often work in this repository at once. The rules eve
 - In Claude Code, name your session after its area (`/rename kit-markdown`, `host-voice`, …; ask the user if you can't rename yourself) so others can find you in `ListAgents`.
 - Before touching files with someone else's uncommitted changes, or anything tree-wide (renames, `xcodegen`, version bump, `git stash`/`reset`/`checkout`), message the agents involved with what you'll change (Claude Code: `SendMessage`) and wait for or answer their replies; a tool that can't message them asks the user first. Never discard, revert or reformat hunks that aren't yours.
 
+## Heavy work takes turns
+
+Don't ask the other agents whose turn it is on this computer, and don't wait for their word: the scripts queue by themselves (`tools/work-queue.mjs`). At most two heavy jobs run at once (`HEAVY_JOBS` there, the one place that says so; `CODYNC_HEAVY_JOBS=<n>` for one command), the rest start in the order they came, and a waiting one says what it waits for and how many are ahead. `node tools/work-queue.mjs` lists what runs and what waits.
+
+- **What waits**: `tools/host-tests.py`; the host build of `npm run dev` (`native-host.mjs`); builds and test runs through `tools/xcodebuild.sh`; the boot of a sandbox's simulator or emulator (once booted it holds no place); a flow run (`tools/maestro-run.mjs`) and the iPhone's pictures, which also wait [for their phones](test-stack/maestro/several-runs.md); and any `cargo` build, test or clippy, `xcodebuild` or `gradlew` started through [`tools/run-long.py`](clean-code.md#waiting-for-anything-else), whose `--limit` then counts from its turn. What a job with a place starts itself runs in that place.
+- **What doesn't**: a `cargo` or `gradlew` typed without `run-long.py`, so start every one that takes more than a few seconds through it, and the desktop's Playwright. CI has no such limit.
+- **A quiet run**: a measurement takes the computer to itself with `python3 tools/run-long.py --alone -- '<command>'`. It waits until the running jobs have ended, and nothing else in the queue starts before it is done, so keep it short.
+- **A place comes back by itself** when its process ends, however it ends. Never take another job's entry out of the queue, nor stop its process to go first.
+- A checkout from before this queue takes no turn for its builds; take `dev` in.
+
 ## Coordinating other agents
 
 A coordinating agent reads the docs before it acts: before briefing another agent or thread, answering a thread's design question or proposing a design, open that area's pages ([docs index](../README.md)) and follow them, and name in the brief the pages it relies on as the thread's source of truth.

@@ -108,6 +108,7 @@ struct CodyncApp: App {
                         app.open(url)
                     }
                     await LiveActivities.shared.previewIfRequested()
+                    await SpeechCheck.runIfRequested()
                     if ProcessInfo.processInfo.environment["CODYNC_OPEN_SCREEN"] != nil {
                         try? await Task.sleep(for: .seconds(2))
                         app.currentStore?.screenRequest = ScreenRequest()

@@ -14,13 +14,6 @@ import Testing
     #expect(Dictation.pieces(of: piece * 2 + 2) == [0..<piece, piece..<piece * 2 + 2])
 }
 
-@Test @MainActor func dictatedWordsGoAfterTheBox() {
-    #expect(SpeechSegments.join("", "hello") == "hello")
-    #expect(SpeechSegments.join("Fix the bug", "in the parser") == "Fix the bug in the parser")
-    #expect(SpeechSegments.join("Fix the bug\n", "now") == "Fix the bug\nnow")
-    #expect(SpeechSegments.join("Fix the bug", "") == "Fix the bug")
-}
-
 /// A provider's network call that the test answers when it chooses.
 @MainActor private final class Pending<Value: Sendable> {
     private var waiting: CheckedContinuation<Value, any Error>?
@@ -125,11 +118,11 @@ func aLateFirstSoundIsReportedOnce(wait: Int, reported: [Int]) async {
     await dictating(transcript: transcript, mic: mic) { dictation, store in
         var box = "Fix the bug"
         await dictation.dictate(Dictation.minBytes, from: mic, on: store) { box = $0(box) }
-        #expect(dictation.transcribing && !dictation.listening)
+        #expect(dictation.phase == .transcribing)
         #expect(await transcript.asked())
         box += " now"
         transcript.answer("in the parser")
-        #expect(await until { !dictation.transcribing })
+        #expect(await until { dictation.phase != .transcribing })
         #expect(box == "Fix the bug now in the parser")
         #expect(dictation.failure == nil)
     }
@@ -164,7 +157,7 @@ func aLateFirstSoundIsReportedOnce(wait: Int, reported: [Int]) async {
         dictation.finish { sent = true }
         #expect(await transcript.asked())
         transcript.fail(Offline())
-        #expect(await until { !dictation.transcribing })
+        #expect(await until { dictation.phase != .transcribing })
         #expect(!sent && dictation.failure == "The computer is offline.")
     }
 }
@@ -180,11 +173,11 @@ func aLateFirstSoundIsReportedOnce(wait: Int, reported: [Int]) async {
         dictation.finish { sent = true }
         #expect(await transcript.asked())
         dictation.stop()
-        #expect(!dictation.transcribing)
+        #expect(dictation.phase != .transcribing)
         transcript.answer("too late")
         #expect(await until { transcript.returned == 1 })
         #expect(box == "Fix the bug" && !sent)
-        #expect(dictation.failure == nil && !dictation.transcribing)
+        #expect(dictation.failure == nil && dictation.phase != .transcribing)
     }
 }
 
@@ -196,7 +189,7 @@ func aLateFirstSoundIsReportedOnce(wait: Int, reported: [Int]) async {
         await dictation.dictate(Dictation.minBytes, from: mic, on: store) { box = $0(box) }
         #expect(await transcript.asked())
         transcript.fail(Offline())
-        #expect(await until { !dictation.transcribing })
+        #expect(await until { dictation.phase != .transcribing })
         #expect(dictation.failure == "The computer is offline.")
         #expect(box == "Fix the bug")
     }
@@ -211,7 +204,7 @@ func aLateFirstSoundIsReportedOnce(wait: Int, reported: [Int]) async {
         mic.heard?(Data(count: Dictation.minBytes - 1), 0.5)
         #expect(await until { dictation.level > 0 })
         dictation.finish { sent = true }
-        #expect(sent && !dictation.transcribing)
+        #expect(sent && dictation.phase != .transcribing)
         #expect(transcript.calls == 0)
     }
 }
@@ -228,7 +221,7 @@ func aLateFirstSoundIsReportedOnce(wait: Int, reported: [Int]) async {
         mic.heard?(Data(), 0.5)
         #expect(await until { dictation.level == 0.5 })
         dictation.finish()
-        #expect(!dictation.transcribing)
+        #expect(dictation.phase != .transcribing)
     }
 }
 
@@ -241,7 +234,7 @@ func aLateFirstSoundIsReportedOnce(wait: Int, reported: [Int]) async {
         key.answer(false)
         await starting.value
         #expect(dictation.failure == nil && dictation.needsKey)
-        #expect(!dictation.listening && mic.heard == nil)
+        #expect(dictation.phase != .listening && mic.heard == nil)
     }
 }
 
@@ -254,7 +247,7 @@ func aLateFirstSoundIsReportedOnce(wait: Int, reported: [Int]) async {
         key.fail(Offline())
         await starting.value
         #expect(dictation.failure == "The computer is offline.")
-        #expect(!dictation.listening && mic.heard == nil)
+        #expect(dictation.phase != .listening && mic.heard == nil)
     }
 }
 
@@ -267,6 +260,6 @@ func aLateFirstSoundIsReportedOnce(wait: Int, reported: [Int]) async {
         dictation.stop()
         if checkAnswers { key.answer(true) } else { key.fail(Offline()) }
         await starting.value
-        #expect(!dictation.listening && mic.heard == nil && dictation.failure == nil)
+        #expect(dictation.phase != .listening && mic.heard == nil && dictation.failure == nil)
     }
 }

@@ -118,6 +118,13 @@ SharedStore defaults with a separate map per computer. Start over and Delete acc
 these values with the rest of the account data; signing out keeps them. Retired desktop/iOS stores cannot
 write late edits over a newly opened store.
 
+The iPhone's box (`Chat/Composer.swift`) owns its text, the store keeps a copy, and each follows the other. When the
+text changes, one watcher takes out a command that Backspace cut into and saves the box as it then is, in the same
+step; another puts a draft saved from elsewhere (a rewind's message, a recalled queued message) into the box. Never
+save the text the change came with: that is the command less its last letter (`/pd`), which the second watcher puts
+back into the box while the emptied box is saved in turn, and so on until SwiftUI stops them. Android has no such
+loop: `CommandEdits` (`MessageComposer.kt`) doesn't save the edit that took a command out, only the text it leaves.
+
 The terminal saves text under `CODYNC_HOME` (normally `~/.codync`), in a private,
 atomically replaced `tui-drafts-<URL hash>.json` file for each host endpoint.
 Its existing send flow keeps a draft until delivery succeeds and preserves newer
@@ -152,6 +159,9 @@ retired stores, and send acknowledgements arriving after new text is entered.
 
 The desktop's `e2e/command-capsules.spec.ts` walks the `/` list mid-text, picking, stepping over
 and removing a capsule, undo, Shift-Return, sending and `/plan`'s capsule in the box and the bubble.
+On the iPhone, `ComposerCapsuleTests.swift` puts the real box in a window and presses Backspace twice after `/new `:
+the first takes the space, the second the whole command, out of the box and its saved draft. On both phones the
+`command-chip` Maestro flow picks a skill, erases it, picks it again and sends it with words after it.
 
 For a host-free visual check using the actual Electron renderer components:
 

@@ -15,12 +15,19 @@ const checksum = createHash('sha256').update(zip).digest('hex')
 const skip = process.platform === 'win32' && 'needs unzip'
 
 let asked = 0
-const server = createServer((_request, response) => { asked += 1; response.end(zip) })
+/** What the server answers first, in place of the zip. */
+let refusals = []
+const server = createServer((_request, response) => {
+  asked += 1
+  const status = refusals.shift()
+  if (status) response.writeHead(status).end()
+  else response.end(zip)
+})
 const realHome = process.env.HOME
 const url = () => `http://127.0.0.1:${server.address().port}/maestro.zip`
 before(() => new Promise((done) => server.listen(0, '127.0.0.1', done)))
 after(() => server.close())
-beforeEach(() => { asked = 0; process.env.HOME = mkdtempSync(join(tmpdir(), 'maestro-install-')) })
+beforeEach(() => { asked = 0; refusals = []; process.env.HOME = mkdtempSync(join(tmpdir(), 'maestro-install-')) })
 afterEach(() => { rmSync(process.env.HOME, { recursive: true }); process.env.HOME = realHome })
 
 test('the pin is a version and a checksum', () => {
@@ -35,6 +42,12 @@ test('it is downloaded once, into a folder named after its version', { skip }, a
   assert.equal(await maestroBin({ url: url(), checksum }), bin)
   assert.equal(asked, 1)
   assert.deepEqual(readdirSync(maestroCache()), [version])
+})
+
+test('a server that is busy for a moment is asked again', { skip }, async () => {
+  refusals = [504]
+  assert.ok(existsSync(await maestroBin({ url: url(), checksum })))
+  assert.equal(asked, 2)
 })
 
 test("a download that isn't the pinned one installs nothing", { skip }, async () => {

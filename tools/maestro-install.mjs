@@ -6,14 +6,13 @@
 //
 // Each version has a folder of its own in ~/.cache/codync-maestro, so checkouts on different commits run different ones
 // side by side; the `maestro` on the PATH (~/.maestro) is neither used nor changed.
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { Readable, Transform } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 const { version, sha256 } = JSON.parse(readFileSync(join(import.meta.dirname, 'maestro.json'), 'utf8'))
 const RELEASE = `https://github.com/mobile-dev-inc/Maestro/releases/download/cli-${version}/maestro.zip`
@@ -21,15 +20,16 @@ const RELEASE = `https://github.com/mobile-dev-inc/Maestro/releases/download/cli
 export const maestroCache = () => join(homedir(), '.cache/codync-maestro')
 /** A version no run has used for this long goes when another one is installed. */
 const UNUSED_DAYS = 30
+const run = promisify(execFile)
 
 /** Downloads `url` to `file`; throws when what arrived isn't `checksum`. */
-export async function download(url, file, checksum) {
-  // 350 MB: ten minutes is a line of 5 Mbit/s.
-  const response = await fetch(url, { signal: AbortSignal.timeout(600_000) })
-  if (!response.ok) throw new Error(`${url}: ${response.status}`)
+async function download(url, file, checksum) {
+  // GitHub answers 5xx now and then, so a failed try is followed by up to four more, a little later each time. Ten
+  // minutes a try: 350 MB on a line of 5 Mbit/s.
+  await run('curl', ['-fsSL', '--retry', '4', '--retry-all-errors', '--max-time', '600', '-o', file, url])
+    .catch((error) => { throw new Error(`Could not download ${url}: ${error.stderr.trim() || error.message}`) })
   const hash = createHash('sha256')
-  const hashed = new Transform({ transform(chunk, _encoding, done) { hash.update(chunk); done(null, chunk) } })
-  await pipeline(Readable.fromWeb(response.body), hashed, createWriteStream(file))
+  for await (const chunk of createReadStream(file)) hash.update(chunk)
   const got = hash.digest('hex')
   if (got !== checksum) throw new Error(`${url} has the checksum ${got}, not the pinned ${checksum}: nothing was installed.`)
 }
@@ -53,7 +53,7 @@ export async function maestroBin({ url = RELEASE, checksum = sha256 } = {}) {
     const work = mkdtempSync(join(maestroCache(), 'installing-'))
     try {
       await download(url, join(work, 'maestro.zip'), checksum)
-      execFileSync('unzip', ['-q', join(work, 'maestro.zip'), '-d', join(work, version)])
+      await run('unzip', ['-q', join(work, 'maestro.zip'), '-d', join(work, version)])
       try {
         renameSync(join(work, version), folder)
       } catch (error) {

@@ -302,7 +302,7 @@ struct ThreadChatView: View {
     /// The thread's chat rows (`ChatItem.thread`) with the state above them and the working line under them.
     private func rows(_ transcript: ThreadTranscript, steps: [Entry], of task: WorkTask) -> [ConversationRow] {
         let live = task.status.isLive
-        let items = ChatItem.thread(transcript, chat: model.chat(botId), threadId: task.thread, working: live)
+        let items = ChatItem.thread(transcript, chat: model.chat(botId), threadId: task.thread, cardId: task.card?.id, working: live)
         var rows: [ConversationRow] = []
         if error != nil || fetched == nil || items.isEmpty {
             rows.append(ConversationRow("state") { state.frame(maxWidth: .infinity).padding(.vertical, 14) })
@@ -580,12 +580,13 @@ private struct ToldText: View {
 
 extension ChatItem {
     /// A thread's rows in the chat's form (the desktop's `buildChat`, Android `threadChatItems`): what it was told
-    /// first, then its own entries with what it (`threadId`) put in the bot's `chat` where it came. Its steps are no
-    /// rows (they show in the working line), nor, while it is `working`, the user's messages that wait above the composer.
-    static func thread(_ transcript: ThreadTranscript, chat: [Entry], threadId: String?, working: Bool) -> [ChatItem] {
+    /// first, then its own entries with what it (`threadId`) put in the bot's `chat` where it came, the card it waits on
+    /// (`cardId`, its task's) last. Its steps are no rows (they show in the working line), nor, while it is `working`,
+    /// the user's messages that wait above the composer.
+    static func thread(_ transcript: ThreadTranscript, chat: [Entry], threadId: String?, cardId: String?, working: Bool) -> [ChatItem] {
         let own = transcript.hidingQueue(working: working)
         let shown = threadId.map { own.sharing(chat, of: $0) } ?? own
-        return build((transcript.told.map { [$0] } ?? []) + shown)
+        return build((transcript.told.map { [$0] } ?? []) + shown.withLast(own.waitingCard(chat: shown, cardId: cardId)))
     }
 
     /// What the host told the thread, which the user didn't type.

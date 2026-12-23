@@ -21,7 +21,7 @@ Rules for the iPhone, Android and desktop apps and every other UI (the terminal 
 
 ## UI on every client
 
-- Buttons an icon can express are icon-only (with tooltip / accessibility label); text only where an icon would be ambiguous (approval choices). How things look (ink, fill steps, type roles, spacing, radius, the card's anatomy) follows [visual language](../docs/design/visual-language.md).
+- Buttons an icon can express are icon-only (with tooltip / accessibility label); text only where an icon would be ambiguous (approval choices). How things look (ink, fill steps, type roles, spacing, radius, the card's anatomy) follows [visual language](../docs/design/visual-language.md): a padding, margin, gap, corner, type size or color is a token, never a number of your own, and the lint names the one to use (desktop `npm run lint:css -- --fix`, phones `node tools/phone-design-values.mjs --fix` write it).
 - Every tap that shows/hides something animates (`Motion`). Anything with a background fill gets no border line.
 - Controls default to the shared custom components. The system menus, pickers, toggles, lists, dialogs, sheets, bars and loading indicators are out, except where the iPhone section names them: SwiftLint, ESLint and detekt reject them and name the component to use ([lint rules](../docs/guides/clean-code.md#lint-rules); a rule's `excluded` lists its exceptions).
 

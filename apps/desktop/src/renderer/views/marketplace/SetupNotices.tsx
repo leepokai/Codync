@@ -30,7 +30,7 @@ export function SetupNotices({ agents, onOpen }: { agents: Backend[]; onOpen: (b
         }
         return (
           <div key={notice.term} className="node-notice setup-notice fade-in" role="status">
-            {backend ? <AgentTile registry={backend.registry ?? backend.id} icon={16} tile={28} radius={8} /> : <Icon name="shippingbox" size={15} color="var(--secondary)" />}
+            {backend ? <AgentTile registry={backend.registry ?? backend.id} icon={16} tile={28} /> : <Icon name="shippingbox" size={15} color="var(--secondary)" />}
             <VStack as="span" gap={2} grow shrink>
               <Text size="subheadline" weight="semibold" tone="text" truncate>{fill(tr(noticeTitle(notice)), { name })}</Text>
               <Text size="caption" tone="secondary" truncate>{fill(tr(noticeDetail(notice)), { computer: store.hostName })}</Text>

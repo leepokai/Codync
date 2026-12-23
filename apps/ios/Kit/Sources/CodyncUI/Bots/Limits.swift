@@ -55,7 +55,7 @@ struct BotLimits: View {
             SwitchRow(title, detail: detail, isOn: Binding(get: { isOn }, set: { draft[keyPath: on] = $0 }))
             if isOn, let at = draft[keyPath: percent] {
                 ValueRow("Starts at") {
-                    HStack(spacing: 10) {
+                    HStack(spacing: Space.s10) {
                         Text(verbatim: "\(at)%").monospacedDigit().foregroundStyle(Palette.text)
                         Stepper(L10n.tr("Starts at"), value: Binding(get: { at }, set: { draft[keyPath: percent] = $0 }),
                                 in: Bot.brakePercents, step: Bot.brakeStep)
@@ -80,7 +80,7 @@ struct LimitsHeading: View {
         Text(L10n.tr(title))
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.secondary)
-            .padding(.top, 4)
+            .padding(.top, Space.s4)
     }
 }
 
@@ -114,7 +114,7 @@ struct LimitControl: View {
         SwitchRow(title, detail: detail, isOn: $limit.on)
         if limit.on {
             ValueRow(label) {
-                HStack(spacing: 10) {
+                HStack(spacing: Space.s10) {
                     Text(verbatim: shown).monospacedDigit().foregroundStyle(Palette.text)
                     Stepper(L10n.tr(label), value: $limit.at, in: range, step: step).labelsHidden()
                 }
@@ -148,8 +148,8 @@ struct ThreadsAtOnce: View {
 
     var body: some View {
         if unlimitedAllowed {
-            VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s10) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr("Threads at once")).foregroundStyle(Palette.text)
                     Text(L10n.tr(count == nil ? "Every task starts as soon as it's handed over"
                                  : "At most this many run at once; the rest wait"))

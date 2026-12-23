@@ -60,7 +60,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -202,20 +201,20 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     // The camera card (+ → Camera) in the box's place; another chat's box never opens on it.
     var camera by remember(draftKey) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), edit = { store.recallQueued(it, draftKey) })
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
+    QueuedMessages(queued, state, store, Modifier.padding(horizontal = Space.s16), edit = { store.recallQueued(it, draftKey) })
     CommandListSlot(commands, state, ::run)
     AnimatedVisibility(mentions.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-        MentionList(mentions, state.bots, ::mention, Modifier.padding(horizontal = 16.dp))
+        MentionList(mentions, state.bots, ::mention, Modifier.padding(horizontal = Space.s16))
     }
     BoxOrCamera(camera, store, draftKey, { camera = false }) {
-    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(24.dp))
-        .recallOutline(flash, 24.dp).animateContentSize(Motion.layoutSize)) {
+    Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16).glass(RoundedRectangle(Radius.xl))
+        .recallOutline(flash, Radius.xl).animateContentSize(Motion.layoutSize)) {
         // Each quote keeps its own bar through the transition, so a cancelled one fades out with its text.
         AnimatedContent(replyTo?.text?.takeIf { about == null }, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
             label = "Reply") { quote ->
-            if (quote != null) Row(Modifier.padding(start = 18.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (quote != null) Row(Modifier.padding(start = Space.s16, end = Space.s6, top = Space.s8), verticalAlignment = Alignment.CenterVertically) {
                 QuoteLine(quote, Modifier.weight(1f))
                 IconButton("Cancel reply", "xmark", action = cancelReply)
             }
@@ -266,15 +265,15 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     val files = state.drafts[draftKey]?.files.orEmpty()
     val importing = "attachments" in state.busy
     val canSend = (text.text.isNotBlank() || files.isNotEmpty()) && !importing && ready && state.actualConnection is LinkState.Ready
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), steer, remove, edit)
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
+        QueuedMessages(queued, state, store, Modifier.padding(horizontal = Space.s16), steer, remove, edit)
         CommandListSlot(commands, state) { text.fillCommand(it.name) }
         val flash = recallFlash(state.lastRecall, draftKey) { text.setTextAndPlaceCursorAtEnd(state.drafts[draftKey]?.text.orEmpty()) }
         var camera by remember(draftKey) { mutableStateOf(false) }
         val focusManager = LocalFocusManager.current
         BoxOrCamera(camera, store, draftKey, { camera = false }) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(24.dp))
-            .recallOutline(flash, 24.dp).animateContentSize(Motion.layoutSize)) {
+        Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16).glass(RoundedRectangle(Radius.xl))
+            .recallOutline(flash, Radius.xl).animateContentSize(Motion.layoutSize)) {
             DraftFiles(files, store, draftKey)
             val trailing = if (working && text.text.isEmpty() && files.isEmpty()) Trailing.Stop else Trailing.Send
             ComposerInput(text, placeholder, trailing, canSend, marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) },
@@ -312,7 +311,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         else fadeIn(Motion.fade()) togetherWith (fadeOut(Motion.fade()) + scaleOut(Motion.layout(), 0.6f, corner))
     }, label = "Camera") { shown ->
         if (shown) CameraCard({ store.attachCameraPhoto(draftKey, it) }, close,
-            Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp))
+            Modifier.padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16))
         else box()
     }
 }
@@ -349,8 +348,8 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
 
 /** The files of draft [draftKey] above its field, each with its remove button. */
 @Composable private fun DraftFiles(files: List<OutgoingFile>, store: AppStore, draftKey: String) {
-    if (files.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (files.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.s10, end = Space.s10, top = Space.s8),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         for (file in files) ComposerAttachment(file) { store.removeDraftFile(draftKey, file) }
     }
 }
@@ -402,7 +401,7 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
 @Composable private fun ColumnScope.CommandListSlot(commands: List<SlashCommand>, state: AppState, pick: (SlashCommand) -> Unit) =
     AnimatedVisibility(commands.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-        CommandList(commands, { backendName(state, it) }, { agentRegistry(state, it) }, pick, Modifier.padding(horizontal = 16.dp))
+        CommandList(commands, { backendName(state, it) }, { agentRegistry(state, it) }, pick, Modifier.padding(horizontal = Space.s16))
     }
 
 /**
@@ -412,7 +411,7 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
  */
 @Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: Trailing, canSend: Boolean, enabled: Boolean = true,
     marks: (String) -> List<CommandMark> = { emptyList() }, agentRegistry: (String) -> String = { it }, field: Modifier = Modifier, leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
-    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.padding(Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         // A hardware keyboard's Enter is a new line; Ctrl/Meta+Enter (⌘↩ on iOS) sends, and never stops or calls.
         val sendKey = Modifier.onPreviewKeyEvent { e ->
             val ctrlEnter = e.type == KeyEventType.KeyDown && e.key == Key.Enter && (e.isCtrlPressed || e.isMetaPressed)
@@ -420,7 +419,7 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
             ctrlEnter
         }
         val capsuleLayer = remember(text) { CommandCapsules(text) }
-        BasicTextField(state = text, enabled = enabled, modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp).then(field).then(sendKey),
+        BasicTextField(state = text, enabled = enabled, modifier = Modifier.fillMaxWidth().padding(start = Space.s10, end = Space.s10, top = Space.s8).then(field).then(sendKey),
             textStyle = Type.body.copy(color = Palette.text), cursorBrush = SolidColor(Palette.accent),
             lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
             outputTransformation = capsuleLayer.look(marks),
@@ -429,10 +428,10 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
                 input()
                 with(capsuleLayer) { Icons(marks, agentRegistry) }
             } })
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             leading()
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = accessory)
+                horizontalArrangement = Arrangement.spacedBy(Space.s8, Alignment.End), content = accessory)
             TrailingButton(trailing, canSend, Modifier, act)
         }
     }
@@ -442,12 +441,12 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
 @Composable private fun TrailingButton(state: Trailing, canSend: Boolean, modifier: Modifier, action: () -> Unit) {
     val enabled = state != Trailing.Send || canSend
     val fill by animateColorAsState(when {
-        state == Trailing.Interrupt -> Palette.danger
+        state == Trailing.Interrupt -> Palette.dangerFill
         state == Trailing.Send && !canSend -> Palette.accentDim
         else -> Palette.accentFill
     }, Motion.morph(), label = "Fill")
     val ink by animateColorAsState(when {
-        state == Trailing.Interrupt -> Color.White
+        state == Trailing.Interrupt -> Palette.onDanger
         state == Trailing.Send && !canSend -> Palette.tertiary
         else -> Palette.onAccent
     }, Motion.morph(), label = "Ink")

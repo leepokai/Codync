@@ -27,8 +27,8 @@ import com.codync.android.core.AgentModels
 @Composable internal fun PanelMenus(compaction: CompactionControl?, mode: String?, catalog: AgentModels?, setMode: ((String) -> Unit)?,
     readOnly: Boolean = false, locked: String? = null) {
     if (locked != null && (compaction != null || setMode != null)) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s8), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
                 if (compaction != null) {
                     CompactionValue(compaction)
@@ -41,7 +41,7 @@ import com.codync.android.core.AgentModels
         return
     }
     if (compaction == null && setMode == null && !readOnly) return
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s8), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.weight(1f))
         if (compaction != null) {
             CompactionPicker(compaction)
@@ -56,8 +56,8 @@ import com.codync.android.core.AgentModels
 @Composable private fun ReadOnlyPermissions() {
     val label = tr("Permissions")
     val value = tr("Read only")
-    Row(Modifier.testTag("thread-permissions-read-only").heightIn(min = 32.dp).padding(horizontal = 8.dp).clearAndSetSemantics { contentDescription = "$label: $value" },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Row(Modifier.testTag("thread-permissions-read-only").heightIn(min = 32.dp).padding(horizontal = Space.s8).clearAndSetSemantics { contentDescription = "$label: $value" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol("lock.fill", size = 13.dp, tint = Palette.secondary)
         Text(value, style = Type.subheadline, color = Palette.secondary, maxLines = 1)
     }

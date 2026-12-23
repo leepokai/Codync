@@ -2,17 +2,17 @@
 .screen-viewer-menu {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--radius-s);
 }
 
 .screen-viewer-stage {
   position: relative;
   flex: 1;
   min-height: 0;
-  margin: 8px 12px 12px;
+  margin: var(--space-8) var(--space-12) var(--space-12);
   border-radius: var(--radius-m);
   overflow: hidden;
-  background: #000;
+  background: var(--black);
   display: grid;
   place-items: center;
 }
@@ -40,13 +40,9 @@
 .screen-viewer-notice {
   position: relative;
   max-width: 420px;
-  padding: 32px;
+  padding: var(--space-32);
   align-items: center;
   text-align: center;
-  /* On the black stage in either theme, its retry button included. */
-  --secondary: rgba(255, 255, 255, 0.72);
-  --text: #fff;
-  --bubble-user: rgba(255, 255, 255, 0.16);
 }
 
 .screen-viewer-prompt {
@@ -56,15 +52,12 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 32px;
+  gap: var(--space-12);
+  padding: var(--space-32);
   border: none;
   background: none;
   cursor: pointer;
   text-align: center;
-  /* On the black stage in either theme. */
-  --secondary: rgba(255, 255, 255, 0.72);
-  --text: #fff;
   transition: opacity var(--hover);
   animation: fade-in var(--fade) both;
 }
@@ -74,18 +67,18 @@
 }
 
 .screen-viewer-prompt:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--white);
   outline-offset: -4px;
   border-radius: var(--radius-m);
 }
 
 .screen-viewer-prompt.compact {
-  gap: 8px;
-  padding: 12px 16px;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
 }
 
 .screen-viewer-notice.compact {
-  padding: 12px 16px;
+  padding: var(--space-12) var(--space-16);
 }
 
 .screen-viewer-note {
@@ -94,9 +87,8 @@
   left: 50%;
   transform: translateX(-50%);
   max-width: calc(100% - 32px);
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
   border-radius: var(--radius-s);
-  background: rgba(0, 0, 0, 0.6);
-  color: rgba(255, 255, 255, 0.85);
+  background: var(--shade);
   text-align: center;
 }

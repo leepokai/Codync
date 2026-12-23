@@ -96,23 +96,23 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
     val permissions = setMode?.let { ModeChoice.choices(mode, models.modeCatalog).second.shownLabel() }
     val summary = (listOf(agentName, modelName) + levels + listOfNotNull("Fast".takeIf { fastMode }, permissions)).joinToString(" · ")
     val unfold = tr(if (stage == PickerStage.Closed) "Collapsed" else "Expanded")
-    Column(Modifier.fillMaxWidth().animateContentSize(Motion.layoutSize), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().animateContentSize(Motion.layoutSize), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Row(Modifier.fillMaxWidth().clickable { open(if (stage == PickerStage.Closed) PickerStage.Models else PickerStage.Closed) }
-            .semantics { stateDescription = unfold }.padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            .semantics { stateDescription = unfold }.padding(vertical = Space.s8),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Crossfade(summary, Modifier.weight(1f), animationSpec = Motion.fade(), label = "Agent summary") { text ->
                 Text(text, style = Type.subheadline, color = Palette.text)
             }
             Symbol(if (stage == PickerStage.Closed) "chevron.down" else "chevron.up", size = 12.dp, tint = Palette.secondary)
         }
         if (stage != PickerStage.Closed) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 if (chooseAgent != null) LinkButton(agentName, Modifier.weight(1f)) { open(if (stage == PickerStage.Agents) PickerStage.Settings else PickerStage.Agents) }
                 LinkButton(modelName, Modifier.weight(1f)) { open(if (stage == PickerStage.Models) PickerStage.Settings else PickerStage.Models) }
             }
             agentDetails()
             if (stage == PickerStage.Agents || stage == PickerStage.Models) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                     if (stage == PickerStage.Models && chooseAgent != null) IconButton("Back", "chevron.left") { open(PickerStage.Agents) }
                     Box(Modifier.weight(1f)) { PlainTextField(query, { query = it }, prompt = if (stage == PickerStage.Agents) "Search agents" else "Search models", singleLine = true) }
                     if (stage == PickerStage.Agents && agents.any { it.login in suggested }) IconButton("Why another login?", "info.circle") { aboutSuggested = true }
@@ -134,18 +134,18 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
                 val ground = if (LocalCardStyle.current == CardStyle.Outlined) Palette.background else Palette.surface
                 ScrollEdges(scroll, Modifier.heightIn(max = 180.dp), ground) { Column(Modifier.verticalScroll(scroll)) {
                     for (choice in choices) {
-                        choice.heading?.let { ProviderHeading(it, Modifier.padding(horizontal = 6.dp)) }
+                        choice.heading?.let { ProviderHeading(it, Modifier.padding(horizontal = Space.s6)) }
                         Row(Modifier.fillMaxWidth().clickable(enabled = choice.note == null, onClick = choice.pick)
-                            .padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            .padding(horizontal = Space.s6, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically) {
                             Text(choice.name, Modifier.weight(1f), style = Type.body, color = if (choice.note == null) Palette.text else Palette.secondary)
-                            choice.note?.let { Text(tr(it), Modifier.padding(end = 6.dp), style = Type.caption, color = Palette.secondary) }
-                            if (choice.suggested) Text(tr("Suggested"), Modifier.padding(end = 6.dp), style = Type.caption, color = Palette.secondary)
+                            choice.note?.let { Text(tr(it), Modifier.padding(end = Space.s6), style = Type.caption, color = Palette.secondary) }
+                            if (choice.suggested) Text(tr("Suggested"), Modifier.padding(end = Space.s6), style = Type.caption, color = Palette.secondary)
                             if (choice.on) Symbol("checkmark", size = 12.dp, tint = Palette.text)
                         }
                     }
                     if (choices.isEmpty()) Text("No results", style = Type.caption, color = Palette.secondary)
                     if (stage == PickerStage.Agents && addsLogin != null) Row(Modifier.fillMaxWidth().clickable { adding = true }
-                        .padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        .padding(horizontal = Space.s6, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Add login profile…"), Modifier.weight(1f), style = Type.body, color = Palette.secondary)
                         Symbol("plus", size = 12.dp, tint = Palette.secondary)
                     }
@@ -194,7 +194,7 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
 
 /** The provider ([name]) of the models under it, in a list of an agent that has several. */
 @Composable internal fun ProviderHeading(name: String, modifier: Modifier = Modifier) =
-    Text(name, modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp).semantics { heading() }, style = Type.caption, color = Palette.tertiary,
+    Text(name, modifier.fillMaxWidth().padding(top = Space.s10, bottom = Space.s2).semantics { heading() }, style = Type.caption, color = Palette.tertiary,
         maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 /** [agents] as the Agent pickers list them, one row per login (an agent that can't run says why: [AgentBackend.pickerName]), in the app's language. */

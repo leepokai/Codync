@@ -19,7 +19,7 @@ public struct NetworkSheet: View {
     public var body: some View {
         VStack(spacing: 0) {
             ModalHeader {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     Image.codyncNetwork.resizable().scaledToFit().frame(width: 26, height: 26).accessibilityHidden(true)
                     Text(L10n.tr("Network"))
                 }
@@ -37,7 +37,7 @@ public struct NetworkSheet: View {
                             ForEach(Array((network.rules ?? []).enumerated()), id: \.offset) { _, rule in
                                 Text(network.text(of: rule)).font(.subheadline).foregroundStyle(Palette.text)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.vertical, 4)
+                                    .padding(.vertical, Space.s4)
                             }
                             if let fallback {
                                 AccessRuleRow(
@@ -119,13 +119,13 @@ private struct AccessRuleRow: View {
     var marksApp = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: Space.s12) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 rule.foregroundStyle(Palette.text)
                 if let note { Text(note).font(.caption).foregroundStyle(Palette.secondary) }
                 if let detail { Text(detail).font(.caption).foregroundStyle(Palette.tertiary).fixedSize(horizontal: false, vertical: true) }
             }
-            Spacer(minLength: 12)
+            Spacer(minLength: Space.s12)
             Text(L10n.tr(level)).foregroundStyle(Palette.secondary).multilineTextAlignment(.trailing)
         }
         .accessibilityElement(children: .combine)
@@ -143,7 +143,7 @@ private struct NetworkSessionRow: View {
     let session: NetworkView.Session
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             // No state, no dot: unknown isn't offline.
             Circle()
                 .fill(session.runs == true ? Palette.added : Palette.tertiary)
@@ -152,7 +152,7 @@ private struct NetworkSessionRow: View {
                 .accessibilityLabel(session.dotTitle.map { L10n.tr($0) } ?? "")
                 .accessibilityHidden(session.dotTitle == nil)
             AgentIcon(registry: session.registry, size: 18)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(session.title ?? session.address).font(.body).foregroundStyle(Palette.text).lineLimit(1)
                 if !detail.isEmpty {
                     Text(detail).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(1)
@@ -160,7 +160,7 @@ private struct NetworkSessionRow: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, Space.s2)
         .accessibilityElement(children: .combine)
     }
 
@@ -174,13 +174,13 @@ private struct NetworkComputerRow: View {
     let computer: NetworkView.Computer
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            HStack(spacing: Space.s8) {
                 Text(computer.name).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 Text(L10n.tr(computer.role.title)).font(.footnote).foregroundStyle(Palette.secondary)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s6) {
                 Circle()
                     .fill(computer.online ? Palette.added : Palette.tertiary)
                     .frame(width: 7, height: 7)
@@ -194,7 +194,7 @@ private struct NetworkComputerRow: View {
                 .foregroundStyle(Palette.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, Space.s2)
         .accessibilityElement(children: .combine)
     }
 

@@ -88,21 +88,21 @@ internal fun statusHead(state: AppState, login: Login, back: Boolean): StatusHea
     busy: Boolean) {
     val tertiary = Palette.tertiary
     Layout({
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             head?.let { StatusHeadIcon(state, it, line) }
             Text(buildAnnotatedString {
                 append(text)
                 detail?.let { withStyle(SpanStyle(color = tertiary)) { append(" · $it") } }
             }, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             if (busy) Spinner()
             else for (action in actions) CompactSecondaryButton(action.title, action.run)
         }
-    }, Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(20.dp))
-        .background(Palette.surface).padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)) { (summary, buttons), constraints ->
+    }, Modifier.padding(start = Space.s12, end = Space.s12, top = Space.s12).fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(Radius.xl))
+        .background(Palette.surface).padding(start = Space.s14, end = Space.s6, top = Space.s4, bottom = Space.s4)) { (summary, buttons), constraints ->
         val width = constraints.maxWidth
-        val gap = 8.dp.roundToPx()
+        val gap = Space.s8.roundToPx()
         val oneLine = buttons.maxIntrinsicWidth(constraints.maxHeight)
         if (oneLine == 0 || oneLine + gap + 140.dp.roundToPx() <= width) {
             val shownButtons = buttons.measure(Constraints(maxWidth = oneLine))
@@ -131,8 +131,8 @@ internal fun statusHead(state: AppState, login: Login, back: Boolean): StatusHea
         contentAlignment = Alignment.CenterStart) {
         AgentIcon(agentRegistry(state, head.backend), 18.dp)
         head.badge?.let {
-            Text(it, Modifier.align(Alignment.BottomEnd).clip(RoundedRectangle(4.dp)).background(Palette.text).padding(horizontal = 2.dp),
-                style = Type.system(8f).bold, color = Palette.background, maxLines = 1, softWrap = false)
+            Text(it, Modifier.align(Alignment.BottomEnd).clip(RoundedRectangle(Radius.xs)).background(Palette.text).padding(horizontal = Space.s2),
+                style = Type.mini.bold, color = Palette.background, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -197,7 +197,7 @@ internal fun statusHead(state: AppState, login: Login, back: Boolean): StatusHea
 
 /** The ↪ a chip or a thread's row shows while it runs on a fallback, with a small dot once the login it left is back. */
 @Composable internal fun FallbackMark(back: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
         Symbol("arrow.turn.down.right", size = 11.dp, tint = Palette.secondary, contentDescription = tr("On a fallback"))
         if (back) {
             val recovered = tr("Recovered")

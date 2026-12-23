@@ -2,7 +2,7 @@
   "files": [
     {
       "path": "REVIEW.md",
-      "description": "Review rules: what is P0/P1, what is a nit (P2/P3), the evidence a comment needs, what not to report"
+      "description": "Review rules: what each severity means, the evidence a comment needs, what not to report"
     },
     {
       "path": "docs/reference/compatibility.md",

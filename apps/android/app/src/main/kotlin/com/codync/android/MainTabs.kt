@@ -106,9 +106,9 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
     GlassStage(Modifier.fillMaxSize(), chrome = {
         // Access requests still waiting after their sheet closed: the code to check, until the computer answers.
         val tickets = app.access.values.sortedBy { it.requestId }
-        AnimatedVisibility(tickets.isNotEmpty() && !covering, Modifier.align(Alignment.BottomCenter).padding(bottom = barSpace - 16.dp),
+        AnimatedVisibility(tickets.isNotEmpty() && !covering, Modifier.align(Alignment.BottomCenter).padding(bottom = barSpace - Space.s16),
             enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { it }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { it }) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                 for (ticket in tickets) key(ticket.computerId) {
                     AccessBanner(ticket, app.cloudComputers.firstOrNull { it.computerId == ticket.computerId }?.name ?: "Your computer",
                         cloud = app.cloudOf(ticket.computerId) != null) {
@@ -127,7 +127,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
                 val threadDot = threadsDot(threads) { it.bot }
                 GlassTabBar(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", tabDot(botsDot)), TabItem(AppTab.Threads, "Threads", "checklist", tabDot(threadDot)),
                     TabItem(AppTab.Workflows, "Workflows", "workflow"), TabItem(AppTab.Settings, "Settings", "gearshape")),
-                    onTab, Modifier.padding(bottom = maxOf(bottom - 4.dp, 12.dp)))
+                    onTab, Modifier.padding(bottom = maxOf(bottom - Space.s4, Space.s12)))
             }
         }
     }) {

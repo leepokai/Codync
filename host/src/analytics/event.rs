@@ -355,7 +355,7 @@ pub enum Event {
     ChainContinued,
     /// `send_message` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
     BotMessageSent,
-    /// A request a bot here was asked ended (`how`: `reply`, `failed`, `cancelled`).
+    /// A request a bot here was asked ended (`how`: `reply`, `passed`, `failed`, `cancelled`).
     BotRequestEnded,
     /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.62.0).
     BotRequestStoppedStarting,
@@ -411,6 +411,9 @@ pub enum Event {
     WorkAdded,
     /// A task of a bot's box ended (`outcome`).
     WorkFinished,
+    /// A finished task that was reopened couldn't start (`reason`: `missing_folder`, `start`, `dispatch`; `stayedDone`:
+    /// `true`), so it stayed done with its earlier result (Bug fixes dashboard).
+    WorkResumeFailed,
     /// A thread called a tool only its bot's chat may call (`tool`): one its tool list still offered it.
     ThreadToolRefused,
     /// A task was moved, cut in, replaced, stopped, dropped or tried again (`how`), by the bot or the user (`by`).
@@ -1030,6 +1033,7 @@ impl Event {
             Self::FollowUpCancelled => "follow_up_cancelled",
             Self::WorkAdded => "work_added",
             Self::WorkFinished => "work_finished",
+            Self::WorkResumeFailed => "work_resume_failed",
             Self::ThreadToolRefused => "thread_tool_refused",
             Self::WorkSteered => "work_steered",
             Self::WorkStartedLate => "work_started_late",

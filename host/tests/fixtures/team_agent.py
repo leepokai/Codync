@@ -197,7 +197,10 @@ def prompt(request):
         # Replies to requests this bot sent: relay what they said (whatever words they carry),
         # or pass on a chain the peer handed back.
         replies = find(text, "bot_reply")
-        relayed = [r.body.split("\n", 1)[1] if r.get("outcome") == "replied" else "failed" for r in replies]
+        relayed = [
+            (r.body.split("\n", 1)[1] if "\n" in r.body else r.body) if r.get("outcome") == "replied" else "failed"
+            for r in replies
+        ]
         reply = chain() if any("CHAIN" in r for r in relayed) else "Relayed: " + " | ".join(relayed)
         # HOLD_REPLY: the reply turn runs until the test writes `release`.
         while "HOLD_REPLY" in text and not pathlib.Path("release").exists() and not cancel.wait(0.01):

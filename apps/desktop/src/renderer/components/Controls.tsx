@@ -294,7 +294,7 @@ export function RowLabel({ label, detail, labelId, detailId, grow = false, shrin
   const heading = typeof label === 'string' ? tr(label) : label
   const note = detail ? tr(detail) : detail
   return (
-    <VStack as="span" gap={3} grow={grow} shrink={shrink}>
+    <VStack as="span" gap={2} grow={grow} shrink={shrink}>
       <Text id={labelId} tone="text">{heading}</Text>
       {note ? <span id={detailId} className="detail-note" title={note}>{note}</span> : null}
     </VStack>

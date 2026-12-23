@@ -256,7 +256,7 @@ function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: stri
           <span style={{ color: palette.added }}>+2</span>
           <span style={{ color: palette.removed }}>−2</span>
         </div>
-        <pre className="whitespace-pre-wrap rounded-[8px] p-[8px] text-[11px] leading-[1.45] [overflow-wrap:anywhere]" style={{ fontFamily: mono, background: palette.background }}>
+        <pre className="whitespace-pre-wrap rounded-[10px] p-[8px] text-[11px] leading-[1.45] [overflow-wrap:anywhere]" style={{ fontFamily: mono, background: palette.background }}>
           {paceDiff.map((l) => (
             <div key={l} style={{ color: l[0] === "+" ? palette.added : l[0] === "-" ? palette.removed : palette.secondary }}>
               {l}
@@ -265,14 +265,14 @@ function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: stri
         </pre>
       </div>
       {pending ? (
-        <div className="mt-[4px] overflow-hidden rounded-[14px]" style={{ background: palette.background }}>
+        <div className="mt-[4px] overflow-hidden rounded-[12px]" style={{ background: palette.background }}>
           {options.map((o, i) => (
             <button
               key={o.label}
               type="button"
               disabled={p.answering !== null}
               onClick={() => respond(o.label)}
-              className={`flex min-h-[46px] w-full items-center px-[14px] text-left text-[17px] ${focus} -outline-offset-2 active:bg-black/[0.04]`}
+              className={`flex min-h-[46px] w-full items-center px-[14px] text-left text-[17px] ${focus} -outline-offset-2 active:bg-[#141414]/[0.12]`}
               style={{
                 color: o.color,
                 fontWeight: o.strong ? 600 : 400,
@@ -305,7 +305,7 @@ function Working({ activity, since }: { activity: NonNullable<Chat["activity"]>;
   }, []);
   const ink = activity.needs ? palette.warning : palette.secondary;
   return (
-    <div className="mr-[40px] flex w-fit items-center gap-[8px] rounded-[22px] px-[16px] py-[12px]" style={{ background: palette.bubbleAgent }} role="status">
+    <div className="mr-[40px] flex w-fit items-center gap-[8px] rounded-[18px] px-[16px] py-[12px]" style={{ background: palette.bubbleAgent }} role="status">
       <Orb state={activity.needs ? "listening" : "working"} color={ink} />
       <span className="truncate text-[15px]" style={{ color: ink }}>
         {activity.text}
@@ -328,8 +328,8 @@ function Row({ entry, prev, chats, respond }: { entry: Entry; prev?: Entry; chat
       );
     case "user":
       return (
-        <div className={`flex flex-col items-end gap-[4px] pl-[56px] ${start ? "pt-[12px]" : "pt-[4px]"}`}>
-          <p className="rounded-[22px] px-[16px] py-[10px] text-[17px] leading-[22px] whitespace-pre-wrap" style={{ background: palette.bubbleUser, color: palette.text }}>
+        <div className={`flex flex-col items-end gap-[4px] pl-[40px] ${start ? "pt-[12px]" : "pt-[4px]"}`}>
+          <p className="rounded-[18px] px-[16px] py-[10px] text-[17px] leading-[22px] whitespace-pre-wrap" style={{ background: palette.bubbleUser, color: palette.text }}>
             {entry.text}
           </p>
         </div>
@@ -344,7 +344,7 @@ function Row({ entry, prev, chats, respond }: { entry: Entry; prev?: Entry; chat
               {author.name}
             </span>
           )}
-          <p className="rounded-[22px] px-[16px] py-[10px] text-[17px] leading-[22px]" style={{ background: palette.bubbleAgent, color: palette.text }}>
+          <p className="rounded-[18px] px-[16px] py-[10px] text-[17px] leading-[22px]" style={{ background: palette.bubbleAgent, color: palette.text }}>
             <Inline text={entry.text} />
           </p>
         </div>
@@ -377,7 +377,7 @@ function Composer({ chat, send, stop }: { chat: Chat; send: (text: string) => vo
   return (
     <form onSubmit={submit} className="absolute inset-x-[16px] bottom-[49px] z-20">
       {/* Two layers, as in the apps: the field, then the +, what the bot runs on and send / stop / call. */}
-      <div className={`flex flex-col gap-[4px] rounded-[24px] p-[8px] ${glass} focus-within:shadow-[0_0_0_1px_rgba(0,0,0,0.25),0_6px_18px_rgba(0,0,0,0.07)]`}>
+      <div className={`flex flex-col gap-[4px] rounded-[22px] p-[8px] ${glass} focus-within:shadow-[0_0_0_1px_rgba(0,0,0,0.25),0_6px_18px_rgba(0,0,0,0.07)]`}>
         <input
           ref={inputRef}
           value={draft}
@@ -461,13 +461,13 @@ export function Thread({
           <CaretLeft size={22} weight="bold" color={palette.text} />
         </button>
         <div className="flex flex-col items-center">
-          <span className="flex items-center gap-[7px]">
+          <span className="flex items-center gap-[6px]">
             {members ? <GroupAvatar members={members} size={22} /> : <CharacterAvatar {...faceOf(chat)} size={22} />}
             <span className="text-[16px] font-semibold" style={{ color: palette.text }}>
               {chat.name}
             </span>
           </span>
-          <span className="flex items-center gap-[5px] text-[12px] font-medium" style={{ color: palette.secondary }}>
+          <span className="flex items-center gap-[4px] text-[12px] font-medium" style={{ color: palette.secondary }}>
             <WifiHigh size={12} weight="bold" /> Connected
           </span>
         </div>

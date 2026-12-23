@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.foundation.background
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import com.codync.android.design.*
 import androidx.compose.runtime.*
@@ -150,7 +149,7 @@ import java.util.concurrent.atomic.AtomicBoolean
             detectTapGestures { focusAt = view.meteringPointFactory.createPoint(it.x, it.y) }
         })
         if (camera?.cameraInfo?.hasFlashUnit() == true) Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
-            IconButton(if (torch) "Turn flashlight off" else "Turn flashlight on", "bolt", tint = Color.White) {
+            IconButton(if (torch) "Turn flashlight off" else "Turn flashlight on", "bolt", tint = Palette.white) {
                 val active = camera ?: return@IconButton
                 val next = !torch
                 val result = active.cameraControl.enableTorch(next)

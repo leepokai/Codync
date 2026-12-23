@@ -37,8 +37,8 @@ import com.kyant.shapes.RoundedRectangle
 
 /** A labeled input inside a section row: label (and an optional note) over the field. */
 @Composable internal fun Field(label: String, detail: String? = null, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(label), style = Type.body, color = Palette.text)
             if (detail != null) Text(tr(detail), style = Type.caption.copy(lineHeight = Type.caption.lineHeight * 1.12f), color = Palette.secondary)
         }
@@ -51,7 +51,7 @@ import com.kyant.shapes.RoundedRectangle
     style: TextStyle = Type.body, fill: Color = if (LocalCardStyle.current == CardStyle.Outlined) Palette.surface else Palette.background,
     capitalize: Boolean = true, imeAction: ImeAction = ImeAction.Default,
     actions: KeyboardActions = KeyboardActions.Default) {
-    Box(Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp)).background(fill).padding(horizontal = 14.dp, vertical = 11.dp)) {
+    Box(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.m)).background(fill).padding(horizontal = Space.s14, vertical = Space.s12)) {
         PlainTextField(text, onChange, Modifier.fillMaxWidth(), prompt, singleLine = maxLines == 1, style = style, minLines = minLines,
             maxLines = maxLines, keyboard = KeyboardOptions(capitalization = if (capitalize) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
                 autoCorrectEnabled = capitalize, imeAction = imeAction), actions = actions)
@@ -61,7 +61,7 @@ import com.kyant.shapes.RoundedRectangle
 /** An on/off row: title and a short note, the switch on the right. */
 @Composable internal fun SwitchRow(title: String, detail: String? = null, isOn: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     CodyncSwitch(isOn, onChange, Modifier.fillMaxWidth(), enabled) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(title), style = Type.body, color = Palette.text)
             if (detail != null) Text(tr(detail), style = Type.caption.copy(lineHeight = Type.caption.lineHeight * 1.12f), color = Palette.secondary)
         }
@@ -70,7 +70,7 @@ import com.kyant.shapes.RoundedRectangle
 
 /** The bot's face: every shape over every color, as wrapping centered grids, each ringed when chosen. */
 @Composable internal fun AvatarPicker(shape: String, color: String, chooseShape: (String) -> Unit, chooseColor: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
         ChoiceGrid {
             for (option in AvatarPalette.shapes) Box(Modifier.choice(option == shape, "$option shape") { chooseShape(option) }.ring(option == shape)) {
                 CharacterAvatar(option, color, 40.dp)
@@ -85,7 +85,7 @@ import com.kyant.shapes.RoundedRectangle
 }
 
 /** A grid that wraps onto centered rows, for the avatar and member choices. */
-@Composable internal fun ChoiceGrid(spacing: Dp = 10.dp, content: @Composable FlowRowScope.() -> Unit) =
+@Composable internal fun ChoiceGrid(spacing: Dp = Space.s10, content: @Composable FlowRowScope.() -> Unit) =
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(spacing), content = content)
 
@@ -94,7 +94,7 @@ import com.kyant.shapes.RoundedRectangle
     plainButton(role = role, action = choose).semantics { contentDescription = label; selected = chosen }
 
 /** The accent ring around a chosen shape, color or member (iOS `strokeBorder(Palette.accent)`). */
-@Composable internal fun Modifier.ring(chosen: Boolean) = clip(Capsule()).border(2.dp, if (chosen) Palette.accent else Color.Transparent, Capsule()).padding(4.dp)
+@Composable internal fun Modifier.ring(chosen: Boolean) = clip(Capsule()).border(2.dp, if (chosen) Palette.accent else Color.Transparent, Capsule()).padding(Space.s4)
 
 /** A card of on/off switches for the connectors or skills installed on the computer. */
 @Composable internal fun PluginToggles(title: String, empty: String, items: List<Triple<String, String, String>>, selection: List<String>,
@@ -102,7 +102,7 @@ import com.kyant.shapes.RoundedRectangle
     CardSection(title) {
         if (items.isEmpty()) row { Text(tr(empty), style = Type.body, color = Palette.secondary) }
         for ((id, name, detail) in items) row {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                 Box(Modifier.weight(1f)) {
                     SwitchRow(name, detail.ifEmpty { null }, id in selection, { on -> change(selection.filter { it != id } + if (on) listOf(id) else emptyList()) })
                 }

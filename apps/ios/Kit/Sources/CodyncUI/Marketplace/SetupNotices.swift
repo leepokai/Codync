@@ -51,7 +51,7 @@ private struct SetupNoticeRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Group {
                 if let backend {
                     AgentIcon(registry: backend.registry ?? backend.id, size: 18)
@@ -60,9 +60,9 @@ private struct SetupNoticeRow: View {
                 }
             }
             .frame(width: 32, height: 32)
-            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
             .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.fill(L10n.tr(title), ["name": backend?.name ?? "Node.js"])).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
                 Text(L10n.fill(L10n.tr(detail), ["computer": computer])).font(.caption).foregroundStyle(Palette.secondary)
             }
@@ -74,16 +74,16 @@ private struct SetupNoticeRow: View {
                     .buttonStyle(.plain)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(notice.state == .failed ? Palette.text : Palette.onAccent)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, Space.s14)
+                    .padding(.vertical, Space.s8)
                     .background(notice.state == .failed ? Palette.bubbleAgent : Palette.accentFill, in: Capsule())
             }
             IconButton("Dismiss", systemImage: "xmark", action: dismiss)
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .padding(.vertical, 10)
-        .background(Palette.bubbleAgent.opacity(0.45), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.leading, Space.s12)
+        .padding(.trailing, Space.s6)
+        .padding(.vertical, Space.s10)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .transition(.opacity)
         .accessibilityElement(children: .contain)
     }

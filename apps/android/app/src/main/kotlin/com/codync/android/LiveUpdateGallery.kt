@@ -91,8 +91,8 @@ internal object LiveUpdates {
     val promoted = rememberOnResume { LiveUpdates.promoted(context) }
     var phase by rememberSaveable { mutableStateOf(TaskPhase.Working) }
     val started = remember { System.currentTimeMillis() - 154_000 }
-    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp)).background(Palette.surface).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).padding(Space.s16),
+        verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         CodyncSwitch(app.tasks, { accounts?.taskNotifications(it) }) {
             Text(if (chip) "Show in the status bar" else "Show Live updates", style = Type.subheadline.medium, color = Palette.text)
         }
@@ -106,19 +106,19 @@ internal object LiveUpdates {
             !promoted -> SettingsNote("Live updates are turned off for Codync in Android settings.") { LiveUpdates.openSettings(context) }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s14)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Preview", Modifier.weight(1f), style = Type.subheadline.medium, color = Palette.text)
             Text("Sample task", style = Type.caption, color = Palette.secondary)
         }
         ChoicePicker(phase, listOf(TaskPhase.Sending to "Sending", TaskPhase.Queued to "Waiting for computer", TaskPhase.Working to "Working",
             TaskPhase.NeedsInput to "Needs you", TaskPhase.Completed to "Done", TaskPhase.Failed to "Error", TaskPhase.Stale to "Update delayed"), { phase = it })
-        Box(Modifier.fillMaxWidth().heightIn(min = 90.dp).clip(RoundedRectangle(28.dp)).background(Palette.bubbleAgent).padding(12.dp),
+        Box(Modifier.fillMaxWidth().heightIn(min = 90.dp).clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent).padding(Space.s12),
             contentAlignment = Alignment.Center) {
             if (chip) StatusBarPreview(phase, started) else LiveUpdatePreview(phase, started)
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s14)) {
         if (chip) {
             Explanation("Chip", "The bot and its running time beside the clock, in the state's color. It becomes a check or a warning when the task ends.")
             Explanation("Tap", "Tap the chip to see the task's Live update; tap that to open the conversation.")
@@ -131,14 +131,14 @@ internal object LiveUpdates {
 }
 
 @Composable private fun SettingsNote(text: String, open: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         Text(text, style = Type.footnote, color = Palette.secondary)
         LinkButton("Open Android settings", style = Type.footnote.medium, color = Palette.accent, action = open)
     }
 }
 
 @Composable private fun Explanation(title: String, detail: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         SectionTitle(title)
         Text(detail, style = Type.footnote, color = Palette.secondary)
     }
@@ -149,11 +149,11 @@ internal object LiveUpdates {
 /** The step (or state) in its color, then the running time while the task is live. */
 @Composable private fun Caption(phase: TaskPhase, started: Long) {
     val caption = if (phase.live) (if (phase == TaskPhase.NeedsInput) "Review the proposed changes." else "Running the test suite.") else phase.title
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(caption, Modifier.weight(1f, fill = false), style = Type.system(12f), color = if (phase == TaskPhase.Working) Palette.secondary else phase.tint(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+        Text(caption, Modifier.weight(1f, fill = false), style = Type.caption, color = if (phase == TaskPhase.Working) Palette.secondary else phase.tint(), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (phase.live) {
-            Text("·", style = Type.system(12f), color = Palette.tertiary)
-            Text(elapsed(started), style = Type.system(12f).monospacedDigit, color = Palette.secondary)
+            Text("·", style = Type.caption, color = Palette.tertiary)
+            Text(elapsed(started), style = Type.caption.monospacedDigit, color = Palette.secondary)
         }
     }
 }
@@ -180,9 +180,9 @@ private val TaskPhase.mood get() = when (this) { TaskPhase.Working -> "working";
 
 /** The Lock Screen Live update: app and time, the bot in its mood, its step, a progress line, Review when it needs you. */
 @Composable private fun LiveUpdatePreview(phase: TaskPhase, started: Long) {
-    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(22.dp)).background(Palette.surface).padding(14.dp).animateContentSize(Motion.layoutSize),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.xl)).background(Palette.surface).padding(Space.s14).animateContentSize(Motion.layoutSize),
+        verticalArrangement = Arrangement.spacedBy(Space.s10)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Box(Modifier.size(18.dp).clip(Capsule()).background(Palette.accentFill), contentAlignment = Alignment.Center) {
                 androidx.compose.foundation.Image(painterResource(R.drawable.ic_notification), null, Modifier.size(12.dp),
                     colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Palette.onAccent))
@@ -190,10 +190,10 @@ private val TaskPhase.mood get() = when (this) { TaskPhase.Working -> "working";
             Text(androidx.compose.ui.res.stringResource(R.string.app_name), style = Type.caption.medium, color = Palette.secondary)
             Text("· now", style = Type.caption, color = Palette.tertiary)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
             CharacterAvatar("blob", "green", 40.dp, phase.mood)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(tr("Reviewer"), style = Type.system(14f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                Text(tr("Reviewer"), style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Caption(phase, started)
             }
             PhaseMark(phase, 20.dp)
@@ -203,8 +203,8 @@ private val TaskPhase.mood get() = when (this) { TaskPhase.Working -> "working";
             Row(Modifier.fillMaxWidth().height(34.dp).clip(Capsule()).background(phase.tint()), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center) {
                 Symbol("hand.raised.fill", size = 15.dp, tint = Palette.onAccent)
-                Spacer(Modifier.width(6.dp))
-                Text("Review", style = Type.system(13f).semibold, color = Palette.onAccent)
+                Spacer(Modifier.width(Space.s6))
+                Text("Review", style = Type.footnote.semibold, color = Palette.onAccent)
             }
         }
     }
@@ -216,32 +216,35 @@ private val TaskPhase.mood get() = when (this) { TaskPhase.Working -> "working";
     val filled = when (phase) { TaskPhase.Sending, TaskPhase.Queued -> 1; TaskPhase.Working, TaskPhase.Stale -> 2; TaskPhase.NeedsInput -> 3; else -> 4 }
     val label = tr("Progress, step $filled of 4")
     Canvas(Modifier.fillMaxWidth().height(6.dp).semantics { contentDescription = label }) {
-        val gap = 3.dp.toPx(); val width = (size.width - gap * 3) / 4
+        val gap = Space.s4.toPx(); val width = (size.width - gap * 3) / 4
         for (i in 0 until 4) drawRoundRect(if (i < filled) tint else tint.copy(alpha = 0.16f), Offset(i * (width + gap), 0f),
             Size(width, size.height), CornerRadius(size.height / 2))
     }
 }
 
+// design-value-ok: the grey Android itself gives a chip in its black status bar, in either theme
+private val CHIP = Color(0xFF2C2C2C)
+
 /** The status bar with the task's chip beside the clock (Android 16's promoted notification chip). */
 @Composable private fun StatusBarPreview(phase: TaskPhase, started: Long) {
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(Color.Black).padding(horizontal = 16.dp, vertical = 10.dp),
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.black).padding(horizontal = Space.s16, vertical = Space.s10),
         verticalAlignment = Alignment.CenterVertically) {
-        Text("9:41", style = Type.system(14f).semibold.monospacedDigit, color = Color.White)
-        Spacer(Modifier.width(8.dp))
-        Row(Modifier.clip(Capsule()).background(if (phase == TaskPhase.NeedsInput || phase == TaskPhase.Failed) phase.tint() else Color(0xFF2C2C2C))
-            .padding(start = 7.dp, end = 10.dp, top = 4.dp, bottom = 4.dp).animateContentSize(Motion.layoutSize),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("9:41", style = Type.subheadline.semibold.monospacedDigit, color = Palette.white)
+        Spacer(Modifier.width(Space.s8))
+        Row(Modifier.clip(Capsule()).background(if (phase == TaskPhase.NeedsInput || phase == TaskPhase.Failed) phase.tint() else CHIP)
+            .padding(start = Space.s8, end = Space.s10, top = Space.s4, bottom = Space.s4).animateContentSize(Motion.layoutSize),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             // Android draws the app's small icon in the chip.
             androidx.compose.foundation.Image(painterResource(R.drawable.ic_notification), null, Modifier.size(16.dp),
-                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White))
+                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Palette.white))
             Text(when { phase.live && phase != TaskPhase.NeedsInput -> elapsed(started); phase == TaskPhase.NeedsInput -> "Needs you"
                 phase == TaskPhase.Completed -> "Done"; phase == TaskPhase.Failed -> "Failed"; else -> phase.title },
-                style = Type.system(12f).semibold.monospacedDigit, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                style = Type.caption.semibold.monospacedDigit, color = Palette.white, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Symbol("wifi", size = 15.dp, tint = Color.White)
-            Symbol("battery.75percent", size = 18.dp, tint = Color.White)
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalAlignment = Alignment.CenterVertically) {
+            Symbol("wifi", size = 15.dp, tint = Palette.white)
+            Symbol("battery.75percent", size = 18.dp, tint = Palette.white)
         }
     }
 }

@@ -82,9 +82,9 @@ struct ToolParams: View {
 
     var body: some View {
         WholeBox(fill: Palette.field) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s4) {
                 ForEach(params, id: \.name) { p in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s12) {
                         Text(verbatim: p.name).foregroundStyle(Palette.tertiary)
                         Text(verbatim: p.value).foregroundStyle(Palette.secondary)
                     }

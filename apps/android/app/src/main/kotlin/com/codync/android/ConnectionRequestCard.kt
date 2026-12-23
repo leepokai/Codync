@@ -91,23 +91,23 @@ import kotlinx.serialization.json.decodeFromJsonElement
         }
     }
     // A card, not a banner: full width on a phone, capped on wider screens; no fill, so each field gets one.
-    Column(Modifier.testTag("connection:${entry.id}").widthIn(max = 400.dp).fillMaxWidth().border(1.dp, Palette.border, RoundedRectangle(20.dp))
-        .padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.testTag("connection:${entry.id}").widthIn(max = 400.dp).fillMaxWidth().border(1.dp, Palette.border, RoundedRectangle(Radius.xl))
+        .padding(horizontal = Space.s16, vertical = Space.s14), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s14)) {
             RequestLogo(request, state)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Text(request.title, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // A folder trust card's text names the folder and what trusting it loads: never cut.
                 if (entry.text.isNotBlank()) Text(entry.text, style = Type.subheadline, color = Palette.secondary,
                     maxLines = if (folderTrust) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
             }
             // A pending folder trust card answers in its own row below.
-            if (pending && !folderTrust) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (pending && !folderTrust) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 if (working) Spinner()
                 PrimaryButton(tr(when (request.kind) { "agent" -> "Sign in"; "login" -> "Save"; else -> "Connect" }),
                     enabled = !working && request.canConnect && state.actualConnection is com.codync.android.core.LinkState.Ready &&
                         (request.kind !in listOf("secret", "login") || value.isNotEmpty()), action = ::connect)
-            } else if (!pending) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            } else if (!pending) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 if (request.status == "ready") Symbol("checkmark", size = 14.dp, tint = Palette.secondary)
                 Text(tr(if (folderTrust) folderTrustStatus(request.status) else if (request.status == "expired") "Expired"
                     else if (request.status != "ready") "Cancelled" else when (request.kind) { "agent" -> "Signed in"; "login" -> "Saved"; else -> "Connected" }),
@@ -134,7 +134,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 /** The agent, website or service the request is for. */
 @Composable private fun RequestLogo(request: ConnectionRequest, state: AppState) {
     when (request.kind) {
-        "agent", "folderTrust" -> Box(Modifier.size(46.dp).clip(RoundedRectangle(12.dp)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
+        "agent", "folderTrust" -> Box(Modifier.size(46.dp).clip(RoundedRectangle(Radius.tile(46.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
             AgentIcon(request.backend?.let { agentRegistry(state, it) }, 26.dp)
         }
         "app" -> AppLogo(request.logo, request.title)

@@ -16,7 +16,7 @@ import com.codync.android.design.*
 /** An icon and a short name, with a chevron when it leads somewhere. */
 @Composable internal fun RowLabel(title: String, systemImage: String, tint: Color = Palette.text, chevron: Boolean = false,
     modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { Symbol(systemImage, size = 20.dp, tint = tint) }
         Text(tr(title), Modifier.weight(1f), style = Type.body, color = tint)
         if (chevron) Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)

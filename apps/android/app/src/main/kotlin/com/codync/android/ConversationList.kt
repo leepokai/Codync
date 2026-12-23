@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Dp
@@ -96,7 +95,7 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
             }
         }
         // 10 above the composer, as on iOS: the list already keeps 8 under its last row.
-        JumpToLatest(!follow.following && newest != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 2.dp)) {
+        JumpToLatest(!follow.following && newest != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + Space.s2)) {
             follow.jumpBack()
             scope.launch { list.scrollToEnd(animated = true) }
         }
@@ -246,10 +245,7 @@ private fun LazyListState.requestScrollToNewestStart() {
 @Composable private fun JumpToLatest(visible: Boolean, modifier: Modifier, action: () -> Unit) {
     AnimatedVisibility(visible, modifier, enter = fadeIn(Motion.layout()) + scaleIn(Motion.layout(), initialScale = 0.8f),
         exit = fadeOut(Motion.layout()) + scaleOut(Motion.layout(), targetScale = 0.8f)) {
-        // iOS `frosted(in: Circle())`: grey over a blur, lifted by a soft shadow. Without the blur
-        // underneath (it sits in the content), the grey is nearly opaque so text behind can't show through.
-        val frosted = Color(if (LocalDark.current) 0xFF232323 else 0xFFF4F4F4).copy(alpha = 0.97f)
-        Box(Modifier.shadow(8.dp, CircleShape).background(frosted, CircleShape)) {
+        Box(Modifier.shadow(8.dp, CircleShape).background(Palette.surface, CircleShape)) {
             IconButton("Jump to latest", "arrow.down", action = action)
         }
     }

@@ -1,7 +1,7 @@
 name: Final run
 
-# Whether a slow workflow (desktop-e2e.yml, android-e2e.yml, agent-upstream.yml, kit-dev.yml, and host.yml's whole test
-# suite) runs its jobs now, called first by each: the outer loop of docs/guides/pr-loops.md. A pull request into dev from a branch
+# Whether a slow workflow (desktop-e2e.yml, android-e2e.yml, agent-upstream.yml, and host.yml's whole test suite) runs
+# its jobs now, called first by each: the outer loop of docs/guides/pr-loops.md. A pull request into dev from a branch
 # of this repository runs them only on its final run, the `labeled` event of the label ready-to-merge, which
 # `tools/pr-gate.py --final` adds once the gate says the inner loop is done (final_due: every check, review and
 # finding settled on the head). Any other event of such a pull request (a push, opened, reopened) defers them: it

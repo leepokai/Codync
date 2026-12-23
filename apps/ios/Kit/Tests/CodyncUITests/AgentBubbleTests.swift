@@ -23,7 +23,7 @@ func aReplySitsInItsBubble(scheme: ColorScheme, foldable: Bool) throws {
 }
 
 /// The pixel at (`x`, `y`) of `image`, as 8-bit sRGB.
-private func color(of image: CGImage, x: Int, y: Int) throws -> [UInt8] {
+func color(of image: CGImage, x: Int, y: Int) throws -> [UInt8] {
     var pixel = [UInt8](repeating: 0, count: 4)
     let context = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))

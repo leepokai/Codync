@@ -987,6 +987,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_card_a_thread_waits_on_in_the_chat_is_drawn_after_what_it_wrote_since() {
+        let mut app = test_app();
+        bot(
+            &mut app,
+            &json!([{"id": "i", "title": "Fix login", "status": "needsYou", "thread": "thread-1", "talk": true,
+                "card": {"id": "c"}}]),
+        );
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "c", "botId": "a", "seq": 1, "rev": 1,
+            "kind": "notice", "turn": 1, "createdAt": 20, "data": {"decision": true, "status": "pending",
+            "question": "Which login?", "choices": ["Password", "Passkey"],
+            "thread": {"id": "thread-1", "title": "Fix login"}, "task": "i"}}})));
+        app.on_msg(Msg::Event(json!({"type": "threadEntry", "rev": 2, "thread": "thread-1", "entry": {"id": "t2",
+            "botId": "thread-1", "seq": 2, "rev": 2, "kind": "agent", "turn": 1, "createdAt": 30,
+            "data": {"text": "Asked; going on with the tests", "final": true}}})));
+        let area = Rect::new(0, 0, 160, 40);
+        let sheet =
+            ThreadSheet { fetched: Fetched::Loaded, ..ThreadSheet::new("a".into(), "i".into(), "thread-1".into()) };
+        let lines = screen(area, |buf| thread_details(buf, area, &app, &sheet));
+        let at = |text: &str| lines.iter().position(|line| line.contains(text));
+        assert!(at("Which login?").is_some() && at("Asked; going on").is_some(), "{lines:?}");
+        assert!(at("Asked; going on") < at("Which login?"), "the card last: {lines:?}");
+
+        // Answered, it stays where it came, before what came after it.
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "c", "botId": "a", "seq": 1, "rev": 3,
+            "kind": "notice", "turn": 1, "createdAt": 20, "data": {"decision": true, "status": "answered",
+            "selected": "Passkey", "question": "Which login?", "choices": ["Password", "Passkey"],
+            "thread": {"id": "thread-1", "title": "Fix login"}, "task": "i"}}})));
+        let lines = screen(area, |buf| thread_details(buf, area, &app, &sheet));
+        let at = |text: &str| lines.iter().position(|line| line.contains(text));
+        assert!(at("Which login?") < at("Asked; going on"), "the answered card where it came: {lines:?}");
+    }
+
+    #[tokio::test]
     async fn a_plan_thread_says_it_only_reads_links_its_work_and_draws_its_start_card() {
         let mut app = test_app();
         bot(

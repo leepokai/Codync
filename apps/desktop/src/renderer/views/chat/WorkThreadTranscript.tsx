@@ -23,7 +23,7 @@ import './work.css'
 /**
  * A thread's transcript from the computer, read as it opens and kept current while its task works: the task's own
  * `entries`, and of them what it was `told` first and the `rest` in order with what it put in the bot's chat
- * (`threadEntries`). `fetched`: the computer has answered once; `failed`: its latest answer was an `error`.
+ * (`threadEntries`), the card it waits on last. `fetched`: the computer has answered once; `failed`: its latest answer was an `error`.
  */
 export function useThreadEntries(thread: ThreadRef, task: WorkTask) {
   const store = useStore()
@@ -41,7 +41,8 @@ export function useThreadEntries(thread: ThreadRef, task: WorkTask) {
   const { fetched, error } = useFetched(() => store.loadThread(thread.botId, threadId), [store, thread.botId, threadId, live, attempt])
   const entries = store.threadEntriesOf(threadId)
   const chat = store.allEntries(thread.botId)
-  const { told, rest } = useMemo(() => threadEntries(entries, chat, threadId), [entries, chat, threadId])
+  const cardId = task.card?.id
+  const { told, rest } = useMemo(() => threadEntries(entries, chat, threadId, cardId), [entries, chat, threadId, cardId])
   // The latest attempt's outcome: a read that failed shows until the next one answers.
   const failed = error !== null && fetched === null
   return { entries, told, rest, fetched: fetched !== null, failed, error, retry: () => setAttempt((n) => n + 1) }

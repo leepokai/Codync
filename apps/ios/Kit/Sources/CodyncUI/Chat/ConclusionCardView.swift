@@ -102,5 +102,5 @@ private struct ConclusionText: View {
         }
     }
 
-    private var words: some View { MarkdownText(report.text).equatable().textSelection(.enabled) }
+    private var words: some View { MarkdownText(report.text).equatable().copyActions(report.text) }
 }

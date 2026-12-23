@@ -151,9 +151,9 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
 }
 
 /** One chat-visible entry, with what can be done to it. `reply` quotes it in the composer, and `selectText` opens its text
- *  to reply to a part of it (null where the computer's host takes no part); `openSettings` opens a bot's settings; `openArtifact` opens an artifact card's artifact. */
+ *  to select a part of it; `openSettings` opens a bot's settings; `openArtifact` opens an artifact card's artifact. */
 @Composable internal fun ChatRow(entry: Entry, groupStart: Boolean, chat: Bot?, state: AppState, store: AppStore,
-    reply: (() -> Unit)?, selectText: (() -> Unit)?, connect: ConnectionRequestActions, openSettings: ((Bot) -> Unit)?,
+    reply: (() -> Unit)?, selectText: () -> Unit, connect: ConnectionRequestActions, openSettings: ((Bot) -> Unit)?,
     openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)? = null, rewind: (() -> Unit)? = null,
     openGroupTask: ((GroupTask) -> Unit)? = null, openAsker: ((String, String) -> Unit)? = null) {
     val group = chat?.kind == "group"
@@ -308,7 +308,7 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
 }
 
 /**
- * A message of a thread's own transcript ([ThreadChat]): the chat's bubble with Copy alone in its menu, under the
+ * A message of a thread's own transcript ([ThreadChat]): the chat's bubble with Copy and Select Text in its menu, under the
  * user's files. Those entries are the thread's, never the chat's, so the chat's reactions and replies don't reach them.
  */
 /** [rewind]: Rewind to here, on a message of the user's in a thread they can write to. */
@@ -332,10 +332,10 @@ private val unresolvedReported = mutableSetOf<String>()
 }
 
 /** A thread's own message: the user's as the chat's bubble, its commands drawn as [bot]'s threads offer them ([sentCommands]). */
-@Composable internal fun PlainMessageRow(entry: Entry, bot: Bot, state: AppState, store: AppStore, rewind: (() -> Unit)? = null) {
+@Composable internal fun PlainMessageRow(entry: Entry, bot: Bot, state: AppState, store: AppStore, selectText: () -> Unit, rewind: (() -> Unit)? = null) {
     val context = LocalContext.current
     val user = entry.kind == "user"
-    val menu = { listOfNotNull(textCopyItem(context, entry.text), rewind?.let(::rewindItem)) }
+    val menu = { MessageMenu(reactions = null, reply = null, selectText.takeIf { MessageMenu.offersSelectText(entry) }, rewind).textItems(textCopyItem(context, entry.text)) }
     Column(Modifier.fillMaxWidth().padding(start = if (user) Space.s40 else 0.dp, end = if (user) 0.dp else Space.s40),
         horizontalAlignment = if (user) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         if (user) {

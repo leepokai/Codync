@@ -63,7 +63,7 @@ struct SkillSheet: View {
                         if markdown.isEmpty {
                             Text(L10n.tr("No instructions.")).foregroundStyle(Palette.secondary)
                         } else {
-                            MarkdownText(markdown)
+                            MarkdownText(markdown).textSelection(.enabled)
                         }
                     } else if error == nil {
                         Spinner()

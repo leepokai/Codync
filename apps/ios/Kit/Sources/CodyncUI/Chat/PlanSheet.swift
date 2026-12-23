@@ -70,6 +70,7 @@ struct PlanSheet: View {
             ScrollView {
                 MarkdownText(plan.text)
                     .equatable()
+                    .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Space.s20)
                     .padding(.vertical, Space.s16)

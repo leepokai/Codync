@@ -40,6 +40,8 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "mode agent · alpha beta gamma"
     timeout: 20000
+# The Bots list shows the same words: while the chat slides in over it, the press landed on another message.
+- waitForAnimationToEnd
 - longPressOn: "mode agent · alpha beta gamma"
 - tapOn: "Select Text"
 # The sheet holds the text as written; a long press on its first word selects it and opens the selection menu.

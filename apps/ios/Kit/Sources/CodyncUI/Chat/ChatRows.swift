@@ -11,8 +11,7 @@ struct ChatRow: View {
     let chat: Bot?
     /// Quotes this message in the composer; nil where it can't be.
     var reply: (() -> Void)?
-    /// Opens the message's text for selecting a part to reply to; offered with `reply`, on a message that has text.
-    /// Nil where the computer's host takes no part.
+    /// Opens the message's text to select a part of it; offered on a message that has text.
     var selectText: (() -> Void)?
     /// Asks to rewind the chat to this message of the user's; nil where it can't be (a group, an older computer).
     var rewind: (() -> Void)?
@@ -264,7 +263,6 @@ struct UserBubble: View {
     /// The text, each command it names where it acts (`marks`, character offsets) drawn inline as its capsule.
     private func words(_ text: String, marks: [Range<Int>], commands: [SlashCommand]) -> some View {
         CapsuleWords(text: text, marks: marks, commands: commands, agentRegistry: model.agentRegistry)
-            .textSelection(.enabled)
     }
 
     private var menu: MessageMenu {
@@ -313,7 +311,7 @@ struct AgentBubble: View {
     var openQuote: ((String) -> Void)?
     var openGroupTask: ((GroupTask) -> Void)?
     @Environment(BotStore.self) private var model
-    /// In a task's thread a message has Copy alone: reactions are the chat's.
+    /// In a task's thread a message has Copy and Select Text: reactions are the chat's.
     @Environment(\.workThread) private var thread
     /// A long message in a conversation between bots, unfolded.
     @State private var unfolded = false
@@ -415,7 +413,7 @@ struct NoticeRow: View {
         case "error":
             VStack(alignment: .leading, spacing: Space.s10) {
                 Label {
-                    Text(L10n.tr(text)).font(.footnote).foregroundStyle(Palette.text).textSelection(.enabled)
+                    Text(L10n.tr(text)).font(.footnote).foregroundStyle(Palette.text)
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger)
                 }
@@ -430,6 +428,7 @@ struct NoticeRow: View {
             .padding(Space.s12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Palette.dangerTint, in: RoundedRectangle(cornerRadius: Radius.m))
+            .copyActions(L10n.tr(text))
         default:
             Text(L10n.tr(text))
                 .font(.footnote)

@@ -19,20 +19,20 @@ internal class MessageMenu(val reactions: ReactionPick?, val reply: (() -> Unit)
         reply?.let { MenuItem("Reply", icon = "arrowshape.turn.up.left") { leave(); it() } },
         rewind?.let { rewind -> rewindItem { leave(); rewind() } })
 
-    /** A message's text: `copy`, Select Text (to reply to a part of it) when the row offers it, then `more` and the rest. */
+    /** A message's text: `copy`, Select Text when the row offers it, then `more` and the rest. */
     fun textItems(copy: MenuItem, more: List<MenuItem> = emptyList()): List<MenuItem> = items(listOfNotNull(copy,
         selectText?.let { MenuItem("Select Text", icon = "character.cursor.ibeam", action = it) }) + more)
 
     companion object {
         fun of(entry: Entry, store: AppStore, reply: (() -> Unit)?, selectText: (() -> Unit)? = null,
             rewind: (() -> Unit)? = null) =
-            MessageMenu(reactionPick(entry, store), reply, selectText.takeIf { offersSelectText(entry, replyable = reply != null) }, rewind)
+            MessageMenu(reactionPick(entry, store), reply, selectText.takeIf { offersSelectText(entry) }, rewind)
 
         /** A message of a thread's own transcript: its copy items alone, no reactions, reply or steps. */
         val copyOnly = MessageMenu(reactions = null, reply = null)
 
-        /** Select Text goes where Reply does, on a message with text of its own (an artifact card's is only its title). */
-        fun offersSelectText(entry: Entry, replyable: Boolean) = replyable && entry.text.isNotBlank() && entry.artifact == null
+        /** Select Text goes on every message with text of its own (an artifact card's is only its title), also one that takes no reply. */
+        fun offersSelectText(entry: Entry) = entry.text.isNotBlank() && entry.artifact == null
     }
 }
 

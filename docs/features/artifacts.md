@@ -116,9 +116,9 @@ All four clients show the same things; layout follows each platform.
     - The iPhone tells WebKit of the bar (`obscuredContentInsets`), which starts the page below it, and leaves only the
       bottom to the script: WebKit gives a page no taps where it knows it covered, and beside the button the page shows.
       WebKit takes the bar off an `lvh` but never off a `vh`, so the script measures by `lvh`, the same as `vh` in
-      Chromium. And it would end the page's window above the Home indicator, so the web view says it has no safe area at
-      its bottom. The scroll view's own insets stay automatic: they make the room a field of the page's own needs to scroll
-      into view over its keyboard.
+      Chromium. And it would end the page's window above the Home indicator, so the viewer's web view says it has no safe
+      area: the inset it is given is all there is. The scroll view's insets stay automatic, since that is how a field of
+      the page's own gets the room to scroll into view over its keyboard.
     - A style from another origin can't be read, so a `vh` in it still measures the whole window, and a script that reads
       `innerHeight` gets the whole window too (on the iPhone, what is below the bar).
     - Android draws the viewer's web view in a hardware layer, since drawn straight into the blur's backdrop it left parts

@@ -39,17 +39,9 @@ final class ArtifactPage: WKWebView {
         evaluateJavaScript("postMessage('codync-bottom:\(bottom)', '*')")
     }
 
-    /// None at the page's end, or WebKit would end the page's window (what `height: 100%` measures) above the Home indicator.
-    override var safeAreaInsets: UIEdgeInsets {
-        var insets = super.safeAreaInsets
-        if covered != nil { insets.bottom = 0 }
-        return insets
-    }
-
-    override func safeAreaInsetsDidChange() {
-        super.safeAreaInsetsDidChange()
-        fit()
-    }
+    /// None in the viewer, where `covered` is all there is: WebKit would end the page's window (what `height: 100%`
+    /// measures) above the Home indicator.
+    override var safeAreaInsets: UIEdgeInsets { covered == nil ? super.safeAreaInsets : .zero }
 
     /// In CSS pixels.
     private var bottom: Int? { covered.map { Int($0.bottom.rounded()) } }
@@ -60,10 +52,9 @@ final class ArtifactPage: WKWebView {
         obscuredContentInsets = known
         // Without these an `lvh` takes in what the bar covers.
         setMinimumViewportInset(known, maximumViewportInset: known)
-        // To these the scroll view adds the safe area, and the keyboard of a field in the page.
-        let safe = super.safeAreaInsets
-        scrollView.contentInset = UIEdgeInsets(top: covered.top - safe.top, left: covered.left - safe.left, bottom: -safe.bottom, right: covered.right - safe.right)
-        scrollView.verticalScrollIndicatorInsets.bottom = covered.bottom - safe.bottom
+        // To this the scroll view adds the keyboard of a field in the page.
+        scrollView.contentInset = known
+        scrollView.verticalScrollIndicatorInsets = UIEdgeInsets(top: covered.top, left: 0, bottom: covered.bottom, right: 0)
         tellCovered()
     }
 

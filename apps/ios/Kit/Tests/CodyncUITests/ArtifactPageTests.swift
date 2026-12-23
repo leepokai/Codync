@@ -122,9 +122,9 @@ private let open = UIEdgeInsets(top: 116, left: 0, bottom: 144, right: 0)
 
 @MainActor @Test(.timeLimit(.minutes(1))) func aCardsPreviewLeavesItsPageAsItIs() async throws {
     let viewer = Viewer(covered: nil)
-    try await viewer.load("<div id=app></div>", style: "html, body, #app { height: 100%; margin: 0 }")
-    #expect(await viewer.shows("app", 0))
+    try await viewer.load("<div id=app></div>", style: "body { margin: 0 } #app { height: 100vh }")
     #expect(await viewer.number("document.getElementById('app').offsetHeight") == Viewer.height)
+    #expect(await viewer.number("document.documentElement.offsetHeight") == Viewer.height)
 }
 
 /// The message over an artifact's page, on a store that knows the artifact's bot.

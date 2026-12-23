@@ -138,8 +138,8 @@ async function runAgent(backend, mode, scenarios, server, real) {
   const t = driver({ request, send, asked, backend, mode, home, model: real?.model });
   // The host's output so far, for a scenario that reads what the host logged.
   t.log = () => log;
-  const startHost = async () => {
-    host = spawn(hostBin, ["serve", "--bind", "127.0.0.1", "--port", port], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const startHost = async (extra = {}) => {
+    host = spawn(hostBin, ["serve", "--bind", "127.0.0.1", "--port", port], { env: { ...env, ...extra }, stdio: ["ignore", "pipe", "pipe"] });
     host.stdout.on("data", (d) => (log += d));
     host.stderr.on("data", (d) => (log += d));
     // The registry loads after the host starts: until then its agents aren't available.
@@ -152,7 +152,8 @@ async function runAgent(backend, mode, scenarios, server, real) {
   };
   try {
     for (const dir of [home, data]) mkdirSync(dir, { recursive: true });
-    const own = { ...withoutLogins(process.env), HOME: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev", CODYNC_AGENT_SHIMS: "off" };
+    // Agents start here as a user's do, so with the MCP servers of their own config too, which is the check's own.
+    const own = { ...withoutLogins(process.env), HOME: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev", CODYNC_AGENT_SHIMS: "off", CODYNC_USER_MCP_SERVERS: "on" };
     const base = server === "registry" ? withOldCli(backend, own, path.join(root, "old-cli")) : own;
     env = real
       ? { ...base, [real.key]: process.env[real.key] }
@@ -160,10 +161,10 @@ async function runAgent(backend, mode, scenarios, server, real) {
     await startHost();
     // A real agent has no download to wait out (its CLI is installed) and every turn uses up its plan: its scenario is its one turn.
     if (!real) await t.installed();
-    t.restartHost = async () => {
+    t.restartHost = async (extra) => {
       const leftover = await stopHost(host);
       if (leftover) throw new Error(`agent processes outlived the host's restart: ${leftover}`);
-      await startHost();
+      await startHost(extra);
     };
     for (const scenario of scenarios) {
       const at = Date.now();

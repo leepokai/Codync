@@ -79,6 +79,7 @@ import com.codync.android.core.queue
 import com.codync.android.core.sharing
 import com.codync.android.core.threadDraftKey
 import com.codync.android.core.threadTranscript
+import com.codync.android.core.waitingCard
 import com.codync.android.core.toldLine
 import com.codync.android.core.quickAction
 import com.codync.android.core.whereLine
@@ -164,7 +165,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val thread = threadTranscript(all)
     // As in a chat: while the thread's turn runs, what the user wrote waits over the composer, not among the rows.
     val queued = thread.queue(live)
-    val items = threadChatItems(all, state.entries.filter { it.botId == bot.id }, threadId, state.threadSends[taskId].orEmpty(), live)
+    val items = threadChatItems(all, state.entries.filter { it.botId == bot.id }, threadId, state.threadSends[taskId].orEmpty(), live, task.card?.id)
     val details by ThinkingDetails.enabled.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     var confirming by remember { mutableStateOf(false) }
@@ -220,7 +221,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         }
     }) {
             // In the thread's own chat, the "Work · <title>" line under its cards says nothing new (iOS `WorkThreadLine`).
-            androidx.compose.runtime.CompositionLocalProvider(LocalInThread provides true) {
+            val threadRows = remember(bot.id, task.id) { ThreadRows { text -> store.sendToThread(bot.id, task.id, text) } }
+            androidx.compose.runtime.CompositionLocalProvider(LocalInThread provides threadRows) {
             val rows = remember(items) { items.arriving() }
             // The working line as shown below: its coming back with the link is a new last row to glide to.
             ConversationList(list, rows, rev = all.maxOfOrNull { it.rev }, working = live && online,
@@ -284,7 +286,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     if (talks) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
         remove = { store.unqueueThread(bot.id, task.id, it) }, edit = { store.recallQueued(it, draftKey, bot.id, task.id) },
         working = live, stop = stop,
-        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
+        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot) { message, clear -> store.sendToThread(bot.id, task.id, message, draftKey); clear() }
     else if (readOnly != null) Row(Modifier.fillMaxWidth().padding(horizontal = Space.s20, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s8, Alignment.CenterHorizontally)) {
         Text(tr(readOnly), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)
@@ -340,12 +342,15 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
  * ([threadId]) put in the bot's [chat] where it came, and the user's [sends] on their way. Its steps are no rows (they
  * show in the working line), nor, while it is [live], the user's messages that wait above the composer.
  */
-internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: String?, sends: List<PendingSend>, live: Boolean): List<ChatItem> {
+internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: String?, sends: List<PendingSend>, live: Boolean,
+    cardId: String?): List<ChatItem> {
     val thread = threadTranscript(entries)
     val own = listOfNotNull(thread.told) + thread.hidingQueue(live)
     val shown = if (threadId == null) own else sharing(own, chat.filter { it.isShown }, threadId)
-    // A send whose message arrived shows as that message, wherever it is (waiting above the composer too).
-    return chatItems(shown.filter { it.isChat }, sends.filter { send -> entries.none { it.clientNonce == send.nonce } })
+    // A send whose message arrived shows as that message, wherever it is (waiting above the composer too). The card it
+    // waits on is the last row, however much the agent wrote after asking.
+    return chatItems(shown.filter { it.isChat }, sends.filter { send -> entries.none { it.clientNonce == send.nonce } },
+        lastId = waitingCard(own, shown, cardId)?.id)
 }
 
 /**

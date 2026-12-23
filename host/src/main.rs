@@ -36,6 +36,7 @@ mod screen;
 mod send_cli;
 mod service;
 mod store;
+mod test_host;
 mod tui;
 mod update;
 mod usage;

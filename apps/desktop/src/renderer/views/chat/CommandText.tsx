@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect } from 'react'
 import { analytics } from '../../store/analytics'
+import type { ThreadRef } from '../../store/bot-store'
 import { useStore } from '../../store/context'
 import { usePlugins } from '../marketplace/plugins'
 import { isGroup, type Entry } from '@shared/models'
@@ -7,8 +8,9 @@ import { CommandIcon } from './CommandIcon'
 import { capsuleShows, sentPieces } from './command-capsules'
 import { capsules as capsulesOf, chatCommands, slashCommands } from './slash-commands'
 
-/** Whether the messages below are a thread's, where only skills and the agent's commands act (`chatCommands`). */
-export const InThread = createContext(false)
+/** The thread whose messages these are (its bot and task, and its own id), or null in a chat: in a thread only skills
+ * and the agent's commands act (`chatCommands`), and own words on its cards go to it (`sendToThread`). */
+export const InThread = createContext<{ thread: ThreadRef; threadId: string } | null>(null)
 
 /** The messages `command_bubble_unresolved` went for this run: a bubble mounts again each time its chat opens. */
 const unresolvedReported = new Set<string>()
@@ -45,7 +47,7 @@ export function CommandText({ botId, text, written }: { botId: string; text: str
   const plugins = usePlugins(store)
   const bot = store.bots.get(botId) ?? null
   const members = bot && isGroup(bot) ? store.members(bot) : []
-  const capsules = capsulesOf(chatCommands(slashCommands(bot, '', plugins.installedSkills, members, store.hasPlanThreads), inThread))
+  const capsules = capsulesOf(chatCommands(slashCommands(bot, '', plugins.installedSkills, members, store.hasPlanThreads), inThread !== null))
   return (
     <span data-find-text>
       {sentPieces(text, capsules, written).map((piece, i) => {

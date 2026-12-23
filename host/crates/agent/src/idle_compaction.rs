@@ -18,8 +18,10 @@
 //!   `OPENCODE_FLAGS`), armed in its core runner at a turn's end, so in ACP too: kept off per process ([`keep_off`]).
 
 use crate::project_mcp::ClaudeHome;
-use crate::user_config::{json_file, merge_opencode_config, opencode_configs, set, var, yaml_file};
-use serde_json::Value;
+use crate::user_config::{
+    OPENCODE_CONFIG_CONTENT, json_file, merge_inline_config, opencode_configs, set, var, yaml_file,
+};
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// Whether agent `id` has an idle compaction of its own.
@@ -70,7 +72,7 @@ pub fn keep_off(id: &str, env: &mut Vec<(String, String)>) {
         let kept: Vec<&str> = flags.split(',').map(str::trim).filter(|f| *f != "idle_compaction").collect();
         set(env, OPENCODE_FLAGS, kept.join(","));
     }
-    merge_opencode_config(env, |config| config["experimental"]["idle_compaction"] = false.into());
+    merge_inline_config(env, OPENCODE_CONFIG_CONTENT, &json!({"experimental": {"idle_compaction": false}}));
 }
 
 /// Turns Claude Code's own idle compaction off in a session's `settings` (an app's settings source, above the user's
@@ -82,8 +84,6 @@ pub fn claude_settings_off(settings: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::user_config::OPENCODE_CONFIG_CONTENT;
-    use serde_json::json;
     use std::path::PathBuf;
 
     fn scratch() -> PathBuf {

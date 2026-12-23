@@ -92,8 +92,9 @@ private const val HOUR_MS = 3_600_000L
 /** Chat-visible entries plus time separators (gaps over an hour) and author grouping. Requests in a row in one
  *  conversation between bots are one line, and so are one routine's runs in a row however far apart: the line stands
  *  where its latest run would, with that run's separator before it. While the bot is [busy], queued
- *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. */
-internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false): List<ChatItem> {
+ *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. The
+ *  entry [lastId] (the card a thread waits on) is the last of the entries, wherever it came. */
+internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false, lastId: String? = null): List<ChatItem> {
     val out = mutableListOf<ChatItem>()
     var last: Long? = null
     var author: String? = null
@@ -102,7 +103,10 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
     val shown = if (busy) entries.filterNot(Entry::isQueued) else entries
     val slots: List<Pair<Long, Any>> = shown.map { it.createdAt to it } +
         pending.filter { send -> entries.none { it.clientNonce == send.nonce } }.map { it.createdAt to it }
-    for ((at, slot) in slots.sortedBy { it.first }) {
+    // [lastId] goes after every entry, at the latest one's moment: a send on its way still comes after it.
+    val lastAt = shown.maxOfOrNull { it.createdAt } ?: 0
+    val isLast = { slot: Any -> lastId != null && (slot as? Entry)?.id == lastId }
+    for ((at, slot) in slots.sortedWith(compareBy({ (at, slot) -> if (isLast(slot)) lastAt else at }, { (_, slot) -> isLast(slot) }))) {
         val id = when (slot) { is Entry -> slot.clientNonce?.takeIf { slot.kind == "user" && it.isNotEmpty() }?.let { "user-$it" } ?: slot.id
             else -> "user-" + (slot as PendingSend).nonce }
         val previous = out.lastOrNull() as? ChatItem.Message
@@ -184,7 +188,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         }
         else -> if (entry.isDecision) Box(Modifier.padding(top = Space.s12)) {
             DecisionCard(entry, answering = "decision:" + entry.id in state.busy, respond = { store.decide(entry, it) },
-                reply = { store.sendText(entry.botId, it) },
+                reply = LocalInThread.current?.reply ?: { store.sendText(entry.botId, it) },
                 sending = queuedKey(entry) in state.busy, sendNow = { store.steer(entry) })
         } else if (entry.data["connectionRequest"] is JsonObject) Box(Modifier.padding(top = Space.s12)) {
             ConnectionRequestCard(entry, state, store, connect.openApp, connect.install)

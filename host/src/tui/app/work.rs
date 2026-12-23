@@ -627,6 +627,15 @@ impl Background {
     }
 }
 
+/// The choice card a thread waits on: its task's card (`card`) among what it put in its bot's chat (`shared`), else the
+/// latest of its own transcript's (`own`, a plan thread's), while it is pending; a card taken back or answered is none
+/// (the desktop's `waitingCard`). The agent goes on after `request_decision`, so its page draws it last.
+pub fn waiting_card<'a>(own: &[&'a Entry], shared: &[&'a Entry], card: Option<&str>) -> Option<&'a Entry> {
+    let waits = |e: &&Entry| e.kind == Kind::Decision && e.pending() && e.data["removed"] != true;
+    card.and_then(|id| shared.iter().copied().find(|e| e.id == id && waits(e)))
+        .or_else(|| own.iter().copied().rfind(waits))
+}
+
 /// Whether the chat entry `e`, which a thread put in its bot's chat, is one its thread's page shows (`App::shared`): a
 /// card, answered or not, its agent's sign-in card, a file, a voice note, an artifact.
 pub fn is_shared(e: &Entry) -> bool {

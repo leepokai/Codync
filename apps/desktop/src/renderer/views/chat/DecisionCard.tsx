@@ -14,9 +14,9 @@ import './permission-card.css'
  *  (`respondDecision`) reaches the bot as the user's next message; own words go as an ordinary message, which the
  *  computer takes as the answer. The card stays open past the bot's turn until it is answered. An answer that waits for
  *  the running turn to end says so here (`answerWaits`), and a press on it is in no queue: `sendNow` hands it over. A
- *  thread's card says which task it comes from and has no row for own words: a typed message goes to the bot in the
- *  chat, and only a press answers the thread. A plan thread's start card (`planStart`) lives in that thread, whose
- *  message box answers it in words. */
+ *  thread's card says which task it comes from and has no row for own words: a message typed in the chat goes to the
+ *  bot, and words are written to it in the thread. A plan thread's own cards live in that thread, where own words go to
+ *  the thread; its start card (`planStart`) is answered in words by its message box. */
 export function DecisionCard({ entry, answering, respond, reply, sendNow }: {
   entry: Entry
   answering: string | null

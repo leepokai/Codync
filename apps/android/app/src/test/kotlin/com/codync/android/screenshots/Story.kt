@@ -65,6 +65,8 @@ internal class StoryComputer(story: JsonObject, override val seed: ByteArray) : 
         Question(answer.jsonObject.getValue("method").jsonPrimitive.content, answer.jsonObject.getValue("body").jsonObject) to answer.jsonObject.getValue("result")
     }
 
+    private val refusals = mutableMapOf<String, String>()
+
     val id: String get() = side.computerId
     val name = hello.getValue("name").jsonPrimitive.content
     val hostName = name.lowercase().replace(' ', '-') + ".local"
@@ -75,10 +77,12 @@ internal class StoryComputer(story: JsonObject, override val seed: ByteArray) : 
     /** This computer as a phone that paired with it keeps it. */
     fun paired() = Computer(id, name, hello.getValue("signKey").jsonPrimitive.content, urls = listOf("http://$hostName:19222"))
 
-    /** Tells the story a little differently before it starts: what its bot or thread [id] says of itself as well, in the host's JSON. */
+    /** Tells the story a little differently before it starts: what its bot, thread or agent [id] says of itself as well, in the host's JSON. */
     fun tell(id: String, said: String) {
         val more = Json.parseToJsonElement(said).jsonObject
+        hello = hello.with(id, more).jsonObject
         events = events.map { it.with(id, more).jsonObject }
+        answers = answers.map { (question, answer) -> question to answer.with(id, more) }
     }
 
     /** The same for what the computer says of itself. */
@@ -88,9 +92,19 @@ internal class StoryComputer(story: JsonObject, override val seed: ByteArray) : 
         events = events.map { if (it["type"] == JsonPrimitive("hello")) JsonObject(it + more) else it }
     }
 
-    /** Answers [method] with [said], whatever it asks about. */
-    fun answer(method: String, said: String) {
-        answers = listOf(Question(method, JsonObject(emptyMap())) to Json.parseToJsonElement(said)) + answers
+    /** One more line the computer sends after the story's own. */
+    fun send(event: String) {
+        events = events + JsonObject(mapOf("rev" to events.last().getValue("rev")) + Json.parseToJsonElement(event).jsonObject)
+    }
+
+    /** Answers [method] with [said], where it asks [about] this, or whatever it asks about. */
+    fun answer(method: String, said: String, about: String = "{}") {
+        answers = listOf(Question(method, Json.parseToJsonElement(about).jsonObject) to Json.parseToJsonElement(said)) + answers
+    }
+
+    /** Refuses [method], as the computer says [why]. */
+    fun refuse(method: String, why: String) {
+        refusals[method] = why
     }
 
     /** Leaves out the messages of [bot], or every bot there is. */
@@ -103,6 +117,7 @@ internal class StoryComputer(story: JsonObject, override val seed: ByteArray) : 
     override fun answer(method: String, body: JsonObject): JsonElement {
         val question = Question(method, body)
         asked += question
+        refusals[method]?.let { throw HostError(409, it) }
         return when (method) {
             "hello" -> hello
             "refreshBackends" -> JsonObject(mapOf("backends" to hello.getValue("backends")))

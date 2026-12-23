@@ -1,14 +1,19 @@
 package com.codync.android.screenshots
 
+import androidx.test.core.app.ApplicationProvider
 import com.codync.android.AccountContext
 import com.codync.android.SavedAccount
+import com.codync.android.WhatsNew
 import com.codync.android.core.AccessTicket
 import com.codync.android.core.CloudComputer
 import com.codync.android.core.CloudCredential
 import com.codync.android.core.CloudKeySetup
 import com.codync.android.core.CloudMachine
 import com.codync.android.core.CloudOffer
+import com.codync.android.core.CloudPlacement
 import com.codync.android.core.CloudProvider
+import com.codync.android.core.CloudProviderOffer
+import com.codync.android.core.ImportableMachine
 import org.junit.Test
 
 /** The first start, the account, and what comes from it: access to its computers and cloud computers. */
@@ -22,12 +27,29 @@ class StartScreensTest : Screens() {
     @Test fun account() = screen { tap("Switch account") }
     @Test fun `account-signed-in`() = screen(account = ::signedIn) { tap("Switch account") }
     @Test fun `account-sign-out`() = screen(account = ::signedIn) { tap("Switch account"); tap("Sign out") }
+    @Test fun `whats-new`() = try {
+        screen {
+            WhatsNew.start(ApplicationProvider.getApplicationContext(), seen = "0.0.0")
+            settle()
+        }
+    } finally {
+        // It's the process's, so the next screen would open under it.
+        WhatsNew.isPresented = false
+    }
 
     @Test fun `cloud-new`() = screen(paired = false, account = ::choosing) { tap("Start a cloud computer") }
-    @Test fun `cloud-name`() = screen(paired = false, account = ::choosing) { tap("Start a cloud computer"); tap("Example Cloud") }
+    @Test fun `cloud-name`() = screen(paired = false, account = {
+        choosing(it).copy(cloudImportable = mapOf("example" to listOf(ImportableMachine("vm-1", "build-box", "stopped"))))
+    }) { tap("Start a cloud computer"); tap("Example Cloud") }
     @Test fun `cloud-key`() = screen(paired = false, account = ::choosing) { tap("Start a cloud computer"); tap("Other Cloud") }
+    @Test fun `cloud-key-problem`() = screen(paired = false, account = ::choosing) { tap("Start a cloud computer"); tap("Third Cloud") }
     @Test fun `cloud-start`() = screen(paired = false, account = { choosing(it).copy(startedCloud = true, cloudOffer = offer(machine(null))) })
-    @Test fun `cloud-computers`() = screen(account = ::sharing) { tap(MANAGE); tap("Manage computers"); reach("Pair a computer") }
+    @Test fun `cloud-computers`() = screen(3400, twist = { tell("""{"canJoinAccount": true}""") }, account = ::sharing) { tap(MANAGE); tap("Manage computers") }
+    @Test fun `cloud-menu`() = screen(account = ::sharing) { tap(MANAGE); tap("Manage computers"); reach("Pair a computer"); tap("More") }
+    @Test fun `cloud-saved-key`() = screen(account = ::sharing) {
+        tap(MANAGE); tap("Manage computers"); reach("Pair a computer"); tap("More"); tap("Example Cloud API key"); tap("Use the command line instead")
+    }
+    @Test fun `access-revoke`() = screen(account = ::sharing) { tap(MANAGE); tap("Manage computers"); reach("Revoke"); tap("Revoke") }
 
     private fun signedIn(app: AccountContext) = app.copy(withoutAccount = false, account = app.account.copy(userId = "user-1", multiple = true,
         accounts = listOf(SavedAccount("user-1", "session-1", "sam@example.com", null), SavedAccount("user-2", "session-2", "work@example.com", null))))
@@ -35,20 +57,27 @@ class StartScreensTest : Screens() {
     private fun choosing(app: AccountContext) = signedIn(app).copy(cloudLoaded = true, cloudOffer = offer(), cloudComputers =
         Story.computers().map { CloudComputer(it.id, it.name, "", platform = "macos", online = true) })
 
-    /** The account has a computer this phone asked for, and cloud computers. */
+    /** The account has one computer of each kind this phone can't use yet, and cloud computers. The first one here is just joining it. */
     private fun sharing(app: AccountContext) = signedIn(app).copy(cloudLoaded = true, cloudOffer = offer(machine("cloud-1"), machine(null)),
-        cloudComputers = listOf(CloudComputer(STUDIO, "Studio", "", platform = "macos", online = true)),
-        access = mapOf(STUDIO to AccessTicket("request-1", Story.now + 600_000, "123456", STUDIO, "")))
+        cloudComputers = listOf(CloudComputer(STUDIO, "Studio", "", platform = "macos", online = true),
+            CloudComputer("office", "Office", "", platform = "linux", online = true, access = "granted"),
+            CloudComputer("before", "Mac mini", "", platform = "macos", online = false, lastSeenAt = Story.now - 5 * 86_400_000),
+            CloudComputer("cloud-1", "Cloud computer", "", platform = "linux", online = false, cloud = CloudPlacement("example", "Example Cloud", "Frankfurt", "stopped"))),
+        access = mapOf(STUDIO to AccessTicket("request-1", Story.now + 600_000, "123456", STUDIO, "")),
+        addingToAccount = mapOf(Story.computers().first().id to "654321"))
 
     private fun offer(vararg machines: CloudMachine) = CloudOffer(machines.toList(), available = true, providers = listOf(
-        CloudProvider("example", "Example Cloud", "Frankfurt", "ex_…", CloudKeySetup("https://example.com/keys", ""), CloudCredential("ex_…9abc"), plan = "From $20 a month"),
-        CloudProvider("other", "Other Cloud", "Tokyo", "ot_…", CloudKeySetup("https://example.com/keys", "", listOf("Open the keys page.", "Make a key and copy it.")), plan = "From $20 a month")))
+        CloudProvider("example", "Example Cloud", "Frankfurt", "ex_…", CloudKeySetup(KEYS, "example login\nexample keys create --name codync"), CloudCredential("ex_…9abc"),
+            CloudProviderOffer("See the free plan", "New accounts start with 20 hours a month.", "https://example.com/plan"), "From $20 a month"),
+        CloudProvider("other", "Other Cloud", "Tokyo", "ot_…", CloudKeySetup(KEYS, "", listOf("Open the keys page.", "Make a key and copy it.")), plan = "From $20 a month"),
+        CloudProvider("third", "Third Cloud", "Oregon", "th_…", CloudKeySetup(KEYS, ""), CloudCredential("th_…5def", "This key was turned down. Replace it.", blocking = true))))
 
     private fun machine(computer: String?) = CloudMachine("machine-${computer ?: "new"}", if (computer == null) "Cloud computer 2" else "Cloud computer", "example",
         "Example Cloud", "Frankfurt", if (computer == null) "creating" else "running", computer, createdAt = Story.now)
 
     private companion object {
         const val STUDIO = "studio"
+        const val KEYS = "https://example.com/keys"
         const val MANAGE = "Computers, 2 connected. Filter conversations"
     }
 }

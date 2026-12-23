@@ -19,10 +19,21 @@ class WorkScreensTest : Screens() {
     @Test fun `thread-told`() = screen { page(LinkPage.Threads); tap(CHART); tap("What it was told") }
     @Test fun `thread-model`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { page(LinkPage.Threads); tap(CHART); tap("Model") }
     @Test fun `thread-usage`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { page(LinkPage.Threads); tap(CHART); tap("Usage, Weekly · 47% used") }
+    @Test fun `thread-quotes`() = screen(twist = { answer("threadEntries", QUOTES) }) { page(LinkPage.Threads); tap(CHART) }
+    @Test fun `thread-request`() = screen(twist = { tell("task-thread-chart", """{"talk": false, "source": {"kind": "request", "id": "relay"},
+        "worktree": {"path": "/Users/demo/code/pace/.worktrees/chart", "branch": "feat/chart"}}""") }) { page(LinkPage.Threads); tap(CHART) }
+    @Test fun `thread-unread`() = screen(twist = { refuse("threadEntries", "The thread couldn't be read.") }) { page(LinkPage.Threads); tap(CHART) }
+    @Test fun `thread-read-only`() = screen(twist = { tell("task-thread-plan-sync", RUNS_ON) }) { page(LinkPage.Threads); tap("Offline sync"); tap("Model") }
     @Test fun `threads-empty`() = screen(twist = { forget() }) { page(LinkPage.Threads) }
     @Test fun `thread-plan`() = screen { page(LinkPage.Threads); tap("Offline sync") }
     @Test fun plan() = screen { page(LinkPage.Threads); tap("Offline sync"); tap("Plan") }
+    @Test fun `plan-versions`() = screen(twist = { answer("readPlan", VERSIONS) }) { page(LinkPage.Threads); tap("Offline sync"); tap("Plan"); tap("Versions") }
     @Test fun `thread-new`() = screen { page(LinkPage.Threads); tap("New thread") }
+    @Test fun `thread-bot`() = screen { page(LinkPage.Threads); tap("New thread"); tap("Choose a bot") }
+    @Test fun `thread-computer`() = screen { page(LinkPage.Threads); tap("New thread"); tap("Choose a bot"); tap("Scout"); tap("Workspace"); tap("Browse other folders") }
+    @Test fun `thread-computer-folder`() = screen(twist = { answer("remoteBrowse", """{"folders": ["/Users/demo/code/pace", "/Users/demo/projects/site"]}""") }) {
+        page(LinkPage.Threads); tap("New thread"); tap("Choose a bot"); tap("Scout"); tap("Workspace"); tap("Browse other folders"); tap("mac-mini")
+    }
     @Test fun `thread-folder`() = screen { page(LinkPage.Threads); tap("New thread"); tap("Workspace"); tap("Browse other folders") }
 
     @Test fun workflows() = screen { page(LinkPage.Workflows) }
@@ -32,14 +43,33 @@ class WorkScreensTest : Screens() {
     @Test fun `workflow-lines`() = screen(1000) { open(RELEASE); tap("Mode"); tap("Line mode") }
     @Test fun `workflow-run`() = screen(1200) { open(RELEASE, "flow-run-12") }
 
-    private fun StoryApp.open(workflow: String, run: String? = null) {
-        accounts.focusWorkflows(computers[0].id, workflow, run)
+    @Test fun `workflow-runs`() = screen(twist = { answer("workflowRuns", RUNS) }) { open(RELEASE); reach("Show older runs"); tap("Show older runs") }
+    @Test fun `workflow-step`() = screen(twist = { answer("workflowStep", STEP) }) { open(RELEASE, step = "step-alone") }
+
+    private fun StoryApp.open(workflow: String, run: String? = null, step: String? = null) {
+        accounts.focusWorkflows(computers[0].id, workflow, run, step)
         settle()
     }
 
     private companion object {
         const val CHART = "Add a weekly pace chart"
         const val RELEASE = "flow-release"
+        const val QUOTES = """{"entries": [
+            {"id": "t0", "botId": "thread-chart", "kind": "user", "data": {"text": "Add a small chart of the weekly pace.", "planContext": "Which week should it start from?\n\nTwelve weeks ago."},
+                "seq": 1, "rev": 1, "turn": 1, "createdAt": 1781686860000, "updatedAt": 1781686860000},
+            {"id": "t1", "botId": "thread-chart", "kind": "user", "data": {"text": "Keep the old colors.", "from": "host", "relay": true}, "seq": 2, "rev": 2, "turn": 1,
+                "createdAt": 1781686920000, "updatedAt": 1781686920000},
+            {"id": "t2", "botId": "thread-chart", "kind": "user", "data": {"text": "The totals moved to src/totals.js.", "mcp": {"label": "Cursor"}, "held": "ask", "status": "queued"},
+                "seq": 3, "rev": 3, "turn": 1, "createdAt": 1781686980000, "updatedAt": 1781686980000},
+            {"id": "t3", "botId": "thread-chart", "kind": "notice", "data": {"style": "info", "text": "Saved the plan", "planDoc": {"version": 2, "title": "Weekly chart", "savedAt": 1781687040000}},
+                "seq": 4, "rev": 4, "turn": 1, "createdAt": 1781687040000, "updatedAt": 1781687040000}]}"""
+        const val VERSIONS = """{"version": 2, "title": "Offline sync", "text": "# Offline sync\n\nRuns recorded offline upload in order.", "savedAt": 1781688240000,
+            "versions": [{"version": 2, "title": "Offline sync", "savedAt": 1781688240000}, {"version": 1, "title": "Upload queue", "savedAt": 1781684640000}]}"""
+        const val RUNS = """{"hasMore": true, "runs": [{"id": "run-12", "number": 12, "source": "schedule", "status": "approval", "startedAt": 1781686800000},
+            {"id": "run-11", "number": 11, "source": "manual", "status": "done", "startedAt": 1781089020000, "endedAt": 1781089260000},
+            {"id": "run-10", "number": 10, "source": "schedule", "status": "failed", "startedAt": 1780484220000, "endedAt": 1780484280000}]}"""
+        const val STEP = """{"step": {"id": "step-alone", "nodeId": "notes", "kind": "agent", "title": "Relay", "status": "done", "botId": "relay", "passes": 1,
+            "input": "Write the notes.", "output": "Weekly totals first, then the New Year week fix.", "startedAt": 1781686800000, "endedAt": 1781686980000}}"""
         const val RUNS_ON = """{"model": {"model": "gpt-5", "options": {}}, "plan": {"id": "seven_day", "label": "Weekly", "percent": 47, "level": "low", "resetsAt": 1782031260000},
             "context": {"used": 84000, "size": 200000}}"""
     }

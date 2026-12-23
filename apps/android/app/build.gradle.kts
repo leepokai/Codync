@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import java.time.Duration
 import java.util.zip.ZipFile
 import java.util.Properties
 
@@ -206,6 +207,8 @@ android.testOptions.unitTests.all { test ->
         test.forkEvery = 1
         test.maxParallelForks = 4
         test.maxHeapSize = "1500m"
+        // A screen that never comes to rest ends the run instead of holding it.
+        test.timeout = Duration.ofMinutes(20)
     }
 }
 

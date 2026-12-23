@@ -31,7 +31,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -39,7 +39,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -145,7 +145,9 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
     fun settle() {
         var steps = 0
         var known = asked()
+        var left = MOST_STEPS
         while (steps < QUIET_STEPS) {
+            check(left-- > 0) { "The app never stops asking the computer for something new: ${computers.flatMap { it.asked }.takeLast(QUIET_STEPS)}" }
             untilCalm()
             compose.mainClock.advanceTimeBy(STEP)
             main.idleFor(Duration.ofMillis(STEP))
@@ -187,8 +189,14 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
 
     /** Scrolls [label] to the middle of its page, where no bar lies over it. */
     fun reach(label: String) {
-        if (compose.onAllNodes(named(label)).fetchSemanticsNodes().isEmpty()) {
-            compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(named(label))
+        if (missing(label)) {
+            // The list holds only the rows near what shows: from the first one on, until it has this one too.
+            val list = compose.onAllNodes(hasScrollToIndexAction()).onLast()
+            var row = 0
+            while (missing(label)) {
+                try { list.performScrollToIndex(row++) }
+                catch (end: IllegalArgumentException) { throw AssertionError("No row of the $row here is called \"$label\". There is:\n${words()}", end) }
+            }
             settle()
         }
         val page = compose.onAllNodes(hasScrollAction() and hasAnyDescendant(named(label))).onLast()
@@ -196,6 +204,8 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         page.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> check(scroll(0f, by)) { "The page with \"$label\" doesn't scroll." } }
         settle()
     }
+
+    private fun missing(label: String) = compose.onAllNodes(named(label)).fetchSemanticsNodes().isEmpty()
 
     private fun middle(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().run { positionInRoot.y + size.height / 2f }
 
@@ -225,9 +235,8 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
 
     /** The topmost of the nodes called [label]: a sheet lies over the same words. */
     private fun topmost(label: String): SemanticsNodeInteraction {
-        val all = compose.onAllNodes(named(label))
-        if (all.fetchSemanticsNodes().isEmpty()) throw AssertionError("Nothing here is called \"$label\". There is:\n${words()}")
-        return all.onLast()
+        if (missing(label)) throw AssertionError("Nothing here is called \"$label\". There is:\n${words()}")
+        return compose.onAllNodes(named(label)).onLast()
     }
 
     /** What the screen says, for whoever writes the next step. */
@@ -270,10 +279,11 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
 
     private companion object {
         /** Real time, only for a wait that never ends. */
-        const val TIMEOUT = 30_000L
+        const val TIMEOUT = 120_000L
         /** One step of the app's time, and how many without a new question mean that no more will come. */
         const val STEP = 1_000L
         const val QUIET_STEPS = 3
+        const val MOST_STEPS = 100
         const val OFFLINE_GRACE = 3
         /** A Pixel 7's bars, in dp. */
         const val STATUS_BAR = 52

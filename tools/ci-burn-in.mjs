@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Plans one e2e workflow's jobs (docs/guides/test-stack/burn-in.md): the whole suite's shards, and for a pull request
+// Plans one e2e workflow's jobs (docs/guides/test-stack/ci-jobs.md#burn-in): the whole suite's shards, and for a pull request
 // that adds or edits tests, burn-in jobs that run those tests alone, many times over with no retry, so a flaky one
 // fails here and not on someone else's pull request a week later.
 //

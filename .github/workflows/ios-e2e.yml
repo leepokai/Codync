@@ -49,7 +49,7 @@ jobs:
           path: flow-times.json
           key: flow-times-ios-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: flow-times-ios-
-      # Five shards, one for each macOS runner the account has: more only add their setup (docs/guides/test-stack/macos.md).
+      # Five shards, one for each macOS runner the account has: more only add their setup (docs/guides/test-stack/ci-jobs.md#keeping-the-five-macos-runners-busy).
       - name: Plan the shards
         id: jobs
         run: node tools/ci-burn-in.mjs ios --shards 5 --times flow-times.json
@@ -205,7 +205,7 @@ jobs:
           overwrite: true
           retention-days: 7
 
-  # What the next runs split by (docs/guides/test-stack/phones-in-ci/even-shards.md). Pull requests only read it: a cache
+  # What the next runs split by (docs/guides/test-stack/ci-jobs.md#phone-shards-that-end-together). Pull requests only read it: a cache
   # one saves reaches no other run.
   times:
     needs: [ios-app, iphone]

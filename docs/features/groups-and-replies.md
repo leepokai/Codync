@@ -87,7 +87,7 @@ quotes itself.
   room turns (`MAX_TURNS`), between them (never under an overdue reply still running). A turn whose session is
   new (that one, or a reload that failed, or a new agent) reads the room's recent lines, not only those
   since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it. In a two-bot conversation every new session of it is [a fork of the member's own
-  chat](bot-collaboration.md#how-a-conversations-session-begins).
+  chat](bot-collaboration.md#how-a-conversations-session-begins), or is told that chat when it [can't be one](agent-fallback/session-that-cant-fork.md).
   It carries the bot's own chat instructions (`context::render_bot`) with the `GROUP` paragraph in place of the
   own chat's "Other conversations" one: it is the bot's chat in one group, beside its own chat; how turns read; who
   sees what; `(pass)`; @-mention, not `send_message` to `bot:<id>`; work and follow-ups come back here; and what to keep in memory

@@ -38,7 +38,7 @@ To upgrade one:
    them on the branch (`gh workflow run ios-e2e.yml --ref <branch>`), since a pull request into `dev` doesn't. A flow
    that fails there and passes on `dev` is the new version's, and is fixed in the same pull request. On a Mac, also run
    an iPhone and an Android at once: the runner uses two hidden options of Maestro's
-   ([several runs at once](../test-stack/maestro/several-runs.md)), which no release note covers.
+   ([several runs at once](../test-stack/maestro.md#several-runs-at-once)), which no release note covers.
 
 Not checked, so looked at by hand: **FFmpeg** in `android-e2e.yml` (a build of BtbN's from its release branch, named
 after its day and not its version; BtbN deletes a month's last build after two years), the **Claude Code** in

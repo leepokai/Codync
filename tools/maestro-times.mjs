@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // How long each Maestro flow takes on CI's phones, and the split of the suite into shards that end together
-// (docs/guides/test-stack/phones-in-ci/even-shards.md). Nobody edits the times: each run outside a pull request records
+// (docs/guides/test-stack/ci-jobs.md#phone-shards-that-end-together). Nobody edits the times: each run outside a pull request records
 // its own, and tools/ci-burn-in.mjs splits the next run by them.
 //
 //   node tools/maestro-times.mjs record <times.json> --run <id> <results.jsonl>…

@@ -3,7 +3,7 @@ name: iOS Kit nightly
 # Runs kit.yml from `dev` on dev's code every night. A schedule only starts from the default branch (`main`), whose
 # kit.yml is the last release's: run on dev's checkout, it lacked the step that trusts a build plugin dev had come to
 # need, and Xcode refused to build (2026-12-23). So this small file is on both branches and calls dev's
-# (docs/guides/test-stack/phones-in-ci/nightly.md). Keep it identical on both.
+# (docs/guides/test-stack/ci-jobs.md#the-nightly-runs). Keep it identical on both.
 on:
   schedule:
     - cron: "0 19 * * *" # 03:00 in Taiwan, with ios-e2e-nightly.yml

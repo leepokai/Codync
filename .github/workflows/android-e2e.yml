@@ -109,7 +109,7 @@ jobs:
           key: flow-times-android-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: flow-times-android-
       # The suite's shards (six, so each stays short: the long ones lost their runner more often), and on a pull
-      # request into dev that changes flows, jobs that burn those in (docs/guides/test-stack/burn-in.md).
+      # request into dev that changes flows, jobs that burn those in (docs/guides/test-stack/ci-jobs.md#burn-in).
       - name: Plan the shards and the burn-in
         id: jobs
         env:
@@ -338,7 +338,7 @@ jobs:
           # over the app (tools/ci-android-no-error-dialog.sh closes one already up). The second keeps 128 MB
           # free: adb reaches this emulator over vsock, and the guest's kernel sends each 64 KB of it from one block of
           # 128 KB. Just after boot there often was none, so adb dropped while Maestro read the app's APK, and the first
-          # flow failed with "Unable to launch app" (docs/guides/test-stack/phones-in-ci/android-emulator.md).
+          # flow failed with "Unable to launch app" (docs/guides/test-stack/phones-in-ci.md#the-android-emulator-in-ci).
           script: |
             tools/ci-android-no-error-dialog.sh
             adb shell su 0 sysctl -w vm.min_free_kbytes=131072
@@ -387,7 +387,7 @@ jobs:
           overwrite: true
           retention-days: 7
 
-  # What the next runs split by (docs/guides/test-stack/phones-in-ci/even-shards.md). Pull requests only read it: a cache
+  # What the next runs split by (docs/guides/test-stack/ci-jobs.md#phone-shards-that-end-together). Pull requests only read it: a cache
   # one saves reaches no other run.
   times:
     needs: [android-build, android]

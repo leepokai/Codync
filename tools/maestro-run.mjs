@@ -10,7 +10,7 @@
 //   --ci (leave out the flows whose header says `# maestro-run: not in CI`), --state clearing|keeping (only the flows
 //   that do or don't clear the app's state),
 //   --shard 2/6 (every sixth flow, from the second), --retries 1 (run the flows that failed once more),
-//   --repeat 3 (every flow that many times, for a burn-in: docs/guides/test-stack/burn-in.md),
+//   --repeat 3 (every flow that many times, for a burn-in: docs/guides/test-stack/ci-jobs.md#burn-in),
 //   --results <file> (append each flow's outcome and seconds per attempt, a JSON line, for tools/ci-e2e-summary.mjs and
 //   maestro-times.mjs) and
 //   --not-run <why> (run nothing: note each flow as not run, and why, in the results, and exit 1).

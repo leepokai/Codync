@@ -176,7 +176,7 @@ Setup (once, then kept up with `dev`):
    CODYNC_ANALYTICS_ENV=dev"` (hosts are built for the production cloud and would report as `main`), and
    `HOST_RELEASES_URL = "https://dev-releases.codync.dev"`.
 4. Deploy with `npm run deploy:dev` from `dev`.
-5. Its machines install and update from the [dev release channel](development.md#dev-release-channel), which CI
+5. Its machines install and update from the [dev release channel](development/releases.md#dev-release-channel), which CI
    fills from every `dev` push that changes the host: Dev runs what `dev` has, before it is released. A computer
    already running gets a host change once `dev`'s version is bumped past its own (before it sleeps, or *Update*).
 6. Create one cloud computer for the owner's dev account and keep it; check it from the iPhone over days.

@@ -18,11 +18,12 @@ struct Microphone {
             allowed: { await AVCaptureDevice.requestAccess(for: .audio) },
             open: { heard, onLost in
                 // Another microphone (AirPods) stops the engine: it goes on with that one.
+                let goOn: @MainActor () -> Void = {
+                    guard !engine.isRunning else { return }
+                    do { try engine.startMicrophone(heard) } catch { onLost() }
+                }
                 NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { _ in
-                    MainActor.assumeIsolated {
-                        guard !engine.isRunning else { return }
-                        do { try engine.startMicrophone(heard) } catch { onLost() }
-                    }
+                    MainActor.assumeIsolated { goOn() }
                 }
                 try engine.startMicrophone(heard)
             },

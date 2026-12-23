@@ -9,9 +9,8 @@
 # computer (the bot's `planUnavailable`), the flow instead checks that + → Plan says why. The phone must already be
 # signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart
 # from `welcome`, whose clearState undoes that; the flow makes its own bot there:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags plans \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows plan-thread.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - plans
@@ -157,6 +156,11 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "Planning · Tidy the docs PLAN:save PLAN:ask"
           timeout: 20000
+      # The notice, one short line, moves in the chat while the plan is written: it is tapped once the turn that asks is over.
+      - runScript:
+          file: plan-thread.js
+          env:
+            ASKED: "Tidy the docs PLAN:save PLAN:ask"
       - tapOn: "Planning · Tidy the docs PLAN:save PLAN:ask"
       - extendedWaitUntil:
           visible: "Planning · read only"

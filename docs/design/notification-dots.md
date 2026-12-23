@@ -1,7 +1,22 @@
+---
+description: Read before you change when a dot, a badge or a push shows that something is new, in any client.
+---
+
 # Notification dots
 
 How every client shows that something is new: one dot, no numbers. Agreed with the maintainer on 2026-11-30;
 [UI conventions](ui-conventions.md) points here.
+
+## Contents
+
+- [Who notifies](#who-notifies)
+- [The three dots](#the-three-dots)
+- [Cards that wait on you](#cards-that-wait-on-you)
+- [Where the dots are](#where-the-dots-are)
+- [Show bot threads' status](#show-bot-threads-status)
+- [Read state](#read-state)
+- [Push](#push)
+- [Protocol](#protocol)
 
 ## Who notifies
 
@@ -148,7 +163,7 @@ records `dots.since`; what came before it counts as seen.
   failed turn or a failed thread the user started.
 - **Levels** decide whether to send a push, never whether it shows a dot: [levels](push-and-live-activity.md#levels).
 - **One card, one push**: a turn that ends while the choice card it raised still waits doesn't also push that it is
-  done (`alert_skipped`).
+  done (`alert_skipped`). Nor does a compaction Codync starts by itself.
 - **White** pushes for a bot's chat (its replies, as before) and for replies in threads the user started (only at All: `source` `thread`).
 - **Threads a bot started never push** (`push::notify` drops a box thread's alert unless the user started it), whatever *Show bot threads' status* says.
 - A thread's alert names its bot (`botId`) and the thread (`threadId`), and its sealed face is its bot's: tapping it

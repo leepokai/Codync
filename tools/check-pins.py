@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""Check the Swift package pins Dependabot can't read: apps/project.yml (XcodeGen).
+"""Check the pins Dependabot can't read: the Swift packages of apps/project.yml (XcodeGen) and the command-line tools we
+download by version (TOOLS).
 
-    tools/check-swift-pins.py            agreement (fails) + newer stable releases on GitHub (warns)
-    tools/check-swift-pins.py --offline  agreement only
-    tools/check-swift-pins.py --offline --staged  agreement of the staged files (the pre-commit hook)
+    tools/check-pins.py            agreement (fails) + newer stable releases on GitHub (warns)
+    tools/check-pins.py --offline  agreement only
+    tools/check-pins.py --offline --staged  agreement of the staged files (the pre-commit hook)
 
 Agreement: a package URL pinned in more than one place (apps/project.yml, every tracked Package.swift) has the same
 requirement everywhere, and the Xcode project's tracked Package.resolved holds every package the project resolves
 (its remote packages and those of its local ones), at each exact pin's version. Every package plugin we reviewed
-(tools/swift-plugins.json) was reviewed at the commit Package.resolved holds. A mismatch exits 1. Newer releases: for
-each remote package in apps/project.yml, the highest non-draft, non-prerelease release on GitHub, once it is
-COOLDOWN_DAYS old (as Dependabot's cooldown, docs/guides/dependency-updates.md). A newer one is a warning; a network
-or API error is a warning too, never a failure. GITHUB_TOKEN (or GH_TOKEN) raises the rate limit.
+(tools/swift-plugins.json) was reviewed at the commit Package.resolved holds. A mismatch exits 1, and so does a tool
+whose version isn't where TOOLS says. Newer releases: for each remote package in apps/project.yml and each tool, the
+highest non-draft, non-prerelease release on GitHub, once it is COOLDOWN_DAYS old (as Dependabot's cooldown,
+docs/guides/dependency-updates.md). A newer one is a warning; a network or API error, or no GITHUB_TOKEN (or GH_TOKEN)
+to ask with, is a warning too, never a failure.
 """
 
 import argparse
 import datetime
+import http.client
 import json
 import os
 import re
@@ -50,12 +53,20 @@ SWIFT_REQUIREMENT = re.compile(
 SWIFT_PACKAGE = re.compile(r'\.package\(\s*(?:name:\s*"[^"]*",\s*)?url:\s*"([^"]+)",\s*([^)]*\)?)')
 
 
+UPGRADE_PACKAGE = ("upgrade every pin of it to that version "
+                   "(docs/guides/dependency-updates.md#swift-packages-in-appsprojectyml)")
+UPGRADE_TOOL = ("upgrade its version there, with its checksum when it has one "
+                "(docs/guides/dependency-updates/tools.md#command-line-tools-we-download)")
+
+
 @dataclass(frozen=True)
 class Pin:
     url: str
     requirement: str  # "exact 153.0.0", "from 1.0.0", "range 1.0.0..<2.0.0", ...
     file: str
     line: int
+    tag: str = ""  # what a release's tag has before its version: "cli-" for cli-2.14.0
+    upgrade: str = UPGRADE_PACKAGE
 
     @property
     def key(self):
@@ -66,6 +77,42 @@ class Pin:
         """The version the requirement starts from, when it has one."""
         match = VERSION.search(self.requirement)
         return tuple(map(int, match.groups())) if match else None
+
+
+@dataclass(frozen=True)
+class Tool:
+    """A command-line tool we download by version, pinned in `file` where `version`'s group matches."""
+
+    repo: str
+    file: str
+    version: str
+    tag: str = ""
+
+
+SECURITY = ".github/workflows/security.yml"
+# What isn't here, and why: docs/guides/dependency-updates/tools.md#command-line-tools-we-download.
+TOOLS = (
+    Tool("mobile-dev-inc/Maestro", "tools/maestro.json", r'"version": "([\d.]+)"', "cli-"),
+    Tool("gitleaks/gitleaks", SECURITY, r"/gitleaks/releases/download/v([\d.]+)/"),
+    Tool("rhysd/actionlint", SECURITY, r"/actionlint/releases/download/v([\d.]+)/"),
+    Tool("google/osv-scanner", SECURITY, r"/osv-scanner/releases/download/v([\d.]+)/"),
+    Tool("semgrep/semgrep", SECURITY, r"\bsemgrep==([\d.]+)"),
+    Tool("zizmorcore/zizmor", SECURITY, r"\bzizmor==([\d.]+)"),
+    Tool("openai/codex", ".github/workflows/issue-triage.yml", r"\bcodex-version: ([\d.]+)", "rust-"),
+)
+
+
+def tool_pins(read, tools=TOOLS):
+    """Each tool's pin, from the files `read` gives. One that isn't found stops the check rather than going unwatched."""
+    pins = []
+    for tool in tools:
+        text = read(tool.file) or ""
+        match = re.search(tool.version, text)
+        if not match:
+            sys.exit(f"{tool.file}: no version of {tool.repo} found; correct TOOLS in tools/check-pins.py")
+        pins.append(Pin(f"https://github.com/{tool.repo}", f"exact {match[1]}", tool.file,
+                        text.count("\n", 0, match.start(1)) + 1, tool.tag, UPGRADE_TOOL))
+    return pins
 
 
 def normalize(url):
@@ -94,7 +141,7 @@ def project_packages(text, file=PROJECT):
             locals_.append(current["path"])
         elif current and "url" not in current:
             sys.exit(f"{file}:{current['line']}: package {current['name']} has no url, github or path, which "
-                     "check-swift-pins.py can't read")
+                     "check-pins.py can't read")
         elif current:
             kinds = [k for k in current if k in YAML_KINDS or k in ("minVersion", "maxVersion")]
             if "minVersion" in current and "maxVersion" in current:
@@ -125,7 +172,7 @@ def project_packages(text, file=PROJECT):
             if field[1] in YAML_KINDS or field[1] == "minVersion":
                 current["line"] = number
         else:
-            sys.exit(f"{file}:{number}: unexpected line in packages:, which check-swift-pins.py can't read")
+            sys.exit(f"{file}:{number}: unexpected line in packages:, which check-pins.py can't read")
     close()
     return pins, locals_
 
@@ -219,15 +266,17 @@ def plugin_problems(text, resolved_text):
     return problems
 
 
-def latest_stable(releases, now, cooldown_days=COOLDOWN_DAYS):
+def latest_stable(releases, now, cooldown_days=COOLDOWN_DAYS, tag=""):
     """(newest version past the cooldown, newer ones still inside it) among GitHub releases' JSON.
 
-    Highest version, not the latest published; drafts, prereleases and tags with a suffix (-beta) are skipped.
+    Highest version, not the latest published; drafts, prereleases, tags with a suffix (-beta) and those that don't start
+    with `tag` are skipped.
     """
     ready, waiting = None, []
     for release in releases:
-        match = VERSION.fullmatch(release.get("tag_name", ""))
-        if release.get("draft") or release.get("prerelease") or not match:
+        name = release.get("tag_name", "")
+        match = VERSION.fullmatch(name.removeprefix(tag))
+        if release.get("draft") or release.get("prerelease") or not name.startswith(tag) or not match:
             continue
         version = tuple(map(int, match.groups()))
         published = datetime.datetime.fromisoformat(release["published_at"].replace("Z", "+00:00"))
@@ -238,14 +287,21 @@ def latest_stable(releases, now, cooldown_days=COOLDOWN_DAYS):
     return ready, sorted(w for w in waiting if ready is None or w[0] > ready)
 
 
+# The names REST gives these fields. REST itself sends each release's files along: 33 MB for openai/codex.
+RELEASES = """query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) {
+    releases(first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
+        nodes { tag_name: tagName, published_at: publishedAt, prerelease: isPrerelease, draft: isDraft } } } }"""
+
+
 def fetch_releases(owner, repo):
-    request = urllib.request.Request(f"https://api.github.com/repos/{owner}/{repo}/releases?per_page=100",
-                                     headers={"Accept": "application/vnd.github+json", "User-Agent": "check-swift-pins"})
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if token:
-        request.add_header("Authorization", f"Bearer {token}")
+    if not token:
+        raise OSError("GitHub's GraphQL API needs GITHUB_TOKEN or GH_TOKEN")
+    query = json.dumps({"query": RELEASES, "variables": {"owner": owner, "repo": repo}}).encode()
+    request = urllib.request.Request("https://api.github.com/graphql", query,
+                                     {"Authorization": f"Bearer {token}", "User-Agent": "check-pins"})
     with urllib.request.urlopen(request, timeout=20) as response:
-        return json.load(response)
+        return json.load(response)["data"]["repository"]["releases"]["nodes"]
 
 
 def show(version):
@@ -268,13 +324,14 @@ def updates(pins, fetch=fetch_releases, now=None):
             found.append((pin, f"{pin.url} ({pin.requirement}) isn't a versioned GitHub package; check it by hand"))
             continue
         try:
-            ready, waiting = latest_stable(fetch(github[1], github[2]), now)
-        except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as error:
+            ready, waiting = latest_stable(fetch(github[1], github[2]), now, tag=pin.tag)
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError, KeyError, TypeError) as error:
             found.append((pin, f"couldn't check {pin.url} for a newer release ({error}); not a failure, check again later"))
             continue
-        if ready and ready > pin.version:
-            found.append((pin, f"{pin.url}: {show(ready)} is out (pinned {pin.requirement}); upgrade every pin of it "
-                               f"to {show(ready)} (docs/guides/dependency-updates.md#swift-packages-in-appsprojectyml)"))
+        if not ready:
+            found.append((pin, f"{pin.url}: none of its last releases is a stable one {COOLDOWN_DAYS} days old; check it by hand"))
+        elif ready > pin.version:
+            found.append((pin, f"{pin.url}: {show(ready)} is out (pinned {pin.requirement}); {pin.upgrade}"))
         for version, from_day in waiting:
             if version > pin.version:
                 print(f"{pin.file}:{pin.line}: note: {pin.url} {show(version)} is out, offered from "
@@ -314,13 +371,14 @@ def main(argv=None):
     text = read(RESOLVED)
     problems = mismatches(pins, resolved_versions(text) if text is not None else None, used)
     problems += [(Pin("", "", PLUGINS, line), message) for line, message in plugin_problems(read(PLUGINS) or "", text)]
+    tools = tool_pins(read)
     for pin, message in problems:
         annotate("error", pin, message)
     if not args.offline:
-        for pin, message in updates(yml):
+        for pin, message in updates(yml + tools):
             annotate("warning", pin, message)
     if not problems:
-        print(f"check-swift-pins: {len(pins)} pins agree")
+        print(f"check-pins: {len(pins)} Swift pins agree, {len(tools)} tools found")
     return 1 if problems else 0
 
 

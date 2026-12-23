@@ -1,8 +1,7 @@
-/* The approval card in the chat, and the command and diff boxes it shares with the working line's steps. */
+/* The cards that ask in the chat (a choice, an approval), and the command and diff boxes they share with the working
+   line's steps. They grow with the text, as the chat's column does, so a line holds as many words at every text size. */
 .permission-card {
-  width: fit-content;
-  min-width: min(100%, 300px);
-  max-width: min(100%, 420px);
+  width: min(100%, 560px * var(--scale));
   padding: var(--space-14);
   background: var(--bubble-agent);
   border-radius: var(--radius-xl);
@@ -57,21 +56,6 @@
 .permission-card-title {
   overflow-wrap: anywhere;
 }
-/* The approval card, in the choice card's form: the question, where it runs with Details, the request, the answers. */
-/* The request, quoted in a well under the question, as the choice card's question is never boxed. */
-.approval-card .permission-card-title.selectable {
-  margin-top: var(--space-4);
-  padding: var(--space-8) var(--space-10);
-  line-height: 1.45;
-  border-radius: var(--radius-s);
-  background: var(--field);
-}
-.approval-card-meta {
-  min-width: 0;
-}
-.approval-card .permission-card-title {
-  overflow-wrap: anywhere;
-}
 /* A request's arguments: name and value per row, the names in one column. */
 .param-rows {
   display: grid;
@@ -90,30 +74,11 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.approval-card-details {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-6));
-  padding: var(--space-4) var(--space-6);
-  border-radius: var(--radius-xs);
-  transition: background-color var(--hover);
-}
-.approval-card-details:hover {
-  background: var(--field);
-}
-.approval-card-details:focus:not(:focus-visible),
 .request-line:focus:not(:focus-visible) {
   outline: none;
 }
 
 /* A choice card: the question, a numbered row per option and one for the user's own words, then what was picked. */
-/* The approval card has the same form and width. */
-.permission-card.decision-card,
-.permission-card.approval-card {
-  width: 100%;
-}
 .decision-card-question {
   white-space: pre-wrap;
 }
@@ -173,30 +138,37 @@ button.decision-option:hover:not(:disabled),
   font-size: var(--text-body);
 }
 
-.code-box {
-  background: var(--code-background);
+/* A request or an output, whole: past its height it scrolls, and a line under it says so (no scroll bars show). */
+.whole-box {
+  min-width: 0;
+  background: var(--field);
   border-radius: var(--radius-s);
-  overflow: auto;
-  max-height: 240px;
 }
-.code-box.diff-box {
-  max-height: 260px;
+.whole-box-scroll {
+  max-height: 320px;
+  padding: var(--space-8) var(--space-10);
+  overflow-y: auto;
+  border-radius: inherit;
+}
+.whole-box-more {
+  padding: var(--space-6) var(--space-10);
 }
 .code-box-text {
   margin: 0;
-  padding: var(--space-8);
   font-family: var(--mono);
-  font-size: var(--md-code);
+  font-size: var(--text-caption);
+  line-height: 1.45;
   color: var(--text);
-  width: max-content;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .diff-header {
   font-family: var(--mono);
   font-size: var(--text-caption);
   color: var(--secondary);
 }
-.diff-line {
-  white-space: pre;
+.diff-path {
+  overflow-wrap: anywhere;
 }
 
 /* Under a message a thread put in the chat (ThreadLine): which task it comes from. */

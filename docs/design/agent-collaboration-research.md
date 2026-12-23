@@ -19,8 +19,8 @@ in [groups and replies](../features/groups-and-replies.md). Threads that change 
 | When does a talk stop? | After one or two rounds of replies. That they agree proves nothing | [When to stop](agent-collaboration-research/when-to-stop.md) |
 | What do products do? | Agents answer at once unseen and somebody merges, or they share a transcript and speak one at a time | [Products](agent-collaboration-research/products.md) |
 | Where do the studies disagree? | On seeing earlier answers, on voting, on talking at all, on size | [Disagreements](agent-collaboration-research/disagreements.md) |
-| What should Codync's groups do? | **Proposed, not decided:** those asked answer at the same time unseen, and the last one reads them all | [Proposal](agent-collaboration-research/proposal.md) |
-| How do we find out? | 20 runs of each way with real agents | [Our own test](agent-collaboration-research/our-own-test.md) |
+| What will Codync's groups do? | **Decided 2026-12-24:** those asked answer at the same time unseen, and the last one named reads them all | [Decision](agent-collaboration-research/proposal.md) |
+| Does it hold for our bots? | Open. One small run of each way is done, the full test has 20 | [Our own test](agent-collaboration-research/our-own-test.md) |
 
 How the numbers were read: in the paper's full text, unless a page says abstract only. A paper with no venue is a
 preprint nobody has reviewed. "Our reading" marks our own inference. Most studies use test questions, copies of one

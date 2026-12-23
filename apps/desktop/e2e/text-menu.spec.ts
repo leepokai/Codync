@@ -238,7 +238,8 @@ test('the workflow canvas keeps its own right-click menu, beside the one of its 
     const list = page.locator('aside.sidebar')
     if ((await list.evaluate((el) => (el as HTMLElement).offsetWidth)) < 50) await page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).click()
     await page.locator('.sidebar-header').getByRole('button', { name: 'New workflow', exact: true }).click()
-    const canvas = page.locator('.workflow-viewport')
+    // Until the new workflow has loaded, an empty stand-in of the same class holds the canvas's place.
+    const canvas = page.locator('.workflow-viewport:has(.workflow-world)')
     const { width, height } = (await canvas.boundingBox())!
     await canvas.click({ button: 'right', position: { x: width - 80, y: height / 2 } })
     await page.getByRole('menuitem', { name: /^Search/ }).click()

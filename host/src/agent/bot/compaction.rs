@@ -274,7 +274,7 @@ impl Actor {
             crate::analytics::context_compacted(&self.hub, &self.cfg.backend, self.threshold(), turn.is_none());
         }
         // The user's own `/compact` is theirs, not the host's: it doesn't count toward the loop guard.
-        let by_host = self.compacting.as_ref().is_some_and(|r| r.cause != RebaseCause::Manual);
+        let by_host = self.compacts_unasked();
         let mut c = self.conversation(sid);
         c.compacted(by_host, now_ms());
         self.save_conversation(sid, &c);
@@ -379,6 +379,11 @@ impl Actor {
             Decision::Compact => self.queue.push_back(Queued::Rebase(Rebase::new(RebaseCause::Threshold, Cache::Warm))),
             Decision::Keep => {}
         }
+    }
+
+    /// Whether the running turn is a compaction the user didn't ask for.
+    pub(super) fn compacts_unasked(&self) -> bool {
+        self.compacting.as_ref().is_some_and(|rebase| rebase.cause != RebaseCause::Manual)
     }
 
     /// Settles the host's compaction turn that just ended, if this was one, and returns its rebase with whether it went
@@ -579,5 +584,121 @@ mod tests {
         let idle = rules::Idle::recommended(five, rules::LARGE);
         assert!(!rules::rollover_due(&cold, threshold(&store, &cfg, None), &idle, 2 * 3_600_000));
         std::fs::remove_file(&path).ok();
+    }
+
+    // The stand-in agent the actor is built with runs on Unix.
+    #[cfg(unix)]
+    mod alerts {
+        use super::*;
+        use crate::agent::bot::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_agent::acp::Incoming;
+        use codync_network::Access;
+        use tokio::sync::{broadcast, mpsc};
+
+        /// A chat whose agent lists `/compact`, and answers it as any prompt: with "done".
+        struct Chat {
+            fixture: TurboFixture,
+            sent: broadcast::Receiver<Value>,
+            done_tx: mpsc::UnboundedSender<Done>,
+            done_rx: mpsc::UnboundedReceiver<Done>,
+        }
+
+        impl Chat {
+            async fn open(name: &str) -> Self {
+                crate::agent::init_runtime();
+                let dir = std::env::temp_dir().join(format!("codync-{name}-{}", uuid::Uuid::new_v4()));
+                let mut cfg = turbo_cfg(name, &dir, None, false);
+                cfg.mode = Some("default".into());
+                let fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+                let actor = &fixture.actor;
+                let listed = json!({"agent": actor.cfg.backend, "commands": [{"name": "compact"}]});
+                actor
+                    .hub
+                    .store
+                    .kv_set(&format!("agent.commands.{}", actor.cfg.id), &listed.to_string())
+                    .expect("listed");
+                let sent = actor.hub.events.subscribe();
+                let (done_tx, done_rx) = mpsc::unbounded_channel();
+                Self { fixture, sent, done_tx, done_rx }
+            }
+
+            /// Codync compacts it while its user is away.
+            async fn compacts(&mut self) {
+                let rebase = Rebase::new(RebaseCause::IdleTick, Cache::Warm);
+                self.fixture.actor.start_rebase(rebase, &self.done_tx).await;
+            }
+
+            /// Its agent says `update` while the turn runs.
+            async fn hears(&mut self, update: Value) {
+                let update = codync_agent::events::Update::parse(&json!({"sessionId": SID, "update": update}));
+                self.fixture.actor.on_incoming(Some(Incoming::Update(update))).await;
+            }
+
+            /// Its agent's answer to the running turn.
+            async fn answer(&mut self) -> Done {
+                let answer = tokio::time::timeout(Duration::from_secs(20), self.done_rx.recv()).await;
+                answer.expect("answered in time").expect("answered")
+            }
+
+            /// The running turn ends with `done`: how many alerts went out since the last one, and its chat's replies.
+            async fn ends(&mut self, done: Done) -> (usize, Vec<String>) {
+                let actor = &mut self.fixture.actor;
+                actor.on_turn_done(done, &self.done_tx).await;
+                let alerts = std::iter::from_fn(|| self.sent.try_recv().ok()).filter(|e| e["type"] == "alert").count();
+                let chat = actor.hub.store.history(&actor.cfg.id, i64::MAX, 50).expect("the chat");
+                let replies =
+                    chat.iter().filter(|e| e.kind == "agent").map(|e| e.data["text"].as_str().unwrap_or_default());
+                (alerts, replies.map(str::to_owned).collect())
+            }
+
+            /// The alerts `alert_skipped` says it didn't send, and why. Asked once, at the end.
+            fn skipped(&self) -> Vec<(Value, Value)> {
+                let events = self.fixture.actor.hub.analytics.take_events();
+                let skipped = events.into_iter().filter(|e| e["event"] == "alert_skipped");
+                skipped.map(|mut e| (e["properties"]["kind"].take(), e["properties"]["reason"].take())).collect()
+            }
+        }
+
+        /// Until 2.66.0 a chat compacted while its user was away told them "Finished.", or what its agent wrote of it.
+        #[tokio::test]
+        async fn only_a_compaction_the_user_asked_for_says_it_is_done() {
+            let mut chat = Chat::open("quiet-compaction").await;
+            chat.compacts().await;
+            let done = chat.answer().await;
+            assert_eq!(chat.ends(done).await, (0, vec![]), "nobody asked for it");
+            assert_eq!(chat.fixture.actor.conversation(SID).compactions, 1);
+
+            let actor = &mut chat.fixture.actor;
+            let lane = actor.lane.clone();
+            actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: "/compact".into() });
+            actor.next_in_queue(&chat.done_tx).await;
+            let done = chat.answer().await;
+            assert_eq!(chat.ends(done).await, (1, vec!["done".to_owned()]), "the user's own");
+            assert_eq!(chat.skipped(), [(json!("done"), json!("compaction"))]);
+        }
+
+        #[tokio::test]
+        async fn a_compaction_nobody_asked_for_fails_without_an_alert() {
+            let mut chat = Chat::open("failed-compaction").await;
+            chat.compacts().await;
+            chat.answer().await.expect("the stand-in never fails");
+            assert_eq!(chat.ends(Err(anyhow::anyhow!("refused"))).await.0, 0);
+            assert_eq!(chat.skipped(), [(json!("failed"), json!("compaction"))]);
+        }
+
+        #[tokio::test]
+        async fn what_the_agent_says_in_a_turn_of_its_own_beside_a_compaction_is_told() {
+            let mut chat = Chat::open("joined-compaction").await;
+            chat.compacts().await;
+            chat.hears(json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "own", "taskType": "turn"})).await;
+            let said = json!({"type": "text", "text": "The build passed."});
+            chat.hears(json!({"sessionUpdate": "agent_message_chunk", "content": said})).await;
+            let over = json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "own", "state": "completed"});
+            chat.hears(over).await;
+            let done = chat.answer().await;
+            assert_eq!(chat.ends(done).await, (1, vec!["The build passed.".to_owned()]));
+            assert_eq!(chat.skipped(), []);
+        }
     }
 }

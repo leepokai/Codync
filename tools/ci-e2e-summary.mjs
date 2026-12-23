@@ -9,8 +9,9 @@
 //
 // Maestro's results are the lines tools/maestro-run.mjs --results appends (one per flow and attempt); Playwright's are
 // its JSON reporter's files. A missing or empty file is a shard that stopped before its tests reported. Prints the
-// Markdown and always exits 0: the shard's own steps fail the job.
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+// Markdown and always exits 0: the shard's own steps fail the job. When a Maestro flow failed, its first try included, the
+// step's output `failed` is `true`, for the upload of Maestro's reports.
+import { appendFileSync, existsSync, readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
@@ -142,6 +143,7 @@ function main() {
   if (values.maestro) {
     const text = read(values.maestro)
     const lines = text ? text.split('\n').map((line) => JSON.parse(line)) : []
+    if (process.env.GITHUB_OUTPUT && lines.some((l) => !l.ok)) appendFileSync(process.env.GITHUB_OUTPUT, 'failed=true\n')
     const summary = values['burn-in']
       ? burnInSummary(values.title, lines.map((l) => ({ test: l.flow.replace(/\.yaml$/, ''), file: `apps/maestro/${l.flow}`, ok: l.ok, error: l.notRun && `not run: ${l.notRun}` })), `Maestro's report per flow: the job's \`${values.artifact}\` artifact.`)
       : maestroSummary(values.title, lines, values.artifact)

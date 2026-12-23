@@ -1,6 +1,22 @@
+---
+description: Read when you need to know which part of Codync owns something, how the parts talk, or where a new piece of logic belongs.
+---
+
 # Architecture
 
 Codync keeps agents and their working files on a computer. Clients address that computer's bots; the host owns execution, transcripts and authorization.
+
+## Contents
+
+- [Runtime paths](#runtime-paths)
+- [Ownership and storage](#ownership-and-storage)
+- [Host owns the logic](#host-owns-the-logic)
+- [Guide agents, don't fence them](#guide-agents-dont-fence-them)
+- [Host execution](#host-execution)
+- [Client state and routing](#client-state-and-routing)
+- [Service boundaries](#service-boundaries)
+- [Release and environment boundaries](#release-and-environment-boundaries)
+- [Subsystems at a glance](#subsystems-at-a-glance)
 
 ## Runtime paths
 

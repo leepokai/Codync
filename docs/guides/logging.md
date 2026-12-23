@@ -1,3 +1,7 @@
+---
+description: Read before you add a line to `host.log`, or when you need more from it than it says.
+---
+
 # Host logging
 
 `host.log` (in the data folder: `~/.codync/host.log`, Codync Dev `~/.codync-dev/host.log`; the Linux systemd service

@@ -1,3 +1,7 @@
+---
+description: Read when a bot on pi misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # pi (pi-acp)
 
 Upstream: [svkozak/pi-acp](https://github.com/svkozak/pi-acp). Rules: [README](README.md).

@@ -10,7 +10,7 @@ import { sandboxName } from '../../apps/desktop/src/shared/dev-sandbox.ts'
 import { iosSimulator } from '../ios-simulator.mjs'
 import { command as drive } from './command.mjs'
 import { until } from '../until.mjs'
-import { lockInTurn } from '../maestro-lock.mjs'
+import { takeTurn } from '../maestro-queue.mjs'
 
 /**
  * What can change a picture, and (`except`) what in there can't. The project file isn't here: every version bump changes
@@ -69,7 +69,7 @@ export async function take(root, out, head, { signal = new AbortController().sig
 
   const own = mkdtempSync(join(tmpdir(), 'ui-screenshots-ios-'))
   const simulator = `${iosSimulator.prefix}${sandboxName(basename(head))}-pictures`
-  let release
+  let turn
   const run = async (command, args, env) => {
     try {
       await drive(command, args, { cwd: root, maxBuffer: 1 << 28, signal, env: { ...process.env, ...env } })
@@ -83,8 +83,8 @@ export async function take(root, out, head, { signal = new AbortController().sig
     const clock = join(own, 'clock.dylib')
     await run('xcrun', ['--sdk', 'iphonesimulator', 'clang', '-target', 'arm64-apple-ios26.0-simulator', '-dynamiclib', '-framework', 'CoreFoundation', '-lobjc', '-o', clock, CLOCK])
     const tests = await build(root, run)
-    // The simulator runs only once there is something to draw, and only while no other run drives a phone here.
-    release = await lockInTurn(signal)
+    // The simulator runs only once there is something to draw, and counts as one of the phones this computer runs at once.
+    turn = await takeTurn({ sandbox: simulator, phones: [simulator], label: `${simulator} (pictures)` }, { signal, say: console.error })
     // Made new, so nothing an earlier run or anyone else did to it is in a picture.
     iosSimulator.remove(simulator)
     const udid = iosSimulator.start(simulator, STEADY)
@@ -98,9 +98,9 @@ export async function take(root, out, head, { signal = new AbortController().sig
     })
   } finally {
     try {
-      if (release) iosSimulator.remove(simulator)
+      if (turn) iosSimulator.remove(simulator)
     } finally {
-      try { release?.() } finally { rmSync(own, { recursive: true, force: true }) }
+      try { turn?.leave() } finally { rmSync(own, { recursive: true, force: true }) }
     }
   }
 }

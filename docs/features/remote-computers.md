@@ -1,3 +1,7 @@
+---
+description: Read before you change how a bot works on another of the user's computers, its grant or the `remote` tools.
+---
+
 # Remote computers
 
 **Being built** (2026-12-19), phase by phase, from part A of the [plan](../plans/remote-computers-and-groups.md). A bot
@@ -15,6 +19,18 @@ is below; the rest, and every decision, is in the plan.
 Sources of truth: [codync-network design](../design/codync-network.md#letters-quiet-by-design) (calls beside letters),
 [connections](../architecture/connections.md) (the network is the only host-to-host link),
 [analytics events](../reference/analytics-events.md).
+
+## Contents
+
+- [Calls](#calls)
+- [The grant](#the-grant)
+- [The `remote` tools](#the-remote-tools)
+- [Asking for a grant](#asking-for-a-grant)
+- [The bot's other computers](#the-bots-other-computers)
+- [Threads in a folder on another computer](#threads-in-a-folder-on-another-computer)
+- [Another computer's screen](#another-computers-screen)
+- [Limits](#limits)
+- [Analytics](#analytics)
 
 ## Calls
 

@@ -158,12 +158,18 @@ two cards next to each other read as one family:
 
 1. **Question**: `headline`, what is asked, in words a person uses.
 2. **Context line**: `caption` `tertiary`, where and from what (a computer, a folder, a background task); its one
-   action (**Details**, **Show more**) sits at the end of this line, `caption` medium `secondary` with a chevron.
-3. **Quoted material**, when there is any: the request, the command, the option's preview, in a well.
+   action (**Show more**) sits at the end of this line, `caption` medium `secondary` with a chevron.
+3. **Quoted material**, when there is any: the request, the command, the option's preview, in a well ([an approval's](../features/chat-messages/approval-cards.md) is never cut).
 4. **Answers**: one row per answer, 36 px tall, a 22 px badge (`field` fill, its number or key in `secondary`
    semibold) and the label in `body` `text`; the row fills with `field` on hover or press. No filled buttons, no red,
    the first answer the safe one. The terminal draws the same rows with its own keys.
 5. **Settled**: the card folds to one line, `radius-l`: the question's subject and how it ended, in `secondary`.
+
+A card that asks (a choice, an approval, another computer's request) is as wide as the chat leaves the agent's side, up
+to 560 at the default text size and growing with the text, so a question of a few sentences reads whole where there is
+room ([how much of it shows](../features/chat-messages.md#choice-cards)): `.permission-card` on the desktop, `askingCard`
+on the iPhone and Android, where only a tablet or an open foldable reaches that width. The terminal draws these cards
+across the whole chat. A sign-in's card stays a small form, up to 400.
 
 ## Controls
 

@@ -138,3 +138,19 @@ private func talk(waiting: Int = 0) throws -> Bot {
     #expect(try side(#"["owen"]"#, answer, peer: #"{"id":"app:cursor","name":"Cursor"}"#) == "owen", "an outside app's thread")
     #expect(try side(#"["egan"]"#, answer, peer: #"{"id":"owen@desk","name":"Owen"}"#) == nil, "a bot on another computer")
 }
+
+@Test func bothSidesAreNamedAsTheOtherMaySeeThemUnderTheirBots() throws {
+    func talk(_ members: String, _ conversation: String) throws -> Bot {
+        let json = #"{"id":"c","kind":"group","name":"An old name","members":\#(members),"conversation":\#(conversation)}"#
+        return try JSONDecoder().decode(Bot.self, from: Data(json.utf8))
+    }
+    func sides(_ bot: Bot) -> [String]? { bot.sides { ["a": "Ada", "b": "Bo"][$0] }?.map { "\($0.name)/\($0.bot ?? "-")" } }
+    let threads = #""threads":[{"id":"t1","taskId":"1","title":"Fix login","botId":"a"},{"id":"t2","taskId":"2","title":"Secret roadmap","botId":"a"}]"#
+    let siblings = try talk(#"["t1","t2"]"#, #"{\#(threads),"counterparts":{"t1":"Linear thread 2","t2":"Fix login"}}"#)
+    #expect(sides(siblings) == ["Fix login/a", "Linear thread 2/a"])
+    #expect(!siblings.hasTwoBots)
+    #expect(try !talk(#"["a","t1"]"#, "{\(threads)}").hasTwoBots)
+    #expect(try talk(#"["a","b"]"#, "{}").hasTwoBots)
+    #expect(try sides(talk(#"["a"]"#, #"{"peer":{"id":"x@laptop","name":"X on laptop"}}"#)) == ["Ada/a", "X on laptop/-"])
+    #expect(try sides(talk(#"["a","b"]"#, "{}")) == nil, "an older host names only the pair")
+}

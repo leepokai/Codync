@@ -1,8 +1,10 @@
 // install-dev.sh in a made-up checkout, with stand-ins for every build and for the tailnet: `node tools/install-dev-test.mjs`.
 // The packaging stand-in fails once it is reached, so no run ever gets to the steps that install on this computer.
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile, spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { promisify } from 'node:util'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -81,4 +83,29 @@ test('a Codync Screen that fails to build stops the desktop app, not the iPhone'
 test('the iPhone line gives a web address, whose page has the button that installs', () => {
   assert.match(installed.output, new RegExp(`^iPhone: +not connected; install over the tailnet: https://${HOST}:8443/ `, 'm'))
   assert.match(installed.page, new RegExp(`<a href="itms-services://\\?action=download-manifest&amp;url=https://${HOST}:8443/manifest.plist">`))
+})
+
+test('stopping a desktop bundle leaves the same executable in another bundle running', { skip: process.platform !== 'darwin' }, async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'codync-stop-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const start = async (folder) => {
+    const bundle = join(dir, folder, 'Codync Dev.app')
+    const bin = join(bundle, 'Contents/MacOS')
+    mkdirSync(bin, { recursive: true })
+    const executable = join(bin, 'Codync Dev')
+    copyFileSync('/bin/sleep', executable)
+    await promisify(execFile)('codesign', ['--force', '--sign', '-', executable])
+    const child = spawn(executable, ['60'])
+    t.after(() => child.kill())
+    await once(child, 'spawn')
+    return { bundle, child }
+  }
+  const desktop = await start('desktop')
+  const other = await start('other')
+  const stop = () => promisify(execFile)('bash', [join(repo, 'tools/stop-desktop.sh'), desktop.bundle])
+  await stop()
+  assert.equal(desktop.child.signalCode, 'SIGTERM')
+  await stop()
+  assert.equal(other.child.exitCode, null)
+  assert.equal(other.child.signalCode, null)
 })

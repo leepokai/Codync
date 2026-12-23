@@ -12,7 +12,7 @@ const CONVERSATION = '[data-symbol="bubble.left.and.bubble.right"]'
 const tabs = (page: Page) => sidePanel(page).locator('.panel-tab').evaluateAll((all, talk) => all.map((t) => (t.querySelector(talk) ? 'Conversation' : t.textContent)), CONVERSATION)
 const shownTab = (page: Page) => sidePanel(page).getByRole('tab', { selected: true })
 const shownThread = (page: Page) => sidePanel(page).locator('.thread-chat').filter({ visible: true })
-const asker = (page: Page, title: string) => sidePanel(page).locator('.side-chat button.asking-thread', { hasText: title }).filter({ visible: true }).first()
+const asker = (page: Page, title: string) => sidePanel(page).locator('.side-chat button.thread-name', { hasText: title }).filter({ visible: true }).first()
 const closeShown = (page: Page) => sidePanel(page).locator('.panel-tab.on .panel-tab-close').click()
 const onPage = (page: Page, name: string) => expect(page.locator('.nav-rail').getByRole('button', { name, exact: true })).toHaveAttribute('aria-current', 'page')
 

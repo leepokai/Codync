@@ -404,6 +404,9 @@ they start with `agent/`, `routines/`, `store/` or `tui/`.
 - **New.** What a fork submits goes home at once and waits for the home's next turn, or wakes it with `now`. The opener
   gets the original words when its fork submitted nothing. `search_history` takes `where` (`memory/tools.rs`). A home's
   turn opens with one list of tasks and talks (`lines` in `work/tasks.rs`), which `work_status` returns too.
+- **Built ahead of it, in 2.65.0.** What a bot's side submits in its conversation with a thread that works on goes home
+  as that side's turn ends (`settle` in `team/conclusion.rs`), no longer with the report. The rewrite keeps that, and
+  the tests `what_a_side_submits_*` and `a_side_that_submits_nothing_*` in `work_e2e.rs`.
 - **Goes.** The drafts in `team/conclusion/submission.rs`, the anchors in `team/conclusion/timeline.rs`, and `conclude`,
   `home`, `to_thread`, `take`, `read` and `restore` in `team/conclusion.rs`.
 - **Wire.** `data.round`, `conversation.rounds` and the one set of states.

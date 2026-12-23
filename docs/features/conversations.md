@@ -294,10 +294,16 @@ its home session a conclusion: a bot's private chat, or a thread's own session.
 
 - **When it settles.** The host watches state, it imposes no step on the agents: a conversation settles when no
   request in it is open, no side session's turn runs and no card waits. A later message reopens it; it settles again
-  and hands on a new conclusion. A delegated task's report settles the (bot, thread) conversation, though the thread may
-  already work on its next task. When the user writes directly
-  to an ended task, the answer stays in its thread. It creates no report or fallback conclusion. A new
-  `send_message` with `intent:"resume"` from the bot delegates again.
+  and hands on a new conclusion. A delegated task's report settles the (bot, thread) conversation, though the thread
+  may already work on its next task. So does what the bot's side submits there while the thread works on: it goes to
+  the bot's chat as that side's turn ends (`conclusion::settle`), as the thread's report can be hours away, and the
+  report doesn't bring it again. A question still open there, a card or a running turn keeps it waiting. The thread
+  gets no conclusion with it: its answers went to it already. Until 2.65.0 all of it waited for the report. When the
+  user writes directly to an ended task, the answer stays in its thread. It creates no report or fallback conclusion.
+  A new `send_message` with `intent:"resume"` from the bot delegates again.
+- **What the user should know goes there too** (`conclusion::ask`): `send_message` to `user` from a side session posts on
+  the conversation's page, which the user most likely doesn't have open. The side is asked to submit only what the user
+  or its chat needs now, since each submission is a turn of that chat. Guidance, not a check.
 - **Who writes it.** A side calls `report_conclusion` with private `text` and an optional short public `topic`.
   All chat sessions share the tool list. The host accepts calls only from a running side belonging to this
   conversation. It chooses the home from that identity. An identical retry is harmless. A changed retry,
@@ -316,11 +322,11 @@ its home session a conclusion: a bot's private chat, or a thread's own session.
     shim), nor when the next host can't go on with the turn left to it: only the conversation shows it then.
   - A side's turn on such an answer that fails after more than ten minutes, when its room no longer waits for it
     (`group::MEMBER_TIMEOUT`), brings nothing home.
-- **Missing submission.** Keep ordinary messages as messages. A successful report turn or finished-task
-  query can still return the original task report or answer to the coordinator once, at its source level,
-  without inventing a private card. So does the answer to what a bot's own chat asked another bot below Allow, which a
-  side session reads: the chat gets it as it came, as at Allow. Do not run another turn to get a summary. Direct
-  thread input stays local.
+- **Missing submission.** Keep ordinary messages as messages. A successful report turn or finished-task query can
+  still return the original task report or answer to the coordinator once, at its source level, without inventing a
+  private card. So does the answer to what a bot's own chat asked another bot below Allow, which a side session reads:
+  the chat gets it as it came, as at Allow. Do not run another turn to get a summary. Direct thread input stays local.
+  While its thread works on, a side that submitted nothing doesn't wake the chat.
 - **What its home gets.** At Allow: the conclusion **wakes** the home session, a turn of its own, as a task's report
   wakes the chat today (`Cmd::TaskReport`): an idle coordinator that handed out a task hears it finished and goes on
   with the next step without the user. A working home reads it at its next step (as `send_message` to `thread:<taskId>` words arrive today).

@@ -24,7 +24,7 @@ turn does, and the agent's own turn begins before that turn's end and reports af
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
 `CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
 A thread's question (`ask_chat`, each `CHATQ:` in a brief) the bot's side session answers with its reply,
-`Chat: <the question>`; `QUIET` in it: it passes, so no answer comes; `DECIDE`: it tries `request_decision` first
+`Chat: <the question>`, submitted as its conclusion too unless `UNSUBMITTED` is in it; `QUIET` in it: it passes, so no answer comes; `DECIDE`: it tries `request_decision` first
 (logged to `chat_decision.jsonl`) and answers that only the user can decide.
 The watchdog's turn in the chat answers `Watchdog: <why the task looks stuck>`, or `(pass)` for a task whose title
 has `PASS`.
@@ -753,7 +753,8 @@ def respond(request):
         return
     reply = answer(text, session)
     # The restart fixture deliberately finishes its interrupted turns without making a new tool call.
-    submits = "call report_conclusion" in text and "AWAIT:sideanswer" not in text
+    submits = "call report_conclusion" in text and "AWAIT:sideanswer" not in text \
+        and not (has(text, "thread_question") and "UNSUBMITTED" in text)
     if submits and reply and reply != "(pass)" and not reply.startswith("Heard thread: status please"):
         # Only this turn's words: what the turns before it submitted is the host's to bring along.
         long = re.search(r"REPORTS:(\d+)", text)

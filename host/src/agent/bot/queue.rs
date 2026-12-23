@@ -1149,7 +1149,7 @@ mod turbo_tests {
         talk.conversation = Some(crate::store::Conversation::default());
         hub.store.save_bot(&talk).expect("a conversation");
         hub.change_rounds(|c| {
-            let (round, _) = c.join(&page.chat, "other", Level::Allow)?;
+            let (round, _) = c.join(&page.chat, "other", Access::Allow)?;
             // It had a turn in it, so its session goes on.
             c.side(&page.chat, round.n, &me, |_, state| state.turns = 1)
         })

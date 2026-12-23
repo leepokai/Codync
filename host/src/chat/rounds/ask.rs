@@ -4,7 +4,7 @@
 //! bot's chat, a thread or somebody outside, as it ends.
 
 use super::{Coming, Due, Pages, go, opened_by, settle};
-use crate::access::Level;
+use crate::access::holding;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
 use crate::chat::group::chats;
@@ -74,7 +74,6 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
         data[work::peer::FROM] = serde_json::to_value(asker)?;
     }
     let capsules = conversation::capsules(hub, ask);
-    let level = Level::of(ask.level);
 
     let mut pages = hub.rounds.locked();
     // The id of a letter from another computer is that computer's choice.
@@ -86,7 +85,7 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
         return Err(team::Full(cap).into());
     }
     let (question, round) = hub.change_rounds(|c| {
-        let (round, opened) = c.join(ask.page, ask.from.id(), level)?;
+        let (round, opened) = c.join(ask.page, ask.from.id(), ask.level)?;
         let entry = c.add(&Lane::main(ask.page), EntryKind::Agent, c.max_turn(ask.page)? + 1, &data)?;
         let mut links = Vec::new();
         for capsule in &capsules {
@@ -136,7 +135,7 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
                 .and_then(|l| l.session.as_ref())
                 .map(|_| UnderWay { told: true, ..UnderWay::default() }),
             answer: None,
-            held: Level::Allow,
+            held: Access::Allow,
             heard: false,
             letter: ask.letter.clone(),
             asked_at: now_ms(),
@@ -206,7 +205,7 @@ impl End {
     /// that it had nothing to add.
     pub(super) fn said_last(question: &Question) -> Self {
         let last = question.under_way.as_ref().and_then(|u| Some((u.said.clone()?, u.held)));
-        last.map_or(Self::Passed, |(text, held)| Self::Answered { text, held: held.ceiling(), shown: true })
+        last.map_or(Self::Passed, |(text, held)| Self::Answered { text, held, shown: true })
     }
 
     /// What work handed out for a question answers it with, no turn having said anything of it: its report's words, at
@@ -243,7 +242,7 @@ pub(super) fn finish(
         End::Answered { text, held, .. } => {
             question.state = State::Answered;
             question.answer = Some(codync_agent::acp::truncate(text, team::MAX_MESSAGE_BYTES));
-            question.held = Level::of(*held);
+            question.held = holding(*held);
         }
         End::Passed => question.state = State::Passed,
         End::Failed { why, reason } => {
@@ -414,7 +413,7 @@ pub(super) fn to_chat(hub: &Hub, bot: &str, page: &str, reply: BotReply) {
 fn to_fork(hub: &Hub, bot: &str, page: &str, question: &Question, hold: Hold) {
     let mut pages = hub.rounds.locked();
     let asked = hub.change_rounds(|c| {
-        let (round, opened) = c.join(page, &question.recipient, Level::of(hold.without_row()))?;
+        let (round, opened) = c.join(page, &question.recipient, hold.without_row())?;
         // Asked from the chat, which doesn't read it: from here on it was asked here, for that chat.
         if question.from.is_none()
             && let Some(mut kept) = c.question(&question.id)?
@@ -570,7 +569,7 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, chat: &str, text: &str) -
         hub.change_rounds(|c| {
             let mut kept = c.question(id)?.filter(Question::waits).ok_or_else(gone)?;
             c.add(&Lane::main(&kept.page), line.0, c.max_turn(&kept.page)?, &line.1)?;
-            kept.under_way.get_or_insert_default().say(text.to_owned(), Level::of(held));
+            kept.under_way.get_or_insert_default().say(text.to_owned(), held);
             c.save(&kept)
         })?;
         return Ok(json!({

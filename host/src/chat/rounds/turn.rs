@@ -5,7 +5,7 @@
 
 use super::ask::{self, End};
 use super::{Busy, Coming, Due, Left, Page, Pages, Speaking, Turn, go, opening, settle};
-use crate::access::Level;
+use crate::access::stricter;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
 use crate::chat::group::{self, Asked, GroupTurn, TurnKind, chats, speak};
@@ -16,6 +16,7 @@ use crate::prompt::{NoteKind, note};
 use crate::store::rounds::{Back, Cause, Question, Reason, Reported, Round, RoundState, Running, Said, Via};
 use crate::store::{BotConfig, INTERRUPTED, Lane};
 use anyhow::{Result, anyhow};
+use codync_network::Access;
 use std::sync::Arc;
 use tokio::sync::oneshot;
 
@@ -33,7 +34,7 @@ impl Turn {
             reads: vec![],
             owed: None,
             reported: None,
-            held: Level::Allow,
+            held: Access::Allow,
             begun: false,
         }
     }
@@ -153,7 +154,7 @@ fn hand_home(hub: &Hub, side: &str, page: &str, question: Option<&str>, reports:
     speak::hand_home(hub, side, page, reports);
     if let Some(question) = question {
         let came = came_to(reports);
-        ask::work_over(hub, question, came.as_ref().map(|outcome| (outcome, strictest(reports).ceiling())));
+        ask::work_over(hub, question, came.as_ref().map(|outcome| (outcome, strictest(reports))));
     }
 }
 
@@ -200,7 +201,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             };
             let row = match &question.back {
                 Back::Own { thread, .. } => work::ask_chat::row(hub, thread),
-                _ => codync_network::Access::Allow,
+                _ => Access::Allow,
             };
             (opening::Lead::Asked(question), question.hops, Hold::FREE.with_row(row))
         }
@@ -243,7 +244,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
         }
     };
     let said = opening::said(hub, &told, &lead, rules.joined(brings))?;
-    of.held = Level::of(brings.joined(said.read).without_row());
+    of.held = brings.joined(said.read).without_row();
     turn.asked.lead = Some(said.lead);
     turn.asked.hops = hops;
     turn.asked.hold = said.hold;
@@ -273,7 +274,7 @@ pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, whole: true };
     let lead = turn.asked.lead.clone().unwrap_or_default();
     let said = opening::said(hub, &told, &opening::Lead::Made(lead), turn.asked.hold)?;
-    of.held = of.held.min(Level::of(said.read.without_row()));
+    of.held = stricter(of.held, said.read.without_row());
     turn.prompt = said.prompt;
     turn.shown = said.shown;
     turn.asked.hold = said.hold;
@@ -392,7 +393,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         // What an earlier turn left running ended during this one, whose words are the last on it.
         let waited = waited.as_ref().map(|id| c.question(id)).transpose()?.flatten().filter(Question::waits);
         if let Some((mut waited, said)) = waited.zip(said.as_ref()) {
-            waited.under_way.get_or_insert_default().say(said.clone(), Level::of(held));
+            waited.under_way.get_or_insert_default().say(said.clone(), held);
             c.save(&waited)?;
         }
         let Some((question, fate)) = question.zip(fate.as_ref()) else { return Ok(None) };
@@ -402,7 +403,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
             Fate::Waits | Fate::UnderWay => {
                 let so_far = question.under_way.get_or_insert_default();
                 if let Some(said) = &said {
-                    so_far.say(said.clone(), Level::of(held));
+                    so_far.say(said.clone(), held);
                 }
                 c.save(&question)?;
             }
@@ -520,7 +521,7 @@ pub fn rested(hub: &Hub, page: &str, side: &str) {
 /// What the home asked itself, of `read` with `replies`, which it hears whether its fork hands it on or not: what its
 /// thread said of finished work as it came, another answer with what it answers.
 fn asked_at_home(read: &[Question], replies: &[BotReply], hops: u8) -> Option<Said> {
-    let (mut answers, mut level) = (Vec::new(), Level::Allow);
+    let (mut answers, mut level) = (Vec::new(), Access::Allow);
     for (question, reply) in read.iter().zip(replies).filter(|(question, _)| !question.waits()) {
         if question.via == Via::Finished {
             answers.push(reply.original().to_owned());
@@ -529,7 +530,7 @@ fn asked_at_home(read: &[Question], replies: &[BotReply], hops: u8) -> Option<Sa
         } else {
             continue;
         }
-        level = level.min(question.held);
+        level = stricter(level, question.held);
     }
     Said::of(answers.join("\n\n"), level, hops)
 }
@@ -550,8 +551,8 @@ fn came_to(reports: &[Report]) -> Option<std::result::Result<String, String>> {
 }
 
 /// The strictest level among `reports`.
-fn strictest(reports: &[Report]) -> Level {
-    reports.iter().map(|r| Level::of(r.access())).min().unwrap_or(Level::Allow)
+fn strictest(reports: &[Report]) -> Access {
+    reports.iter().map(Report::access).fold(Access::Allow, stricter)
 }
 
 /// What a side's turn came to.
@@ -561,7 +562,7 @@ struct Outcome<'a> {
     read: &'a [String],
     reports: &'a [Report],
     begun: bool,
-    held: codync_network::Access,
+    held: Access,
 }
 
 impl Outcome<'_> {

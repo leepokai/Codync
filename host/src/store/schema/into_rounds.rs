@@ -16,7 +16,7 @@ use super::super::rounds::{
     SideState, State, UnderWay, Via,
 };
 use super::super::{Entry, EntryKind, INTERRUPTED, Lane, group_chat_member, is_side_id, next_rev, now_ms};
-use crate::access::Level;
+use crate::access::{Level, holding, stricter};
 use crate::chat::team::conclusion::{Conclusion, outward};
 use crate::chat::team::{RequestStatus, query_prompt};
 use crate::chat::work::level::{FIELD, stamp};
@@ -61,9 +61,9 @@ fn setup(c: &Connection, id: &str) -> Result<Option<Value>> {
     Ok(config.map(|text| serde_json::from_str(&text)).transpose()?)
 }
 
-fn level(word: Option<&str>) -> Level {
+fn level(word: Option<&str>) -> Access {
     // A word this host doesn't know is Ask.
-    word.map_or(Level::Allow, |word| Level::parse(word).unwrap_or(Level::Ask))
+    word.map_or(Access::Allow, |word| Level::parse(word).map_or(Access::Ask, Level::ceiling))
 }
 
 /// A page as the host before kept it.
@@ -73,7 +73,7 @@ struct Page {
     /// The other side when it isn't one of this computer's.
     peer: Option<Peer>,
     /// The level the page was held to as a whole.
-    floor: Option<Level>,
+    floor: Option<Access>,
     made: i64,
 }
 
@@ -165,8 +165,8 @@ fn hold_messages(c: &Connection, page: &Page) -> Result<()> {
     )?;
     for (id, data) in said {
         let mut data: Value = serde_json::from_str(&data)?;
-        let held = level(data[FIELD].as_str()).min(floor);
-        stamp(&mut data, held.ceiling());
+        let held = stricter(level(data[FIELD].as_str()), floor);
+        stamp(&mut data, held);
         c.execute("UPDATE entries SET data = ?2 WHERE id = ?1", [&id, &data.to_string()])?;
     }
     c.execute("UPDATE bots SET config = json_remove(config, '$.conversation.floor') WHERE id = ?1", [&page.id])?;
@@ -355,13 +355,14 @@ fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>) -> R
     if let Some(turn) = turn {
         if let Some(draft) = read("draft")?.filter(|draft| draft["started"] == turn.started) {
             let of = &draft["submission"];
-            side.said.extend(said(&of["text"], &of["topic"], turn.read, turn.hops));
+            side.said.extend(said(&of["text"], &of["topic"], turn.read.ceiling(), turn.hops));
         }
         let (why, question) = match &turn.delivery {
             Delivery::Request(id) => (Cause::Question, Some(id.clone())),
             Delivery::Reply(asked) => {
                 if asked_at_home(c, asked)?
-                    && let Some(answer) = turn.fallback.clone().and_then(|text| Said::of(text, turn.read, turn.hops))
+                    && let Some(answer) =
+                        turn.fallback.clone().and_then(|text| Said::of(text, turn.read.ceiling(), turn.hops))
                 {
                     side.owed = Some(answer.after(side.owed.take()));
                 }
@@ -407,8 +408,8 @@ fn go_on(tx: &Transaction<'_>, page: &Page) -> Result<Vec<String>> {
            WHERE bot_id = ?1 AND seq > ?2 AND kind <> 'user' AND json_valid(data)",
         params![page.id, since],
     )?;
-    let held = held.iter().map(|(_, word)| level(Some(word))).chain(speaking.values().map(|turn| turn.read)).min();
-    let (mut round, _) = c.join(&page.id, opener.map_or("", String::as_str), held.unwrap_or(Level::Allow))?;
+    let held = held.iter().map(|(_, word)| level(Some(word))).chain(speaking.values().map(|turn| turn.read.ceiling()));
+    let (mut round, _) = c.join(&page.id, opener.map_or("", String::as_str), held.fold(Access::Allow, stricter))?;
     (round.since, round.sides) = (since, sides);
     c.save_round(&round)?;
     // The newest first: work its recipient handed out since is for that one.
@@ -453,7 +454,7 @@ fn record_waiting(c: &mut Change<'_>, tx: &Transaction<'_>, page: &Page, last: i
         n: 1,
         opener: first.by.clone(),
         state: RoundState::Settled,
-        level: conclusions.iter().map(|c| c.level).min().unwrap_or(Level::Allow),
+        level: conclusions.iter().map(|c| c.level).fold(Access::Allow, stricter),
         since: last,
         topic: kept_at(tx, &format!("conversation.topic.{}", page.id))?,
         conclusions,
@@ -575,7 +576,7 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         begun: request.status != RequestStatus::Queued,
         under_way: None,
         answer: answer.map(|text| outward(&text)),
-        held: request.held.map_or(Level::Allow, Level::of),
+        held: request.held.map_or(Access::Allow, holding),
         heard: false,
         letter: None,
         asked_at: entry.created_at,
@@ -799,7 +800,7 @@ mod tests {
         assert!(left.is_empty(), "{left:?}");
 
         let record = store.rounds_over(PAGE, 5).expect("read").pop().expect("a record");
-        assert_eq!((record.n, record.conclusions.len(), record.level), (1, 1, Level::Auto));
+        assert_eq!((record.n, record.conclusions.len(), record.level), (1, 1, Access::Auto));
         assert_eq!((record.conclusions[0].by.as_str(), record.conclusions[0].text.as_str()), ("a", "Green."));
         let waits = store.kv_get(&format!("conversation.conclusion.{}#4", fork_of(PAGE, "a")));
         assert!(waits.expect("it still wakes its home").contains(PAGE));
@@ -882,7 +883,7 @@ mod tests {
             (turn.why, turn.question.as_deref(), turn.cut, turn.hops),
             (Cause::Question, Some("spoken"), false, 2)
         );
-        assert_eq!((side.read, side.opened, round.level), (1, false, Level::Auto));
+        assert_eq!((side.read, side.opened, round.level), (1, false, Access::Auto));
 
         let fresh = question("fresh");
         assert!(fresh.waits() && !fresh.begun);
@@ -891,7 +892,7 @@ mod tests {
         assert_eq!(fresh.lead, Some(lead), "asked again as it was");
 
         let told = question("told");
-        assert_eq!((told.state, told.answer.as_deref(), told.held), (State::Answered, Some("Green."), Level::Ask));
+        assert_eq!((told.state, told.answer.as_deref(), told.held), (State::Answered, Some("Green."), Access::Ask));
         assert!(!told.heard && store.kv_get("reply.relaying.told").is_none());
         assert!(question("reads").heard, "the turn it was in runs on");
 
@@ -921,11 +922,11 @@ mod tests {
         let round = store.open_round(PAGE).expect("read").expect("open");
         assert_eq!(round.sides.len(), 1, "what a talk ended without is over");
         let side = round.side("a");
-        assert_eq!(side.said, [Said { topic: Some("Build".into()), ..words("Green.", Level::Auto, 3) }]);
+        assert_eq!(side.said, [Said { topic: Some("Build".into()), ..words("Green.", Access::Auto, 3) }]);
         assert_eq!(side.reported, Some(Reported { title: "Export".into(), failed: true }), "the report it read");
     }
 
-    fn words(text: &str, level: Level, hops: u8) -> Said {
+    fn words(text: &str, level: Access, hops: u8) -> Said {
         Said::of(text.into(), level, hops).expect("words")
     }
 
@@ -942,7 +943,7 @@ mod tests {
             .speaks(PAGE, "b", &json!({"Request": "gone"}));
         let store = db.opened();
         let round = store.open_round(PAGE).expect("read").expect("open");
-        assert_eq!(round.side("a").said, [words("It builds.", Level::Allow, 1), words("Green.", Level::Auto, 2)]);
+        assert_eq!(round.side("a").said, [words("It builds.", Access::Allow, 1), words("Green.", Access::Auto, 2)]);
         assert_eq!(round.side("a").turn.map(|turn| turn.why), Some(Cause::Answers));
         assert_eq!(round.side("b").said, [], "an earlier turn's");
     }
@@ -952,7 +953,7 @@ mod tests {
     #[test]
     fn a_chat_is_owed_the_answer_its_side_was_reading() {
         for (more, owed) in [
-            (json!({"relaying": true}), Some(words("Bo replied: Green.", Level::Auto, 2))),
+            (json!({"relaying": true}), Some(words("Bo replied: Green.", Access::Auto, 2))),
             (json!({"relaying": true, "origin": PAGE}), None),
         ] {
             let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
@@ -1024,7 +1025,7 @@ mod tests {
                 )
                 .expect("read")
                 {
-                    was.push((id, level(Some(&word)).min(page.floor.unwrap_or(Level::Allow))));
+                    was.push((id, stricter(level(Some(&word)), page.floor.unwrap_or_default())));
                 }
             }
             (floors, was)
@@ -1034,7 +1035,7 @@ mod tests {
         println!("upgraded in {:?}: {} pages, {} messages", started.elapsed(), before.len(), was.len());
         for (id, held) in &was {
             let now = level(found(&store, id).data[FIELD].as_str());
-            assert!(now <= *held, "{id} reads at {now:?}, was {held:?}");
+            assert_eq!(stricter(now, *held), now, "{id} reads at {now:?}, was {held:?}");
         }
         let c = store.db.locked();
         let after = pages(&c).expect("pages");

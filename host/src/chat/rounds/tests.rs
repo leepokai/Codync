@@ -3,6 +3,7 @@
 
 use super::restart::take_up;
 use super::*;
+use crate::access::Level;
 use crate::chat::calls::context::tests::{bot, hub};
 use crate::chat::group::{GroupTurn, HISTORY_LINES};
 use crate::chat::team::conversation::Side;
@@ -11,7 +12,6 @@ use crate::chat::work::thread_reply::Asker;
 use crate::hub::BotStatus;
 use crate::store::rounds::{Back, Concluded, Lead, Letter, Reason, RoundState, State, UnderWay, Via};
 use crate::store::{INTERRUPTED, PeerRule};
-use codync_network::Access;
 
 /// Ada (`a`), Bo (`b`), Cy (`c`) and Dee (`d`) on a hub that runs none of them: what is due waits until the test has its
 /// side take it up ([`Self::begins`]), as that side's fork would.
@@ -238,17 +238,17 @@ async fn what_is_said_joins_the_open_round_and_only_makes_it_stricter() {
     let before = talk.says(page, "a", "from before", Access::Allow);
     let first = talk.asks("q1", "a", "b", &With::default());
     let round = talk.round(page);
-    assert_eq!((first.round, round.opener.as_str(), round.level), (1, "a", Level::Allow));
+    assert_eq!((first.round, round.opener.as_str(), round.level), (1, "a", Access::Allow));
     assert_eq!(round.since, before, "what was said before isn't of it");
     let second = talk.asks("q2", "a", "b", &With { level: Some(Access::Ask), ..With::default() });
-    assert_eq!((second.round, talk.round(page).level), (1, Level::Ask));
+    assert_eq!((second.round, talk.round(page).level), (1, Access::Ask));
     assert!(talk.tries("q2", "a", "b", &With::default()).is_err(), "a letter that comes twice is asked once");
     assert_eq!(talk.due(page), ["b Question", "b Question"]);
     talk.runs(page, Ok(None));
     talk.runs(page, Ok(None));
     assert!(talk.settles(page));
     let third = talk.asks("q3", "a", "b", &With::default());
-    assert_eq!((third.round, talk.round(page).level), (2, Level::Allow), "the next starts from the rules");
+    assert_eq!((third.round, talk.round(page).level), (2, Access::Allow), "the next starts from the rules");
 }
 
 #[test]
@@ -505,7 +505,7 @@ async fn a_computer_that_is_away_holds_no_round() {
     let answer = End::Answered { text: "Looks good.".into(), held: Access::Allow, shown: false };
     assert!(end(&talk.hub, "q", &answer));
     // No rule here lets that computer further than Ask, and Ada's chat is never held: her fork reads it.
-    assert_eq!((talk.round(&page).n, talk.round(&page).level), (2, Level::Ask));
+    assert_eq!((talk.round(&page).n, talk.round(&page).level), (2, Access::Ask));
     assert_eq!(talk.due(&page), ["a Answers"]);
 }
 
@@ -525,7 +525,7 @@ async fn what_a_side_hands_on_goes_home_once_nobody_has_a_turn_left() {
     assert!(talk.settles(page));
     assert_eq!(talk.homes_hear(), ["b: Ada asked.\n\nWe sell shoes."], "each thing once");
     let record = talk.record(page);
-    let handed = Concluded { by: "b".into(), text: "Ada asked.\n\nWe sell shoes.".into(), level: Level::Allow };
+    let handed = Concluded { by: "b".into(), text: "Ada asked.\n\nWe sell shoes.".into(), level: Access::Allow };
     assert_eq!((record.state, record.topic.as_deref()), (RoundState::Settled, Some("The shop")));
     assert_eq!(record.conclusions, [handed]);
 }
@@ -563,7 +563,7 @@ async fn every_turn_of_a_side_adds_to_the_one_conclusion_its_home_hears() {
     talk.hands_on(page, &side, "The second.").unwrap();
     talk.ends(&side, &turn, Err("the agent crashed"), false);
     assert!(talk.settles(page));
-    let both = Concluded { by: "b".into(), text: "The first.\n\nThe second.".into(), level: Level::Ask };
+    let both = Concluded { by: "b".into(), text: "The first.\n\nThe second.".into(), level: Access::Ask };
     assert_eq!(talk.record(page).conclusions, [both]);
     let events = talk.hub.analytics.take_events();
     let settled: Vec<_> = events.iter().filter(|e| e["event"] == "round_settled").map(|e| &e["properties"]).collect();
@@ -947,7 +947,7 @@ async fn held_words_hold_the_round_they_are_said_in_and_are_withheld_from_a_free
     talk.asks("next", "a", "b", &With::default());
     let (_, turn) = talk.begins(page);
     assert!(turn.prompt.contains("NEW SECRET"), "{}", turn.prompt);
-    assert_eq!((turn.asked.hold.access(), talk.round(page).level), (Access::Ask, Level::Ask));
+    assert_eq!((turn.asked.hold.access(), talk.round(page).level), (Access::Ask, Access::Ask));
 }
 
 #[tokio::test]
@@ -968,7 +968,7 @@ async fn a_rule_the_user_changes_holds_from_the_next_turn_of_the_same_round() {
         assert_eq!((turn.asked.hold.access(), talk.round(&page.id).n), (level.ceiling(), 1));
         talk.ends(&side, &turn, Ok(Some("Done.")), false);
     }
-    assert_eq!(talk.round(&page.id).level, Level::Allow, "nothing held was read there");
+    assert_eq!(talk.round(&page.id).level, Access::Allow, "nothing held was read there");
 }
 
 #[tokio::test]
@@ -1109,7 +1109,7 @@ async fn the_next_host_takes_up_unread_answers_unread_words_and_what_ran_in_the_
     talk.hub.change_rounds(|c| ask::finish(c, &mut colour, &blue, None)).unwrap();
     talk.restarts();
     assert_eq!(talk.due(page), ["b Answers"]);
-    assert_eq!(talk.round(page).level, Level::Ask, "read no freer than it was given");
+    assert_eq!(talk.round(page).level, Access::Ask, "read no freer than it was given");
     assert!(talk.runs(page, Ok(Some("It's blue."))).1.contains("Blue."));
 
     let talk = Talk::new();

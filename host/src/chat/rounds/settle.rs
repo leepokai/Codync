@@ -5,7 +5,6 @@
 use super::Pages;
 use super::ask::{self, End};
 use super::turn;
-use crate::access::Level;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
 use crate::chat::group::{self, chats};
@@ -207,7 +206,7 @@ pub fn submit(hub: &Hub, chat: &str, text: String, topic: Option<String>) -> Res
     let (page, side) = chats::place(chat).ok_or_else(|| anyhow!("requires a conversation side"))?;
     let talk = conversation::get(&hub.store, page).ok_or_else(|| anyhow!("not a conversation"))?;
     ensure!(talk.members.iter().any(|m| m == side) && !conversation::closed_to(hub, &talk, side), "not a participant");
-    let said = Said { text, topic, level: Level::of(hub.ceilings.access(chat)), hops: limit::hops(hub, chat) };
+    let said = Said { text, topic, level: hub.ceilings.access(chat), hops: limit::hops(hub, chat) };
     let pages = hub.rounds.locked();
     let speaks = pages.all.get(page).is_some_and(|page| page.speaking.iter().any(|s| s.side == side));
     ensure!(speaks && hub.runtime(chat).turn_runs(), "no active conversation turn");

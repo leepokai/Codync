@@ -187,7 +187,7 @@ const UNHEARD: &str = "Your chat's turn on your question was stopped, failed or 
 pub fn told(hub: &Hub, bot: &str, task: &str, question: &Question) {
     let Some(hub) = hub.me() else { return };
     let answer = question.answer.as_deref().filter(|_| question.state == State::Answered);
-    let hold = if answer.is_some() { Hold::message(question.held.ceiling()) } else { Hold::FREE };
+    let hold = if answer.is_some() { Hold::message(question.held) } else { Hold::FREE };
     let words = Words {
         text: answer.unwrap_or(UNHEARD),
         now: true,
@@ -220,7 +220,7 @@ pub fn told(hub: &Hub, bot: &str, task: &str, question: &Question) {
     }
     if answer.is_some() {
         let by = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == task).and_then(|t| t.started_by);
-        msg_level::record_cross_domain(&hub, None, by.as_ref(), "answer", question.held, "sent");
+        msg_level::record_cross_domain(&hub, None, by.as_ref(), "answer", Level::of(question.held), "sent");
     }
 }
 

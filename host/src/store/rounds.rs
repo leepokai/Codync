@@ -8,11 +8,11 @@ use super::entries::{ENTRY_COLS, SPOKEN, insert, row_entry};
 use super::model::{Entry, EntryKind, Lane};
 use super::{Put, Store};
 use crate::LockExt;
-use crate::access::Level;
+use crate::access::{holding, stricter};
 use crate::chat::team::RequestStatus;
 use crate::chat::work::thread_reply::Asker;
 use anyhow::Result;
-use codync_network::AgentKind;
+use codync_network::{Access, AgentKind};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::de::DeserializeOwned;
@@ -46,7 +46,7 @@ pub struct Round {
     pub opener: String,
     pub state: RoundState,
     /// The strictest anything said or read in it was held to: every later turn of it is held as strictly.
-    pub level: Level,
+    pub level: Access,
     /// The page's newest entry before it (its `seq`): what comes after belongs to it.
     pub since: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -85,7 +85,7 @@ impl RoundState {
 pub struct Concluded {
     pub by: String,
     pub text: String,
-    pub level: Level,
+    pub level: Access,
 }
 
 /// One side's fork in a round.
@@ -138,14 +138,14 @@ pub struct Said {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topic: Option<String>,
     /// The level the turn that said it was held to.
-    pub level: Level,
+    pub level: Access,
     /// How far into its chain that turn was (`limit::hops`).
     pub hops: u8,
 }
 
 impl Said {
     /// `text` as one side's words, unless there are none.
-    pub fn of(text: String, level: Level, hops: u8) -> Option<Self> {
+    pub fn of(text: String, level: Access, hops: u8) -> Option<Self> {
         (!text.trim().is_empty()).then_some(Self { text, topic: None, level, hops })
     }
 
@@ -155,7 +155,7 @@ impl Said {
         Self {
             text: format!("{}\n\n{}", before.text, self.text),
             topic: self.topic.or(before.topic),
-            level: self.level.min(before.level),
+            level: stricter(self.level, before.level),
             hops: self.hops.max(before.hops),
         }
     }
@@ -272,8 +272,8 @@ pub struct Question {
     /// The answer, whole, until whoever asked read it, and the level of the turn it came from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
-    #[serde(default = "free")]
-    pub held: Level,
+    #[serde(default)]
+    pub held: Access,
     /// Whoever asked heard how it ended.
     #[serde(default)]
     pub heard: bool,
@@ -283,10 +283,6 @@ pub struct Question {
     pub asked_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<i64>,
-}
-
-const fn free() -> Level {
-    Level::Allow
 }
 
 /// A round of a page.
@@ -410,26 +406,20 @@ impl Back {
 }
 
 /// How far a question under way got.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UnderWay {
     /// What its recipient said last, and the level of the turn that said it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
-    pub held: Level,
+    pub held: Access,
     /// Whoever asked knows that it is under way.
     pub told: bool,
 }
 
-impl Default for UnderWay {
-    fn default() -> Self {
-        Self { said: None, held: free(), told: false }
-    }
-}
-
 impl UnderWay {
     /// Its recipient said `text`, on a turn held to `held`.
-    pub fn say(&mut self, text: String, held: Level) {
+    pub fn say(&mut self, text: String, held: Access) {
         (self.said, self.held) = (Some(text), held);
     }
 }
@@ -506,8 +496,8 @@ impl Round {
     }
 
     /// Holds the rest of it at least as strictly as `level`.
-    pub fn held(&mut self, level: Level) {
-        self.level = Level::of(crate::access::stricter(self.level.ceiling(), level.ceiling()));
+    pub fn held(&mut self, level: Access) {
+        self.level = stricter(self.level, holding(level));
     }
 }
 
@@ -627,7 +617,7 @@ impl Change<'_> {
 
     /// The page's open round, which `opener` opens when none is, held at least as strictly as `level`; and whether it
     /// was opened here, from what is said on the page next.
-    pub fn join(&mut self, page: &str, opener: &str, level: Level) -> Result<(Round, bool)> {
+    pub fn join(&mut self, page: &str, opener: &str, level: Access) -> Result<(Round, bool)> {
         if let Some(mut round) = self.open_round(page)? {
             let before = round.level;
             round.held(level);
@@ -643,7 +633,7 @@ impl Change<'_> {
             n,
             opener: opener.to_owned(),
             state: RoundState::Open,
-            level: Level::Allow,
+            level: Access::Allow,
             since: self.last_seq(page)?,
             topic: None,
             conclusions: Vec::new(),
@@ -655,7 +645,7 @@ impl Change<'_> {
     }
 
     pub fn save_round(&mut self, round: &Round) -> Result<()> {
-        let held = |c: &Self| anyhow::Ok(c.open_round(&round.page)?.map_or(Level::Allow, |open| open.level));
+        let held = |c: &Self| anyhow::Ok(c.open_round(&round.page)?.map_or(Access::Allow, |open| open.level));
         let before = held(self)?;
         self.tx.execute(
             "INSERT INTO rounds(page, n, state, data) VALUES(?1, ?2, ?3, ?4)
@@ -811,7 +801,7 @@ mod tests {
                 begun: false,
                 under_way: None,
                 answer: None,
-                held: Level::Allow,
+                held: Access::Allow,
                 heard: false,
                 letter: None,
                 asked_at: 0,
@@ -832,16 +822,16 @@ mod tests {
             let ((round, opened), news) = store.change_rounds(|c| c.join("p", opener, level)).unwrap();
             (round, opened, news.releveled)
         };
-        let (first, opened, releveled) = join("a", Level::Allow);
+        let (first, opened, releveled) = join("a", Access::Allow);
         assert!(opened && first.n == 1 && first.since == before && first.opener == "a");
         assert!(releveled.is_empty(), "held as far as before");
-        let (_, opened, releveled) = join("b", Level::Ask);
+        let (_, opened, releveled) = join("b", Access::Ask);
         assert!(!opened, "the next words join it");
         assert_eq!(releveled, ["p"], "the clients draw the level it is held to now");
-        let (held, _, releveled) = join("a", Level::Auto);
-        assert_eq!((held.n, held.level), (1, Level::Ask), "and never loosen it");
+        let (held, _, releveled) = join("a", Access::Auto);
+        assert_eq!((held.n, held.level), (1, Access::Ask), "and never loosen it");
         assert_eq!(releveled, Vec::<String>::new());
-        assert_eq!(store.open_round("p").unwrap().unwrap().level, Level::Ask);
+        assert_eq!(store.open_round("p").unwrap().unwrap().level, Access::Ask);
 
         let ((), news) = store
             .change_rounds(|c| {
@@ -852,8 +842,8 @@ mod tests {
             .unwrap();
         assert_eq!(news.releveled, ["p"], "over, it holds nothing");
         assert!(store.open_round("p").unwrap().is_none());
-        let (next, opened, _) = join("user", Level::Allow);
-        assert!(opened && next.n == 2 && next.level == Level::Allow, "the next starts from the rules again");
+        let (next, opened, _) = join("user", Access::Allow);
+        assert!(opened && next.n == 2 && next.level == Access::Allow, "the next starts from the rules again");
         assert_eq!(store.rounds_over("p", 5).unwrap().iter().map(|r| r.n).collect::<Vec<_>>(), [1]);
         assert_eq!(store.open_rounds().unwrap().len(), 1);
     }
@@ -901,7 +891,7 @@ mod tests {
         let store = temp_store();
         let page = Lane::main("p");
         let failed = store.change_rounds(|c| {
-            let (round, _) = c.join("p", "a", Level::Allow)?;
+            let (round, _) = c.join("p", "a", Access::Allow)?;
             let entry = c.add(&page, EntryKind::Agent, 1, &json!({"text": "look"}))?;
             c.save(&asked("q", "p", round.n, &entry, vec![]))?;
             Err::<(), _>(anyhow!("the capsule couldn't be written"))

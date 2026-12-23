@@ -341,7 +341,7 @@ fn asking_side(hub: &Hub, question: &Question, sender: &str) -> Option<(BotConfi
 /// ([`under_row`]). Where the user closed the way back, only that no answer comes.
 fn heard(hub: &Hub, question: &Question, sender: &str, came: Came) -> (Came, Hold) {
     let so_far = question.under_way.as_ref().filter(|_| question.waits());
-    let held = Hold::message(so_far.map_or(question.held, |u| u.held).ceiling());
+    let held = Hold::message(so_far.map_or(question.held, |u| u.held));
     let Some((talk, side)) = asking_side(hub, question, sender) else {
         return under_row(came, Hold::message(Access::Ask).joined(held));
     };

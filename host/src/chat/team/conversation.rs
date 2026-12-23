@@ -32,8 +32,7 @@ const LINK_BYTES: usize = 200;
 /// all the rest goes on with it.
 pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
     let Some(c) = &conversation.conversation else { return super::Hold::FREE };
-    let round = round_level(hub, conversation).ceiling();
-    let held = crate::access::stricter(round, threads_act_as(hub, conversation, bot));
+    let held = crate::access::stricter(round_level(hub, conversation), threads_act_as(hub, conversation, bot));
     match &c.peer {
         Some(peer) => {
             let rule = peer.rule.as_ref().map_or(Level::Ask, |rule| peer_rule(hub, rule, bot));
@@ -51,13 +50,13 @@ pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
 
 /// The strictest anything said in `conversation`'s open round was held to (`store::rounds::Round::level`), which holds
 /// the rest of it; free between rounds. One that can't be read holds as Ask.
-fn round_level(hub: &Hub, conversation: &BotConfig) -> Level {
+fn round_level(hub: &Hub, conversation: &BotConfig) -> Access {
     hub.store.open_round(&conversation.id).map_or_else(
         |error| {
             tracing::warn!(chat = %conversation.id, error = format!("{error:#}"), "couldn't read a round's level");
-            Level::Ask
+            Access::Ask
         },
-        |round| round.map_or(Level::Allow, |round| round.level),
+        |round| round.map_or(Access::Allow, |round| round.level),
     )
 }
 
@@ -804,7 +803,7 @@ mod tests {
         assert_eq!(level(&hub, &here, "b"), Access::Ask, "closed holds as Ask, never free");
         crate::access::set_local(&hub.store, Level::Allow).expect("set");
         // Something held joins the round: the rest of it is held as far, both ways, in the same conversation.
-        let (mut round, _) = hub.change_rounds(|c| c.join(&here.id, "a", Level::Ask)).expect("opened");
+        let (mut round, _) = hub.change_rounds(|c| c.join(&here.id, "a", Access::Ask)).expect("opened");
         for side in ["a", "b"] {
             assert_eq!(level(&hub, &here, side), Access::Ask, "the rule is Allow, the round is Ask");
         }

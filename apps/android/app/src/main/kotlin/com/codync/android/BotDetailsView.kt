@@ -34,7 +34,6 @@ import com.codync.android.core.LinkState
 import com.codync.android.core.WorkTask
 import com.codync.android.design.*
 import java.io.IOException
-import kotlinx.coroutines.delay
 
 /** The details sheet's pages, as on the desktop inspector (iOS `BotDetailsView.Tab`). */
 enum class DetailsTab(val title: String) {
@@ -74,7 +73,6 @@ private sealed interface DetailsPage {
     // A notice's routine opens its editor once, not again each time the Details page comes back.
     var routineId by remember(request) { mutableStateOf(request.routineId) }
     val saved = BotDraft.from(bot)
-    var draft by rememberBotDraft(saved, state)
     var template by remember { mutableStateOf<BotDraft?>(null) }
     // The memory page's data and the tab picked on it, up here since its tabs are pinned with the sheet's.
     val memory = remember(bot.id, store) { MemoryModel(bot.id, store) }
@@ -84,13 +82,8 @@ private sealed interface DetailsPage {
     var saveError by remember(bot.id) { mutableStateOf<String?>(null) }
     val shown = remember { mutableStateOf(true) }
     DisposableEffect(Unit) { onDispose { shown.value = false } }
-    // Saves a moment after the last change, like the desktop inspector. Keyed on the saved bot too: an edit made while
-    // the previous save was still out (and so skipped) is sent once that save lands.
-    LaunchedEffect(draft, online, saved) {
-        if (!online || !draft.isValid || draft == saved) return@LaunchedEffect
-        delay(600)
-        store.saveSettings(draft) { error -> if (shown.value) saveError = error else error?.let { store.showError(IOException(it)) } }
-    }
+    val form = rememberAutosavedForm(bot, state, store) { error -> if (shown.value) saveError = error else error?.let { store.showError(IOException(it)) } }
+    var draft by form::draft
     val tabs = listOfNotNull(DetailsTab.Details, DetailsTab.Computer, DetailsTab.Library.takeIf { state.hostSupported }, DetailsTab.Memory, DetailsTab.Settings)
     // The tasks whose threads are pushed over the details: one opened from them, then those its plan links opened over
     // it (as iOS pushes them). The system back (and its gesture) returns to the one before, then to the details.

@@ -12,7 +12,7 @@ description: Read to find the page of a feature, for what it does now and where 
 - [Context and memory](context-and-memory.md)
 - [Bot workspaces](bot-workspaces.md), [project agent settings](project-agent-settings.md)
 - [Bot import](bot-import.md), [custom bot icons](custom-icons.md)
-- [Voice calls](voice-call.md)
+- [Voice calls](voice-call.md), [on-device speech](on-device-speech.md): Apple's recognizers on the iPhone and the Mac
 
 ## Work that runs by itself
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Ranks the tests that were flaky in this repository's CI (docs/guides/test-stack/ranking-flaky-tests.md):
+// Ranks the tests that were flaky in this repository's CI (docs/guides/test-stack/flaky.md#ranking-flaky-tests):
 //
 //   node tools/flaky-report.mjs [--days 7] [--json] [--top 20] [--forks]
 //

@@ -255,7 +255,7 @@ version.
 
 Both workflows (`host.yml`, `release-desktop.yml`) run for a `vMAJOR.MINOR.PATCH` tag and publish
 without the *latest* mark (`host.yml` also publishes `dev` to the
-[dev release channel](development.md#dev-release-channel)); `release-gate.yml` sets it and updates the Homebrew tap (secret
+[dev release channel](development/releases.md#dev-release-channel)); `release-gate.yml` sets it and updates the Homebrew tap (secret
 `TAP_TOKEN`). Keep the host Cargo version, `apps/desktop/package.json` and the marketing
 version aligned before tagging; the desktop workflow fails when the app and host versions
 differ. The host workflow refuses a tag/version mismatch. Existing clients without this

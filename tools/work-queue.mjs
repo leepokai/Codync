@@ -2,7 +2,7 @@
 // Whose turn it is on this computer (docs/guides/working-together.md#heavy-work-takes-turns). Heavy work (a host or app
 // build, the host's tests, a phone's boot, a flow run) takes a place in the queue and starts once fewer than `HEAVY_JOBS`
 // others run. A flow run also waits until nobody is on its phones or its sandbox's host and there is room for its phones
-// (docs/guides/test-stack/maestro/several-runs.md). Work starts in the order it came, except past a flow run that waits
+// (docs/guides/test-stack/maestro.md#several-runs-at-once). Work starts in the order it came, except past a flow run that waits
 // for phones. A quiet run (`alone`, a measurement) has the computer to itself: it waits for all that runs, and nothing
 // starts before it is done. What a job with a place starts itself runs in that place. In CI only the phones count.
 //
@@ -30,7 +30,7 @@ const queueFile = () => join(maestroCache(), 'queue.db')
 /** `HEAVY_JOBS`, or what CODYNC_HEAVY_JOBS says; a CI runner does one job's work and has no one to share with. */
 export const heavyLimit = (env = process.env) => Number(env.CODYNC_HEAVY_JOBS) || (env.CI ? Infinity : HEAVY_JOBS)
 
-/** How many phones run flows at once here (measured: docs/guides/test-stack/maestro/several-runs.md); CODYNC_MAX_PHONES sets another number. */
+/** How many phones run flows at once here (measured: docs/guides/test-stack/maestro.md#several-runs-at-once); CODYNC_MAX_PHONES sets another number. */
 export function phoneLimit(cores = availableParallelism(), memory = totalmem()) {
   const asked = Number(process.env.CODYNC_MAX_PHONES)
   return asked >= 1 ? Math.floor(asked) : Math.max(1, Math.min(Math.floor(cores / 3), Math.floor(memory / 2 ** 30 / 8)))

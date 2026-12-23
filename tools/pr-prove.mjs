@@ -114,9 +114,9 @@ export const verdict = (all) => {
   return results.length && results.every((r) => r.without === 'passed') ? 'not_proven' : 'unprovable'
 }
 
-/** The reason on the body's `Prove: N/A: <why>` line, outside HTML comments. */
-export const waiver = (body) =>
-  String(body ?? '').replace(/<!--[\s\S]*?-->/g, '').match(/^[ \t]*(?:[-*][ \t]+)?Prove: N\/A[:：][ \t]*(\S.*?)[ \t\r]*$/m)?.[1] ?? null
+/** The reason on the body's `Prove: N/A: <why>` line, outside HTML comments; or on another check's line of that form (user-docs.mjs). */
+export const waiver = (body, check = 'Prove') =>
+  String(body ?? '').replace(/<!--[\s\S]*?-->/g, '').match(new RegExp(String.raw`^[ \t]*(?:[-*][ \t]+)?${check}: N/A[:：][ \t]*(\S.*?)[ \t\r]*$`, 'm'))?.[1] ?? null
 
 const TELLING = /FAILED|panicked|assert|left:|right:|expected|actual|not ok|^ok |✖|✔|×|✓|Error|^error|test result|^# (pass|fail)|^ℹ (pass|fail)|Tests? +\d/i
 

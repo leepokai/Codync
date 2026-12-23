@@ -121,6 +121,11 @@ for conclusion in sorted(gate.FAILED):
     assert gate.ci([old, validation(51189042537, "", "53:10")])[0] == "pending", conclusion
     # Another job's success says nothing about this one.
     assert gate.ci([old, validation(51189042537, "SUCCESS", "53:10", name="outside-files")]) == ("fail", ["validation"]), conclusion
+# The repository lint reads the description too (its `manual-behind` takes a reason there).
+lint = prove_run(1, "FAILURE", "31:20", name="lint", workflow="Repository lint")
+assert gate.ci([lint]) == ("fail", ["lint"])
+assert gate.ci([lint, prove_run(2, "SUCCESS", "31:40", name="lint", workflow="Repository lint")]) == ("pass", [])
+assert gate.ci([lint, prove_run(2, "FAILURE", "31:40", name="lint", workflow="Repository lint")]) == ("fail", ["lint", "lint"])
 # The newest run's three jobs after a cancelled one: `to-dev` is skipped on every pull request but Dependabot's into main.
 jobs = ("validation", "outside-files", "to-dev")
 assert gate.ci([validation(1, "CANCELLED", "31:20", name=n) for n in jobs]

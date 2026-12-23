@@ -202,6 +202,7 @@ check(w.r.blocked === null && w.r.next.includes('gh pr merge'), `a clean run goe
 check(w.opts['e2e:1'].model === 'opus' && w.opts.docs.model === 'opus', 'the walk and docs run on Opus')
 check(w.prompts['e2e:1'].includes('connector-detail.spec.ts') && !w.prompts['e2e:1'].includes('whole Playwright suite'), 'light e2e names its specs')
 check(/web\/content\/docs/.test(w.prompts.docs) && /WhatsNew/.test(w.prompts.docs) && /--no-verify/.test(w.prompts.docs), 'the docs step covers the manual and What\'s New')
+check([w.prompts.docs, w.r.next].every((text) => /manual-behind/.test(text) && /Manual: N\/A: </.test(text)), `whoever opens the pull request or writes its docs knows what repo-lint asks: ${w.r.next}`)
 w = await flow({ change: 'fix' }, run(['apps/maestro/welcome.yaml'], { os: 'linux' }))
 check(/only the Android emulator/.test(w.prompts['e2e:1']) && !/only the iPhone simulator/.test(w.prompts['e2e:1']), 'a Linux walk names only the emulator')
 w = await flow({ change: 'fix' }, { ...small, e2e: { ...small.e2e, phone: undefined, maestro: ['smoke'] } })

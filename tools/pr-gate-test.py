@@ -105,6 +105,27 @@ assert gate.ci([gone, prove_run(second, "SKIPPED", "37:37", name="other")], {sec
 for conclusion in sorted(gate.FAILED - {"CANCELLED"}):
     assert gate.ci([prove_run(first, conclusion, "37:09", name="proven"), skip], {second}) == ("fail", ["proven"]), conclusion
 
+# PR validation reads the title and description its event carried (#1503: failed, the description fixed, passed, and the
+# gate stayed red until the next push): its newest run on the head is the answer, also over an older one rerun after it.
+def validation(run, conclusion, done, name="validation"):
+    return prove_run(run, conclusion, done, name=name, workflow="PR validation")
+
+
+for conclusion in sorted(gate.FAILED):
+    old = validation(51187048687, conclusion, "31:20")
+    assert gate.ci([old]) == ("fail", ["validation"]), conclusion
+    assert gate.ci([old, validation(51189042537, "SUCCESS", "53:10")]) == ("pass", []), conclusion
+    assert gate.ci([{**old, "completedAt": "2026-12-15T04:59:00Z"}, validation(51189042537, "SUCCESS", "53:10")]) == ("pass", []), conclusion
+    # A newer run that failed is red, whatever an older one said; one still going is waited for.
+    assert gate.ci([validation(51187048687, "SUCCESS", "31:20"), validation(51189042537, conclusion, "53:10")]) == ("fail", ["validation"]), conclusion
+    assert gate.ci([old, validation(51189042537, "", "53:10")])[0] == "pending", conclusion
+    # Another job's success says nothing about this one.
+    assert gate.ci([old, validation(51189042537, "SUCCESS", "53:10", name="outside-files")]) == ("fail", ["validation"]), conclusion
+# The newest run's three jobs after a cancelled one: `to-dev` is skipped on every pull request but Dependabot's into main.
+jobs = ("validation", "outside-files", "to-dev")
+assert gate.ci([validation(1, "CANCELLED", "31:20", name=n) for n in jobs]
+               + [validation(2, "SKIPPED" if n == "to-dev" else "SUCCESS", "31:40", name=n) for n in jobs], {2}) == ("pass", [])
+
 # A release pull request needs the iPhone's macOS checks and the upstream agent check passed; one into dev never waits for them.
 kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
 shards = [{**kit, "workflowName": "iOS e2e", "name": f"iPhone simulator · {i} of 3"} for i in (1, 2, 3)]
@@ -829,6 +850,8 @@ with tempfile.TemporaryDirectory() as scratch:
         assert "no time left" in (gate.DETAILS / "t-job1.log").read_text() and len(calls) == 2
     finally:
         gate.subprocess.run, gate.STOP = saved_run, None
+# A last check that hangs until STOP still leaves time to print the verdict inside the shell call's 5 minutes.
+assert gate.BUDGET + gate.LOG_ROOM <= 300 - 15, (gate.BUDGET, gate.LOG_ROOM)
 # Quotes in a check name can't close the field.
 assert gate.quoted('a "b"\nc') == "\"a 'b' c\""
 

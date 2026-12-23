@@ -22,7 +22,7 @@ Doc links are relative to the repo root: from a folder outside the checkout (a C
 - The pre-commit hook (`git config core.hooksPath .githooks`) only runs the repo lint, the Swift pin check, the host's formatting and the [security scanners](security-check.md#tools) on the staged changes; clippy, tests and builds run in CI on the PR, and locally you run just the tests of what you change ([pre-commit checks](development.md#pre-commit-checks)). Stage only your own hunks when others have uncommitted changes in the tree.
 - PRs explain behavior changes, link relevant issues, and list validation performed: each claim with [evidence](after-code-change.md#evidence), else marked unverified. Keep the template's *Validation* section on every PR, our own included, with each item ticked, "N/A: <why>" where it doesn't apply, or the *PR validation* check fails.
 - Screenshots for UI changes are uploaded with `gh pr edit --attach`, never pushed to any branch ([screenshots](after-code-change.md#screenshots)).
-- Fill the template's *What's New* bullets (zh-Hant + en-US, one section per phone app) for changes that app's users can see; they become the App Store or Google Play notes when that app's `WhatsNew.md` has no section for the release.
+- Fill the template's *What's New* bullets (zh-Hant + en-US, one section per phone app) for changes that app's users can see; the release branch writes that app's `WhatsNew.md` from them, which a PR into `dev` never changes ([store notes](development.md#store-notes)).
 
 ## Issues and pull requests from other people
 

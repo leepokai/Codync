@@ -1,16 +1,17 @@
 <!--
-App Store "What's New" for the iPhone app. Write it in the change that bumps the version:
-a `## <version>` section with one `### <locale>` per App Store language (zh-Hant, en-US),
-listing what iPhone users notice, without emoji (the App Store rejects them; asc-submit.py drops
-any left), each under the App Store's 4000 characters. Keep what they notice most and fold small
-fixes into the last line: a release PR into main with a longer one fails (tools/store_release.py).
-tools/asc-submit.py reads the released version's section; a version without one gets the PRs'
-"What's New: iPhone" bullets, else a generic "Bug fixes and improvements" line. Delete old sections.
+App Store "What's New" for the iPhone app. Only the release branch writes it, from the "What's New:
+iPhone" bullets in the merged pull requests' descriptions; a pull request into dev that changes a
+section fails (docs/guides/development.md#store-notes). A `## <version>` section has one
+`### <locale>` per App Store language (zh-Hant, en-US), listing what iPhone users notice, without
+emoji (the App Store rejects them; asc-submit.py drops any left), each under the App Store's 4000
+characters. Keep what they notice most and fold small fixes into the last line: a release pull
+request with a longer one fails (tools/store_release.py). tools/asc-submit.py reads the released
+version's section; a version without one gets the bullets as they are, else a generic "Bug fixes
+and improvements" line. Delete old sections.
 -->
 
 ## 2.65.0
 ### zh-Hant
-- 快速改回 Bot 設定時會保留最後的選擇。
 - Bot 可以在你的其他電腦上工作：在 Bot 詳細資料的「電腦」頁打開同一網路裡的電腦，選好資料夾，再決定要給「檔案」、「Shell」或「使用電腦」。在那台電腦上按「允許」後生效；新 thread 也能選那台電腦上的資料夾。
 - Bot 設定新增「沙盒」（Beta，預設關閉）：Bot 只能改自己的資料夾、專案和你加的資料夾，看不到你的憑證；網路也能限制成允許清單。
 - 推播預設改成「Important」：Bot 回你、做完工作，以及需要你處理時會響，thread 的回覆安靜送達。原本是「All」的電腦也會變成「Important」，想要每則都響，請在「管理電腦」重新選「All」。
@@ -31,7 +32,6 @@ tools/asc-submit.py reads the released version's section; a version without one 
 - 「限制對話來回次數」取代原本對 Bot 來回和 thread 訊息的兩個限制，預設關閉。
 - 修正長聊天、中日文輸入和背景儲存時的閃退，並改善語音輸入、終端機連線、Linux 遠端螢幕和雲端電腦更新的穩定性。
 ### en-US
-- Undoing a bot setting now sticks.
 - Bots can work on your other computers: on the Computer page of a bot's details, turn on a computer in the same network, pick its folders, then choose Files, Shell or Use the computer. It takes effect once someone taps Allow on that computer. New threads can work in its folders too.
 - A bot's settings have a Sandbox (Beta, off by default): the bot can change only its own folder, its projects and the folders you add, and can't see your credentials. You can limit its network to an allowlist too.
 - Push notifications now default to Important: a bot's replies, finished work and anything that needs you make a sound, and thread replies arrive silently. Computers set to All move to Important too; to hear everything, pick All again in Manage computers.

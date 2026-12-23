@@ -1,16 +1,16 @@
 <!--
-Google Play release notes for the Android app. Write it in the change that bumps the version:
-a `## <version>` section with one `### <locale>` per Play language (zh-Hant, published as zh-TW;
-en-US), listing what Android users notice, each under Play's 500 characters. Keep what they notice
-most and fold small fixes into the last line: a release PR into main with a longer one fails
-(tools/store_release.py). tools/play-submit.py reads the released version's section; a version
-without one gets the PRs' "What's New: Android" bullets, else a generic "Bug fixes and
-improvements" line. Delete old sections.
+Google Play release notes for the Android app. Only the release branch writes it, from the "What's
+New: Android" bullets in the merged pull requests' descriptions; a pull request into dev that
+changes a section fails (docs/guides/development.md#store-notes). A `## <version>` section has one
+`### <locale>` per Play language (zh-Hant, published as zh-TW; en-US), listing what Android users
+notice, each under Play's 500 characters. Keep what they notice most and fold small fixes into the
+last line: a release pull request with a longer one fails (tools/store_release.py).
+tools/play-submit.py reads the released version's section; a version without one gets the bullets
+as they are, else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
 ## 2.65.0
 ### zh-Hant
-- 快速改回 Bot 設定時會保留最後的選擇。
 - Bot 可以在你的其他電腦上工作，資料夾由你選。
 - 新增「沙盒」（Beta）：限制 Bot 能改的檔案和能連的網路。
 - 推播預設改成「Important」；原本選「All」的請重新選。
@@ -20,13 +20,12 @@ improvements" line. Delete old sections.
 - 更新 Mac 或 Linux 電腦時，不用再等每個工作中的 Bot。
 - 修正多個閃退，減少記憶體用量，改善網路較慢時的載入和語音輸入。
 ### en-US
-- Undoing a bot setting now sticks.
 - Bots can work on your other computers, in folders you pick.
 - Sandbox (Beta) limits the files a bot can change and its network.
 - Notifications default to Important. If you used All, pick it again.
-- Bot and thread chats use one capsule. Tap to read.
-- Camera under +.
-- Idle summaries save usage on long chats.
+- Bot and thread conversations show as one capsule. Tap to read.
+- Camera in the + menu.
+- Compact while idle sums up long chats to save usage.
 - Updating a Mac or Linux computer no longer waits for every bot.
 - Fewer crashes, less memory, better slow networks and voice.
 

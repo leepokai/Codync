@@ -67,7 +67,8 @@ iOS release, Android to Google Play when it ships in an Android release. One bul
 that app's users can see, in both languages. Leave a section's bullets empty when its users
 can't see the change (host, desktop, CI, docs, or only the other phone app). A section for the
 version in apps/ios/WhatsNew.md or apps/android/WhatsNew.md takes precedence; a release with
-neither gets a generic "Bug fixes and improvements".
+neither gets a generic "Bug fixes and improvements". Keep a bullet to one short sentence: a whole
+release has 4000 characters per language on the App Store and 500 on Google Play.
 -->
 
 ### zh-Hant

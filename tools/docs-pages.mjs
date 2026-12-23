@@ -62,7 +62,7 @@ export const docsPages = (src) => {
     const problems = pageProblems(text)
     if (!list.has(file)) return problems.map((problem) => `${file}: ${problem}`)
     if (!problems.length) return [`${file}: complies now, so take its line out of ${LONG_PAGES}`]
-    const before = src.base?.changed(file) ? src.base.read(file) : undefined
+    const before = src.base?.before(file)
     const [was, is] = [before === undefined ? Infinity : bodyTokens(before), bodyTokens(text)]
     return is > was + ROOM_FOR_A_LINK && !MAY_GROW.has(file) ? [`${file}: grew from ${was} to ${is} tokens (${ROOM_FOR_A_LINK} are left for a link)`] : []
   })
@@ -71,7 +71,8 @@ export const docsPages = (src) => {
   const listBefore = src.base?.read(LONG_PAGES)
   if (listBefore !== undefined) {
     const old = listed(listBefore)
-    for (const file of list) if (!old.has(file)) findings.push(`${LONG_PAGES}: ${file} was added; the list only gets shorter`)
+    // A page that moved takes its line along.
+    for (const file of list) if (!old.has(src.base.pathOf(file))) findings.push(`${LONG_PAGES}: ${file} was added; the list only gets shorter`)
   }
   return findings
 }
@@ -126,7 +127,7 @@ const pageAbove = (file, all) => {
 }
 
 /** Mentions of a page of ours in code, comments and messages; not the end of a URL, of another repository's path or of `<commit>:docs/…`. */
-const MENTION = /(?<![\w./:-])docs\/[\w./-]+\.md(?:#[\w-]+)?/g
+const MENTION = /(?<![\w./:-])docs\/[\w./-]+\.md(?:#[\p{L}\p{N}\p{M}_-]+)?/gu
 /** Where a mention is made up (a test's fixtures) or built from another file. */
 const NOT_OURS = /-test\.\w+$|^web\/public\//
 

@@ -478,7 +478,6 @@ const source = (cwd, staged, base) => {
       return false
     }
   }
-  let differing
   const merging = staged && git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { emptyOnNoMatch: true }) !== ''
   /** The files matching `paths` the commit changes; in a merge only those that differ from both sides. */
   const changed = (paths) => {
@@ -488,6 +487,20 @@ const source = (cwd, staged, base) => {
     if (!merging) return ours
     const theirs = new Set(names(['MERGE_HEAD']))
     return ours.filter((file) => theirs.has(file))
+  }
+  const atBase = (file) => (git(['ls-tree', '--name-only', base, '--', file]).trim() ? git(['show', `${base}:${file}`]) : undefined)
+  let pathsAtBase
+  /** Each file that differs from `base`, with the path it had there. */
+  const differing = () => {
+    if (pathsAtBase) return pathsAtBase
+    pathsAtBase = new Map()
+    const fields = git(['diff', '--name-status', '-M', '-z', ...(staged ? ['--cached'] : []), base]).split('\0')
+    for (let i = 0; i + 1 < fields.length; i += 2) {
+      const from = fields[i + 1]
+      if (/^R/.test(fields[i])) i += 1
+      pathsAtBase.set(fields[i + 1], from)
+    }
+    return pathsAtBase
   }
   const globs = (paths) => paths.map((path) => `:(glob)${path}`)
   const tree = (paths) => git(['ls-files', '-z', '--cached', ...(staged ? [] : ['--others', '--exclude-standard']), '--', ...globs(paths)])
@@ -499,10 +512,12 @@ const source = (cwd, staged, base) => {
     list: (paths) => (staged ? changed(globs(paths)) : tree(paths)),
     /** Every file matching the glob `paths`, changed or not. */
     tree,
-    /** What the change is compared with: which files differ from `base`, and the text one had there, if it was there. */
+    /** What the change is compared with: the path a file had at `base` before it moved, its text there when it differs
+     * now, and any text there; `undefined` for one it lacks. */
     base: base && {
-      changed: (file) => (differing ??= new Set(git(['diff', '--name-only', '-z', ...(staged ? ['--cached'] : []), base]).split('\0'))).has(file),
-      read: (file) => (git(['ls-tree', '--name-only', base, '--', file]).trim() ? git(['show', `${base}:${file}`]) : undefined),
+      pathOf: (file) => differing().get(file) ?? file,
+      before: (file) => (differing().has(file) ? atBase(differing().get(file)) : undefined),
+      read: (file) => atBase(file),
     },
     /**
      * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. A `-P` pattern

@@ -26,7 +26,7 @@ build is cold. Two layers make it warm:
 
 `git worktree add` runs `post-checkout` with the null SHA as the old HEAD; every other checkout returns at once, and
 the hook never fails (its status would fail `git worktree add`). It needs `core.hooksPath=.githooks`
-([pre-commit checks](development.md#pre-commit-checks)) and `python3` (the Command Line Tools'). The script and
+([pre-commit checks](development/pre-commit-checks.md#pre-commit-checks)) and `python3` (the Command Line Tools'). The script and
 `.worktreeinclude` are the ones of the checkout git runs in (where the hook lives), never the new worktree's: a branch
 under review can't run its own code or name other files to copy before its diff is read. In the new worktree:
 

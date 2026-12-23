@@ -10,7 +10,7 @@ task's report comes back as the bot's own message. A run of one of the bot's rou
 | | The chat | A thread |
 |---|---|---|
 | The agent working in it ([names](../architecture/file-structure.md#names)) | The coordinator | A worker |
-| Session | The bot's main one | Its own: a fork of the chat's, told its task after the copied history, or a new one ([how it begins](#how-a-threads-session-begins)) |
+| Session | The bot's main one | Its own: a copy of the chat's, or new and told the chat so far ([how it begins](#how-a-threads-session-begins)) |
 | Agent process | The bot's | Its own |
 | Transcript | The chat | Its own, read from the task's details |
 | Who talks to it | The user | It gets tasks, one at a time; the user may write to the [thread](#talking-to-a-thread) of the bot's own task |
@@ -426,9 +426,8 @@ the copied history: a `codync_note kind="forked_chat"` saying it is a thread now
 (`chat::context::render_thread`, by the task's `Source`), then its task's message. That note comes again after a
 compaction.
 
-A thread starts a new session instead, told its own instructions as its system prompt (or `<bot_profile>`), when:
-it runs another agent, model or login than the chat ([Thread settings](#thread-settings)); its agent can't fork or runs a fallback; the
-chat has no session yet; or the agent refused the fork. The `session_started` event (`kind: thread`) says which.
+A thread starts a new session instead, told its own instructions as its system prompt (or `<bot_profile>`) and then the
+chat so far, when it can't be a fork: [when, and what it hears](agent-fallback/session-that-cant-fork.md).
 
 What its own instructions hold depends on where its task came from:
 

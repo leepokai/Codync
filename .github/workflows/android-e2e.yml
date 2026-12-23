@@ -22,6 +22,7 @@ on:
       - "tools/android-emulator.mjs"
       - "tools/sandbox-phones.mjs"
       - "tools/test-phone.mjs"
+      - "tools/work-queue.mjs"
       - "tools/until.mjs"
       - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
@@ -42,6 +43,7 @@ on:
       - "tools/android-emulator.mjs"
       - "tools/sandbox-phones.mjs"
       - "tools/test-phone.mjs"
+      - "tools/work-queue.mjs"
       - "tools/until.mjs"
       - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
@@ -101,7 +103,7 @@ jobs:
       - id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       # The suite's shards (six, so each stays short: the long ones lost their runner more often), and on a pull
-      # request into dev that changes flows, jobs that burn those in (docs/guides/test-stack/burn-in.md).
+      # request into dev that changes flows, jobs that burn those in (docs/guides/test-stack/ci-jobs.md#burn-in).
       - name: Plan the shards and the burn-in
         id: jobs
         env:
@@ -330,7 +332,7 @@ jobs:
           # over the app (tools/ci-android-no-error-dialog.sh closes one already up). The second keeps 128 MB
           # free: adb reaches this emulator over vsock, and the guest's kernel sends each 64 KB of it from one block of
           # 128 KB. Just after boot there often was none, so adb dropped while Maestro read the app's APK, and the first
-          # flow failed with "Unable to launch app" (docs/guides/test-stack/phones-in-ci/android-emulator.md).
+          # flow failed with "Unable to launch app" (docs/guides/test-stack/phones-in-ci.md#the-android-emulator-in-ci).
           script: |
             tools/ci-android-no-error-dialog.sh
             adb shell su 0 sysctl -w vm.min_free_kbytes=131072

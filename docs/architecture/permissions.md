@@ -165,7 +165,7 @@ Every way another party's words reach a turn, and what holds the turn for them:
 | A group's lines | the level on each | not read when stricter (`group::covers`) |
 | A turn resumed or taken over by the next host | `Inflight::hold`, stopped and resumed instead when its row is lower now (`row_lowered`); a conversation's turn is never taken over | `turn_carried`, held by `begin_task_source` |
 | A turn the agent begins itself | `background_hold`, and the turn before it | `turn_carried` |
-| A recap for another agent | none needed: only what an agent here already heard (`main_messages`) | – |
+| A recap for another agent, or of its home's chat for a session that [can't be a fork](../features/agent-fallback/session-that-cant-fork.md) | none needed: only what an agent here already heard (`main_messages`), which a fork would hold too | – |
 | A compaction's summary | none needed: the same session's words | – |
 | News of a conversation in the bot's own chat | words from below Allow are left out (`conversation::remember`) | – |
 | A conversation's conclusion in its home, an answer the chat asked for in its own words among them | the strictest of the turns that said it and the rules now (`Conclusion::level`) | none: [framed, not held](../features/conversations.md#below-allow-framed-not-held) |

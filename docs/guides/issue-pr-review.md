@@ -19,7 +19,7 @@ Dependabot's pull requests are not outside ones: they go through after-code-chan
 ([dependency updates](dependency-updates.md#processing-a-dependabot-pull-request)), never this workflow.
 
 Release pull requests into `main` go through the `release-pr` workflow
-([GitHub releases](development.md#github-releases)). In Claude Code, run the `review-issue-pr` workflow
+([GitHub releases](development/releases.md#github-releases)). In Claude Code, run the `review-issue-pr` workflow
 (`.claude/workflows/review-issue-pr.js`) from the main checkout:
 
 ```
@@ -42,7 +42,7 @@ the [test key question](issue-pr-review/comments-to-authors.md#cloud-computer-pr
 
 Every PR into `dev` needs a Conventional Commit title (`type(scope): subject`, the [commit rules](../../AGENTS.md#issues-commits-and-pull-requests),
 written once in `tools/commit-msg.mjs`; a revert's `Revert "…"` or `Reapply "…"` passes too, other subjects git writes (`Merge …`, `fixup! …`) don't, release PRs into `main` are not checked), since
-the [Prove check](test-stack/prove-check.md) reads the type: *PR validation* fails otherwise, and so does
+the [Prove check](test-stack/ci-jobs.md#the-prove-check) reads the type: *PR validation* fails otherwise, and so does
 `tools/pr-gate.py` (`title_problems`); the author or the maintainer edits the title.
 
 Every PR, the maintainer's own included, must fill in the template's *Validation* section: every checklist item of

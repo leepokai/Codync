@@ -9,11 +9,11 @@
 //   CI (.github/workflows/android-e2e.yml) adds: --all (every flow), --ci (leave out the flows whose header says
 //   `# maestro-run: not in CI`), --state clearing|keeping (only the flows that do or don't clear the app's state),
 //   --shard 2/6 (every sixth flow, from the second), --retries 1 (run the flows that failed once more),
-//   --repeat 3 (every flow that many times, for a burn-in: docs/guides/test-stack/burn-in.md),
+//   --repeat 3 (every flow that many times, for a burn-in: docs/guides/test-stack/ci-jobs.md#burn-in),
 //   --results <file> (append each flow's outcome per attempt, a JSON line, for tools/ci-e2e-summary.mjs) and
 //   --not-run <why> (run nothing: note each flow as not run, and why, in the results, and exit 1).
 //
-// - Start as many of these as you like: each waits for its turn (maestro-queue.mjs) while another run is on its phones
+// - Start as many of these as you like: each waits for its turn (work-queue.mjs) while another run is on its phones
 //   or its sandbox's host, or as many phones run flows as this computer carries.
 // - Each phone gets a Maestro process of its own, with its own home folder (sessions, driver files) and output folder in
 //   ~/.maestro/tests, and on an iPhone its own driver port, so phones side by side share nothing. It is the Maestro
@@ -43,7 +43,7 @@ import { flowsDir, flowsWith, narrow, planRuns, repeated } from './maestro-flows
 import { maestroBin } from './maestro-install.mjs'
 import { answerLinks, bootAgain, mustStillRun, phoneOf, reach, readyToClear, sandboxPhones } from './maestro-phones.mjs'
 import { endLeftover, GOODBYE, outputFolder, runMaestro } from './maestro-process.mjs'
-import { takeTurn } from './maestro-queue.mjs'
+import { takeTurn } from './work-queue.mjs'
 import { coveredPhone } from './sandbox-phones.mjs'
 
 const root = resolve(import.meta.dirname, '..')

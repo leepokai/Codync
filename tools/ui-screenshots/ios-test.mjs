@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, test } from 'node:test'
-import { takeTurn } from '../maestro-queue.mjs'
+import { takeTurn } from '../work-queue.mjs'
 import { until } from '../until.mjs'
 
 const skip = process.platform === 'win32' && 'the stand-ins are scripts'
@@ -37,6 +37,13 @@ else if (command === 'shutdown') { one.state = 'Shutdown'; save(all) }
 else if (args[3] === 'launchctl' && one.state === 'Booted') args[4] === 'list' ? console.log('- 0 com.apple.mobileassetd') : log(args.slice(4).join(' '))
 else if (args[3] === 'defaults' && args[5] === 'com.apple.Accessibility') {
   const key = args[6]
+  // A simulator that has just booted leaves its first question without an answer.
+  if (process.env.FAIL === 'slow' && !one.asked?.includes(args[4] + key)) {
+    one.asked = [...(one.asked ?? []), args[4] + key]
+    save(all)
+    setInterval(() => {}, 1000)
+    return
+  }
   if (args[4] === 'write') {
     if (process.env.FAIL !== key) one[key] = Number(args[8] === 'true')
   } else {
@@ -104,7 +111,7 @@ async function drawing({ suite = true, batch = false, env = {} } = {}) {
   write('tmp/.keep', '')
   const take = `const { take } = await import(${JSON.stringify(join(import.meta.dirname, 'ios.mjs'))}); const running = new AbortController()
     process.on('SIGTERM', () => { process.exitCode = 143; running.abort() })
-    try { await take(process.env.WORK, process.env.OUT, process.env.WORK, { signal: running.signal, resetTimeout: process.env.FAIL === 'reset' ? 100 : 60000 }) } catch (error) { if (!running.signal.aborted) throw error }`
+    try { await take(process.env.WORK, process.env.OUT, process.env.WORK, { signal: running.signal, resetTimeout: process.env.FAIL === 'reset' ? 100 : 60000, patience: process.env.FAIL === 'slow' ? 3000 : 60000 }) } catch (error) { if (!running.signal.aborted) throw error }`
   const file = join(home, '.cache/codync-maestro/queue.db')
   const other = batch && await takeTurn({ sandbox: 'other', phones: ['PHONE'], label: 'other (ios)' }, { file })
   // Node 22 says on every start that the queue's SQLite is experimental.
@@ -185,6 +192,10 @@ test('a run that is stopped while it waits gives up its place and leaves the oth
   const { said: _, ...rest } = await run.ended
   assert.deepEqual(rest, { status: 143, signal: null, simulators: ['WALK', 'OLD'], drawn: false, left: ['other (ios)'] })
   run.other.leave()
+})
+
+test('a simulator too busy to answer after its boot is asked again', { skip }, async () => {
+  assert.deepEqual(await (await drawing({ env: { FAIL: 'slow' } })).ended, { status: 0, signal: null, said: '', simulators: ['WALK'], drawn: true, left: [] })
 })
 
 for (const key of ['AXSDidResetD22Preferences', 'ReduceMotionEnabled', 'PrefersNonBlinkingCursorIndicator']) {

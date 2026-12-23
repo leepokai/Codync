@@ -28,7 +28,7 @@ Adding your own service as a Codync Cloud provider? Email kevin@codync.dev about
 CI fails a PR into dev whose title isn't a Conventional Commit subject (`fix(host): keep the queue`, 72 characters
 at most).
 
-A `fix:` PR also runs the Prove check: its tests must fail without its fix (docs/guides/test-stack/prove-check.md).
+A `fix:` PR also runs the Prove check: its tests must fail without its fix (docs/guides/test-stack/ci-jobs.md#the-prove-check).
 When no test can show that, write a line `Prove: N/A: <why>` under Notes.
 
 That check reads the title only. A bug already on dev that you fix inside a feat, refactor or perf PR gets a `fix:` PR of

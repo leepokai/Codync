@@ -45,7 +45,7 @@ Move the text, don't rewrite it. Cut only what is stale or said elsewhere, and l
 - One explanation per topic, linked from the others. Link to source for schemas and APIs instead of copying them.
 - Lowercase kebab-case file names, relative links. A source path in backticks is relative to the repository root.
 - What was verified and what wasn't. An old test report or audit is not a current pass.
-- No private prompts or chat excerpts ([lint rules](clean-code.md#lint-rules)).
+- No private prompts or chat excerpts ([lint rules](clean-code/lint-rules.md)).
 - Figures go in `docs/images/`, generated pictures and logs in `build/`; `docs/screenshots/` is frozen.
 
 A plan is marked Built as its parts land, and moves to `features/` when it is finished.

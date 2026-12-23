@@ -38,7 +38,7 @@ its own context and compacts it itself.
     and once more, marked as replacing the earlier one, on the first message after a compaction.
 - A [thread](work.md#how-a-threads-session-begins) begins as a fork of the bot's chat, keeping that chat's snapshot
   ([append-only](../architecture/prompt-format.md#append-only)), and hears its own instructions as a note after the
-  copied history; one that starts new (another agent, model or login) gets a fresh snapshot
+  copied history; one that [can't be a fork](agent-fallback/session-that-cant-fork.md) is told the chat so far and gets a fresh snapshot
   rendered for where its task came from (`render_thread`): a task the bot handed out is told the task
   alone (no name, description or memory, so no memory-change notice or profile update either); a thread the user
   started, a routine's run is told who the bot is, without the chat's own paragraphs. Its
@@ -242,7 +242,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   user typed worth reading; `waited`: the agent rests, or near the usage limit; `nothing`, `wrote`, `conflict`; `settings_changed`:
   memory, remembering the user or the shared memory switched while it ran, so nothing is written; `failed`), what
   it wrote, dropped and read, `inputChars` and `ms` (the agent reports no tokens to a background job).
-  **On a test host** (a [worktree's sandbox](../guides/dev-app.md#worktree-sandboxes), an end-to-end test's host)
+  **On a test host** (a [worktree's sandbox](../guides/dev-app/worktree-sandboxes.md), an end-to-end test's host)
   time alone starts no run: no daily time review, none for a changed `MEMORY.md`, no new try of a failed one. A full
   batch of messages, a new session, a compaction or a call's end does; after a failed run, not before its retry
   time.
@@ -290,7 +290,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   memory?": remembered twice, the two can disagree, both take up context, and edits or forgetting in Codync don't
   reach the harness's), Cancel (on the phones a tap outside the question) changes nothing, and while both stay on a line under "Codync's memory" says so
   (the terminal UI: the section's note; `memory_both_on_answered`).
-  A change waits for the rebase, or restarts the agent where none can come or it can't resume
+  A change waits for the rebase, or restarts an agent that can't have one or can't resume
   (`tools_change::setting`), and moves `memoryRev`. Kept on, the
   harness runs its memory as it sets it, and Claude Code's `MEMORY.md` shows read-only in a "Claude Code" section
   (empty until it saves something). An edit to another harness turns the switch off. Using the harness's memory
@@ -299,8 +299,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   offers a second switch, "Codync's memory"; `own_memory::settle` turns it back on whenever the harness's goes off, so
   a bot never has no memory (`chat::memory::on`). Off: the opening carries no memory or notes index, the bot gets no
   `memory` MCP server and no memory folders, the memory tools refuse, calls get no memory context and dreaming
-  doesn't run; the files stay. Turned off, the agent restarts before its next turn; turned on, its tools come as a connector's
-  do (`tools_change::reach`). The open sessions are told.
+  doesn't run; the files stay. Turned off, the agent restarts before its next turn; turned on, its tools come like a connector's
+  (`tools_change::reach`). Open sessions are told.
 - **Remembering the person** (bot field `rememberPerson`, default true), the first switch in "About you" (the bot's own setting, its
   note "This bot keeps what you tell it about yourself" or the off line; the shared facts under it stay shown): "Remember
   things about you". Off, the opening tells the bot to keep only the work (`WORK_ONLY`, `chat::memory::work_only`)
@@ -474,7 +474,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 
   A rollover that is due goes first.
   A stopped agent is started for it. One tried (or found held) isn't tried again until a new input
-  (`Conversation::rebase_tried`, `rebase_held`), so a failed one doesn't loop. A [test host](../guides/dev-app.md#worktree-sandboxes)
+  (`Conversation::rebase_tried`, `rebase_held`), so a failed one doesn't loop. A [test host](../guides/dev-app/worktree-sandboxes.md)
   checks it neither on waking nor on the idle tick.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
   reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no end-of-turn compaction or rollover from the host, only the rebase of

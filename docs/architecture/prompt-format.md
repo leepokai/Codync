@@ -102,7 +102,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 The `codync_note` kinds are `NoteKind` in `host/src/prompt/note.rs`: `each_turn`, `event_box`, `skill`, `artifact`, `voice_call`, `login`,
 `connection`, `task_rules`, `cut_in`, `report_due`, `picked_up`, `in_thread`, `worktree`, `remote_folder` (where a
 thread works on another computer), `task_reports`,
-`bot_replies`, `network`, `overlap`, `restart`.
+`bot_replies`, `network`, `overlap`, `restart`, `new_chat`.
 
 Names the harnesses read themselves are never used, and `host/src/prompt/tests.rs` checks the list against them:
 Claude Code's `system-reminder`, `task-notification`, `command-name`, `command-message`, `local-command-stdout`,
@@ -161,9 +161,9 @@ a summary anyway, so the session starts over from fresh instructions and tools. 
   listings of its own bot's servers (`mcp::listed::listing`). A tool list over several pages (`nextCursor`) is kept
   whole. A server the chat hasn't listed yet and a project's HTTP server (the agent reaches it directly, so no relay
   records it) answer with no tools there.
-- **Exceptions, which start a new session** (`analytics::SessionStart`, the `session_started` event): a thread on
-  another agent, model or login than its chat (`other_agent`); an agent that can't fork, or a session on a fallback
-  agent (`unsupported`); a chat with no session yet (`no_source`); a fork the agent refused (`failed`). A workflow's step always starts new, to keep its context clean and its own. The chat's
+- **Exceptions, which start a new session** (`analytics::SessionStart`, the `session_started` event) and are told their
+  home's chat ahead of their first message: [when, and what they hear](../features/agent-fallback/session-that-cant-fork.md).
+  A workflow's step always starts new, to keep its context clean and its own. The chat's
   own rollover (a [handoff](../features/agent-fallback.md)) starts a new session too, its handoff in the first
   message.
 

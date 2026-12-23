@@ -189,8 +189,60 @@ async fn a_member_busy_in_its_own_chat_answers_the_room_from_its_reply_thread() 
     let prompts = std::fs::read_to_string(folder.join("prompts.jsonl")).unwrap();
     let room = prompts.lines().find(|p| p.contains("<group_chat ")).unwrap();
     let first = r#"from=\"user\">\nfirst\n</room_message>"#;
-    // Its session is a copy of the chat's (the busy turn's words are its history): none of it is pasted in.
-    assert!(room.contains(first) && !room.contains("long work"), "{room}");
+    // Its agent can't copy the chat's session, so it is told what its own chat is busy with.
+    assert!(room.contains(first) && room.contains("This is your own chat so far"), "{room}");
+    assert!(room.contains("long work"), "{room}");
+    std::fs::write(folder.join("release"), "").unwrap();
+}
+
+/// A member that can't copy its chat's session is told what its chat last said only while the turn that said it runs.
+#[tokio::test]
+async fn a_room_hears_what_a_members_chat_is_doing_now_never_what_an_ended_turn_was() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let member = host.bot("Member", "tests/fixtures/team_agent.py").await;
+    let folder = common::folder(&host.home, "Member");
+    // The member's prompt that holds `words`, once it has it.
+    let prompted = async |words: &str| {
+        let started = Instant::now();
+        loop {
+            let prompts = std::fs::read_to_string(folder.join("prompts.jsonl")).unwrap_or_default();
+            if let Some(prompt) = prompts.lines().find(|p| p.contains(words)) {
+                return prompt.to_owned();
+            }
+            assert!(started.elapsed() < Duration::from_mins(1), "the member never heard {words:?}: {prompts}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    let asked_in = async |name: &str, members: &[&str]| {
+        let group = host.call("createBot", json!({"name": name, "kind": "group", "members": members})).await;
+        host.call("send", json!({"botId": group["bot"]["id"], "text": format!("asked in {name}")})).await;
+        prompted(&format!("asked in {name}")).await
+    };
+    // It answers through `send_message`, so what it wrote stays in the trace.
+    host.call("send", json!({"botId": member, "text": "REPORT"})).await;
+    host.wait_for(&member, Duration::from_secs(30), |e| e["data"]["text"] == "Private completion trace").await;
+
+    // The next turn runs and has written nothing yet.
+    host.call("send", json!({"botId": member, "text": "BLOCK"})).await;
+    prompted("BLOCK").await;
+    let told = asked_in("Quiet", &[&member]).await;
+    assert!(told.contains("This is your own chat so far"), "{told}");
+    assert!(!told.contains("Private completion trace") && !told.contains("still goes on"), "{told}");
+    std::fs::write(folder.join("release"), "").unwrap();
+    host.wait_for(&member, Duration::from_secs(30), |e| e["data"]["text"] == "reply: BLOCK").await;
+    std::fs::remove_file(folder.join("release")).unwrap();
+
+    // A turn that has said something and goes on.
+    host.call("send", json!({"botId": member, "text": "ASK_HOLD Which one?|This|That"})).await;
+    let asked = |e: &Value| e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Asked: "));
+    host.wait_for(&member, Duration::from_secs(30), asked).await;
+    // Another member makes it another group: the same ones would share the first.
+    let guest = host.bot("Guest", "tests/fixtures/team_agent.py").await;
+    let told = asked_in("Busy", &[&member, &guest]).await;
+    assert!(told.contains("(that turn still goes on):\\nAsked: "), "{told}");
     std::fs::write(folder.join("release"), "").unwrap();
 }
 

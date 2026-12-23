@@ -1,87 +1,32 @@
 <!--
 Google Play release notes for the Android app. Write it in the change that bumps the version:
 a `## <version>` section with one `### <locale>` per Play language (zh-Hant, published as zh-TW;
-en-US), listing what Android users notice, each under 500 characters (Play's limit;
-tools/play-submit.py cuts longer notes at the last whole line). tools/play-submit.py reads the
-released version's section; a version without one gets the PRs' "What's New: Android" bullets,
-else a generic "Bug fixes and improvements" line. Delete old sections.
+en-US), listing what Android users notice, each under Play's 500 characters. Keep what they notice
+most and fold small fixes into the last line: a release PR into main with a longer one fails
+(tools/store_release.py). tools/play-submit.py reads the released version's section; a version
+without one gets the PRs' "What's New: Android" bullets, else a generic "Bug fixes and
+improvements" line. Delete old sections.
 -->
 
 ## 2.65.0
 ### zh-Hant
-- 聊天和 thread 的模型標籤改寫模型名稱和推理強度，例如「Opus · High」。
-- 只收到符合通知等級的提醒，其他更新仍可在 App 內查看。
-- 對話依序顯示派工、補充和原始回報。入口標明對方的任務名稱。結論卡以主題為標題，寫明交給誰，太長會先收起來。
-- 移除「完整對話」頁，以及長按訊息選單裡的「顯示它做了什麼」。想看 Bot 做了哪些步驟，請到「設定」的「對話」打開「顯示思考細節」，在它工作時點一下狀態那行就會展開。
-- 切換或備援到其他代理時，權限選單會顯示目前代理的模式。
-- 對話裡每則訊息直接寫出是哪個 thread 說的，頁面上方也列出雙方的名稱，都用所屬 Bot 的頭像。
-- 打開 Bot 之間的對話，就能依序查看雙方訊息、時間與來源，每輪結束時也能看到各自向誰回報了什麼。
-- 聊天裡的備援切換會顯示雙方圖示、名稱和原因。用量達上限時也會顯示重置時間。切換提示太長時會自動換行。
-- Bot 設定新增「沙盒」（Beta，預設關閉）：Bot 只能改你選的資料夾，看不到憑證，網路也能限制成允許清單；外部 App 開的 thread 的隔離也能在這裡關掉。
-- Bot 的「電腦」分頁新增「其他電腦」：讓 Bot 使用你網路裡的另一台電腦（檔案、Shell、操作畫面），選擇資料夾、看它在那邊跑什麼並停止；新 thread 也能選那台電腦上的資料夾。
-- 「Shell」下方新增「沙盒」開關，預設開啟；關掉要先在那台電腦上按「允許」，之後 Bot 的指令碰得到那台電腦上的一切。
-- 推播預設改成「Important」，thread 回覆改為安靜送達；原本「All」的會變成「Important」，要全部響請重選「All」。
-- Cursor 不肯在沒信任過的資料夾啟動時，聊天會跳卡片問你；按「信任」才用 --trust 重啟並重送，之後不再問。
-- 「網路」頁也列出預設規則，改過的會寫出原本的預設。
-- 「+」→「相機」直接在訊息框拍照並附加到訊息。
-- Bot 還在忙時回答選項卡，Claude、Codex 和 omp 會馬上讀到；其他代理會在卡片上說明這一輪結束後讀到，也可以按「立即送出」。按下的選項不再像一則排隊中的訊息。
-- 沒送出的訊息點「再試一次」就重送；要刪除請長按。
-- 開過很多長對話後，App 佔用的記憶體大幅減少。
-- 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
-- Gemini 回答較慢或語音服務忙線時也不再失敗。
-- 在另一台裝置改了備用 agent 後刪除或排序不再閃退；兩個 Bot 的對話互相打開時不再閃退。
-- 安裝或登入 agent 的終端機斷線後會持續重連，不再幾秒就放棄。
-- 網路較慢時，Bot 清單只要持續傳送就能讀完；更新後重新讀取清單也不再擋住新訊息。
-- 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
-- agent 清單只列出有登入的 agent。
-- Bot 和 thread 之間的往來統一成一顆膠囊，thread 收到的回覆也是，顯示進度，權限受限時也會標出；談完後固定一行，寫出主題和結果，點了直接看到那次的結論。
-- 「限制對話來回次數」取代 bot 來回與 thread 訊息兩個限制。
-- 管理電腦分開列出使用電腦和遠端螢幕，並寫明原因；GNOME、KDE 上關掉遠端螢幕不再讓 Bot 停下。
-- 更新 Mac 或 Linux 電腦時，不用再等正在工作的 Bot。
-- 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
-- 「摘要長對話」選單新增「閒置時壓縮」（預設開，用 agent 自己的 /compact 等指令）與「保持快取溫熱」（預設關，只出現在會自己保溫快取的 agent）；agent 設定裡你設過的值優先。
-- Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
-- 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫，展開後從開頭讀起。
-- 電腦上的 Codync 早於 2.63.0 時，routine 的 thread 不再顯示按了一定失敗的「重新命名」。
-- 雲端電腦超過 10 分鐘還沒升級完成時，不再一直轉圈，會說明沒有升級和去哪裡回報。
-- 機器人回覆中直接寫出的網址（例如 http://localhost:3000）現在可以點開。
+- Bot 可以在你的其他電腦上工作，資料夾由你選。
+- 新增「沙盒」（Beta）：限制 Bot 能改的檔案和能連的網路。
+- 推播預設改成「Important」；原本選「All」的請重新選。
+- Bot 和 thread 的往來統一成一顆膠囊，點一下看完整段對話。
+- 「+」選單新增「相機」。
+- 「閒置時壓縮」會在你離開時摘要長對話，節省用量。
+- 更新 Mac 或 Linux 電腦時，不用再等每個工作中的 Bot。
+- 修正多個閃退，減少記憶體用量，改善網路較慢時的載入和語音輸入。
 ### en-US
-- The model chip in chats and threads now names the model and its effort, such as Opus · High.
-- Only alerts that match your notification level reach your phone. Other updates stay in the app.
-- Conversations show assignments, follow-ups and original reports in order. Open them by thread name. Conclusion cards are titled with what they were about.
-- The Full conversation page is gone, along with Show what it did in a message’s menu. To follow a bot’s steps, turn on Show thinking details in Settings, under Chat, then tap its status while it works.
-- After a switch or fallback, the permissions menu shows the active agent’s mode.
-- In a conversation, each message carries the title of the thread that wrote it, and both sides are named at the top, all under their bot’s avatar.
-- Open a conversation to see who said what and when, followed by each side’s conclusion and who it was for.
-- Chat shows both agents’ icons and names, why the bot switched and when usage resets. Long switch notices wrap to fit the screen.
-- A bot's settings have a Sandbox (Beta, off by default): it can change only the folders you pick, can't see your credentials, and its network can be limited to an allowlist. Outside apps' threads stay isolated unless you turn that off there.
-- A bot's Computer tab lists Other computers: let it use another computer in your network (files, shell, its screen) in the folders you pick, and see and stop what it runs there. A new thread can work in a folder on one.
-- Under Shell, a Sandbox switch, on by default; turning it off waits for Allow on that computer and lets the bot's commands reach everything there.
-- Notifications default to Important and thread replies arrive silently; All moves to Important, so pick All again to hear everything.
-- Cursor asks on a card before trusting a new folder.
-- Network lists the default rules.
-- + → Camera takes a photo in the message box.
-- Answer a choice card while the bot works: Claude, Codex and omp read it right away. With other agents the card says it is read once this turn ends, with Send now on it. The option you pressed no longer sits in the queue as a message.
-- A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
-- The app uses far less memory after you open many long chats.
-- Very long model lists load instead of timing out.
-- Slow or busy voice providers work.
-- Removing or reordering fallbacks changed on another device, or opening two bots' conversations from each other, no longer crashes.
-- Agent setup terminals reconnect instead of giving up.
-- On slow connections the bot list finishes loading while data keeps arriving, and reloading it after an update no longer holds back new messages.
-- Memory saves sentences that mention passwords, and past its size it saves with a reminder.
-- Agent lists show only agents with a login.
-- Talk between bots and threads, answers a thread gets included, shows as one capsule, with the level when held to Auto or Ask; once done, it says what it was about and opens at that conclusion.
-- One conversation rounds limit replaces two.
-- Manage computers shows Computer use and Remote screen, and why one isn't ready.
-- Updating a Mac or Linux computer no longer waits for working bots.
-- Agents with several providers, such as OpenCode, list their models under each provider’s name, and searching for a provider finds its models.
-- Summarize long chats gains Compact while idle (on, through the agent's own /compact) and Keep the cache warm (off, only for agents that keep their own cache warm); a value set in the agent's own settings wins.
-- A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
-- Long messages in conversations now fade out inside their bubble, with Show more and a chevron that unfolds them smoothly, read from their start.
-- Rename no longer shows on a routine's run when the computer runs a Codync older than 2.63.0, where it always failed.
-- A cloud computer that hasn't updated after 10 minutes no longer spins forever: the app says so and where to report it.
-- A web address written out in a bot's reply (such as http://localhost:3000) can now be tapped to open it.
+- Bots can work on your other computers, in folders you pick.
+- Sandbox (Beta) limits the files a bot can change and its network.
+- Notifications default to Important. If you used All, pick it again.
+- Bot and thread conversations show as one capsule. Tap to read.
+- Camera in the + menu.
+- Compact while idle sums up long chats to save usage.
+- Updating a Mac or Linux computer no longer waits for every bot.
+- Fewer crashes, less memory, better slow networks and voice.
 
 ## 2.64.3
 ### zh-Hant

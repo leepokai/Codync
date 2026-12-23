@@ -104,6 +104,11 @@ refuses the save with "a bot has at most 3 fallbacks", which the settings form s
 kept, so nothing is dropped unseen; an older app on a newer host shows and saves every step it gets, only its + stops at
 three. It raises no floor.
 
+A choice card's `answerWaits` adds only. An app from before it lists the pressed option that waits as a queued message,
+where Remove and Edit make the card ask again; a newer app on an older host, which never sends it, shows only that the
+card is answered. *Send now* on the card is `steer` with the card's id, which only a card with `answerWaits` offers. It
+raises no floor.
+
 `recallQueued` (2.59.1) is a new method: clients show Edit on a queued message only on a host at 2.59.1 or newer, and
 the recalled entry is an `unqueue`'s tombstone (`removed`) with one more field, `recalled`. It raises no floor.
 

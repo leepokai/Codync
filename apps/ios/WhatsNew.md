@@ -16,6 +16,7 @@ tools/asc-submit.py reads the released version's section; a version without one 
 - Bot 和 thread 之間的往來統一成一顆膠囊，寫明對方是誰、目前進度和結論；點一下就能依序看完整段對話。
 - Bot 切換到其他 agent 時，聊天會顯示雙方名稱、切換原因和用量重置時間。模型標籤也會寫出推理強度，例如「Opus · High」。
 - 「摘要長對話」新增「閒置時壓縮」（預設開）：你離開時先摘要長對話，讓下一則訊息更省用量。
+- Bot 還在忙時也能回答選項卡：Claude、Codex 和 omp 馬上讀到，其他代理在這一輪結束後讀到，也可以按「立即送出」。
 - 「+」選單新增「相機」，直接拍照附加到訊息。
 - Bot 傳來的圖片可以從分享選單「儲存影像」，GIF 會保留動畫。
 - 沒送出的訊息點「再試一次」就重送；要刪除請長按。
@@ -34,6 +35,7 @@ tools/asc-submit.py reads the released version's section; a version without one 
 - Talk between bots and threads shows as one capsule: who it is with, how it stands and what they settled on. Tap it to read the whole conversation in order.
 - When a bot switches to another agent, the chat names both, says why and shows when usage resets. Model labels now include the effort, such as Opus · High.
 - Summarize long chats gains Compact while idle (on by default): it summarizes a long chat while you're away, so your next message uses less.
+- Answer a choice card while the bot works: Claude, Codex and omp read it right away, other agents once the turn ends, or tap Send now.
 - Camera in the + menu takes a photo and attaches it to your message.
 - Save a picture a bot sends with Save Image in the share sheet; a GIF stays animated.
 - Tap Try again on a message that didn't send to send it again, or touch and hold to delete it.

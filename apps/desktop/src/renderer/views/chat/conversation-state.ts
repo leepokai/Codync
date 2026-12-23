@@ -30,6 +30,51 @@ export function otherSide(entries: Entry[], { members, conversation }: Pick<Bot,
   return answered ? owner : members.find((member) => member !== side)
 }
 
+/** A side of a conversation as its page names it: `bot`, whose avatar marks it (a thread's is its bot's), is undefined
+ * for one that isn't on this computer. */
+export interface TalkSide { id: string; name: string; bot: Bot | undefined }
+
+type Bots = ReadonlyMap<string, Bot>
+type Talk = Pick<Bot, 'name' | 'members' | 'conversation'>
+
+const threadIn = ({ conversation }: Pick<Bot, 'conversation'>, id: string) => conversation?.threads.find((t) => t.id === id)
+
+/** The bot of the side `id`: itself, or a thread's. */
+export const sideBot = (talk: Pick<Bot, 'conversation'>, id: string, bots: Bots): Bot | undefined =>
+  bots.get(id) ?? bots.get(threadIn(talk, id)?.botId ?? '')
+
+/** Whether the sides are of two bots, so a thread's title alone doesn't say whose it is. A group's members always are. */
+export const twoBots = (talk: Pick<Bot, 'members' | 'conversation'>) =>
+  !talk.conversation || !!talk.conversation.peer || new Set(talk.members.map((id) => threadIn(talk, id)?.botId ?? id)).size > 1
+
+/** Both sides, named as each may be seen by the other (a title the host hides never shows); null for a host before 2.65,
+ * which only names the pair. */
+export function sidesOf(talk: Talk, bots: Bots): [TalkSide, TalkSide] | null {
+  const [first = '', second = ''] = talk.members
+  const { counterparts, peer } = talk.conversation ?? {}
+  const left = peer ? bots.get(first)?.name ?? threadIn(talk, first)?.title : counterparts?.[second]
+  const right = peer ? peer.name : counterparts?.[first]
+  if (!left || !right) return null
+  return [
+    { id: first, name: left, bot: sideBot(talk, first, bots) },
+    { id: peer?.id ?? second, name: right, bot: peer ? undefined : sideBot(talk, second, bots) },
+  ]
+}
+
+/** What a conversation is called in one piece: its sides, or the pair's name. */
+export const pairName = (talk: Talk, bots: Bots) => sidesOf(talk, bots)?.map((side) => side.name).join(' ⇄ ') ?? talk.name
+
+/** A conversation's tab: what it is about, else the side the panel isn't beside (`beside`: whose page that is, the
+ * thread before its bot). A thread's own title isn't a topic: that thread's tab has it. */
+export function tabName(talk: Talk, bots: Bots, beside: readonly string[]): string {
+  const topic = talk.conversation?.topic
+  if (topic && !talk.conversation!.threads.some((t) => t.title === topic)) return topic
+  const sides = sidesOf(talk, bots)
+  if (!sides) return talk.name
+  const here = beside.find((id) => sides.some((side) => side.id === id))
+  return `⇄ ${(here === sides[1].id ? sides[0] : sides[1]).name}`
+}
+
 const isOver = (l: ConversationLink) => l.status === 'failed' || l.status === 'cancelled'
 
 /**

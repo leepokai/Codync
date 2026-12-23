@@ -4,6 +4,7 @@
 //! catch-up of what was said meanwhile.
 
 mod handoff;
+mod home;
 mod model;
 mod park;
 mod resend;
@@ -14,15 +15,17 @@ pub(crate) use handoff::{owe_move, owe_switch};
 pub(super) use park::resume_step;
 pub(crate) use park::{kept_step, leave_fallback, lost_step, on_fallback};
 
+use super::background_work::background_work;
 use super::held::Held;
 use super::{Actor, Done, NoticeStyle};
 use crate::LockExt;
 use crate::agent::fallback::carry::Change;
 use crate::agent::fallback::{self, Reason, carry, rest};
 use crate::agent::login_profiles::Login;
-use crate::analytics::Carried;
+use crate::analytics::{Carried, Retired};
 use crate::prompt::{self, NoteKind};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
+use codync_agent::acp;
 use codync_agent::models_chain::Family;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -90,6 +93,11 @@ pub(super) struct Relay {
     signed_out: Vec<Login>,
     /// The next `start_turn` is this turn again, on the next agent.
     retrying: bool,
+    /// This turn's agent was already started again for it (`retry_refused_as_busy`): never twice.
+    restarted: bool,
+    /// The session that agent has to reopen: without it the message fails, where any other session that can't be
+    /// reopened gives way to a new one.
+    pub(super) must_reopen: Option<String>,
     /// The agents that failed this turn, in order: why, and what each had done.
     failed: Vec<carry::Failed>,
     /// Why the agent just left stopped and when it comes back, for the chat line.
@@ -104,6 +112,8 @@ pub(super) struct Relay {
     /// The main session moved off this agent (and its session): its next turn there starts with a recap or a
     /// catch-up. Kept until the main session comes up on an agent.
     recap: Option<(String, Option<String>)>,
+    /// What this chat's new session, not a fork, hears first of its home's chat (`home`), until a message carries it.
+    home: Option<String>,
     /// The turn's move down the chain, told in the chat once the agent it moved to is up (`tell_moved`): a start that
     /// fails moves on again or reports the failure, and no line says an agent carried on that never started (#783). A
     /// move a failed start left untold goes on to the next turn.
@@ -236,6 +246,8 @@ impl Actor {
             self.relay.signed_out.clear();
             self.relay.stopped = None;
             self.relay.held = None;
+            self.relay.restarted = false;
+            self.relay.must_reopen = None;
         }
         self.relay.new_attempt();
         self.relay.line = None;
@@ -389,7 +401,9 @@ impl Actor {
         }
         // What was kept for this message is let go once the prompt went (`handed_off`).
         self.relay.handing_off = owed.is_some();
-        self.relay.carried = text;
+        // Not in the chat's line of what was handed over: that is this chat's own.
+        let home = if self.slot().is_none() { self.relay.home.take() } else { None };
+        self.relay.carried = home.into_iter().chain(text).reduce(|home, own| format!("{home}\n\n{own}"));
         history
     }
 
@@ -491,8 +505,9 @@ impl Actor {
                 Change::Model => Carried::Model,
                 Change::Rewind => Carried::Rewind,
                 Change::Rebase => Carried::Rebase,
+                Change::Chat => Carried::Chat,
             };
-            let (text, history) = self.recap_text(from, from_session, room, change)?;
+            let (text, history) = self.recap_text(&self.base.id, from, from_session, room, change, None)?;
             (kind, room, text, history)
         };
         let on_profile = Login::of(&self.hub.store, &self.cfg).profile.is_some();
@@ -500,16 +515,17 @@ impl Actor {
         Some((text, history))
     }
 
-    /// The main chat's last entry when the user last started a new session: no agent hears what came before it.
-    fn fresh(&self) -> i64 {
-        self.hub.store.kv_get(&park::fresh_key(&self.base.id)).and_then(|v| v.parse().ok()).unwrap_or(0)
+    /// The last entry of `chat`, this bot's main chat or its home's, when the user last started a new session: no agent
+    /// hears what came before it.
+    fn fresh(&self, chat: &str) -> i64 {
+        self.hub.store.kv_get(&park::fresh_key(chat)).and_then(|v| v.parse().ok()).unwrap_or(0)
     }
 
-    /// The main chat's messages after `after` that an agent has heard: not the running turn's own, nor those still
-    /// waiting for a turn of theirs or that never got one.
-    fn main_messages(&self, after: i64) -> Option<Vec<Entry>> {
+    /// `chat`'s messages after `after` that an agent has heard: not the running turn's own, nor those still waiting for
+    /// a turn of theirs or that never got one.
+    fn main_messages(&self, chat: &str, after: i64) -> Option<Vec<Entry>> {
         let current = self.relay.attempt.as_ref().map(|a| a.entries.as_slice()).unwrap_or_default();
-        let mut entries = self.hub.store.messages_after(&Lane::main(&self.base.id), after, READ).ok()?;
+        let mut entries = self.hub.store.messages_after(&Lane::main(chat), after, READ).ok()?;
         entries.retain(|e| !current.contains(&e.id) && !unheard(e));
         Some(entries)
     }
@@ -522,59 +538,64 @@ impl Actor {
 
     /// For an agent back in the session it had: what was said, and what the other agents did, since it `left`.
     fn catch_up_text(&self, left: i64) -> Option<String> {
-        let since = left.max(self.fresh());
-        let ledger = self.ledger(since);
-        carry::catch_up(&carry::said(&self.main_messages(since)?), ledger.as_ref())
+        let bot = &self.base.id;
+        let since = left.max(self.fresh(bot));
+        let ledger = self.ledger(bot, since);
+        carry::catch_up(&carry::said(&self.main_messages(bot, since)?), ledger.as_ref())
     }
 
-    /// For an agent in a new session: the conversation so far with agent `from` (in its session `from_session`),
-    /// within `room` bytes, told as what the user `change`d. Even on a thread's first turn (no earlier completed
+    /// For an agent in a new session: the conversation so far in `chat` with agent `from` (in its session
+    /// `from_session`), within `room` bytes, told as what the user `change`d. `doing`: the last progress note of a turn
+    /// that goes on there. Even on a thread's first turn (no earlier completed
     /// messages yet), still emits `<handoff>` when the failing attempt left a compaction summary, open plan or ledger.
     fn recap_text(
         &self,
+        chat: &str,
         from: &str,
         from_session: Option<&str>,
         room: Option<usize>,
         change: Change,
+        doing: Option<&str>,
     ) -> Option<(String, History)> {
-        let bot = &self.base.id;
-        let fresh = self.fresh();
-        let entries = self.main_messages(fresh)?;
+        let fresh = self.fresh(chat);
+        let entries = self.main_messages(chat, fresh)?;
         let said = carry::said(&entries);
         // The open plan and the ledger, as far back as the messages read (or since fresh on the first turn).
         let oldest = entries.first().map_or(fresh, |e| e.seq).max(fresh);
         let from = fallback::name(from);
         let summary = from_session
-            .and_then(|s| self.hub.store.kv_get(&crate::chat::handoff::summary_key(bot, s)))
+            .and_then(|s| self.hub.store.kv_get(&crate::chat::handoff::summary_key(chat, s)))
             .filter(|s| !s.trim().is_empty());
         let plan = self
             .hub
             .store
-            .last_of_kind(&Lane::main(bot), EntryKind::Plan, oldest)
+            .last_of_kind(&Lane::main(chat), EntryKind::Plan, oldest)
             .map(|e| crate::chat::handoff::plan_text(&e.data))
             .filter(|p| !p.trim().is_empty());
-        let ledger = self.ledger(oldest);
+        let ledger = self.ledger(chat, oldest);
         if said.is_empty() && summary.is_none() && plan.is_none() && ledger.is_none() {
             return None;
         }
+        let readable = chat == self.base.id || chat == self.cfg.owner();
         let recap = carry::Recap {
             from: &from,
             summary: summary.as_deref(),
             said: &said,
             plan: plan.as_deref(),
-            // An agent on its own (`BotConfig::plain`) has no search_history to read further back with.
-            bookmark: entries.last().filter(|_| !self.cfg.plain).map(|e| e.id.as_str()),
+            // An agent on its own (`BotConfig::plain`) has no search_history to read further back with, and a thread's
+            // side session can't read the thread's chat with its own.
+            bookmark: entries.last().filter(|_| !self.cfg.plain && readable).map(|e| e.id.as_str()),
             ledger: ledger.as_ref(),
             room,
             change,
+            doing,
         };
         let history = if said.is_empty() { History::Untold } else { History::Carried };
         Some((recap.text(), history))
     }
 
-    /// The ledger of what agents did in the main chat after `after`, before this turn (`carry::ledger`).
-    fn ledger(&self, after: i64) -> Option<prompt::Element> {
-        let bot = &self.base.id;
+    /// The ledger of what agents did in `bot`'s main chat after `after`, before this turn (`carry::ledger`).
+    fn ledger(&self, bot: &str, after: i64) -> Option<prompt::Element> {
         // This turn's own calls go with the takeover (`so_far`). A room's turns are numbered apart from the main
         // chat's, and their calls aren't in it.
         let running = self.turn.filter(|_| self.lane.chat == *bot);
@@ -718,6 +739,41 @@ impl Actor {
                 }
             }
         }
+    }
+
+    /// The agent refused the turn's message as busy right after a turn that was stopped: it lost track of that one
+    /// (docs/upstream-agents/kimi-code.md), and would refuse every message until it starts again. It read nothing of
+    /// this one, so the same turn goes out once more, to a new process in the same session. Not where that ends work
+    /// it runs or a turn it began by itself, which may be what keeps it busy, or a chat it can't reopen. Whether the
+    /// turn is handled.
+    pub(super) async fn retry_refused_as_busy(
+        &mut self,
+        error: &anyhow::Error,
+        done_tx: &mpsc::UnboundedSender<Done>,
+    ) -> bool {
+        if !acp::refused_as_busy(error) || self.stop_requested || self.routine_timed_out || self.relay.restarted {
+            return false;
+        }
+        let (Some(attempt), Some(conn)) = (self.relay.attempt.clone(), &self.conn) else { return false };
+        if !conn.stopped_last
+            || conn.sessions.reopen().is_none()
+            || self.runs_in_background()
+            || background_work(&conn.acp).await
+        {
+            return false;
+        }
+        tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "the agent refused a message as busy; starting it again");
+        self.relay.must_reopen.clone_from(&self.turn_session);
+        self.close_attempt(true);
+        self.retire(Retired::PromptRefused).await;
+        self.relay.retrying = true;
+        self.relay.restarted = true;
+        match self.start_turn(attempt.lane, &attempt.entries, &attempt.text, false, done_tx).await {
+            Ok(()) if attempt.entries.is_empty() => self.turn_text = self.room_words(),
+            Ok(()) => {}
+            Err(error) => self.start_error(error, done_tx).await,
+        }
+        true
     }
 
     /// The agent the turn just failed on (`login`) rests for `reason` (until its usage resets, from the error's own
@@ -897,7 +953,7 @@ impl Actor {
 
     /// Between turns: the last turn's place in the chain is over, not the recap the main session still owes.
     fn idle_relay(&mut self) {
-        self.relay = Relay { recap: self.relay.recap.take(), ..Relay::default() };
+        self.relay = Relay { recap: self.relay.recap.take(), home: self.relay.home.take(), ..Relay::default() };
     }
 }
 
@@ -956,7 +1012,8 @@ mod tests {
             let data = json!({"text": format!("message {status}"), "status": status});
             hub.add_entry(&fixture.actor.lane, EntryKind::User, 1, &data).expect("a message");
         }
-        let (recap, _) = fixture.actor.recap_text("claude", None, None, Change::Agent).expect("a recap");
+        let (recap, _) =
+            fixture.actor.recap_text("recaps", "claude", None, None, Change::Agent, None).expect("a recap");
         assert!(recap.contains("message sent"), "{recap}");
         for status in ["queued", "cancelled", "failed"] {
             assert!(!recap.contains(&format!("message {status}")), "{recap}");

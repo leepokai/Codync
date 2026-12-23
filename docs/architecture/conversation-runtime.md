@@ -50,7 +50,7 @@ sessions, so a turn anywhere is keyed by a bot id:
 - **A thread** (`BotConfig::thread_of`, id `thread-<uuid>`) and its agent, the **worker**: started for a task, its config copied from the bot
   (agent, approvals, computer use, Manage the team) and kept in step with it (`work::bot_changed`); in
   [Thread settings](../features/work.md#thread-settings) it runs the bot's threads' agent instead. Its session is a
-  fork of the chat's, told its task after the copied history, unless it runs another agent or model
+  fork of the chat's, told its task after the copied history, or a new one told the chat so far
   ([how it begins](../features/work.md#how-a-threads-session-begins), [append-only](prompt-format.md#append-only)). It
   works one task per turn, may go on to a task that follows (`after`) in the same session, and ends when nothing is
   left; its transcript stays. No client lists it as a bot.
@@ -60,7 +60,7 @@ sessions, so a turn anywhere is keyed by a bot id:
   and artifact cards post in the room), and outside the
   box: no task, no seat ([groups](../features/groups-and-replies.md)). Its session
   [begins as a fork of the chat's](../features/bot-collaboration.md#how-a-conversations-session-begins), a room's too,
-  so it knows that chat and nothing of it is pasted into its turns. A two-sided conversation forks each side again in every [round](../features/conversations.md#rounds). Its work tools act on the bot's one box; a task
+  so it knows that chat and nothing of it is pasted into its turns; one that [can't be a fork](../features/agent-fallback/session-that-cant-fork.md) is told it once, ahead of its first message. A two-sided conversation forks each side again in every [round](../features/conversations.md#rounds). Its work tools act on the bot's one box; a task
   it adds reports back to it, and the bot tells the room ([starting work from a group](../features/groups-and-replies.md#starting-work-from-a-group)).
   Threads and group chats are the bot's side rows (`store::is_side_id`), which no client lists as a bot.
 - **The box of threads without a bot** (`chat/work/plain.rs`): one hidden bot per computer whose threads run an

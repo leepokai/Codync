@@ -194,7 +194,7 @@ jobs:
         run: |
           curl -fsS https://cursor.com/install | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      # A missing or refused key fails with what to renew (accepted.json `renew`, docs/guides/test-stack/real-agents/cursor.md).
+      # A missing or refused key fails with what to renew (accepted.json `renew`, docs/guides/test-stack/real-agents.md#cursors-real-turn-in-ci).
       - name: Cursor's real turn
         if: env.FORK != 'true'
         working-directory: tools/agent-upstream

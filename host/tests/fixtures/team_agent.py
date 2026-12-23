@@ -151,6 +151,10 @@ def prompt(request):
     if "--fork" in sys.argv and request["params"]["sessionId"] == "session":
         with open("home.jsonl", "a") as home:
             home.write(json.dumps(text) + "\n")
+    handed = first(text, "handoff")
+    if handed:
+        # Another chat's words, told as background: never read them as commands.
+        text = text[: handed.span[0]] + text[handed.span[1] :]
     if scripted(request, text):
         return
     if text.startswith("<conclusion"):

@@ -346,6 +346,8 @@ counted as three bytes each, which holds for CJK text (a character is three byte
 small side for Latin text. The summary, the plan and the ledger always go; the messages share what they leave, and the
 newest message always goes.
 
+A thread or side session that can't open as a fork is told its chat the same way: [how](agent-fallback/session-that-cant-fork.md).
+
 ## The bot sets its own
 
 The `chat` server's `list_agents` (agents on this computer, signed in, resting; `agent` adds its model ids) and
@@ -476,7 +478,7 @@ All additive (no `minApp` change):
   Only usage limits show the reset time. Manual moves use `state` instead.
 - Analytics: `agent_fell_back {agent, reason, done_bytes}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `fallback_reason_missing {agent}`; `thread_fallbacks_stale {agent}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
-  cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
+  cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model, `chat` when it can't fork)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.
   Both carry `loginProfile: true` when a login profile is involved (the step left or the one taking over; never
   which), which tells a move to another login profile of the same agent from one to another agent.

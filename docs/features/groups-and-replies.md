@@ -86,7 +86,7 @@ quotes itself.
   group); its session goes on across room turns so it remembers the room, and starts over after 60
   room turns (`MAX_TURNS`), between them (never under an overdue reply still running). A turn whose session is
   new (that one, or a reload that failed, or a new agent) reads the room's recent lines, not only those
-  since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it. Every new session of it is [a fork of the member's own chat](bot-collaboration.md#how-a-conversations-session-begins) where its agent can make one; in a two-bot conversation it starts over with every [round](conversations.md#rounds).
+  since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it. Every new session of it is [a fork of the member's own chat](bot-collaboration.md#how-a-conversations-session-begins), or is told that chat when it [can't be one](agent-fallback/session-that-cant-fork.md); in a two-bot conversation it starts over with every [round](conversations.md#rounds).
   It carries the bot's own chat instructions (`context::render_bot`) with the `GROUP` paragraph in place of the
   own chat's "Other conversations" one: it is the bot's chat in one group, beside its own chat; how turns read; who
   sees what; `(pass)`; @-mention, not `send_message` to `bot:<id>`; work and follow-ups come back here; and what to keep in memory
@@ -166,7 +166,7 @@ recall any task of the box.
   written to and tried again), takes a seat under `maxThreads` and runs on the member's agent and settings, in its
   default project unless `folder` names another. It records the chat it came from (`Task::chat`: `Own`, or
   `Group({id, name})`, apart from `Source`, which decides steering); the wire's `work[].group` comes from it, and the
-  apps show it under the thread's title ("From group Crew"; terminal: in the thread's heading). It
+  apps show it after the thread's status ("From group Crew"; terminal: in the thread's heading). It
   starts as soon as a seat is free: it doesn't wait for the room turn or for the member's own chat,
   and the group's Stop doesn't drop it. Refused outside a room turn of the member's chat in that group
   (`add_task works only while you answer in this group chat`), and like any `add_task` past 20 waiting tasks, with a

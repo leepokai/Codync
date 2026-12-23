@@ -4,7 +4,7 @@ import type { Artifact } from '@shared/artifacts'
 import { DropdownMenu, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { PageFrame } from '../../components/PageFrame'
-import { HStack, Spacer, VStack } from '../../components/Stack'
+import { Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
@@ -116,10 +116,8 @@ function ArtifactTitle({ artifact, onError, onDone }: { artifact: Artifact; onEr
   }
   return (
     <Action className="title-pill" title={tr('Rename artifact')} onClick={() => setEditing(true)}>
-      <HStack as="span" gap={8}>
-        <Icon name="chart.bar.doc.horizontal" size={16} color="var(--secondary)" />
-        <Text size="body" weight="medium" tone="text" truncate>{artifact.title}</Text>
-      </HStack>
+      <Icon name="chart.bar.doc.horizontal" size={16} color="var(--secondary)" />
+      <Text size="body" weight="medium" tone="text" truncate title={artifact.title}>{artifact.title}</Text>
     </Action>
   )
 }

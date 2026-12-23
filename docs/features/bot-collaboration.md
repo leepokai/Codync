@@ -78,13 +78,7 @@ deny its rule. The chat goes on
 untouched, also when it is in the middle of a turn. Every conversation therefore carries the chat's context, and costs
 more usage than a session that starts empty.
 
-It starts new instead when:
-
-| Why (`session_started.start`, `kind: conversation`) | |
-| --- | --- |
-| `unsupported` | The agent doesn't offer `sessionCapabilities.fork` ([which do](../upstream-agents/acp-protocol.md#fork)), or the conversation chat is running on a fallback agent |
-| `no_source` | The bot's own chat has no session yet (a new bot, or right after `/new`) |
-| `failed` | The agent refused the fork, as when the chat is on a fallback agent and its session is that agent's |
+When it can't be a fork, it starts new and is told the chat instead: [when, and what it hears](agent-fallback/session-that-cant-fork.md).
 
 A group the user made forks the bot's chat the same way (`kind: room`).
 

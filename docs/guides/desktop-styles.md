@@ -33,6 +33,7 @@ How the desktop renderer (`apps/desktop/src/renderer/`) styles its views. Views 
 | Reorder by dragging | `pointerDrag` (`lib/pointer-drag.ts`), not native drag and drop: the pointer holds a closed hand, and a roster row lifts as a smaller, translucent copy that settles into its slot |
 | A sheet's content | `<SheetPage>` with a `ModalHeader` (`Overlay.tsx`); `ModalHeader` takes an `icon` (an SF Symbol name on a tile, or a logo element), a title that wraps to two lines, a `subtitle` (up to two lines, the rest in its tooltip), and `onClose` when it heads a panel instead of a modal. A `Sheet` without `height` fits its content up to `maxHeight` (and the window); `FormSheet` does that unless `fixed` (content that fills the card or slides in pages that do: a terminal, an agent sheet) |
 | One line with an ellipsis on an element that isn't `Text` | `.truncate` |
+| A title beside buttons, as in the window's bar | `.title-pill`: its picture and its texts are its own children (an `HStack` around them without `shrink` never goes narrower than its text), each text with `truncate` and its words in `title`. What follows the name (a dev server, the connection, who started a thread) also takes `.title-detail`, so it gives way before the name does. `e2e/title-bar.spec.ts` measures the title bars with long names (`titleProblems`): a new one gets a line there |
 | A page whose content scrolls under a header or a message box | `PageFrame`, `ListFrame` or `ScrollPage` (`PageFrame.tsx`): [pages](#pages) |
 | Controls | `Controls.tsx`, `Overlay.tsx`, `Menu.tsx`, `Icon.tsx`; `Hairline`, `Pill`, `Switch` and `ProgressBar` take a `className` for a view's own sizing, a menu beside an anchor is an `AnchoredMenu` (rows from `items`) and a panel of its own an `AnchoredPanel` (`children`), both in `Menu.tsx` |
 
@@ -48,7 +49,7 @@ What scrolls blurs and fades out where it meets chrome, on every page. There is 
 
 - The look is one treatment in `controls.css` (`.scroll-edge`, and `.scroll-edges` for a scroller's own two, shown only while there is more past them); `page-frame.css` sets where each edge sits. ESLint (`codync/renderer-controls`) rejects those classes outside `PageFrame.tsx`.
 - `--edge-fill` is the fill the content sits on, over the page's `--background` (`.card-section-rows` sets it); `--edge-size` (`theme.css`) is a scroller's fade length; `--header-solid` is how far down a `PageFrame`'s edge stays whole, for a header that is bare text. A scroller that stacks its rows with a gap, or has padding under them, says so in `--edge-gap` and `--edge-end`.
-- A menu has no header and keeps its plain scroller. `e2e/page-frame.spec.ts` checks the edge on each kind of page, light and dark ([Reduce transparency](test-stack/flaky/machine.md)).
+- A menu has no header and keeps its plain scroller. `e2e/page-frame.spec.ts` checks the edge on each kind of page, light and dark ([Reduce transparency](test-stack/flaky.md#flaky-the-machine)).
 
 ## Where a style goes
 

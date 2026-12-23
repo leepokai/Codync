@@ -511,7 +511,8 @@ threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.
 ## Analytics
 
 `conversation_turn.fresh` marks a turn whose session reads all of its round's opening. `session_started` records how it
-actually opened, including a refused or unsupported fork.
+actually opened, including a refused or unsupported fork, and what it knows of its home's chat ([a session that can't be
+a fork](agent-fallback/session-that-cant-fork.md)).
 
 Feature use only, never content; the fields are in [analytics events](../reference/analytics-events.md):
 `conversation_started`, `round_opened`, `round_settled` (its turns, whether it settled or was stopped, how many sides

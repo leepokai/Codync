@@ -10,7 +10,7 @@ task's report comes back as the bot's own message. A run of one of the bot's rou
 | | The chat | A thread |
 |---|---|---|
 | The agent working in it ([names](../architecture/file-structure.md#names)) | The coordinator | A worker |
-| Session | The bot's main one | Its own, new, told its task and nothing of the chat ([how it begins](#how-a-threads-session-begins)) |
+| Session | The bot's main one | Its own: a copy of the chat's, or new and told the chat so far ([how it begins](#how-a-threads-session-begins)) |
 | Agent process | The bot's | Its own |
 | Transcript | The chat | Its own, read from the task's details |
 | Who talks to it | The user | It gets tasks, one at a time; the user may write to the [thread](#talking-to-a-thread) of the bot's own task |
@@ -428,9 +428,8 @@ the copied history: a `codync_note kind="forked_chat"` saying it is a thread now
 (`chat::context::render_thread`, by the task's `Source`), then its task's message. That note comes again after a
 compaction.
 
-A thread starts a new session instead, told its own instructions as its system prompt (or `<bot_profile>`), when:
-it runs another agent, model or login than the chat ([Thread settings](#thread-settings)); its agent can't fork or runs a fallback; the
-chat has no session yet; or the agent refused the fork. The `session_started` event (`kind: thread`) says which.
+A thread starts a new session instead, told its own instructions as its system prompt (or `<bot_profile>`) and then the
+chat so far, when it can't be a fork: [when, and what it hears](agent-fallback/session-that-cant-fork.md).
 
 What its own instructions hold depends on where its task came from:
 
@@ -1329,7 +1328,7 @@ only recalled, never listed.
   characters. `source` is `{kind: routine, id: <routine id>}`, and absent
   on a task the bot added, so a client that doesn't know it shows the row as before. `startedBy` is
   `{label, client, level}` on a thread an outside app started over MCP ([MCP access](mcp-access.md)), and absent
-  otherwise. The desktop, iPhone and Android show "Started by <label> (MCP)" under the thread's title, and the terminal UI in its thread details. `group` is
+  otherwise. The desktop, iPhone and Android show "Started by <label> (MCP)" after the thread's status, and the terminal UI in its thread details. `group` is
   `{id, name}` on a task a member started from its chat in a group or a two-bot conversation (`Task::chat`, [starting work from a group](groups-and-replies.md#starting-work-from-a-group)), and absent
   otherwise; the apps show "From group <name>" the same way. `worktree` is
   `{branch, path}` while the task has a [worktree](#worktrees) that is still there, and absent otherwise.
@@ -1493,7 +1492,8 @@ one-thread-at-a-time line. The
 status reads in two parts, as at the phones' top right: what the thread is (its mark, status, time, who started it,
 its group) leads, and what a click reaches (its pull request, the ring, a plan thread's `v8` button) ends it. In the
 window's bar both follow the title at the bar's right; as a tab of a bot's panel the status row spans the tab, its
-state on the left and those buttons on the right. It keeps its thread actions in the Threads row's menu
+state on the left and those buttons on the right. A narrow window's bar first cuts who started it and its group, then
+hides them (the title's tooltip has both), then cuts the title. It keeps its thread actions in the Threads row's menu
 (`threadMenuItems`, Rename included where the phones offer it) and the panel. The terminal adds `Weekly 42% used` (the window named as the apps name it,
 `Session` for the 5-hour one; amber near the limit, coral used up, grey with `(out of date)` after a stale one) and then
 `Context 88% full` to the thread's heading, and `R` on the thread page renames it (where the phones offer Rename; an older thread on the

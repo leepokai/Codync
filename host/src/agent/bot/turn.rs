@@ -611,6 +611,11 @@ impl Actor {
             self.requeue_unheard();
         }
         let stopped = self.stop_requested || cancelled;
+        if let Some(conn) = self.conn.as_mut()
+            && (stopped || done.is_ok())
+        {
+            conn.stopped_last = stopped;
+        }
         self.close_attempt(stopped || done.is_err());
         let mut final_text = None;
         let grouped = self.active_group.is_some() || self.active_workflow.is_some();

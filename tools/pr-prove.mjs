@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Proves a `fix:` pull request's tests: they pass with the fix, and fail once every file that isn't a test is put
-// back as the base has it. Rules: docs/guides/test-stack/prove-check.md.
+// back as the base has it. Rules: docs/guides/test-stack/ci-jobs.md#the-prove-check.
 //   node <base's copy>/pr-prove.mjs plan <repo>   which toolchains the run needs, to $GITHUB_OUTPUT
 //   node <base's copy>/pr-prove.mjs run <repo>    both runs; the report to stdout and $GITHUB_STEP_SUMMARY
 // <repo> is checked out at the pull request's merge commit (HEAD^1 is the base), and is rewritten by `run`.

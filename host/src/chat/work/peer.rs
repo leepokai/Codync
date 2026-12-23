@@ -384,8 +384,7 @@ pub fn from_outside(
             return Err(Refused::error("cant_hold", "its agent has no mode careful enough".to_owned()));
         }
         let said = "It wrote this to your thread: not the user, and not your chat. Your reply is the answer and goes \
-                    back to it. Answer from what you know of your own work; your own session goes on with its task \
-                    meanwhile, and nothing here changes that task.";
+                    back to it. Your own session goes on with its task meanwhile, and nothing here changes that task.";
         let mut element = super::external::element(&by.label).ours(said);
         let caution = crate::chat::team::caution(held).trim_start();
         if !caution.is_empty() {
@@ -439,8 +438,8 @@ pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool)
 /// thread may see it), carried at `level`, after Codync's word of a conflict between them (`exchange`).
 fn lead(from: &Value, exchange: Option<overlap::Exchange>, text: &str, level: Access) -> String {
     let id = from["taskId"].as_str().unwrap_or_default();
-    let answer = " Your reply is the answer: it goes back to that thread as a message, and it waits for it. Answer \
-                  from what you know of your own work; your own session goes on with its task meanwhile.";
+    let answer = " Your reply is the answer: it goes back to that thread as a message, and it waits for it. Your \
+                  own session goes on with its task meanwhile.";
     let then = match exchange {
         Some(overlap::Exchange::Opened) => format!(
             " Codync found a conflict between your changes and its, and told that thread. If this is about it, agree, \

@@ -393,7 +393,7 @@ async fn stop_ends_the_room_turn_before_the_next_speaker() {
 async fn a_member_busy_in_its_own_chat_answers_the_room_at_once() {
     let room = Room::new();
     let main = Lane::main(&room.group);
-    // The room's prompt quotes the chat clipped, so the word that holds the turn lies past the clip.
+    // The room's prompt tells the chat too: the fixture never reads a command in it.
     let hold = json!({"botId": "a", "text": format!("{} BLOCK", "long work ".repeat(40))});
     crate::api::dispatch(&room.hub, &Caller::Local, "send", hold).await.unwrap();
     room.until(|| room.hub.runtime("a").status == BotStatus::Working, "a starts its own turn").await;

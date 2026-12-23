@@ -99,6 +99,17 @@ export function settledAs(e: Entry): string | null {
   return `${e.data.status}${again}:${chosen?.kind ?? ''}${name ? `:${name}` : ''}`
 }
 
+/** The longest title the notch island shows on its one line. */
+const ISLAND_LINE = 56
+
+/** Whether a request says more than its title on one short line does: a longer command, a file's change, arguments. */
+export function saysMore(d: EntryData): boolean {
+  const title = d.tool?.title ?? d.title ?? ''
+  const lines = [title, d.command ?? ''].some((text) => text.length > ISLAND_LINE || text.includes('\n'))
+  const other = !!d.command && d.command.trim() !== requestName(title).name
+  return lines || other || !!d.diffs?.length || paramRows(d.input) !== null || requestDetail(d.detail) !== null
+}
+
 /**
  * The symbol of a request, so one tells from the next down a chat: by the tool's kind, and for a tool of no kind (an MCP
  * server's) by the verb its name starts with.

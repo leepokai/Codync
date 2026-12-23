@@ -1731,6 +1731,8 @@
   "Routine": "Routine",
   "Running": "Läuft",
   "Running on {name}. Links open on this device.": "Läuft auf {name}. Links öffnen sich auf diesem Gerät.",
+  "Scroll to see all of it": "Scrollen, um alles zu sehen",
+  "{count} lines above: scroll up to see all of it": "{count} Zeilen darüber: nach oben scrollen, um alles zu sehen",
   "Runs on {name}{path}": "Läuft auf {name}{path}",
   "SSH alias or hostname": "SSH-Alias oder Hostname",
   "SSH port": "SSH-Port",

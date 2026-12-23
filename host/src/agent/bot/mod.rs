@@ -18,6 +18,7 @@
 
 mod adopt;
 mod answers;
+mod approval_request;
 mod background_tasks;
 mod background_work;
 mod cache_ttl;
@@ -64,6 +65,7 @@ mod tools_change;
 mod turn;
 mod updates;
 
+pub(crate) use approval_request::card as approval_card;
 pub use cmd::{Cmd, Refresh, StartedBy};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
@@ -88,7 +90,6 @@ pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
 pub use rewind::{Rewound, point as rewind_point};
 pub use start_failure::{StartFailure, StartKind};
-pub(crate) use updates::permission_card;
 
 use crate::agent::shim::{Kept, Unkept};
 use crate::chat::context::{Identity, Snapshot};

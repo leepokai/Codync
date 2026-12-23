@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@shared/models'
-import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, settledAs } from './requests.ts'
+import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, saysMore, settledAs } from './requests.ts'
 
 test('an MCP tool reads as its name in words and its server', () => {
   assert.deepEqual(requestName('memory-read_memory: read_memory'), { name: 'Read memory', source: 'memory', literal: false })
@@ -25,6 +25,16 @@ test('a card asked again after a restart does not fold with a plainly expired on
   const expired = (askedAgain?: boolean) => ({ kind: 'permission', data: { status: 'expired', askedAgain } }) as unknown as Entry
   assert.notEqual(settledAs(expired(true)), settledAs(expired()))
   assert.equal(settledAs(expired(true)), settledAs(expired(true)))
+})
+
+test('a request that says more than its title on the island opens its chat', () => {
+  assert.equal(saysMore({ title: 'ls', command: 'ls' }), false)
+  assert.equal(saysMore({ title: '`ls`', command: 'ls' }), false)
+  assert.equal(saysMore({ title: 'ls\nrm notes.txt', command: 'ls\nrm notes.txt' }), true)
+  assert.equal(saysMore({ title: 'Tidy up', command: 'rm notes.txt' }), true)
+  assert.equal(saysMore({ title: 'Edit a.txt', diffs: [{ path: 'a.txt', added: 1, removed: 0, isNew: false, startLine: 1, patch: '+x' }] }), true)
+  assert.equal(saysMore({ title: 'Create issue', input: { title: 'Fix' } }), true)
+  assert.equal(saysMore({ title: 'Do it', detail: 'It needs the network' }), true)
 })
 
 test('a request of no kind takes its symbol from its verb', () => {

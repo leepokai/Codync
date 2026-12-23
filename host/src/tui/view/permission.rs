@@ -211,12 +211,58 @@ fn remote_computer(data: &serde_json::Value) -> Option<&str> {
     remote.then(|| data["input"]["computer"].as_str()).flatten().filter(|c| !c.trim().is_empty())
 }
 
+/// The lines of a request a small terminal still shows together with its answers; a longer one says above them that
+/// it goes on.
+const MOST_AT_A_GLANCE: usize = 10;
+
+/// The whole request a card asks about, wrapped, never cut: its command, each file's change, its arguments and its own
+/// text. It is what the answer is about.
+fn whole_request(out: &mut Built, app: &App, e: &Entry, b: &Bot, inner: usize) {
+    let t = theme();
+    let home = app.home.as_str();
+    let wrapped = |out: &mut Built, text: &str, style, first: &'static str| {
+        let rest = " ".repeat(w(first));
+        let marks = [vec![Span::styled(first, t.dim)], vec![Span::raw(rest)]];
+        for line in md::wrap(&[Span::styled(text.replace('\t', "    "), style)], inner, &marks[0], &marks[1]) {
+            card_row(out, line.spans, inner);
+        }
+    };
+    if let Some(cmd) = e.data["command"].as_str().filter(|c| !c.is_empty()) {
+        wrapped(out, cmd, t.bold, "$ ");
+        let cwd = tilde(e.data["cwd"].as_str().unwrap_or(&b.cwd), home);
+        wrapped(out, &fill(&tr("in {path}"), &[("path", &cwd)]), t.dim, "  ");
+    }
+    for d in e.data["diffs"].as_array().into_iter().flatten() {
+        wrapped(out, &tilde(d["path"].as_str().unwrap_or_default(), home), t.bold, "");
+        let stat = format!("+{} −{}", d["added"].as_u64().unwrap_or(0), d["removed"].as_u64().unwrap_or(0));
+        card_row(out, vec![Span::styled(stat, t.secondary)], inner);
+        for l in d["patch"].as_str().unwrap_or_default().lines() {
+            let style = match l.chars().next() {
+                Some('+') => t.added,
+                Some('-') => t.removed,
+                _ => t.secondary,
+            };
+            wrapped(out, l, style, "");
+        }
+    }
+    if e.data[NETWORK].is_object() {
+        wrapped(out, &tr("Not on its allowlist"), t.secondary, "");
+        return;
+    }
+    for (name, value) in e.data["input"].as_object().into_iter().flatten() {
+        let value = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+        wrapped(out, &format!("{name}: {value}"), t.secondary, "");
+    }
+    if let Some(detail) = e.data["detail"].as_str().filter(|d| !d.trim().is_empty()) {
+        wrapped(out, detail, t.secondary, "");
+    }
+}
+
 pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, width: usize) {
     let t = theme();
     if e.is_grant_request() {
         return grant_card(out, app, e, width);
     }
-    let home = app.home.as_str();
     // The option whose answer is on its way: it spins, the others dim.
     let answering = app.answering.get(&e.id);
     let bw = width.saturating_sub(1).max(20);
@@ -229,59 +275,14 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
     if let Some(from) = background_line(e) {
         card_row(out, vec![Span::styled(truncate(&from, inner), t.dim)], inner);
     }
-    if let Some(cmd) = e.data["command"].as_str().filter(|c| !c.is_empty()) {
-        for (i, l) in md::wrap(&[Span::styled(cmd.to_owned(), t.bold)], inner.saturating_sub(2), &[], &[])
-            .into_iter()
-            .take(6)
-            .enumerate()
-        {
-            let mut c = vec![Span::styled(if i == 0 { "$ " } else { "  " }, t.dim)];
-            c.extend(l.spans);
-            card_row(out, c, inner);
-        }
-        let cwd = tilde(e.data["cwd"].as_str().unwrap_or(&b.cwd), home);
-        let template = tr("in {path}");
-        let room = inner.saturating_sub(w(&fill(&template, &[("path", "")])) + 2);
-        let row = fill(&template, &[("path", &truncate(&cwd, room))]);
-        card_row(out, vec![Span::styled(format!("  {row}"), t.dim)], inner);
-    }
-    for d in e.data["diffs"].as_array().into_iter().flatten().take(3) {
-        let path = tilde(d["path"].as_str().unwrap_or_default(), home);
-        let stat = format!("+{} −{}", d["added"].as_u64().unwrap_or(0), d["removed"].as_u64().unwrap_or(0));
-        let p = truncate(&path, inner.saturating_sub(w(&stat) + 2));
-        let pad = inner.saturating_sub(w(&p) + w(&stat));
-        card_row(
-            out,
-            vec![Span::styled(p, t.bold), Span::raw(" ".repeat(pad)), Span::styled(stat, t.secondary)],
-            inner,
-        );
-        let patch = d["patch"].as_str().unwrap_or_default();
-        let n = patch.lines().count();
-        for l in patch.lines().take(6) {
-            let s = if l.starts_with('+') {
-                t.added
-            } else if l.starts_with('-') {
-                t.removed
-            } else {
-                t.secondary
-            };
-            let body = truncate(l, inner);
-            let padded = format!("{body}{}", " ".repeat(inner.saturating_sub(w(&body))));
-            card_row(out, vec![Span::styled(padded, s)], inner);
-        }
-        if n > 6 {
-            card_row(out, vec![Span::styled(format!("… {} more lines", n - 6), t.dim)], inner);
-        }
-    }
-    if e.data[NETWORK].is_object() {
-        card_row(out, vec![Span::styled(tr("Not on its allowlist").into_owned(), t.secondary)], inner);
-    } else if let Some(detail) =
-        e.data["detail"].as_str().filter(|d| !d.trim().is_empty() && e.data["command"].is_null())
-    {
-        // As the apps show it: wrapped, up to the length a team change's card is held to.
-        let detail: String = detail.chars().take(crate::chat::own_action::MAX_CARD_DETAIL).collect();
-        for l in md::wrap(&[Span::styled(detail, t.secondary)], inner, &[], &[]) {
-            card_row(out, l.spans, inner);
+    let asked = out.lines.len();
+    whole_request(out, app, e, b, inner);
+    let shown = out.lines.len() - asked;
+    if shown > MOST_AT_A_GLANCE {
+        let above = fill(&tr("{count} lines above: scroll up to see all of it"), &[("count", &shown.to_string())]);
+        card_row(out, vec![], inner);
+        for line in md::wrap(&[Span::styled(format!("↑ {above}"), t.amber)], inner, &[], &[]) {
+            card_row(out, line.spans, inner);
         }
     }
     card_row(out, vec![], inner);
@@ -401,6 +402,40 @@ mod tests {
         assert_eq!(buttons, 2);
         let (other, _) = card("devServer");
         assert!(other.contains("Lead wants to"), "another action's card stays an approval: {other}");
+    }
+
+    #[tokio::test]
+    async fn a_waiting_card_shows_the_whole_request_and_says_when_it_goes_on_above() {
+        use serde_json::json;
+        let app = crate::tui::app::test_app();
+        let bot = Bot::parse(&json!({"id": "a", "name": "Ada"})).expect("a bot with an id parses");
+        let card = |data: serde_json::Value| {
+            let entry = json!({"id": "p", "botId": "a", "seq": 1, "kind": "permission", "data": data});
+            let (_, e) = Entry::parse(&entry).expect("an entry parses");
+            let mut out = Built::default();
+            permission_card(&mut out, &app, &e, &bot, 60);
+            out.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")
+        };
+        let command = (1..=30).map(|n| format!("echo step-{n}")).collect::<Vec<_>>().join("\n");
+        let long = card(json!({"status": "pending", "title": command, "command": command, "options": []}));
+        assert!((1..=30).all(|n| long.contains(&format!("echo step-{n}"))), "{long}");
+        let above = |count: &str| fill(&tr("{count} lines above: scroll up to see all of it"), &[("count", count)]);
+        assert!(long.contains(&above("31")), "its command and its folder: {long}");
+
+        let wide = format!("+{}END", "x".repeat(200));
+        let patch = (1..=20).map(|n| format!("+line-{n}")).chain([wide]).collect::<Vec<_>>().join("\n");
+        let diffs: Vec<_> = (1..=4)
+            .map(|n| json!({"path": format!("/srv/app/file-{n}.txt"), "added": 21, "removed": 0, "patch": patch}))
+            .collect();
+        let change = card(json!({"status": "pending", "title": "Edit", "diffs": diffs, "options": []}));
+        assert!((1..=4).all(|n| change.contains(&format!("file-{n}.txt"))), "every file: {change}");
+        assert_eq!(change.matches("line-20").count(), 4, "every line: {change}");
+        assert_eq!(change.matches("END").count(), 4, "to the end of each line: {change}");
+
+        let short = card(json!({"status": "pending", "title": "Create issue", "options": [],
+            "tool": {"title": "Tracker · Create issue"}, "input": {"title": "Relay test times out"}}));
+        assert!(short.contains("title: Relay test times out"), "{short}");
+        assert!(!short.contains("↑"), "a short one shows whole at a glance: {short}");
     }
 
     #[test]

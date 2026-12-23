@@ -92,7 +92,7 @@ A report or a tracker you'll come back to can come as an [artifact](/docs/artifa
 
 ## Approval cards
 
-When a bot's agent asks to run a command, change files or use another tool, an approval card appears in the chat, unless the bot's **Permissions** are **Approve automatically**. In the agent's Auto mode it asks only about what it won't decide on its own. It says what the agent wants ("Wants to run a command", "Wants to change files"…), the computer and folder it runs in, and **Details** with the command or the diff.
+When a bot's agent asks to run a command, change files or use another tool, an approval card appears in the chat, unless the bot's **Permissions** are **Approve automatically**. In the agent's Auto mode it asks only about what it won't decide on its own. It says what the agent wants ("Wants to run a command", "Wants to change files"…), the computer and folder it runs in, and the whole request: the command, every changed file with its diff, and any other arguments. A long part scrolls inside the card and says **Scroll to see all of it**. In the terminal UI the card is as tall as the request; when it starts above the window, a line over the answers says how many lines are above.
 
 In the desktop app and on iPhone an answered card folds to one line; click or tap it to read the request again. In the desktop app you also see what it returned, except on a [thread](#work)'s card. When a Codex bot runs the same connector tool several times at once, Codync can't always tell which of them a card is about; that card then shows only the request.
 

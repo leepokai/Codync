@@ -25,4 +25,5 @@ everywhere:
 | An answer to something asked from a page the user stopped? | Stays where it was given | The user ended the talk that wanted it |
 | A turn that was cut off, when the rules changed? | Goes on under the rules as they are then | Rules are read at every turn |
 | A letter for a computer that is away? | Holds no round, is sent again by the next host, and ends after a day. An answer to another computer counts as heard once that computer has it | It has no turn to take here |
+| Has the upgrade (schema 22) types of its own? | No, it writes the live ones. A later part that changes what a round, a question or a conclusion saves first gives that step copies of today's | No released host runs an earlier form, since all six parts ship together |
 | What if asking fails halfway? | Nothing is left: the message, its capsules, the question and the round are one write | A question without its message, or the other way round, would never end |

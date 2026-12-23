@@ -562,7 +562,7 @@ If questions cost too much, the prompt changes (more in the brief, fewer questio
 | A home gets "under way" and never the answer | Questions `waiting` with nothing running for them: zero (`question_ended` with the reason `lost`) | Built: worked out again at host start and on the watchdog's beat (`rounds::sweep`) |
 | A long round's forks know their home only as it was | Age of a round's forks | Rounds end sooner now: work, cards and offline computers hold none |
 | More usage | Turns per user message against the numbers above | The prompt |
-| Processes and session files per round | Measured before the first pull request merges | Built: a round's agents stop when it settles, and their sessions go where the agent can delete one (Codex can, Claude Code can't) |
+| Processes and session files per round | [Measured](unified-conversations/usage.md): 350 MB and one file a fork | Built: a round's agents stop when it settles, and their sessions go where the agent can delete one (Codex can, Claude Code can't) |
 | The upgrade loosens a level | Built: a test compares every message | Unknown counts as Ask |
 
 Not known yet: whether every agent can fork a session in the middle of a turn. One that can't starts a new session with

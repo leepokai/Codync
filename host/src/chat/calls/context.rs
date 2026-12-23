@@ -387,6 +387,8 @@ pub(crate) mod tests {
             dream_batch: None,
             compaction: codync_mem::compaction::Threshold::Early,
             idle_compaction: true,
+            idle_compaction_after: None,
+            idle_compaction_size: None,
             cache_warming: false,
             auto_name: false,
             thread_of: None,

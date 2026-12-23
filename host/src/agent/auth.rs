@@ -203,18 +203,8 @@ pub async fn open_vault(hub: &Arc<Hub>, backend: &str, login_profile: Option<&st
     Ok(())
 }
 
-/// Whether [`launch_env`] sets variable `name`, answered from the saved names alone (no vault, no grant).
-pub fn launch_sets(store: &Store, backend: &str, login_profile: Option<&str>, name: &str) -> bool {
-    !launch_sets_of(store, backend, login_profile, &[name]).is_empty()
-}
-
-/// Which of `names` [`launch_env`] sets, as [`launch_sets`] answers for each, the saved names read once.
-pub fn launch_sets_of<'a>(
-    store: &Store,
-    backend: &str,
-    login_profile: Option<&str>,
-    names: &[&'a str],
-) -> Vec<&'a str> {
+/// Which of `names` [`launch_env`] sets, answered from the saved names alone (no vault, no grant), read once.
+pub fn launch_sets<'a>(store: &Store, backend: &str, login_profile: Option<&str>, names: &[&'a str]) -> Vec<&'a str> {
     let saved = saved_env(store, backend).unwrap_or_default();
     let in_saved = |name: &str| saved.iter().any(|k| k == name);
     let own = crate::agent::login_profiles::vars(store, backend, login_profile);

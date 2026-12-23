@@ -80,10 +80,11 @@ class ChatScreensTest : Screens() {
     @Test fun `chat-mention-menu`() = screen { chat("ship"); type("@") }
     @Test fun `model-panel`() = screen { chat("atlas"); tap("Model") }
     @Test fun `model-compaction`() = screen { chat("pacer"); tap("Model") }
-    @Test fun `compaction-menu`() = screen(twist = { tell("pacer", SIZES) }) { chat("pacer"); tap("Model"); tap("Summarize long chats: Default · 400K") }
-    @Test fun `compaction-size`() = screen(twist = { tell("pacer", SIZES) }) {
-        chat("pacer"); tap("Model"); tap("Summarize long chats: Default · 400K"); tap("Set a size"); tap("Custom size…")
-    }
+    @Test fun `compaction-menu`() = compaction()
+    @Test fun `compaction-size`() = compaction("Set a size", "Custom size…")
+    @Test fun `compaction-idle-time`() = compaction("Idle time")
+    @Test fun `compaction-idle-time-custom`() = compaction("Idle time", "Custom time…")
+    @Test fun `compaction-idle-size`() = compaction("Chat size")
     @Test fun `model-providers`() = screen(twist = {
         tell("atlas", """{"model": "openai/gpt-5"}""")
         answer("agentModels", MODELS)
@@ -119,6 +120,12 @@ class ChatScreensTest : Screens() {
     @Test fun `chat-carried`() = screen { chat("quill"); open("Context handed off") }
     @Test fun handoff() = screen { chat("quill"); open("Edit what it carries") }
     @Test fun `handoff-text`() = screen { chat("quill"); open("What it carries") }
+
+    /** *Summarize long chats* in the model panel of Pacer's chat, with [rows] of its menu picked one after the other. */
+    private fun compaction(vararg rows: String) = screen(twist = { tell("pacer", SIZES) }) {
+        chat("pacer"); tap("Model"); tap("Summarize long chats: Default · 400K")
+        rows.forEach { tap(it) }
+    }
 
     /** The composer's camera with [answer], which the phone gives in debug builds, instead of a real camera's picture. */
     private fun camera(answer: String) = try {

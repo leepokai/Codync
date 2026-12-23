@@ -1,0 +1,12 @@
+# Waits for the iPhone's keyboard after `inputText`: Maestro's typing hides it for about a second, and the first touch
+# while it is away only brings it back, which lifts what stands above it from where it was.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "delete"
+          timeout: 10000

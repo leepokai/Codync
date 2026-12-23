@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { animationsDone, api, artifactBot, attach, openDetails, openPage, rosterRow, setViewport, sidePanel, taskRow, withPrefs } from './sandbox.ts'
+import { animationsDone, api, artifactBot, attach, openDetails, openPage, rosterRow, setViewport, shoot, sidePanel, taskRow, withPrefs } from './sandbox.ts'
 
 // Each conversation keeps the artifact open over it, as it was left, while the app runs (`store/side-panels.ts`).
 
@@ -68,7 +68,7 @@ test('a bot keeps its artifact open through another bot, and closed once closed'
     // Back on A it is there at once, without fading in again.
     expect(await opacitiesAfterClick(rosterRow(page, a))).toEqual(['1'])
     await expect(heading(page)).toHaveText('Weekly report')
-    await page.screenshot({ path: info.outputPath('a-still-open.png') })
+    await shoot(page.locator('body'), info.outputPath('a-still-open.png'))
 
     // It leaves the keyboard to the list: the arrows pass over A and back to B.
     await show(page, b)
@@ -107,7 +107,7 @@ test('the artifact and the panel beside it come back together', async ({}, info)
     await expect(heading(page)).toHaveText('Weekly report')
     const [artifact, panel] = [await layer(page).boundingBox(), await sidePanel(page).boundingBox()]
     expect(artifact!.x + artifact!.width).toBeLessThanOrEqual(panel!.x + 1)
-    await page.screenshot({ path: info.outputPath('artifact-and-panel.png') })
+    await shoot(page.locator('body'), info.outputPath('artifact-and-panel.png'))
   })
 })
 
@@ -129,7 +129,7 @@ test("an artifact opened from the Library in another's place has a message box o
     await expect(layer(page).locator('iframe').contentFrame().locator('main')).toHaveText('Bottom report')
     await expect(field).toHaveCount(0)
     await expect(layer(page)).toBeFocused()
-    await page.screenshot({ path: info.outputPath('another-in-its-place.png') })
+    await shoot(page.locator('body'), info.outputPath('another-in-its-place.png'))
     await button('Bottom report').click()
     await expect(field).toBeFocused()
     await expect(field).toHaveAttribute('data-value', '')

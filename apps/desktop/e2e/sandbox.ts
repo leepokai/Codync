@@ -1,4 +1,4 @@
-import { chromium, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
+import { chromium, errors, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -632,6 +632,17 @@ export async function animationsDone(locator: Locator) {
   })
 }
 
+/** A PNG of the whole window. At a window size a test emulates, Chromium resizes the app's real window for each capture, and
+ * on Linux such a capture now and then gets no frame and never returns, though the app goes on drawing. The next one finds
+ * the size already set, comes at once and has it put back: a capture takes 0.1 s, so one that takes 5 s is taken again. */
+async function windowPicture(page: Page) {
+  const take = () => page.screenshot({ timeout: 5_000 })
+  return take().catch((error) => {
+    if (error instanceof errors.TimeoutError) return take()
+    throw error
+  })
+}
+
 /** Saves the part of `target` the window shows as a PNG at `path`, cut out of a picture of the whole window. Use it, never
  * `locator.screenshot()` or a `clip`: for a picture of another size than the window Chromium resizes the page to it first,
  * and a capture that then gets no frame never returns and leaves the app at that size for every spec after it. */
@@ -640,7 +651,7 @@ export async function shoot(target: Locator, path: string) {
   const box = await target.boundingBox()
   if (!box) throw new Error('Nothing to shoot: the element is not on the page.')
   const page = target.page()
-  const whole = (await page.screenshot()).toString('base64')
+  const whole = (await windowPicture(page)).toString('base64')
   const part = await page.evaluate(async ({ whole, box }) => {
     const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(whole), (c) => c.charCodeAt(0))]))
     const scale = bitmap.width / innerWidth

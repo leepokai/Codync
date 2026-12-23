@@ -4,10 +4,17 @@ Start one of its own, never the one you use, since the tools create and delete b
     CODYNC_HOME=/tmp/eval-home host/target/debug/codync-host serve --port 19555
 """
 import json
+import re
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+# A bot that has nothing but what the evaluation tells it.
+BARE = {"connectors": [], "skills": [], "notify": False, "mode": "auto", "sharedMemory": False,
+        "rememberPerson": False}
+COLOUR = re.compile(r"\x1b\[[0-9;]*m")
+TURN = re.compile(r"(\S+Z).*turn usage bot=(\S+) session=\"?([^\"\s]+)")
 
 
 class Host:
@@ -74,6 +81,15 @@ class Host:
             return time.time() - last[0] > calm
 
         until(quiet, wait, "still at work", every=2)
+
+
+def turns(log, start=0):
+    """The turns a host's output `log` tells of from byte `start` on: when each ended, whose it was, in which session."""
+    with open(log, errors="replace") as lines:
+        lines.seek(start)
+        for line in lines:
+            if found := TURN.match(COLOUR.sub("", line)):
+                yield found.groups()
 
 
 def until(done, wait, what, every=1):

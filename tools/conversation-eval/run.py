@@ -12,7 +12,6 @@ Run it on a disposable host whose output goes to a file, never on yours (it crea
 import argparse
 import json
 import random
-import re
 import shutil
 import sys
 import tempfile
@@ -23,13 +22,11 @@ from statistics import median
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from eval_host import Host, until  # noqa: E402
+from eval_host import BARE, Host, turns, until  # noqa: E402
 
 WORDS = "amber basin cedar delta fjord grove harbor inlet jetty kiln ledge meadow orchard pier quarry ridge".split()
 # A chain of more turns than this without the user is a loop.
 LOOP = 12
-TURN = re.compile(r"turn usage bot=(\S+)")
-COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 
 
 class Stage:
@@ -47,9 +44,7 @@ class Stage:
 
     def bot(self, name, knows=""):
         """A bot of this scene. `knows`: what the user told it in its own chat, so only it can say it."""
-        about = {"name": name, "connectors": [], "skills": [], "notify": False, "mode": "auto", "sharedMemory": False,
-                 "rememberPerson": False, **self.agent}
-        self.bots[name] = self.host.call("createBot", about)["bot"]["id"]
+        self.bots[name] = self.host.call("createBot", {"name": name, **BARE, **self.agent})["bot"]["id"]
         if knows:
             self.host.say(self.bots[name], f"{knows} Keep that in mind and reply with the word ok alone.")
 
@@ -93,10 +88,7 @@ class Stage:
     def turns(self):
         """The turns its bots took since it began, in their chats, their threads and their talks."""
         mine = set(self.bots.values()) | {t.get("thread") for name in self.bots for t in self.tasks(name)}
-        with self.log.open(errors="replace") as log:
-            log.seek(self.from_byte)
-            took = [TURN.search(COLOUR.sub("", line)) for line in log]
-        return sum(found[1].rsplit(".", 1)[-1] in mine for found in took if found)
+        return sum(bot.rsplit(".", 1)[-1] in mine for _, bot, _ in turns(self.log, self.from_byte))
 
     def expect(self, holds, otherwise):
         if not holds:

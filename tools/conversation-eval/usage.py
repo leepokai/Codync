@@ -11,27 +11,28 @@ of its own condenses no resting chat unless it is told to run what a host does b
         > /tmp/eval-host.log
     tools/conversation-eval/usage.py measure --home /tmp/eval-home --quiet 70
     tools/conversation-eval/usage.py report --home /tmp/eval-home --log /tmp/eval-host.log
-`measure` takes the quiet minutes and about fifteen more. What it did goes into <home>/usage.json step by step, so a run
-that was cut off goes on where it was when started again.
+`measure` takes the quiet minutes and about fifteen more. It notes each step in <home>/usage.json as it begins: started
+again after it was cut off, it goes on with the next one.
 """
 import argparse
 import json
 import random
-import re
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import session_usage  # noqa: E402
-from eval_host import Host  # noqa: E402
+from eval_host import BARE, Host, turns  # noqa: E402
 
 WORDS = ("amber basin cedar delta ember fjord grove harbor inlet jetty kiln ledge meadow north orchard pier quarry ridge "
          "shore timber upland valley willow yard zenith bridge canal depot engine ferry gauge hatch iron joint kettle "
          "lantern mast nickel oar pulley quill rope sail tide usher vane wharf yoke").split()
-# Neither runs a memory pass over what it is given to read here.
-QUIET = {"connectors": [], "skills": [], "notify": False, "mode": "auto", "sharedMemory": False,
-         "rememberPerson": False, "dreamIdleMinutes": 1440, "dreamBatch": 100}
+# No memory pass over what they are given to read here.
+QUIET = {**BARE, "dreamIdleMinutes": 1440, "dreamBatch": 100}
+# Work that is done stays done: its thread's fork answers, not the thread.
+ASK_THREAD = ("Ask that thread with send_message {what}. Its work is done and stays done: leave out intent, so that it only "
+              "answers from what it knows. Tell me once it answered.")
 ASK = "What is the code word of part 2? Answer with the word alone, and do not look anything up."
 
 
@@ -126,8 +127,7 @@ def measure(args):
             "your Read tool, one call each, then report the code word of each.\" End your turn after that."))
         run.settled()
         run.mark("ask the thread")
-        run.host.say(run.state["bots"]["Foreman"], (
-            "Ask that thread with send_message what the last line of part 3 says. Tell me once it answered."))
+        run.host.say(run.state["bots"]["Foreman"], ASK_THREAD.format(what="how many files it read and in which order"))
         run.settled()
     if run.mark("quiet"):
         run.save()
@@ -137,17 +137,13 @@ def measure(args):
     if run.mark("cold"):
         run.ask("Asker", names)
     if "claude" in backends and run.mark("ask the thread, cold"):
-        run.host.say(run.state["bots"]["Foreman"], (
-            "Ask that thread with send_message what the first line of part 1 says. Tell me once it answered."))
+        run.host.say(run.state["bots"]["Foreman"], ASK_THREAD.format(what="which code word it found in part 3"))
         run.settled()
     if run.mark("own turn"):
         for name in names:
             run.host.say(run.state["bots"][name], "Reply with the word ok alone.")
         run.settled()
     run.mark("done")
-
-
-USAGE = re.compile(r"^(\S+Z).*turn usage bot=(\S+) session=\"?([^\"\s]+)")
 
 
 def report(args):
@@ -159,12 +155,9 @@ def report(args):
     names = {bot: name for name, bot in state["bots"].items()}
     print(f"{'step':22} {'who':26} {'calls':>5} {'first call':>10} {'cached':>7} {'written':>8} {'cost':>9}")
     seen = set()
-    for line in Path(args.log).read_text(errors="replace").splitlines():
-        found = USAGE.match(re.sub(r"\x1b\[[0-9;]*m", "", line))
-        if not found or found[3] not in calls:
-            continue
-        ended, bot, session = session_usage.stamp(found[1]), found[2], found[3]
-        own = [c for c in calls[session] if (session, c.at) not in seen and c.at <= ended + 5]
+    for ended, bot, session in turns(args.log):
+        ended = session_usage.stamp(ended)
+        own = [c for c in calls.get(session, []) if (session, c.at) not in seen and c.at <= ended + 5]
         seen.update((session, c.at) for c in own)
         if not own:
             continue

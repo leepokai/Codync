@@ -130,7 +130,6 @@ data class AppState(
     val workflowMessage: String? = null,
     /** Bumps when a workflow event should reload an open detail or run, without touching a dirty graph. */
     val workflowTick: Int = 0,
-    val trace: Boolean = false,
     /** The last queued message brought back to a message box (`recallQueued`): the box flashes and takes its quote. */
     val lastRecall: Recall? = null,
     val busy: Set<String> = emptySet(),

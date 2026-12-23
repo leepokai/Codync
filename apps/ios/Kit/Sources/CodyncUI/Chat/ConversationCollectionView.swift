@@ -20,6 +20,10 @@ class ConversationCollectionView: UICollectionView {
     }
     var atEndChanged: (() -> Void)?
     private(set) var updatingViewport = false
+    /// The row the reader is opening or closing something in, and its height so far, until other rows come or go.
+    var toggled: (row: UIView, height: CGFloat)?
+    /// That row's new height moved the list or its end: whether it follows from here on.
+    var toggledRowResized: ((_ follows: Bool) -> Void)?
     private var needsViewportFollow = false
     private(set) var scrollingToEnd = false
     private var displayLink: CADisplayLink?
@@ -43,11 +47,17 @@ class ConversationCollectionView: UICollectionView {
         max(contentSize.height + adjustedContentInset.bottom - bounds.height, -adjustedContentInset.top)
     }
 
-    /// Where the list rests with a row at `frame` in the middle, as far as its ends allow.
-    func centeredOffset(of frame: CGRect) -> CGFloat {
+    /// Where a row at `frame` is brought to: the middle, or its start when it is taller than the view.
+    func revealPosition(of frame: CGRect) -> UICollectionView.ScrollPosition {
+        frame.height > bounds.height - adjustedContentInset.top - adjustedContentInset.bottom ? .top : .centeredVertically
+    }
+
+    /// Where the list rests with a row at `frame` there, as far as its ends allow.
+    func revealOffset(of frame: CGRect) -> CGFloat {
         let insets = adjustedContentInset
-        let centered = frame.midY - insets.top - (bounds.height - insets.top - insets.bottom) / 2
-        return min(max(centered, -insets.top), endOffset)
+        let room = bounds.height - insets.top - insets.bottom
+        let offset = (revealPosition(of: frame) == .top ? frame.minY : frame.midY - room / 2) - insets.top
+        return min(max(offset, -insets.top), endOffset)
     }
 
     /// Keyboard/composer layout is one change: intermediate offsets aren't reader scrolling.
@@ -72,7 +82,19 @@ class ConversationCollectionView: UICollectionView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        followToggledRow()
         if following { pinToEnd() }
+    }
+
+    /// What the reader opens is read from its start: at the end of the chat, the list follows it down only until the
+    /// row's start is at the top.
+    private func followToggledRow() {
+        guard let (row, height) = toggled, row.frame.height != height, !movedByReader else { return }
+        let opened = row.frame.height > height
+        toggled = (row, row.frame.height)
+        if following { contentOffset.y = min(max(contentOffset.y, row.frame.minY - adjustedContentInset.top), endOffset) }
+        // Close to the end isn't at it: brought down that last bit, what opened would lose its start under the title.
+        toggledRowResized?(opened ? following && endOffset - contentOffset.y < 1 : followingAfterInteraction())
     }
 
     override func didMoveToWindow() {
@@ -83,12 +105,14 @@ class ConversationCollectionView: UICollectionView {
 
     func pinToEnd() {
         // Every caller must yield to UIKit until the drag and its rubber-band return finish.
-        guard !scrollingToEnd, !isTracking, !isDragging, !isDecelerating else { return }
+        guard !scrollingToEnd, !movedByReader else { return }
         needsViewportFollow = false
         let end = endOffset
         if abs(contentOffset.y - end) > 0.5 { contentOffset.y = end }
         atEnd = following
     }
+
+    private var movedByReader: Bool { isTracking || isDragging || isDecelerating }
 
     func followingAfterScroll(from previousOffset: CGFloat) -> Bool {
         // Returning from overscroll moves upward too, but is not reading older messages.

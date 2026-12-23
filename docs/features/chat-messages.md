@@ -56,8 +56,35 @@ Android's `MarkdownText.kt` and `is_web_link` in the terminal's `host/src/tui/md
 Links are underlined on desktop, iPhone and Android so they remain recognizable in both light
 and dark themes. Hovering a desktop link shows its destination URL; clicking opens it in the
 default browser. The phones open it with the system (`openURL`, `UriHandler`). Opening one
-reports `link_opened` with `link: markdown` on all three apps. The terminal underlines web and
-mail link labels only; it has no pointer tooltip or link-opening action.
+reports `link_opened` with `link: markdown` on all three apps, and `link_open_failed` when no app
+took it. The terminal underlines web and mail link labels only; it has no pointer tooltip or
+link-opening action.
+
+On the desktop a link's right-click menu has **Open in Codync**, **Open in browser** and **Copy
+link**. Open in Codync shows the page in a new Browser tab of the details panel beside the reply's
+bot (in a group chat, the member who wrote it: its own chat opens with the panel), or of the
+thread's panel in a thread. It goes through `previewAddress`, as an address typed in the tab, so
+only `http`/`https` pages open there and never the app's own page (`browserTabFor` in
+`BrowserTab.tsx`); it reports `preview_opened` with `from: link`. Where there is no panel (the
+trace) the menu has only the other two.
+
+### Bare web addresses
+
+An address written out bare in a reply (`http://localhost:3000`, `https://example.com/docs`) is a
+link too, on every client, as long as it starts with `http://` or `https://` (no `www.` guesses,
+no mail, no other scheme). Trailing sentence punctuation and closing brackets the address didn't
+open stay outside it (the GFM autolink rule): `see https://x.dev/a.` links `https://x.dev/a`, and
+`https://en.wikipedia.org/wiki/A_(b)` keeps its balanced `)`. Nothing in code or inside a link's
+label becomes a link. Each client uses a ready-made detector inside its inline renderer: linkify-it
+in the desktop's `bare-links.ts` (an address touching a code span, or in an unparsed `[..](..)`'s
+address, stays text), commonmark's autolink extension on Android (after
+`MarkdownBareLinks.protect` escapes the `_` and `*` inside an address, which the extension would
+otherwise see split into emphasis: `https://a.dev/_x_/y`, a `__init__.py` path), Foundation's
+own GFM autolinks on the iPhone (already there before the other clients had any;
+`MarkdownBareLinks.isBare` tells a bare address from a Markdown link for analytics) and the
+`linkify` crate in the terminal (underlined, like a link label). One table of cases,
+`docs/reference/fixtures/bare-links.json`, is checked by all four. Opening one reports
+`link_opened` with `link: bare_url`.
 
 A link reference definition (`[label]: destination`) counts on the phones only when the
 parentheses in a bare destination are balanced, as CommonMark has it (commonmark-java 0.32+ on
@@ -162,7 +189,8 @@ A [thread](work.md)'s own transcript never enters the chat. Three things of it d
   `Work · <title>` and answered like any card (`respondPermission` reaches the thread's actor).
 - **Its report**: read by the bot's side session in its (bot, thread) conversation; the conclusion comes to the chat
   as a host-started turn (`HostTurn::Conclusions`) whose reply is the bot's ordinary message, after an info notice
-  `Settled with <title>: …`. The prompt is `from: host`, shows no bubble, and isn't the user's words to memory.
+  `Settled with <title>: …`, which clients draw as the conversation's [capsule](conversations.md#capsule). The prompt is
+  `from: host`, shows no bubble, and isn't the user's words to memory.
 - **A report with no conversation to take it**: the same notice and turn, the report's words as its conclusion
   (`"<title>" finished in the background: …` or `"<title>" did not finish: …`).
 
@@ -206,7 +234,7 @@ summaries shown (`--thinking-display summarized`, through `claudeCode.options.ex
 `agent/bot/launch.rs`). Whether Claude thinks stays the user's Claude Code setting; when it does, a
 short thought's summary arrives in one piece when the thinking ends, a long one's in parts.
 
-A Claude Code bot's subagents show in the steps (the unfolded pill, Full conversation and a task's thread alike):
+A Claude Code bot's subagents show in the steps (the unfolded pill and a task's thread alike):
 each subagent's tool calls sit indented under the call that launched it, and that call carries a quiet second line
 with the subagent's type, the tokens it used and how long it ran once it finished
 (`general-purpose · 42.3k tokens · 6 s`), or `in background` for one launched in the background, which reports no
@@ -258,24 +286,24 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
   holds what the call returned. On the desktop an answered card opens to the request and that output (`LivePermission`
   in `ChatRows.tsx`, which looks among the entries of the card's own chat: a [thread](work.md#approvals)'s card shows
   no output, as its calls are in the thread's transcript). The other clients' answered cards show the request alone;
-  there the output is only in the steps. Codex asks about an MCP call without naming it, so its adapter puts the card
-  on the running call that fits ([Codex](../upstream-agents/codex.md)). When no running call of that tool is still
-  without a card, or several are and none has the request's arguments, the card stands alone and never shows the
-  output.
+  there the output is only in the steps, so only while the turn runs. Codex asks about an MCP call without naming it,
+  so its adapter puts the card on the running call that fits ([Codex](../upstream-agents/codex.md)). When no running
+  call of that tool is still without a card, or several are and none has the request's arguments, the card stands alone
+  and never shows the output.
 - The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
   clients translate too) and the push.
 
-Full conversation opens from the list icon in the chat header on desktop, iPhone and Android.
+On the terminal, with thinking details turned on (`^k` › Show thinking details, kept in
+`tui-thinking-details`), `>` or a click on the working line unfolds the steps under it (their last
+14 lines), and the working line keeps the count of steps so far.
+
+Once a turn is over no client shows its steps, except the terminal on a task's thread page. The host keeps them all the
+same, with what the turn wrote but didn't send and each `(pass)`.
+
 On desktop, hovering over a text message or reaching its action row with the keyboard exposes Copy beside the reaction
 and reply actions. A clicked button keeps the focus, but the row still goes with the pointer.
 More appears for extra actions such as copying an image or its name and deleting a failed message.
 Right-click still copies a selection. The phones keep Copy in the long-press menu.
-Full conversation contains narration, all
-thoughts, tools and previous turns, and follows new steps until the reader scrolls up.
-On the terminal, with thinking details turned on (`^k` › Show thinking details, kept in
-`tui-thinking-details`), `>` or a click on the working line unfolds the steps under it (their last
-14 lines), `t` opens Full conversation, and the working line keeps the count of steps so far;
-once the turn ends, its last message's `↳ N steps` line counts them the same way.
 
 ## Motion and scrolling
 

@@ -1,6 +1,9 @@
 //! Text layout for the terminal: a Markdown subset to styled lines, and wrapping
 //! that counts display width (CJK and emoji take two cells).
 
+use std::ops::Range;
+
+use linkify::{LinkFinder, LinkKind};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthChar;
@@ -130,7 +133,34 @@ fn is_web_link(dest: &str) -> bool {
     ["http:", "https:", "mailto:"].iter().any(|p| dest.get(..p.len()).is_some_and(|head| head.eq_ignore_ascii_case(p)))
 }
 
-/// Inline Markdown: `code`, **bold**, *italic* / _italic_, [text](url).
+/// The bare `http(s)` addresses in `text`, as char ranges (`linkify`: trailing punctuation and unbalanced closing
+/// brackets stay out, as the desktop's linkify-it, Android's commonmark autolink and Foundation's autolinks on iOS leave them).
+/// One touching a backtick, or in an unparsed `[..](..)`'s address, is only part of what was written there: no link.
+fn bare_links(text: &str) -> Vec<Range<usize>> {
+    let mut finder = LinkFinder::new();
+    finder.kinds(&[LinkKind::Url]);
+    finder
+        .links(text)
+        .filter(|link| {
+            ["http://", "https://"]
+                .iter()
+                .any(|p| link.as_str().get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p)))
+        })
+        .filter(|link| {
+            !link.as_str().contains('`')
+                && !text[link.end()..].starts_with('`')
+                && !text[..link.start()].ends_with("](")
+        })
+        .map(|link| {
+            // GFM leaves emphasis markers out of an address's end (`_see https://a.dev/x_`), as `linkify` doesn't.
+            let address = link.as_str().trim_end_matches(['_', '*', '~']);
+            let start = text[..link.start()].chars().count();
+            start..start + address.chars().count()
+        })
+        .collect()
+}
+
+/// Inline Markdown: `code`, **bold**, *italic* / _italic_, [text](url), and bare web addresses underlined like links.
 pub fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
     let t = theme();
     let mut out = vec![];
@@ -147,6 +177,7 @@ pub fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
         s
     };
     let chars: Vec<char> = text.chars().collect();
+    let bare = bare_links(text);
     let mut i = 0;
     let flush = |run: &mut String, out: &mut Vec<Span<'static>>, s: Style| {
         if !run.is_empty() {
@@ -162,6 +193,16 @@ pub fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
             let code: String = chars[i + 1..i + 1 + len].iter().collect();
             out.push(Span::styled(code, t.code));
             i += len + 2;
+            continue;
+        }
+        // Before emphasis, so a `_` or `*` inside the address stays the address's.
+        if let Some(link) = bare.iter().find(|link| link.start == i) {
+            flush(&mut run, &mut out, style(bold, italic));
+            out.push(Span::styled(
+                chars[link.clone()].iter().collect::<String>(),
+                style(bold, italic).add_modifier(Modifier::UNDERLINED),
+            ));
+            i = link.end;
             continue;
         }
         if c == '*' && chars.get(i + 1) == Some(&'*') {
@@ -326,6 +367,34 @@ mod tests {
             .collect();
         assert_eq!(underlined, ["web", "mail"]);
         assert!(s.iter().any(|s| s.content == "report"));
+    }
+
+    /// The underlined runs of `text`'s inline Markdown: a link's label, or a bare address.
+    fn underlined(text: &str) -> Vec<String> {
+        inline(text, Style::default())
+            .iter()
+            .filter(|s| s.style.add_modifier.contains(Modifier::UNDERLINED))
+            .map(|s| s.content.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn bare_web_addresses_underline_as_every_client_links_them() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/reference/fixtures/bare-links.json");
+        let fixture: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let text = case["text"].as_str().unwrap();
+            let labels: Vec<String> =
+                case["links"].as_array().unwrap().iter().map(|l| l[0].as_str().unwrap().to_owned()).collect();
+            assert_eq!(underlined(text), labels, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_marker_inside_a_bare_address_stays_the_address() {
+        assert_eq!(underlined("at https://a.dev/_x_/y and *b*"), ["https://a.dev/_x_/y"]);
+        assert_eq!(underlined("https://a.dev/`b`"), Vec::<String>::new());
+        assert_eq!(underlined("[x](https://a.dev/`b`"), Vec::<String>::new());
     }
 
     #[test]

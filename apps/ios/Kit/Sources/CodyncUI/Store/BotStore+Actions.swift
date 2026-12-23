@@ -371,7 +371,10 @@ extension BotStore {
 
     /// Reads the bot's sandbox again: the agent's own settings change without the host knowing.
     func refreshBotSandbox(_ bot: Bot) async {
-        await attempt(replay: true) { self.bots[bot.id]?.sandbox = try await $0.botSandbox(bot.id) }
+        await attempt(replay: true) {
+            let sandbox = try await $0.botSandbox(bot.id)
+            self.bots[bot.id]?.sandbox = sandbox
+        }
     }
 
     /// Answers the chat's project settings offer `entry`, which shows its spinner meanwhile.
@@ -509,7 +512,8 @@ extension BotStore {
         hello?.threadKeepDays = days
         Task {
             await attempt(replay: true, undo: { self.hello?.threadKeepDays = before }) {
-                self.hello?.threadKeepDays = try await $0.setThreadKeepDays(days)
+                let kept = try await $0.setThreadKeepDays(days)
+                self.hello?.threadKeepDays = kept
             }
             resetOlderThreads()
         }
@@ -522,7 +526,12 @@ extension BotStore {
 
     /// The user's name for this computer, empty for its hostname.
     public func setComputerName(_ name: String) {
-        Task { await attempt { self.hello?.name = try await $0.setComputerName(name) } }
+        Task {
+            await attempt {
+                let kept = try await $0.setComputerName(name)
+                self.hello?.name = kept
+            }
+        }
     }
 
     // MARK: sections

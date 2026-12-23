@@ -9,7 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-class TraceTest {
+class StepRowTest {
     private fun entry(id: String, turn: Long, status: String? = null, kind: String = "user", text: String = id,
                       final: Boolean? = null, bookkeeping: Boolean? = null) =
         Entry(id, 0, "bot", 0, kind, turn, buildJsonObject {
@@ -18,12 +18,6 @@ class TraceTest {
             if (final != null) put("final", final)
             if (bookkeeping != null) put("bookkeeping", bookkeeping)
         })
-
-    @Test fun `the trace unfolds the running turn, not a queued message holding the next`() {
-        val entries = listOf(entry("u1", 1), entry("t1", 1), entry("q", 2, status = "queued"))
-        assertEquals(1L, runningTurn(entries, working = true))
-        assertNull(runningTurn(entries, working = false))
-    }
 
     @Test fun `the working steps are the running turn's work, without what the chat or memory already show`() {
         val entries = listOf(

@@ -24,6 +24,9 @@ pub(crate) struct SideTurn {
     carried: Level,
     row: Level,
     started: i64,
+    /// `Asked::fallback`: what the chat that asked gets when the turn submits nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fallback: Option<String>,
 }
 
 impl SideTurn {
@@ -61,6 +64,7 @@ impl Actor {
             carried: Level::of(held.without_row()),
             row: Level::of(held.row),
             started: self.hub.runtime(&self.cfg.id).started_at?,
+            fallback: turn.asked.fallback.clone(),
         })
     }
 
@@ -83,8 +87,18 @@ impl Actor {
             Delivery::Request(_) => return Err(Unkept::NotResumed),
             Delivery::Reply(id) => (TurnKind::Reply, None, Some(id.clone())),
         };
-        let asked =
-            Asked { kind, request, delivers, hold: read, hops: saved.hops, lead: None, fallback: None, question: None };
+        let asked = Asked {
+            kind,
+            request,
+            delivers,
+            hold: read,
+            hops: saved.hops,
+            lead: None,
+            fallback: saved.fallback.clone(),
+            title: None,
+            failed: false,
+            question: None,
+        };
         // The old room waiter ended with the host. complete_group routes the result through the rebuilt request.
         Ok((
             GroupTurn {

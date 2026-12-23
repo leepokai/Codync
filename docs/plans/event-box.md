@@ -488,9 +488,8 @@ differs from the text above:
   draws it (`view::transcript::shared_entry_lines`): a waiting card whole, with its keys, an answered one as its
   decided line, a file or an artifact as the bot's message. The thread's waiting card answers here with the chat's
   keys (`y` / `a` / `n` an approval, `N` denies and gives the keys to the thread's composer to say why, `F1`… a
-  choice, `1`–`9` either, `C` its agent's sign-in), the picked one first, else the newest; a card leaves out the
-  `t shows the whole diff` hint, since the page has no trace pane, and the chat's other keys on a picked message
-  (reply, reactions, copy) stay the chat's, which `↵` opens. `tab` picks the newest of them and goes up,
+  choice, `1`–`9` either, `C` its agent's sign-in), the picked one first, else the newest; the chat's other keys on a
+  picked message (reply, reactions, copy) stay the chat's, which `↵` opens. `tab` picks the newest of them and goes up,
   `⇧tab` down, `esc` lets go; on a picked file or artifact `o` opens it in the browser and `f` saves it, as in the
   chat; `↵` on a picked one closes the page for the bot's chat at that entry: a card still waiting is at the
   chat's end, and anything else is picked there (an answered card counts as a message for that), which brings it on
@@ -531,8 +530,8 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
 - **Transcript**: `What it was told` folded on top (the host's first words to the thread; since 2.65.0 a task the
   bot's own chat handed out has a [capsule](../features/work.md#whose-words-a-thread-got) there); what the host told
   it later (a task picked up again) is a quiet quote where it happened; the user's messages are the chat's bubbles;
-  the thread's final replies (kind `agent` and `final`) are the chat's agent message, read only (Copy; no reactions,
-  reply or trace); its steps are no rows, only the working line's while it works. A thread's own transcript holds no
+  the thread's final replies (kind `agent` and `final`) are the chat's agent message, read only (Copy; no reactions
+  or reply); its steps are no rows, only the working line's while it works. A thread's own transcript holds no
   file or artifact (what it shares goes to the chat), so its replies are text on every client. What the thread put
   in the bot's chat (the entries whose `data.thread.id` is the thread's id: approval and choice cards, answered ones
   too, its agent's sign-in card, files, voice notes, artifact cards) joins the transcript in time order

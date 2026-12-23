@@ -5,6 +5,7 @@
 //! for the name of an AWS region and nothing else: `<bucket>.s3.amazonaws.com` is anyone's.
 
 use crate::user_config::{json_file, opencode_configs, var};
+use serde_json::Value;
 use std::path::Path;
 
 /// What agent `backend` reaches by itself.
@@ -177,14 +178,45 @@ fn config_urls(backend: &str, env: &[(String, String)]) -> Vec<String> {
             let folder = var(env, "CODEX_HOME").unwrap_or_else(|| home.join(".codex"));
             std::fs::read_to_string(folder.join("config.toml")).map(|text| codex_urls(&text)).unwrap_or_default()
         }
-        "opencode" => opencode_configs(env, None)
-            .flat_map(|config| {
-                let providers = config["provider"].as_object().cloned().unwrap_or_default();
-                providers.into_iter().filter_map(|(_, p)| p["options"]["baseURL"].as_str().map(str::to_owned))
-            })
-            .collect(),
+        "opencode" => {
+            let named: Vec<String> = opencode_configs(env, None).flat_map(|config| opencode_urls(&config)).collect();
+            named.iter().map(|url| filled(url, env)).collect()
+        }
         _ => Vec::new(),
     }
+}
+
+/// The endpoints of the providers and models in one of OpenCode's configs: `providers`, and `provider`, the name and
+/// shape OpenCode 1 gave them, which OpenCode 2 still reads. <https://opencode.ai/docs/providers#endpoint>
+fn opencode_urls(config: &Value) -> Vec<String> {
+    let each = |of: &Value| of.as_object().map(|of| of.values().cloned().collect::<Vec<_>>()).unwrap_or_default();
+    let mut urls = Vec::new();
+    for provider in each(&config["providers"]) {
+        urls.push(provider["settings"]["baseURL"].clone());
+        urls.extend(each(&provider["models"]).iter().map(|model| model["settings"]["baseURL"].clone()));
+    }
+    for provider in each(&config["provider"]) {
+        urls.extend([provider["options"]["baseURL"].clone(), provider["api"].clone()]);
+        urls.extend(each(&provider["models"]).iter().map(|model| model["provider"]["api"].clone()));
+    }
+    urls.iter().filter_map(|url| url.as_str().map(str::to_owned)).collect()
+}
+
+/// `text` with each `{env:NAME}` as OpenCode started with `env` fills it in: the variable's value, empty when unset.
+/// <https://opencode.ai/docs/config#variables>
+fn filled(text: &str, env: &[(String, String)]) -> String {
+    let mut parts = text.split("{env:");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        match part.split_once('}') {
+            Some((name, rest)) => {
+                out.push_str(&var(env, name).unwrap_or_default().to_string_lossy());
+                out.push_str(rest);
+            }
+            None => out.extend(["{env:", part]),
+        }
+    }
+    out
 }
 
 /// Every `base_url` of the Codex config `text`: its own and its providers'.
@@ -199,6 +231,7 @@ fn codex_urls(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Value, json};
 
     #[test]
     fn an_endpoint_of_the_users_comes_with_its_port() {
@@ -219,6 +252,58 @@ mod tests {
             [model_providers.x]\nname = \"no url\"\n";
         assert_eq!(codex_urls(text), ["http://10.0.0.2:8000/v1"]);
         assert_eq!(codex_urls("not = [toml"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn opencodes_providers_are_read_from_its_config_in_either_shape() {
+        let dir = std::env::temp_dir().join(format!("codync-agent-endpoints-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("opencode")).expect("dir");
+        let env = [
+            ("XDG_CONFIG_HOME".to_owned(), dir.to_string_lossy().into_owned()),
+            ("MODEL_SERVER".to_owned(), "http://192.168.1.20:8000".to_owned()),
+            // Empty, so the ones this computer may have set don't count.
+            ("OPENCODE_CONFIG".to_owned(), String::new()),
+            ("OPENCODE_CONFIG_CONTENT".to_owned(), String::new()),
+        ];
+        let named = |config: Value| {
+            std::fs::write(dir.join("opencode/opencode.json"), config.to_string()).expect("write");
+            config_urls("opencode", &env)
+        };
+        let now = json!({"providers": {
+            "ollama": {"settings": {"baseURL": "http://localhost:11434/v1"}, "models": {
+                "far": {"settings": {"baseURL": "https://gw.corp.example/v1"}}, "near": {},
+            }},
+            "lan": {"settings": {"baseURL": "{env:MODEL_SERVER}/v1"}},
+            "unset": {"settings": {"baseURL": "{env:CODYNC_TEST_UNSET}"}},
+            "unclosed": {"settings": {"baseURL": "https://{env:MODEL_SERVER"}},
+            "anthropic": {"settings": {"cache": {"ttl": "5m"}}},
+        }});
+        let mut urls = named(now.clone());
+        urls.sort_unstable();
+        let theirs = [
+            "",
+            "http://192.168.1.20:8000/v1",
+            "http://localhost:11434/v1",
+            "https://gw.corp.example/v1",
+            "https://{env:MODEL_SERVER",
+        ];
+        assert_eq!(urls, theirs);
+        let before = json!({"provider": {
+            "ollama": {"options": {"baseURL": "http://localhost:11434/v1"}},
+            "gw": {"api": "https://gw.corp.example/v1", "models": {"x": {"provider": {"api": "http://[::1]:4000"}}}},
+        }});
+        let mut urls = named(before);
+        urls.sort_unstable();
+        assert_eq!(urls, ["http://[::1]:4000", "http://localhost:11434/v1", "https://gw.corp.example/v1"]);
+
+        // Only what the user named opens: each with its own port, and an unset variable names nothing.
+        named(now);
+        let mut open: Vec<_> = reach("opencode", &env).endpoints.into_iter().map(|e| (e.host, e.port)).collect();
+        open.retain(|(host, _)| ["localhost", "192.168.1.20", "gw.corp.example", ""].contains(&host.as_str()));
+        open.sort_unstable();
+        let theirs = [("192.168.1.20", 8000), ("gw.corp.example", 443), ("localhost", 11434)];
+        assert_eq!(open, theirs.map(|(host, port)| (host.to_owned(), port)));
+        std::fs::remove_dir_all(dir).expect("cleanup");
     }
 
     #[test]

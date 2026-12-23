@@ -177,7 +177,11 @@ const bridge: CodyncBridge = {
     attended: async () => true,
     onAttended: none,
     reportError() {},
-    openExternal: (url) => void window.open(url, '_blank', 'noopener'),
+    openExternal: (url) => {
+      // With `noopener` the page gives no handle back, so there is nothing to tell a blocked one by.
+      window.open(url, '_blank', 'noopener')
+      return Promise.resolve(true)
+    },
     // eslint-disable-next-line no-restricted-syntax -- the demo has nothing to report a refused copy to
     copy: (text) => void navigator.clipboard?.writeText(text).catch(() => {}),
     remoteKeyboard: none,

@@ -37,7 +37,7 @@ import { useReading } from './reading'
 import { closeTerminal } from './TerminalTab'
 import { RequestRun } from './PermissionCard'
 import { ThreadRunOptions } from './RunOptions'
-import { workingSteps } from './trace-turns'
+import { workingSteps } from './steps'
 import { StopWorkDialog } from './WorkDialogs'
 import { useDoubleEsc } from './double-esc'
 import { rewindable } from '@shared/rewind'
@@ -126,7 +126,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   const [planVersion, setPlanVersion] = useState<number | null>(null)
   // What it names opens in the panel it is a tab of (its plan too), else in its own.
   const outer = useContext(OpenBeside)
-  const own = useMemo(() => panelOpener(store, tabs.show, kind.shared ? bot.id : null), [store, tabs, kind.shared, bot.id])
+  const own = useMemo(() => panelOpener(store, tabs.show, { bot: bot.id, shared: kind.shared }), [store, tabs, kind.shared, bot.id])
   const beside = outer ?? own
   const openPlan = (version: number | null) => {
     if (outer?.plan) {

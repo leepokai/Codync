@@ -45,16 +45,19 @@ impl KnownCache {
     }
 }
 
-/// One session's TTL, and a fingerprint of what its last turn sent ahead of the conversation (its instructions, model
-/// and options, the settings that pick its tools, its compactions): a turn whose prefix was the same is the only one whose cold read
-/// says the cache expired.
+/// One session's TTL, and what tells whether a turn's cold read says it expired.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Record {
-    /// Counts where the session said it ([`CacheTtl::learned`]): what it started with is read anew each time, as the
-    /// facts and the user's settings may have changed since.
+    /// Counts where the session said it ([`Record::said`]): what it started with is read anew each time, as the facts
+    /// and the user's settings may have changed since.
     ttl: CacheTtl,
-    prefix: String,
+    /// A fingerprint of what its last turn sent ahead of the conversation (its instructions, model and options, the
+    /// settings that pick its tools, its compactions): only a turn that sent the same can say by a cold read that the
+    /// pause was too long. None of a turn that told nothing of what it sent (stopped before its first answer, or
+    /// failed): when the model was last called isn't known then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prefix: Option<String>,
     /// The model that turn ran on, as its agent lists it: whose cache it is, for a bot on its agent's default model
     /// (one the user picks starts a new session).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,12 +72,18 @@ struct Record {
 
 impl Record {
     fn new() -> Self {
-        Self { ttl: CacheTtl::unknown(), prefix: String::new(), model: None, agent: None, counted: false }
+        Self { ttl: CacheTtl::unknown(), prefix: None, model: None, agent: None, counted: false }
     }
 
-    /// What the session said of its TTL, if anything.
+    /// What the session's own turns or its account's state said of its TTL, if anything: what it started with doesn't
+    /// stand beside that.
     fn said(&self) -> Option<CacheTtl> {
-        Some(self.ttl).filter(|ttl| ttl.learned() && (self.counted || ttl.source != Source::Observed))
+        let counts = match self.ttl.source {
+            Source::Usage | Source::Limits => true,
+            Source::Observed => self.counted,
+            Source::Setting | Source::Default | Source::Unknown => false,
+        };
+        counts.then_some(self.ttl)
     }
 }
 
@@ -140,7 +149,7 @@ pub(crate) fn known_cache(store: &Store, cfg: &BotConfig, session: Option<&str>)
 }
 
 fn record(store: &Store, chat: &str, session: &str) -> Option<Record> {
-    store.kv_get(&ttl_key(chat, session)).and_then(|v| serde_json::from_str(&v).ok())
+    store.kv_get_json(&ttl_key(chat, session))
 }
 
 fn ttl_key(bot: &str, session: &str) -> String {
@@ -249,10 +258,11 @@ impl Actor {
 
     /// After a turn of `session`: the TTL its usage reports, else what its cache reads show. Returns the TTL it keeps.
     pub(super) fn learn_ttl(&self, session: &str, turn: &Turn) -> CacheTtl {
-        let (was, prefix) = (self.ttl_record(session), self.prefix(session, turn.compactions));
+        let was = self.ttl_record(session);
         let before = self.cache_in(&self.cfg.id, session).ttl;
         let counts = observed::Counts::of(turn);
         let counted = was.as_ref().is_some_and(|r| r.counted) || counts.is_some_and(observed::Counts::cached);
+        let prefix = counts.map(|_| self.prefix(session, turn.compactions));
         let said = reported::by_usage(turn.usage).or_else(|| {
             let same_prefix = was.is_some_and(|r| r.prefix == prefix);
             before.observed(turn.pause_ms?, counts?.show(turn, same_prefix, counted)?)
@@ -279,10 +289,7 @@ impl Actor {
         let was = self.ttl_record(session);
         let agent = Some(agent_of(&self.cfg, self.adapter(), was.as_ref()).to_owned());
         let changed = was.is_none_or(|was| was.said() != record.said() || was.model != record.model);
-        let saved = serde_json::to_string(&Record { agent, ..record })
-            .map_err(anyhow::Error::from)
-            .and_then(|v| self.hub.store.kv_set(&self.ttl_key(session), &v));
-        if let Err(error) = saved {
+        if let Err(error) = self.hub.store.kv_set_json(&self.ttl_key(session), &Record { agent, ..record }) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the cache's TTL");
         } else if changed {
             self.ttl_changed();
@@ -317,7 +324,7 @@ mod tests {
     }
 
     fn save_record(store: &Store, record: &Record) {
-        store.kv_set(&ttl_key("b", "s1"), &serde_json::to_string(record).expect("json")).expect("kv");
+        store.kv_set_json(&ttl_key("b", "s1"), record).expect("kv");
     }
 
     #[test]

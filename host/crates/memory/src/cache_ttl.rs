@@ -82,11 +82,6 @@ impl CacheTtl {
         Self::between(Self::FIVE_MINUTES, None, Source::Unknown)
     }
 
-    /// Whether the session's own turns, or its account's state, said it: what it started with doesn't stand beside it.
-    pub fn learned(self) -> bool {
-        matches!(self.source, Source::Usage | Source::Limits | Source::Observed)
-    }
-
     /// Whether its lower bound is one an agent may wait on: exact, or learned from turns, not a guess.
     pub fn known(self) -> bool {
         self.source != Source::Unknown && (self.cold_after == Some(self.warm_for) || self.source == Source::Observed)
@@ -103,8 +98,8 @@ impl CacheTtl {
     }
 
     /// What a turn that came `gap_ms` after the last call tells (`seen`) of a cache so far taken to last this: one
-    /// still there lasts at least that long, one gone at most. None where it tells nothing new, or a better source
-    /// already said it.
+    /// still there lasts at least that long, one gone at most. None where a better source already said it, or the cache
+    /// went sooner than it surely lasts: something else ended it then.
     pub fn observed(self, gap_ms: i64, seen: Seen) -> Option<Self> {
         if gap_ms <= 0 || self.source < Source::Observed {
             return None;

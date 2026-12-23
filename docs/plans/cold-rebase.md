@@ -371,21 +371,26 @@ prefix. Each signal, best first:
    set and it doesn't depend on the model (Claude Code's, above). Codync sets none of them ([idle and prompt cache, open question 7](idle-and-prompt-cache.md#open-questions)).
 4. **Observed**: for agents that report cache reads, where nothing above applies (Amp, Droid, Mistral Vibe, Qoder,
    MiniMax, Cortex, Poolside, Devin). The gap is the pause before the turn (the last turn's end to this one's start);
-   a session's first turn has none and teaches only what its usage says. Only a turn's first model call shows whether
+   a session's first turn has none and teaches only what its usage says, and neither has the first after a compaction,
+   whose own call read the cache in between. Only a turn's first model call shows whether
    the context was still cached, as each later one reads what the one before it wrote, and a turn's `usage` doesn't
    tell them apart. Nor do agents count alike: all the turn's calls (Claude Code, Codex, OpenCode, oh-my-pi, Amp,
    Gemini CLI, Mistral Vibe), its last call alone (Kilo), or the session so far (Copilot, Hermes), with the cached
    tokens beside the input or within it. So a turn counts only for what holds whichever way its agent counts:
-   - its context was **still cached** when all it sent uncached is at most half of what was there before the turn, and
-     no more than it read;
+   - its context was **still cached** when all it sent uncached is at most a quarter of what was there before the turn
+     (or of what it sent, where the agent dropped some), in a chat with 50K or more in use. A bot's chats and threads
+     send the same instructions and tools, and any of them keeps those cached for the others, so a smaller share, or a
+     smaller chat, may only have found that;
    - it was **gone** when the turn read nothing, on the prefix the last turn sent, from an agent that has counted the
-     cache before (some say zero without knowing);
+     cache before (some say zero without knowing). After a turn that told nothing of what it sent (stopped before its
+     first answer, or failed) nobody knows when the model was last called, so the next one can't show it;
    - a turn that used a tool shows either only when its tokens are more than one call's, so that they surely take in
      the first one;
    - where the agent tells its calls apart (Copilot), the first call alone is read.
 
    Checked against every Codex turn after a pause in one computer's logs (56 of them, 2026-12-23), whose files have
-   each call: all 52 caches still there were seen, and nothing was claimed wrongly.
+   each call: of 52 caches still there 30 were seen, the rest nearly all in chats short of 50K, and none of the four
+   that were gone was taken for kept, though each of those turns had still read the 10K every Codex chat there shares.
 5. **What the provider states** for the agent, its sign-in and its model, from one file of facts with their sources
    and dates ([prompt caches](../reference/prompt-caches.md)). An agent and model have a route there only where the
    agent's own docs or source make the provider certain (an `anthropic/claude-…` id on OpenCode, Kilo or Pi, Claude on

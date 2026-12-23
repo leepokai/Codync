@@ -6,7 +6,12 @@
 
 use codync_agent::events::ModelCall;
 use codync_mem::cache_ttl::Seen;
+use codync_mem::compaction::LARGE;
 use serde_json::Value;
+
+/// The least context whose cache is the chat's own to tell of: a smaller one is mostly what its bot's other chats send
+/// too (instructions and tools), and keep in the cache for it.
+const OWN: u64 = LARGE / 2;
 
 /// A turn of a session, as far as its cache goes.
 #[derive(Clone, Copy)]
@@ -15,7 +20,8 @@ pub(in crate::agent::bot) struct Turn<'a> {
     pub(in crate::agent::bot) usage: &'a Value,
     /// Its first model call, from an agent that tells each.
     pub(in crate::agent::bot) first_call: Option<ModelCall>,
-    /// How long after the session's last turn it began (ms); none on the session's first.
+    /// How long after the session's last turn it began (ms); none on the session's first, and on the first after a
+    /// compaction, whose own call read what the cache had since.
     pub(in crate::agent::bot) pause_ms: Option<i64>,
     /// The context in use before it and after it, in tokens (0: the agent didn't say).
     pub(in crate::agent::bot) before: u64,
@@ -37,8 +43,13 @@ pub(super) struct Counts {
 }
 
 impl Counts {
-    /// `turn`'s; none where its agent has no cache figures, as no figure is no cold read.
+    /// `turn`'s; none where its agent has no cache figures, as no figure is no cold read, and where it sent nothing:
+    /// it was stopped before its first answer.
     pub(super) fn of(turn: &Turn) -> Option<Self> {
+        Self::told(turn).filter(|counts| counts.sent > 0)
+    }
+
+    fn told(turn: &Turn) -> Option<Self> {
         if let Some(ModelCall { input, cached_read: read, cached_write: written, .. }) = turn.first_call {
             return Some(Self { sent: input.max(read + written), read, written, first: true });
         }
@@ -68,10 +79,10 @@ impl Counts {
         if !self.first {
             return None;
         }
-        let missed = self.sent - self.read;
-        // Whatever was sent uncached, over all its calls, is at most half of what was there: the first call read the
-        // rest of it.
-        if turn.before > 0 && missed * 2 <= turn.before && missed <= self.read {
+        // Whatever was sent uncached, over all its calls, is at most a quarter of what was there and sent again: the
+        // first call read the rest of it, more than other chats keep for it.
+        let there = turn.before.min(self.sent);
+        if there >= OWN && (self.sent - self.read) * 4 <= there {
             return Some(Seen::Kept);
         }
         (self.read == 0 && same_prefix && counted).then_some(Seen::Gone)
@@ -103,7 +114,16 @@ mod tests {
     fn a_turn_of_one_call_shows_whether_the_context_was_still_there() {
         assert_eq!(shown(&turn(&usage(1_000, 80_000, 1_000))), Some(Seen::Kept));
         assert_eq!(shown(&turn(&usage(2, 0, 82_000))), Some(Seen::Gone));
-        assert_eq!(shown(&turn(&usage(2_000, 9_800, 70_200))), None, "only what every chat shares was left");
+    }
+
+    #[test]
+    fn what_other_chats_keep_for_it_is_no_cache_of_its_own() {
+        let had = |before: u64, usage: &Value| shown(&Turn { before, ..turn(usage) });
+        assert_eq!(had(80_000, &usage(2_000, 9_800, 70_200)), None, "only the instructions and tools were left");
+        assert_eq!(had(80_000, &usage(2_000, 50_000, 30_000)), None, "a bot with many tools");
+        assert_eq!(had(30_000, &usage(1_000, 29_000, 1_000)), None, "a chat that is little else yet");
+        // Its agent dropped old results in between, so it sent less than was there.
+        assert_eq!(had(200_000, &usage(20_000, 40_000, 20_000)), None);
     }
 
     #[test]
@@ -146,6 +166,7 @@ mod tests {
         let none = json!({"inputTokens": 82_000, "totalTokens": 82_500});
         assert_eq!(shown(&turn(&none)), None, "no cache figures");
         assert_eq!(shown(&turn(&usage(82_000, 0, 0))), None, "zeros from an agent that never counted the cache");
+        assert_eq!(Counts::of(&turn(&usage(0, 0, 0))), None, "stopped before its agent's first answer");
         let cold = usage(2, 0, 82_000);
         let counts = Counts::of(&turn(&cold)).expect("cache figures");
         assert_eq!(counts.show(&turn(&cold), false, true), None, "another prefix is written whatever was left");

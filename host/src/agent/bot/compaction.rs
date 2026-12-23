@@ -316,15 +316,15 @@ impl Actor {
         self.rebase_ended = rebase;
         self.settle_summary(done);
         // The compaction turn itself is no turn of the conversation: its usage says nothing of the cache's TTL.
-        let ttl = match (done, &self.turn_session) {
-            (Ok(answer), Some(sid)) if !compacting && self.in_main_chat() => {
+        let ttl = match &self.turn_session {
+            Some(sid) if !compacting && self.in_main_chat() => {
                 let (sid, c) = (sid.clone(), self.conversation(sid));
-                // The pause before this turn: from the last one's end to this one's start (none on a session's first).
+                // The pause before this turn: from the last one's end to this one's start.
                 let started = self.hub.runtime(&self.id()).started_at;
                 let turn = Turn {
-                    usage: &answer["usage"],
+                    usage: done.as_ref().map_or(&Value::Null, |answer| &answer["usage"]),
                     first_call: self.first_call,
-                    pause_ms: started.filter(|_| c.last_turn != 0).map(|at| at - c.last_turn),
+                    pause_ms: started.filter(|_| c.turns_since > 0).map(|at| at - c.last_turn),
                     before: c.used,
                     after: self.reported_usage(&sid).map_or(c.used, |(used, _)| used),
                     tools: !self.tools.is_empty(),

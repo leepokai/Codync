@@ -414,7 +414,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     nothing read, with the same prefix, lowers `coldAfter` to it. The prefix is a fingerprint of the session's
     instructions, model and options, tool settings and compactions. Only a turn's first model call shows either, and
     agents count a turn's tokens in different ways, so a turn that could be read both ways, or has no cache figures,
-    teaches nothing;
+    teaches nothing. Nor does one in a chat short of 50K (most of what it sends its bot's other chats keep cached too),
+    the first after a compaction, or a cold one after a turn that told nothing of what it sent;
   - what the provider states for the agent, its sign-in and its model
     ([prompt caches](../reference/prompt-caches.md)), looked up each time, so a new release's facts hold at once.
 

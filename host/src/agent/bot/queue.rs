@@ -1875,39 +1875,66 @@ mod turbo_tests {
         Incoming::Update(call.expect("a call of the conversation's"))
     }
 
+    /// A turn in a 150K chat left `minutes` ago, whose agent tells of `calls`: the TTL known before it ends, and after.
+    async fn turn_of(fixture: &mut TurboFixture, minutes: i64, calls: Vec<Incoming>) -> (CacheTtl, CacheTtl) {
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        left(&mut fixture.actor, 150_000, minutes);
+        let lane = fixture.actor.lane.clone();
+        fixture.actor.start_turn(lane, &[], "go on", false, &done_tx).await.expect("the turn starts");
+        for call in calls {
+            fixture.actor.on_incoming(Some(call)).await;
+        }
+        let during = fixture.actor.cache_ttl();
+        finish(fixture, &done_tx, &mut done_rx).await;
+        (during, fixture.actor.cache_ttl())
+    }
+
     #[tokio::test]
     async fn an_agent_that_tells_its_model_calls_is_heard_at_once_and_judged_by_a_turns_first() {
         let mut fixture = Box::pin(rested("model-calls")).await;
-        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
-        let mut calls = async |fixture: &mut TurboFixture, minutes: i64, calls: Vec<Incoming>| {
-            left(&mut fixture.actor, 150_000, minutes);
-            let lane = fixture.actor.lane.clone();
-            fixture.actor.start_turn(lane, &[], "go on", false, &done_tx).await.expect("the turn starts");
-            for call in calls {
-                fixture.actor.on_incoming(Some(call)).await;
-            }
-            let during = fixture.actor.cache_ttl();
-            finish(fixture, &done_tx, &mut done_rx).await;
-            (during, fixture.actor.cache_ttl())
-        };
         let unknown = CacheTtl::unknown();
         assert_eq!(fixture.actor.cache_ttl(), unknown, "nobody says how long this agent's cache lasts");
 
         // Its first call sent the whole chat again, and the next read that: nothing of the chat was left.
         let cold = vec![model_call(9_000, 140_000, None), model_call(149_000, 900, None)];
-        assert_eq!(calls(&mut fixture, 240, cold).await, (unknown, unknown));
+        assert_eq!(turn_of(&mut fixture, 240, cold).await, (unknown, unknown));
         let warm = vec![model_call(149_000, 900, None), model_call(149_000, 0, None)];
-        let two_hours = calls(&mut fixture, 120, warm).await.1;
+        let two_hours = turn_of(&mut fixture, 120, warm).await.1;
         assert_eq!((two_hours.warm_for / 60_000, two_hours.source), (120, Source::Observed));
 
         let hour = CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage);
         let told = vec![model_call(149_000, 900, Some(3_600)), model_call(149_000, 0, None)];
-        assert_eq!(calls(&mut fixture, 180, told).await, (hour, hour), "a call that only reads says nothing new");
+        assert_eq!(turn_of(&mut fixture, 180, told).await, (hour, hour), "a call that only reads says nothing new");
         // Another chat's isn't this one's.
         let Incoming::Update(mut step) = model_call(0, 150_000, Some(300)) else { unreachable!() };
         step.session = Some("step".into());
         fixture.actor.on_incoming(Some(Incoming::Update(step))).await;
         assert_eq!(fixture.actor.cache_ttl(), hour);
+    }
+
+    #[tokio::test]
+    async fn a_pause_says_how_long_the_cache_lasts_only_where_the_model_was_surely_last_called_before_it() {
+        let mut fixture = Box::pin(rested("unsure-pause")).await;
+        let (warm, cold) = (|| vec![model_call(149_000, 900, None)], || vec![model_call(0, 150_000, None)]);
+        let bounds = |(_, ttl): (CacheTtl, CacheTtl)| (ttl.warm_for / 60_000, ttl.cold_after.map(|ms| ms / 60_000));
+        assert_eq!(bounds(turn_of(&mut fixture, 2, warm()).await), (5, None));
+
+        // Stopped before its agent's first answer, or failed: whether the model was called isn't known.
+        assert_eq!(bounds(turn_of(&mut fixture, 60, Vec::new()).await), (5, None));
+        assert_eq!(bounds(turn_of(&mut fixture, 20, cold()).await), (5, None), "gone, nobody knows since when");
+        assert_eq!(bounds(turn_of(&mut fixture, 20, cold()).await), (5, Some(20)));
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        let lane = fixture.actor.lane.clone();
+        fixture.actor.start_turn(lane, &[], "go on", false, &done_tx).await.expect("the turn starts");
+        fixture.actor.joined_failure = Some(anyhow::anyhow!("the provider didn't answer"));
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        assert_eq!(bounds(turn_of(&mut fixture, 10, cold()).await), (5, Some(20)));
+        assert_eq!(bounds(turn_of(&mut fixture, 10, cold()).await), (5, Some(10)));
+
+        // A compaction reads the cache itself, after the last turn did.
+        fixture.actor.compacted(SID, "own", None);
+        assert_eq!(bounds(turn_of(&mut fixture, 180, warm()).await), (5, Some(10)));
+        assert_eq!(bounds(turn_of(&mut fixture, 90, warm()).await), (90, Some(90)));
     }
 
     /// A session's first turn, whose answer said `usage`.

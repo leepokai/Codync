@@ -87,16 +87,20 @@ pub(super) async fn take(hub: Arc<Hub>, page: String, token: u64, mut due: Due) 
             Err(error)
         }
     };
-    hub.rounds.done(&page, token);
-    if let Err(error) = ran {
-        if !hub.routines.stopping() {
-            never_ran(&hub, &page, &due, &error);
-        }
-    } else if let Some(question) = &due.question {
-        // Nothing may be left of what the turn was for: its question doesn't wait for it.
-        ask::work_over(&hub, question, None);
+    over(&hub, &page, token, &due, ran);
+}
+
+/// Turn `token` on `page`, which `due` stood for, is over, or never ran.
+pub(super) fn over(hub: &Hub, page: &str, token: u64, due: &Due, ran: Result<()>) {
+    let unsaid = hub.rounds.done(page, token);
+    match (ran, &due.question) {
+        (Err(_), _) if hub.routines.stopping() => {}
+        (Err(error), _) => never_ran(hub, page, due, &error),
+        // Nothing was left of what it was for ([`Ready::Over`]): its question doesn't wait for it.
+        (Ok(()), Some(question)) if unsaid => ask::work_over(hub, question, None),
+        (Ok(()), _) => {}
     }
-    settle::settle(&hub, &page);
+    settle::settle(hub, page);
 }
 
 /// Hands the turn to the fork `due`'s side has on `page`, which it starts when there is none.
@@ -138,7 +142,7 @@ pub(super) fn let_go(hub: &Hub, page: &str, side: &str, why: &Cause, question: O
 }
 
 /// Answers `side`'s fork on `page` won't read go to its chat.
-fn home_with_answers(hub: &Hub, page: &str, side: &str, question: Option<&str>) {
+pub(super) fn home_with_answers(hub: &Hub, page: &str, side: &str, question: Option<&str>) {
     let open = ask::open_questions(hub);
     let unread = ask::to_read(&hub.rounds.locked(), &open, side, page, question);
     for question in unread.iter().filter(|q| !q.waits()) {
@@ -425,12 +429,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
 
     match saved {
         Ok(Some(question)) if !question.waits() => ask::over(hub, &question),
-        // Said once: it is under way, or was before.
-        Ok(Some(question))
-            if matches!(fate, Some(Fate::UnderWay)) && !question.under_way.as_ref().is_some_and(|u| u.told) =>
-        {
-            ask::tell(hub, &question);
-        }
+        Ok(Some(question)) if matches!(fate, Some(Fate::UnderWay)) => ask::left_to_wait(hub, &question),
         Ok(_) => {}
         Err(error) => {
             crate::analytics::errors::host_error!(hub, "couldn't note how a side's turn ended", error: &error, page);

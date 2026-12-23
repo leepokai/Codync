@@ -393,7 +393,7 @@ fn take_in(
     node.set_network_name(Some(saved.name.clone()));
     let (id, name, connector) = (saved.id.clone(), saved.name.clone(), saved.connector.clone());
     let slot = Slot { id, name, connector, node: Arc::new(node) };
-    let left = crate::chat::team::remote::left(hub, &slot.id);
+    let left = crate::chat::team::remote::left(hub, &slot);
     hub.network.slots.locked().push(slot.clone());
     tokio::spawn(watch(hub.clone(), slot.id.clone(), slot.node.changes()));
     publish(hub);

@@ -17,8 +17,8 @@ thread or somebody outside. An answer that is held never reaches a private chat
 | `failed` | With a reason: `stopped` (the user did, or deleted either side), `error`, `notStarted`, `restart` (cut off twice), `gone` (deleted by the time a host starts), `closed` (the user closed that way), `over` (the asked thread's task ended), `expired`, `refused`, and `lost`, which no path should leave |
 
 **A question asked for a question.** When the turn that answers asks somebody else, that question is for the first one,
-and the first waits for it. The fork that asked gets one turn once everyone it asked has answered or failed, however
-many that were. So a circle resolves:
+and the first waits for it. The fork that asked gets one turn once nobody it asked has a turn left, however many that
+were: each has answered, failed, or only waits for the work below. So a circle resolves:
 
 ```text
 Ada asks Bo ─▶ Bo asks Cy ─▶ Cy asks Ada ─▶ Ada asks Bo again
@@ -31,7 +31,8 @@ a turn left. The question stays `waiting`, a fork that asked gets one turn with 
 the round settles. What comes back opens a round, the fork that handed it out answers there, and that answer goes to
 whoever asked. A report its fork has nothing to add to answers with its own words.
 
-- A computer that is away and a coding agent's session, which reads its mail by itself, are the same: no turn left.
+- A computer that is away, or hasn't answered within a day, and a coding agent's session, which reads its mail by
+  itself, are the same: no turn left. After a week without an answer the question ends as `expired`.
 - A chat, a thread, an outside party and another computer hear only the final answer.
 - A thread that asks its own bot (`coordinator`) gets the bot's word as its turn ends, not the work that word led to.
 - What a fork says with `send_message` to whoever asked, without naming the question, while something it started still

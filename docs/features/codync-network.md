@@ -279,7 +279,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   session answers with `send_message` and `replyTo` = that id: an answer letter (`meta` completed) that ends the
   sender's request, which that computer takes since it asked; `send_message` says `delivered`, or `queued` when the
   other computer is away or slow. A session may never answer, so a request to one (an agent that computer doesn't
-  offer as a Codync bot) doesn't hold one of the asker's 16 slots for requests waiting to start. Such a request (from a bot or a session) stops waiting after a week, as failed. An answer to a session's own request
+  offer as a Codync bot) doesn't hold one of the asker's 16 slots for requests waiting to start. A request to one, or to another computer, stops waiting after a week, as failed. An answer to a session's own request
   always gets in.
 - **Bots**: a bot's `list_bots` lists the sessions here too, and its `send_message` to a session's address leaves a
   letter under the request's id, from the bot's id, which no rename or restart changes (`remote::to_local_session`); the request

@@ -4,6 +4,7 @@
 use super::restart::take_up;
 use super::*;
 use crate::access::Level;
+use crate::agent::bot::Cmd;
 use crate::chat::calls::context::tests::{bot, hub};
 use crate::chat::group::{GroupTurn, HISTORY_LINES};
 use crate::chat::team::conversation::Side;
@@ -42,6 +43,11 @@ fn setup(hub: &Hub, id: &str) -> BotConfig {
     hub.store.bot(id).unwrap().unwrap().config
 }
 
+/// What carries a question to another computer.
+fn letter() -> Letter {
+    Letter { signed: "asker".into(), session: None, until: i64::MAX }
+}
+
 /// The page of this computer's `a` and `b`.
 fn page_of(hub: &Hub, a: &str, b: &str) -> String {
     conversation::between(hub, &setup(hub, a), Side::Bot(&setup(hub, b))).unwrap().id
@@ -64,14 +70,33 @@ impl Talk {
     }
 
     fn tries(&self, id: &str, from: &str, to: &str, with: &With<'_>) -> anyhow::Result<Question> {
-        let page = page_of(&self.hub, from, to);
-        let (asker, recipient) = (setup(&self.hub, from), setup(&self.hub, to));
+        self.puts(id, from, Side::Bot(&setup(&self.hub, to)), with, None)
+    }
+
+    /// `from` asks Rev, a bot on another computer, under `id`; its letter is on its way.
+    fn writes(&self, id: &str, from: &str, with: &With<'_>) -> Question {
+        let rule =
+            PeerRule::Computer { network: "n".into(), computer: "laptop".into(), agent: "rev".into(), cloud: None };
+        let rev = Side::Peer { id: "rev@laptop", name: "Rev on laptop", rule: &rule };
+        self.puts(id, from, rev, with, Some(letter())).unwrap()
+    }
+
+    fn puts(
+        &self,
+        id: &str,
+        from: &str,
+        to: Side<'_>,
+        with: &With<'_>,
+        letter: Option<Letter>,
+    ) -> anyhow::Result<Question> {
+        let asker = setup(&self.hub, from);
+        let page = conversation::between(&self.hub, &asker, to).unwrap().id;
         let what = Ask {
             id,
             page: &page,
             from: Side::Bot(&asker),
-            to: Side::Bot(&recipient),
-            name: &recipient.name,
+            to,
+            name: to.name(),
             text: id,
             via: with.via.unwrap_or(Via::ToBot),
             lead: Some(Lead::Words { prompt: format!("ASKED {id}") }),
@@ -81,7 +106,7 @@ impl Talk {
             hops: 1,
             level: with.level.unwrap_or(Access::Allow),
             waiter: None,
-            letter: None,
+            letter,
             cap: None,
         };
         ask(&self.hub, &what)
@@ -159,6 +184,14 @@ impl Talk {
         ended(&self.hub, side, turn, &result, left);
     }
 
+    /// The next turn due on `page` finds nothing left of what it was for.
+    fn passes_over(&self, page: &str) {
+        let (token, due) = self.hub.rounds.next(page).expect("a turn is due");
+        let (mut turn, _) = Turn::new(due.why.clone(), due.question.clone(), token).on(page, 0);
+        assert_eq!(ready(&self.hub, &mut turn, &due.side, true).unwrap(), Ready::Over);
+        turn::over(&self.hub, page, token, &due, Ok(()));
+    }
+
     /// The next turn due on `page` runs from start to end ([`Self::ends`]): whose it was, and its prompt.
     fn runs(&self, page: &str, says: Result<Option<&str>, &str>) -> (String, String) {
         let (side, turn) = self.begins(page);
@@ -191,7 +224,7 @@ impl Talk {
         kept.iter().map(read).collect()
     }
 
-    /// `bot`'s box has the one task `id`, handed out for `question`: a thread is at it, or it came back with `came`.
+    /// `bot`'s box has the task `id`, handed out for `question`: a thread is at it, or it came back with `came`.
     fn works(&self, bot: &str, id: &str, question: Option<&str>, came: Option<Result<&str, &str>>) {
         let mut task = json!({
             "id": id, "title": "Build", "brief": "x", "status": "working", "order": 1, "createdAt": 0, "startedAt": 1,
@@ -201,7 +234,11 @@ impl Talk {
             task["status"] = "done".into();
             task["report"] = json!({"task": id, "title": "Build", "outcome": came, "hops": 1});
         }
-        self.hub.store.kv_set(&format!("work.{bot}"), &json!([task]).to_string()).unwrap();
+        let key = format!("work.{bot}");
+        let mut tasks: Vec<Value> = self.hub.store.kv_get_json(&key).unwrap_or_default();
+        tasks.retain(|other| other["id"] != id);
+        tasks.push(task);
+        self.hub.store.kv_set_json(&key, &tasks).unwrap();
     }
 
     /// What `bot`'s task `id` came to is due on `page`, where it handed it out for `question`.
@@ -475,29 +512,7 @@ async fn what_an_agent_left_running_is_part_of_its_turn() {
 #[tokio::test]
 async fn a_computer_that_is_away_holds_no_round() {
     let talk = Talk::new();
-    let rule = PeerRule::Computer { network: "n".into(), computer: "laptop".into(), agent: "rev".into(), cloud: None };
-    let rev = Side::Peer { id: "rev@laptop", name: "Rev on laptop", rule: &rule };
-    let ada = setup(&talk.hub, "a");
-    let page = conversation::between(&talk.hub, &ada, rev).unwrap().id;
-    let what = Ask {
-        id: "q",
-        page: &page,
-        from: Side::Bot(&ada),
-        to: rev,
-        name: "Rev on laptop",
-        text: "look",
-        via: Via::ToBot,
-        lead: None,
-        back: Back::Bot { bot: "a".to_owned() },
-        place: None,
-        serves: None,
-        hops: 1,
-        level: Access::Allow,
-        waiter: None,
-        letter: Some(Letter { session: None, until: None }),
-        cap: None,
-    };
-    ask(&talk.hub, &what).unwrap();
+    let page = talk.writes("q", "a", &With::default()).page;
     assert!(talk.due(&page).is_empty(), "no fork here answers it");
     assert!(!talk.settles(&page), "that computer does");
     assert!(took(&talk.hub, "q", true));
@@ -507,6 +522,143 @@ async fn a_computer_that_is_away_holds_no_round() {
     // No rule here lets that computer further than Ask, and Ada's chat is never held: her fork reads it.
     assert_eq!((talk.round(&page).n, talk.round(&page).level), (2, Access::Ask));
     assert_eq!(talk.due(&page), ["a Answers"]);
+}
+
+/// Bo's fork asks Cy and a bot on another computer at once, and Cy answers while that letter is still on its way. It
+/// reads the answer once the letter has to wait or can't go, not whenever the other computer is back.
+#[tokio::test]
+async fn an_answer_waits_for_no_letter_that_cant_arrive_now() {
+    for (refused_there, turn_over) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("refused: {refused_there}, the turn that asked is over: {turn_over}");
+        let talk = Talk::new();
+        let (ab, bc) = (&talk.page, page_of(&talk.hub, "b", "c"));
+        talk.asks("q", "a", "b", &With::default());
+        let (side, turn) = talk.begins(ab);
+        talk.asks("colour", "b", "c", &With::from(ab, Some("q")));
+        talk.writes("size", "b", &With::from(ab, Some("q")));
+        talk.runs(&bc, Ok(Some("Blue.")));
+        assert!(talk.due(ab).is_empty(), "{case}: the letter may still arrive");
+        let ends = || talk.ends(&side, &turn, Ok(Some("I asked them.")), false);
+        if turn_over {
+            ends();
+        }
+        if refused_there {
+            refused(&talk.hub, "size", &anyhow!("it takes no letters"));
+        } else {
+            assert!(took(&talk.hub, "size", true), "{case}");
+        }
+        if !turn_over {
+            ends();
+        }
+        assert_eq!(talk.due(ab), ["b Answers"], "{case}");
+        let (_, prompt) = talk.runs(ab, Ok(Some("Blue.")));
+        assert!(prompt.contains("Blue."), "{case}: {prompt}");
+        assert_eq!(talk.question("q").waits(), !refused_there, "{case}");
+        assert!(talk.settles(ab), "{case}");
+    }
+}
+
+/// The same when the other one asked is only back to waiting for work, which the fork was told of before: after a turn,
+/// or one that found nothing left of what it was for.
+#[tokio::test]
+async fn an_answer_waits_for_nobody_who_has_only_work_left() {
+    for runs in [true, false] {
+        let talk = Talk::new();
+        let (ab, bc, bd) = (&talk.page, page_of(&talk.hub, "b", "c"), page_of(&talk.hub, "b", "d"));
+        talk.asks("q", "a", "b", &With::default());
+        let (side, turn) = talk.begins(ab);
+        talk.asks("size", "b", "d", &With::from(ab, Some("q")));
+        talk.ends(&side, &turn, Ok(Some("I asked Dee.")), false);
+        let (side, turn) = talk.begins(&bd);
+        talk.works("d", "height", Some("size"), None);
+        talk.works("d", "width", Some("size"), None);
+        talk.ends(&side, &turn, Ok(Some("I'm measuring it.")), false);
+        let (side, turn) = talk.begins(ab);
+        assert!(turn.prompt.contains("I'm measuring it."), "{}", turn.prompt);
+        talk.asks("colour", "b", "c", &With::from(ab, Some("q")));
+        talk.ends(&side, &turn, Ok(Some("Dee is measuring it.")), false);
+
+        talk.works("d", "height", Some("size"), Some(Ok("3 m high.")));
+        talk.reports("d", &bd, "height", Some("size"));
+        talk.runs(&bc, Ok(Some("Blue.")));
+        assert!(talk.due(ab).is_empty(), "Dee has a turn that may answer it");
+        if runs {
+            talk.runs(&bd, Ok(Some("The width is to come.")));
+        } else {
+            // Its thread was taken up again, and its report with it.
+            talk.works("d", "height", Some("size"), None);
+            talk.passes_over(&bd);
+        }
+        assert_eq!(talk.due(ab), ["b Answers"], "its turn ran: {runs}");
+        let (_, prompt) = talk.runs(ab, Ok(Some("Blue.")));
+        assert!(prompt.contains("Blue."), "{prompt}");
+        assert!([ab, &bc, &bd].iter().all(|page| talk.settles(page)));
+    }
+}
+
+/// Ada's fork asks Bo and Dee for what Cy asked; Bo's asks another computer in turn. Dee answered while that letter was
+/// on its way: once it has to wait, nobody has a turn left for Bo's part either.
+#[tokio::test]
+async fn an_answer_waits_for_nobody_whose_own_question_has_to_wait() {
+    let talk = Talk::new();
+    let (ab, ac, ad) = (&talk.page, page_of(&talk.hub, "a", "c"), page_of(&talk.hub, "a", "d"));
+    talk.asks("first", "c", "a", &With::default());
+    let (side, turn) = talk.begins(&ac);
+    talk.asks("colour", "a", "b", &With::from(&ac, Some("first")));
+    talk.asks("size", "a", "d", &With::from(&ac, Some("first")));
+    talk.ends(&side, &turn, Ok(Some("I asked them.")), false);
+    let (side, turn) = talk.begins(ab);
+    talk.writes("far", "b", &With::from(ab, Some("colour")));
+    talk.ends(&side, &turn, Ok(Some("I asked Rev.")), false);
+    talk.runs(&ad, Ok(Some("3 m.")));
+    assert!(talk.due(&ac).is_empty(), "the letter may still arrive");
+
+    assert!(took(&talk.hub, "far", true));
+    assert_eq!(talk.due(&ac), ["a Answers"]);
+    let (_, prompt) = talk.runs(&ac, Ok(Some("3 m; the colour is to come.")));
+    for told in ["3 m.", "Bo is still at work on", "I asked Rev."] {
+        assert!(prompt.contains(told), "{told}: {prompt}");
+    }
+    assert!([ab, &ac, &ad].iter().all(|page| talk.settles(page)));
+}
+
+/// Rev's computer has what Bo's fork asked and says nothing for a day: Bo hears that Rev is still at it, no round stays
+/// open for it, and its answer opens the next one.
+#[tokio::test]
+async fn an_answer_another_computer_takes_over_a_day_for_keeps_nobody_waiting() {
+    let talk = Talk::new();
+    let ab = &talk.page;
+    talk.asks("q", "a", "b", &With::default());
+    let (side, turn) = talk.begins(ab);
+    let page = talk.writes("size", "b", &With::from(ab, Some("q"))).page;
+    assert!(took(&talk.hub, "size", false));
+    talk.ends(&side, &turn, Ok(Some("I asked Rev.")), false);
+    assert!(talk.due(ab).is_empty() && !talk.settles(ab), "Rev has a turn to take");
+    takes_long(&talk.hub, &talk.question("size"));
+    takes_long(&talk.hub, &talk.question("size"));
+    let (_, prompt) = talk.runs(ab, Ok(Some("Rev is measuring it.")));
+    assert!(prompt.contains("Rev on laptop is still at work on"), "{prompt}");
+    assert!([ab, &page].iter().all(|page| talk.settles(page)));
+    assert!(talk.question("q").waits() && talk.question("size").waits());
+    let answer = End::Answered { text: "3 m.".into(), held: Access::Allow, shown: false };
+    assert!(end(&talk.hub, "size", &answer));
+    assert_eq!((talk.due(ab), talk.round(ab).n), (vec!["b Answers".to_owned()], 2));
+}
+
+#[tokio::test]
+async fn a_question_ends_once_the_last_letter_sent_for_it_cant_go() {
+    let talk = Talk::new();
+    let ab = &talk.page;
+    talk.asks("q", "a", "b", &With::default());
+    let (side, turn) = talk.begins(ab);
+    talk.writes("size", "b", &With::from(ab, Some("q")));
+    talk.ends(&side, &turn, Ok(Some("It's blue. I asked Rev for the size.")), false);
+    assert!(talk.question("q").waits());
+    let mut home = talk.hub.attach_bot_for_test("a");
+    refused(&talk.hub, "size", &anyhow!("it takes no letters"));
+    assert_eq!(talk.question("q").state, State::Answered);
+    let Ok(Cmd::BotReply(answer)) = home.try_recv() else { panic!("Ada's chat hears it") };
+    assert!(answer.words().ends_with("It's blue. I asked Rev for the size."), "{}", answer.words());
 }
 
 #[tokio::test]
@@ -598,7 +750,7 @@ async fn a_chat_that_asked_hears_a_held_answer_once_whatever_becomes_of_its_fork
         assert!(talk.question("which colour?").heard);
         talk
     };
-    let as_it_came: [(&str, Read); 3] = [
+    let as_it_came: [(&str, Read); 4] = [
         ("its fork hands on nothing", |talk| {
             talk.runs(&talk.page, Ok(Some("Fine.")));
         }),
@@ -609,6 +761,7 @@ async fn a_chat_that_asked_hears_a_held_answer_once_whatever_becomes_of_its_fork
             let (side, _, turn) = talk.takes_up(&talk.page);
             talk.ends(&side, &turn, Err("no such agent"), false);
         }),
+        ("the user stops the page first", |talk| stop(&talk.hub, &talk.page)),
     ];
     for (case, read) in as_it_came {
         let talk = read_by(read);
@@ -843,6 +996,33 @@ async fn stop_ends_what_waits_there_and_leaves_an_unread_answer_where_it_was_giv
     talk.ends(&side, &turn, Err("cancelled"), false);
     assert_eq!(talk.question("running").reason, Some(Reason::Stopped));
     assert!(talk.settles(page));
+}
+
+#[tokio::test]
+async fn what_was_asked_from_a_page_the_user_stopped_holds_up_nothing_asked_later() {
+    let talk = Talk::new();
+    let (ab, bc, bd) = (&talk.page, page_of(&talk.hub, "b", "c"), page_of(&talk.hub, "b", "d"));
+    let row = conversation::get(&talk.hub.store, ab).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Bo what size is it?"})).unwrap();
+    let (side, turn) = talk.begins(ab);
+    talk.asks("size", "b", "d", &With::from(ab, None));
+    stop(&talk.hub, ab);
+    talk.ends(&side, &turn, Err("cancelled"), false);
+    assert!(talk.question("size").waits(), "Dee is asked on another page, which goes on");
+
+    user_says(&talk.hub, &row, &json!({"text": "@Bo what colour, then?"})).unwrap();
+    let (side, turn) = talk.begins(ab);
+    talk.asks("colour", "b", "c", &With::from(ab, None));
+    talk.ends(&side, &turn, Ok(Some("I asked Cy.")), false);
+    talk.runs(&bc, Ok(Some("Blue.")));
+    assert_eq!(talk.due(ab), ["b Answers"], "it waits for nothing the stopped talk wanted");
+    let (_, prompt) = talk.runs(ab, Ok(Some("Blue.")));
+    assert!(prompt.contains("Blue.") && !prompt.contains("size"), "{prompt}");
+    talk.runs(&bd, Ok(Some("3 m.")));
+    assert!(talk.due(ab).is_empty(), "the answer stays where it was given");
+    let size = talk.question("size");
+    assert_eq!((size.state, size.heard), (State::Answered, true));
+    assert!([ab, &bc, &bd].iter().all(|page| talk.settles(page)));
 }
 
 /// A Stop may overtake a turn on its way to its fork: the round it was part of is gone as it would begin.
@@ -1133,6 +1313,26 @@ async fn the_next_host_takes_up_unread_answers_unread_words_and_what_ran_in_the_
     assert_eq!(talk.question("q").state, State::Answered);
 }
 
+/// Bo's fork asked Cy, whose thread is at it, and the last host stopped before the turn that was to tell Bo so.
+#[tokio::test]
+async fn the_next_host_says_once_that_only_work_is_left() {
+    let talk = Talk::new();
+    let (ab, bc) = (&talk.page, page_of(&talk.hub, "b", "c"));
+    talk.asks("q", "a", "b", &With::default());
+    let (side, turn) = talk.begins(ab);
+    talk.asks("size", "b", "c", &With::from(ab, Some("q")));
+    talk.ends(&side, &turn, Ok(Some("I asked Cy.")), false);
+    let (side, turn) = talk.begins(&bc);
+    talk.works("c", "height", Some("size"), None);
+    talk.ends(&side, &turn, Ok(Some("I'm measuring it.")), false);
+    assert_eq!(talk.due(ab), ["b Answers"]);
+    talk.restarts();
+    assert_eq!(talk.due(ab), ["b Answers"]);
+    assert!(talk.runs(ab, Ok(Some("Cy is measuring it."))).1.contains("I'm measuring it."));
+    talk.restarts();
+    assert!(talk.due(ab).is_empty(), "it heard so");
+}
+
 #[tokio::test]
 async fn a_question_nothing_is_left_to_come_for_ends_and_one_under_way_stays() {
     let talk = Talk::new();
@@ -1143,7 +1343,7 @@ async fn a_question_nothing_is_left_to_come_for_ends_and_one_under_way_stays() {
     talk.works("b", "task", Some("works"), None);
     put(&talk.hub, Question::for_test("works", "b"), |q| (q.page, q.begun) = (page.clone(), true));
     put(&talk.hub, Question::for_test("away", "rev@laptop"), |q| {
-        q.letter = Some(Letter { session: None, until: None });
+        q.letter = Some(letter());
         q.under_way = Some(UnderWay::default());
         q.asked_at = crate::store::now_ms();
     });
@@ -1218,39 +1418,6 @@ async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_lines() {
     }
 }
 
-/// A fork is one of its bot's own chat at every level: it may answer from it, held or not.
-#[tokio::test]
-async fn a_fork_may_answer_from_the_users_chat_at_every_level() {
-    for level in [Access::Allow, Access::Ask] {
-        let talk = Talk::new();
-        talk.asks("q", "a", "b", &With { level: Some(level), ..With::default() });
-        let (_, prompt) = talk.runs(&talk.page, Ok(None));
-        assert!(prompt.contains("You may answer from what you know of your own chat with the user"), "{prompt}");
-    }
-}
-
-/// A turn on `page` on the user's words there, for whichever side takes it up.
-pub fn on_users_words(page: &str) -> GroupTurn {
-    Turn::new(Cause::User, None, 0).on(page, 0).0
-}
-
-/// A question thread `thread` asked bot `a` waits, under `id`, for its answer.
-pub fn put_waiting(hub: &Hub, id: &str, thread: &str) {
-    put(hub, Question::for_test(id, "a"), |question| {
-        thread.clone_into(&mut question.asker);
-        question.waiter = Some(thread.to_owned());
-    });
-}
-
-/// Somebody asked `recipient` something at `asked_at` (ms), under `id`.
-pub fn put_asked(hub: &Hub, id: &str, recipient: &str, asked_at: i64) {
-    put(hub, Question::for_test(id, recipient), |question| question.asked_at = asked_at);
-}
-
-fn put(hub: &Hub, mut question: Question, edit: impl FnOnce(&mut Question)) {
-    edit(&mut question);
-    hub.change_rounds(|c| c.save(&question)).expect("saved");
-}
 /// Nor does a record of an earlier round say what the other side asked or handed on there, or how it named that.
 #[tokio::test]
 async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_words_in_a_record() {
@@ -1286,3 +1453,36 @@ async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_words_in_a_r
     }
 }
 
+/// A fork is one of its bot's own chat at every level: it may answer from it, held or not.
+#[tokio::test]
+async fn a_fork_may_answer_from_the_users_chat_at_every_level() {
+    for level in [Access::Allow, Access::Ask] {
+        let talk = Talk::new();
+        talk.asks("q", "a", "b", &With { level: Some(level), ..With::default() });
+        let (_, prompt) = talk.runs(&talk.page, Ok(None));
+        assert!(prompt.contains("You may answer from what you know of your own chat with the user"), "{prompt}");
+    }
+}
+
+/// A turn on `page` on the user's words there, for whichever side takes it up.
+pub fn on_users_words(page: &str) -> GroupTurn {
+    Turn::new(Cause::User, None, 0).on(page, 0).0
+}
+
+/// A question thread `thread` asked bot `a` waits, under `id`, for its answer.
+pub fn put_waiting(hub: &Hub, id: &str, thread: &str) {
+    put(hub, Question::for_test(id, "a"), |question| {
+        thread.clone_into(&mut question.asker);
+        question.waiter = Some(thread.to_owned());
+    });
+}
+
+/// Somebody asked `recipient` something at `asked_at` (ms), under `id`.
+pub fn put_asked(hub: &Hub, id: &str, recipient: &str, asked_at: i64) {
+    put(hub, Question::for_test(id, recipient), |question| question.asked_at = asked_at);
+}
+
+fn put(hub: &Hub, mut question: Question, edit: impl FnOnce(&mut Question)) {
+    edit(&mut question);
+    hub.change_rounds(|c| c.save(&question)).expect("saved");
+}

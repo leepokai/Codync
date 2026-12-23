@@ -55,7 +55,7 @@ proves them first):
 | Any agent at all on a crash | no record is written; the shim stops the agent | design |
 | A kept turn the user had asked to stop, or was rewinding: the next host forgets the stop, and the rewind's reply is dropped | `leave_turn` has no tie for `stop_requested`, `cancel_deadline`, `rewinding` | `handoff_e2e`; fixed in phase 0 (a rewind stops the turn, so it is the same tie) |
 | A network rule's ceiling over an idle agent's later work: after the restart, its requests are answered under the bot's own mode | `idle_tie` doesn't check `ceilings.holds()`; the ceiling is memory | unit test; tied in phase 0 (`Tie::Ceiling`) until phase 4 persists ceilings |
-| Mail for a peer that is away (codync-network outbox, 24 h letters), dedupe of letters taken, `asked` | all in `crates/network` `Node` memory | code |
+| Mail for a peer that is away (codync-network outbox, 24 h letters), dedupe of letters taken | all in `crates/network` `Node` memory; bots' questions and answers go again since 2.66.0 | code |
 | Remote-request waits, cloud-assistant replies, request budgets | `chat/team/remote.rs`, `assistant/replies.rs`, `requests.rs` memory | code |
 | Memory write credit for the turn (`chat/memory/turns.rs`: "a host restart forgets turns") | memory | code |
 | Per-session context usage, `reports_compaction`, `codex_home`, sessions other than the kept one | not in `Kept` | code |

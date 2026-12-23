@@ -13,8 +13,9 @@ run:
 | A side's turn whose agent ran on in its [shim](../../architecture/agent-shim.md) | Takes it over with its agent, for an outside party's question too. One the rules now hold lower than its agent runs is cut off instead |
 | A side's turn that was cut off (without a shim, as on Windows, or after a crash took both) | Has it go on once in its session, told of the restart. It ends as "Interrupted by host restart" the second time, and when its session is gone |
 | What an agent had left running in the background | Asks it once what became of it: that may have stopped with the agent |
-| Answers whoever asked hadn't read, reports, follow-ups | Hands them on again, never twice |
-| A letter that waited for a computer that is away | Sends it again under the question's id, for a day at most |
+| What whoever asked hadn't read (an answer, or that only work is left), reports, follow-ups | Hands them on again, never twice |
+| A letter that waited for a computer that is away | Sends the same letter again (its id, and the name it was signed with), for a day at most |
+| A question another computer has | Takes its answer when it comes, past a rule made since, under the name that asked |
 | A conclusion its home hadn't read | Hands it on |
 
 - No page runs before every side that was left running was taken over or let go.

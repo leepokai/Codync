@@ -278,6 +278,46 @@ mod tests {
         assert_eq!(delivered_hops, Some(3), "an immediately woken reader must retain the reply chain");
     }
 
+    /// The app was started again while its question waited, its agent goes by another name by now and the user closed the
+    /// way in: the answer comes all the same, at `ask`. Nothing else from there does.
+    #[tokio::test]
+    async fn an_answer_to_a_letter_sent_before_a_restart_still_comes_in() {
+        use crate::rules::Rule;
+        let root = std::env::temp_dir().join(format!("codync-network-restart-{}", wire::random_hex(8)));
+        let desk = async || Node::start(&root.join("desk"), &Connector::Private).await;
+        let (before, _) = desk().await.expect("start desk");
+        before.create("desk").expect("create");
+        before.set_agents([agent("lead")]);
+        let (laptop, mut asked) = Node::start(&root.join("laptop"), &Connector::Private).await.expect("start laptop");
+        laptop.set_agents([agent("reviewer")]);
+        laptop.join(&before.invite().expect("invite"), "laptop").await.expect("join");
+        before.peers().await.expect("hear laptop");
+        let to = before.resolve("reviewer@laptop").expect("offered");
+        let question = Letter::new("lead", to, "ready?");
+        let id = question.id.clone();
+        assert_eq!(before.send(question).await.expect("asked"), Sent::Delivered);
+        asked.recv().await.expect("the laptop's app takes it");
+        before.shutdown().await;
+
+        let (after, mut inbox) = desk().await.expect("start desk again");
+        after.set_rules(vec![Rule::new(Access::Deny, "*@laptop", "*").expect("a rule")]).expect("rules");
+        after.still_asks(&id, "lead", "laptop");
+        after.set_agents([agent("boss")]);
+        after.peers().await.expect("hear laptop");
+        let lead = || "lead@desk".parse().expect("an address");
+        laptop.send(Letter::new("reviewer", lead(), "hi")).await.expect_err("a letter of its own");
+        let other = Letter::new("reviewer", lead(), "Yes.").reply_to("another question");
+        laptop.send(other).await.expect_err("nobody here asked that");
+        let answer = Letter::new("reviewer", lead(), "Yes.").reply_to(id);
+        assert_eq!(laptop.send(answer).await.expect("an answer"), Sent::Delivered);
+        let taken = inbox.recv().await.expect("the app takes it");
+        assert_eq!((taken.body.as_str(), taken.access), ("Yes.", Access::Ask));
+        for node in [&after, &laptop] {
+            node.shutdown().await;
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[tokio::test]
     async fn a_mailbox_takes_letters_only_where_a_rule_allows_them() {
         use crate::rules::Rule;

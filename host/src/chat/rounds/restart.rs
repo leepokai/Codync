@@ -1,8 +1,8 @@
 //! What the last host left of the rounds, taken up as this one starts ([`restore`]). A turn its agent's shim ran on with
 //! is taken over by its fork's actor first (`turn::taken_over`); one that was cut off goes on once in its session, told
-//! of the restart. What hadn't started is asked again, answers nobody read go to whoever asked, and the user's
-//! words nobody read get their turn. Whatever then has nothing left to come ends, so nobody waits for good: the same
-//! look ([`sweep`]) runs with the watchdog's.
+//! of the restart. What hadn't started is asked again, what nobody read (an answer, or that only work is left) goes to
+//! whoever asked, and the user's words nobody read get their turn. Whatever then has nothing left to come ends, so
+//! nobody waits for good: the same look ([`sweep`]) runs with the watchdog's.
 
 use super::ask::{self, End};
 use super::{Coming, Due, Left, go, settle, turn};
@@ -60,10 +60,19 @@ pub(super) fn take_up(hub: &Arc<Hub>) -> Result<()> {
         }
         unread_words(hub, round)?;
     }
-    for question in &open {
-        if question.waits() && !question.begun {
-            ask_again(hub, question);
-        } else if !question.waits() && !matches!(question.back, Back::Computer { .. }) {
+    let (unasked, begun): (Vec<_>, Vec<_>) = open.iter().partition(|q| q.waits() && !q.begun);
+    for question in unasked {
+        ask_again(hub, question);
+    }
+    // Whoever asked hears once nobody has a turn left for any of it, which is known by now.
+    for question in begun {
+        let news = if question.waits() {
+            // That only work is left, where the turn that was to hear so never began.
+            question.under_way.as_ref().is_some_and(|so_far| !so_far.told)
+        } else {
+            !matches!(question.back, Back::Computer { .. })
+        };
+        if news {
             ask::tell(hub, question);
         }
     }

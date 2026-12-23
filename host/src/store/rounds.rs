@@ -274,7 +274,7 @@ pub struct Question {
     pub answer: Option<String>,
     #[serde(default)]
     pub held: Access,
-    /// Whoever asked heard how it ended.
+    /// Whoever asked heard how it ended, or won't: the user stopped the talk it was asked in.
     #[serde(default)]
     pub heard: bool,
     /// The recipient isn't one of this computer's bots or threads: a letter carries the question.
@@ -428,20 +428,19 @@ impl UnderWay {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Letter {
+    /// Who it is from, as it was signed: the name its answer comes to, also once its asker goes by another.
+    pub signed: String,
     /// The coding agent's session here it went to, the only one whose answer ends it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<ToSession>,
-    /// When it stops waiting (ms): an agent that isn't a Codync bot may never answer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub until: Option<i64>,
+    /// When it stops waiting (ms): no answer may ever come.
+    pub until: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ToSession {
     pub key: String,
-    /// The address the letter was signed with, which its answer may name.
-    pub signed: String,
     pub kind: AgentKind,
 }
 
@@ -542,10 +541,6 @@ impl Store {
     /// Every open round.
     pub fn open_rounds(&self) -> Result<Vec<Round>> {
         Ok(all(&self.db.locked(), "SELECT data FROM rounds WHERE state = 'open' ORDER BY page", [])?)
-    }
-
-    pub fn round(&self, page: &str, n: i64) -> Result<Option<Round>> {
-        round(&self.db.locked(), page, n)
     }
 
     /// The newest `limit` rounds of the page that are over, oldest first.

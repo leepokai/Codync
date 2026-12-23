@@ -23,7 +23,7 @@ mod tests;
 #[cfg(test)]
 pub use ask::count_waiting;
 pub use ask::{Ask, End, ask, asked_of, end, gone, heard, task_over, unheard, waiting, waits, work_over};
-pub(crate) use ask::{answer, answering, end_after, open_questions, refused, took, wait_over};
+pub(crate) use ask::{answer, answering, end_after, open_questions, refused, takes_long, took, wait_over};
 pub use opening::PAGE;
 pub use restart::{restore, sweep, waited_for};
 pub use settle::{forget, stop, submit};
@@ -53,7 +53,7 @@ const TURN_WAIT: Duration = Duration::from_mins(10);
 /// What is due on every page of two sides, made again from the store as a host starts ([`restore`]).
 pub struct Rounds {
     /// Held across each step of a round, so what is due and what the store keeps change together. Nothing that takes a
-    /// box's lock (`chat::work`) is called under it: a report comes in from under that one.
+    /// box's lock (`chat::work`) is called under it: a task's end comes in from under that one ([`task_over`]).
     pages: Mutex<Pages>,
     wait: Mutex<Duration>,
 }
@@ -238,8 +238,8 @@ impl Pages {
     }
 
     /// Whether anybody still has a turn to take for `question`: on its page, at a computer that has it, or for what
-    /// was asked for it in turn (`open`: every open question). Work under way, a computer that is away and a session
-    /// that reads its mail by itself have none.
+    /// was asked for it in turn (`open`: every open question). Work under way, a computer that is away or takes over a
+    /// day, and a session that reads its mail by itself have none.
     fn live(&self, open: &[Question], question: &Question) -> bool {
         question.waits()
             && (self.all.get(&question.page).is_some_and(|page| page.answers(&question.id))
@@ -304,11 +304,13 @@ impl Rounds {
         Some((next, due))
     }
 
-    /// Turn `token` on `page` is over.
-    fn done(&self, page: &str, token: u64) {
-        if let Some(state) = self.locked().all.get_mut(page) {
-            state.speaking.retain(|s| s.token != token);
-        }
+    /// Turn `token` on `page` is over. Whether nothing said so before ([`turn::ended`]).
+    fn done(&self, page: &str, token: u64) -> bool {
+        let mut pages = self.locked();
+        let Some(state) = pages.all.get_mut(page) else { return false };
+        let before = state.speaking.len();
+        state.speaking.retain(|s| s.token != token);
+        state.speaking.len() < before
     }
 }
 

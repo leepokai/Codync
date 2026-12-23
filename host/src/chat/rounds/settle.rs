@@ -132,7 +132,8 @@ impl Closed {
 }
 
 /// Stop on `page`: the turns there end, what waits there fails with "stopped" and whoever asked hears so, and its round
-/// is over, with what its sides had handed on. Work handed out there goes on; what comes back opens a round.
+/// is over, with what its sides had handed on. Work handed out there goes on; what comes back opens a round. An answer
+/// to something asked from there stays where it is given.
 pub fn stop(hub: &Hub, page: &str) {
     let Some(talk) = conversation::get(&hub.store, page) else { return };
     let (due, ended, closed) = {
@@ -142,13 +143,11 @@ pub fn stop(hub: &Hub, page: &str) {
             page.busy.clear();
             std::mem::take(&mut page.due)
         });
-        let (mut ended, unheard): (Vec<Question>, Vec<Question>) = ask::open_questions(hub)
-            .into_iter()
-            .filter(|q| {
-                let from = q.from.as_ref().is_some_and(|from| from.page == page);
-                if q.waits() { q.page == page } else { from }
-            })
-            .partition(Question::waits);
+        let waits_here = |q: &Question| q.waits() && q.page == page;
+        // Not what a chat itself asked, whose fork here would have read the answer for it.
+        let from_here = |q: &Question| !q.for_home && q.from.as_ref().is_some_and(|from| from.page == page);
+        let (mut ended, elsewhere): (Vec<Question>, Vec<Question>) =
+            ask::open_questions(hub).into_iter().filter(|q| waits_here(q) || from_here(q)).partition(waits_here);
         let ends: Vec<_> = ended
             .iter()
             .map(|q| {
@@ -157,12 +156,14 @@ pub fn stop(hub: &Hub, page: &str) {
                 (end, line)
             })
             .collect();
+        // What was asked from here nobody reads any more, now or once it is answered.
         let write = |c: &mut Change<'_>| {
             for (question, (end, line)) in ended.iter_mut().zip(&ends) {
+                question.heard = from_here(question);
                 ask::finish(c, question, end, line.as_ref())?;
             }
-            for mut question in unheard {
-                ask::hear(&mut question);
+            for mut question in elsewhere {
+                (question.heard, question.answer) = (true, None);
                 c.save(&question)?;
             }
             Ok(())
@@ -185,6 +186,9 @@ pub fn stop(hub: &Hub, page: &str) {
     }
     for due in due {
         turn::let_go(hub, page, &due.side, &due.why, due.question.as_deref(), false);
+    }
+    for side in &talk.members {
+        turn::home_with_answers(hub, page, side, None);
     }
     if let Some(closed) = closed {
         closed.go_home(hub);

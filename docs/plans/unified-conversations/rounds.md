@@ -22,7 +22,7 @@ everywhere:
 | An answer from a coding agent's session here? | Is read at the level the rules give that session, as what it asks is | One rule for every answer |
 | Why a question failed, below Allow? | This host's own reason passes. One that may quote an agent or another computer is left out | Whoever asked learns what it can act on, and no words it may not read |
 | What names a conclusion on finished work? | The newest of the reports its fork read, which also says whether that work failed. A task that stayed done because it couldn't be taken up again hasn't | It says what the task says |
-| An answer to something asked from a page the user stopped? | Stays where it was given | The user ended the talk that wanted it |
+| An answer to something asked from a page the user stopped? | Stays where it was given, and nothing asked there later waits for it | The user ended the talk that wanted it |
 | A turn that was cut off, when the rules changed? | Goes on under the rules as they are then | Rules are read at every turn |
 | A letter for a computer that is away? | Holds no round, is sent again by the next host, and ends after a day. An answer to another computer counts as heard once that computer has it | It has no turn to take here |
 | A letter that computer took? | Holds the round for a day, then counts as work under way, and ends after a week. The next host takes its answer too | Nothing tells this computer how far that one is, and nobody waits for good |

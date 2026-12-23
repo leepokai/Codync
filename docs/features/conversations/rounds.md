@@ -25,8 +25,8 @@ its record is kept and what its sides handed on waits for their homes ([conclusi
 Its forks end: the session leaves the agent's history where the agent can do that, and the agent stops.
 
 **Stop** on a page ends the running turn and what waits there. Its questions fail with "stopped" and whoever asked hears
-so, an answer on its way back into the round stays where it was given, and what the sides had handed on goes home. Work
-handed out there goes on, and what comes back opens a round.
+so, and what the sides had handed on goes home. What was asked from there goes on, but its answer stays where it is
+given, and nothing asked later waits for it. Work handed out there goes on too, and what comes back opens a round.
 
 **Why a fork of its own each round.** A fork is a snapshot. Suppose Ada and Bo agree to ship on Friday. After they
 finish, the user tells Bo in his private chat that the deadline moved to Wednesday. Bo's old fork still knows Friday.

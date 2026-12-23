@@ -681,6 +681,24 @@ async fn every_turn_of_a_conversation_with_a_computer_under_ask_is_held_at_the_r
     assert_eq!(card["botId"], conversation.as_str());
 }
 
+/// A request outlives the host that sent it: its answer comes past a rule made since, to the bot that asked, whatever it
+/// is called by then.
+#[tokio::test]
+async fn an_answer_reaches_a_bot_that_was_renamed_and_restarted_meanwhile() {
+    let (desk, mut laptop, _reviewer, lead) = two_computers().await;
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk PERMISSION meanwhile"})).await;
+    let card = desk.card().await;
+    laptop.wait_for(&lead, |e| is_final(e) && e["data"]["text"] == "Message queued").await;
+    let deny = json!({"rules": [{"fromComputer": "desk", "fromAgent": "*", "toAgent": "*", "access": "deny"}]});
+    laptop.call("setNetworkRules", deny).await;
+    laptop.call("updateBot", json!({"id": lead, "name": "Boss"})).await;
+    laptop.restart(|_| {}).await;
+    laptop.rules().await;
+    desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    let answered = laptop.wait_for(&lead, exchange("completed")).await;
+    assert_eq!(laptop.answer(&answered).await, "reply: PERMISSION meanwhile");
+}
+
 /// An answer from a computer under `ask` is read in the asking bot's side session there, held to it, never in the
 /// bot's own chat.
 #[tokio::test]

@@ -116,26 +116,22 @@ impl Actor {
         let failed = std::mem::take(&mut self.fork_failed);
         let kind = self.fork_kind()?;
         let home = self.hub.store.bot(&self.fork_home()).ok().flatten();
-        let source = home.as_ref().and_then(|row| row.session_id.clone());
-        let same = home.as_ref().is_some_and(|row| self.runs_as(&row.config));
-        let start = match source {
+        let start = match home.and_then(|row| Some((row.config, row.session_id?))) {
             _ if failed => SessionStart::Failed,
             None => SessionStart::NoSource,
-            Some(_) if !same => SessionStart::OtherAgent,
+            Some((home, _)) if !self.runs_as(&home) => SessionStart::OtherAgent,
             Some(_) if !self.conn.as_ref().is_some_and(|c| c.sessions.fork) => SessionStart::Unsupported,
-            Some(source) => return Some((kind, SessionStart::Fork, Some(source))),
+            Some((_, source)) => return Some((kind, SessionStart::Fork, Some(source))),
         };
         Some((kind, start, None))
     }
 
     /// The chat's session `sid` opened as `start`: one that isn't a fork is owed what its home's chat holds.
     pub(super) fn conversation_started(&mut self, sid: &str, kind: SessionKind, start: SessionStart) {
-        if start == SessionStart::Fork
-            && let Err(error) = self.hub.store.kv_set(&key(&self.cfg.id), sid)
-        {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't note a forked session");
-        }
         let knows = if start == SessionStart::Fork {
+            if let Err(error) = self.hub.store.kv_set(&key(&self.cfg.id), sid) {
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't note a forked session");
+            }
             self.owe_no_home();
             Knows::Copy
         } else if self.owe_home() {

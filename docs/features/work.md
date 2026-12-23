@@ -426,12 +426,8 @@ the copied history: a `codync_note kind="forked_chat"` saying it is a thread now
 (`chat::context::render_thread`, by the task's `Source`), then its task's message. That note comes again after a
 compaction.
 
-A thread starts a new session instead, told its own instructions as its system prompt (or `<bot_profile>`), when:
-it runs another agent, model or login than the chat's session is on now ([Thread settings](#thread-settings), or one of
-them moved along its fallbacks); its agent can't fork; the chat has no session yet; or the agent refused the fork. It is
-then told the chat so far before its task, as the chat's own next agent would be
-([how, and what it costs](agent-fallback.md#a-session-that-cant-be-a-fork)). The `session_started` event (`kind: thread`)
-says which.
+A thread starts a new session instead, told its own instructions as its system prompt (or `<bot_profile>`) and then the
+chat so far, when it can't be a fork: [when, and what it hears](agent-fallback/session-that-cant-fork.md).
 
 What its own instructions hold depends on where its task came from:
 

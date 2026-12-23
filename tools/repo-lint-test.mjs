@@ -47,7 +47,7 @@ try {
   }
   for (const [path, text] of Object.values(brands)) write(path, text('top right'))
   const scale = {
-    page: ['docs/design/visual-language.md', '## Color\n\n| 3 | Not a step |\n\n## Spacing\n\n| Step | Its job |\n|---|---|\n| 2 | A note |\n| 8 | A row |\n\n## Shape\n\n| `radius-s` | 10 | Rows |\n| `radius-pill` | half its height | Chips |\n'],
+    page: ['docs/design/visual-language.md', '---\ndescription: Read before you pick a color.\n---\n## Color\n\n| 3 | Not a step |\n\n## Spacing\n\n| Step | Its job |\n|---|---|\n| 2 | A note |\n| 8 | A row |\n\n## Shape\n\n| `radius-s` | 10 | Rows |\n| `radius-pill` | half its height | Chips |\n'],
     theme: ['apps/desktop/src/renderer/styles/theme.css', ':root {\n  --space-2: 2px;\n  --space-8: 8px;\n  --radius-s: 10px;\n  --radius-pill: 999px;\n}\n'],
     type: ['apps/desktop/src/renderer/lib/design-values.ts', 'export type Space = 0 | 2 | 8\n'],
     swift: [PHONES.swift.tokens, 'public enum Space {\n    public static let s2: CGFloat = 2\n    public static let s8: CGFloat = 8\n}\npublic enum Radius {\n    public static let s: CGFloat = 10\n    public static let bubble: CGFloat = 18\n    public static func tile(_ size: CGFloat) -> CGFloat { size * 0.28 }\n}\n'],

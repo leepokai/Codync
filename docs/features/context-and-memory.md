@@ -228,7 +228,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   acknowledgements. At most 10 changes and never more than a quarter of the lines taken out; it never takes out a
   line the user wrote, never writes one the user had forgotten (an add, a review's rewrite, a pointer below), and
   never rewrites a note.
-  A run goes down the bot's [fallback chain](agent-fallback.md#every-place-an-agent-runs) (`fallback::jobs`), the agent
+  A run goes down the bot's [fallback chain](agent-fallback/every-place.md) (`fallback::jobs`), the agent
   picked for dreaming first: one that rests, or is near its limit with the bot's brake on, is passed over, and one that
   fails for a reason that moves a turn on rests and hands the run to the next. It waits, without failing, only when
   every one rests or is near its limit. A model resting alone gives way to the next there, as a turn does, and a model its agent no longer offers gives way to the agent's

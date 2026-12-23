@@ -17,49 +17,13 @@ Who owns what: a login's **rest** is the computer's (every bot, chat, thread and
 bot's setting; where a conversation **is** on it (its head, the step it runs on, each login's parked session) is that
 conversation's own, the bot's chat or one thread.
 
-Code: `host/src/agent/fallback/` (the chain, `failed` (what rests), `jobs` (a one-shot job's way down it), `chain` (a head and the chain behind it), `login`, `reason`, `rest`,
+Code: `host/src/agent/fallback/` (the chain, `jobs`, `chain` (a head and the chain behind it), `login`, `reason`, `rest`,
 `resend`, `network`, `carry`), `host/src/agent/bot/fallback.rs` (the actor's side; each agent's parked session in
 `fallback/park.rs`), `host/src/chat/chat_model.rs` (a pick in the bot's chat), `host/src/chat/work/thread_model.rs` (a
 pick in a thread), `host/src/chat/fallbacks.rs` (the bot's own tools), `codync_agent::models_chain` (each agent's
 models, in the order they stand in for each other).
 
-## Every place an agent runs
-
-**Wherever Codync runs a bot or an agent, it runs on this chain, and the next agent gets what it needs to go on.**
-There is one chain and two ways down it; nothing else starts an agent (`tools/repo-lint.mjs`, `agent-outside-fallback`).
-
-| Where | Whose list | What the next agent gets |
-|---|---|---|
-| The bot's own chat: the user's messages, a report, another bot's answer, a follow-up, the watchdog's look, a call's opening | the bot's | a recap or a catch-up of the chat, and what the failed agents did in this turn ([carrying the turn over](#carrying-the-turn-over)) |
-| A turn the agent began by itself, in the chat or a thread | the same | the same, asked to check what was left and report |
-| A turn cut off by a host restart | the same | the same turn, past the agents it already failed on |
-| A thread, a plan thread, an outside app's thread, a routine's run | the bot's, or Thread settings' ([threads](#threads)) | the task, the thread's own work and what the failed agents did |
-| A side session: a conversation with another bot or thread, a member in a group chat | the bot's | a fork on the same agent, else [the handover](#a-session-that-cant-be-a-fork) |
-| A workflow's step | the bot's | the step; asked again for a schema it missed, also the reply and what was wrong |
-| Naming a bot, titling a call | the bot's, each agent on its cheapest model | the whole request |
-| Dreaming | the agent picked for it first, then the bot's, each on the model its rule picks | the whole request |
-| `/side` | the bot's | the whole question with the chat's snapshot |
-
-The first six run through the bot's actor (`agent/bot/fallback.rs`), the last three through `fallback::jobs`
-(`chat::oneshot`): a job is one prompt that already holds all there is to know, so another agent starts it from the
-beginning. Both skip an agent that rests, rest one that fails by the same rule (`fallback::failed`), and leave the
-others alone while the computer is offline. A job's agents:
-
-- **Dreaming** waits only when every agent rests or, with the bot's brake for background work on, is near its limit:
-  the brake is read for the agent about to run, not the first in the list.
-- **No agent is freer than the first.** A background job has no tools, keeps no session and runs in the bot's sandbox
-  on each of them. A side question keeps the read-only sandbox, the bot's permission mode and the ceiling its chat had
-  when it was asked; an agent that can't be held so is passed over (`Unfit`), without a rest.
-- **`/side` says who answered** when it wasn't the bot's own agent, on a line above the answer.
-- `job_fell_back` counts them ([analytics](../reference/analytics-events.md)).
-
-**Exceptions**, each for a reason; a new one needs its own here:
-
-- **Compacting a chat** (the user's `/compact`, the threshold's, while idle) stays on its agent: it shortens that agent's own
-  session, which no other agent has.
-- **A live voice call's voice** is a provider's realtime model on a key of its own, not a bot's agent. What it hands
-  to the bot is a turn like any other.
-- **Reading an agent's usage, sign-in and models** asks about that one agent; another's answer would be wrong.
+**Everything runs on this chain**: [every place](agent-fallback/every-place.md).
 
 ## What other projects taught
 
@@ -169,8 +133,7 @@ start or mid-turn), the actor holds that chunk in `pending_limit_notice` (also p
 handovers) until either further content arrives—when it is flushed verbatim as ordinary reply text—or the turn ends on
 `end_turn`/`refusal`, when `acp::refusal::end_turn_limit_result` turns it into `usageLimit` or `rateLimited` without
 leaking the warning into the chat or takeover notes, and `fallback::reason::resets_at` reads any `Resets in …` wait from
-the message. A one-shot job (`chat::oneshot`: naming, titles, dreaming, side questions) reads the notice the same way and
-goes to its next agent instead of returning it as its reply. A refusal or reply that only mentions or quotes a limit in ordinary text
+the message. A one-shot job (`chat::oneshot`) goes to its next agent instead of returning the notice as its reply. A refusal or reply that only mentions or quotes a limit in ordinary text
 stays as is.
 
 ### The network
@@ -263,9 +226,8 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   What the agents before the restart had done is not kept: the takeover summary of a resumed turn covers what happened
   since. A turn that waits to go out again (for a limit's reset or the network) is not resumed too: the write that keeps
   it also clears its running turn's row (`Inflight`), before its notice shows, so a host killed there sends it once.
-- **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when it
-  fails with a reason, in a thread or in the bot's chat, the next agent is asked to check what was left and report (in
-  the chat it may answer `(pass)`). It stays the same turn, held to what held it. Codync's Claude adapter puts the reason on
+- **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when it fails
+  with a reason, the next agent is asked to check what was left and report, held to what held it. Codync's Claude adapter puts the reason on
   that turn's end (`error` on `async_task_state_update`, as a prompt's error answer).
 - **Sessions per agent.** `bots.session_id` is always the session of the agent the bot is on. Moving to another agent
   parks it (`kv` `fallback.session.<bot>.<agent>`) and resumes that agent's own parked session, if any. `newSession`
@@ -324,8 +286,7 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   waits, needing the user (its row's `wait: {kind: "limitReset", at}`), until then or until Cancel or Stop ends it
   (stopping the task lets the resend go; one whose task ended by then doesn't go out). A turn a thread's agent
   began by itself waits too, the host's request to go on with it in place of messages (`Turn::own_turn`); one the host
-  started in the bot's chat (a report, a follow-up), or its agent began there, doesn't: those move down the chain, but
-  with no agent left they end as failed. A later turn of the same chat that waits too takes in the
+  started in the bot's chat (a report, a follow-up), or its agent began there, fails then. A later turn of the same chat that waits too takes in the
   earlier one's messages, sent first, and every notice of them follows the one resend. A
   rewind withdraws the messages it takes back (`resend::withdraw`): the resend is let go when none of its messages (or,
   for a wait for a time, none of its notices) remain, and goes out without the removed ones otherwise. No push.
@@ -385,23 +346,7 @@ counted as three bytes each, which holds for CJK text (a character is three byte
 small side for Latin text. The summary, the plan and the ledger always go; the messages share what they leave, and the
 newest message always goes.
 
-## A session that can't be a fork
-
-A thread, a side session and a bot's chat in a group open as a fork of their home's session (the bot's chat, or the
-thread's own), on any step of the chain as long as both run the same agent on the same login (a thread also the same
-model). When that can't be (another agent or login, an agent without `session/fork`, a refused fork), the new session
-is told its home's chat the way a bot's next agent is: the same recap (`fallback/home.rs`, `Change::Chat`), read from the
-home's chat as it is then, with
-
-- the last summary, the latest messages, the open plan and the ledger, the calls of a turn that still runs there
-  included, and that turn's last progress note;
-- a `search_history` bookmark when its home is the bot's chat (a thread's side session can't read the thread's chat);
-- the words that this is its own chat, which goes on elsewhere, and is its to answer from.
-
-**What it costs.** The same as any recap: a tenth of the agent's window and at most 20,000 tokens, once for each such
-session; the latest 12 messages when no window is known. Half of that when the chat's own recap goes too (a thread that
-moved down the chain in the middle of its work). A fork reads the chat's whole context, most of it from the prompt cache.
-`handoff_carried` counts them as `kind: chat`.
+A thread or side session that can't open as a fork is told its chat the same way: [how](agent-fallback/session-that-cant-fork.md).
 
 ## The bot sets its own
 

@@ -24,7 +24,8 @@ enum Summary {
 }
 
 /// Writes `summary` on a request's card whose other parts are complete. A call the host already has a sentence for
-/// (`tool`) and a card with none of these keep their title. The agent's words then leave the arguments.
+/// (`tool`) and a card with none of these keep their title. The agent's words then leave the arguments for the request's
+/// own text (`detail`), where apps that don't know `summary` read them, and the others what the line shortens.
 pub(super) fn write(card: &mut Value) {
     if !card["tool"].is_null() {
         return;
@@ -54,14 +55,18 @@ fn file(card: &Value) -> Option<Summary> {
 }
 
 fn note(card: &mut Value) -> Option<Summary> {
-    let said = |part: &str, key: &str| card[part][key].as_str().filter(|words| !words.trim().is_empty()).map(one_line);
+    let said = |part: &str, key: &str| card[part][key].as_str().map(str::trim).filter(|words| !words.is_empty());
     // Words the request's own text repeats are in `detail` and the step's `input` alone.
     let (key, words) =
         NOTES.into_iter().find_map(|key| Some((key, said("arguments", key).or_else(|| said("input", key))?)))?;
-    if let Some(arguments) = card["arguments"].as_object_mut() {
-        arguments.remove(key);
+    let words = words.to_owned();
+    // A text that says something else keeps its place, and the words theirs.
+    if card["detail"].as_str().is_none_or(|text| text.trim().is_empty())
+        && card["arguments"].as_object_mut().is_some_and(|arguments| arguments.remove(key).is_some())
+    {
+        card["detail"] = words.as_str().into();
     }
-    Some(Summary::Note(words))
+    Some(Summary::Note(one_line(&words)))
 }
 
 /// The page or file a call reads.
@@ -164,6 +169,7 @@ mod tests {
             write(&mut card);
             assert_eq!(card["summary"], json!({"kind": "note", "text": "Restart the watch"}), "{key}");
             assert_eq!(card["arguments"], json!({"timeout": 5}));
+            assert_eq!(card["detail"], "Restart the\n watch", "whole, where older apps read it");
         }
         let mut alone = json!({"toolKind": "execute", "command": "ls", "arguments": {"description": "List it"}});
         write(&mut alone);
@@ -171,6 +177,21 @@ mod tests {
         let repeated = summary(json!({"toolKind": "execute", "command": "ls", "arguments": {}, "detail": "List it",
             "input": {"description": "List it"}}));
         assert_eq!(repeated["text"], "List it", "words the request's own text says too");
+    }
+
+    #[test]
+    fn a_waiting_card_keeps_the_agents_words_whole_whatever_the_line_shortens() {
+        let long = "word ".repeat(100);
+        let mut card =
+            json!({"toolKind": "execute", "command": "ls", "arguments": {"description": long}, "detail": ""});
+        write(&mut card);
+        assert!(card["summary"]["text"].as_str().expect("a note").ends_with('…'));
+        assert_eq!(card["detail"], long.trim());
+        let arguments = json!({"description": "List it"});
+        let mut other =
+            json!({"toolKind": "execute", "command": "ls", "arguments": arguments, "detail": "Runs in /srv"});
+        write(&mut other);
+        assert_eq!((&other["arguments"], &other["detail"]), (&arguments, &json!("Runs in /srv")), "nothing lost");
     }
 
     #[test]

@@ -29,7 +29,7 @@ for (const bad of [
   'sudo pkill -f vite',
 ]) check(selfMatching(bad), `refuses: ${bad}`)
 for (const ok of [
-  'pkill -x "Codync Dev"',
+  'pkill -x my-test-worker',
   'pkill -f "[s]erve --port 19398"',
   'pgrep -fl vite',
   'node tools/stop-port.mjs 19398',
@@ -114,6 +114,62 @@ for (const ok of [
   'swift test',
   'nice -n 10 tools/xcodebuild.sh -scheme iOS -derivedDataPath build/dd build',
 ]) check(!skipsPackageChecks(ok), `allows: ${ok}`)
+
+// The command a line runs is found behind whatever starts it: every rule reads the same programs.
+for (const start of [
+  'sudo -u root', 'sudo -nu root --', 'sudo --user root -g wheel A=b', 'sudo --user=root', '/usr/bin/sudo -E', 'doas -u root',
+  'env -u HOME', 'env -i -u A -u B C=d', 'env -C /tmp', 'env --unset A --chdir=/tmp', '/usr/bin/env', 'env -S "-u A B=c"',
+  'nice', 'nice -n 10', 'nice -n10', 'nice -10', '/usr/bin/nice --adjustment 10',
+  'timeout 60', 'timeout -vk 5 60', 'gtimeout --signal=INT 60', 'nohup', 'exec -a other', 'command -p', 'time -p', '/usr/bin/time -o /tmp/t',
+  'lockf -k /tmp/x.lock', 'lockf -kt 0 /tmp/x.lock nice -n 10', 'flock -w 5 /tmp/x.lock',
+  'echo x | xargs', 'echo x | xargs -0 -n 1 -P 4', 'echo x | xargs -I {}',
+  'caffeinate -i -t 60', 'taskpolicy -c background', 'arch -arm64e', 'arch -arch x86_64', 'xcrun --sdk iphoneos', 'stdbuf -o L', 'setsid -w', 'ionice -c 2 -n 7',
+  'noglob', 'nocorrect', 'builtin', '2>/dev/null', '> /tmp/log', 'nohup 2>&1 >/tmp/log', 'cat <<<EOF\n',
+]) {
+  check(selfMatching(`${start} pkill -f vite`), `refuses behind a start: ${start} pkill -f vite`)
+  check(skipsHooks(`${start} git commit --no-verify -m x`), `refuses behind a start: ${start} git commit --no-verify`)
+  check(!selfMatching(`${start} pkill -x vite`) && !skipsHooks(`${start} git commit -m "no --no-verify"`), `allows behind a start: ${start}`)
+}
+for (const shell of ['/bin/bash -c', 'bash -o pipefail -c', 'bash -euo pipefail -c', 'zsh +e -lc', 'dash -c', 'ksh -c', 'bash --rcfile /tmp/rc -c', 'bash -c -e', 'sudo -u root sh -c', 'eval', 'flock /tmp/x.lock -c', 'echo x | xargs -n 1 sh -c']) {
+  check(skipsHooks(`${shell} "cd host && git push --no-verify"`), `refuses inside a shell's text: ${shell}`)
+  check(!skipsHooks(`${shell} "echo git push --no-verify"`), `allows inside a shell's text: ${shell}`)
+}
+check(strayXcodeBuild('bash -o pipefail tools/xcodebuild.sh -scheme iOS build'), 'reads a script behind a shell option with a value')
+for (const ok of [
+  'lockf -k /tmp/x.lock nice -n 10 cargo nextest run --workspace',
+  'lockf -k /tmp/x.lock nice -n 10 node ../tools/temp-home.mjs cargo test -- --exact push',
+  'git ls-files -z | xargs -0 grep -n "git commit --no-verify"',
+  'env -u ANTHROPIC_API_KEY claude -p "say pkill -f vite"',
+  'sudo -u root launchctl list',
+  'command -v xcodebuild',
+  'xcrun --sdk iphoneos --find xcodebuild',
+  'sudo', 'env', 'env -u', 'env -S', 'xargs -n', 'eval', 'bash -c', 'bash -o', 'flock /tmp/x.lock -c', '>',
+  'bash deploy.sh -c "git commit --no-verify"',
+]) {
+  for (const rule of [selfMatching, skipsHooks, strayXcodeBuild, skipsPackageChecks, pollsCi, holdsTooLong]) check(!rule(ok), `allows: ${ok}: ${rule(ok)}`)
+}
+check(pollsCi('env -u A sleep 60') && pollsCi('sudo -u root gh run watch 1'), 'refuses waiting behind a start')
+check(holdsTooLong('sudo -u root timeout 900 cargo test') && holdsTooLong('gtimeout 900 cargo test'), 'finds the time limit behind a start')
+check(!pollsCi('bash -c "sleep 600" &') && !holdsTooLong('timeout 900 bash -c "cargo test" &'), 'a shell in the background keeps its text there')
+check(!pollsCi('env -S "sleep 600" &') && pollsCi('env -S "sleep 600"'), 'words split from text stay in the background')
+
+// Text a shell reads, and what other programs run.
+const BAD = 'git push --no-verify'
+for (const bad of [
+  `bash <<'EOF'\ncd host\n${BAD}\nEOF`, `sudo -u root bash -s a <<EOF 2>&1 | tail\n${BAD}\nEOF`, `sh <<< "${BAD}"`, `sh <<<"${BAD}" > /tmp/log`,
+  `echo "${BAD}" | sh`, `printf '%s\n' "${BAD}" | bash -s`, `cat <<'EOF' | bash\n${BAD}\nEOF`, `echo "${BAD}" |\n  sh`,
+  `find . -name x -exec ${BAD} \\;`, `find . -execdir sh -c "${BAD}" +`, `su -c "${BAD}"`, `su - root --command "${BAD}"`,
+  'G="git -C /tmp"; $G push --no-verify', 'S="sudo -u root" && ${S} git push --no-verify',
+  `cat <<EOF\n\\"$(${BAD})\\"\nEOF`, `bash -c ">&2 echo pushing; ${BAD}"`, `sh -c "2>/dev/null ${BAD}" > /tmp/log`, `nice -n 10 \\\n  ${BAD}`, `# don't stop here\n${BAD}`, `ls # it's fine\n${BAD}`, `echo "\`${BAD}\`"`, `cat <<EOF\n$(${BAD})\nEOF`,
+  `git commit -m "$(cat <<'EOF'\nfix: don't stop (here\nEOF\n)" && ${BAD}`,
+]) check(skipsHooks(bad), `refuses: ${bad}`)
+for (const ok of [
+  `cat <<'EOF' > notes.md\n${BAD}\nEOF`, `cat <<'EOF'\n$(${BAD})\n\`${BAD}\`\nEOF`, `cat <<EOF\n\\$(${BAD}) \\\`${BAD}\\\`\nEOF`,
+  `cat <<EOF > a.json\n{"run": "ssh host \\"cd x; ${BAD} && ls\\""}\nEOF`, `git commit -m "$(cat <<EOF\nfix: say \\"a; ${BAD} && b\\"\nEOF\n)"`,
+  `python3 - <<'EOF'\n${BAD}\nEOF`, `bash tools/x.sh <<'EOF'\n${BAD}\nEOF`, `echo "${BAD}" | grep push`, `echo "${BAD}" || sh`, `cat <<< "${BAD}"`,
+  `git commit -m "$(cat <<'EOF'\nfix: say don't use ${BAD}\nEOF\n)" && git push`, `find . -name "${BAD}" -print`, `echo a#b; echo $#`, `# ${BAD}`,
+  `git commit -m "docs: name \\\`${BAD}\\\`"`, 'A=\'$A\'; $A push', '$UNKNOWN push --no-verify', '$constructor push --no-verify', 'A=b $toString', 'bash', 'su', 'su -c', 'find . -exec', 'sh <<<', '| sh', 'bash <<EOF',
+]) check(!skipsHooks(ok), `allows: ${ok}: ${skipsHooks(ok)}`)
 
 // CI is waited for by pr-gate.py --watch; nothing polls it from the model or sleeps in the foreground.
 for (const bad of [
@@ -201,6 +257,22 @@ check(strayXcodeBuild(`${RUN} -- 'xcodebuild -scheme iOS build'`), 'no stray App
 // As Claude Code runs it: JSON on stdin, exit 2 and a message naming the fix.
 const hook = fileURLToPath(new URL('./bash-guard.mjs', import.meta.url))
 const call = (command) => spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' })
+for (const command of ['pkill -x "Codync Dev"', 'killall Codync', 'sudo /usr/bin/killall -9 Codync\\ Dev', 'kill $(pgrep -x Codync)', 'pgrep -x "Codync Dev" | xargs kill']) {
+  const result = call(command)
+  check(result.status === 2 && result.stderr.includes('stop-desktop.sh'), `names the desktop fix: ${command}`)
+}
+for (const command of ['echo ${(f)files}', 'files=(${(f)"$(git diff --name-only)"})', 'echo "$(ls x" | head)"', "echo 'oops"]) {
+  const result = call(command)
+  check(result.status === 2 && result.stderr.includes('Bash'), `asks for valid Bash: ${command}`)
+}
+for (const command of ['pgrep -x "Codync Dev"', 'killall CodyncHelper', 'echo "pkill Codync"', "echo '${(f)files}'", 'echo "$(ls x | head)"', "cat <<'EOF'\n${(f)files}\nEOF", 'git diff --name-only | while IFS= read -r f; do echo "$f"; done']) {
+  check(call(command).status === 0, `passes: ${command}`)
+}
+for (const command of [
+  `git commit -m "$(cat <<'EOF'\nfix: don't stop other copies\nEOF\n)"`,
+  `echo "$(echo ok # don't run anything else\n)"`,
+  `echo $'don\\'t'`,
+]) check(call(command).status === 0, `passes literal apostrophes: ${command}`)
 let r = call('pkill -f "serve --port 19398"')
 check(r.status === 2 && r.stderr.includes('stop-port.mjs'), `hook blocks with the fix: ${r.status} ${r.stderr}`)
 r = call('git commit --no-verify -m x')

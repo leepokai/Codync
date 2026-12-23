@@ -178,9 +178,8 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   When the side session's turn on the newest question is stopped (Stop in the conversation), fails, passes or never
   runs, the question closes and its thread is told to go on without it (`ask_chat::unheard`). Counted in `chat_asked`
   and `chat_answered`. The answers and the report all go into the conversation: what the side session submits on a
-  question reaches the bot's chat as a [conclusion](conversations.md#conclusions) of its own once no question is open
-  there, while the thread works on, and the report comes later without it. What it answered and didn't submit stays in
-  the conversation. A message to a thread
+  question [reaches the bot's chat](conversations/conclusion-while-thread-works.md) once no question is open there, and
+  the report comes later without it. A message to a thread
   waiting on the user's card still queues its words, and its note says they don't answer the card: only the user does.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
@@ -546,10 +545,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   ended (`Actor::awaits_background`). What listens is read again at each such decision (a turn's end, a command's
   end), never kept: a server starts listening after the turn or stops before the command beside it.
   A thread whose task ended doesn't stay for what still runs.
-- **Waiting for something outside.** A thread that waits for another thread's work or a CI run is asked to keep a wait
-  for it running in the background (`TASK_RULES`): that holds its task as any background work does, where a turn that
-  ends with nothing running is its report, and what comes after doesn't start it again. Guidance, not a check. The
-  answer to its own `send_message` needs no such wait: its task waits for that by itself.
+- **Waiting for something outside**: [how a thread keeps its task open](work/waiting-outside.md).
 - **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). With no turn of
   the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message

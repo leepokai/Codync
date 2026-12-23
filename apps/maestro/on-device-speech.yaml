@@ -6,9 +6,8 @@
 # script makes the bot here too.
 # The phone must already be signed in or paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes); run it apart from `welcome`, whose clearState undoes the pairing:
-#   maestro --device "<simulator udid>" test -e HOST_PORT=<sandbox port> \
-#     -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e ECHO_AGENT="$PWD/host/tests/fixtures/mode_agent.py" apps/maestro/on-device-speech.yaml
+#   node tools/maestro-run.mjs --flows on-device-speech.yaml
+# maestro-run: -e ECHO_AGENT="$PWD/host/tests/fixtures/mode_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - dictation
@@ -24,6 +23,8 @@ onFlowComplete:
     when:
       platform: iOS
     commands:
+      # No Live Activities: a minute after one ends iOS starts the app again to tell it, without the arguments, when it
+      # was just stopped for the next launch.
       # Sent while still dictating: the last words are waited for, and go out after what was typed.
       - launchApp:
           appId: com.pokai.Codync.ios.dev
@@ -31,6 +32,7 @@ onFlowComplete:
             microphone: allow
           arguments:
             "-reviewInvitationOff": true
+            "-liveActivitiesEnabled": "<false/>"
             "-speechStandIn": "words"
       # A phone can take longer to reconnect after its launch than a tap waits.
       - extendedWaitUntil:
@@ -55,6 +57,7 @@ onFlowComplete:
           appId: com.pokai.Codync.ios.dev
           arguments:
             "-reviewInvitationOff": true
+            "-liveActivitiesEnabled": "<false/>"
             "-speechStandIn": "words"
       - extendedWaitUntil:
           visible: ${output.bot.name}
@@ -76,6 +79,7 @@ onFlowComplete:
           appId: com.pokai.Codync.ios.dev
           arguments:
             "-reviewInvitationOff": true
+            "-liveActivitiesEnabled": "<false/>"
             "-speechStandIn": "download"
       - extendedWaitUntil:
           visible: ${output.bot.name}
@@ -98,6 +102,7 @@ onFlowComplete:
           appId: com.pokai.Codync.ios.dev
           arguments:
             "-reviewInvitationOff": true
+            "-liveActivitiesEnabled": "<false/>"
             "-speechStandIn": "offline"
       - extendedWaitUntil:
           visible: ${output.bot.name}
@@ -118,6 +123,7 @@ onFlowComplete:
           appId: com.pokai.Codync.ios.dev
           arguments:
             "-reviewInvitationOff": true
+            "-liveActivitiesEnabled": "<false/>"
             "-speechStandIn": "language"
       - extendedWaitUntil:
           visible: ${output.bot.name}

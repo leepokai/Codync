@@ -6,6 +6,7 @@ use ratatui::layout::Rect;
 use super::super::app::{App, Bot, Click};
 use super::super::l10n::tr;
 use super::super::manage::{DevServer, DevServerSummary, DevServersSheet, LogsView, dev_server_summary};
+use super::super::md::truncate;
 use super::buffer::{centered, frame_box, hline, put, rput, u, window};
 use super::network::wrapped;
 use super::style::theme;
@@ -13,8 +14,9 @@ use crate::dev_servers::Status;
 
 const WIDTH: u16 = 84;
 
-/// The port in quiet text, left of the status; a click opens the servers. Returns where the header's free room ends.
-pub(super) fn in_header(buf: &mut Buffer, r: Rect, end: u16, app: &mut App, b: &Bot) -> u16 {
+/// The port in quiet text, left of the status; a click opens the servers. A server without one shows its name, cut before
+/// it reaches the bot's, which ends at `from`. Returns where the header's free room ends.
+pub(super) fn in_header(buf: &mut Buffer, r: Rect, from: u16, end: u16, app: &mut App, b: &Bot) -> u16 {
     let t = theme();
     let (text, style) = match dev_server_summary(&b.dev_servers) {
         None => return end,
@@ -23,7 +25,11 @@ pub(super) fn in_header(buf: &mut Buffer, r: Rect, end: u16, app: &mut App, b: &
         Some(DevServerSummary::Failed) => (format!("× {}", tr("Failed to start")), t.red),
     };
     let right = if end < r.right() - 1 { end.saturating_sub(2) } else { end };
-    let start = rput(buf, right, r.y, &text, style);
+    let room = right.saturating_sub(from);
+    if room == 0 {
+        return end;
+    }
+    let start = rput(buf, right, r.y, &truncate(&text, usize::from(room)), style);
     app.hits.clicks.push((Rect::new(start, r.y, right.saturating_sub(start), 1), Click::DevServers));
     start
 }

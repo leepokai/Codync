@@ -143,6 +143,9 @@ test('once two bots settle, their capsule is one line that opens at the conclusi
     // card is read from its start, its capsule still over it, and closed again the chat is back at its end.
     const chat = page.locator('.transcript-frame', { has: page.locator('.conversation-settled') })
     await expect(chat.locator('.message.agent').getByText('Report line 40:')).toBeVisible()
+    // Its turn's working line is gone too: the rows move while it folds away, and to click one that moves Playwright may
+    // scroll the chat up by itself, which then stops following its end.
+    await expect(chat.locator('.working')).toHaveCount(0)
     await setViewport(cdp, 1100, 2000)
     await chat.locator('.transcript').evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
     const jump = chat.locator('.jump-to-latest')

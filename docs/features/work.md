@@ -549,7 +549,9 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). With no turn of
   the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message
-  is the report when nothing else still runs. One that begins while a turn runs, or just as it ends (reported before
+  is the report when nothing else still runs. It may message other bots and threads like any turn, as many rounds into
+  its chain as the turn before it (`Requests::start_own_turn`; that count is kept in memory only, so after a host
+  restart it is the task's own, `Task::hops`). One that begins while a turn runs, or just as it ends (reported before
   the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
   when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
   Codync's adapter puts why an own turn failed on its end (`error` on `async_task_state_update`), so a usage limit
@@ -1697,6 +1699,10 @@ report turn may hang.
   process meant to stay that doesn't listen (a watcher, a daemon) holds its task once, then fails it.
 - A thread ends as soon as its task does when nothing waits to follow it, so `after` is for work that is still
   working or waiting.
+- The answer to a thread's `send_message` (to a bot or another thread) that comes while the thread's turn still runs
+  joins that turn only where the agent takes messages mid-turn (`_session/steering`). Elsewhere it stops the turn
+  (`Actor::steer`), and the task ends **Stopped** with no report: `Store::queued_messages`, which keeps a task open for
+  a message that waits, doesn't count an answer (`botReply`). Not in a routine's run, whose turn it never stops.
 - A routine's run in a thread has its `send_message` to `user` refused as before, and what it wrote reaches the chat when it
   ends.
 - A thread on a routine's run or a request can't change the bot's profile or fallbacks, which that turn could in the chat.

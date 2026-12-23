@@ -49,6 +49,8 @@ pub struct Requests(pub(super) Mutex<RequestState>);
 pub(super) struct RequestState {
     /// Bots in a turn, and the handoffs each is into its chain (0 for the user's own turn).
     pub(super) active: HashMap<String, u8>,
+    /// How far into its chain each bot's last ended turn was: a turn its agent begins by itself goes on from there.
+    ended: HashMap<String, u8>,
     pub(super) messages: usize,
     pub(super) messages_by_sender: HashMap<String, usize>,
     /// Turns whose chain already paused (`limit`): the user gets one notice per turn.
@@ -198,6 +200,13 @@ impl Requests {
         state.paused.remove(bot);
     }
 
+    /// `bot`'s agent began a turn by itself, about what an earlier one left running: it may send like any other, as far
+    /// into its chain as the turn before it.
+    pub fn start_own_turn(&self, bot: &str) {
+        let hops = self.0.locked().ended.get(bot).copied().unwrap_or(0);
+        self.start_turn(bot, hops);
+    }
+
     /// The handoffs `turn`'s running turn is into its chain (0: the user's own turn).
     pub(crate) fn chain_hops(&self, turn: &str) -> Option<u8> {
         self.0.locked().active.get(turn).copied()
@@ -211,7 +220,9 @@ impl Requests {
     /// `bot`'s turn ended (or it was deleted): it can't send more until its next turn.
     pub fn end_turn(&self, bot: &str) {
         let mut state = self.0.locked();
-        state.active.remove(bot);
+        if let Some(hops) = state.active.remove(bot) {
+            state.ended.insert(bot.to_owned(), hops);
+        }
         state.paused.remove(bot);
     }
 }

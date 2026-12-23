@@ -1,0 +1,138 @@
+// Self-check for repo-lint's `docs-pages` and `docs-links` (tools/docs-pages.mjs) and for the commit they compare with:
+// node tools/docs-pages-test.mjs. Runs them on a scratch repository.
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { estimateTokens, LONG_PAGES } from './docs-pages.mjs'
+import { changeBase, lint } from './repo-lint.mjs'
+
+// A git hook runs this with GIT_DIR and friends pointing at the real repository, where the commits below would land.
+for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name]
+
+let failures = 0
+const check = (ok, what) => {
+  if (!ok) {
+    failures++
+    console.error('FAIL', what)
+  }
+}
+
+const repo = mkdtempSync(join(tmpdir(), 'docs-pages-'))
+const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: 'pipe' })
+const write = (path, text) => {
+  mkdirSync(dirname(join(repo, path)), { recursive: true })
+  writeFileSync(join(repo, path), text)
+}
+const commit = () => {
+  git('add', '-A')
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'docs')
+  return git('rev-parse', 'HEAD').trim()
+}
+const found = (rule, options) => lint(repo, { ...options, only: rule })[0]?.[1] ?? []
+const head = '---\ndescription: Read when a test fails.\n---\n'
+
+try {
+  git('init', '-q')
+  write('docs/design/visual-language.md', `${head}# Colors\n`)
+  const start = commit()
+  check(estimateTokens('abcdefgh') === 2 && estimateTokens('測試文件') === 4 && estimateTokens('→é') === 1, 'counts Chinese characters as tokens, not bytes')
+
+  write('docs/README.md', `${head}[Tests](guides/tests.md) [colors](design/visual-language.md)\n`)
+  write('docs/guides/tests.md', `${head}# Tests\n\n## Flaky ones: why?\n\n[Why](#flaky-ones-why)\n\`\`\`\n[not a link](gone.md)\n\`\`\`\n`)
+  check(!found('docs-pages').length && !found('docs-links').length, `a short page with a description passes: ${found('docs-pages')} ${found('docs-links')}`)
+
+  for (const [text, problem] of [
+    ['# Tests\n', 'no frontmatter'],
+    ['---\ndescription:\n---\n# Tests\n', 'no frontmatter'],
+    ['---\ndescription: About tests.\n---\n', 'when to read'],
+    ['---\ndescription: Read when: a test fails.\n---\n', 'YAML'],
+    [`---\ndescription: Read when ${'a test fails '.repeat(20)}\n---\n`, 'its description is'],
+    [`${head}${'word '.repeat(800)}`, 'limit 1000'],
+    [`${head}${'測試'.repeat(500)}`, 'limit 1000'],
+  ]) {
+    write('docs/guides/tests.md', text)
+    check(found('docs-pages').some((line) => line.startsWith('docs/guides/tests.md') && line.includes(problem)), `flags "${problem}": ${found('docs-pages')}`)
+  }
+
+  // On the list a long page passes, until it grows or complies; its new description is no growth.
+  const long = 'word '.repeat(1000)
+  write('docs/guides/tests.md', long)
+  write(LONG_PAGES, '# Older pages.\ndocs/guides/tests.md\n')
+  const base = commit()
+  check(!found('docs-pages', { base }).length, `a listed page passes: ${found('docs-pages', { base })}`)
+  write('docs/guides/tests.md', `${long}[more](tests/more.md)`)
+  check(!found('docs-pages', { base }).length, `a listed page takes a link: ${found('docs-pages', { base })}`)
+  write('docs/guides/tests.md', long + 'more '.repeat(40))
+  check(found('docs-pages', { base }).join().includes('grew'), `flags a listed page that grew: ${found('docs-pages', { base })}`)
+  git('add', '-A')
+  check(found('docs-pages', { base, staged: true }).join().includes('grew'), 'flags the growth in the index')
+  check(!found('docs-pages').length, 'compares nothing without a base')
+  write('docs/guides/tests.md', head + long)
+  check(!found('docs-pages', { base }).length, `a description is no growth: ${found('docs-pages', { base })}`)
+  write('docs/guides/tests.md', `${head}# Tests\n`)
+  check(found('docs-pages', { base }).join().includes('complies now'), `asks to take a page that complies off the list: ${found('docs-pages', { base })}`)
+  // A listed page may move, its line with it, and still not grow.
+  git('mv', '-f', 'docs/guides/tests.md', 'docs/guides/moved.md')
+  write('docs/guides/moved.md', long)
+  write(LONG_PAGES, 'docs/guides/moved.md\n')
+  git('add', '-A')
+  check(!found('docs-pages', { base, staged: true }).length && !found('docs-pages', { base }).length, `a listed page moves: ${found('docs-pages', { base })}`)
+  write('docs/guides/moved.md', long + 'more '.repeat(40))
+  check(found('docs-pages', { base }).join().includes('moved.md: grew'), `a page that moved may not grow: ${found('docs-pages', { base })}`)
+  git('mv', '-f', 'docs/guides/moved.md', 'docs/guides/tests.md')
+  write('docs/guides/tests.md', long)
+  write('docs/guides/new.md', long)
+  write(LONG_PAGES, 'docs/guides/tests.md\ndocs/guides/new.md\ndocs/guides/gone.md\n')
+  const listing = found('docs-pages', { base }).join('\n')
+  check(listing.includes('new.md was added') && listing.includes('gone.md is gone'), `the list only gets shorter: ${listing}`)
+
+  // The base is where the branch left dev; a release into main has none.
+  check(changeBase(repo, { env: {} }) === undefined, 'no origin/dev, no base')
+  git('update-ref', 'refs/remotes/origin/dev', base)
+  check(changeBase(repo, { env: {} }) === base, 'the base is the merge base with origin/dev')
+  check(changeBase(repo, { env: { GITHUB_ACTIONS: 'true', GITHUB_BASE_REF: 'main' } }) === undefined, 'a release has no base')
+  check(changeBase(repo, { env: { GITHUB_ACTIONS: 'true', GITHUB_BASE_REF: 'dev' } }) === start, 'in CI the base is the first parent')
+  const unrelated = git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit-tree', '-m', 'x', 'HEAD^{tree}').trim()
+  git('update-ref', 'refs/remotes/origin/dev', unrelated)
+  check(changeBase(repo, { env: {} }) === undefined, 'no base without a common commit (a shallow clone)')
+  git('update-ref', '-d', 'refs/remotes/origin/dev')
+
+  // A table that another rule asks for a row in may grow.
+  const table = 'docs/upstream-agents/pi.md'
+  write(table, long)
+  write(LONG_PAGES, `docs/guides/tests.md\n${table}\n`)
+  git('add', '-A')
+  const listedTable = commit()
+  write(table, long + 'more '.repeat(40))
+  check(!found('docs-pages', { base: listedTable }).join().includes(`${table}: grew`), `an upstream page takes a row: ${found('docs-pages', { base: listedTable })}`)
+  rmSync(join(repo, table))
+
+  // Links: every one finds its page and heading, from other files too, and every page has one leading to it.
+  rmSync(join(repo, 'docs/guides/new.md'))
+  rmSync(join(repo, LONG_PAGES))
+  write('docs/guides/tests.md', `${head}## 6.7 推播（host → 手機）\n## Twice\n## Twice\n[a](#67-推播host--手機) [b](#twice-1) [c](https://x.dev/gone.md#y) [d](../README.md?plain=1#x) [e](../100%.md)\n`)
+  write('docs/100%.md', `${head}# 100%\n`)
+  write('docs/README.md', `${head}# x\n[Tests](guides/tests.md) [colors](design/visual-language.md) [all](100%.md)\n`)
+  write('host/tests/a.rs', 'let page = "docs/guides/made-up.md";\n')
+  write('web/x.ts', '// docs/guides/tests.md#twice, docs/guides/tests.md#67-推播host--手機, https://github.com/a/b/docs/guides/gone.md, main:docs/guides/gone.md\n')
+  check(!found('docs-links').length, `finds headings in any language and repeated ones: ${found('docs-links')}`)
+  write('web/x.ts', '// docs/guides/tests.md#gone, docs/guides/gone.md\n')
+  write('docs/README.md', `${head}[Tests](guides/tests.md#thrice) [gone](gone.md) [colors](design/visual-language.md)\n`)
+  write('docs/guides/orphan.md', `${head}# Orphan\n`)
+  const broken = found('docs-links').join('\n')
+  for (const line of ['web/x.ts:1: docs/guides/tests.md#gone: no such heading', 'web/x.ts:1: docs/guides/gone.md: no such file',
+    'docs/README.md:4: guides/tests.md#thrice: no such heading', 'docs/README.md:4: gone.md: no such file',
+    'docs/guides/orphan.md: docs/README.md has no link to it']) check(broken.includes(line), `reports "${line}": ${broken}`)
+  // A detail page belongs in the overview its folder is named after.
+  write('docs/guides/tests/one.md', `${head}# One\n`)
+  check(found('docs-links').includes('docs/guides/tests/one.md: docs/guides/tests.md has no link to it'), `a detail page needs its overview's link: ${found('docs-links')}`)
+} finally {
+  rmSync(repo, { recursive: true, force: true })
+}
+
+if (failures) {
+  console.error(`${failures} check(s) failed`)
+  process.exit(1)
+}
+console.log('docs pages: all checks passed')

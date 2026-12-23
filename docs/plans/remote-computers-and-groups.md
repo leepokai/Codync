@@ -130,7 +130,7 @@ screenshot or a file is bigger than a letter.
   field of the body). `caller.agent` and `caller.session` are what the home host says; the remote can't check them,
   so a grant to one bot is only as strict as that computer is honest ([A.3](#a3-the-grant-on-the-remote-computer)).
 - No outbox, no hop count, no budget of letters: a call to a computer that is away fails after one try (within 24 s,
-  [limits](../features/remote-computers.md#limits-a1)) with "vps is away", and the agent decides what to do.
+  [limits](../features/remote-computers.md#limits)) with "vps is away", and the agent decides what to do.
 - A call doesn't start a turn on the remote: nothing runs there but the host's own code for that op.
 - The ALPN stays `codync-network/0`; an older remote reads a `Call` it doesn't know and closes the stream with no
   answer (checked in phase 0), which the home host shows as "too old" (`CallError::TooOld`).

@@ -215,7 +215,7 @@ and states.
   APIs; Escape closes the editor. Secrets are masked and never sent as chat text. An
   agent sign-in request opens that agent's sign-in sheet instead, which always checks
   the sign-in again.
-- A conversation (two bots, a bot and its thread, two threads, an outside party) is one centered capsule in each chat
+- <a id="conversation-capsule"></a>A conversation (two bots, a bot and its thread, two threads, an outside party) is one centered capsule in each chat
   that is a side of it and each thread that talks there, never a bubble: the other side's mark, a lead word, its name,
   how it stands, the held level and a chevron. Once it settled, what it was about takes the lead word's place, after the
   name. Rows in a row of one conversation are one capsule. It says who and what about, never what was said, and opens

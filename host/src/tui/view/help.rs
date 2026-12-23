@@ -32,7 +32,7 @@ const HELP: [(&str, &str, &str); 92] = [
     ("CHAT", "p  n", "use the project's agent settings / not now (while offered)"),
     ("CHAT", "s", "stop the bot, or cancel a resend that waits for a limit"),
     ("CHAT", "esc esc", "stop the running turn"),
-    ("CHAT", "S", "send the next queued message now"),
+    ("CHAT", "S", "send the next queued message now, or the answer a card waits with"),
     (
         "CHAT",
         "D  Y",

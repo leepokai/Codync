@@ -28,6 +28,8 @@ pub(super) struct Built {
     pub(super) messages: Vec<(String, usize, usize)>,
     /// The lines (first, end) that hold what a message says, the text find in the conversation searches.
     pub(super) texts: Vec<(usize, usize)>,
+    /// What `S` sends now on this page (`App::next_out`): a card whose answer waits names the key when it is that one.
+    pub(super) sends_now: Option<String>,
 }
 
 /// A folder trust card's line (`market::folder_trust`): what it asks, then the keys that answer it, or its answer.
@@ -71,7 +73,7 @@ pub(super) fn name_style(color: &str) -> Style {
 
 pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
     let t = theme();
-    let mut out = Built::default();
+    let mut out = Built { sends_now: app.next_out(&b.id).map(|e| e.id.clone()), ..Built::default() };
     let entries = app.chat(&b.id);
     if entries.is_empty() {
         intro(&mut out, app, b, width);
@@ -174,9 +176,15 @@ fn group_task_text(e: &Entry) -> Option<String> {
 }
 
 /// What a thread put in `b`'s chat (a card, a file, an artifact, a sign-in), drawn as the chat draws it, for the
-/// thread's own transcript.
-pub(super) fn shared_entry_lines(app: &App, b: &Bot, e: &Entry, width: usize) -> Vec<Line<'static>> {
-    let mut out = Built::default();
+/// thread's own transcript. `sends_now`: what `S` sends there (`App::next_out_of`).
+pub(super) fn shared_entry_lines(
+    app: &App,
+    b: &Bot,
+    e: &Entry,
+    sends_now: Option<&str>,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let mut out = Built { sends_now: sends_now.map(str::to_owned), ..Built::default() };
     entry_lines(&mut out, app, b, e, width);
     out.lines
 }

@@ -22,17 +22,28 @@ first difference is written again.
 description or one sentence of the system prompt and nothing after it matches, so the entire conversation behind it
 is written again. A change at the end of messages (a new message) costs only itself.
 
-**Example** (Anthropic's prices: a cache write costs 1.25× the normal input price, a cache read 0.1×). A bot's
-conversation is 100k tokens.
+**What the cache costs** on Anthropic, as multiples of a model's normal input price
+([pricing](https://platform.claude.com/docs/en/about-claude/pricing#prompt-caching), checked 2026-12-23). A write
+costs 1.25× on a five-minute cache and 2× on a one-hour one, on every model; what a read costs depends on the model:
+
+| Models | Cache read |
+|---|---|
+| Claude Opus and Sonnet 5.5 and 5.6 | 0.05× |
+| Claude Fable and Mythos 5.1 and 5.2 | 0.025× |
+| Every other Claude model, Haiku 5.5 included | 0.1× |
+
+The examples on this page use 0.05× and the five-minute 1.25×.
+
+**Example.** A bot's conversation is 100k tokens.
 
 | What changed before the next turn | Read from cache | Written | Cost in input-token units |
 |---|---|---|---|
-| Nothing; the user sends a short message | 100k × 0.1 | ~0.5k × 1.25 | ≈ 10.6k |
-| One line appended to the new message (a [warm patch](#5-warm-patch)) | 100k × 0.1 | ~0.6k × 1.25 | ≈ 10.8k |
+| Nothing; the user sends a short message | 100k × 0.05 | ~0.5k × 1.25 | ≈ 5.6k |
+| One line appended to the new message (a [warm patch](#5-warm-patch)) | 100k × 0.05 | ~0.6k × 1.25 | ≈ 5.8k |
 | One tool added upfront, or one sentence of the system prompt changed | ~0 | 100k × 1.25 | ≈ 125k |
 
-So a change in front costs about twelve times a normal turn. Everything below follows from keeping tools and system
-byte for byte the same while the cache is warm.
+So a change in front costs about twenty times a normal turn (about forty where a read is 0.025×, twelve where it is
+0.1×). Everything below follows from keeping tools and system byte for byte the same while the cache is warm.
 
 ## 2. Where Codync's instructions live, per agent
 
@@ -138,7 +149,7 @@ supports `tool_search`, so Codex counts as upfront.
 **Why tell it, instead of letting the model find out through a tool:** a note of a few tokens costs almost nothing
 and the model reads it every time. Leaving it to discovery costs a tool call (a round trip, its output in the
 history forever) and fails silently when the model doesn't think to look: it says "your MacBook is offline" from an
-old picture. Why not rewrite the instructions: that is the twelve-times turn of [section 1](#1-how-a-turn-reaches-the-model).
+old picture. Why not rewrite the instructions: that is the turn that writes everything again, of [section 1](#1-how-a-turn-reaches-the-model).
 
 ## 6. The rebase
 
@@ -167,10 +178,10 @@ Built in `host/src/agent/bot/rebase.rs` (the sequence, the condition's inputs, a
 compaction; it starts again lazily, on the next turn, which is when its current servers and instructions are read.
 
 **Why the order matters.** Compacting first, with tools and system unchanged, means the summary request matches the
-cache and reads the whole history at 0.1×. Reloading first would change the front, and the summary would write the
+cache and reads the whole history at 0.05×. Reloading first would change the front, and the summary would write the
 whole history at 1.25×.
 
-**Example.** A 100k session. Compact first: the summary request reads ~100k × 0.1 ≈ 10k; the restarted session then
+**Example.** A 100k session. Compact first: the summary request reads ~100k × 0.05 ≈ 5k; the restarted session then
 writes its new front (tools + instructions + a ~5k summary) once. Reload first: the summary request writes ~100k ×
 1.25 ≈ 125k before it even starts, and the new front is written anyway.
 
@@ -182,7 +193,7 @@ one ([section 7](#7-when-the-rebase-runs-one-condition)). There is no "compact w
 
 *Why*: the extra over a plain compaction is writing tools and system once more, a few thousand tokens, small next to
 the compaction, and it folds every pending warm patch. *Example*: the user compacts a 100k chat by hand. The summary
-reads ~10k from the cache; the restarted session writes ~3k of tools and instructions plus the ~5k summary once;
+costs ~5k of cache reads; the restarted session writes ~3k of tools and instructions plus the ~5k summary once;
 the two warm patches that waited (a connector, a profile change) are in the new opening instead of trailing in the
 history.
 
@@ -246,9 +257,10 @@ moment costs).
 - **The user's own agent config wins**: a value the user set for the agent's own idle compaction is the switch's
   value, shown read-only as "From your agent's settings".
 - **Keep-warm pings, off by default.** Some agents (pi, oh-my-pi, Hermes, Devin, Droid) can ping the provider while
-  idle to keep the cache alive. *Why off:* each ping re-reads the whole prefix. On a 100k context a ping costs ~10k
-  (100k × 0.1), and about twelve of them cost as much as one cold restart (~125k), while one idle compaction costs
-  ~35–50k once and leaves a small session. Where the agent has no off switch (Hermes, Devin), the row says so.
+  idle to keep the cache alive. *Why off:* each ping re-reads the whole prefix. On a 100k context a ping costs ~5k
+  (100k × 0.05), so about eight of them already cost what one idle compaction does: ~40k once (~5k read, a ~5k summary
+  at the 5× output price, ~8k of new opening at 1.25×), which leaves a small session. About twenty-five cost as much
+  as one cold restart (~125k). Where the agent has no off switch (Hermes, Devin), the row says so.
 
 ## 9. Live TTL
 

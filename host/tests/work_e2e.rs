@@ -1005,7 +1005,9 @@ async fn a_task_that_follows_unfinished_work_cuts_in_beside_it_in_a_thread_of_it
     assert_eq!(task(&host, &bot, "Slow", "working").await["thread"], slow["thread"], "nothing gave way");
     release(&host, &bot, "slow");
     release(&host, &bot, "more");
-    wait("both reports", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
+    // They end together: the chat may read both reports in one turn.
+    let reports = async || relayed(&host, &bot).await.join(" ").matches("Report ").count();
+    wait("both reports", async || (reports().await == 2).then_some(())).await;
 }
 
 #[tokio::test]
@@ -1797,6 +1799,125 @@ async fn a_thread_asks_the_user_to_choose_and_shares_in_the_chat() {
     assert_eq!((&page["data"]["task"], &page["data"]["author"]), (&waits["id"], &json!(bot)));
     let library = host.call("library", json!({"botId": bot})).await;
     assert!(library.to_string().contains("Page"), "the artifact is in the bot's Library: {library}");
+}
+
+/// The thread's choice card in its bot's chat, once it waits for a press.
+async fn pending_card(host: &Host, bot: &str) -> Value {
+    wait("the thread's choice card in the chat", async || {
+        let mut cards = history(host, bot).await.into_iter().filter(|e| e["data"]["decision"] == true);
+        cards.rfind(|e| e["data"]["status"] == "pending")
+    })
+    .await
+}
+
+/// A task whose thread asks "Which?" and works on until `release-pick`: the task, its card, and the choice "B" pressed
+/// on it, as the thread's transcript holds it.
+async fn choice_pressed_mid_turn(host: &Host, bot: &str) -> (Value, Value, Value) {
+    host.reply(bot, "ADD Pick one|ASK HOLD:pick").await;
+    let card = pending_card(host, bot).await;
+    let task = wait_for_row(host, bot, "Pick one", |i| i["thread"] == card["data"]["thread"]["id"]).await;
+    host.call("respondDecision", json!({"entryId": card["id"], "option": "B"})).await;
+    let choice = wait("the choice in the thread", async || choice_on(host, &task["thread"], &card).await).await;
+    (task, card, choice)
+}
+
+/// The user's choice on `card` in `chat`, if it is there.
+async fn choice_on(host: &Host, chat: &Value, card: &Value) -> Option<Value> {
+    let entries = history(host, chat.as_str().expect("a chat's id")).await;
+    entries.into_iter().find(|e| e["kind"] == "user" && e["data"]["decisionId"] == card["id"])
+}
+
+/// `card`, once it is answered and says whether the answer still waits for the thread's turn (`waits`).
+async fn answered(host: &Host, bot: &str, card: &Value, waits: bool) -> Value {
+    wait(&format!("the card to be answered, its answer waiting: {waits}"), async || {
+        let mut cards = history(host, bot).await.into_iter().filter(|e| e["id"] == card["id"]);
+        cards.find(|e| e["data"]["status"] == "answered" && e["data"]["answerWaits"].is_string() == waits)
+    })
+    .await
+}
+
+/// A choice pressed in the bot's chat while its thread still works reaches the agent at its next step, where that takes
+/// messages mid-turn: the turn that asked may go on for hours.
+#[tokio::test]
+async fn a_choice_pressed_while_its_thread_works_joins_the_running_turn() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
+    let (task_row, card, choice) = choice_pressed_mid_turn(&host, &bot).await;
+    let joined = thread_status(&host, &bot, &task_row, &choice["id"], "sent").await;
+    let transcript = history(&host, task_row["thread"].as_str().unwrap()).await;
+    let asked = transcript.iter().find(|e| e["kind"] == "user").expect("the task's message");
+    assert_eq!(joined["turn"], asked["turn"], "the running turn's: {joined}");
+    answered(&host, &bot, &card, false).await;
+
+    release(&host, &bot, "pick");
+    let done = task(&host, &bot, "Pick one", "done").await;
+    assert!(done["result"].as_str().unwrap().ends_with("; joined B"), "{done}");
+}
+
+/// An agent that takes nothing mid-turn is never stopped for the choice: the card says the answer waits, and it is the
+/// thread's next turn.
+#[tokio::test]
+async fn a_choice_pressed_while_its_thread_works_never_stops_the_turn() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    let (task_row, card, choice) = choice_pressed_mid_turn(&host, &bot).await;
+    answered(&host, &bot, &card, true).await;
+    assert_eq!(choice_on(&host, &json!(bot), &card).await.expect("under its card")["data"]["text"], "B");
+
+    release(&host, &bot, "pick");
+    reply(&host, &bot, "Relayed: Thread B: same session").await;
+    thread_status(&host, &bot, &task_row, &choice["id"], "sent").await;
+    answered(&host, &bot, &card, false).await;
+    // A turn stopped for it would have ended without a word.
+    let said = said(&host, task_row["thread"].as_str().unwrap(), "agent", "Report Pick one: ").await;
+    assert_eq!(said.len(), 1, "the asking turn ended by itself: {said:?}");
+}
+
+/// *Send now* on the answered card, in the bot's chat where the thread's queue doesn't show.
+#[tokio::test]
+async fn send_now_on_a_threads_answered_card_stops_its_turn_for_the_choice() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    let (_, card, _) = choice_pressed_mid_turn(&host, &bot).await;
+    answered(&host, &bot, &card, true).await;
+    host.call("steer", json!({"botId": bot, "entryId": card["id"]})).await;
+    // Never released: its turn stopped for the choice, whose turn ends the task.
+    assert_eq!(result(&host, &bot, "Pick one", "Thread").await["result"], "Thread B: same session");
+    answered(&host, &bot, &card, false).await;
+}
+
+/// Taken back in the thread (an app that still lists the choice as a queued message), its card asks again.
+#[tokio::test]
+async fn taking_back_a_choice_its_thread_hasnt_read_asks_again() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    let (task_row, card, choice) = choice_pressed_mid_turn(&host, &bot).await;
+    answered(&host, &bot, &card, true).await;
+    host.call("unqueue", json!({"botId": bot, "taskId": task_row["id"], "entryId": choice["id"]})).await;
+    assert_eq!(pending_card(&host, &bot).await["id"], card["id"]);
+    assert_eq!(choice_on(&host, &json!(bot), &card).await, None, "no choice under a card that asks");
+
+    host.call("respondDecision", json!({"entryId": card["id"], "option": "A"})).await;
+    answered(&host, &bot, &card, true).await;
+    release(&host, &bot, "pick");
+    reply(&host, &bot, "Relayed: Thread A: same session").await;
+}
+
+/// A task that gives way before its thread read the choice starts again knowing it, and what it answered.
+#[tokio::test]
+async fn a_choice_that_waited_goes_with_a_task_that_gives_way() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    let (slow, card, _) = choice_pressed_mid_turn(&host, &bot).await;
+    answered(&host, &bot, &card, true).await;
+    host.reply(&bot, "ADD Urgent|quick").await;
+    let urgent = task(&host, &bot, "Urgent", "waiting").await;
+    host.call("workCutIn", json!({"botId": bot, "taskId": urgent["id"], "insteadOf": slow["id"]})).await;
+    task(&host, &bot, "Urgent", "done").await;
+    answered(&host, &bot, &card, false).await;
+    let again = wait("the task to start again", async || task_prompts(&host, &bot, "Pick one").get(1).cloned()).await;
+    let again = again["text"].as_str().unwrap();
+    assert!(again.contains("<user_words when=\"since\">\nB (answers your card: Which?)\n</user_words>"), "{again}");
 }
 
 /// A thread's choice card waits in its bot's chat with no turn running. After a host crash nothing of the thread runs

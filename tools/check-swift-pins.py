@@ -7,9 +7,11 @@
 
 Agreement: a package URL pinned in more than one place (apps/project.yml, every tracked Package.swift) has the same
 requirement everywhere, and the Xcode project's tracked Package.resolved holds every package the project resolves
-(its remote packages and those of its local ones), at each exact pin's version. A mismatch exits 1. Newer releases: for each remote package in apps/project.yml, the highest non-draft, non-prerelease release on
-GitHub, once it is COOLDOWN_DAYS old (as Dependabot's cooldown, docs/guides/dependency-updates.md). A newer one is a
-warning; a network or API error is a warning too, never a failure. GITHUB_TOKEN (or GH_TOKEN) raises the rate limit.
+(its remote packages and those of its local ones), at each exact pin's version. Every package plugin we reviewed
+(tools/swift-plugins.json) was reviewed at the commit Package.resolved holds. A mismatch exits 1. Newer releases: for
+each remote package in apps/project.yml, the highest non-draft, non-prerelease release on GitHub, once it is
+COOLDOWN_DAYS old (as Dependabot's cooldown, docs/guides/dependency-updates.md). A newer one is a warning; a network
+or API error is a warning too, never a failure. GITHUB_TOKEN (or GH_TOKEN) raises the rate limit.
 """
 
 import argparse
@@ -27,6 +29,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PROJECT = "apps/project.yml"
 RESOLVED = "apps/Codync.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+PLUGINS = "tools/swift-plugins.json"
+PLUGIN_KEYS = ("packageIdentity", "targetName", "version", "fingerprint", "review")
+PLUGIN_GUIDE = "docs/guides/dependency-updates.md#package-plugins"
 COOLDOWN_DAYS = 7
 FIX = ("give it the same version everywhere, then run `xcodegen generate --spec apps/project.yml` and resolve "
        "the packages again (docs/guides/dependency-updates.md#swift-packages-in-appsprojectyml)")
@@ -179,6 +184,41 @@ def mismatches(pins, resolved, used=frozenset()):
     return problems
 
 
+def plugin_problems(text, resolved_text):
+    """(line, message) for each reviewed plugin that isn't the one Package.resolved builds.
+
+    Xcode refuses such a plugin itself (tools/trust-swift-plugins.py); this says so on the pull request that moves the
+    package, before anything builds. A plugin nobody listed is only Xcode's to find: naming a package's plugins means
+    running its manifest.
+    """
+    try:
+        plugins = json.loads(text)
+        incomplete = [p for p in plugins if not all(isinstance(p[key], str) and p[key] for key in PLUGIN_KEYS)]
+    except (ValueError, KeyError, TypeError) as error:
+        return [(1, f"can't be read ({error!r}): a list of objects, each with {', '.join(PLUGIN_KEYS)} ({PLUGIN_GUIDE})")]
+    if incomplete:
+        return [(1, f"each plugin needs {', '.join(PLUGIN_KEYS)}, none of them empty ({PLUGIN_GUIDE})")]
+    pins = {pin["identity"]: pin for pin in json.loads(resolved_text or "{}").get("pins", [])}
+    problems, seen = [], set()
+    for plugin in plugins:
+        package, name, reviewed = plugin["packageIdentity"], plugin["targetName"], plugin["fingerprint"]
+        line = text.count("\n", 0, text.find(f'"{reviewed}"')) + 1
+        if (package, name) in seen:
+            problems.append((line, f"{name} of {package} is listed twice; keep the entry of the commit in {RESOLVED}"))
+        seen.add((package, name))
+        if package not in pins:
+            problems.append((line, f"{RESOLVED} has no package {package}; take its plugin {name} out"))
+            continue
+        state = pins[package]["state"]
+        if (reviewed, plugin["version"]) != (state["revision"], state.get("version")):
+            changes = f"{re.sub(r'[.]git$', '', pins[package]['location'])}/compare/{reviewed}...{state['revision']}"
+            problems.append((line, f"{name} was reviewed at {package} {plugin['version']} ({reviewed[:12]}), but the apps now "
+                                   f"build {state.get('version')} ({state['revision'][:12]}): read what the plugin runs there "
+                                   f"({changes}), then update version, fingerprint ({state['revision']}) and review "
+                                   f"({PLUGIN_GUIDE})"))
+    return problems
+
+
 def latest_stable(releases, now, cooldown_days=COOLDOWN_DAYS):
     """(newest version past the cooldown, newer ones still inside it) among GitHub releases' JSON.
 
@@ -273,6 +313,7 @@ def main(argv=None):
                         if f == (Path("apps") / path / "Package.swift").as_posix()}
     text = read(RESOLVED)
     problems = mismatches(pins, resolved_versions(text) if text is not None else None, used)
+    problems += [(Pin("", "", PLUGINS, line), message) for line, message in plugin_problems(read(PLUGINS) or "", text)]
     for pin, message in problems:
         annotate("error", pin, message)
     if not args.offline:

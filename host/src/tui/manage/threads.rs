@@ -35,10 +35,10 @@ impl ThreadEntries {
         }
     }
 
-    /// `thread`'s entries, oldest first, without a message the user took back.
+    /// `thread`'s entries, oldest first, without those no list shows ([`Entry::hidden`]).
     pub fn of(&self, thread: &str) -> impl Iterator<Item = &Entry> {
         let held = self.0.get(thread).into_iter().flat_map(|held| held.values().map(|(_, e)| e));
-        held.filter(|e| e.data["removed"] != true)
+        held.filter(|e| !e.hidden())
     }
 
     /// The user's messages that wait for their turn in `thread`'s thread, oldest (the next to go) first. What the
@@ -183,6 +183,13 @@ impl App {
         let mut cards: Vec<&Entry> = self.shared(&s.bot, &s.thread).into_iter().chain(own).collect();
         cards.sort_by_key(|e| e.created_at);
         card_to_answer(cards.into_iter().filter(|e| wanted(e)), s.pick.as_ref()).cloned()
+    }
+
+    /// What `S` sends now on `s`, as in a chat (`next_out`): the thread's next queued message, else its card whose answer
+    /// waits.
+    pub(in crate::tui) fn next_out_of(&self, s: &ThreadSheet) -> Option<String> {
+        let message = self.thread_entries.queued(&s.thread).first().map(|e| e.id.clone());
+        message.or_else(|| self.thread_card(s, Entry::answer_waits).map(|card| card.id))
     }
 
     /// The chat's keys on what the thread put in its bot's chat: y / a / n / N answer an approval (N then writes to
@@ -387,14 +394,12 @@ impl App {
         s.scroll.set(0);
     }
 
-    /// `S` and `D` on the thread's waiting messages, as in a chat: the next one goes now, the last is taken back.
+    /// `S` and `D` on what waits in the thread, as in a chat: the next goes now, the last message is taken back.
     fn on_thread_queued(&mut self, s: &ThreadSheet, act: Queued) {
-        let queued = self.thread_entries.queued(&s.thread);
-        let picked = match act {
-            Queued::SendNow => queued.first(),
-            Queued::Remove => queued.last(),
+        let id = match act {
+            Queued::SendNow => self.next_out_of(s),
+            Queued::Remove => self.thread_entries.queued(&s.thread).last().map(|e| e.id.clone()),
         };
-        let id = picked.map(|e| e.id.clone());
         self.on_queued(act, json!({"botId": s.bot, "taskId": s.task}), id);
     }
 

@@ -435,7 +435,8 @@ fun AppStore.decide(entry: Entry, option: String) = action("decision:" + entry.i
     delay(2_000)
 }
 
-/** A queued message goes now: into the running turn when the agent can take it, else as the next turn (the host decides). */
+/** A queued message, or the answer a choice card waits with, goes now: into the running turn when the agent can take it,
+ *  else as the next turn (the host decides). */
 internal fun AppStore.steer(entry: Entry) = command("steer", body("botId" to entry.botId, "entryId" to entry.id), queuedKey(entry))
 
 /** A queued message never goes out: gone at once, back if the computer refuses (its error shows). */
@@ -448,11 +449,11 @@ internal fun AppStore.unqueue(entry: Entry) {
     })
 }
 
-/** [entries] as the screens read them, without the messages taken back: for good once the computer says so (the mirror keeps
- *  its copy, for its rev guard), and those [pending] (with the `rev` each had) until its newer copy says what became of them
- *  (removed, or sent because the agent had taken it first). */
+/** [entries] as the screens read them: what they list ([Entry.isShown]; the mirror keeps the rest, for its rev guard),
+ *  without the messages just taken back here ([pending], with the `rev` each had) until the computer's newer copy says what
+ *  became of them (removed, or sent because the agent had taken it first). */
 internal fun withRemovals(entries: List<Entry>, pending: Map<String, Long>): List<Entry> =
-    entries.filterNot { it.isRemoved || pending[it.id] == it.rev }
+    entries.filter { it.isShown && pending[it.id] != it.rev }
 
 /** Carries on with the bot's current conversation instead of the handoff. */
 internal fun AppStore.keepConversation(entry: Entry) = command("keepConversation", body("entryId" to entry.id), "handoff:" + entry.id)

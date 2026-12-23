@@ -146,8 +146,7 @@ fn whole_lines(file: &Path) -> Option<String> {
 
 /// The JSON lines a fixture agent working in `dir` logged to `file` there.
 fn logged(dir: &Path, file: &str) -> Vec<Value> {
-    let log = std::fs::read_to_string(dir.join(file)).unwrap_or_default();
-    log.lines().map(|l| serde_json::from_str::<Value>(l).expect("valid JSON")).collect()
+    common::json_lines(&dir.join(file))
 }
 
 /// No client ever hears of a thread as a bot, or of its transcript as a chat's.

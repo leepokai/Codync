@@ -1,3 +1,7 @@
+---
+description: Read before you style anything in the desktop renderer, or when the lint refuses an inline `style`.
+---
+
 # Desktop styles
 
 How the desktop renderer (`apps/desktop/src/renderer/`) styles its views. Views hold no styling of their own: text, layout and visuals come from the shared primitives and tokens below, and an inline `style` is left only for values computed at runtime. What each token is for is in the
@@ -44,7 +48,7 @@ What scrolls blurs and fades out where it meets chrome, on every page. There is 
 
 - The look is one treatment in `controls.css` (`.scroll-edge`, and `.scroll-edges` for a scroller's own two, shown only while there is more past them); `page-frame.css` sets where each edge sits. ESLint (`codync/renderer-controls`) rejects those classes outside `PageFrame.tsx`.
 - `--edge-fill` is the fill the content sits on, over the page's `--background` (`.card-section-rows` sets it); `--edge-size` (`theme.css`) is a scroller's fade length; `--header-solid` is how far down a `PageFrame`'s edge stays whole, for a header that is bare text. A scroller that stacks its rows with a gap, or has padding under them, says so in `--edge-gap` and `--edge-end`.
-- A menu has no header and keeps its plain scroller. `e2e/page-frame.spec.ts` checks the edge on each kind of page, light and dark.
+- A menu has no header and keeps its plain scroller. `e2e/page-frame.spec.ts` checks the edge on each kind of page, light and dark ([Reduce transparency](test-stack/flaky/machine.md)).
 
 ## Where a style goes
 

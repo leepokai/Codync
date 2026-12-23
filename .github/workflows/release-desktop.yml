@@ -79,7 +79,7 @@ jobs:
   macos:
     needs: check
     # The only pull requests it runs on are release PRs into main, which build, sign and notarize the Mac app
-    # before the tag (docs/guides/test-stack.md#macos-only-on-release-pull-requests). A fork's gets no secrets.
+    # before the tag (docs/guides/test-stack/macos.md). A fork's gets no secrets.
     if: needs.check.outputs.package == 'true' && !inputs.windows_only && (github.event_name != 'pull_request' || (github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: macos-26
     # Uploads the Mac files to the tag's release.

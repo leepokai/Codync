@@ -1,3 +1,7 @@
+---
+description: Read before you run, read or add to the pictures of the apps' screens, or when one differs and you didn't change it.
+---
+
 # UI screenshots
 
 A change to how an app looks hides well in a diff: one number in a shared style moves forty screens. So the main screens of the desktop, Android and iPhone apps are pictured before and after a change, light and dark, and compared pixel by pixel. The pull request lists what differs, and whoever runs it says why ([after code change](after-code-change.md#ui-screenshots)). A difference fails nothing: most are meant.

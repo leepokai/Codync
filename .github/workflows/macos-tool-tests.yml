@@ -2,7 +2,7 @@ name: macOS tool tests
 
 # The tool tests that need macOS: the worktree seeding hook (APFS clones) and the dev leftovers cleanup (macOS
 # process listing). Release pull requests only, as every macOS job
-# (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
+# (docs/guides/test-stack/macos.md).
 on:
   pull_request:
     branches: [main]

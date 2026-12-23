@@ -1,8 +1,22 @@
+---
+description: Read before you finish a Dependabot pull request, or raise, pin or add a dependency.
+---
+
 # Dependency updates
 
 Every dependency stays on its latest stable release, majors included. [Dependabot](https://docs.github.com/en/code-security/dependabot)
 opens the pull requests every week (`.github/dependabot.yml`; a [security update](#security-updates) at once), and a
 bot of ours finishes each one like [a change of our own](after-code-change.md) and merges it into `dev`.
+
+## Contents
+
+- [What Dependabot opens](#what-dependabot-opens)
+- [Security updates](#security-updates)
+- [Security](#security)
+- [Processing a Dependabot pull request](#processing-a-dependabot-pull-request)
+- [Swift packages in apps/project.yml](#swift-packages-in-appsprojectyml)
+- [Package plugins](#package-plugins)
+- [Peer ranges held open](#peer-ranges-held-open)
 
 ## What Dependabot opens
 
@@ -86,7 +100,7 @@ only, and for a security update of a folder with a `target-branch` the folder's 
   steer agents and reviewers (`AGENTS.md`, `.claude/`, …), which Dependabot never touches: it is GitHub's own app
   (login `dependabot[bot]`, user type `Bot`), it opens branches in this repository only, and only people with write
   access can push onto them. Anyone else's pull request is still checked in full
-  ([build and dependency changes from outside](security-check.md#build-and-dependency-changes-from-outside)).
+  ([build and dependency changes from outside](security-check/outside-code.md#build-and-dependency-changes-from-outside)).
 - **Once we push to its branch, CI runs as ours**, with our secrets, and the walk runs its install scripts on this
   Mac. So the diff is read first (step 1 below).
 - `gradle/actions/setup-gradle` is on v6 with the MIT `cache-provider: basic` in every workflow that uses it
@@ -199,7 +213,7 @@ scratch home folder only; like any build through `tools/xcodebuild.sh`, the test
 it isn't there yet. `kit.yml` runs it before the iPhone tests.
 
 **In CI, Xcode itself checks on release pull requests into `main`, at night and by hand**, when `kit.yml` and
-`ios-e2e.yml` run ([an accepted trade-off](test-stack.md#accepted-the-iphones-unit-tests-dont-hold-a-pull-request-into-dev)). A pull request into `dev` gets the pin check and `tools/trust-swift-plugins-test.py`; a new plugin
+`ios-e2e.yml` run ([an accepted trade-off](test-stack/macos.md#accepted-the-iphones-unit-tests-dont-hold-a-pull-request-into-dev)). A pull request into `dev` gets the pin check and `tools/trust-swift-plugins-test.py`; a new plugin
 in a package shows only when Xcode builds it. So build a package bump on a Mac before it merges, and run the Xcode
 test there after a change to `tools/trust-swift-plugins.py`.
 

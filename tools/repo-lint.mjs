@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { docsLinks, docsPages, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
+import { docsLinks, docsPages, LINE_LIMIT, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
@@ -27,7 +27,7 @@ export const CHECKS = [
   {
     name: 'docs-pages',
     run: (src) => docsPages(src),
-    message: `A page in docs/ opens with a frontmatter \`description: Read when …\` and stays within ${TOKEN_LIMIT} tokens (an estimate: four characters each, a Chinese one a token). Move what doesn't fit to a new page in the folder named after the page (docs/guides/<page>.md → docs/guides/<page>/<topic>.md) and link it from the page's table. A page in ${LONG_PAGES} is older than the rule: it may gain a link and no more, so what you add goes on a new page (docs/guides/writing-docs.md).`,
+    message: `A page in docs/ opens with a frontmatter \`description: Read when …\`, stays under ${TOKEN_LIMIT} tokens (an estimate: four characters each, a Chinese one a token) and ${LINE_LIMIT} lines, and over 100 lines opens with its contents (\`node tools/docs-pages.mjs --contents <page>\` writes them). A page about to pass a limit becomes an overview that links its detail pages, docs/guides/<page>/<topic>.md, one level and no deeper. A page in ${LONG_PAGES} is older than the limits: it may gain a link and no more, so what you add goes on a detail page (docs/guides/writing-docs.md).`,
   },
   {
     name: 'docs-links',
@@ -53,12 +53,12 @@ export const CHECKS = [
     // Quoted or not, alone or in a regex (`".*Copied.*"`), with a trailing comment or none.
     pattern: `^[[:space:]]*(-[[:space:]]*)?(assertVisible|visible|text|tapOn):[[:space:]]*["']?(\\.\\*)?(${MAESTRO_TRANSIENT.join('|').replaceAll("'", '.')})(\\.\\*)?["']?[[:space:]]*(#.*)?$`,
     paths: ['apps/maestro/*.yaml'],
-    message: 'A Maestro flow never waits for a notice that shows for a moment ("Copied" lasts 1.5 s, less than one screen read on a busy CI phone): check what the action did instead, such as pasting what was copied (docs/guides/test-stack.md#flaky-specs).',
+    message: 'A Maestro flow never waits for a notice that shows for a moment ("Copied" lasts 1.5 s, less than one screen read on a busy CI phone): check what the action did instead, such as pasting what was copied (docs/guides/test-stack/flaky.md).',
   },
   {
     name: 'maestro-short-wait',
     run: (src) => maestroShortWaits(src),
-    message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack.md#flaky-specs).`,
+    message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack/flaky.md).`,
   },
   {
     name: 'package-checks-off',
@@ -75,7 +75,7 @@ export const CHECKS = [
   {
     name: 'fixed-sleep',
     run: (src) => fixedSleep(src),
-    message: 'An e2e wait is triggered by an event, never by time: poll the condition with a timeout (Playwright `expect.poll` / `toPass`, Maestro `extendedWaitUntil`, shell `until <check>; do …; done` under `timeout`, Kotlin `waitUntil(timeoutMs) { … }`, a Node `until(check, ms)`). A sleep that is the poll interval of such a loop, or a duration the product itself needs, says why on a `sleep-ok: <reason>` comment on its line or the line above (docs/guides/test-stack.md#flaky-specs).',
+    message: 'An e2e wait is triggered by an event, never by time: poll the condition with a timeout (Playwright `expect.poll` / `toPass`, Maestro `extendedWaitUntil`, shell `until <check>; do …; done` under `timeout`, Kotlin `waitUntil(timeoutMs) { … }`, a Node `until(check, ms)`). A sleep that is the poll interval of such a loop, or a duration the product itself needs, says why on a `sleep-ok: <reason>` comment on its line or the line above (docs/guides/test-stack/flaky.md).',
   },
   {
     name: 'ci-polling',
@@ -145,7 +145,7 @@ export const CHECKS = [
   {
     name: 'tool-test-git',
     run: (src) => toolTestGit(src),
-    message: "A tool test's git runs in its scratch repository only: clear the GIT_* variables a git hook sets (GIT_DIR, GIT_INDEX_FILE, …) from the test's environment or pass git a cleared env, else `git -C <scratch>` still acts on the real repository; and give commits their identity with `-c user.name=… -c user.email=…` or GIT_AUTHOR_*/GIT_COMMITTER_*, never `git config user.*` (docs/guides/test-stack.md#tests-never-touch-the-real-repository).",
+    message: "A tool test's git runs in its scratch repository only: clear the GIT_* variables a git hook sets (GIT_DIR, GIT_INDEX_FILE, …) from the test's environment or pass git a cleared env, else `git -C <scratch>` still acts on the real repository; and give commits their identity with `-c user.name=… -c user.email=…` or GIT_AUTHOR_*/GIT_COMMITTER_*, never `git config user.*` (docs/guides/test-stack/host-tests/scratch-repositories.md).",
   },
   {
     name: 'build-number',
@@ -490,7 +490,7 @@ const source = (cwd, staged, base) => {
   }
   const atBase = (file) => (git(['ls-tree', '--name-only', base, '--', file]).trim() ? git(['show', `${base}:${file}`]) : undefined)
   let pathsAtBase
-  /** Each file that differs from `base`, with the path it had there. */
+  /** Each file that differs from `base`, a new one included, with the path it had there. */
   const differing = () => {
     if (pathsAtBase) return pathsAtBase
     pathsAtBase = new Map()
@@ -500,6 +500,7 @@ const source = (cwd, staged, base) => {
       if (/^R/.test(fields[i])) i += 1
       pathsAtBase.set(fields[i + 1], from)
     }
+    if (!staged) for (const file of git(['ls-files', '--others', '--exclude-standard', '-z']).split('\0')) pathsAtBase.set(file, file)
     return pathsAtBase
   }
   const globs = (paths) => paths.map((path) => `:(glob)${path}`)
@@ -512,10 +513,11 @@ const source = (cwd, staged, base) => {
     list: (paths) => (staged ? changed(globs(paths)) : tree(paths)),
     /** Every file matching the glob `paths`, changed or not. */
     tree,
-    /** What the change is compared with: the path a file had at `base` before it moved, its text there when it differs
-     * now, and any text there; `undefined` for one it lacks. */
+    /** What the change is compared with: the path a file had at `base` before it moved, whether it differs now, its text
+     * there when it does, and any text there; `undefined` for one it lacks. */
     base: base && {
       pathOf: (file) => differing().get(file) ?? file,
+      changed: (file) => differing().has(file),
       before: (file) => (differing().has(file) ? atBase(differing().get(file)) : undefined),
       read: (file) => atBase(file),
     },

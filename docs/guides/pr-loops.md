@@ -1,3 +1,7 @@
+---
+description: Read when you ask what a pull request into `dev` goes through until it merges, which jobs run when, and who decides each step.
+---
+
 # Pull request loops: review, then the final gate
 
 How a pull request into `dev` goes from open to merged: an inner loop of reviews, round after round until no real finding is left, then an outer loop, the final gate, which runs the slow jobs once on the settled head. This page is the model. The [after-code-change](after-code-change.md) workflow, its [Codex skill](../../.agents/skills/after-code-change/SKILL.md), the merge gate (`tools/pr-gate.py`) and the CI workflows implement it as written here. A release pull request into `main` is outside it: it runs everything on every push ([GitHub releases](development.md#github-releases)).
@@ -24,6 +28,14 @@ flowchart TD
     realfix --> inner
 ```
 
+## Contents
+
+- [Why](#why)
+- [The inner loop: review](#the-inner-loop-review)
+- [The outer loop: final gate](#the-outer-loop-final-gate)
+- [Which jobs run when](#which-jobs-run-when)
+- [Who decides each step](#who-decides-each-step)
+
 ## Why
 
 - **Pushes cancelled whole CI runs.** Pull request #1352 took 54 minutes from open to merge. A fix was pushed 21 minutes into the runs, then a docs commit a minute later, and each push cancelled the runs in progress (every workflow's `concurrency`): three runs of about 21 minutes thrown away.
@@ -35,7 +47,7 @@ flowchart TD
 
 Any number of rounds, no cap. Each round:
 
-1. **The reviewers read the head**: Claude, Codex and Greptile ([the reviewers](after-code-change.md#the-reviewers)), and CI runs only the fast jobs ([which jobs run when](#which-jobs-run-when)).
+1. **The reviewers read the head**: Claude, Codex and Greptile ([the reviewers](after-code-change/reviewers.md#the-reviewers)), and CI runs only the fast jobs ([which jobs run when](#which-jobs-run-when)).
 2. **Wait until all of them are in** on this head: `python3 tools/pr-gate.py <n> --watch --approve-ci <sha>` settles only then. One call waits 4 minutes at most, shorter than a step's prompt cache lives, and is run again as its line says ([waiting for CI](clean-code.md#waiting-for-ci)); a build or test run here is waited for the same way, with `tools/run-long.py`.
 3. **Fix every real finding and red check together, then push once** ([one push a round](#one-push-a-round)), each finding answered in its thread. Before the push, the [host tests of what changed](#host-tests-before-each-push) run here when `host/` changed.
 

@@ -202,8 +202,9 @@ Claude Code begins a turn with no message from the host when work it left in the
 the user's sessions messages it ([its own session messaging](bot-collaboration.md#the-agents-own-session-messaging),
 off by default). In the bot's own chat that turn is one of the chat's (`agent/bot/background_tasks.rs`,
 `HostTurn::Own`): the bot reads as working, its steps are in the trace, its approvals are cards, Stop ends it, and
-its last message is a reply that alerts like any other, unless it is `(pass)`. A message the user sends meanwhile waits
-for it. One that begins before the running turn is over goes on as part of that turn.
+its last message is a reply that alerts like any other, unless it is `(pass)`. It may message other bots as any turn
+does, as many rounds into its chain as the turn before it (`Requests::start_own_turn`). A message the user sends
+meanwhile waits for it. One that begins before the running turn is over goes on as part of that turn.
 
 - The chat's agent is asked only for these turns (`Background::OwnTurns`, `_meta.codync.ownTurns`), not for the list of
   its background work: that is a thread's ([work](work.md#background-work-its-agent-reports)), whose task waits on it.
@@ -282,39 +283,7 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
   `••••`, strings cut at 400 characters, 24 items and 4 levels deep, and at most about 6 KB in all (past it, only
   the top level, briefly) (`agent/bot/tool_input.rs`). Opening a call shows them as name and value rows above its
   output; an approval card shows them instead of the raw request.
-- **An approval card shows the whole request** while it waits: the command, each file's patch and the arguments, with
-  credentials hidden as above but nothing else shortened (`agent/bot/approval_request.rs`; a part the agent put only on
-  the running call is taken from there). The card keeps them as `arguments`, without what its command and changes
-  already say; `input` stays the shortened one a step has, for older apps. What the request's own text (`detail`) says
-  too shows once, where older apps read it: in the arguments of a call with a label, in the text of any other. The one limit is 64 KB a part (`MAX_CARD`); past it the part ends in how many
-  lines or characters are left out, and `approval_cut` is sent. A step's own output and patches stay cut at 6,000 bytes,
-  and say so. Clients cut nothing: a part taller than 320 points scrolls inside the card with a note under it, and the
-  terminal draws the card in full, with a line over the answers that counts what is above.
-- **An answered request is one quiet line** (`requests.ts`, `RequestLine.swift`, `RequestLine.kt`, the terminal's
-  `view/requests.rs`): what it did, the lines a change adds and removes, and how it ended only when that isn't "allowed
-  once and done": **Failed**, **Denied**, **Never allowed**, **Always allowed**, **Allowed for this conversation**,
-  **Cancelled**, **Expired**, **Asked again below**.
-  - *What it did* is the tool's title (above), else the card's `summary`, which the host writes when it asks
-    (`agent/bot/request_summary.rs`): a sentence from the files a change touches (`phrase`: **Edit notes.md**), the
-    agent's own words for the call (`note`: Claude Code's `description`, Antigravity's `toolSummary`), the page or file
-    it reads (`phrase`), or the command, shortened (`code`). A card from before `summary` keeps its title.
-  - The agent's own words are its claim, not the request: on a waiting card they come last, as **Agent’s note: …**.
-  - *Failed*: when the call it allowed fails, the host adds `failed` and the end of its output (`error`) to the card.
-  - **Neighbours fold**: requests with nothing between them are one line, **Ran 4 commands** (**Used 4 tools** when any
-    wasn't a command), with how many failed, were denied, always allowed, cancelled or expired after it. Only requests
-    that ran count as ran. Anything else in the chat, a conversation's capsule too, ends the group, so the chat's order
-    is never changed.
-  - *Opened*, a request shows the command (with a copy button) or the change once, the error when it failed, then how it
-    was answered, when and where; **Details** has its other arguments. A group opens to each one's own line. In the
-    terminal a click, or `o` on the picked line, opens everything at once. `requests_opened` counts it.
-- **An approval's output:** an approval card carries the id of the call it asks about (`toolCallId`), whose tool entry
-  holds what the call returned. On the desktop an answered card's **Details** has that output too (`LivePermission`
-  in `ChatRows.tsx`, which looks among the entries of the card's own chat: a [thread](work.md#approvals)'s card shows
-  no output, as its calls are in the thread's transcript). The other clients' answered cards show the request, and the
-  error of a failed one; there the output is only in the steps, so only while the turn runs. Codex asks about an MCP call without naming it,
-  so its adapter puts the card on the running call that fits ([Codex](../upstream-agents/codex.md)). When no running
-  call of that tool is still without a card, or several are and none has the request's arguments, the card stands alone
-  and never shows the output.
+- **Approval cards**: what one shows [while it waits](chat-messages/approval-cards.md), and the line [an answered one](chat-messages/answered-requests.md) folds to.
 - The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
   clients translate too) and the push.
 

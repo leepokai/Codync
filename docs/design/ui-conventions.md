@@ -129,6 +129,34 @@ Every bot lives in a folder of its own, allocated by the host; Settings list the
 
 Desktop menus (`AnchoredMenu` in `Menu.tsx`) scroll vertically when their content exceeds 420 points or the available space beside the trigger. Menus open toward the side with more vertical room; short lists keep their content height. The roster's right-click menu (`kind="actions"`) opens below and after the pointer and shows its submenus beside it, as does a row marked `beside` (a workflow's version history); other submenus replace the rows behind a back row. Menu width is capped at 320 points and constrained to the window, and long option titles remain available through help text. This applies to Agent, Model, and other choice menus on the desktop. On iOS every menu is the system one: `DropdownMenu` and `ChoicePicker` present the native `Menu` (choices as checkmarked toggles) and `.contextActions` the native `contextMenu` (reactions as a palette row), because an overlay anchored by global frame lands in the wrong place inside `.codyncSheet`, scroll views and the composer (the + menu opened mid-screen on iPhone, 2026-09-30). Each computer has its own marketplace; its header names the computer and, with several online, switches between them. With more than one computer that can take a bot, the New bot sheet on iPhone has a Computer dropdown listing them (every computer in the current account that doesn't need an update, including computers hidden by the roster filter and offline computers). Offline choices stay selectable and are labeled; creation waits until the selected computer is online.
 
+### Text fields' right-click menu (desktop)
+
+Every text field of the desktop window has the same right-click menu, rendered once for all of them (`TextMenu.tsx`): on a
+misspelled word its suggestions (or a dimmed line saying there are none) and Add to dictionary, then Cut, Copy, Paste and
+Select all, dimmed when there is nothing for them to act on. Only the main process hears what the click found, so
+`main/text-menu.ts` sends it to the window; the menu is Codync's own, as system menus are for the menu bar icon alone. It
+behaves as a system one all the same:
+
+- The field doesn't hear that the menu took the focus (`lib/borrow-focus.ts`): one that saves, closes or selects its text
+  when the focus moves would do so at every right-click.
+- It joins the dialog, sheet or panel the field is in (`AnchoredMenu`'s `over`). Escape or a press outside the menu closes
+  the menu alone, and the field has the focus back at once. The press does nothing else wherever it lands, even beside a
+  floating panel: what catches it covers the whole window, and no layer under the menu hears its click (`closeMenuOnly`).
+- That Escape is let go in the field, which has the focus back by then, so a view around a field acts on Escape only as the
+  key goes down, as the workflow canvas does to close its search.
+- A suggestion replaces the word as if typed, so one Undo takes it back. On macOS and Windows an added word also goes into
+  the system's own dictionary, as Electron documents it, so `e2e/text-menu.spec.ts` adds one only on Linux and in CI: don't
+  run it with `CI` set on a Mac or PC that someone uses.
+
+It shows no suggestions where there is no red line. On macOS the system's spelling checker marks the words. On Linux and
+Windows Electron downloads a dictionary for that: by its documentation the one for the system's language, or US English when
+there is none (the app sets no language; unverified on either). A field that sets `spellCheck={false}`, such as a dialog's,
+a search box's or a key's, is never marked.
+
+The menu doesn't open in a terminal, whose field only takes its keys, on the remote screen, in embedded pages (the Browser
+tab's, artifacts), in the notch island, or in a menu's own search field. The phones have the system's text menu, and the
+terminal UI marks no spelling and leaves the clipboard to the terminal.
+
 ### Threads open beside the user
 
 Clicking a thread or a conversation, anywhere in a chat or in the panel beside it, opens it as a tab of that panel. It never
@@ -187,7 +215,7 @@ and states.
   APIs; Escape closes the editor. Secrets are masked and never sent as chat text. An
   agent sign-in request opens that agent's sign-in sheet instead, which always checks
   the sign-in again.
-- A conversation (two bots, a bot and its thread, two threads, an outside party) is one capsule at the left edge of each chat
+- <a id="conversation-capsule"></a>A conversation (two bots, a bot and its thread, two threads, an outside party) is one capsule at the left edge of each chat
   that is a side of it and each thread that talks there, never a bubble: the other side's mark, a lead word, its name,
   how it stands, the held level and a chevron. Once it settled, what it was about takes the lead word's place, after the
   name. Rows in a row of one conversation are one capsule. It says who and what about, never what was said, and opens

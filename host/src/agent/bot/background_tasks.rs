@@ -191,6 +191,8 @@ impl Actor {
         self.turn = Some(turn);
         self.network.turn_began();
         self.agent_turn = Some(AgentTurn::Own(id));
+        self.hub.team.start_own_turn(&self.cfg.id);
+        work::thread_turn_starts(&self.hub, &self.cfg, &[]);
         if let Some(session) = session {
             self.turn_session = Some(session.to_owned());
         }
@@ -384,6 +386,28 @@ mod tests {
         actor.keep_background_hold();
         assert_eq!(own_turn_at(actor), Access::Allow);
         assert!(actor.network.asks(), "a card can ask about a domain in the agent's own turn too");
+    }
+
+    /// A chain of bots with no message of the user's in between keeps its count through a turn an agent begins by
+    /// itself, so the user's limit on rounds still ends it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_the_agent_begins_itself_is_as_far_into_its_chain_as_the_one_before() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        use codync_network::Access;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-own-chain-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("thread-chain", &dir, Some("owner"), false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        let id = actor.cfg.id.clone();
+        hub.team.start_turn(&id, 3);
+        hub.end_turn(&id);
+        assert_eq!(hub.team.chain_hops(&id), None, "between turns it sends nothing");
+        actor.turn = None;
+        actor.agent_turn_began("own".into(), None);
+        assert_eq!(hub.team.chain_hops(&id), Some(3));
     }
 
     #[test]

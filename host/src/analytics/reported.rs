@@ -334,6 +334,11 @@ pub enum Reported {
     MessageCopied {
         part: CopiedPart,
     },
+    /// A row of a desktop text field's right-click menu was picked: which, and whether it took; never the text.
+    TextMenuUsed {
+        action: TextMenuAction,
+        outcome: TextMenuOutcome,
+    },
     /// `codync-host network setup` for one agent: what it did to that agent's config.
     NetworkSetup {
         agent: codync_network::AgentKind,
@@ -930,6 +935,31 @@ pub enum PlanTabOutcome {
 pub enum CopiedPart {
     Selection,
     Whole,
+    #[serde(other)]
+    Other,
+}
+
+/// A row of a text field's right-click menu (`Reported::TextMenuUsed`): a spelling suggestion, Add to dictionary, or an
+/// editing command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextMenuAction {
+    Suggestion,
+    Learn,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    #[serde(other)]
+    Other,
+}
+
+/// Whether a picked row took: `failed` when the field was gone, or the system's dictionary refused the word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextMenuOutcome {
+    Done,
+    Failed,
     #[serde(other)]
     Other,
 }
@@ -1593,6 +1623,14 @@ mod tests {
             (json!({"event": "settings_undo_preserved", "app": "desktop"}), Event::SettingsUndoPreserved),
             (json!({"event": "island_composition_reset", "app": "desktop"}), Event::IslandCompositionReset),
             (json!({"event": "message_copied", "app": "desktop", "part": "selection"}), Event::MessageCopied),
+            (
+                json!({"event": "text_menu_used", "app": "desktop", "action": "suggestion", "outcome": "done"}),
+                Event::TextMenuUsed,
+            ),
+            (
+                json!({"event": "text_menu_used", "app": "desktop", "action": "select_all", "outcome": "failed"}),
+                Event::TextMenuUsed,
+            ),
             (
                 json!({"event": "network_setup", "app": "cli", "agent": "codex", "outcome": "added"}),
                 Event::NetworkSetup,

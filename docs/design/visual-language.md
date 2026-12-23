@@ -159,17 +159,12 @@ two cards next to each other read as one family:
 1. **Question**: `headline`, what is asked, in words a person uses.
 2. **Context line**: `caption` `tertiary`, where and from what (a computer, a folder, a background task); its one
    action (**Show more**) sits at the end of this line, `caption` medium `secondary` with a chevron.
-3. **Quoted material**, when there is any: the request, the command, the option's preview, in a well. An approval's
-   request is all there while it waits, behind no click: each well is as tall as its words, wrapped, up to 320 pt, then
-   scrolls with **Scroll to see all of it** under it (`WholeBox` on the desktop, iOS and Android).
+3. **Quoted material**, when there is any: the request, the command, the option's preview, in a well ([an approval's](../features/chat-messages/approval-cards.md) is never cut).
 4. **Answers**: one row per answer, 36 px tall, a 22 px badge (`field` fill, its number or key in `secondary`
    semibold) and the label in `body` `text`; the row fills with `field` on hover or press. No filled buttons, no red,
    the first answer the safe one. The terminal draws the same rows with its own keys.
 5. **Settled**: the card folds to one line, `radius-l`: the question's subject and how it ended, in `secondary`. An
-   approval's line has no fill: its mark, what it did in `secondary` (a command in the mono face), a change's line counts,
-   and an ending only when it isn't "allowed once and done": failed in `danger`, denied in `text`, any other in
-   `tertiary`. Its words give way first, never the ending or the chevron. These lines and the conversation capsules
-   between them share the left edge and one even step ([contents](../features/chat-messages.md#tool-calls)).
+   approval's has no fill ([its line](../features/chat-messages/answered-requests.md)).
 
 ## Controls
 

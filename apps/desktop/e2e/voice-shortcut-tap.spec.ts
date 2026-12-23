@@ -1,9 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { join, resolve } from 'node:path'
-import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, echoBot, frames, openGeneralSettings, openPage, pick, setPref } from './sandbox.ts'
+import { api, artifactBot, attach, echoBot, frames, openGeneralSettings, openPage, pick, setPref } from './sandbox.ts'
 
 // The voice input shortcut's tap after its double tap (#385): Settings → General picks Send or Stop without
 // sending, and on Stop the words stay in the composer. The ⌘ key watcher lives in the main process, so the taps go
@@ -122,11 +120,8 @@ test('Tap again to: Stop without sending keeps the words in the box, Send sends 
 
 /** Opens the artifact of a new bot: its viewer, and the button of its message box. */
 async function openArtifact(page: Page, add: (bot: { id: string }) => void) {
-  const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
   const name = `Voice artifact e2e ${Date.now()}`
-  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-    name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
-  })
+  const bot = await artifactBot(page, name)
   add(bot)
   await api(page, 'send', { botId: bot.id, text: 'make-artifact' })
   await page.locator('.roster-row', { hasText: name }).click()

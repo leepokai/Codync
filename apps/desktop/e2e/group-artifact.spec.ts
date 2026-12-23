@@ -1,7 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { join, resolve } from 'node:path'
-import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, rosterRow } from './sandbox.ts'
+import { api, artifactBot, attach, openDetails, rosterRow } from './sandbox.ts'
 
 type Entry = { id: string; kind: string; data: { author?: string; text?: string; artifact?: { id: string }; files?: { id: string; name: string }[]; replyTo?: { artifact?: string } } }
 
@@ -18,10 +16,7 @@ test('a member bot shares a file and an artifact in a group', async () => {
   const groupName = `Group room ${stamp}`
   const ids: string[] = []
   try {
-    const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
-    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
-    })
+    const bot = await artifactBot(page, name)
     ids.push(bot.id)
     const { bot: group } = await api<{ bot: { id: string } }>(page, 'createBot', { name: groupName, kind: 'group', members: [bot.id] })
     ids.push(group.id)

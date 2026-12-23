@@ -16,6 +16,8 @@ const steerAgent = join(root, 'host/tests/fixtures/steer_agent.py')
 export const echoAgent = join(root, 'host/tests/fixtures/mode_agent.py')
 // A scripted agent that puts tasks in its box and is the thread that works them (host/tests/fixtures/work_agent.py).
 export const workAgent = join(root, 'host/tests/fixtures/work_agent.py')
+// A scripted agent that publishes artifacts and sends files (host/tests/fixtures/artifact_agent.py).
+const artifactAgent = join(root, 'host/tests/fixtures/artifact_agent.py')
 // The stand-in agent CLIs a `--cdp` sandbox's host puts first on its search path (host/tests/fixtures/bin/README.md).
 const standIns = join(root, 'host/tests/fixtures/bin')
 
@@ -301,6 +303,15 @@ export async function steerBot(page: Page, name: string, seconds: number) {
 export async function echoBot(page: Page, name: string, project?: string) {
   const { bot } = await api<{ bot: { id: string; cwd: string } }>(page, 'createBot', {
     name, backend: 'custom', command: fixtureCommand(echoAgent), cwd: project, connectors: [], skills: [], notify: false,
+  })
+  return bot
+}
+
+/** A bot on the scripted agent that publishes the artifact or sends the files a message names (`make-artifact`: one called
+ * `Weekly report`), and ends each turn with `Done.`. */
+export async function artifactBot(page: Page, name: string) {
+  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+    name, backend: 'custom', command: fixtureCommand(artifactAgent), connectors: [], skills: [], notify: false,
   })
   return bot
 }

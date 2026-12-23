@@ -1,7 +1,5 @@
 import { test, expect, type Locator } from '@playwright/test'
-import { join, resolve } from 'node:path'
-import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, setViewport, shoot } from './sandbox.ts'
+import { api, artifactBot, attach, setViewport, shoot } from './sandbox.ts'
 
 // Publish through the real host/MCP path, so the viewer has the same card and reply target as a real artifact.
 test('artifact keyboard navigation preserves renaming, menus and the message box', async () => {
@@ -12,10 +10,7 @@ test('artifact keyboard navigation preserves renaming, menus and the message box
   const name = `Artifact keyboard ${Date.now()}`
   let botId: string | undefined
   try {
-    const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
-    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
-    })
+    const bot = await artifactBot(page, name)
     botId = bot.id
     await api(page, 'send', { botId, text: 'make-artifact' })
     await page.locator('.roster-row', { hasText: name }).click()
@@ -91,10 +86,7 @@ async function inViewer(label: string, prompt: string, check: (layer: Locator) =
   const name = `${label} ${Date.now()}`
   let botId: string | undefined
   try {
-    const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
-    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
-    })
+    const bot = await artifactBot(page, name)
     botId = bot.id
     await api(page, 'send', { botId, text: prompt })
     await page.locator('.roster-row', { hasText: name }).click()

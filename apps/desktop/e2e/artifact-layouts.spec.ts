@@ -2,8 +2,7 @@ import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { bottomInsetMessage, viewerInsetMarkup } from '../src/shared/artifact-viewer-inset.ts'
-import { fixtureCommand } from './fixture-command.ts'
-import { api, attach } from './sandbox.ts'
+import { api, artifactBot, attach } from './sandbox.ts'
 
 const root = resolve(__dirname, '../../..')
 const file = (path: string) => readFileSync(join(root, path), 'utf8')
@@ -21,11 +20,8 @@ test('every kind of page keeps its end clear of the message box', async () => {
   const { browser, page } = await attach()
   let botId: string | undefined
   try {
-    const agent = join(root, 'host/tests/fixtures/artifact_agent.py')
     const name = `Artifact layouts ${Date.now()}`
-    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
-    })
+    const bot = await artifactBot(page, name)
     botId = bot.id
     await api(page, 'send', { botId, text: 'make-artifact' })
     await page.locator('.roster-row', { hasText: name }).click()

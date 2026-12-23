@@ -1,3 +1,7 @@
+---
+description: Read before you change whether an agent's own memory runs beside Codync's or instead of it.
+---
+
 # Harness memory
 
 Status: the switch that keeps a harness's own memory on **beside** Codync's shipped in 2.19.0; turning Codync's

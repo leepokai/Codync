@@ -1,9 +1,25 @@
+---
+description: Read when you ask what was requested and checked in the UI and device access work of 2026-10-22. A task ledger, not current.
+---
+
 # UI and device access follow-up — 2026-10-22
 
 Last updated: 2026-10-22 23:16 Asia/Taipei. Desktop and iPhone builds installed; final validation/handoff below.
 
 This is the task ledger for the ongoing conversation. Later requests add to this
 list unless the user explicitly cancels an earlier request.
+
+## Contents
+
+- [1. Thinking bubble and inline preview — completed](#1-thinking-bubble-and-inline-preview--completed)
+- [2. Install Dev builds — partially completed](#2-install-dev-builds--partially-completed)
+- [3. Codync mascot for desktop host states — in progress](#3-codync-mascot-for-desktop-host-states--in-progress)
+- [4. Unreachable computer and account-device actions — implemented and installed](#4-unreachable-computer-and-account-device-actions--implemented-and-installed)
+- [Order and release coordination](#order-and-release-coordination)
+- [Final review and validation record](#final-review-and-validation-record)
+- [Computer-card polish (23:40)](#computer-card-polish-2340)
+- [CI and release handoff (2026-10-23)](#ci-and-release-handoff-2026-10-23)
+- [Final renewal review fix](#final-renewal-review-fix)
 
 ## 1. Thinking bubble and inline preview — completed
 

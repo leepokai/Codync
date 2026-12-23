@@ -1,3 +1,7 @@
+---
+description: "Read before you build what is left of the codync-network: our own relays, account networks, the roster cap, Windows or hardening."
+---
+
 # codync-network and cloud assistants: what's left
 
 Status (2026-10-26): built for 2.29.0: packages 1 (network screens, cloud assistants switch), 2 (access rules), 4
@@ -14,6 +18,22 @@ computer reads "Messaged Reviewer on laptop". And there are no access rules: any
 message any visible bot on any other.
 
 The work is split into packages, in the order to build them. Each one ships on its own.
+
+## Contents
+
+- [Rules for whoever builds this](#rules-for-whoever-builds-this)
+- [1. Network screens in the apps (built, 2.29.0)](#1-network-screens-in-the-apps-built-2290)
+- [2. Access rules (ACL) (built)](#2-access-rules-acl-built)
+- [3. Codync's own relays as the default connector](#3-codyncs-own-relays-as-the-default-connector)
+- [4. A computer's address after it moves (built)](#4-a-computers-address-after-it-moves-built)
+- [5. Cloud assistants beyond the connected computer (built)](#5-cloud-assistants-beyond-the-connected-computer-built)
+- [6. A local MCP server for agents that aren't Codync bots (built)](#6-a-local-mcp-server-for-agents-that-arent-codync-bots-built)
+- [7. Lifting the roster's per-computer cap](#7-lifting-the-rosters-per-computer-cap)
+- [8. Account networks and several networks per computer](#8-account-networks-and-several-networks-per-computer)
+- [9. Windows](#9-windows)
+- [10. A connector users host themselves (decide first)](#10-a-connector-users-host-themselves-decide-first)
+- [11. Hardening from the 2.29.0 audit](#11-hardening-from-the-2290-audit)
+- [12. Cloud assistants with their own address and mailbox (proposed)](#12-cloud-assistants-with-their-own-address-and-mailbox-proposed)
 
 ## Rules for whoever builds this
 

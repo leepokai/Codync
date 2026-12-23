@@ -22,4 +22,4 @@ checks the wrapper.
 
 This keeps tests from touching the real home by its usual name; it doesn't stop code that reads an absolute path.
 What stops an outside contributor's code from reading this Mac at all is that it runs in a VM:
-[running outside code](../../security-check.md#running-outside-code).
+[running outside code](../../security-check/outside-code.md#running-outside-code).

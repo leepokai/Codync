@@ -1,3 +1,7 @@
+---
+description: Read before you build viewing and controlling a Windows computer from the phone. Not built.
+---
+
 # Windows remote screen
 
 Planned 2026-11-06, not built. Phones can view and control macOS and Linux computers; a Windows computer has no screen helper, so its phones have no remote screen. Bots can already operate Windows through the computer-use driver ([computer use](../features/computer-use.md)). This plan comes after [optional sign-in](optional-sign-in.md), which it shares no code with.

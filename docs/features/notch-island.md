@@ -1,3 +1,7 @@
+---
+description: Read before you change the desktop app's black shape at the top of the screen that shows the working bots.
+---
+
 # Notch island (desktop)
 
 The desktop app shows working bots in a black shape at the top center of the screen. On a

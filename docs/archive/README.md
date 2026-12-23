@@ -1,3 +1,7 @@
+---
+description: Read when you look for the history of a decision, to find the old plan or audit and what replaced it. Nothing here is current.
+---
+
 # Archived plans and audits
 
 These documents retain decisions and observations from before the current refactors. They are **historical records**, not current implementation instructions, deployment status, or open-bug lists.

@@ -134,7 +134,7 @@ function memory(now: number): MemoryView {
 export function answer(computer: DemoComputer, method: string, body: Record<string, unknown>, now = Date.now()): object | null {
   if (method === 'routineSchedule') return schedule(now)
   if (method === 'startCall') return { instructions: '', tools: [] }
-  if (computer.id !== computers[0]!.id) return null
+  if (computer.id !== computers[0].id) return null
   switch (method) {
     case 'readUpload':
     case 'readFile': {

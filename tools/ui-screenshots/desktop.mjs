@@ -7,6 +7,12 @@ import { join } from 'node:path'
 export const sources = ['apps/desktop', 'apps/ios/Kit/Sources/CodyncUI/Resources/Announcements', 'web/public/demo/desktop/symbols']
 export const except = ['apps/desktop/src/main', 'apps/desktop/src/preload', 'apps/desktop/e2e/*.ts', '**/*.test.ts']
 
+/**
+ * The browser that draws both sides, the change's: a base's pictures kept from another one (run.mjs) are not this run's.
+ * The one installed in `head`, as its lock may name a newer one that nobody installed yet.
+ */
+export const drawnBy = (head) => `playwright-core ${JSON.parse(readFileSync(join(head, 'apps/desktop/node_modules/playwright-core/package.json'), 'utf8')).version}`
+
 /** Writes the pictures of the checkout at `root` to `out`; `head`, the checkout of the change, lends its browser. */
 export function take(root, out, head) {
   const app = join(root, 'apps/desktop')
@@ -24,14 +30,14 @@ export function take(root, out, head) {
   const modules = join(app, 'node_modules')
   const lent = join(head, 'apps/desktop')
   const lock = (dir) => readFileSync(join(dir, 'package-lock.json'), 'utf8')
+  const samePackages = lock(app) === lock(lent)
   if (!existsSync(modules)) {
-    if (root !== head && lock(app) === lock(lent)) symlinkSync(join(lent, 'node_modules'), modules)
+    if (root !== head && samePackages) symlinkSync(join(lent, 'node_modules'), modules)
     else run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'])
   }
   if (root === head) run('npx', ['playwright', 'install', '--only-shell', 'chromium'])
   // Both sides are drawn by one browser: a newer one is no change of the app's.
-  else for (const name of ['@playwright/test', 'playwright', 'playwright-core']) {
-    if (lock(app) === lock(lent)) break
+  else if (!samePackages) for (const name of ['@playwright/test', 'playwright', 'playwright-core']) {
     rmSync(join(modules, name), { recursive: true, force: true })
     symlinkSync(join(lent, 'node_modules', name), join(modules, name))
   }

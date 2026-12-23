@@ -113,7 +113,7 @@ const threads: SeedThread[] = [
 ]
 
 /** The demo's two computers, with these bots on the first. */
-export const computers: DemoComputer[] = [
+export const computers: [DemoComputer, DemoComputer] = [
   { ...macBook, bots: [...macBook.bots, ...bots], entries: [...macBook.entries, ...atlas, ...quill, ...pilot], threads: [...(macBook.threads ?? []), ...threads] },
   macMini,
 ]

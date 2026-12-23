@@ -21,7 +21,7 @@ const version = more?.VERSION ?? released
 /** Where a screenshot starts when not in the chats (`?start=`): the first run's pages, or a computer without a host. */
 const start = screenshots ? new URLSearchParams(location.search).get('start') : null
 const [local, mini] = more?.computers ?? [macBook, macMini]
-const hosts = new Map([[LOCAL_URL, new FakeHost(version, local!, more)], [MINI_URL, new FakeHost(version, mini!, more)]])
+const hosts = new Map([[LOCAL_URL, new FakeHost(version, local, more)], [MINI_URL, new FakeHost(version, mini, more)]])
 const hostAt = (url: string) => hosts.get(new URL(url).origin)!
 const none = () => () => {}
 /** What only the installed app does: the demo notice, and the call does nothing. */

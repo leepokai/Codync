@@ -1,7 +1,7 @@
-//! What a session that should have begun as a fork of its home's (`super::super::fork`) is told instead when it can't: on
-//! another agent or login than its home runs, on an agent that can't fork, or after a refused fork. It hears what the
-//! home's own next agent would (`carry::Recap`), read as the home's chat stands now, so a group chat answers and a thread
-//! works knowing its chat on every agent of the chain.
+//! What a session that should have begun as a fork of its home's (`super::super::fork`) is told instead when it can't:
+//! on another agent or login than its home runs, on an agent that can't fork, or after a refused fork. It hears what
+//! the home's own next agent would (`carry::Recap`), read as the home's chat stands now, so a group chat answers and a
+//! thread works knowing its chat on every agent of the chain.
 
 use super::super::Actor;
 use super::{fallback, park, window};
@@ -74,6 +74,6 @@ impl Actor {
             return None;
         }
         let last = self.hub.store.last_of_kind(&Lane::main(home), EntryKind::Agent, self.fresh(home))?;
-        (last.data["final"] != true).then(|| last.data["text"].as_str().map(str::to_owned)).flatten()
+        if last.data["final"] == true { None } else { last.data["text"].as_str().map(str::to_owned) }
     }
 }

@@ -347,23 +347,7 @@ counted as three bytes each, which holds for CJK text (a character is three byte
 small side for Latin text. The summary, the plan and the ledger always go; the messages share what they leave, and the
 newest message always goes.
 
-## A session that can't be a fork
-
-A thread, a side session and a bot's chat in a group open as a fork of their home's session (the bot's chat, or the
-thread's own), on any step of the chain as long as both run the same agent on the same login (a thread also the same
-model). When that can't be (another agent or login, an agent without `session/fork`, a refused fork), the new session
-is told its home's chat the way a bot's next agent is: the same recap (`fallback/home.rs`, `Change::Chat`), read from the
-home's chat as it is then, with
-
-- the last summary, the latest messages, the open plan and the ledger, the calls of a turn that still runs there
-  included, and that turn's last progress note;
-- a `search_history` bookmark when its home is the bot's chat (a thread's side session can't read the thread's chat);
-- the words that this is its own chat, which goes on elsewhere, and is its to answer from.
-
-**What it costs.** The same as any recap: a tenth of the agent's window and at most 20,000 tokens, once for each such
-session; the latest 12 messages when no window is known. Half of that when the chat's own recap goes too (a thread that
-moved down the chain in the middle of its work). A fork reads the chat's whole context, most of it from the prompt cache.
-`handoff_carried` counts them as `kind: chat`.
+A thread or side session that can't open as a fork is told its chat the same way: [how](agent-fallback/session-that-cant-fork.md).
 
 ## The bot sets its own
 

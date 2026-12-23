@@ -146,7 +146,7 @@ question, and leads that work overnight (each report leading to the next task) s
 No "unlimited" or user-set slot count yet. After stage 1 the reported problem (long jobs pinning slots) is gone with
 the default, and the remaining limits bound only work nobody has started. An "unlimited" option would remove the
 only guard against a model that loops on `message_bot` within one turn. A setting would also have to ship on iOS,
-Android, desktop and the terminal UI together ([cross-platform rule](../../CLAUDE.md)). Revisit if
+Android, desktop and the terminal UI together ([cross-platform rule](../../AGENTS.md)). Revisit if
 `bot_message_queue_full` shows real users hitting 16 after stage 1 ([Q1](#open-questions)).
 
 ### 5. Usage, not counters, is the heavy user's real risk

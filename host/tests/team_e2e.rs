@@ -89,8 +89,7 @@ impl Host {
 
     /// A bot whose usage limit moved its chat, with one message in it, to its fallback: the fixture agent with `flags`.
     async fn fallen_back(&self, name: &str, flags: &str) -> String {
-        let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
-        let fallback = format!("{} --report {flags}", common::python_agent(&agent));
+        let fallback = common::fixture_command("team_agent.py", &format!("--report {flags}"));
         let bot = json!({"name": name, "backend": "custom", "notify": false,
             "command": common::fixture_command("relay_agent.py", "primary"),
             "fallbacks": [{"backend": "codex", "command": fallback}]});

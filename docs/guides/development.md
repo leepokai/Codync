@@ -175,7 +175,7 @@ what you're changing. Each part has its workflow in `.github/workflows/`, picked
 `tool-tests.yml` (every `tools/` self-check, the agent workflows' included, ShellCheck on the git hooks, the user
 manual, and on a PR into `main` the [length of the store notes](#store-notes)) and `security.yml` (the [security scanners](security-check.md#tools) on what the PR adds) run on every PR, and `prove.yml` on a `fix:` PR into `dev` ([the Prove check](test-stack.md#the-prove-check)). The iPhone's macOS jobs, `kit.yml` (SwiftLint, the [package plugin check](dependency-updates.md#package-plugins) and the Kit tests) and `ios-e2e.yml` (every
 Maestro flow on 5 simulators, the reconnect test), run only on the release PR into `main`, where `tools/pr-gate.py`
-requires them ([phones in CI](test-stack.md#phones-in-ci)). `host.yml` and `release-desktop.yml` also run for changes to the interface catalogs
+requires them, and every night ([phones in CI](test-stack.md#phones-in-ci), [why not on a PR into `dev`](test-stack.md#accepted-the-iphones-unit-tests-dont-hold-a-pull-request-into-dev)). `host.yml` and `release-desktop.yml` also run for changes to the interface catalogs
 (`apps/ios/Kit/Sources/CodyncKit/Resources/Languages/`) and What's new announcements
 (`apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/`).
 

@@ -20,7 +20,7 @@ ends its turn; once `release-<name>` is there the workflow ends and the agent be
 (`AFTER:<seconds>` in the brief: it ends after that long; `GAP:<seconds>`: the agent's own turn begins that long
 after the workflow's end, as Claude's does once it has read the notice; `STOP`: the workflow is stopped instead, and no such turn
 follows; `LOST`: the same, the workflow lost (gone without an end); `JOIN`: the workflow ends as its
-turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command; `SHELL:<name>` reports another background command (`npm test`) that ends once `release-<name>` is there, after which the agent begins a turn by itself that reports (with `STOP`: it is stopped, and no such turn follows); with `LATE` the server listens only once `release-serve` is there. `LOOP` makes the same tool call six
+turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command; `SHELL:<name>` reports another background command (`npm test`) that ends once `release-<name>` is there, after which the agent begins a turn by itself that reports (with `STOP`: it is stopped, and no such turn follows; `WOKEN:<name>`: that turn goes on until `release-<name>` is there); with `LATE` the server listens only once `release-serve` is there. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
 `CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
 A thread's question (`ask_chat`, each `CHATQ:` in a brief) the bot's side session answers with its reply,
@@ -375,7 +375,7 @@ def work(text, session):
     if shell and reports_tasks:
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "async_task_spawned", "asyncTaskId": "shell", "name": "npm test", "taskType": "shell"}}})
-        threading.Thread(target=run_shell, daemon=True, args=(session, shell.group(1), title, "STOP" in brief)).start()
+        threading.Thread(target=run_shell, daemon=True, args=(session, shell.group(1), title, brief)).start()
         notes.append("the tests run")
     context = re.search(r"CONTEXT:(\d+)/(\d+)", brief)
     if context:
@@ -441,19 +441,23 @@ def after_release(name, then):
     then()
 
 
-def run_shell(session, name, title, stopped):
+def run_shell(session, name, title, brief):
     """The command `SHELL:<name>` started, detached as Claude Code runs one: it ends once `release-<name>` is there,
-    and the agent's own turn reports; `stopped`: it is stopped instead, and no such turn follows."""
+    and the agent's own turn reports, after holding on any `WOKEN:<name>` in `brief`; with `STOP` there it is stopped
+    instead, and no such turn follows."""
     wait = f'while [ ! -e release-{name} ]; do sleep 0.05; done'
     subprocess.Popen(["/bin/sh", "-c", wait], start_new_session=True, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
-    if stopped:
+    if "STOP" in brief:
         send_updates(session, [{"sessionUpdate": "async_task_state_update", "asyncTaskId": "shell", "state": "stopped"}])
         return
     send_updates(session, [
         {"sessionUpdate": "async_task_state_update", "asyncTaskId": "shell", "state": "completed"},
         {"sessionUpdate": "async_task_spawned", "asyncTaskId": "turn-2", "name": "Claude is working",
          "taskType": "turn", "description": 'Background command "npm test" completed'},
+    ])
+    hold(brief, "WOKEN")
+    send_updates(session, [
         {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"Report {title}: the tests passed"}},
         {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn-2", "state": "completed"},
     ])

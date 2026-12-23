@@ -6,6 +6,9 @@ Imported by tools/asc-submit.py and tools/play-submit.py (run from tools/, so a 
 Run by itself it checks the notes the checked-out version would ship with, before it is released:
 too long for a store fails, on the release PR into main (.github/workflows/tool-tests.yml). PRS as
 for the submissions; without it only the WhatsNew.md sections are checked.
+`--bullets` prints the What's New bullets of the PRs (PRS) merged since the last release, what the
+release branch writes its sections from. `--unwritten <base>` fails when the notes differ from the
+ref's: a PR into dev writes its bullets in its description, so PRs never conflict over these files.
 """
 
 import json
@@ -113,7 +116,33 @@ def too_long(version, base, head):
     return errors
 
 
+def bullets(prs, commits):
+    """The PRs' bullets as one text, by platform and language."""
+    return "\n\n".join(f"## {platform}\n### {locale}\n{text}" for platform in NOTES
+                       for locale, text in pr_notes(prs, commits, platform).items())
+
+
+def sections(text):
+    """The versions' sections of a WhatsNew.md, without the comment above them."""
+    return text[found.start():].strip() if (found := re.search(r"^## ", text, re.M)) else ""
+
+
+def written(base):
+    """The notes files whose sections differ from `base`'s."""
+    paths = [path.relative_to(ROOT).as_posix() for path in NOTES.values()]
+    return [path for path in paths if sections((ROOT / path).read_text()) != sections(git("show", f"{base}:{path}"))]
+
+
 def main():
+    if sys.argv[1:2] == ["--bullets"]:
+        with open(os.environ["PRS"]) as prs:
+            print(bullets(json.load(prs), set(git("rev-list", f"{release_base(None, 'HEAD')}..HEAD").split())))
+        return
+    if sys.argv[1:2] == ["--unwritten"]:
+        if files := written(sys.argv[2]):
+            sys.exit(f"::error::{' and '.join(files)}: take this pull request's notes out and write them as bullets under "
+                     "What's New in its description; the release branch gathers them (docs/guides/development.md#store-notes)")
+        return
     version = re.search(r'MARKETING_VERSION: "?([\d.]+)', (ROOT / "apps/project.yml").read_text())[1]
     if git("tag", "-l", f"v{version}"):
         print(f"{version} is already released: no notes to check")

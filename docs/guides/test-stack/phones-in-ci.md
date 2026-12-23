@@ -21,6 +21,7 @@ The phones' [UI screenshots](../ui-screenshots.md#in-ci) run apart from these: A
 | See the emulator not boot, not launch the app or show a dialog | [Android emulator](phones-in-ci/android-emulator.md) |
 | Need the iPhone jobs | [iPhone](phones-in-ci/iphone.md) |
 | See taps take minutes | [Speed](phones-in-ci/speed.md) |
+| See one shard take much longer than the others | [Even shards](phones-in-ci/even-shards.md) |
 | See only the nightly fail | [Nightly runs](phones-in-ci/nightly.md) |
 | Look for a failed flow's report, or see Maestro's driver gone | [Results](phones-in-ci/results.md) |
 | Leave a flow out of CI, or give it a setup script | [Flows CI runs](phones-in-ci/flows.md) |

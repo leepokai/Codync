@@ -33,6 +33,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
+      jobs: ${{ steps.jobs.outputs.jobs }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app
     steps:
@@ -42,6 +43,16 @@ jobs:
           ref: ${{ inputs.ref }}
       - id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # How long each flow took in the last runs, which the `times` job below saves. Without it the flows are dealt out in turn.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: flow-times.json
+          key: flow-times-ios-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: flow-times-ios-
+      # Five shards, one for each macOS runner the account has: more only add their setup (docs/guides/test-stack/macos.md).
+      - name: Plan the shards
+        id: jobs
+        run: node tools/ci-burn-in.mjs ios --shards 5 --times flow-times.json
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
       # A plugin we didn't review stops the build (docs/guides/dependency-updates.md#package-plugins).
@@ -96,22 +107,19 @@ jobs:
 
   iphone:
     # "iPhone simulator · 2 of 5" on the checks page; tools/pr-gate.py requires every shard on a release pull request.
-    name: iPhone simulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
+    name: iPhone simulator · ${{ matrix.name }}
     needs: [ios-app, ios-host]
     runs-on: xcode-27
     # ios-e2e-nightly.yml must grant whatever this asks for, or the nightly run never starts.
     permissions:
       contents: read
       pull-requests: read
-    # 35 to 40 minutes of flows per shard on 2026-12-12's timings (the whole suite ran past 280 minutes on one
-    # simulator), more when the app freezes and failed flows run twice.
+    # About 40 minutes of flows per shard, more when the app freezes and failed flows run twice.
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        # Five, for about 45 minutes a shard: each one more adds only its setup (about 8 minutes: the simulator, the
-        # stand-ins' tools), and macOS jobs run only on release pull requests and at night.
-        shard: [1, 2, 3, 4, 5]
+        include: ${{ fromJSON(needs.ios-app.outputs.jobs) }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app
     steps:
@@ -139,8 +147,9 @@ jobs:
           tar -C "$RUNNER_TEMP/app" -xf "$RUNNER_TEMP/ios-app.tar"
           xcrun simctl install "$DEVICE" "$(find "$RUNNER_TEMP/app" -maxdepth 1 -name '*.app' | head -1)"
       # What the stand-in screen helper needs (remote-screen.yaml): ffmpeg, and werift from apps/desktop's packages
-      # (no install scripts: Electron's download isn't needed).
+      # (no install scripts: Electron's download isn't needed). Only in the shard with that flow: 3 to 6 minutes.
       - name: Install the stand-ins' tools
+        if: contains(matrix.args, 'remote-screen.yaml')
         run: |
           command -v ffmpeg > /dev/null || brew install ffmpeg
           npm ci --prefix apps/desktop --ignore-scripts --no-audit --no-fund
@@ -160,22 +169,24 @@ jobs:
       - name: Flows on the simulator
         timeout-minutes: 105
         env:
-          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: tools/ci-e2e-flows.sh --all --shard "$SHARD" --results "$RUNNER_TEMP/maestro-results.jsonl"
+          FLOWS: ${{ matrix.args }}
+        run: |
+          read -ra flows <<< "$FLOWS"
+          tools/ci-e2e-flows.sh "${flows[@]}" --results "$RUNNER_TEMP/maestro-results.jsonl"
       # The failed flows on the checks page, without opening the log; also when the job was cut off.
       - name: Summary
         id: summary
         if: always()
         env:
-          TITLE: iPhone simulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
+          TITLE: iPhone simulator · ${{ matrix.name }}
           JOB_STATUS: ${{ job.status }}
-          ARTIFACT: ios-e2e-shard-${{ matrix.shard }}
+          ARTIFACT: ios-e2e-shard-${{ matrix.id }}
         run: node tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
       # Also when a flow failed only its first try: nothing else shows what made it fail.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !success() || steps.summary.outputs.failed == 'true' }}
         with:
-          name: ios-e2e-shard-${{ matrix.shard }}
+          name: ios-e2e-shard-${{ matrix.id }}
           # Maestro's report per flow (its commands, the screen when one failed), the host's log and the app's crash
           # reports ("App crashed or stopped while executing flow" points at them).
           path: |
@@ -184,6 +195,45 @@ jobs:
             ~/Library/Logs/DiagnosticReports/Codync*
           include-hidden-files: true
           retention-days: 14
+      # Each flow's outcome and time, for the `times` job; a shard run again replaces its own.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        with:
+          name: ios-e2e-results-${{ matrix.id }}
+          path: ${{ runner.temp }}/maestro-results.jsonl
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  # What the next runs split by (docs/guides/test-stack/phones-in-ci/even-shards.md). Pull requests only read it: a cache
+  # one saves reaches no other run.
+  times:
+    needs: [ios-app, iphone]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.ios-app.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.ios-app.outputs.sha }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: flow-times.json
+          key: flow-times-ios-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: flow-times-ios-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ios-e2e-results-*
+          path: ${{ runner.temp }}/results
+      - name: Record this run's times
+        run: |
+          shopt -s nullglob # No shard may have got as far as a result.
+          node tools/maestro-times.mjs record flow-times.json --run "$GITHUB_RUN_ID" "$RUNNER_TEMP"/results/*/maestro-results.jsonl
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: flow-times.json
+          key: flow-times-ios-${{ github.run_id }}-${{ github.run_attempt }}
 
   iphone-reconnect:
     # The iPhone catching up through a relay after the host restarts (host/tests/iphone_reconnect_e2e.rs).

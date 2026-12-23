@@ -13,6 +13,16 @@ macOS runners are scarce (five at once, queues of an hour or more) and [after-co
 
 A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads the checks that ran, and also requires the [Prove check](prove-check.md) on a `fix:` PR into `dev`, and the iPhone's checks and the [upstream agent check](upstream-agents.md) into `main` (`RELEASE_CHECKS`).
 
+## Keeping the five runners busy
+
+The five are shared by every label: the iPhone's `xcode-27` runners and the `macos-*` ones were never more than five together, and with five at work the next job waits, whichever label it asks for. Waiting jobs get a runner in the order they were queued. So at night and on a release pull request:
+
+- **The nightly suites start together** (19:00 UTC). The builds, `iphone-reconnect`, the Kit tests and the desktop's host build take the five first, the iPhone's shards follow as each one ends, and the desktop's two shards fill the end. Two hours apart, as until 2026-12-23, three runners stood idle under the desktop suite and all five until the iPhone's began.
+- **The iPhone's shards end together**: [split by measured time](phones-in-ci/even-shards.md).
+- **No more shards than that.** On the times of December 2026, 6 to 10 iPhone shards end the night or the release no sooner: each adds its setup, and the runners are full anyway.
+
+What still takes from the five: each push to `dev` that touches the host builds two macOS archives for the dev channel (`host.yml`, 20 minutes each), at night too.
+
 ## Accepted: the iPhone's unit tests don't hold a pull request into dev
 
-**Decided by the maintainer (2026-12-23).** A pull request into `dev` neither runs nor waits for the iPhone's unit tests (`kit.yml`), because GitHub gives this account only five macOS runners at once and they jam easily. The cost is that an iPhone regression may reach `dev` and be found only by the next nightly run (05:00 in Taipei) or by the release pull request; the maintainer accepts it. This is not a gap to close: reviewers and agents don't report it, and don't propose the check again (it was tried in #1537 and taken out the same day).
+**Decided by the maintainer (2026-12-23).** A pull request into `dev` neither runs nor waits for the iPhone's unit tests (`kit.yml`), because GitHub gives this account only five macOS runners at once and they jam easily. The cost is that an iPhone regression may reach `dev` and be found only by the next nightly run or by the release pull request; the maintainer accepts it. This is not a gap to close: reviewers and agents don't report it, and don't propose the check again (it was tried in #1537 and taken out the same day).

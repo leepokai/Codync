@@ -6,7 +6,7 @@ name: iOS Kit nightly
 # (docs/guides/test-stack/phones-in-ci/nightly.md). Keep it identical on both.
 on:
   schedule:
-    - cron: "0 21 * * *" # 05:00 in Taiwan, with ios-e2e-nightly.yml
+    - cron: "0 19 * * *" # 03:00 in Taiwan, with ios-e2e-nightly.yml
   workflow_dispatch:
 
 permissions:

@@ -27,23 +27,28 @@ assert.equal('HOST_PORT' in read.env, false)
 assert.equal(readFlow('# welcome, whose clearState undoes that\nappId: x\n---\n- launchApp\n').clearsState, false)
 
 // Flows naming one variable for different scripts go in runs of their own; those that clear state come last.
-const runs = planRuns([flow({ FIXTURE_AGENT: '/a' }, false, 'a'), flow({}, true, 'w'), flow({ FIXTURE_AGENT: '/b' }, false, 'b'), flow({ FIXTURE_AGENT: '/a', TASK_AGENT: '/t' }, false, 'c')])
+const runs = planRuns([flow({ FIXTURE_AGENT: '/a' }, false, 'a'), flow({}, true, 'w'), flow({ FIXTURE_AGENT: '/b' }, false, 'b'), flow({ FIXTURE_AGENT: '/a', TASK_AGENT: '/t' }, false, 'c')], 1)
 assert.deepEqual(runs.map((r) => r.flows.map((f) => f.file)), [['a', 'c'], ['b'], ['w']])
 assert.deepEqual(runs[0].env, { FIXTURE_AGENT: '/a', TASK_AGENT: '/t' })
 assert.equal(runs.at(-1).clearsState, true)
 
 // A flow that runs alone gets a run of its own, after the shared runs and before those that clear state.
 assert.equal(readFlow('# maestro-run: alone. It reads the host\'s usage.\nappId: x\n---\n- launchApp\n').alone, true)
-const alone = planRuns([flow({}, true, 'w'), flow({ TASK_AGENT: '/t' }, false, 'u', true), flow({}, false, 'a'), flow({}, false, 'h', true)])
+const withAlone = [flow({}, true, 'w'), flow({ TASK_AGENT: '/t' }, false, 'u', true), flow({}, false, 'a'), flow({}, false, 'h', true)]
+const alone = planRuns(withAlone, 2)
 assert.deepEqual(alone.map((r) => [r.flows.map((f) => f.file), r.alone]), [[['a'], false], [['u'], true], [['h'], true], [['w'], false]])
 assert.deepEqual(alone[1].env, { TASK_AGENT: '/t' })
+// On one phone nothing runs beside it, so it ends the shared run instead of starting Maestro once more.
+const onOne = planRuns(withAlone, 1)
+assert.deepEqual(onOne.map((r) => r.flows.map((f) => f.file)), [['a', 'u', 'h'], ['w']])
+assert.deepEqual(onOne[0].env, { TASK_AGENT: '/t' })
 
 // A flow with a setup script gets a run of its own, after the shared runs and before those that run alone; the script's
 // `-e` line becomes the run's variables.
 const setupFlow = readFlow('# maestro-run: setup chain-continue-setup.mjs\nappId: x\n---\n- launchApp\n')
 assert.equal(setupFlow.setup, 'chain-continue-setup.mjs')
 assert.equal(read.setup, null)
-const withSetup = planRuns([flow({}, false, 'h', true), { ...flow({}, false, 's'), setup: 'x.mjs' }, flow({}, false, 'a')])
+const withSetup = planRuns([flow({}, false, 'h', true), { ...flow({}, false, 's'), setup: 'x.mjs' }, flow({}, false, 'a')], 2)
 assert.deepEqual(withSetup.map((r) => [r.flows.map((f) => f.file), r.setup]), [[['a'], null], [['s'], 'x.mjs'], [['h'], null]])
 
 // A burn-in runs each run again, in order; without --repeat, once.

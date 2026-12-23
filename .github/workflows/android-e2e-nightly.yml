@@ -6,7 +6,7 @@ name: Android e2e nightly
 # file is on both branches and calls dev's (docs/guides/test-stack/phones-in-ci/nightly.md). Keep it identical on both.
 on:
   schedule:
-    - cron: "0 21 * * *" # 05:00 in Taiwan, after the desktop suite has had its macOS runners
+    - cron: "0 19 * * *" # 03:00 in Taiwan, with the other nightly suites
   workflow_dispatch:
 
 permissions:

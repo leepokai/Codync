@@ -151,14 +151,14 @@ fn request_line(
     let mut after: Vec<Span<'static>> = changes.into_iter().flatten().collect();
     after.extend(ends.into_iter().map(|(words, style)| Span::styled(format!(" · {words}"), style)));
     after.push(Span::styled(format!(" · {}{chevron}", clock(e.created_at)), t.dim));
-    let room = width.saturating_sub(MARK.len() + after.iter().map(|s| w(&s.content)).sum::<usize>());
-    let mut line = vec![Span::raw(MARK), Span::styled(truncate(&words, room), t.secondary)];
+    let room = width.saturating_sub(w(MARK) + after.iter().map(|s| w(&s.content)).sum::<usize>());
+    let mut line = vec![Span::styled(MARK, t.dim), Span::styled(truncate(&words, room), t.secondary)];
     line.extend(after);
     Line::from(line)
 }
 
-/// Under the names of the messages around it.
-const MARK: &str = " ";
+/// Before a line: the conversation capsules' own, so the words of both line up.
+const MARK: &str = " · ";
 
 /// The lines of answered requests with nothing between them, oldest first: one line, which a click or `o` opens to what
 /// each asked.
@@ -174,12 +174,7 @@ pub(super) fn request_run(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], w
         let bare = Entry { data: Value::Null, ..(*last).clone() };
         request_line(&bare, run_words(run), chevron, width)
     };
-    out.buttons.push((
-        from,
-        u(MARK.len()),
-        u(line.width().saturating_sub(MARK.len())),
-        Click::Requests(first.id.clone()),
-    ));
+    out.buttons.push((from, u(w(MARK)), u(line.width().saturating_sub(w(MARK))), Click::Requests(first.id.clone())));
     out.lines.push(line);
     for e in run.iter().filter(|_| open) {
         if run.len() > 1 {
@@ -256,9 +251,9 @@ mod tests {
     async fn one_request_says_what_it_did_and_how_it_ended_only_when_it_stands_out() {
         let one = |more: Value| lines(false, &[more]).0.join("\n");
         let plain = one(json!({}));
-        assert!(plain.starts_with(" npm test · ") && plain.ends_with(" ▾"), "{plain}");
+        assert!(plain.starts_with(" · npm test · ") && plain.ends_with(" ▾"), "{plain}");
         assert!(!plain.contains("Yes") && !plain.contains("Allowed"), "{plain}");
-        assert!(one(json!({"summary": {"kind": "note", "text": "Run the tests"}})).starts_with(" Run the tests · "));
+        assert!(one(json!({"summary": {"kind": "note", "text": "Run the tests"}})).starts_with(" · Run the tests · "));
         for (more, end) in [
             (json!({"failed": true}), "Failed"),
             (json!({"selected": "n"}), "Denied"),
@@ -283,7 +278,7 @@ mod tests {
         ];
         let (folded, clicks) = lines(false, &run);
         assert_eq!((folded.len(), clicks), (1, 1), "{folded:?}");
-        assert!(folded[0].starts_with(" Ran 3 commands · 1 failed · 1 denied · 1 always allowed · "), "{folded:?}");
+        assert!(folded[0].starts_with(" · Ran 3 commands · 1 failed · 1 denied · 1 always allowed · "), "{folded:?}");
         let (open, clicks) = lines(true, &run);
         assert_eq!(clicks, 1);
         assert_eq!(open.iter().filter(|l| l.contains("$ npm test")).count(), 4, "{open:?}");
@@ -291,8 +286,8 @@ mod tests {
             assert!(open.iter().any(|l| l.contains(want)), "{want}: {open:?}");
         }
         let used = lines(false, &[json!({}), json!({"command": null})]).0;
-        assert!(used[0].starts_with(" Used 2 tools · "), "{used:?}");
+        assert!(used[0].starts_with(" · Used 2 tools · "), "{used:?}");
         let none = lines(false, &[json!({"status": "expired"}), json!({"status": "cancelled"})]).0;
-        assert!(none[0].starts_with(" 2 tool requests · 1 cancelled · 1 expired · "), "{none:?}");
+        assert!(none[0].starts_with(" · 2 tool requests · 1 cancelled · 1 expired · "), "{none:?}");
     }
 }

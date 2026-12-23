@@ -36,7 +36,7 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
   useEffect(() => store.artifacts.load(store.client, botId, artifactId), [store, store.client, botId, artifactId, newest])
   useScreenViewed('artifact', artifactId)
   // A message here replies to the artifact's card, so its bot knows which artifact (`chat::replies`), from this chat even
-  // when the card is in another chat of its bot's; one published without a card (for another bot) has nothing to reply to.
+  // when the card is in another chat of its bot's; one published without a card (in a workflow step) has nothing to reply to.
   const replying = artifact?.entryId ? artifact : undefined
   const box = useArtifactBox(replying)
   const [covered, cover] = useCoveredPage()

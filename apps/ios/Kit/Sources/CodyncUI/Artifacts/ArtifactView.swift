@@ -57,7 +57,7 @@ struct ArtifactView: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // A message here replies to the artifact's card, from this chat even when the card is in another chat of its
-                // bot's (`chat::replies`); one published without a card (another bot's request) has nothing to reply to.
+                // bot's (`chat::replies`); one published without a card (in a workflow step) has nothing to reply to.
                 if let artifact, artifact.entryId != nil {
                     ArtifactMessage(botId: botId, artifact: artifact, drafted: model.hasArtifactDraft(artifact))
                 }

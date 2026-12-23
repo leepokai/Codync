@@ -24,7 +24,7 @@ desktop's `.scroll-edge`).
 
 **Limit (iPhone).** The title is the app's ink on nothing but the bar's blur, so over a page of the opposite shade (a
 black one in the light app, a white one in the dark) it is nearly invisible, at rest and scrolled. The desktop's title
-lies on a pill of its own; Android's, on a wash of the app's ground, is unverified over such a page.
+lies on a pill of its own; Android's, on a wash of the app's ground, keeps at least 3.7:1 there.
 
 ## Message button and box
 

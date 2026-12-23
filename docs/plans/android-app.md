@@ -97,9 +97,9 @@ device acceptance, and the account flows on main (they were walked on dev; main 
   [memory](../features/context-and-memory.md) can take a document pasted there as the user's own words; text shared
   from another app is sent as `pasted` on both.
 - **On-device voice**: languages other than English need Android 13+ and Android's on-device
-  recognizer; it never falls back to online recognition (iOS may use Apple's servers).
+  recognizer; it never falls back to online recognition (nor does the iPhone).
 - **Jump to latest** is an opaque disc: it sits in the scrolling content, so there's no blur under it.
-- **Dictation on device** stops at a pause, like the iPhone's; Android's recognizer runs on the phone where it can (it tries the phone's own speech service once when that one lacks the language), otherwise the phone's own speech service.
+- **Dictation on device** stops at a pause, where the iPhone's goes on until its stop; Android's recognizer runs on the phone where it can (it tries the phone's own speech service once when that one lacks the language), otherwise the phone's own speech service.
 
 ## Before a Play release
 

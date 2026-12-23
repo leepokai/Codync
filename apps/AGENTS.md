@@ -7,6 +7,7 @@ Rules for the iPhone, Android and desktop apps and every other UI (the terminal 
 - `ios/`: iPhone app (SwiftUI); widgets in `ios/Widgets/`. Its Swift package `ios/Kit/` (iOS only): `CodyncKit` (models, client, theme, avatars, design primitives; also used by the widgets and the notification extension) + `CodyncUI` (`BotStore` + screens); tests in `ios/Kit/Tests/CodyncKitTests/`.
 - `android/`: Android app (Kotlin, Jetpack Compose), ported from the iPhone app and following it (gaps in [android-app.md](../docs/plans/android-app.md)): `core` (models, crypto, transport), `design` (Codync's components), `app` (screens, store, widgets): [android/README.md](android/README.md).
 - `desktop/`: desktop app for macOS, Linux and Windows (Electron, React, TypeScript: menu bar/tray + chat window): [desktop app](../docs/architecture/desktop-app.md), styled per [desktop styles](../docs/guides/desktop-styles.md). `screen-macos` and `screen-linux`: remote screen helpers.
+- `speech-apple/`: Apple's speech recognition, a Swift package the iPhone app and the Mac's speech helper share: [on-device speech](../docs/features/on-device-speech.md).
 - Clients render host state and send intents through the host API; they keep only UI state and device-only work (mic/speech, Keychain, push decryption; desktop main process: host service, SSH, updates).
 
 ## Cross-platform UI changes

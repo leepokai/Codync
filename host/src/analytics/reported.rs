@@ -300,6 +300,24 @@ pub enum Reported {
         delay_ms: u64,
         pill_shown: bool,
     },
+    /// On-device speech ended, or couldn't start (macOS); without `engine` it didn't get as far as a language.
+    OnDeviceSpeech {
+        #[serde(rename = "use")]
+        used_in: SpeechUse,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        engine: Option<SpeechEngine>,
+        outcome: SpeechOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<SpeechFailure>,
+    },
+    /// A language's speech model was downloaded, for the first dictation or call in it (macOS).
+    SpeechModelDownload {
+        engine: SpeechEngine,
+        outcome: SpeechModelOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<SpeechFailure>,
+        seconds: u64,
+    },
     FilePreviewOpened {
         kind: PreviewKind,
         outcome: PreviewOutcome,
@@ -1096,6 +1114,68 @@ pub enum VoiceFailure {
     Other,
 }
 
+/// What on-device speech was for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechUse {
+    Dictation,
+    Call,
+    #[serde(other)]
+    Other,
+}
+
+/// Which of Apple's recognizers hears the words (`apps/speech-apple`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechEngine {
+    SpeechTranscriber,
+    DictationTranscriber,
+    /// Before macOS 26.
+    SpeechRecognizer,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechOutcome {
+    Done,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// How a speech model's download ended; `Cancelled`: nobody waited for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechModelOutcome {
+    Installed,
+    Cancelled,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Why on-device speech couldn't start, or gave up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechFailure {
+    MicrophoneAccess,
+    Microphone,
+    Language,
+    Offline,
+    Download,
+    Recognition,
+    /// Before macOS 26: Speech Recognition isn't allowed.
+    SpeechAccess,
+    /// Before macOS 26: Siri and Dictation are both off.
+    DictationOff,
+    /// This build has no speech helper, or it can't run.
+    Unavailable,
+    #[serde(other)]
+    Other,
+}
+
 /// How the ask before Reach from anywhere turns on ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1528,6 +1608,22 @@ mod tests {
             (
                 json!({"event": "dictation_sound_late", "app": "desktop", "delay_ms": 900, "pill_shown": false}),
                 Event::DictationSoundLate,
+            ),
+            (
+                json!({"event": "on_device_speech", "app": "desktop", "use": "call", "engine": "speech_transcriber", "outcome": "done"}),
+                Event::OnDeviceSpeech,
+            ),
+            (
+                json!({"event": "on_device_speech", "app": "desktop", "use": "dictation", "outcome": "failed", "error": "microphone_access"}),
+                Event::OnDeviceSpeech,
+            ),
+            (
+                json!({"event": "speech_model_download", "app": "desktop", "engine": "dictation_transcriber", "outcome": "installed", "seconds": 9}),
+                Event::SpeechModelDownload,
+            ),
+            (
+                json!({"event": "speech_model_download", "app": "desktop", "engine": "speech_transcriber", "outcome": "failed", "error": "download", "seconds": 30}),
+                Event::SpeechModelDownload,
             ),
             (
                 json!({"event": "file_preview_opened", "app": "desktop", "kind": "pdf", "outcome": "failed", "error": "content"}),

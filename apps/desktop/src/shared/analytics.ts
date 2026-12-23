@@ -6,6 +6,7 @@ import type { DeviceLevel } from './alerts'
 import type { AlertAnalyticsKind } from './alerts'
 import type { AccessPage } from './computer-access'
 import type { PlanUnavailableReason } from './plans'
+import type { SpeechEngine, SpeechFailure } from './speech'
 import type { AppUpdateError, AppUpdateStage } from './update-failure'
 
 /** Screens, sheets and tabs, named the same on every client. */
@@ -80,6 +81,8 @@ export interface SignInEnd {
 export type VoiceCallEngine = 'on_device' | 'openai' | 'gemini' | 'cloud'
 /** The first phase of a call's engine that lasted too long. */
 export type VoiceStuck = 'none' | 'connecting' | 'reconnecting' | 'speaking'
+/** What on-device speech was for. */
+export type SpeechUse = 'dictation' | 'call'
 /** Why a call's engine gave up. */
 export type VoiceFailure = 'none' | 'microphone' | 'connection' | 'provider'
 
@@ -167,6 +170,12 @@ export type AnalyticsEvent =
   /** Dictation with a provider: the open microphone's first sound came late (`SOUND_LATE_MS`). `pill_shown`: the pill already
    * ran, so what was said meanwhile was lost (before 2.64.0 always); false, the pill waited for the sound. */
   | { event: 'dictation_sound_late'; delay_ms: number; pill_shown: boolean }
+  /** On-device speech ended, or couldn't start (macOS); `engine` is left out when it didn't get that far. */
+  | { event: 'on_device_speech'; use: SpeechUse; engine?: SpeechEngine; outcome: 'done' }
+  | { event: 'on_device_speech'; use: SpeechUse; engine?: SpeechEngine; outcome: 'failed'; error: SpeechFailure }
+  /** A language's speech model was downloaded, for the first dictation or call in that language (macOS); `cancelled`: nobody waited for it. */
+  | { event: 'speech_model_download'; engine: SpeechEngine; outcome: 'installed' | 'cancelled'; seconds: number }
+  | { event: 'speech_model_download'; engine: SpeechEngine; outcome: 'failed'; error: SpeechFailure; seconds: number }
   | { event: 'window_recovery'; outcome: WindowRecoveryOutcome }
   /** The chat window sat at its minimum with its page below the floor (the composer cut off, #476, #1268): its minimum was
    * measured again. Once per run. */

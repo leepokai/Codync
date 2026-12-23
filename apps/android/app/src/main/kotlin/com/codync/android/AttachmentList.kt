@@ -92,7 +92,10 @@ internal fun SharedFile.imageSource(entryId: String, store: AppStore) =
     Box(modifier, contentAlignment = Alignment.Center, propagateMinConstraints = true) {
         when {
             bitmap != null -> Image(bitmap, contentDescription = null, contentScale = scale)
-            size != null -> Image(PicturePlace(size, maxPixels, Palette.bubbleUser), contentDescription = null, contentScale = scale)
+            size != null -> {
+                Image(PicturePlace(size, maxPixels, Palette.bubbleUser), contentDescription = null, contentScale = scale)
+                Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) { PhotoSymbol() }
+            }
             else -> ImagePlaceholder()
         }
     }
@@ -125,9 +128,11 @@ internal fun SharedFile.imageSource(entryId: String, store: AppStore) =
 /** Where a picture shows until it's here. */
 @Composable internal fun ImagePlaceholder(modifier: Modifier = Modifier) {
     Box(modifier.size(160.dp, 120.dp).clip(RoundedRectangle(Radius.l)).background(Palette.bubbleUser), contentAlignment = Alignment.Center) {
-        Symbol("photo", size = 20.dp, tint = Palette.tertiary)
+        PhotoSymbol()
     }
 }
+
+@Composable private fun PhotoSymbol() = Symbol("photo", size = 20.dp, tint = Palette.tertiary)
 
 /** The symbol for a file by its extension. */
 internal object AttachmentIcon {

@@ -55,3 +55,28 @@ test('a waiting approval card shows the whole command and the whole change, and 
     await browser.close()
   }
 })
+
+test('the notch island offers the conversation of a request that says more than its line', async () => {
+  const { browser, page } = await attach()
+  let botId: string | undefined
+  const showIsland = (on: boolean) => page.evaluate((shown) => window.codync.island.setEnabled(shown), on)
+  try {
+    test.skip(!(await page.evaluate(() => window.codync.island.supported)), 'No notch island on Wayland.')
+    await showIsland(true)
+    const islandPage = () => page.context().pages().find((p) => p.url().includes('island'))
+    await expect.poll(() => Boolean(islandPage()), { timeout: 15_000 }).toBe(true)
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name: `Island request e2e ${Date.now()}`, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false, mode: 'ask',
+    })
+    botId = bot.id
+    await api(page, 'send', { botId, text: 'go' })
+    const card = page.locator('.permission-card')
+    await expect(card).toHaveCount(0)
+    await islandPage()!.locator('.island-buttons').getByRole('button', { name: 'Open conversation' }).click({ timeout: 20_000 })
+    await expect(card.getByText('Rebuild the sample notes')).toBeVisible()
+  } finally {
+    await showIsland(false).catch(() => {})
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})

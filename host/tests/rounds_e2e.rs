@@ -190,7 +190,8 @@ async fn what_a_side_runs_in_the_background_is_part_of_its_answer() {
     for (nth, (request, answer)) in asked.into_iter().enumerate() {
         host.reply(&ada, &format!("MESSAGE {mika}|{request}")).await;
         let talk = page(&host, &ada, &mika).await;
-        hears(&host, &talk, "Request done: the tests run").await;
+        let turns = async || finals(&host, &talk).await.iter().filter(|s| *s == "Request done: the tests run").count();
+        common::eventually("its turn ends, and the command runs on", FLOW, async || turns().await > nth).await;
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(question(&host, request)["state"], "waiting", "it isn't answered while that runs");
         assert_eq!(open_rounds(&host).len(), 1, "and the talk isn't over");

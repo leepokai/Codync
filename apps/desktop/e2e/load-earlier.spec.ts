@@ -9,7 +9,9 @@ const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/history_
 
 type Entry = { botId: string; kind: string; data: { text?: string; final?: boolean } }
 
-const SENT = 60
+// 59 rows: the page after the newest 40 brings the last 19 saved ones. A page that brings only a few leaves the reader so
+// near the top that the computer's comes at once, before the test can see where the saved ones start.
+const SENT = 30
 
 /** Whether the saved copy of the chats holds `text` in `botId`'s chat (it keeps each chat's newest 200 entries). */
 const saved = (page: Page, botId: string, text: string) => page.evaluate(([botId, text]) => Object.keys(localStorage)
@@ -34,8 +36,11 @@ test('Load earlier keeps the row the reader was at, with older messages above it
     }, { timeout: 60_000 }).toBe(true)
     await api(page, 'send', { botId: bot.id, text: 'Message 1 opens with 250 tool calls' })
     await replied(1)
-    for (let n = 2; n <= SENT; n++) await api(page, 'send', { botId: bot.id, text: `Message ${n}` })
-    await replied(SENT)
+    // One at a time: messages sent while the bot works are answered in one turn, so a slow computer would have fewer rows.
+    for (let n = 2; n <= SENT; n++) {
+      await api(page, 'send', { botId: bot.id, text: `Message ${n}` })
+      await replied(n)
+    }
 
     // Opened again, the chat starts from its saved newest 200 entries, so the first messages page in from the computer.
     await expect.poll(() => saved(page, bot.id, `Reply ${SENT}`), { timeout: 20_000 }).toBe(true)

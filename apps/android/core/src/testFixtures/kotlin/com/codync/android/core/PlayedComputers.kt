@@ -2,7 +2,6 @@ package com.codync.android.core
 
 import java.net.UnknownHostException
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -27,12 +26,10 @@ interface PlayedComputer {
 
 /**
  * Computers played in memory: while this is open, every channel the app dials ends at one of [computers] (by host name),
- * with the real handshake and sealed frames but no network. [quiet] tells exactly when what was sent has been dealt with,
- * so a test needs no guess.
+ * with the real handshake and sealed frames but no network.
  */
 class PlayedComputers(private val computers: Map<String, PlayedComputer>) : AutoCloseable {
     private val sockets = CopyOnWriteArrayList<PlayedSocket>()
-    private val frames = AtomicLong()
     private val before = HostConnector.dial
     @Volatile private var plugged = true
 
@@ -40,14 +37,9 @@ class PlayedComputers(private val computers: Map<String, PlayedComputer>) : Auto
         HostConnector.dial = { request ->
             val computer = computers[request.url.host]?.takeIf { plugged }
                 ?: throw UnknownHostException("Unable to resolve host \"${request.url.host}\": No address associated with hostname")
-            PlayedSocket(computer, frames).also(sockets::add)
+            PlayedSocket(computer).also(sockets::add)
         }
     }
-
-    /** The app has read everything the computers sent and waits for more. */
-    val quiet: Boolean get() = sockets.all { it.quiet }
-    /** How many frames went either way: the same at two looks means nothing did in between. */
-    val traffic: Long get() = frames.get()
 
     /** Every computer goes away: what was open breaks off, and none can be reached any more. */
     fun unplug() {
@@ -59,18 +51,11 @@ class PlayedComputers(private val computers: Map<String, PlayedComputer>) : Auto
 }
 
 /** One connection to [computer]: a frame is answered as it is sent. */
-private class PlayedSocket(private val computer: PlayedComputer, private val frames: AtomicLong) : ChannelSocket {
+private class PlayedSocket(private val computer: PlayedComputer) : ChannelSocket {
     private val host = HostSide(computer.seed)
     private val toApp = Channel<String>(Channel.UNLIMITED)
-    private val sent = AtomicLong()
-    private var taken = 0L
-    /** How many of [sent] the app has dealt with: it came back for the next one. */
-    @Volatile private var handled = 0L
-    @Volatile private var closed = false
-    val quiet: Boolean get() = closed || handled == sent.get()
 
     override suspend fun send(text: String) {
-        frames.incrementAndGet()
         val wire = Json.parseToJsonElement(text).jsonObject
         when (wire.text("t")) {
             "hello" -> reply(host.welcome(wire).toString())
@@ -78,15 +63,9 @@ private class PlayedSocket(private val computer: PlayedComputer, private val fra
         }
     }
 
-    override suspend fun receive(): String {
-        handled = taken
-        return toApp.receive().also { taken++ }
-    }
+    override suspend fun receive(): String = toApp.receive()
 
-    override fun close(code: Int) {
-        closed = true
-        toApp.close(ChannelClosed(code))
-    }
+    override fun close(code: Int) { toApp.close(ChannelClosed(code)) }
 
     private fun requested(request: JsonObject) {
         if (request["cancel"]?.jsonPrimitive?.booleanOrNull == true) return
@@ -103,11 +82,7 @@ private class PlayedSocket(private val computer: PlayedComputer, private val fra
     private fun reply(id: Long, content: Pair<String, JsonElement>) =
         host.seal(buildJsonObject { put("id", id); put(content.first, content.second) }).forEach(::reply)
 
-    private fun reply(text: String) {
-        frames.incrementAndGet()
-        sent.incrementAndGet()
-        toApp.trySend(text)
-    }
+    private fun reply(text: String) { toApp.trySend(text) }
 }
 
 private fun PlayedComputer.answered(method: String, body: JsonObject): Pair<String, JsonElement> =

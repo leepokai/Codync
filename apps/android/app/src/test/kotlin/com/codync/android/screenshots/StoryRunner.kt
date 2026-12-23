@@ -13,7 +13,11 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainCoroutineDispatcher
+import org.robolectric.DefaultTestLifecycle
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.TestLifecycle
 import org.robolectric.internal.bytecode.Interceptor
 import org.robolectric.internal.bytecode.MethodRef
 import org.robolectric.internal.bytecode.MethodSignature
@@ -21,11 +25,15 @@ import org.robolectric.util.Function
 
 /**
  * Robolectric with nothing left to chance in Codync's own code (`Config.instrumentedPackages`): the time is always the
- * story's, and a random pick the first one.
+ * story's, a random pick the first one, and all work takes its turn on one thread.
  */
 class StoryRunner(test: Class<*>) : RobolectricTestRunner(test) {
-    override fun findInterceptors(): Collection<Interceptor> = super.findInterceptors() + StoppedClock() + FirstPick()
+    override fun findInterceptors(): Collection<Interceptor> = super.findInterceptors() + StoppedClock() + FirstPick() + OneThread()
+    override fun getTestLifecycleClass(): Class<out TestLifecycle> = StoryLifecycle::class.java
 }
+
+/** Robolectric makes it before the app's `Application`, so before anything could start work of its own. */
+internal class StoryLifecycle : DefaultTestLifecycle() { init { BackgroundWork.count() } }
 
 private val lookup = MethodHandles.lookup()
 
@@ -65,4 +73,13 @@ internal class FirstPick : StandIn(listOf(MethodRef(COLLECTIONS, "random"))) {
     private companion object {
         const val COLLECTIONS = "kotlin.collections.CollectionsKt"
     }
+}
+
+/**
+ * `Dispatchers.IO` and `Default`: the main thread. On threads of their own, an answer would arrive at another moment of the
+ * app's time in every run, and a computer slower than this one would show another picture.
+ */
+internal class OneThread : StandIn(listOf("getIO", "getDefault").map { MethodRef(Dispatchers::class.java, it) }) {
+    override fun getMethodHandle(methodName: String, type: MethodType): MethodHandle =
+        lookup.findStatic(Dispatchers::class.java, "getMain", MethodType.methodType(MainCoroutineDispatcher::class.java)).asType(type)
 }

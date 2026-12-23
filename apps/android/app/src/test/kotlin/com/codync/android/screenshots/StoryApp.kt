@@ -71,6 +71,7 @@ import com.codync.android.design.OverlayRoot
 import java.io.File
 import java.time.Duration
 import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -82,8 +83,6 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
     private val played = PlayedComputers(computers.associateBy { it.hostName })
     private val main = shadowOf(Looper.getMainLooper())
     private var dark by mutableStateOf(false)
-    /** How many questions the app had asked when it last settled. */
-    private var known = 0
     lateinit var accounts: AccountStore
         private set
     private lateinit var scenario: ActivityScenario<ComponentActivity>
@@ -108,7 +107,7 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
             activity.enableEdgeToEdge()
             phoneBars(activity.findViewById(android.R.id.content))
             // Without the loader's network part: a logo from the web shows as it does before it arrives.
-            val images = ImageLoader.Builder(activity).serviceLoaderEnabled(false).build()
+            val images = ImageLoader.Builder(activity).serviceLoaderEnabled(false).coroutineContext(Dispatchers.Main).build()
             activity.setContent {
                 val state by accounts.state.collectAsStateWithLifecycle()
                 val states by accounts.computerStates.collectAsStateWithLifecycle()
@@ -148,10 +147,10 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
     /**
      * Waits until everything the app asked for has arrived and shows. The app's own time (debounces, grace periods) stands
      * still while anything is under way and moves on in whole steps after it, so nothing depends on how fast this computer is.
-     * An open page may ask the same again and again: only what wasn't asked before means there is more to come. That counts
-     * from the last time it settled, not from here: what a touch just started may already have asked, or not yet.
+     * An open page may ask the same again and again: only what wasn't asked before means there is more to come.
      */
     fun settle() {
+        var known = asked()
         var steps = 0
         var left = MOST_STEPS
         while (steps < QUIET_STEPS) {
@@ -168,15 +167,11 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
 
     private fun asked() = computers.sumOf { it.asked.size }
 
-    private fun untilCalm() {
-        compose.waitUntil(TIMEOUT) { calm() }
+    /** Until the screen has drawn everything and nothing is under way that could change it. */
+    private fun untilCalm() = compose.waitUntil(TIMEOUT) {
         compose.waitForIdle()
-    }
-
-    private fun calm(): Boolean {
-        val before = played.traffic
-        main.idle()
-        return played.quiet && Background.idle && main.isIdle && played.quiet && played.traffic == before
+        // In this order: a task leaves what it has for the main thread before it is done.
+        BackgroundWork.isDone() && main.isIdle
     }
 
     // What a person does, by the words on the screen (or what a screen reader calls them).
@@ -322,16 +317,4 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         const val GESTURE_BAR = 24
         val OUT: String = requireNotNull(System.getProperty("codync.uiScreenshots"))
     }
-}
-
-/** The coroutine workers behind `Dispatchers.IO` and `Default`. */
-private object Background {
-    private val scheduler = Class.forName("kotlinx.coroutines.scheduling.DefaultScheduler").let { type ->
-        val instance = type.getField("INSTANCE").get(null)
-        requireNotNull(type.superclass).getDeclaredField("coroutineScheduler").apply { isAccessible = true }.get(instance).let(::requireNotNull)
-    }
-    private val resting = Regex("""CPU = 0, blocking = 0, .*running workers queues = \[], global CPU queue size = 0, global blocking queue size = 0""")
-
-    /** No worker runs anything and nothing waits for one (the scheduler's own description of itself). */
-    val idle: Boolean get() = resting.containsMatchIn(scheduler.toString())
 }

@@ -138,6 +138,19 @@ export function requestParams(detail: string | null): [string, string][] | null 
   }
 }
 
+/**
+ * What a request says beside its command and changes: its arguments as rows, then those its own text adds (each once),
+ * and that text as it is when it is no JSON object.
+ */
+export function requestSays(d: EntryData): { params: [string, string][] | null; text: string | null } {
+  const detail = requestDetail(d.detail)
+  const own = requestParams(detail)
+  const rows = paramRows(d.arguments ?? d.input) ?? []
+  const added = (own ?? []).filter(([name, value]) => !rows.some(([n, v]) => n === name && v === value))
+  const params = [...rows, ...added]
+  return { params: params.length ? params : null, text: own ? null : detail }
+}
+
 /** An object's fields as name and value rows, or `null` for anything else or an empty one. */
 export function paramRows(value: unknown): [string, string][] | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null

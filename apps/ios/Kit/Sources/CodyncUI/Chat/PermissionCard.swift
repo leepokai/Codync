@@ -41,11 +41,8 @@ struct PermissionCard: View {
                     VStack(alignment: .leading, spacing: Space.s6) {
                         Text(whereText).font(.caption).foregroundStyle(Palette.tertiary)
                         if let command = d.command, !command.isEmpty { CodeBox(text: command) }
-                        if let params = d.toolParams {
-                            ToolParams(params: params)
-                        } else if let detail = Request.detail(d.detail) {
-                            CodeBox(text: detail)
-                        }
+                        if let params = d.toolParams { ToolParams(params: params) }
+                        if let detail = Request.detail(d.detail) { CodeBox(text: detail) }
                         ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
                     }
                     .padding(.leading, Space.s24)

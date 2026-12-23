@@ -9,10 +9,10 @@ import './permission-card.css'
 import { useTr } from '../../lib/use-language'
 import { trNow } from '../../lib/tr-now.ts'
 import { fill } from '@shared/fill'
-import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams } from './requests'
+import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestIcon, requestName, requestSays } from './requests'
 import { OptionBadge } from './DecisionCard'
 import { ToolMark } from './ToolMark'
-import { runMark, toolComputer, toolParams, toolTitle } from './tool-labels'
+import { runMark, toolComputer, toolTitle } from './tool-labels'
 import { useRequestLineOverflow } from './use-request-line-overflow'
 
 /** What the agent wants, from the tool's kind (also the notch island's headline). */
@@ -72,13 +72,12 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   const [open, setOpen] = useState(false)
   const d = entry.data
   const pending = d.status === 'pending'
-  const detail = requestDetail(d.detail)
+  const { params, text } = requestSays(d)
   const options = sortedOptions(d.options ?? [])
   const cwd = d.cwd ? ` · ${d.cwd.split('/').filter(Boolean).pop() ?? d.cwd}` : ''
   // A remote tool runs on the computer it names, not this one.
   const remote = toolComputer(d)
   const where = fill(tr('Runs on {name}{path}'), remote ? { name: remote, path: '' } : { name: hostName, path: cwd })
-  const settledParams = toolParams(d) ?? requestParams(detail)
   // Settled, there is nothing to answer: no card, one line that opens to where it ran and what it asked with.
   if (!pending) {
     return (
@@ -88,7 +87,8 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
           <VStack gap={6} className="request-detail">
             <Text size="caption" tone="tertiary">{where}</Text>
             {d.command ? <CodeBox text={d.command} /> : null}
-            {settledParams ? <ParamRows params={settledParams} /> : detail ? <CodeBox text={detail} /> : null}
+            {params ? <ParamRows params={params} /> : null}
+            {text ? <CodeBox text={text} /> : null}
             {(d.diffs ?? []).map((diff, i) => <DiffView key={i} diff={diff} />)}
             {result?.output || result?.diffs?.length ? (
               <VStack gap={6}>
@@ -105,7 +105,6 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   if (isGrantRequest(d)) return <GrantCard entry={entry} answering={answering} respond={respond} />
   if (isNetworkRequest(d)) return <NetworkCard entry={entry} network={d.network} hostName={hostName} answering={answering} respond={respond} />
   const { name, source, literal } = requestWords(d, tr)
-  const params = toolParams(d) ?? requestParams(detail)
   const command = d.command || null
   return (
     <div className="agent-inset">
@@ -128,7 +127,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
           {command ? <CodeBox text={command} /> : null}
           {(d.diffs ?? []).map((diff, i) => <DiffView key={i} diff={diff} />)}
           {params ? <WholeBox><ParamRows params={params} /></WholeBox> : null}
-          {detail && !requestParams(detail) ? <CodeBox text={detail} /> : null}
+          {text ? <CodeBox text={text} /> : null}
         </VStack>
         {/* The answers as the choice card's numbered rows: allow before deny, once before always. */}
         <AnswerRows options={options} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, trNow)} />
@@ -220,8 +219,8 @@ function AnswerRows({ options, answering, respond, label }: {
 export function ParamRows({ params }: { params: [string, string][] }) {
   return (
     <dl className="param-rows">
-      {params.map(([k, v]) => (
-        <div key={k} className="param-row">
+      {params.map(([k, v], i) => (
+        <div key={i} className="param-row">
           <Text as="div" size="caption" tone="tertiary" truncate className="param-row-name">{k}</Text>
           <Text as="div" size="caption" mono tone="secondary" className="selectable param-row-value">{v}</Text>
         </div>

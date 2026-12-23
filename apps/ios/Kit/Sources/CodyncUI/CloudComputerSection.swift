@@ -95,7 +95,7 @@ public struct CloudComputerSection: View {
         let state = Text(L10n.tr(status.text)).foregroundStyle(status.isError ? Palette.danger : Palette.secondary)
         return HStack(spacing: 12) {
             ProviderIcon(machine.hosting.provider)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(verbatim: machine.name).foregroundStyle(Palette.text).lineLimit(1)
                 Text("\(machine.hosting.providerName) · \(machine.hosting.region) · \(state)")
                     .font(.caption)

@@ -288,7 +288,7 @@ public struct BetaTag: View {
         Text(L10n.tr("Beta"))
             .font(.caption.weight(.semibold))
             .foregroundStyle(Palette.secondary)
-            .padding(.horizontal, 7)
+            .padding(.horizontal, Space.s6)
             .padding(.vertical, 2)
             .background(Palette.bubbleAgent, in: Capsule())
     }

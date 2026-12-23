@@ -29,9 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import com.codync.android.core.Entry
@@ -148,7 +148,7 @@ internal val Entry.takesOwnWords: Boolean
                     val waiting = answering && chosen != null
                     val (source, pressed) = rememberPress()
                     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(12.dp))
-                        .background(Palette.text.copy(alpha = if (pressed) 0.08f else 0f))
+                        .background(if (pressed) Palette.fieldStrong else Color.Transparent)
                         .clickable(source, null, enabled = !answering, role = Role.Button) { chosen = id; respond(id) }
                         .graphicsLayer { alpha = if (!waiting || chosen == id) 1f else 0.4f }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -216,7 +216,7 @@ internal fun permissionOutcomeLabel(d: JsonObject, translate: (String) -> String
             Text("+" + (diff["added"]?.jsonPrimitive?.intOrNull ?: 0), style = Type.caption.monospaced, color = Palette.added)
             Text("−" + (diff["removed"]?.jsonPrimitive?.intOrNull ?: 0), style = Type.caption.monospaced, color = Palette.removed)
         }
-        Box(Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedRectangle(8.dp)).background(Palette.codeBackground)
+        Box(Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedRectangle(Radius.s)).background(Palette.codeBackground)
             .horizontalScroll(rememberScrollState())) {
             Column(Modifier.padding(8.dp)) {
                 for (line in diff.text("patch").orEmpty().split("\n").take(80)) Text(line.ifEmpty { " " }, style = Type.caption2.monospaced,

@@ -29,7 +29,7 @@ struct CameraCard: View {
         }
         .aspectRatio(3 / 4, contentMode: .fit)
         .frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
         .task {
             Analytics.shared.capture(.composerCameraOpened)
             await camera.start()
@@ -48,7 +48,7 @@ struct CameraCard: View {
         switch camera.phase {
         case .starting, .live, .capturing:
             ZStack {
-                Color.black
+                Palette.black
                 if let sample = camera.sample {
                     Image(uiImage: sample).resizable().scaledToFill()
                 } else {
@@ -57,10 +57,10 @@ struct CameraCard: View {
                 if let failure {
                     Text(L10n.tr(failure == .tooLarge ? "The photo is larger than 100 MB." : "Couldn't take the photo."))
                         .font(.footnote.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Palette.white)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(.black.opacity(0.55), in: Capsule())
+                        .background(Palette.shade, in: Capsule())
                         .frame(maxHeight: .infinity, alignment: .top)
                         .padding(.top, 14)
                         .transition(.opacity)
@@ -95,7 +95,7 @@ struct CameraCard: View {
                 .padding(.top, 6)
             }
         }
-        .padding(.horizontal, 28)
+        .padding(.horizontal, Space.s24)
         .padding(.bottom, controlSize)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.surface)
@@ -121,7 +121,7 @@ struct CameraCard: View {
     private var shutter: some View {
         Button(action: shoot) {
             Circle()
-                .fill(.white)
+                .fill(Palette.white)
                 .padding(6)
                 .frame(width: shutterSize, height: shutterSize)
                 .glass(in: Circle())

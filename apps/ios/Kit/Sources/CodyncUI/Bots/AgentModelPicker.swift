@@ -203,7 +203,7 @@ struct AgentModelPicker: View {
                                 }
                             }
                             .foregroundStyle(choice.note == nil ? Palette.text : Palette.secondary)
-                            .padding(.vertical, 9).padding(.horizontal, 6)
+                            .padding(.vertical, Space.s10).padding(.horizontal, Space.s6)
                             .contentShape(Rectangle())
                         }.buttonStyle(.plain).disabled(choice.note != nil).scrollEdgeBlur()
                     }
@@ -320,7 +320,7 @@ private struct ScrollEdges: ViewModifier {
             .mask {
                 VStack(spacing: 0) {
                     LinearGradient(gradient: Self.fade(more.contains(.top)), startPoint: .top, endPoint: .bottom).frame(height: 48)
-                    Color.black
+                    Palette.black
                     LinearGradient(gradient: Self.fade(more.contains(.bottom)), startPoint: .bottom, endPoint: .top).frame(height: 48)
                 }
             }
@@ -331,7 +331,7 @@ private struct ScrollEdges: ViewModifier {
     private static func fade(_ on: Bool) -> Gradient {
         Gradient(stops: (0...10).map { step in
             let t = Double(step) / 10
-            return .init(color: .black.opacity(on ? t * t * (3 - 2 * t) : 1), location: t)
+            return .init(color: Palette.black.opacity(on ? t * t * (3 - 2 * t) : 1), location: t)
         })
     }
 }

@@ -113,7 +113,7 @@ internal fun CardRows.projectRows(bot: Bot?, draft: BotDraft, worktreeFill: Bool
 @Composable private fun HomeRow(home: String) {
     val (copied, copy) = rememberCopyPath()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr("Bot's folder"), style = Type.body)
             Text(tr("Its chat, routines and files live here."), style = Type.caption, color = Palette.secondary)
             Text(if (copied) tr("Path copied") else home, style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

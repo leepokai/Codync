@@ -54,7 +54,7 @@ import com.codync.android.design.*
     val left = app.daysLeft()
     val until = if (left == 0) tr("Expired") else fill(tr("Expires in {count} days"), mapOf("count" to "$left"))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(app.label, style = Type.body, color = Palette.text)
             Text("${tr(app.levelName)} · $until", style = Type.footnote, color = Palette.secondary)
         }

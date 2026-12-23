@@ -19,28 +19,28 @@ public struct ProviderWidgetCard: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: layout == .small ? 6 : 8) {
-            HStack(spacing: 7) {
+            HStack(spacing: Space.s8) {
                 ProviderMascot(provider, size: 22, style: iconStyle)
                 Text(provider.name)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if layout != .small {
                     Text(L10n.tr("Usage"))
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.mini.weight(.medium))
                         .foregroundStyle(Palette.secondary)
                 }
             }
             if layout == .small, let window = provider.tightest {
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.tr(window.title)).font(.system(size: 11)).foregroundStyle(Palette.secondary).lineLimit(1)
-                    HStack(alignment: .firstTextBaseline, spacing: 1) {
+                    Text(L10n.tr(window.title)).font(.caption2).foregroundStyle(Palette.secondary).lineLimit(1)
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
                         Text(L10n.tr("\(Int(window.percent.rounded()))"))
-                            .font(.system(size: 32, weight: .semibold, design: .rounded))
+                            .font(.system(.largeTitle, design: .rounded, weight: .semibold))
                             .contentTransition(.numericText(value: window.percent))
-                        Text(L10n.tr("%")).font(.system(size: 17, weight: .medium))
+                        Text(L10n.tr("%")).font(.body.weight(.medium))
                     }
                     .monospacedDigit()
                     .foregroundStyle(window.percent >= 90 ? Palette.danger : Palette.text)
@@ -48,37 +48,37 @@ public struct ProviderWidgetCard: View {
                 }
                 UsageTicks(percent: window.percent, tint: provider.widgetTint, height: 13)
                 Text(window.resetsShort(now: date).map(L10n.resetLine) ?? L10n.tr("Usage reported by your computer"))
-                    .font(.system(size: 9)).foregroundStyle(Palette.secondary)
+                    .font(.mini).foregroundStyle(Palette.secondary)
                     .lineLimit(1)
             } else {
                 if layout == .large, let top = provider.tightest {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(L10n.tr("\(Int(top.percent.rounded()))%"))
-                            .font(.system(size: 36, weight: .semibold, design: .rounded)).monospacedDigit()
+                            .font(.system(.largeTitle, design: .rounded, weight: .semibold)).monospacedDigit()
                             .contentTransition(.numericText(value: top.percent))
                             .foregroundStyle(top.percent >= 90 ? Palette.danger : Palette.text)
-                        Text("\(L10n.tr(top.title)) · \(L10n.tr("highest usage"))").font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                        Text("\(L10n.tr(top.title)) · \(L10n.tr("highest usage"))").font(.caption2).foregroundStyle(Palette.secondary)
                             .lineLimit(2)
                     }
                     .padding(.vertical, 4)
                 }
                 ForEach(provider.limits.prefix(layout == .large ? 4 : 2)) { window in
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: Space.s2) {
                         HStack(alignment: .firstTextBaseline) {
                             Text(L10n.tr(window.title))
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.caption2.weight(.medium))
                                 .foregroundStyle(Palette.secondary)
                                 .lineLimit(1)
                             Spacer(minLength: 4)
                             Text(L10n.tr("\(Int(window.percent.rounded()))%"))
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.footnote.weight(.semibold))
                                 .monospacedDigit()
                                 .contentTransition(.numericText(value: window.percent))
                                 .foregroundStyle(window.percent >= 90 ? Palette.danger : Palette.text)
                         }
                         UsageTicks(percent: window.percent, tint: provider.widgetTint, height: 12)
                         if let reset = window.resetsShort(now: date) {
-                            Text(L10n.resetLine(reset)).font(.system(size: 9)).foregroundStyle(Palette.secondary)
+                            Text(L10n.resetLine(reset)).font(.mini).foregroundStyle(Palette.secondary)
                                 .lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
                         }
                     }
@@ -87,6 +87,7 @@ public struct ProviderWidgetCard: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .fixedTextSize()
         // A new timeline entry rolls the numbers and fills the ticks instead of swapping.
         .animation(Motion.activityPhase, value: provider)
         .accessibilityElement(children: .ignore)
@@ -124,8 +125,10 @@ public struct UsageTicks: View {
             let value = percent.isFinite ? min(100, max(0, percent)) : 0
             let filled = Int((Double(count) * value / 100).rounded())
             let color = value >= 90 ? full : tint
+            // design-value-ok: drawn ticks, a fixed share of each 4 points
             HStack(spacing: 1.5) {
                 ForEach(0..<count, id: \.self) { i in
+                    // design-value-ok: a tick's own ends
                     RoundedRectangle(cornerRadius: 1)
                         .fill(i < filled ? color : color.opacity(0.16))
                 }
@@ -135,10 +138,6 @@ public struct UsageTicks: View {
         .accessibilityLabel("Usage")
         .accessibilityValue("\(Int((percent.isFinite ? percent : 0).rounded())) percent")
     }
-}
-
-public extension UsageProvider {
-    var widgetTint: Color { id == "codex" ? Color(light: 0x326FAD, dark: 0x70ACDC) : tint }
 }
 
 public extension Usage {
@@ -181,7 +180,7 @@ public struct BotsWidgetCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(L10n.tr("Bots")).font(.system(size: 13, weight: .semibold))
+                Text(L10n.tr("Bots")).font(.footnote.weight(.semibold))
                 Spacer()
                 Image(systemName: "bubble.left.and.bubble.right")
                     .font(.system(size: 12)).foregroundStyle(Palette.secondary)
@@ -191,7 +190,7 @@ public struct BotsWidgetCard: View {
                     summary
                     Spacer()
                     Text(L10n.tr("\(bots.count) total · \(working) working"))
-                        .font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                        .font(.caption2).foregroundStyle(Palette.secondary)
                 }
                 Divider()
                 botRows(limit: 6)
@@ -211,13 +210,14 @@ public struct BotsWidgetCard: View {
                     }
                     Spacer(minLength: 0)
                     if working > 0 && needs > 0 {
-                        Text(L10n.tr("\(working) working")).font(.system(size: 9)).foregroundStyle(Palette.secondary)
+                        Text(L10n.tr("\(working) working")).font(.mini).foregroundStyle(Palette.secondary)
                     }
                 }
             }
         }
         .foregroundStyle(Palette.text)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .fixedTextSize()
         // A new timeline entry moves rows into their new order and morphs counts and states.
         .animation(Motion.activityPhase, value: bots)
     }
@@ -234,18 +234,18 @@ public struct BotsWidgetCard: View {
             }
             if bots.isEmpty {
                 Text(L10n.tr("Create your first bot in Codync."))
-                    .font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                    .font(.caption).foregroundStyle(Palette.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(L10n.tr("\(count)")).font(.system(size: 36, weight: .semibold, design: .rounded))
+        VStack(alignment: .leading, spacing: Space.s2) {
+            Text(L10n.tr("\(count)")).font(.system(.largeTitle, design: .rounded, weight: .semibold))
                 .monospacedDigit().foregroundStyle(needs > 0 ? Palette.attention : Palette.text)
                 .contentTransition(.numericText(value: Double(count)))
-            Text(L10n.tr(label)).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary)
+            Text(L10n.tr(label)).font(.caption.weight(.medium)).foregroundStyle(Palette.secondary)
                 .contentTransition(.interpolate)
         }
         .accessibilityElement(children: .combine)
@@ -254,19 +254,19 @@ public struct BotsWidgetCard: View {
     /// Name and step on the left, the state on the right in its color.
     private func row(_ bot: Bot) -> some View {
         let state = bot.widgetState
-        return HStack(spacing: 7) {
+        return HStack(spacing: Space.s8) {
             CharacterAvatar(bot: bot, size: 24, still: true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(widgetName(bot)).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.text)
+            VStack(alignment: .leading, spacing: Space.s2) {
+                Text(widgetName(bot)).font(.caption2.weight(.semibold)).foregroundStyle(Palette.text)
                 if bot.isBusyOutside, !bot.outsideLine().isEmpty {
-                    Text(bot.outsideLine()).font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                    Text(bot.outsideLine()).font(.mini).foregroundStyle(Palette.secondary)
                         .contentTransition(.interpolate)
                 }
             }
             .lineLimit(1)
             Spacer(minLength: 4)
             Text(L10n.tr(state.label))
-                .font(.system(size: 10, weight: bot.needsYouOutside ? .semibold : .regular))
+                .font(.mini.weight(bot.needsYouOutside ? .semibold : .regular))
                 .foregroundStyle(state.tint)
                 .lineLimit(1)
                 .contentTransition(.interpolate)
@@ -321,6 +321,7 @@ public struct BotsTeamCard: View {
             GridRow { tile(0); tile(1) }
             GridRow { tile(2); tile(3) }
         }
+        .fixedTextSize()
         // A new timeline entry lets each bot change its mood in place.
         .animation(Motion.activityPhase, value: slots)
     }
@@ -338,7 +339,7 @@ public struct BotsTeamCard: View {
             CharacterAvatar(shape: "blob", color: "gray", size: 26)
                 .opacity(0.18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Palette.bubbleAgent.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
+                .background(Palette.field, in: RoundedRectangle(cornerRadius: 16))
                 .accessibilityHidden(true)
         }
     }
@@ -347,7 +348,7 @@ public struct BotsTeamCard: View {
         VStack(spacing: 4) {
             CharacterAvatar(bot: bot, size: 30, still: true)
             Text(widgetName(bot))
-                .font(.system(size: 9, weight: .semibold))
+                .font(.mini.weight(.semibold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -357,7 +358,7 @@ public struct BotsTeamCard: View {
         .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 16))
         .overlay(alignment: .topTrailing) {
             if bot.isBusyOutside || bot.outsideStatus == "failed" {
-                Circle().fill(bot.widgetState.tint).frame(width: 7, height: 7).padding(7)
+                Circle().fill(bot.widgetState.tint).frame(width: 7, height: 7).padding(Space.s8)
             }
         }
         .accessibilityElement(children: .ignore)

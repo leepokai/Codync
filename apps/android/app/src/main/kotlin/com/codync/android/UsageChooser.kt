@@ -41,7 +41,7 @@ import com.kyant.shapes.RoundedRectangle
 import com.kyant.shapes.UnevenRoundedRectangle
 import kotlinx.coroutines.launch
 
-private val CardCorner = 20.dp
+private val CardCorner = Radius.l
 
 /** Readings and rows trade places with a short fade (iOS: the `List`'s, under `Motion.layout`). */
 internal fun LazyItemScope.trading(): Modifier = Modifier.animateItem(Motion.fade(), Motion.layoutOffset, Motion.fade())
@@ -85,7 +85,7 @@ internal fun LazyListScope.chooserRows(report: UsageReport, services: List<Usage
     Box(Modifier.onSizeChanged { reorder.heights[service.id] = it.height }.then(if (lifted) Modifier.zIndex(1f) else trading())
         .background(Palette.surface, UnevenRoundedRectangle(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))) {
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).graphicsLayer { translationY = reorder.translation(service.id) }
-            .then(if (lifted) Modifier.clip(RoundedRectangle(14.dp)).background(Palette.bubbleUser) else Modifier),
+            .then(if (lifted) Modifier.clip(RoundedRectangle(Radius.m)).background(Palette.bubbleUser) else Modifier),
             verticalAlignment = Alignment.CenterVertically) {
             DragHandle(service.name, reorder.handle(service.id)) { reorder.move(service.id, it) }
             ChooserSwitch(service, hasNoReading) { setShown(service.id, it) }

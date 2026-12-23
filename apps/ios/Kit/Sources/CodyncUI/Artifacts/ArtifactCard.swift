@@ -54,7 +54,7 @@ struct ArtifactCard: View {
         }
         .frame(width: Self.width, height: Self.previewHeight)
         .clipped()
-        .mask(LinearGradient(stops: [.init(color: .black, location: 0.5), .init(color: .clear, location: 1)],
+        .mask(LinearGradient(stops: [.init(color: Palette.black, location: 0.5), .init(color: .clear, location: 1)],
                              startPoint: .top, endPoint: .bottom))
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: html?.updatedAt)
         .accessibilityHidden(true)

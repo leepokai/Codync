@@ -43,7 +43,7 @@ struct AccountSwitcherView: View {
                 }
                 .foregroundStyle(Palette.text)
                 .padding(16)
-                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressScale())
@@ -146,7 +146,7 @@ struct AccountSwitcherView: View {
                     let current = item.id == account.userID
                     Button { Task { await account.switchAccount(item) } } label: {
                         AccountAvatar(url: item.avatarURL, email: item.email, size: 44)
-                            .padding(3)
+                            .padding(Space.s4)
                             .overlay(Circle().strokeBorder(current ? Palette.accent : .clear, lineWidth: 2))
                     }
                     .buttonStyle(PressScale())

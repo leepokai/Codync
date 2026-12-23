@@ -92,18 +92,18 @@ private fun JsonObject.gearItems(key: String): List<GearItem> {
                     if (items.isEmpty()) continue
                     row {
                         Disclosure(open == groupTitle, { open = if (open == groupTitle) null else groupTitle }, label = {
-                            Box(Modifier.size(26.dp).clip(CircleShape).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(GEAR_ICON).clip(CircleShape).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
                                 Symbol(icon(groupTitle), size = 13.dp, tint = Palette.text)
                             }
-                            Text(tr(groupTitle), Modifier.weight(1f).padding(start = 10.dp), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${items.size}", Modifier.clip(CircleShape).background(Palette.bubbleAgent).padding(horizontal = 7.dp, vertical = 2.dp),
+                            Text(tr(groupTitle), Modifier.weight(1f).padding(start = Space.s10), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${items.size}", Modifier.clip(CircleShape).background(Palette.bubbleAgent).padding(horizontal = Space.s6, vertical = Space.s2),
                                 style = Type.caption.semibold.monospacedDigit, color = Palette.secondary)
                         }) {
                             Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                                 items.forEachIndexed { index, item ->
-                                    if (index > 0) Box(Modifier.padding(start = 36.dp).fillMaxWidth().height(0.5.dp).background(Palette.border))
+                                    if (index > 0) Box(Modifier.padding(start = GEAR_ICON + Space.s10).fillMaxWidth().height(0.5.dp).background(Palette.border))
                                     val note = item.description.ifEmpty { item.detail }
-                                    Column(Modifier.fillMaxWidth().padding(start = 36.dp, top = 8.dp, bottom = 8.dp)) {
+                                    Column(Modifier.fillMaxWidth().padding(start = GEAR_ICON + Space.s10, top = Space.s8, bottom = Space.s8)) {
                                         Text(item.name, style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         if (note.isNotEmpty()) Text(note, style = Type.caption, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     }
@@ -117,6 +117,9 @@ private fun JsonObject.gearItems(key: String): List<GearItem> {
     }
     login?.takeIf { it.agentMcp }?.let { AgentMcp(it, startLogin, store, online) }
 }
+
+/** The round icon of a kind, which its items start beside. */
+private val GEAR_ICON = 26.dp
 
 private fun icon(title: String) = when (title) {
     "Skills" -> "book.pages"

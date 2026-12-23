@@ -202,7 +202,7 @@ struct MemoryCard: View {
             Text(L10n.tr(text)).multilineTextAlignment(.center).foregroundStyle(Palette.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 18)
+        .padding(.vertical, Space.s20)
     }
 }
 

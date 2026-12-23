@@ -89,7 +89,7 @@ struct FileDownloadCard: View {
                 Image(systemName: AttachmentIcon.symbol(file.name)).font(.system(size: 24)).foregroundStyle(Palette.secondary)
                     .frame(width: 24)
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(file.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(2)
                 Text(caption).font(.caption2).foregroundStyle(audio.state == .failed ? Palette.danger : Palette.secondary)
                 if audio.duration != nil { progress }
@@ -112,7 +112,7 @@ struct FileDownloadCard: View {
 
     /// The position in the sound, once its length is known.
     private var progress: some View {
-        AudioProgress(elapsed: audio.elapsed, duration: audio.duration ?? 1, seek: audio.seek).padding(.top, 3)
+        AudioProgress(elapsed: audio.elapsed, duration: audio.duration ?? 1, seek: audio.seek).padding(.top, Space.s4)
     }
 
     private func play() {

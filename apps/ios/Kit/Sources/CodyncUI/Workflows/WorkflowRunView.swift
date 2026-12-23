@@ -102,7 +102,7 @@ struct WorkflowRunView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Palette.text)
                     .frame(width: 32, height: 32)
-                    .background(Palette.background, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
                 Text(shownTitle(step))
                     .font(.body.weight(.medium))
                     .foregroundStyle(Palette.text)

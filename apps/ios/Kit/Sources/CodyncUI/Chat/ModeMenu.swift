@@ -51,7 +51,7 @@ struct PanelChipLabel: View {
     var chevron = true
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Space.s6) {
             Image(systemName: icon).font(.caption)
             Text(verbatim: value).lineLimit(1)
             if chevron { Image(systemName: "chevron.up").font(.caption2.weight(.semibold)).foregroundStyle(Palette.tertiary) }

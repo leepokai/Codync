@@ -26,13 +26,19 @@ import com.kyant.shapes.Capsule
 
 // The pieces a screen's header shares (the chat, and the Bots, Threads and Workflows tabs).
 
+/** A glass button in a header. */
+internal val HEADER_BUTTON = 44.dp
+
+/** From the status bar to the bottom of a header's glass buttons, which float over the page. */
+internal val GLASS_HEADER_HEIGHT = Space.s6 + HEADER_BUTTON
+
 /**
  * A list tab's header (Bots, Threads, Workflows): the account, the [title] over its quiet [subtitle] (iOS `navigationTitle`
  * + `navigationSubtitle`), then the tab's [actions]; while [searching], the search field and Cancel, which [close]s it.
  */
 @Composable internal fun ListHeader(app: AccountContext, account: () -> Unit, title: String, subtitle: String, searching: Boolean, query: String,
     setQuery: (String) -> Unit, close: () -> Unit, modifier: Modifier = Modifier, prompt: String = "Search", actions: @Composable RowScope.() -> Unit) {
-    Row(modifier.fillMaxWidth().padding(top = 6.dp).padding(horizontal = 16.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(top = Space.s6).padding(horizontal = Space.s16).height(HEADER_BUTTON), verticalAlignment = Alignment.CenterVertically) {
         if (searching) ListSearchField(query, setQuery, prompt, close)
         else {
             AccountSwitcherButton(app, account)
@@ -57,7 +63,7 @@ import com.kyant.shapes.Capsule
     symbolSize: Dp = 22.dp, action: () -> Unit) {
     val (source, pressed) = rememberPress()
     val label = tr(title)
-    Box(modifier.size(44.dp).glass(Capsule(), pressed = pressed)
+    Box(modifier.size(HEADER_BUTTON).glass(Capsule(), pressed = pressed)
         .clickable(source, null, role = Role.Button, onClick = action).semantics { contentDescription = label },
         contentAlignment = Alignment.Center) {
         Symbol(symbol, symbolModifier, size = symbolSize, tint = Palette.text)

@@ -37,7 +37,7 @@ struct MessageFold<Content: View>: View {
 
     /// Opaque down to the middle, then clear at the bottom edge while folded; opaque throughout once unfolded.
     private var fade: some View {
-        LinearGradient(stops: [.init(color: .black, location: 0.5), .init(color: expanded ? .black : .clear, location: 1)],
+        LinearGradient(stops: [.init(color: Palette.black, location: 0.5), .init(color: expanded ? Palette.black : .clear, location: 1)],
                        startPoint: .top, endPoint: .bottom)
     }
 }

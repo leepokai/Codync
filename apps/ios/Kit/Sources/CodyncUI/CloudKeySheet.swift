@@ -96,7 +96,7 @@ private struct CloudKeyRow: View {
             Image(systemName: "key.fill")
                 .foregroundStyle(credential.problem == nil ? Palette.secondary : Palette.danger)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr("API key")).foregroundStyle(Palette.text).lineLimit(1)
                 Text(verbatim: credential.hint).font(.caption.monospaced()).foregroundStyle(Palette.tertiary).lineLimit(1)
             }

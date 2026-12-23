@@ -37,7 +37,7 @@ struct BotTemplateView: View {
                 .foregroundStyle(Palette.secondary)
             ScrollView {
                 Text(encoded ?? "Unable to create this template.")
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(.caption.monospaced())
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
@@ -52,10 +52,10 @@ struct BotTemplateView: View {
                     withAnimation(Motion.reduced(Motion.morph, reduceMotion)) { copied = true }
                 } label: {
                     Label(L10n.tr(copied ? "Copied" : "Copy template"), systemImage: copied ? "checkmark" : "square.on.square")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, Space.s14).padding(.vertical, Space.s8)
                         .foregroundStyle(Palette.onAccent)
-                        .background(Palette.accentFill, in: RoundedRectangle(cornerRadius: 9))
+                        .background(Palette.accentFill, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .disabled(encoded == nil)

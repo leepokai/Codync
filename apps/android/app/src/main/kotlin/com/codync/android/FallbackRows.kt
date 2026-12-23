@@ -172,7 +172,7 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
                         .holdToDrag(list.size > 1) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); reorder.handle(id) }
                         .semantics(mergeDescendants = true) { if (list.size > 1) customActions = moveActions(translate) { by -> shift(ids, list, id, by, ::reorderTo) } }) {
                         // Lifted by its shadow alone: scaled up, the card around the list would clip its place number.
-                        Box(Modifier.graphicsLayer { translationY = reorder.translation(id) }.then(if (lifted) Modifier.shadow(6.dp, RoundedRectangle(14.dp)).background(Palette.surface, RoundedRectangle(14.dp)) else Modifier)) {
+                        Box(Modifier.graphicsLayer { translationY = reorder.translation(id) }.then(if (lifted) Modifier.shadow(6.dp, RoundedRectangle(Radius.m)).background(Palette.surface, RoundedRectangle(Radius.m)) else Modifier)) {
                             FallbackRow(state, store, place + 1, fallback, own, taken(head, list, index), bot, running?.sameStep(fallback) == true, added == id,
                                 { if (index in list.indices) change(list.toMutableList().apply { set(index, it) }) }) {
                                 FallbackRowOrder(ids.toList(), list).removing(id)?.let { left ->
@@ -287,7 +287,7 @@ private fun Modifier.holdToDrag(enabled: Boolean, lift: () -> ContextDrag): Modi
                     taken = taken.filter { it.login == fallback.login }.map { chainModel(it.model).orEmpty() }.toSet())
             }
             if (inUse) Text("In use", Modifier.padding(top = 6.dp).clip(Capsule()).background(Palette.accentFill)
-                .padding(horizontal = 8.dp, vertical = 3.dp), style = Type.caption.medium, color = Palette.onAccent)
+                .padding(horizontal = Space.s8, vertical = Space.s2), style = Type.caption.medium, color = Palette.onAccent)
             IconButton("Remove", "trash", action = remove)
         }
         if (rest != null) Text(tr(rest.line(RelativeTime.clock(rest.until))), style = Type.caption, color = Palette.secondary)

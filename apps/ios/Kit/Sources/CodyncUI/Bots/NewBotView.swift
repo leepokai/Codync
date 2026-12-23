@@ -182,7 +182,7 @@ private struct CreateForm<Preview: View, Content: View>: View {
                 }
             }
             ScrollView {
-                VStack(spacing: 28) {
+                VStack(spacing: Space.s32) {
                     VStack(spacing: 16) {
                         preview
                         TextField(L10n.tr(placeholder), text: $name)

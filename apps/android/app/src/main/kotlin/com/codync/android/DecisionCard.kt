@@ -1,7 +1,7 @@
 package com.codync.android
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -59,7 +60,7 @@ import kotlinx.serialization.json.JsonObject
             choices.forEachIndexed { index, choice ->
                 val (source, pressed) = rememberPress()
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(12.dp))
-                    .background(Palette.text.copy(alpha = if (pressed) 0.08f else 0f))
+                    .background(if (pressed) Palette.fieldStrong else Color.Transparent)
                     .clickable(source, null, enabled = !answering, role = Role.Button) { chosen = choice; respond(choice) }
                     .graphicsLayer { alpha = if (!answering || chosen == choice) 1f else 0.4f }
                     .padding(horizontal = 8.dp, vertical = 4.dp).testTag("decision-option-$index"),
@@ -94,12 +95,12 @@ import kotlinx.serialization.json.JsonObject
     var text by remember { mutableStateOf("") }
     var typing by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
-    val fill by animateFloatAsState(if (typing) 0.06f else 0f, Motion.hover(), label = "own answer fill")
+    val fill by animateColorAsState(if (typing) Palette.field else Color.Transparent, Motion.hover(), label = "own answer fill")
     val send = {
         if (text.isNotBlank()) { reply(text.trim()); text = ""; focus.clearFocus() }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(12.dp))
-        .background(Palette.text.copy(alpha = fill))
+        .background(fill)
         .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
         .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -113,7 +114,7 @@ import kotlinx.serialization.json.JsonObject
 
 /** A row's number, or the own answer's pencil. TalkBack reads the row itself. The approval card's rows have it too. */
 @Composable internal fun RowNumber(content: @Composable () -> Unit) {
-    Box(Modifier.size(24.dp).clip(RoundedRectangle(7.dp)).background(Palette.field).clearAndSetSemantics {},
+    Box(Modifier.size(24.dp).clip(RoundedRectangle(Radius.xs)).background(Palette.field).clearAndSetSemantics {},
         contentAlignment = Alignment.Center) { content() }
 }
 

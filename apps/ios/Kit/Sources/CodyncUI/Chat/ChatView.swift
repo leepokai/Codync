@@ -340,7 +340,7 @@ public struct ChatView: View {
             }
             .frame(width: 12)
             .accessibilityHidden(true)
-            HStack(spacing: 3) {
+            HStack(spacing: Space.s4) {
                 Text(L10n.tr(model.connectionLabel))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -354,7 +354,7 @@ public struct ChatView: View {
                 }
             }
         }
-        .font(.system(size: 10, weight: .medium))
+        .font(.mini.weight(.medium))
         .foregroundStyle(Palette.secondary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([model.hostName, L10n.tr(connectionDescription), devServerLabel].compactMap(\.self).joined(separator: ", "))
@@ -402,17 +402,18 @@ public struct ChatView: View {
     }
 
     var title: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: Space.s8) {
             if let bot {
                 let size: CGFloat = 22
                 if bot.isGroup { GroupAvatar(members: model.members(of: bot), size: size) } else { CharacterAvatar(bot: bot, size: size) }
             }
             Text(bot?.name ?? "")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
             if let level = bot?.conversation?.level.flatMap(HeldLevel.init) { HeldLevelMark(level: level).font(.caption).fixedSize() }
         }
+        .fixedTextSize()
     }
 
     /// From a conversation opened on its own (a notification) to the bot's own chat; nil when another page opened it.
@@ -645,7 +646,7 @@ extension ChatView {
         rows += items.map { item in
             ConversationRow(item.id, isUserMessage: item.isUserMessage) {
                 row(item)
-                    .background(shown?.id == item.id ? Palette.attention.opacity(0.18) : .clear)
+                    .background(shown?.id == item.id ? Palette.findMatch : .clear)
                     .accessibilityAddTraits(shown?.id == item.id ? .isSelected : [])
             }
         }

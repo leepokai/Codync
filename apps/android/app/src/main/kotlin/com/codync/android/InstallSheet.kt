@@ -115,7 +115,7 @@ import kotlinx.coroutines.delay
         })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(48.dp).clip(RoundedRectangle(13.dp)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp).clip(RoundedRectangle(Radius.tile(48.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
                     if (step == "node") Symbol("shippingbox", size = 24.dp, tint = Palette.text) else AgentIcon(backend?.registry ?: backend?.id, 28.dp)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -205,19 +205,19 @@ struct CallView: View {
             Button(action: close) {
                 Image(systemName: "xmark")
                     .font(.system(size: Self.iconSize, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Palette.onDanger)
                     .frame(width: Self.buttonSize, height: Self.buttonSize)
-                    .background(Palette.danger, in: Circle())
+                    .background(Palette.dangerFill, in: Circle())
             }
             .buttonStyle(PressScale())
             .accessibilityLabel("End call")
             .help("End call")
         }
         .padding(.leading, 14)
-        .padding(.trailing, 7)
-        .padding(.vertical, 7)
+        .padding(.trailing, Space.s8)
+        .padding(.vertical, Space.s8)
             .glass(in: Capsule())
-            .shadow(color: .black.opacity(0.08), radius: 16, y: 6)
+            .shadow(color: Palette.shadow, radius: 16, y: 6)
     }
 
     /// The bot; tapping it while it talks cuts the reply short.

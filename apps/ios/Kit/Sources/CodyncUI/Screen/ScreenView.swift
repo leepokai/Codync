@@ -45,7 +45,7 @@ public struct ScreenView: View {
         ZStack {
             // Orientation from the whole window: the view itself shrinks with the keyboard, which on a small
             // phone would read as landscape.
-            Color.black.ignoresSafeArea()
+            Palette.black.ignoresSafeArea()
                 .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { portrait = $0 }
             if let session, let display, screen?.available == true {
                 ScreenCanvasView(session: session, display: display, mode: mode, interactive: interactive,
@@ -217,7 +217,7 @@ public struct ScreenView: View {
             Text(L10n.tr(error))
                 .font(.caption)
                 .padding(8)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.s))
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, 24)
         }
@@ -259,7 +259,7 @@ private struct IconLabel: View {
             .font(.system(size: 15, weight: .semibold))
             .frame(width: 36, height: 36)
             .background(.ultraThinMaterial, in: Circle())
-            .foregroundStyle(.white)
+            .foregroundStyle(Palette.white)
             .accessibilityLabel(label)
     }
 }
@@ -283,19 +283,19 @@ private struct ModifierBar: View {
                         }
                     } label: {
                         Image(systemName: icon).frame(width: 40, height: 34)
-                            .background(on ? Color.white : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                            .foregroundStyle(on ? Color.black : Color.white)
+                            .background(on ? Palette.accentFill : Palette.fieldStrong, in: RoundedRectangle(cornerRadius: Radius.xs))
+                            .foregroundStyle(on ? Palette.onAccent : Palette.text)
                     }
                     .buttonStyle(PressScale())
                     .accessibilityLabel(name)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                Rectangle().fill(.white.opacity(0.3)).frame(width: 0.5, height: 24)
+                Rectangle().fill(Palette.border).frame(width: 0.5, height: 24)
                 ForEach(Self.keys, id: \.0) { name, icon in
                     Button { press(name) } label: {
                         Image(systemName: icon).frame(width: 40, height: 34)
-                            .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                            .foregroundStyle(.white)
+                            .background(Palette.fieldStrong, in: RoundedRectangle(cornerRadius: Radius.xs))
+                            .foregroundStyle(Palette.text)
                     }
                     .buttonStyle(PressScale())
                     .accessibilityLabel(name)
@@ -304,7 +304,7 @@ private struct ModifierBar: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
         }
-        .background(.black.opacity(0.85))
+        .background(Palette.black)
     }
 }
 

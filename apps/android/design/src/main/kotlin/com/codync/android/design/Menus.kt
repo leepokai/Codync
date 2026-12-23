@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -242,12 +243,10 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
     }) { content() }
 }
 
-private val MenuShape = RoundedRectangle(26.dp)
-
 /** The glass panel of rows. A submenu replaces the rows, with its parent as a back row. */
 @Composable private fun MenuPanel(items: List<MenuItem>, close: () -> Unit, reactions: ReactionPick?) {
     var submenu by remember { mutableStateOf<MenuItem?>(null) }
-    Column(Modifier.width(250.dp).glass(MenuShape, GlassStyle.Menu).clip(MenuShape).padding(vertical = 10.dp)) {
+    Column(Modifier.width(250.dp).glass(SystemShapes.menu, GlassStyle.Menu).clip(SystemShapes.menu).padding(vertical = 10.dp)) {
         if (reactions != null) ReactionRow(reactions, close)
         AnimatedContent(submenu, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) }, label = "Submenu") { open ->
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
@@ -267,23 +266,23 @@ private val MenuShape = RoundedRectangle(26.dp)
 }
 
 @Composable private fun MenuDivider() {
-    Box(Modifier.padding(horizontal = 26.dp, vertical = 8.dp).fillMaxWidth().height(1.dp).background(Palette.text.copy(alpha = 0.1f)))
+    Box(Modifier.padding(horizontal = Space.s10 + Space.s16, vertical = Space.s8).fillMaxWidth().height(1.dp).background(Palette.fieldStrong))
 }
 
 @Composable private fun MenuRow(item: MenuItem, bold: Boolean = false, tap: () -> Unit) {
     val ink = when {
-        !item.enabled -> Palette.text.copy(alpha = 0.3f)
-        item.destructive -> Color(0xFFFF3B30)
+        !item.enabled -> SystemColors.disabled
+        item.destructive -> SystemColors.destructive
         else -> Palette.text
     }
     val (source, pressed) = rememberPress()
     Row(Modifier.fillMaxWidth().heightIn(min = 42.dp)
-        .padding(horizontal = 10.dp).clip(RoundedRectangle(14.dp))
-        .background(if (pressed) Palette.text.copy(alpha = 0.08f) else Color.Transparent)
+        .padding(horizontal = 10.dp).clip(RoundedRectangle(Radius.l))
+        .background(if (pressed) Palette.field else Color.Transparent)
         .clickable(source, null, enabled = item.enabled, role = Role.Button, onClick = tap)
         .semantics { if (item.selected != null) selected = item.selected }
         .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         val leading = when {
             item.icon != null -> item.icon
             item.selected == true -> "checkmark"
@@ -306,8 +305,8 @@ private val MenuShape = RoundedRectangle(26.dp)
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         for (emoji in reactions.emoji) {
             val chosen = emoji in reactions.chosen
-            Box(Modifier.size(38.dp).clip(RoundedRectangle(19.dp))
-                .background(if (chosen) Palette.text.copy(alpha = 0.12f) else Color.Transparent)
+            Box(Modifier.size(38.dp).clip(Capsule())
+                .background(if (chosen) Palette.fieldStrong else Color.Transparent)
                 .clickable(role = Role.Button) { close(); reactions.toggle(emoji) }
                 .semantics { contentDescription = emoji; selected = chosen }, contentAlignment = Alignment.Center) {
                 Text(emoji, style = Type.title3)
@@ -333,7 +332,7 @@ private val MenuShape = RoundedRectangle(26.dp)
             val height = with(density) { maxHeight.toPx() }
             val width = with(density) { maxWidth.toPx() }
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }
-                .frost(14.dp, Color.Black.copy(alpha = if (LocalDark.current) 0.3f else 0.14f))
+                .frost(14.dp, SystemColors.menuDim)
                 .clickable(remember { MutableInteractionSource() }, null, onClick = close))
             // The lifted row: a rounded card in place, swelling slightly.
             Box(Modifier.offset { IntOffset(anchor.left.roundToInt(), anchor.top.roundToInt()) }

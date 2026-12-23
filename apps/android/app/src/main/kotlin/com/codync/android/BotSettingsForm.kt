@@ -61,7 +61,7 @@ import androidx.compose.ui.semantics.semantics
     val online = state.actualConnection is LinkState.Ready
     val bot = state.bots.firstOrNull { it.id == draft.id }
     LaunchedEffect(online) { if (online) store.refreshPlugins() }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(30.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s32)) {
         CardSection("Instructions", fold = "bot.instructions") { instructionsRow(draft, change) }
         CardSection("Agent", fold = "bot.agent") {
             fallbackBanner(state, store, bot)
@@ -117,7 +117,7 @@ private fun CardRows.avatarRows(state: AppState, store: AppStore, draft: BotDraf
         val icon = draft.id?.let { state.icons["bot:$it"] }
         Box(Modifier.fillMaxWidth().plainButton(action = toggle).semantics { contentDescription = "Edit Bot avatar" }) {
             ValueRow("Avatar") {
-                Box(Modifier.clip(RoundedRectangle(10.dp)).background(Palette.bubbleAgent).padding(5.dp)) {
+                Box(Modifier.size(40.dp).clip(RoundedRectangle(Radius.tile(40.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
                     CharacterAvatar(draft.avatarShape, draft.avatarColor, 28.dp, customImage = icon?.dataUrl, customTinted = icon?.tinted == true)
                 }
             }

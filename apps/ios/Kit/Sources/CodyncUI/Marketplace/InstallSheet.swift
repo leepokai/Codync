@@ -104,7 +104,7 @@ struct InstallSheet: View {
                 }
             }
             .frame(width: 48, height: 48)
-            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.tile(48), style: .continuous))
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.headline).foregroundStyle(Palette.text).lineLimit(2)

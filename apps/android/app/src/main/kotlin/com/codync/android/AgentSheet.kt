@@ -173,7 +173,7 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
         CardSection {
             row {
                 Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(52.dp).clip(RoundedRectangle(14.dp)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(52.dp).clip(RoundedRectangle(Radius.tile(52.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
                         AgentIcon(backend.registry ?: backend.id, 30.dp)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -310,7 +310,7 @@ private fun statusText(backend: AgentBackend, setUp: Boolean, auth: AgentAuth?, 
 
 /** The capsule action at the end of a setup row. */
 @Composable internal fun StepAction(label: String, enabled: Boolean = true, action: () -> Unit) =
-    Text(tr(label), Modifier.clip(Capsule()).background(Palette.bubbleAgent).plainButton(enabled = enabled, action = action).padding(horizontal = 14.dp, vertical = 7.dp),
+    Text(tr(label), Modifier.clip(Capsule()).background(Palette.bubbleAgent).plainButton(enabled = enabled, action = action).padding(horizontal = Space.s14, vertical = Space.s8),
         style = Type.subheadline.semibold, color = Palette.text)
 
 /** Keys an agent reads from its environment, kept on the computer (iOS `AgentKeysForm`). */

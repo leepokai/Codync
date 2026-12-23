@@ -92,7 +92,7 @@ private fun CardRows.threadsRow(state: AppState, draft: BotDraft, change: (BotDr
     val specific = count != UNLIMITED_THREADS
     row {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Text(tr("Threads at once"), style = Type.body, color = Palette.text)
                 Text(tr(if (specific) "At most this many run at once; the rest wait" else "Every task starts as soon as it's handed over"),
                     style = Type.caption, color = Palette.secondary)

@@ -100,7 +100,7 @@ import com.kyant.shapes.RoundedRectangle
     val (source, pressed) = rememberPress()
     val label = tr(title)
     Box(modifier.size(36.dp).pressScale(pressed).clip(RoundedRectangle(10.dp))
-        .background(Palette.text.copy(alpha = if (pressed) 0.14f else 0f))
+        .background(if (pressed) Palette.fieldStrong else Color.Transparent)
         .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action)
         .semantics { contentDescription = label }
         .graphicsLayer { alpha = if (enabled) 1f else 0.35f }, contentAlignment = Alignment.Center) {
@@ -134,7 +134,7 @@ import com.kyant.shapes.RoundedRectangle
     Box(modifier.pressScale(pressed).graphicsLayer { alpha = if (enabled) (if (pressed) 0.85f else 1f) else 0.4f }
         .clip(Capsule()).background(fill)
         .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action)
-        .padding(horizontal = if (compact) 12.dp else 18.dp, vertical = if (compact) 6.dp else 11.dp), contentAlignment = Alignment.Center) {
+        .padding(horizontal = if (compact) Space.s12 else Space.s20, vertical = if (compact) Space.s6 else Space.s12), contentAlignment = Alignment.Center) {
         CompositionLocalProvider(LocalTextStyle provides Type.body.medium, LocalContentColor provides ink) { label() }
     }
 }
@@ -152,7 +152,7 @@ import com.kyant.shapes.RoundedRectangle
     label: @Composable RowScope.() -> Unit) {
     val track by animateColorAsState(if (checked) Palette.accentFill else Palette.bubbleUser, Motion.hover(), label = "Track")
     val knob by animateDpAsState(if (checked) 14.dp else 0.dp, Motion.hover(), label = "Knob")
-    val knobInk = if (checked) Palette.onAccent else Color.White
+    val knobInk = if (checked) Palette.onAccent else Palette.white
     Row(modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
         .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -184,7 +184,7 @@ import com.kyant.shapes.RoundedRectangle
 
 /** Picks one of a few values side by side: the replacement for `.segmented`. */
 @Composable fun <T> SegmentedChoice(selection: T, options: List<Pair<T, String>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier.fillMaxWidth().clip(Capsule()).background(Palette.bubbleUser).padding(3.dp)) {
+    BoxWithConstraints(modifier.fillMaxWidth().clip(Capsule()).background(Palette.bubbleUser).padding(Space.s2)) {
         val index = options.indexOfFirst { it.first == selection }
         val segment = (maxWidth - 2.dp * (options.size - 1)) / options.size
         val thumb by animateDpAsState((segment + 2.dp) * index, Motion.morph(), label = "Thumb")
@@ -211,7 +211,7 @@ import com.kyant.shapes.RoundedRectangle
             val on = id == selection
             val fill by animateColorAsState(if (on) Palette.bubbleUser else Color.Transparent, Motion.morph(), label = "Chip")
             Text(tr(label), Modifier.clip(Capsule()).background(fill).selectable(on, role = Role.RadioButton) { select(id) }
-                .padding(horizontal = 12.dp, vertical = 7.dp),
+                .padding(horizontal = Space.s12, vertical = Space.s8),
                 style = if (on) Type.subheadline.medium else Type.subheadline, color = if (on) Palette.text else Palette.secondary, maxLines = 1)
         }
     }
@@ -350,7 +350,7 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
 
 /** A `CardSection` heading: small, bold, a heading to TalkBack. */
 @Composable fun SectionHeading(title: String, modifier: Modifier = Modifier) =
-    Text(tr(title), modifier.semantics { heading() }, style = Type.system(15f).semibold, color = Palette.text)
+    Text(tr(title), modifier.semantics { heading() }, style = Type.subheadline.semibold, color = Palette.text)
 
 /** A `CardSection`'s group, drawn in [style]. */
 @Composable fun Modifier.cardGroup(style: CardStyle = LocalCardStyle.current): Modifier = when (style) {
@@ -367,12 +367,12 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
     fillMaxWidth().then(if (dashed) Modifier.dashedCardOutline() else Modifier.cardOutline())
         .padding(horizontal = 14.dp, vertical = vertical)
 
-@Composable private fun Modifier.cardOutline(): Modifier = border(1.dp, Palette.border, RoundedRectangle(14.dp))
+@Composable private fun Modifier.cardOutline(): Modifier = border(1.dp, Palette.border, RoundedRectangle(Radius.m))
 
 /** `cardOutline` in dashes: `border` draws only solid lines. */
 @Composable private fun Modifier.dashedCardOutline(): Modifier {
     val color = Palette.border
-    val shape = RoundedRectangle(14.dp)
+    val shape = RoundedRectangle(Radius.m)
     return drawWithCache {
         val stroke = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
         // The line is centered on the outline, so the outline sits half a line inside the card's edge.
@@ -394,7 +394,7 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
  */
 @Composable fun ValueRow(label: String, modifier: Modifier = Modifier, detail: String? = null, value: @Composable () -> Unit) {
     Layout({
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(label), style = Type.body, color = Palette.text)
             if (detail != null) Text(tr(detail), style = Type.caption.copy(lineHeight = Type.caption.lineHeight * 1.12f), color = Palette.secondary)
         }
@@ -478,14 +478,14 @@ private fun plainDecoration(empty: Boolean, prompt: String, style: TextStyle, si
 
 /** The value pill: a filled rounded box, no border. */
 @Composable fun Modifier.pill(fill: Color = Palette.background) =
-    clip(RoundedRectangle(10.dp)).background(fill).padding(horizontal = 12.dp, vertical = 7.dp)
+    clip(RoundedRectangle(10.dp)).background(fill).padding(horizontal = Space.s12, vertical = Space.s8)
 
 /** An outlined value pill, like ChatGPT's settings dropdowns (outline or fill, never both). */
 @Composable fun Modifier.outline() = border(1.dp, Palette.border, RoundedRectangle(10.dp))
 
 /** A chip's label in a row of chips (a chat's model chip, New thread's bot and model; iOS `ChipLabel`): [content], then a small chevron. */
 @Composable fun ChipLabel(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Row(modifier.height(34.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Row(modifier.height(34.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         content()
         Symbol("chevron.down", size = 9.dp, tint = Palette.tertiary)
     }

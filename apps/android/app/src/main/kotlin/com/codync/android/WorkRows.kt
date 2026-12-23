@@ -133,7 +133,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
             if (number == null) WorkMark(task.status)
             else Text("$number", Modifier.widthIn(min = 16.dp), style = Type.footnote.monospacedDigit, color = Palette.tertiary, textAlign = TextAlign.Center)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                     source()
                     Text(task.title, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -174,7 +174,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         WorkMark(reply.status)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Symbol("bubble.left.and.bubble.right", size = 13.dp, tint = Palette.secondary, contentDescription = tr(if (group?.conversation != null) "Conversation" else "Group chat"))
                 Text(group?.name ?: tr("Group chat"), style = Type.body, color = Palette.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -13,7 +13,7 @@ private struct ComposerList<Rows: View>: View {
                 ScrollView { stack }.scrollIndicators(.hidden)
             }
         }
-        .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .glass(in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
     }
 
     private var stack: some View {

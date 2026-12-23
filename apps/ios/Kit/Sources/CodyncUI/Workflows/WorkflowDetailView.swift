@@ -30,7 +30,7 @@ public struct WorkflowDetailView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: Space.s24) {
                 if model.deletedWorkflows.contains(workflowId) {
                     Text(L10n.tr("This workflow was deleted"))
                         .font(.body)
@@ -97,7 +97,7 @@ public struct WorkflowDetailView: View {
         if display == .lines {
             VStack(alignment: .leading, spacing: 10) {
                 Text(L10n.tr("Steps"))
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.text)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, 2)
@@ -138,7 +138,7 @@ public struct WorkflowDetailView: View {
             let shown = Array(runs.prefix(3))
             VStack(alignment: .leading, spacing: 10) {
                 Text(L10n.tr("Run history"))
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.text)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, 2)
@@ -311,10 +311,10 @@ struct WorkflowNodeLine: View {
                     .frame(minWidth: 16, alignment: .trailing)
             }
             Image(systemName: WorkflowCopy.symbol(node.kind))
-                .font(.system(size: 15, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Palette.text)
                 .frame(width: 32, height: 32)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(heading)
                     .font(showsDetail ? .caption : .body.weight(.medium))

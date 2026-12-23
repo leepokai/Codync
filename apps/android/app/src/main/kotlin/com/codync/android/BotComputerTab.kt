@@ -27,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -107,7 +106,7 @@ import com.kyant.shapes.RoundedRectangle
     val agent = screen?.agentShown(state.bots)
     val label = tr("Open the screen")
     CompositionLocalProvider(LocalDark provides true) {
-        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedRectangle(12.dp)).background(Color.Black)
+        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedRectangle(12.dp)).background(Palette.black)
             .then(if (live) Modifier.plainButton { store.openScreen(bot.id.takeIf { screen?.agentBot == bot.id }) }
                 .semantics { contentDescription = label } else Modifier)) {
             val s = session
@@ -131,13 +130,10 @@ import com.kyant.shapes.RoundedRectangle
                 AgentAtScreen(agent.orEmpty())
             }
             AnimatedVisibility(live, Modifier.align(Alignment.BottomEnd).padding(8.dp), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-                Box(Modifier.size(28.dp).clip(CircleShape).background(SCRIM), contentAlignment = Alignment.Center) {
-                    Symbol("arrow.up.left.and.arrow.down.right", size = 14.dp, tint = Color.White)
+                Box(Modifier.size(28.dp).clip(CircleShape).background(Palette.shade), contentAlignment = Alignment.Center) {
+                    Symbol("arrow.up.left.and.arrow.down.right", size = 14.dp, tint = Palette.white)
                 }
             }
         }
     }
 }
-
-/** Dark glass over the picture, under its open button. */
-private val SCRIM = Color.Black.copy(alpha = 0.55f)

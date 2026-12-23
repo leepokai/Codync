@@ -42,7 +42,7 @@ private val FoldedHeight = 128.dp
 }
 
 /** Opaque down to the middle, then clear at the bottom edge. */
-private val Fade = Brush.verticalGradient(0.5f to Color.Black, 1f to Color.Transparent)
+private val Fade = Brush.verticalGradient(0.5f to Palette.black, 1f to Color.Transparent)
 
 private fun Modifier.fadeOut(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
     drawContent()

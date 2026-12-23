@@ -35,7 +35,7 @@ private val DETAILS = listOf(
             CardSection {
                 for ((icon, title, detail) in DETAILS) row {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.width(22.dp).padding(top = 1.dp), contentAlignment = Alignment.Center) { Symbol(icon, size = 18.dp, tint = Palette.secondary) }
+                        Box(Modifier.width(22.dp).padding(top = Space.s2), contentAlignment = Alignment.Center) { Symbol(icon, size = 18.dp, tint = Palette.secondary) }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(tr(title), style = Type.body, color = Palette.text)
                             Text(tr(detail), style = Type.footnote, color = Palette.secondary)

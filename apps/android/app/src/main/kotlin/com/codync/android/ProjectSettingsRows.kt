@@ -75,7 +75,7 @@ import com.codync.android.design.*
     CardSection("Project agent settings") {
         row {
             CodyncSwitch(settings.on, { store.setProjectSettings(bot, it) }, Modifier.fillMaxWidth(), enabled = projectSettingsKey(bot) !in state.busy) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(tr("Use the project's agent settings in the chat"), style = Type.body, color = Palette.text)
                     Text(tr("From {name}").replace("{name}", folderName(settings.project)), style = Type.caption, color = Palette.secondary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -149,7 +149,7 @@ import com.codync.android.design.*
 @Composable private fun ProjectFileRow(file: ProjectSettingsFile) {
     val (_, copy) = rememberCopyPath()
     Column(Modifier.fillMaxWidth().contextActions { listOf(MenuItem("Copy path", "doc.on.doc") { copy(file.path) }) },
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         Text(file.displayName, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         file.statusTitle?.let { title ->
             val at = file.at?.takeIf { file.status == ProjectSettingsFileStatus.Layered }

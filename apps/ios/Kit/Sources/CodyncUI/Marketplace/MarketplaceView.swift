@@ -78,7 +78,7 @@ public struct MarketplaceView: View {
 
     private var page: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: Space.s32) {
                 header
                 searchField
                 if sizeClass == .compact {
@@ -100,7 +100,7 @@ public struct MarketplaceView: View {
                     Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger)
                 }
             }
-            .padding(.horizontal, 44)
+            .padding(.horizontal, sizeClass == .compact ? Space.s20 : Space.s32)
             .padding(.vertical, 20)
             .frame(maxWidth: 980)
             .frame(maxWidth: .infinity)
@@ -162,7 +162,7 @@ public struct MarketplaceView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.top, 28)
+        .padding(.top, Space.s32)
     }
 
     /// One sentence for the open section, tucked under its tab.

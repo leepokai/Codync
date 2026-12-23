@@ -61,7 +61,7 @@ private val THUMBNAIL = 112.dp
             if (shown != null) Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else Symbol("photo", size = 20.dp, tint = Palette.secondary)
         }
-        RemoveButton(file.name, Color.White, Modifier.align(Alignment.TopEnd).padding(4.dp).clip(Capsule()).background(Color.Black.copy(alpha = 0.75f)), remove)
+        RemoveButton(file.name, Palette.white, Modifier.align(Alignment.TopEnd).padding(4.dp).clip(Capsule()).background(Palette.shade), remove)
     } else Row(Modifier.clip(Capsule()).background(Palette.surface).padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Symbol(AttachmentIcon.symbol(file.name), size = 18.dp, tint = Palette.secondary)

@@ -58,13 +58,16 @@ struct BotComputerRow: View {
 
     // MARK: header
 
+    /// The computer's badge, which everything under the header starts beside.
+    private static let badge: CGFloat = 20
+
     private var header: some View {
         // A closure, not `set: switchTo`: Xcode 26.6 crashes on the thunk it makes of the method.
         Toggle(isOn: Binding(get: { row.isOn }, set: { switchTo($0) })) {
             HStack(spacing: 8) {
-                ComputerBadge(os: row.os, size: 20)
+                ComputerBadge(os: row.os, size: Self.badge)
                 Text(verbatim: row.computer)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
                 Spacer(minLength: 8)
@@ -110,7 +113,7 @@ struct BotComputerRow: View {
                             : "Set up Computer access on {computer} first.",
                         shown)
         }
-        .padding(.leading, 28)
+        .padding(.leading, Self.badge + Space.s8)
         .transition(.opacity)
     }
 
@@ -167,7 +170,7 @@ struct BotComputerRow: View {
                 }
             }
         }
-        .padding(.leading, 28)
+        .padding(.leading, Self.badge + Space.s8)
         .transition(.opacity)
     }
 
@@ -194,7 +197,7 @@ struct BotComputerRow: View {
                 }
             }
         }
-        .padding(.leading, 28)
+        .padding(.leading, Self.badge + Space.s8)
         .transition(.opacity)
     }
 

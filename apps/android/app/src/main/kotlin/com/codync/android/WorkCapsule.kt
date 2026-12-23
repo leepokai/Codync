@@ -72,7 +72,7 @@ import com.kyant.shapes.Capsule
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
         val words = shown ?: return@AnimatedVisibility
         Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().glass(Capsule())
-            .padding(start = 14.dp, end = end, top = 5.dp, bottom = 5.dp).heightIn(min = 36.dp).then(row),
+            .padding(start = 14.dp, end = end, top = Space.s4, bottom = Space.s4).heightIn(min = 36.dp).then(row),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { content(words) }
     }
 }

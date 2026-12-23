@@ -21,7 +21,7 @@ struct ProjectAgentSettings: View {
         let groups = settings.groups(filter: query)
         CardSection("Project agent settings") {
             Toggle(isOn: Binding(get: { settings.isOn }, set: { model.setProjectSettings(bot, on: $0) })) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr("Use the project's agent settings in the chat")).foregroundStyle(Palette.text)
                     Text(verbatim: L10n.fill(L10n.tr("From {name}"), ["name": settings.project.folderName]))
                         .font(.caption).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
@@ -145,7 +145,7 @@ private struct ProjectFileRow: View {
     let file: ProjectSettingsFile
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Space.s2) {
             Text(verbatim: file.name).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.tail)
             if let status {
                 Text(verbatim: status).font(.caption).foregroundStyle(Palette.secondary)

@@ -34,7 +34,7 @@ struct UsageView: View {
                 } else {
                     // One row, not one each: a row that was on screen before edit mode keeps its place in the
                     // list under the same id, and the system then gives it no handle.
-                    VStack(alignment: .leading, spacing: 28) {
+                    VStack(alignment: .leading, spacing: Space.s24) {
                         ForEach(usage.providers) { ProviderLimits(provider: $0) }
                     }
                     .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))

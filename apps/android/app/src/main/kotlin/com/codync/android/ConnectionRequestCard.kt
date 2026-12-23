@@ -91,7 +91,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
         }
     }
     // A card, not a banner: full width on a phone, capped on wider screens; no fill, so each field gets one.
-    Column(Modifier.testTag("connection:${entry.id}").widthIn(max = 400.dp).fillMaxWidth().border(1.dp, Palette.border, RoundedRectangle(20.dp))
+    Column(Modifier.testTag("connection:${entry.id}").widthIn(max = 400.dp).fillMaxWidth().border(1.dp, Palette.border, RoundedRectangle(Radius.xl))
         .padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             RequestLogo(request, state)
@@ -134,7 +134,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 /** The agent, website or service the request is for. */
 @Composable private fun RequestLogo(request: ConnectionRequest, state: AppState) {
     when (request.kind) {
-        "agent", "folderTrust" -> Box(Modifier.size(46.dp).clip(RoundedRectangle(12.dp)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
+        "agent", "folderTrust" -> Box(Modifier.size(46.dp).clip(RoundedRectangle(Radius.tile(46.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
             AgentIcon(request.backend?.let { agentRegistry(state, it) }, 26.dp)
         }
         "app" -> AppLogo(request.logo, request.title)

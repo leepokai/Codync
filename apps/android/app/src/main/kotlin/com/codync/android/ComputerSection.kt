@@ -65,7 +65,7 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
     val link = state.connection
     val status = if (stale) computerStatusText(state, true) else statusText(state)
     val offline = state.unreachable
-    Column(modifier.fillMaxWidth().padding(top = 22.dp, bottom = 2.dp)) {
+    Column(modifier.fillMaxWidth().padding(top = Space.s24, bottom = Space.s2)) {
         Row(Modifier.fillMaxWidth().contextActions(onClick = toggle, reorder = drag) { emptyList() }
             .clearAndSetSemantics {
                 heading()

@@ -33,8 +33,8 @@ struct ComposerAttachment: View {
                 .accessibilityLabel("Image attachment: \(file.name)")
                 .overlay(alignment: .topTrailing) {
                     removeButton
-                        .foregroundStyle(.white)
-                        .background(.black.opacity(0.75), in: Circle())
+                        .foregroundStyle(Palette.white)
+                        .background(Palette.shade, in: Circle())
                         .padding(4)
                 }
             } else {

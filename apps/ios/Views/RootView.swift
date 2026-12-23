@@ -494,7 +494,7 @@ private struct AccessBanners: View {
                 let name = computer?.name ?? "Your computer"
                 HStack(spacing: 12) {
                     Spinner(size: 16)
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: Space.s2) {
                         if computer?.cloud != nil {
                             // A cloud computer approves this iPhone by itself: no code to check.
                             Text(L10n.tr("Connecting to \(name)…")).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text)

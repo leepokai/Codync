@@ -45,7 +45,7 @@ public struct McpAccessSheet: View {
 
     private func row(_ app: McpApp) -> some View {
         HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(app.label).font(.body).foregroundStyle(Palette.text)
                 Text(app.detail()).font(.footnote).foregroundStyle(Palette.secondary)
             }

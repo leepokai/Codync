@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -22,7 +21,7 @@ import com.codync.android.design.*
     val target = if (interactive) Modifier.requiredSize(44.dp).plainButton { showingRole = true } else Modifier.size(size)
     Box(target.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(size).background(Palette.warning, CircleShape), contentAlignment = Alignment.Center) {
-            Symbol("star.fill", size = size * .58f, tint = Color.White)
+            Symbol("star.fill", size = size * .58f, tint = Palette.white)
         }
     }
     if (interactive) CodyncSheet(showingRole, { showingRole = false }) {

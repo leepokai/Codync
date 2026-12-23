@@ -172,7 +172,7 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
             ConnectionSection(head, detail, busy != null, error)
             AnimatedVisibility(settingUp && (installed == null || failed), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
                 exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-                Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s32)) {
                     if (item.options.size > 1) RunsSection(item, optionId, host) { optionId = it; values = emptyMap() }
                     if (option != null && option.inputs.isNotEmpty() && option.missing == null) {
                         SetupSection(option, values, host) { name, value -> values = values + (name to value) }

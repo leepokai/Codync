@@ -26,7 +26,7 @@ public struct ChipChoice<ID: Hashable>: View {
                         .foregroundStyle(on ? Palette.text : Palette.secondary)
                         .lineLimit(1)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
+                        .padding(.vertical, Space.s8)
                         .background {
                             if on { Capsule().fill(Palette.bubbleUser).matchedGeometryEffect(id: "chip", in: chip) }
                         }

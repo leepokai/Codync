@@ -401,6 +401,7 @@ struct JumpToLatest: View {
         if #available(iOS 26, *) {
             Button(L10n.tr("Jump to latest"), systemImage: "arrow.down", action: action)
                 .labelStyle(.iconOnly)
+                // design-value-ok: its symbol's size, the only thing it shows
                 .font(.system(size: 18, weight: .medium))
                 .controlSize(.large)
                 .buttonStyle(.glass)

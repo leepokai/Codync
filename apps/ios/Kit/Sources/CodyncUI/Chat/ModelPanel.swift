@@ -217,7 +217,7 @@ struct ModelPanel: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(minHeight: 52)
-            .background(on ? Palette.bubbleAgent : .clear, in: RoundedRectangle(cornerRadius: 14))
+            .background(on ? Palette.bubbleAgent : .clear, in: RoundedRectangle(cornerRadius: Radius.m))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -264,7 +264,7 @@ struct ModelPanel: View {
                            locked: locked)
             }
             .padding(14)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l))
             .padding(.horizontal, 12).padding(.bottom, 10)
         }
     }

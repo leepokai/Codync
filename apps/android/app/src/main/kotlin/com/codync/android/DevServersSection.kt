@@ -132,13 +132,13 @@ private sealed interface DevServerOutput {
         ModalHeader({
             Column {
                 Text(server.name, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(server.command + exit, style = Type.system(11f).monospaced, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                Text(server.command + exit, style = Type.caption2.monospaced, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             }
         }, { IconButton("Refresh", "arrow.clockwise") { reads++ } })
         when (val shown = output) {
             is DevServerOutput.Shown -> if (shown.text.isEmpty()) LogsState { Text(tr("No output yet"), style = Type.body, color = Palette.secondary) }
                 else SelectionContainer(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    Text(shown.text, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp), style = Type.system(12f).monospaced, color = Palette.text)
+                    Text(shown.text, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp), style = Type.caption.monospaced, color = Palette.text)
                 }
             is DevServerOutput.Failed -> LogsState {
                 Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {

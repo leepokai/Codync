@@ -91,7 +91,7 @@ struct SkipSetupButton: View {
 extension Text {
     /// A setup page's big title.
     func pageTitle() -> some View {
-        font(.system(size: 30, weight: .semibold)).tracking(-0.5).foregroundStyle(Palette.text)
+        font(.title.weight(.semibold)).tracking(-0.5).foregroundStyle(Palette.text)
     }
 }
 
@@ -351,8 +351,8 @@ private struct ScanPage: View {
                 if !pairing {
                     Text(L10n.tr("Find nearby barcodes."))
                         .font(.subheadline)
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.55), radius: 8)
+                        .foregroundStyle(Palette.white)
+                        .shadow(color: Palette.shade, radius: 8)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 20)
                         .allowsHitTesting(false)
@@ -384,7 +384,7 @@ private struct ScanPage: View {
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
         .animation(Motion.fade, value: pairing)
         .animation(Motion.fade, value: app.accounts.pairingCheck)
     }

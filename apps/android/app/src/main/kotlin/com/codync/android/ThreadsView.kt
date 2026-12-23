@@ -214,14 +214,14 @@ private data object ThreadsPage
     }) {
         // An empty search keeps the list, as on the iPhone.
         if (searching && query.isNotBlank()) {
-            ThreadSearchResults(threadMatches(roster, { it.bot }, query, botStatus), top + 56.dp, bottomInset, line)
+            ThreadSearchResults(threadMatches(roster, { it.bot }, query, botStatus), top + GLASS_HEADER_HEIGHT + Space.s6, bottomInset, line)
             return@GlassStage
         }
         if (roster.none { it.bot.work.isNotEmpty() }) {
             EmptyState("checklist", "No threads right now", Modifier.fillMaxSize(), message = "Tasks your bots work on show up here.")
             return@GlassStage
         }
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 20.dp, end = 20.dp, top = top + 64.dp, bottom = bottomInset),
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 20.dp, end = 20.dp, top = top + GLASS_HEADER_HEIGHT + Space.s14, bottom = bottomInset),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // Grouped by status, each heading also counts its threads.
             val counted = grouping == ThreadGrouping.Status
@@ -334,6 +334,10 @@ private object HeadingMarkReport {
     }
 }
 
+/** A group's rows start under its name, beside the face in its heading. */
+private val GROUP_FACE = 18.dp
+private val GROUP_INDENT = GROUP_FACE + Space.s8
+
 /** A group's heading, which folds its rows; folded, it still shows the highest dot of the user's threads in it, else the highest status its rows show. A routine's runs read by when they started. */
 @Composable private fun ThreadGroupRows(group: ThreadGroup<WorkingBot>, foldedKeys: Set<String>, line: @Composable (ThreadRow<WorkingBot>, String, Dp, Boolean) -> Unit,
     toggle: (String) -> Unit) {
@@ -350,8 +354,8 @@ private object HeadingMarkReport {
         .testTag(heading?.let { "heading-${it.mark.accessibilityId}" } ?: "heading").padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when (group.kind) {
-            ThreadGroupKind.Bot -> if (plain) Symbol("app.dashed", size = 18.dp, tint = Palette.secondary)
-                else BotAvatar(first.bot, first.state.bots, 18.dp, animated = false)
+            ThreadGroupKind.Bot -> if (plain) Symbol("app.dashed", size = GROUP_FACE, tint = Palette.secondary)
+                else BotAvatar(first.bot, first.state.bots, GROUP_FACE, animated = false)
             ThreadGroupKind.Folder -> Symbol("folder", size = 14.dp, tint = Palette.secondary)
             ThreadGroupKind.Routine -> Symbol("clock", size = 14.dp, tint = Palette.secondary)
             ThreadGroupKind.Computer -> Symbol("desktopcomputer", size = 14.dp, tint = Palette.secondary)
@@ -371,7 +375,7 @@ private object HeadingMarkReport {
         val plansFolded = group.plansKey in foldedKeys
         val plansState = tr(if (plansFolded) "Collapsed" else "Expanded")
         val plansTurn by animateFloatAsState(if (plansFolded) -90f else 0f, Motion.layout(), label = "PlansChevron")
-        Row(Modifier.fillMaxWidth().plainButton(action = { toggle(group.plansKey) }).padding(start = 26.dp, top = 2.dp, bottom = 2.dp)
+        Row(Modifier.fillMaxWidth().plainButton(action = { toggle(group.plansKey) }).padding(start = GROUP_INDENT, top = Space.s2, bottom = Space.s2)
             .semantics { heading(); stateDescription = plansState },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(tr("Plans"), style = Type.caption, color = Palette.tertiary)
@@ -379,11 +383,11 @@ private object HeadingMarkReport {
             if (plansFolded) group.foldedPlans?.let { ThreadMarkView(it.mark) }
             Symbol("chevron.down", Modifier.rotate(plansTurn), size = 9.dp, tint = Palette.tertiary)
         }
-        if (!plansFolded) for (row in plans) line(row, named(row), 26.dp, false)
+        if (!plansFolded) for (row in plans) line(row, named(row), GROUP_INDENT, false)
         // A small gap sets its other threads apart below.
         if (group.threads.isNotEmpty()) Spacer(Modifier.height(8.dp))
     }
-    for (row in group.threads) line(row, named(row), 26.dp, true)
+    for (row in group.threads) line(row, named(row), GROUP_INDENT, true)
 }
 
 /**

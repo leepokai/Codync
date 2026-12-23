@@ -32,7 +32,7 @@ struct QueuedMessages: View {
             }
         }
         .background(Palette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: entries.map(\.id))
     }
 
@@ -52,7 +52,7 @@ struct QueuedMessages: View {
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, model.supportsQueueActions ? 0 : 9)
+                .padding(.vertical, model.supportsQueueActions ? 0 : Space.s8)
             if model.supportsQueueActions {
                 Group {
                     if model.supportsRecall {

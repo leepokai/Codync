@@ -151,7 +151,7 @@ private sealed interface DetailsPage {
             }
         }
         Text(bot.name, style = Type.title3.semibold, color = Palette.text, textAlign = TextAlign.Center)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             AgentIcon(agentRegistry(state, bot.backend), 13.dp)
             Text(backendName(state, bot.backend) + bot.model?.let { " · $it" }.orEmpty(), style = Type.footnote, color = Palette.secondary)
         }

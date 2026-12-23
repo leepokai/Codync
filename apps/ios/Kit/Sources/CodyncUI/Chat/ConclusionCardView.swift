@@ -47,11 +47,11 @@ struct ConclusionCardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Palette.field, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
     }
 
     private var title: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
             Image(systemName: card.failed ? "exclamationmark.triangle.fill" : "checkmark.circle")
                 .fontWeight(.regular)
                 .foregroundStyle(card.failed ? Palette.danger : Palette.text)

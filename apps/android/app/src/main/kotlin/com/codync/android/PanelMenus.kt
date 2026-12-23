@@ -57,7 +57,7 @@ import com.codync.android.core.AgentModels
     val label = tr("Permissions")
     val value = tr("Read only")
     Row(Modifier.testTag("thread-permissions-read-only").heightIn(min = 32.dp).padding(horizontal = 8.dp).clearAndSetSemantics { contentDescription = "$label: $value" },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol("lock.fill", size = 13.dp, tint = Palette.secondary)
         Text(value, style = Type.subheadline, color = Palette.secondary, maxLines = 1)
     }

@@ -45,7 +45,7 @@ public struct GroupEditorView: View {
                 }
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: Space.s32) {
                     VStack(spacing: 10) {
                         GroupAvatar(members: picked, size: 84)
                             .animation(Motion.layout, value: members)

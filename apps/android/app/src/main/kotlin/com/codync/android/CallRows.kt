@@ -99,7 +99,7 @@ import kotlinx.serialization.json.longOrNull
 /** Who the call was with, when it ended and how long it lasted, above what was said (iOS `CallHeader`). */
 @Composable private fun CallHeader(line: Entry, state: AppState) {
     val bot = state.bots.firstOrNull { it.id == line.botId }
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 28.dp).semantics(mergeDescendants = true) {},
+    Column(Modifier.fillMaxWidth().padding(top = Space.s12, bottom = Space.s24).semantics(mergeDescendants = true) {},
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (bot != null) {
             Box(Modifier.padding(bottom = 8.dp)) { BotAvatar(bot, state.bots, 52.dp, animated = false) }
@@ -120,7 +120,7 @@ internal fun callLength(line: Entry) =
 
 @Composable private fun CallMessageRow(message: CallMessage) {
     when (message.speaker) {
-        CallMessage.Speaker.User -> Box(Modifier.fillMaxWidth().padding(start = 56.dp), contentAlignment = Alignment.CenterEnd) {
+        CallMessage.Speaker.User -> Box(Modifier.fillMaxWidth().padding(start = Space.s40), contentAlignment = Alignment.CenterEnd) {
             SelectionContainer {
                 Text(message.text, Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp),
                     style = Type.body, color = Palette.text)
@@ -131,7 +131,7 @@ internal fun callLength(line: Entry) =
         }
         CallMessage.Speaker.VoiceToBot -> SelectionContainer { Text("↳ " + message.text, style = Type.footnote, color = Palette.secondary) }
         CallMessage.Speaker.Bot -> Box(Modifier.fillMaxWidth().padding(end = 40.dp), contentAlignment = Alignment.CenterStart) {
-            Box(Modifier.clip(RoundedRectangle(22.dp)).background(Palette.bubbleAgent).padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Box(Modifier.clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleAgent).padding(horizontal = 16.dp, vertical = 10.dp)) {
                 MarkdownText(message.text)
             }
         }

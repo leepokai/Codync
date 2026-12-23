@@ -86,7 +86,7 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
             // The iPhone's sheet bar: Close and share as glass buttons at the corners, the title (tap to rename) between them.
             Box(Modifier.padding(top = top)) {
                 FloatingScreenHeader({ HeaderButton("xmark", "Close artifact", action = close) }, {
-                    Text(title, Modifier.padding(horizontal = 56.dp).plainButton {
+                    Text(title, Modifier.padding(horizontal = HEADER_BUTTON + Space.s12).plainButton {
                         naming = Naming("Rename artifact", title) { store.renameArtifact(bot.id, open.id, it) }
                     }, style = Type.body.semibold,
                         color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

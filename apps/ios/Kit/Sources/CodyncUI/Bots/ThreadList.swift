@@ -34,6 +34,9 @@ public struct ThreadList: View {
     @Environment(\.openURL) private var openURL
 
     private static let shownRecent = 8
+    private static let face: CGFloat = 18
+    /// A group's rows start under its name.
+    private static let indent = face + Space.s8
 
     public init(sections: ThreadSections<RosterItem>, found: [ThreadSections<RosterItem>.Item]? = nil, store: @escaping (RosterItem) -> BotStore?,
                 openDetails: @escaping (RosterItem, DetailsTab) -> Void, openChat: @escaping (RosterItem, WorkTask) -> Void,
@@ -127,7 +130,7 @@ public struct ThreadList: View {
             if let count { Text("\(count)").font(.footnote) }
         }
         .foregroundStyle(Palette.tertiary)
-        .padding(.top, 18)
+        .padding(.top, Space.s16)
         .padding(.bottom, 4)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -143,8 +146,8 @@ public struct ThreadList: View {
         Button { toggle(group.key) } label: {
             HStack(spacing: 8) {
                 switch group.kind {
-                case .bot where !plain: BotAvatar(bot: of.bot, size: 18, animated: false)
-                case .bot: NoBotAvatar(size: 18)
+                case .bot where !plain: BotAvatar(bot: of.bot, size: Self.face, animated: false)
+                case .bot: NoBotAvatar(size: Self.face)
                 case .folder: Image(systemName: "folder").foregroundStyle(Palette.secondary)
                 case .routine: Image(systemName: "clock").foregroundStyle(Palette.secondary)
                 case .computer: Image(systemName: "desktopcomputer").foregroundStyle(Palette.secondary)
@@ -186,17 +189,17 @@ public struct ThreadList: View {
                     }
                     .foregroundStyle(Palette.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 26)
+                    .padding(.leading, Self.indent)
                     .padding(.vertical, 2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityValue(plansFolded ? "Collapsed" : "Expanded")
-                if !plansFolded { rows(plans, in: "group/\(group.key)/plans", indent: 26, planMark: false, label: named) }
+                if !plansFolded { rows(plans, in: "group/\(group.key)/plans", indent: Self.indent, planMark: false, label: named) }
                 // A small gap sets its other threads apart below.
                 if !group.threads.isEmpty { Color.clear.frame(height: 8) }
             }
-            rows(group.threads, in: "group/\(group.key)", indent: 26, label: named)
+            rows(group.threads, in: "group/\(group.key)", indent: Self.indent, label: named)
         }
     }
 

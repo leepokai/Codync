@@ -71,7 +71,7 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
 }
 
 @Composable private fun MarkdownBlock(block: Block, ink: Color) {
-    val code = Palette.text.copy(alpha = 0.08f)
+    val code = Palette.field
     val links = markdownLinks()
     when (block) {
         is Block.Paragraph -> Text(inline(block.text, code, links), style = Type.body, color = ink)
@@ -88,7 +88,7 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
             Box(Modifier.width(3.dp).fillMaxHeight().background(Palette.border))
             Text(inline(block.text, code, links), Modifier.padding(start = 10.dp), style = Type.body, color = Palette.secondary)
         }
-        is Block.Code -> Box(Modifier.fillMaxWidth().clip(RoundedRectangle(8.dp)).background(Palette.codeBackground)
+        is Block.Code -> Box(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.s)).background(Palette.codeBackground)
             .horizontalScroll(rememberScrollState())) {
             Text(block.text, Modifier.padding(10.dp), style = Type.footnote.monospaced, color = Palette.text, softWrap = false)
         }
@@ -102,7 +102,7 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
     val rows = listOf(table.header) + table.rows
     Box(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 2.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            for (column in 0 until columns) Column(Modifier.width(IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            for (column in 0 until columns) Column(Modifier.width(IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                 for ((index, row) in rows.withIndex()) {
                     if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.border))
                     Text(inline(row.getOrElse(column) { "" }, code, links), Modifier.heightIn(min = 22.dp),
@@ -177,7 +177,7 @@ private fun children(node: Node): List<Node> = buildList {
 
 /** A monospaced box for commands and output (iOS `CodeBox`). */
 @Composable fun CodeBox(text: String, style: TextStyle = Type.caption.monospaced) {
-    Box(Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedRectangle(8.dp)).background(Palette.codeBackground)
+    Box(Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedRectangle(Radius.s)).background(Palette.codeBackground)
         .horizontalScroll(rememberScrollState())) {
         SelectionContainer { Text(text, Modifier.padding(8.dp), style = style, color = Palette.text, softWrap = false) }
     }

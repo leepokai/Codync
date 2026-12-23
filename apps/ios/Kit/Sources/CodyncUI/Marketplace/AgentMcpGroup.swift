@@ -46,7 +46,7 @@ struct AgentMcpGroup: View {
         let reason = server.reason.flatMap { $0.isEmpty ? nil : $0 }
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(verbatim: server.name).font(.subheadline).foregroundStyle(Palette.text).lineLimit(1)
                     if !server.detail.isEmpty {
                         Text(verbatim: server.detail).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1)

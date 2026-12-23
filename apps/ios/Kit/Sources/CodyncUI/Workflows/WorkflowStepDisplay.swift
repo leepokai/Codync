@@ -65,7 +65,7 @@ struct WorkflowDisplaySheet: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Palette.text)
                     .frame(width: 36, height: 36)
-                    .background(Palette.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.tile(36), style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.tr(mode.title))
                         .font(.body.weight(.medium))
@@ -100,7 +100,7 @@ struct WorkflowStepFlow: View {
     var body: some View {
         let numbers = graph.stepNumbers()
         let ranks = graph.stepRanks()
-        VStack(alignment: .leading, spacing: 36) {
+        VStack(alignment: .leading, spacing: Space.s32) {
             ForEach(Array(ranks.enumerated()), id: \.offset) { _, rank in
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(rank, id: \.self) { id in
@@ -114,7 +114,7 @@ struct WorkflowStepFlow: View {
                             )
                             .padding(12)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
                             .anchorPreference(key: StepAnchorsKey.self, value: .bounds) { [StepAnchor(id: id, anchor: $0)] }
                         }
                     }
@@ -132,6 +132,8 @@ struct WorkflowStepFlow: View {
     }
 
     private func stroke(_ context: inout GraphicsContext, _ proxy: GeometryProxy, _ anchors: [StepAnchor], _ graph: WorkflowGraph, _ numbers: [String: Int]) {
+        // design-value-ok: drawn lines, thinner than the text the color is for
+        let ink = Palette.secondary.opacity(0.55)
         let frames = Dictionary(anchors.map { ($0.id, proxy[$0.anchor]) }, uniquingKeysWith: { _, next in next })
         for node in graph.nodes {
             guard let child = frames[node.id] else { continue }
@@ -143,13 +145,13 @@ struct WorkflowStepFlow: View {
                 path.move(to: start)
                 let mid = (start.y + end.y) / 2
                 path.addCurve(to: end, control1: CGPoint(x: start.x, y: mid), control2: CGPoint(x: end.x, y: mid))
-                context.stroke(path, with: .color(Palette.secondary.opacity(0.55)), lineWidth: 1.5)
+                context.stroke(path, with: .color(ink), lineWidth: 1.5)
                 var arrow = Path()
                 arrow.move(to: end)
                 arrow.addLine(to: CGPoint(x: end.x - 5, y: end.y - 7))
                 arrow.addLine(to: CGPoint(x: end.x + 5, y: end.y - 7))
                 arrow.closeSubpath()
-                context.fill(arrow, with: .color(Palette.secondary.opacity(0.55)))
+                context.fill(arrow, with: .color(ink))
             }
         }
     }

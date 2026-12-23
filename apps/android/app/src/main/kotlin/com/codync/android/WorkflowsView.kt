@@ -129,12 +129,12 @@ private sealed class WorkflowPage {
             HeaderButton("magnifyingglass", "Search") { searching = true }
         }
     }) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = top + 64.dp, bottom = bottomInset + 8.dp),
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = top + GLASS_HEADER_HEIGHT + Space.s14, bottom = bottomInset + Space.s8),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             state.workflowMessage?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             loadError?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
             if (state.workflows.isEmpty()) {
-                Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                Column(Modifier.fillMaxWidth().padding(top = Space.s40), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(tr("No workflows yet"), style = Type.headline, color = Palette.text)
                 }
@@ -173,7 +173,7 @@ private sealed class WorkflowPage {
     Row(Modifier.fillMaxWidth().contextActions(onClick = onOpen, items = {
         listOf(MenuItem(if (pinned) "Unpin" else "Pin", icon = if (pinned) "pin.slash" else "pin", action = onTogglePin))
     }).then(if (inCard) Modifier else Modifier.padding(vertical = 8.dp)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(32.dp).background(if (inCard) Palette.background else Palette.surface, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).background(if (inCard) Palette.background else Palette.surface, RoundedCornerShape(Radius.tile(32.dp))), contentAlignment = Alignment.Center) {
             Symbol("workflow", size = 16.dp, tint = Palette.text)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

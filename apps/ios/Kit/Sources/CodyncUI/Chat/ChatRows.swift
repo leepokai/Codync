@@ -60,7 +60,7 @@ struct ChatRow: View {
                 AgentBubble(entry: entry, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
                             openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
                 ReactionsRow(entry: entry)
-                    .padding(.leading, chat?.isGroup == true ? 34 : 0)
+                    .padding(.leading, chat?.isGroup == true ? AuthorLabel.face + Space.s8 : 0)
                 RoundReports(entry: entry)
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.reactions)
@@ -147,7 +147,7 @@ struct TimeSeparator: View {
             .font(.footnote)
             .foregroundStyle(Palette.tertiary)
             .frame(maxWidth: .infinity)
-            .padding(.top, 18)
+            .padding(.top, Space.s16)
             .padding(.bottom, 6)
     }
 }
@@ -155,6 +155,7 @@ struct TimeSeparator: View {
 /// Who wrote a message in a group: their avatar and name in their color. A thread isn't a bot of its own: its bot's,
 /// then the thread (`from`).
 struct AuthorLabel: View {
+    static let face: CGFloat = 26
     let botId: String?
     /// The author's thread that wrote it, in a conversation.
     var from: ThreadSender?
@@ -164,7 +165,7 @@ struct AuthorLabel: View {
     var body: some View {
         let bot = botId.flatMap { model.bots[$0] } ?? from?.botId.flatMap { model.bots[$0] }
         HStack(spacing: 8) {
-            if let bot { CharacterAvatar(bot: bot, size: 26, animated: false) }
+            if let bot { CharacterAvatar(bot: bot, size: Self.face, animated: false) }
             Text(model.authorName(bot?.id ?? botId))
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary)
@@ -224,7 +225,7 @@ struct UserBubble: View {
                 status
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, 56)
+        .padding(.leading, Space.s40)
     }
 
     private var text: some View {
@@ -421,7 +422,7 @@ struct NoticeRow: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            .background(Palette.dangerTint, in: RoundedRectangle(cornerRadius: 12))
         default:
             Text(L10n.tr(text))
                 .font(.footnote)
@@ -562,9 +563,9 @@ struct ReactionsRow: View {
                 ForEach(mine, id: \.self) { emoji in
                     Button { model.react(entry, emoji) } label: {
                         Text(emoji)
-                            .font(.system(size: 15))
+                            .font(.subheadline)
                             .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
+                            .padding(.vertical, Space.s4)
                             .background(Palette.surface, in: Capsule())
                             .contentShape(Capsule())
                     }
@@ -575,13 +576,13 @@ struct ReactionsRow: View {
                 }
                 ForEach(theirs, id: \.emoji) { group in
                     HStack(spacing: 4) {
-                        Text(group.emoji).font(.system(size: 15))
-                        HStack(spacing: -5) {
+                        Text(group.emoji).font(.subheadline)
+                        HStack(spacing: -Space.s4) {
                             ForEach(group.bots.prefix(3)) { bot in CharacterAvatar(bot: bot, size: 16, animated: false) }
                         }
                     }
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
+                    .padding(.vertical, Space.s4)
                     .background(Palette.surface, in: Capsule())
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(group.bots.map(\.name).joined(separator: ", ")) reacted \(group.emoji)")

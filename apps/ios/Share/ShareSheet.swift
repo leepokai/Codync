@@ -118,7 +118,7 @@ private struct FileRow: View {
                 }
             }
             .frame(width: 36, height: 36)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(file.name).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.middle)
                 Group {

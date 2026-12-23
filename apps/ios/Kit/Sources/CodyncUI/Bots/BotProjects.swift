@@ -77,7 +77,7 @@ private struct HomeFolderRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr("Bot's folder")).foregroundStyle(Palette.text)
                 Text(L10n.tr("Its chat, routines and files live here.")).font(.caption).foregroundStyle(Palette.secondary)
                 Text(verbatim: copied ? L10n.tr("Path copied") : home).font(.caption).foregroundStyle(Palette.secondary)

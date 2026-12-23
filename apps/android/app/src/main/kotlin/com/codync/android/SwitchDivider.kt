@@ -46,9 +46,9 @@ import kotlinx.serialization.json.jsonPrimitive
             FlowRow(
                 line.background(Palette.background).padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(Space.s4),
             ) {
-                if (label != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (label != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                     Symbol("arrow.left.arrow.right", size = 12.dp, tint = Palette.secondary)
                     SwitchText(tr(label))
                 }

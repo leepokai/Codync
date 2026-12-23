@@ -96,7 +96,7 @@ struct BotSandboxSection: View {
         Toggle(isOn: Binding(get: { sandbox.appsIsolated }, set: { on in
             if on { model.setBotSandbox(bot, SandboxChange(isolateApps: true)) } else { confirming = true }
         })) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 if sandbox.appsIsolated {
                     Text(L10n.tr("Run in a sandbox")).foregroundStyle(Palette.text)
                 } else {

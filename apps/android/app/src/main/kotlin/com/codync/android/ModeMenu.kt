@@ -55,7 +55,7 @@ import com.kyant.shapes.Capsule
  *  opening upward ([chevron] false: a value shown, not chosen). */
 @Composable internal fun PanelChip(icon: String, value: String, chevron: Boolean = true) {
     Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol(icon, size = 13.dp, tint = Palette.secondary)
         Text(value, style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (chevron) Symbol("chevron.up", size = 9.dp, tint = Palette.tertiary)

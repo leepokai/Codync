@@ -44,7 +44,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -80,7 +79,7 @@ import kotlin.math.sin
                     Column(Modifier.padding(top = 24.dp)) {
                         ChatGlimpse(beat >= 2, Modifier.padding(bottom = 24.dp))
                         Column(Modifier.rise(beat >= 3), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(tr("Your coding agents,\nas teammates."), style = Type.system(34f, FontWeight.SemiBold).copy(letterSpacing = (-0.6).sp),
+                            Text(tr("Your coding agents,\nas teammates."), style = Type.largeTitle.semibold.copy(letterSpacing = (-0.6).sp),
                                 color = Palette.text)
                             Text(tr("Give each one a name and a project. They work on your computer while you're away."), style = Type.body, color = Palette.secondary)
                             DemoButton(Modifier.padding(top = 4.dp))
@@ -170,7 +169,7 @@ private val CREW = listOf(
 }
 
 @Composable private fun Bubble(text: String, fill: Color) =
-    Text(text, Modifier.clip(RoundedRectangle(18.dp)).background(fill).padding(horizontal = 14.dp, vertical = 9.dp),
+    Text(text, Modifier.clip(RoundedRectangle(18.dp)).background(fill).padding(horizontal = Space.s14, vertical = Space.s10),
         style = Type.subheadline, color = Palette.text)
 
 /** Opens a short recording of the app in use on YouTube, for anyone who can't pair a computer yet. */

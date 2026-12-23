@@ -70,7 +70,7 @@ import kotlinx.coroutines.CancellationException
     }) {
         if (shown == null) {
             BoxFill(error)
-        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(Space.s24)) {
             state.workflowMessage?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             val count = stepCount(shown.graph)
@@ -140,7 +140,7 @@ private fun stepCount(graph: Graph): Int = readingOrder(graph).count { id ->
     val showsDetail = summary.isNotBlank() && summary != heading
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (number != null) Text(number.toString(), style = Type.body.semibold, color = Palette.text)
-        Box(Modifier.size(32.dp).background(Palette.surface, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).background(Palette.surface, RoundedCornerShape(Radius.tile(32.dp))), contentAlignment = Alignment.Center) {
             Symbol(stepSymbol(node.kind), size = 16.dp, tint = Palette.text)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -88,7 +88,7 @@ struct CallConversationView: View {
                 .padding(.horizontal, 16).padding(.vertical, 10)
                 .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.leading, 56)
+                .padding(.leading, Space.s40)
         case .voice:
             Text(message.text)
                 .foregroundStyle(Palette.text)
@@ -103,7 +103,7 @@ struct CallConversationView: View {
             MarkdownText(message.text)
                 .equatable()
                 .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.trailing, 40)
         }
@@ -129,7 +129,7 @@ private struct CallHeader: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 12)
-        .padding(.bottom, 28)
+        .padding(.bottom, Space.s24)
         .accessibilityElement(children: .combine)
     }
 }

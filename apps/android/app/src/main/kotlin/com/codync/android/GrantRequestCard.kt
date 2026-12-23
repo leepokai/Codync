@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -67,7 +68,7 @@ internal val JsonObject.isGrantRequest: Boolean get() = text("actionKind") == GR
     val (source, pressed) = rememberPress()
     val waiting = answering && chosen != null
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(12.dp))
-        .background(Palette.text.copy(alpha = if (pressed) 0.08f else 0f))
+        .background(if (pressed) Palette.fieldStrong else Color.Transparent)
         .clickable(source, null, enabled = !answering, role = Role.Button, onClick = action)
         .graphicsLayer { alpha = if (!waiting || chosen == id) 1f else 0.4f }
         .padding(horizontal = 8.dp, vertical = 4.dp),

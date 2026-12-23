@@ -34,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -147,7 +146,7 @@ private const val MAX_PAGE_HEIGHT = 60_000f
         value = document.render(index, pixels)?.asImageBitmap()
         if (value == null) broken() else drawn()
     }
-    Box(Modifier.fillMaxWidth().aspectRatio((size.width.toFloat() / size.height).coerceAtLeast(minRatio)).background(Color.White)) {
+    Box(Modifier.fillMaxWidth().aspectRatio((size.width.toFloat() / size.height).coerceAtLeast(minRatio)).background(Palette.white)) {
         page?.let { Image(it, contentDescription = "${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
     }
 }

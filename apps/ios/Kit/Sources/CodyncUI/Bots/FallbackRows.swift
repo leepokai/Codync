@@ -185,7 +185,7 @@ struct FallbackList: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[id] = $0 }
                         .background(held ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 12))
                         .scaleEffect(held ? 1.03 : 1)
-                        .shadow(color: .black.opacity(held ? 0.15 : 0), radius: 12, y: 4)
+                        .shadow(color: held ? Palette.shadow : .clear, radius: 12, y: 4)
                         .offset(y: held ? drag?.offset ?? 0 : 0)
                         .zIndex(held ? 1 : 0)
                         // The held row follows the finger as it is; the others make way.
@@ -301,7 +301,7 @@ private struct FallbackRow: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(Palette.text)
                         .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
+                        .padding(.vertical, Space.s2)
                         .background(Palette.bubbleUser, in: Capsule())
                 }
                 // The 36pt target centered on the summary's first line.

@@ -20,7 +20,7 @@ struct LibraryView: View {
 
     var body: some View {
         let items = files + model.artifacts.artifacts(of: botId).map(ChatLibraryItem.init)
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: Space.s32) {
             if let error {
                 Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled)
             }
@@ -92,7 +92,7 @@ struct LibraryView: View {
                 LibraryRow(title: file.name) {
                     AttachmentImage(.sent(file, botId: botId), maxPixels: 120, contentMode: .fill)
                         .frame(width: 36, height: 36)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
                 }
             }
             .buttonStyle(.plain)

@@ -38,7 +38,7 @@ import com.kyant.shapes.RoundedRectangle
 /** A labeled input inside a section row: label (and an optional note) over the field. */
 @Composable internal fun Field(label: String, detail: String? = null, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(label), style = Type.body, color = Palette.text)
             if (detail != null) Text(tr(detail), style = Type.caption.copy(lineHeight = Type.caption.lineHeight * 1.12f), color = Palette.secondary)
         }
@@ -51,7 +51,7 @@ import com.kyant.shapes.RoundedRectangle
     style: TextStyle = Type.body, fill: Color = if (LocalCardStyle.current == CardStyle.Outlined) Palette.surface else Palette.background,
     capitalize: Boolean = true, imeAction: ImeAction = ImeAction.Default,
     actions: KeyboardActions = KeyboardActions.Default) {
-    Box(Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp)).background(fill).padding(horizontal = 14.dp, vertical = 11.dp)) {
+    Box(Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp)).background(fill).padding(horizontal = Space.s14, vertical = Space.s12)) {
         PlainTextField(text, onChange, Modifier.fillMaxWidth(), prompt, singleLine = maxLines == 1, style = style, minLines = minLines,
             maxLines = maxLines, keyboard = KeyboardOptions(capitalization = if (capitalize) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
                 autoCorrectEnabled = capitalize, imeAction = imeAction), actions = actions)
@@ -61,7 +61,7 @@ import com.kyant.shapes.RoundedRectangle
 /** An on/off row: title and a short note, the switch on the right. */
 @Composable internal fun SwitchRow(title: String, detail: String? = null, isOn: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     CodyncSwitch(isOn, onChange, Modifier.fillMaxWidth(), enabled) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(title), style = Type.body, color = Palette.text)
             if (detail != null) Text(tr(detail), style = Type.caption.copy(lineHeight = Type.caption.lineHeight * 1.12f), color = Palette.secondary)
         }

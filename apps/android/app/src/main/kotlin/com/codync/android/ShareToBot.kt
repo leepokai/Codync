@@ -138,7 +138,7 @@ import kotlinx.coroutines.withContext
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(40.dp).clip(RoundedRectangle(8.dp)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(RoundedRectangle(Radius.s)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
             val shown = image
             if (shown != null) Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Symbol(AttachmentIcon.symbol(file.name), size = 18.dp, tint = Palette.secondary)

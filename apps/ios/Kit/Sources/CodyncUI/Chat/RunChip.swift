@@ -79,7 +79,7 @@ struct RunStatusRow: View {
         .padding(.leading, 12)
         .padding(.trailing, 8)
         .frame(minHeight: 44)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.xl))
         // As wide as the model rows under it, its text in line with theirs, and a gap above the list so its fill never
         // touches the one on the model in use.
         .padding(.horizontal, 8)
@@ -125,11 +125,11 @@ struct RunStatusHead: View {
             .overlay(alignment: .bottomTrailing) {
                 if let badge {
                     Text(verbatim: badge)
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.mini.weight(.bold))
                         .foregroundStyle(Palette.background)
                         .padding(.horizontal, 2)
                         .frame(minWidth: 14, minHeight: 12)
-                        .background(Palette.text, in: RoundedRectangle(cornerRadius: 4))
+                        .background(Palette.text, in: RoundedRectangle(cornerRadius: Radius.xs))
                         .offset(x: 6, y: 4)
                 }
             }

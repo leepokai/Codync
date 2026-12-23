@@ -58,10 +58,10 @@ import com.kyant.shapes.RoundedRectangle
         else -> "The installer on {computer} is asking something."
     }
     val failed = notice.state == AgentSetup.State.Failed
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent.copy(alpha = 0.45f))
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface)
         .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(32.dp).clip(RoundedRectangle(9.dp)).background(Palette.bubbleAgent).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).clip(RoundedRectangle(Radius.tile(32.dp))).background(Palette.bubbleAgent).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
             if (backend != null) AgentIcon(backend.registry ?: backend.id, 18.dp) else Symbol("shippingbox", size = 18.dp, tint = Palette.secondary)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -72,7 +72,7 @@ import com.kyant.shapes.RoundedRectangle
         if (failed) NotificationDotView(NotificationDot.Failed)
         if (notice.state != AgentSetup.State.Done) {
             Text(tr(if (failed) "Details" else "Answer"), Modifier.clip(Capsule()).background(if (failed) Palette.bubbleAgent else Palette.accentFill)
-                .plainButton(action = open).padding(horizontal = 14.dp, vertical = 7.dp),
+                .plainButton(action = open).padding(horizontal = Space.s14, vertical = Space.s8),
                 style = Type.subheadline.semibold, color = if (failed) Palette.text else Palette.onAccent)
         }
         IconButton("Dismiss", "xmark", action = dismiss)

@@ -81,7 +81,7 @@ struct ToolParams: View {
     let params: [(name: String, value: String)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             ForEach(params, id: \.name) { p in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(verbatim: p.name).foregroundStyle(Palette.tertiary)

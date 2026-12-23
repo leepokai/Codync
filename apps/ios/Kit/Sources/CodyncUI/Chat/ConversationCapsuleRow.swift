@@ -78,7 +78,7 @@ struct ConversationCapsuleRow: View {
         .font(.footnote)
         .foregroundStyle(Palette.secondary)
         .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.vertical, Space.s6)
         .background(Palette.field, in: .capsule)
         .contentShape(.capsule)
     }
@@ -118,7 +118,7 @@ struct HeldLevelMark: View {
     let level: HeldLevel
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: Space.s4) {
             Image(systemName: level.symbol).font(.caption2)
             Text(L10n.tr(level.label)).fontWeight(.medium)
         }

@@ -115,10 +115,10 @@ private struct DevServerLogsView: View {
     var body: some View {
         VStack(spacing: 0) {
             ModalHeader {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(server.name)
                     Text(detail)
-                        .font(.system(size: 11, weight: .regular, design: .monospaced))
+                        .font(.caption2.monospaced())
                         .foregroundStyle(Palette.secondary)
                         .truncationMode(.middle)
                 }
@@ -146,7 +146,7 @@ private struct DevServerLogsView: View {
         case let .text(text):
             ScrollView {
                 Text(text)
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(.caption.monospaced())
                     .foregroundStyle(Palette.text)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)

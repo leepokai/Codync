@@ -61,7 +61,7 @@ private struct DialogCard: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.35).ignoresSafeArea()
+            Palette.scrim.ignoresSafeArea()
                 .onTapGesture(perform: cancelled)
             VStack(spacing: 14) {
                 VStack(spacing: 6) {
@@ -98,11 +98,11 @@ private struct DialogCard: View {
                     }
                 }
             }
-            .padding(18)
+            .padding(Space.s20)
             .frame(maxWidth: 320)
             // The shadow is the card's alone: on the stack it would fall under each button too.
             .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Palette.bubbleAgent)
-                .shadow(color: .black.opacity(0.25), radius: 24, y: 10))
+                .shadow(color: Palette.shadow, radius: 24, y: 10))
             .padding(24)
         }
         // One modal container: on the bare stack the trait lands on every element and only the last (Cancel) stays reachable.
@@ -137,10 +137,10 @@ private struct DialogButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.medium))
-            .foregroundStyle(destructive ? Color.white : (prominent ? Palette.onAccent : Palette.text))
+            .foregroundStyle(destructive ? Palette.onDanger : (prominent ? Palette.onAccent : Palette.text))
             .padding(.vertical, 12)
             .padding(.horizontal, 14)
-            .background(destructive ? Palette.danger : (prominent ? Palette.accentFill : Palette.bubbleUser), in: Capsule())
+            .background(destructive ? Palette.dangerFill : (prominent ? Palette.accentFill : Palette.bubbleUser), in: Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
             .scaleEffect(configuration.isPressed ? Motion.pressScale : 1)
             .animation(Motion.press, value: configuration.isPressed)

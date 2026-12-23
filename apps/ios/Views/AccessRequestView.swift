@@ -59,7 +59,7 @@ struct AccessRequestView: View {
                         .font(.headline)
                         .foregroundStyle(Palette.text)
                     Text(spaced(ticket.code))
-                        .font(.system(size: 52, weight: .semibold, design: .monospaced))
+                        .font(.display.weight(.semibold).monospaced())
                         .foregroundStyle(Palette.text)
                         .textSelection(.enabled)
                         .accessibilityLabel("\(L10n.tr("Code")) \(ticket.code.map(String.init).joined(separator: " "))")

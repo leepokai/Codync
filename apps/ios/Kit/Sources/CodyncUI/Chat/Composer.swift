@@ -170,8 +170,8 @@ struct Composer: View {
             }
             box
         }
-        .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay { RecallFlash(count: recallFlash, shape: RoundedRectangle(cornerRadius: 24, style: .continuous)) }
+        .glass(in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+        .overlay { RecallFlash(count: recallFlash, shape: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)) }
         // Lines, not the text: an animated transaction on every keystroke breaks IME composition.
         .animation(Motion.layout, value: draft.count(where: \.isNewline))
         .animation(Motion.layout, value: files.map(\.id))
@@ -220,12 +220,12 @@ struct Composer: View {
         case .send: ("arrow.up", "Send", 14)
         }
         let fill: Color = switch state {
-        case .interrupt: Palette.danger
+        case .interrupt: Palette.dangerFill
         case .send: canSend ? Palette.accentFill : Palette.accentDim
         case .stop, .call: Palette.accentFill
         }
         let ink: Color = switch state {
-        case .interrupt: .white
+        case .interrupt: Palette.onDanger
         case .send: canSend ? Palette.onAccent : Palette.tertiary
         case .stop, .call: Palette.onAccent
         }
@@ -368,7 +368,7 @@ struct Composer: View {
             Spacer(minLength: 0)
             IconButton("Cancel reply", systemImage: "xmark") { replyingTo = nil }
         }
-        .padding(.leading, 18)
+        .padding(.leading, Space.s16)
         .padding(.trailing, 6)
         .padding(.top, 6)
     }

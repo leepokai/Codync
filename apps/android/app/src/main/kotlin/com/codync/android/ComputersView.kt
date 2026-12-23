@@ -176,16 +176,19 @@ private fun CardRows.capabilityRows(screen: ScreenState, open: () -> Unit) {
     }
 }
 
+/** The width of a row's icon, which the words under its title start beside. */
+private val ROW_ICON = 26.dp
+
 /** One thing the computer can do, how it is, and under them why it isn't ready (iOS `CapabilityRow`). */
 @Composable private fun CapabilityRow(title: String, icon: String, line: CapabilityLine?, modifier: Modifier = Modifier, chevron: Boolean = false) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { Symbol(icon, size = 20.dp, tint = Palette.text) }
+            Box(Modifier.width(ROW_ICON), contentAlignment = Alignment.Center) { Symbol(icon, size = 20.dp, tint = Palette.text) }
             Text(tr(title), Modifier.weight(1f), style = Type.body, color = Palette.text)
             if (line != null) Text(tr(line.value), style = Type.body, color = Palette.secondary, maxLines = 1)
             if (chevron) Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
         }
-        line?.why?.let { Text(it, Modifier.padding(start = 38.dp), style = Type.footnote, color = Palette.secondary) }
+        line?.why?.let { Text(it, Modifier.padding(start = ROW_ICON + Space.s12), style = Type.footnote, color = Palette.secondary) }
     }
 }
 
@@ -247,8 +250,8 @@ private fun CardRows.capabilityRows(screen: ScreenState, open: () -> Unit) {
 @Composable private fun CodyncVersionRow(state: AppState, update: () -> Unit) {
     val line = state.hostVersionLine(rememberHostUpdateNow(state.hostUpdate)) ?: return
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { Symbol("arrow.down.circle", size = 20.dp, tint = Palette.text) }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(Modifier.width(ROW_ICON), contentAlignment = Alignment.Center) { Symbol("arrow.down.circle", size = 20.dp, tint = Palette.text) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Codync", style = Type.body, color = Palette.text)
                 Text(line.version, style = Type.body, color = Palette.secondary)
@@ -273,7 +276,7 @@ private const val NETWORK_ICON = "codync.network"
     val check = context.addingToAccount[store.id]
     Row(Modifier.fillMaxWidth().plainButton(enabled = check == null) { accounts.addToAccount(store) },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(ROW_ICON), contentAlignment = Alignment.Center) {
             if (check != null) Spinner(18.dp) else Symbol("person.crop.circle.badge.plus", size = 20.dp, tint = Palette.text)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -306,13 +309,13 @@ private const val NETWORK_ICON = "codync.network"
         DropdownMenu({ choices.map { (value, title) -> MenuItem(title, selected = value == days) { choose(value) } } }, Modifier.fillMaxWidth(),
             label = "Delete old threads") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { Symbol("clock.arrow.circlepath", size = 20.dp, tint = Palette.text) }
+                Box(Modifier.width(ROW_ICON), contentAlignment = Alignment.Center) { Symbol("clock.arrow.circlepath", size = 20.dp, tint = Palette.text) }
                 Text(tr("Delete old threads"), Modifier.weight(1f), style = Type.body, color = Palette.text)
                 Text(tr(current), style = Type.body, color = Palette.secondary, maxLines = 1)
                 Symbol("chevron.down", size = 13.dp, tint = Palette.tertiary)
             }
         }
-        Text(tr("Counts from when a thread last finished. Its chat and its own folder are deleted with it."), Modifier.padding(start = 38.dp),
+        Text(tr("Counts from when a thread last finished. Its chat and its own folder are deleted with it."), Modifier.padding(start = ROW_ICON + Space.s12),
             style = Type.footnote, color = Palette.secondary)
     }
 }
@@ -322,17 +325,17 @@ private const val NETWORK_ICON = "codync.network"
 @Composable private fun AutoResendRow(on: Boolean, change: (Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         CodyncSwitch(on, change, Modifier.fillMaxWidth()) {
-            Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { Symbol("arrow.clockwise", size = 20.dp, tint = Palette.text) }
+            Box(Modifier.width(ROW_ICON), contentAlignment = Alignment.Center) { Symbol("arrow.clockwise", size = 20.dp, tint = Palette.text) }
             Text(tr("Resend when the limit resets"), Modifier.weight(1f), style = Type.body, color = Palette.text)
         }
-        Text(tr("When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first."), Modifier.padding(start = 38.dp),
+        Text(tr("When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first."), Modifier.padding(start = ROW_ICON + Space.s12),
             style = Type.footnote, color = Palette.secondary)
     }
 }
 
 @Composable private fun ConnectionRowContent(route: ConnectionRoute, cloud: String?, chevron: Boolean) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { Symbol(route.icon, size = 20.dp, tint = Palette.text) }
+        Box(Modifier.width(ROW_ICON), contentAlignment = Alignment.Center) { Symbol(route.icon, size = 20.dp, tint = Palette.text) }
         Text(tr("Connection"), Modifier.weight(1f), style = Type.body, color = Palette.text)
         Text(tr(routeShortTitle(route, cloud)), style = Type.body, color = Palette.secondary, maxLines = 1)
         if (chevron) Symbol("chevron.down", size = 13.dp, tint = Palette.tertiary)
@@ -403,7 +406,7 @@ private const val NETWORK_ICON = "codync.network"
     Overlay {
         AnimatedVisibility(visible, enter = fadeIn(Motion.layout()), exit = fadeOut(Motion.fade())) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                ModalDim(Color.Black.copy(alpha = 0.35f), close)
+                ModalDim(Palette.scrim, close)
                 Column(Modifier.graphicsLayer { shadowElevation = 24f; shape = RoundedRectangle(22.dp); clip = true }.background(Palette.bubbleAgent)
                     .keepsTaps().semantics { paneTitle = "Color" }.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -412,7 +415,7 @@ private const val NETWORK_ICON = "codync.network"
                             Box(Modifier.size(32.dp).clip(Capsule()).background(Color(hex)).clickable(role = Role.RadioButton) { close(); pick(id) }
                                 .semantics { contentDescription = id.replaceFirstChar(Char::uppercase); this.selected = id == selected },
                                 contentAlignment = Alignment.Center) {
-                                if (id == selected) Symbol("checkmark", size = 13.dp, tint = Color.White)
+                                if (id == selected) Symbol("checkmark", size = 13.dp, tint = Palette.white)
                             }
                         }
                     }

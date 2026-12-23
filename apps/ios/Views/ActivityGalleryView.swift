@@ -56,7 +56,7 @@ struct ActivityGalleryView: View {
                             .foregroundStyle(Palette.accent)
                     }
                 }
-                .padding(16).background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
+                .padding(16).background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l))
 
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
@@ -76,7 +76,7 @@ struct ActivityGalleryView: View {
                         BotActivityPreview(bot: bot, state: state, form: form ?? forms[0], startedAt: startedAt)
                             .frame(maxWidth: .infinity, minHeight: 90)
                             .padding(12)
-                            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 28))
+                            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl))
                     }
                 }
                 VStack(alignment: .leading, spacing: 14) {
@@ -85,7 +85,7 @@ struct ActivityGalleryView: View {
                 Text(L10n.tr("iOS chooses the presentation based on your device and other active tasks. These previews don't start a Live Activity. Approvals are handled inside Codync."))
                     .font(.footnote).foregroundStyle(Palette.secondary)
             }
-            .padding(18).frame(maxWidth: 560).frame(maxWidth: .infinity)
+            .padding(Space.s20).frame(maxWidth: 560).frame(maxWidth: .infinity)
         }
         .background(Palette.background)
 
@@ -115,7 +115,7 @@ struct LockWidgetGalleryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: Space.s24) {
                 ChoicePicker(selection: $kind, options: [("bots", "Bots"), ("usage", "Usage limits")])
                 Text(L10n.tr("Sample data")).font(.caption).foregroundStyle(Palette.secondary)
                 ForEach(AccessoryWidgetCard.Family.allCases, id: \.self) { family in
@@ -125,8 +125,8 @@ struct LockWidgetGalleryView: View {
                                             bots: Bot.widgetPreview, usage: .widgetPreview)
                             .frame(width: family == .circular ? 64 : family == .rectangular ? 160 : nil,
                                    height: family == .inline ? 24 : 64)
-                            .padding(16).foregroundStyle(.white)
-                            .background(.black, in: RoundedRectangle(cornerRadius: 20))
+                            .padding(16).foregroundStyle(Palette.white)
+                            .background(Palette.black, in: RoundedRectangle(cornerRadius: Radius.xl))
                             .environment(\.colorScheme, .dark)
                     }
                 }
@@ -135,7 +135,7 @@ struct LockWidgetGalleryView: View {
                 Text(L10n.tr("Choose Bots for task status or Usage limits for the highest reported limit. iOS applies your Lock Screen's color and style."))
                     .font(.footnote).foregroundStyle(Palette.secondary)
             }
-            .padding(18).frame(maxWidth: 560).frame(maxWidth: .infinity)
+            .padding(Space.s20).frame(maxWidth: 560).frame(maxWidth: .infinity)
         }
         .background(Palette.background)
         .page("Lock Screen widgets", pushed: true)

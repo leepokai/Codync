@@ -104,7 +104,6 @@ import kotlinx.coroutines.launch
     val backends = agentBackends(state)
     val agents = backends.filter { it.available || it.installed || it.curated }.filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
     val shownSkills = if (query.isEmpty()) skills else skills.filter { it.name.contains(query, true) || it.description.contains(query, true) }
-    val inset = Modifier.padding(horizontal = 44.dp)
     val needsNode = backends.any { it.needsNode }
     val pinned = section == ExtensionSection.Connectors || section == ExtensionSection.Skills ||
         (section == ExtensionSection.Agents && (needsNode || state.setupNotices.isNotEmpty()))
@@ -184,10 +183,11 @@ import kotlinx.coroutines.launch
     Box(Modifier.fillMaxSize().background(Palette.background)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 760.dp
+            val side = if (wide) Space.s32 else Space.s20
             Column(Modifier.fillMaxSize().padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                Header(state, inset, showInstalled) { showCredentials = true }
-                SearchBox(search, { search = it }, inset, ::submit) { search = ""; submit() }
-                if (wide) Row(Modifier.weight(1f).padding(horizontal = 44.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Header(state, Modifier.padding(horizontal = side), showInstalled) { showCredentials = true }
+                SearchBox(search, { search = it }, Modifier.padding(horizontal = side), ::submit) { search = ""; submit() }
+                if (wide) Row(Modifier.weight(1f).padding(horizontal = side), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     ExtensionRail(section) { section = it }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SourceLine()
@@ -197,7 +197,7 @@ import kotlinx.coroutines.launch
                         }
                         Foot()
                     }
-                } else ScrollEdges(listState, Modifier.weight(1f)) { LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(horizontal = 44.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                } else ScrollEdges(listState, Modifier.weight(1f)) { LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(horizontal = side), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     item {
                         Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             TabChoice(section, ExtensionSection.entries.map { it to it.title }, { section = it })
@@ -230,7 +230,7 @@ private data class AgentTarget(val backend: AgentBackend, val opensInstall: Bool
     val connectors = state.plugins?.connectors.orEmpty()
     val skills = state.plugins?.skills.orEmpty()
     val count = connectors.size + skills.size
-    Column(modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(modifier.padding(top = Space.s32), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ComputerBadge(state.hello?.text("device"), 32.dp, state.computer.color)
             Column(Modifier.weight(1f)) {
@@ -279,15 +279,15 @@ private data class AgentTarget(val backend: AgentBackend, val opensInstall: Bool
 
 /** Above the agents while some of them run on Node.js and the computer has none: one place to add Codync's copy for all. */
 @Composable private fun NodeNotice(state: AppState, add: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent.copy(alpha = 0.45f))
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface)
         .padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Symbol("shippingbox", Modifier.padding(top = 1.dp), size = 18.dp, tint = Palette.secondary)
+        Symbol("shippingbox", Modifier.padding(top = Space.s2), size = 18.dp, tint = Palette.secondary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(tr("Node.js isn't on {name}").replace("{name}", state.hostName), style = Type.subheadline.semibold, color = Palette.text)
                 Text(tr("Some agents need it to run. Codync can add a copy just for them."), style = Type.caption, color = Palette.secondary)
             }
-            Text(tr("Add Node.js"), Modifier.clip(Capsule()).background(Palette.accentFill).plainButton(action = add).padding(horizontal = 14.dp, vertical = 7.dp),
+            Text(tr("Add Node.js"), Modifier.clip(Capsule()).background(Palette.accentFill).plainButton(action = add).padding(horizontal = Space.s14, vertical = Space.s8),
                 style = Type.subheadline.semibold, color = Palette.onAccent)
         }
     }

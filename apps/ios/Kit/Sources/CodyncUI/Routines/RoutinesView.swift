@@ -19,7 +19,7 @@ struct RoutinesView: View {
     @State private var loadError: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: Space.s32) {
             if !followUps.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     heading("Later")
@@ -69,7 +69,7 @@ struct RoutinesView: View {
 
     private func heading(_ title: String) -> some View {
         Text(L10n.tr(title))
-            .font(.system(size: 15, weight: .semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.text)
             .padding(.leading, 2)
             .accessibilityAddTraits(.isHeader)
@@ -123,7 +123,7 @@ struct RoutinesView: View {
                 .foregroundStyle(Palette.secondary)
                 .padding(.top, 12)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(followUp.note).foregroundStyle(Palette.text).lineLimit(2)
                 Text(followUp.line(locale: locale)).font(.caption).monospacedDigit().foregroundStyle(Palette.secondary)
             }

@@ -59,7 +59,7 @@ struct ConnectionRequestCard: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.border))
+        .overlay(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(Palette.border))
         // A card, not a banner: full width on a phone, capped on wider screens.
         .frame(maxWidth: 400, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -83,7 +83,7 @@ struct ConnectionRequestCard: View {
             let backend = model.hello?.backends.first { $0.id == request.backend }
             AgentIcon(registry: backend?.registry ?? request.backend, size: 26)
                 .frame(width: 46, height: 46)
-                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.tile(46), style: .continuous))
         case "app":
             AppLogo(url: request.logo, name: request.title)
         case "login":

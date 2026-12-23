@@ -101,7 +101,7 @@ struct AttachmentList: View {
             Image(systemName: AttachmentIcon.symbol(file.name))
                 .font(.system(size: 16))
                 .foregroundStyle(Palette.secondary)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(file.name)
                     .font(.subheadline)
                     .foregroundStyle(Palette.text)

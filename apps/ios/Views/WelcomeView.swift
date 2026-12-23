@@ -51,7 +51,7 @@ struct WelcomeView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text(L10n.tr("Your coding agents,\nas teammates."))
-                        .font(.system(size: 34, weight: .semibold))
+                        .font(.largeTitle.weight(.semibold))
                         .tracking(-0.6)
                         .foregroundStyle(Palette.text)
                         .fixedSize(horizontal: false, vertical: true)
@@ -210,7 +210,7 @@ private extension View {
         font(.subheadline)
             .foregroundStyle(Palette.text)
             .padding(.horizontal, 14)
-            .padding(.vertical, 9)
+            .padding(.vertical, Space.s10)
             .background(fill, in: RoundedRectangle(cornerRadius: 18))
     }
 

@@ -60,7 +60,7 @@ private struct SetupNoticeRow: View {
                 }
             }
             .frame(width: 32, height: 32)
-            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.fill(L10n.tr(title), ["name": backend?.name ?? "Node.js"])).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
@@ -75,7 +75,7 @@ private struct SetupNoticeRow: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(notice.state == .failed ? Palette.text : Palette.onAccent)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, Space.s8)
                     .background(notice.state == .failed ? Palette.bubbleAgent : Palette.accentFill, in: Capsule())
             }
             IconButton("Dismiss", systemImage: "xmark", action: dismiss)
@@ -83,7 +83,7 @@ private struct SetupNoticeRow: View {
         .padding(.leading, 12)
         .padding(.trailing, 6)
         .padding(.vertical, 10)
-        .background(Palette.bubbleAgent.opacity(0.45), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .transition(.opacity)
         .accessibilityElement(children: .contain)
     }

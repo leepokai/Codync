@@ -14,18 +14,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.TextStyle as AppTextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import com.codync.android.design.Palette
+import com.codync.android.design.Space
+import com.codync.android.design.Type
 import com.codync.android.design.translate
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
@@ -106,16 +108,8 @@ abstract class CodyncWidget(private val kind: WidgetKind, private val fixed: Str
     }
 }
 
-private val ink = ColorProvider(day = Color(0xFF141414), night = Color(0xFFF2F2F2))
-private val secondary = ColorProvider(day = Color(0xFF6B6B6B), night = Color(0xFF9A9A9A))
-private val tertiary = ColorProvider(day = Color(0xFF767676), night = Color(0xFF929292))
-private val attention = ColorProvider(day = Color(0xFF936000), night = Color(0xFFECAF52))
-private val danger = ColorProvider(day = Color(0xFFC23A2B), night = Color(0xFFF0A7A7))
-private val tile = ColorProvider(day = Color(0xFFF0F0F0), night = Color(0xFF1C1C1C))
-private val divider = ColorProvider(day = Color(0xFFE6E6E6), night = Color(0xFF262626))
-private val ground = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF141414))
-
-private fun style(size: Float, color: Ink, weight: FontWeight = FontWeight.Normal) = TextStyle(color, size.sp, weight)
+private fun style(type: AppTextStyle, color: Ink, weight: FontWeight = FontWeight.Normal, align: TextAlign? = null) =
+    TextStyle(color, type.fontSize, weight, textAlign = align)
 
 @Composable private fun WidgetCard(feed: WidgetFeed, kind: WidgetKind, providerId: String, team: List<String?>, sample: Boolean) {
     val context = LocalContext.current
@@ -123,7 +117,7 @@ private fun style(size: Float, color: Ink, weight: FontWeight = FontWeight.Norma
     val layout = if (size.height >= 230.dp) ProviderLayout.Large else if (size.width >= 230.dp) ProviderLayout.Medium else ProviderLayout.Small
     // Usage limits opens the app as it is, as on iOS.
     val open = widgetIntent(context, feed, usage = kind == WidgetKind.Provider)
-    Box(GlanceModifier.fillMaxSize().appWidgetBackground().background(ground).cornerRadius(22.dp)
+    Box(GlanceModifier.fillMaxSize().appWidgetBackground().background(WidgetPalette.ground).cornerRadius(22.dp)
         .then(if (sample) GlanceModifier else GlanceModifier.clickable(actionStartActivity(open))).padding(14.dp)) {
         when {
             kind == WidgetKind.Usage -> UsageCard(context, feed, wide = layout != ProviderLayout.Small, sample)
@@ -143,17 +137,17 @@ private fun providerName(id: String) = when (id) { "claude" -> "Claude Code"; "c
 
 @Composable private fun Empty(title: String, message: String) {
     Column(GlanceModifier.fillMaxSize()) {
-        Text(title, style = style(13f, ink, FontWeight.Medium), maxLines = 1)
+        Text(title, style = style(Type.footnote, WidgetPalette.text, FontWeight.Medium), maxLines = 1)
         Spacer(GlanceModifier.defaultWeight())
-        Text(message, style = style(12f, secondary), maxLines = 3)
+        Text(message, style = style(Type.caption, WidgetPalette.secondary), maxLines = 3)
     }
 }
 
 /** Claude keeps its orange; Codex gets its blue in gauges; everyone else is ink. */
 private fun gaugeTint(context: Context, id: String): Int = when (id) {
     "claude" -> claudeOrange.toArgb()
-    "codex" -> if (dark(context)) 0xFF70ACDC.toInt() else 0xFF326FAD.toInt()
-    else -> ink.getColor(context).toArgb()
+    "codex" -> codexGauge(dark(context)).toArgb()
+    else -> WidgetPalette.text.getColor(context).toArgb()
 }
 
 private fun dark(context: Context) = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
@@ -166,31 +160,31 @@ private fun dark(context: Context) = context.resources.configuration.uiMode and 
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val logo = agentIconRes(provider.logoRegistry)
             if (WidgetStore.originalIcons(context) && logo != null) Image(ImageProvider(logo), provider.name, GlanceModifier.size(22.dp),
-                colorFilter = ColorFilter.tint(agentBrand(provider.logoRegistry)?.let { ColorProvider(day = it.color, night = it.color) } ?: ink))
+                colorFilter = ColorFilter.tint(agentBrand(provider.logoRegistry)?.let { ColorProvider(day = it.color, night = it.color) } ?: WidgetPalette.text))
             else Face(context, if (provider.id == "codex") "hex" else "blob", "gray", 22.dp,
                 highlight = if (provider.id == "claude") claudeOrange.toArgb() else null)
-            Spacer(GlanceModifier.width(7.dp))
-            Text(provider.name, GlanceModifier.defaultWeight(), style = style(13f, ink, FontWeight.Medium), maxLines = 1)
-            if (layout != ProviderLayout.Small) Text(phrase("Usage"), style = style(10f, secondary, FontWeight.Medium))
+            Spacer(GlanceModifier.width(Space.s8))
+            Text(provider.name, GlanceModifier.defaultWeight(), style = style(Type.footnote, WidgetPalette.text, FontWeight.Medium), maxLines = 1)
+            if (layout != ProviderLayout.Small) Text(phrase("Usage"), style = style(Type.mini, WidgetPalette.secondary, FontWeight.Medium))
         }
         if (layout == ProviderLayout.Small && top != null) {
             Spacer(GlanceModifier.defaultWeight())
-            Text(phrase(top.title), style = style(11f, secondary), maxLines = 1)
+            Text(phrase(top.title), style = style(Type.caption2, WidgetPalette.secondary), maxLines = 1)
             Row(verticalAlignment = Alignment.Bottom) {
-                val color = if ((top.percent ?: 0.0) >= 90) danger else ink
-                Text("${(top.percent ?: 0.0).roundToInt()}", style = style(32f, color, FontWeight.Medium))
-                Text("%", GlanceModifier.padding(bottom = 4.dp), style = style(17f, color, FontWeight.Medium))
+                val color = if ((top.percent ?: 0.0) >= 90) WidgetPalette.danger else WidgetPalette.text
+                Text("${(top.percent ?: 0.0).roundToInt()}", style = style(Type.largeTitle, color, FontWeight.Medium))
+                Text("%", GlanceModifier.padding(bottom = 4.dp), style = style(Type.body, color, FontWeight.Medium))
             }
             Ticks(context, top.percent ?: 0.0, tint, 13.dp)
             Spacer(GlanceModifier.height(6.dp))
-            Text(top.resetsShort()?.let { resetSpoken(it) } ?: phrase("Usage reported by your computer"), style = style(9f, secondary), maxLines = 1)
+            Text(top.resetsShort()?.let { resetSpoken(it) } ?: phrase("Usage reported by your computer"), style = style(Type.mini, WidgetPalette.secondary), maxLines = 1)
         } else {
             Spacer(GlanceModifier.height(8.dp))
             if (layout == ProviderLayout.Large && top != null) {
                 Row(GlanceModifier.padding(vertical = 4.dp), verticalAlignment = Alignment.Bottom) {
-                    Text("${(top.percent ?: 0.0).roundToInt()}%", style = style(36f, if ((top.percent ?: 0.0) >= 90) danger else ink, FontWeight.Medium))
+                    Text("${(top.percent ?: 0.0).roundToInt()}%", style = style(Type.largeTitle, if ((top.percent ?: 0.0) >= 90) WidgetPalette.danger else WidgetPalette.text, FontWeight.Medium))
                     Spacer(GlanceModifier.width(8.dp))
-                    Text("${phrase(top.title)} · ${phrase("highest usage")}", GlanceModifier.padding(bottom = 6.dp), style = style(11f, secondary), maxLines = 2)
+                    Text("${phrase(top.title)} · ${phrase("highest usage")}", GlanceModifier.padding(bottom = 6.dp), style = style(Type.caption2, WidgetPalette.secondary), maxLines = 2)
                 }
             }
             for (window in provider.limits.take(if (layout == ProviderLayout.Large) 4 else 2)) WindowRow(context, window, tint)
@@ -201,12 +195,12 @@ private fun dark(context: Context) = context.resources.configuration.uiMode and 
 @Composable private fun WindowRow(context: Context, window: UsageWindow, tint: Int) {
     Column(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Row(GlanceModifier.fillMaxWidth()) {
-            Text(phrase(window.title), GlanceModifier.defaultWeight(), style = style(11f, secondary, FontWeight.Medium), maxLines = 1)
-            Text("${(window.percent ?: 0.0).roundToInt()}%", style = style(13f, if ((window.percent ?: 0.0) >= 90) danger else ink, FontWeight.Medium))
+            Text(phrase(window.title), GlanceModifier.defaultWeight(), style = style(Type.caption2, WidgetPalette.secondary, FontWeight.Medium), maxLines = 1)
+            Text("${(window.percent ?: 0.0).roundToInt()}%", style = style(Type.footnote, if ((window.percent ?: 0.0) >= 90) WidgetPalette.danger else WidgetPalette.text, FontWeight.Medium))
         }
-        Spacer(GlanceModifier.height(3.dp))
+        Spacer(GlanceModifier.height(Space.s2))
         Ticks(context, window.percent ?: 0.0, tint, 12.dp)
-        window.resetsShort()?.let { Text(resetSpoken(it), GlanceModifier.fillMaxWidth(), style = TextStyle(secondary, 9.sp, textAlign = TextAlign.End), maxLines = 1) }
+        window.resetsShort()?.let { Text(resetSpoken(it), GlanceModifier.fillMaxWidth(), style = style(Type.mini, WidgetPalette.secondary, align = TextAlign.End), maxLines = 1) }
     }
 }
 
@@ -219,17 +213,17 @@ private fun dark(context: Context) = context.resources.configuration.uiMode and 
             Face(context, "blob", "gray", 26.dp)
             Spacer(GlanceModifier.defaultWeight())
             Text(phrase(if (feed.computerId == null && !sample) "Open Codync to pair with your computer." else "No usage reported yet."),
-                style = style(12f, secondary), maxLines = 3)
+                style = style(Type.caption, WidgetPalette.secondary), maxLines = 3)
         }
         return
     }
     val rest = limits.drop(1)
     if (wide) Row(GlanceModifier.fillMaxSize()) {
         Box(GlanceModifier.width(118.dp)) { LimitHero(top) }
-        Spacer(GlanceModifier.width(18.dp))
+        Spacer(GlanceModifier.width(Space.s16))
         Column(GlanceModifier.defaultWeight()) {
             for ((index, limit) in rest.take(4).withIndex()) {
-                if (index > 0) Spacer(GlanceModifier.height(9.dp))
+                if (index > 0) Spacer(GlanceModifier.height(Space.s8))
                 LimitBar(context, limit)
             }
         }
@@ -237,7 +231,7 @@ private fun dark(context: Context) = context.resources.configuration.uiMode and 
         LimitHero(top)
         Spacer(GlanceModifier.defaultWeight())
         for ((index, limit) in rest.take(2).withIndex()) {
-            if (index > 0) Spacer(GlanceModifier.height(7.dp))
+            if (index > 0) Spacer(GlanceModifier.height(Space.s6))
             LimitBar(context, limit)
         }
     }
@@ -246,9 +240,9 @@ private fun dark(context: Context) = context.resources.configuration.uiMode and 
 @Composable private fun LimitHero(limit: ProviderLimit) {
     val percent = limit.window.percent ?: 0.0
     Column {
-        Text("${limit.provider} · ${phrase(limit.window.title)}", style = style(12f, secondary), maxLines = 1)
-        Text("${percent.roundToInt()}%", style = style(34f, if (percent >= 90) danger else ink, FontWeight.Medium), maxLines = 1)
-        Text(limit.window.resetsShort()?.let { resetSpoken(it) } ?: " ", style = style(11f, tertiary), maxLines = 1)
+        Text("${limit.provider} · ${phrase(limit.window.title)}", style = style(Type.caption, WidgetPalette.secondary), maxLines = 1)
+        Text("${percent.roundToInt()}%", style = style(Type.largeTitle, if (percent >= 90) WidgetPalette.danger else WidgetPalette.text, FontWeight.Medium), maxLines = 1)
+        Text(limit.window.resetsShort()?.let { resetSpoken(it) } ?: " ", style = style(Type.caption2, WidgetPalette.tertiary), maxLines = 1)
     }
 }
 
@@ -256,16 +250,14 @@ private fun dark(context: Context) = context.resources.configuration.uiMode and 
     val percent = limit.window.percent ?: 0.0
     Column(GlanceModifier.fillMaxWidth()) {
         Row(GlanceModifier.fillMaxWidth()) {
-            Text("${limit.provider} ${phrase(limit.window.title)}", GlanceModifier.defaultWeight(), style = style(11f, secondary), maxLines = 1)
-            Text("${percent.roundToInt()}%", style = style(11f, secondary))
+            Text("${limit.provider} ${phrase(limit.window.title)}", GlanceModifier.defaultWeight(), style = style(Type.caption2, WidgetPalette.secondary), maxLines = 1)
+            Text("${percent.roundToInt()}%", style = style(Type.caption2, WidgetPalette.secondary))
         }
         Spacer(GlanceModifier.height(4.dp))
         // Grey until 70%, then amber (iOS `Palette.usageTint`); the ticks turn red from 90%.
-        Ticks(context, percent, if (percent >= 70) WARNING else ink.getColor(context).toArgb(), 10.dp)
+        Ticks(context, percent, if (percent >= 70) Palette.warning.toArgb() else WidgetPalette.text.getColor(context).toArgb(), 10.dp)
     }
 }
-
-private const val WARNING = 0xFFF0A030.toInt()
 
 @Composable private fun phrase(text: String): String {
     val context = LocalContext.current
@@ -284,7 +276,7 @@ private const val WARNING = 0xFFF0A030.toInt()
 
 /** Fine, separated ticks (iOS `UsageTicks`), as a bitmap: widgets can't draw. */
 @Composable private fun Ticks(context: Context, percent: Double, tint: Int, height: Dp) {
-    val red = danger.getColor(context).toArgb()
+    val red = WidgetPalette.danger.getColor(context).toArgb()
     val bitmap = remember(percent, tint, red) { ticks(percent, tint, red) }
     Image(ImageProvider(bitmap), "${percent.roundToInt()} percent used", GlanceModifier.fillMaxWidth().height(height), contentScale = ContentScale.FillBounds)
 }
@@ -306,7 +298,7 @@ private fun ticks(percent: Double, tint: Int, red: Int): Bitmap {
 
 @Composable private fun Face(context: Context, shape: String, color: String, size: Dp, highlight: Int? = null, customIcon: com.codync.android.core.CustomIcon? = null) {
     val pixels = (size.value * context.resources.displayMetrics.density).toInt().coerceIn(1, 256)
-    val inkColor = ink.getColor(context).toArgb()
+    val inkColor = WidgetPalette.text.getColor(context).toArgb()
     val bitmap = remember(shape, color, pixels, inkColor, highlight, customIcon) {
         com.codync.android.design.customAvatarBitmap(customIcon?.dataUrl, customIcon?.tinted == true, pixels,
             com.codync.android.design.AvatarPalette.tint(color).toArgb())
@@ -318,10 +310,10 @@ private fun ticks(percent: Double, tint: Int, red: Int): Bitmap {
 private fun rank(bot: WidgetBot) = when (bot.status) { "needsYou" -> 0; "working" -> 1; else -> 2 }
 
 private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
-    "needsYou" -> "Needs you" to attention
-    "failed" -> "Failed" to danger
-    "working" -> "Working" to ink
-    else -> "Ready" to secondary
+    "needsYou" -> "Needs you" to WidgetPalette.attention
+    "failed" -> "Failed" to WidgetPalette.danger
+    "working" -> "Working" to WidgetPalette.text
+    else -> "Ready" to WidgetPalette.secondary
 }
 
 /** Who needs you and who's still working: a count, then the bots in that order. */
@@ -333,25 +325,25 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
     val label = if (needs > 0) (if (needs == 1) "Needs you" else "Need you") else if (working > 0) "Working" else if (bots.isEmpty()) "No bots yet" else "All quiet"
     Column(GlanceModifier.fillMaxSize()) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Bots", GlanceModifier.defaultWeight(), style = style(13f, ink, FontWeight.Medium))
-            Image(ImageProvider(requireNotNull(com.codync.android.design.symbolRes("bubble.left.and.bubble.right"))), null, GlanceModifier.size(15.dp), colorFilter = ColorFilter.tint(secondary))
+            Text("Bots", GlanceModifier.defaultWeight(), style = style(Type.footnote, WidgetPalette.text, FontWeight.Medium))
+            Image(ImageProvider(requireNotNull(com.codync.android.design.symbolRes("bubble.left.and.bubble.right"))), null, GlanceModifier.size(15.dp), colorFilter = ColorFilter.tint(WidgetPalette.secondary))
         }
         Spacer(GlanceModifier.height(10.dp))
         when (layout) {
             ProviderLayout.Large -> {
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     Summary(count, label, needs > 0, GlanceModifier.defaultWeight())
-                    Text("${bots.size} total · $working working", style = style(11f, secondary))
+                    Text("${bots.size} total · $working working", style = style(Type.caption2, WidgetPalette.secondary))
                 }
                 Spacer(GlanceModifier.height(10.dp))
-                Box(GlanceModifier.fillMaxWidth().height(1.dp).background(divider)) {}
+                Box(GlanceModifier.fillMaxWidth().height(1.dp).background(WidgetPalette.border)) {}
                 Spacer(GlanceModifier.height(10.dp))
                 BotRows(context, feed, bots.take(6), sample)
             }
             ProviderLayout.Medium -> Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Summary(count, label, needs > 0, GlanceModifier.width(76.dp))
                 Spacer(GlanceModifier.width(16.dp))
-                Box(GlanceModifier.width(1.dp).fillMaxHeight().background(divider)) {}
+                Box(GlanceModifier.width(1.dp).fillMaxHeight().background(WidgetPalette.border)) {}
                 Spacer(GlanceModifier.width(16.dp))
                 Box(GlanceModifier.defaultWeight()) { BotRows(context, feed, bots.take(3), sample) }
             }
@@ -361,7 +353,7 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     for (bot in bots.take(3)) Face(context, bot.avatarShape, bot.avatarColor, 23.dp, customIcon = bot.customIcon)
                     Spacer(GlanceModifier.defaultWeight())
-                    if (working > 0 && needs > 0) Text("$working working", style = style(9f, secondary))
+                    if (working > 0 && needs > 0) Text("$working working", style = style(Type.mini, WidgetPalette.secondary))
                 }
             }
         }
@@ -370,8 +362,8 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
 
 @Composable private fun Summary(count: Int, label: String, needs: Boolean, modifier: GlanceModifier) {
     Column(modifier) {
-        Text("$count", style = style(36f, if (needs) attention else ink, FontWeight.Medium))
-        Text(label, style = style(12f, secondary, FontWeight.Medium), maxLines = 1)
+        Text("$count", style = style(Type.largeTitle, if (needs) WidgetPalette.attention else WidgetPalette.text, FontWeight.Medium))
+        Text(label, style = style(Type.caption, WidgetPalette.secondary, FontWeight.Medium), maxLines = 1)
     }
 }
 
@@ -382,12 +374,12 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
             val open = if (sample) GlanceModifier else GlanceModifier.clickable(actionStartActivity(widgetIntent(context, feed, bot)))
             Row(open.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Face(context, bot.avatarShape, bot.avatarColor, 24.dp, customIcon = bot.customIcon)
-                Spacer(GlanceModifier.width(7.dp))
-                Text(bot.name, GlanceModifier.defaultWeight(), style = style(11f, ink, FontWeight.Medium), maxLines = 1)
-                Text(word, style = style(10f, tint, if (bot.status == "needsYou") FontWeight.Medium else FontWeight.Normal), maxLines = 1)
+                Spacer(GlanceModifier.width(Space.s8))
+                Text(bot.name, GlanceModifier.defaultWeight(), style = style(Type.caption2, WidgetPalette.text, FontWeight.Medium), maxLines = 1)
+                Text(word, style = style(Type.mini, tint, if (bot.status == "needsYou") FontWeight.Medium else FontWeight.Normal), maxLines = 1)
             }
         }
-        if (bots.isEmpty()) Text("Create your first bot in Codync.", style = style(12f, secondary))
+        if (bots.isEmpty()) Text("Create your first bot in Codync.", style = style(Type.caption, WidgetPalette.secondary))
     }
 }
 
@@ -401,11 +393,11 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
                 for ((column, bot) in row.withIndex()) {
                     if (column > 0) Spacer(GlanceModifier.width(8.dp))
                     val open = if (sample || bot == null) GlanceModifier else GlanceModifier.clickable(actionStartActivity(widgetIntent(context, feed, bot)))
-                    Box(open.defaultWeight().fillMaxHeight().background(tile).cornerRadius(16.dp), contentAlignment = Alignment.Center) {
+                    Box(open.defaultWeight().fillMaxHeight().background(WidgetPalette.bubbleAgent).cornerRadius(16.dp), contentAlignment = Alignment.Center) {
                         if (bot == null) Face(context, "blob", "gray", 26.dp)
                         else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Face(context, bot.avatarShape, bot.avatarColor, 30.dp, customIcon = bot.customIcon)
-                            Text(bot.name, style = style(9f, ink, FontWeight.Medium), maxLines = 1)
+                            Text(bot.name, style = style(Type.mini, WidgetPalette.text, FontWeight.Medium), maxLines = 1)
                         }
                     }
                 }

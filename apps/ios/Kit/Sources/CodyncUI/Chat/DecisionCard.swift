@@ -128,7 +128,7 @@ private struct OwnAnswer: View {
             }
         }
         .decisionRow()
-        .background(Palette.text.opacity(typing ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(typing ? Palette.field : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .animation(Motion.hover, value: typing)
         .onTapGesture { typing = true }
     }
@@ -149,7 +149,7 @@ struct RowNumber<Content: View>: View {
         content
             .font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.secondary)
             .frame(width: 24, height: 24)
-            .background(Palette.field, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -158,7 +158,7 @@ struct RowNumber<Content: View>: View {
 struct RowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(Palette.text.opacity(configuration.isPressed ? 0.08 : 0),
+            .background(configuration.isPressed ? Palette.fieldStrong : .clear,
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .animation(Motion.press, value: configuration.isPressed)
     }

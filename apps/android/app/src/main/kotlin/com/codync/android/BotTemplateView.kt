@@ -40,7 +40,7 @@ import com.kyant.shapes.RoundedRectangle
                 style = Type.callout, color = Palette.secondary)
             SelectionContainer(Modifier.weight(1f).fillMaxWidth().clip(RoundedRectangle(12.dp)).background(Palette.surface)
                 .verticalScroll(rememberScrollState()).padding(16.dp)) {
-                Text(template, style = Type.system(12f).monospaced, color = Palette.text)
+                Text(template, style = Type.caption.monospaced, color = Palette.text)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(tr("Includes workspace preferences and agent configuration."), Modifier.weight(1f), style = Type.caption, color = Palette.secondary)

@@ -33,7 +33,7 @@ struct HandoffCardRow: View {
                 }
             }
             .padding(12)
-            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 14))
+            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.l))
             .padding(.trailing, 40)
             .codyncSheet(isPresented: $editing) { HandoffEditorView(entry: entry, text: card.text ?? "") }
         } else {
@@ -156,11 +156,11 @@ private struct SwitchDivider: View {
     private var line: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) { heading; source; target; note }
-            VStack(spacing: 5) {
+            VStack(spacing: Space.s4) {
                 heading
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) { source; target }
-                    VStack(spacing: 5) { source; target }
+                    VStack(spacing: Space.s4) { source; target }
                 }
                 note
             }
@@ -175,7 +175,7 @@ private struct SwitchDivider: View {
 
     @ViewBuilder private var heading: some View {
         if change.manual == true {
-            HStack(spacing: 5) {
+            HStack(spacing: Space.s6) {
                 Image(systemName: "arrow.left.arrow.right").accessibilityHidden(true)
                 if let state { Text(L10n.tr(state)) }
                 disclosure

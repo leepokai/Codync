@@ -55,7 +55,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -250,7 +249,7 @@ private enum class ComputerOS { Mac, Linux }
             if (os == ComputerOS.Linux) CommandBlock("codync-host pair")
         }
         // The camera, right on the page: no extra sheet between the instruction and the scan.
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedRectangle(24.dp))) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedRectangle(Radius.xl))) {
             key(attempt) { QrViewfinder({ pair(it) }, Modifier.fillMaxSize()) { message -> if (message != null) error = message } }
             val dim by animateFloatAsState(if (state.pairing) 1f else 0f, Motion.fade(), label = "Pairing")
             if (dim > 0f) Column(Modifier.fillMaxSize().graphicsLayer { alpha = dim }.background(Palette.background)
@@ -295,12 +294,12 @@ private enum class ComputerOS { Mac, Linux }
 @Composable internal fun IconLabel(text: String, systemImage: String, color: Color = Palette.tertiary, modifier: Modifier = Modifier,
     style: TextStyle = Type.footnote) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Symbol(systemImage, Modifier.padding(top = 1.dp), size = 16.dp, tint = color)
+        Symbol(systemImage, Modifier.padding(top = Space.s2), size = 16.dp, tint = color)
         Text(tr(text), style = style, color = color)
     }
 }
 
-internal val PAGE_TITLE = Type.system(30f, FontWeight.SemiBold).copy(letterSpacing = (-0.5).sp)
+internal val PAGE_TITLE = Type.title.semibold.copy(letterSpacing = (-0.5).sp)
 
 /** The website: its first button downloads for whatever the computer runs. */
 private const val WEBSITE_LINK = "https://www.codync.dev"

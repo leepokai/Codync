@@ -55,7 +55,7 @@ import kotlinx.serialization.json.JsonObject
         ScreenHeader(leading = { IconButton("Close", "xmark", action = dismiss) },
             title = { Text("Usage", style = Type.body.semibold, color = Palette.text) }, trailing = { trailing() })
         if (state == null) {
-            EmptyState("chart.bar", "No computer yet", Modifier.fillMaxWidth().padding(top = 60.dp), "Usage shows up once a computer is connected.")
+            EmptyState("chart.bar", "No computer yet", Modifier.fillMaxWidth().padding(top = Space.s40), "Usage shows up once a computer is connected.")
             return@Column
         }
         PullToRefresh({ if (online) reload() }, Modifier.weight(1f)) { UsageSection(state, report, setShown, setOrder) }
@@ -92,7 +92,7 @@ import kotlinx.serialization.json.JsonObject
 }
 
 @Composable private fun UsageLimits(providers: List<UsageProvider>, modifier: Modifier) {
-    Column(modifier.fillMaxWidth().clip(RoundedRectangle(20.dp)).background(Palette.surface).animateContentSize(Motion.layoutSize)) {
+    Column(modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).animateContentSize(Motion.layoutSize)) {
         for (provider in providers) key(provider.id) { ProviderLimits(provider) }
     }
 }

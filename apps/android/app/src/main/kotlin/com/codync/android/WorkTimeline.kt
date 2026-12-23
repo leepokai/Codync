@@ -38,7 +38,7 @@ import com.codync.android.design.*
                 openChat(reply.group)
             }) { GroupChatRow(reply, state.bots) }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s32)) {
             if (work.showsThreads(bot.groupChats.isNotEmpty())) {
                 val seats = work.threads.isNotEmpty() || work.free > 0
                 // Two cards under the one heading: the seats, then what runs beside them, dashed (each card only with

@@ -149,7 +149,7 @@ struct ThreadsAtOnce: View {
     var body: some View {
         if unlimitedAllowed {
             VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr("Threads at once")).foregroundStyle(Palette.text)
                     Text(L10n.tr(count == nil ? "Every task starts as soon as it's handed over"
                                  : "At most this many run at once; the rest wait"))

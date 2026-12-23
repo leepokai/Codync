@@ -81,7 +81,7 @@ private enum class Surface { Widget, LiveUpdate, StatusBar }
             { surface = it }, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
         AnimatedContent(surface, Modifier.weight(1f), transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
             label = "Surface") { shown ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = bottomInset),
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.s20, end = Space.s20, top = Space.s20, bottom = bottomInset),
                 verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 when (shown) {
                     Surface.Widget -> WidgetGallery(app, report, accounts, active) { surface = Surface.LiveUpdate }
@@ -134,9 +134,9 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
     var sizeChoice by rememberSaveable { mutableStateOf("medium") }
     var pinFailed by remember { mutableStateOf(false) }
 
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(22.dp)).background(Palette.surface).padding(16.dp),
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.size(58.dp).clip(RoundedRectangle(16.dp)).background(Palette.bubbleUser), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(58.dp).clip(RoundedRectangle(Radius.tile(58.dp))).background(Palette.bubbleUser), contentAlignment = Alignment.Center) {
             CharacterAvatar("hex", "gray", 42.dp)
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -145,13 +145,13 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         SectionLabel("Get set up")
-        Column(Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(Palette.surface)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface)) {
             SetupRow("Connect a computer", app.computers.isNotEmpty())
-            Hairline(Modifier.padding(start = 42.dp))
+            Hairline(Modifier.padding(start = Space.s40))
             SetupRow("Add a Codync widget", installed?.let { it > 0 } == true, if (installed == null) "Unable to check" else null)
-            Hairline(Modifier.padding(start = 42.dp))
+            Hairline(Modifier.padding(start = Space.s40))
             SetupRow(if (!allowed && asked > 0) "Turn on notifications in Settings" else "Turn on notifications", allowed,
                 action = if (allowed) null else ({
                     if (Build.VERSION.SDK_INT >= 33 && asked == 0 &&
@@ -182,8 +182,8 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
         val sizes = listOf("small" to "Small", "medium" to "Medium", "large" to "Large").take(if (kind == "limits") 2 else 3)
         val size = sizeChoice.takeIf { shown -> sizes.any { it.first == shown } } ?: "medium"
         if (kind != "team") ChoicePicker(size, sizes, { picked -> sizeChoice = picked })
-        Column(Modifier.fillMaxWidth().clip(RoundedRectangle(26.dp)).background(Palette.bubbleAgent).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.s16), horizontalAlignment = Alignment.CenterHorizontally) {
             val small = size == "small" || kind == "team"
             Box(Modifier.then(if (small) Modifier.width(158.dp) else Modifier.fillMaxWidth())
                 .height(if (size == "large" && kind != "team") 338.dp else 158.dp)

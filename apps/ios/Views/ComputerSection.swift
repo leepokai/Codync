@@ -33,7 +33,7 @@ struct ComputerSection: View {
                     .transition(.opacity)
             }
         }
-        .padding(.top, 22)
+        .padding(.top, Space.s24)
         .padding(.bottom, 2)
         .padding(.horizontal, -8)
         .accessibilityElement(children: .combine)

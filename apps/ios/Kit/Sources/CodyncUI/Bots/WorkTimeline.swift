@@ -23,7 +23,7 @@ struct WorkTimeline<Between: View>: View {
 
     var body: some View {
         let work = WorkSections(bot.work)
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: Space.s32) {
             if work.showsThreads(maxThreads: bot.maxThreads, replying: !bot.groupChats.isEmpty) {
                 let free = work.free(maxThreads: bot.maxThreads)
                 let seats = !work.seated.isEmpty || free > 0

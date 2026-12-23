@@ -33,6 +33,8 @@ import com.codync.android.core.WorkflowNode
 import com.codync.android.design.CodyncSheet
 import com.codync.android.design.ModalHeader
 import com.codync.android.design.Palette
+import com.codync.android.design.Radius
+import com.codync.android.design.Space
 import com.codync.android.design.Symbol
 import com.codync.android.design.Type
 import com.codync.android.design.medium
@@ -82,7 +84,7 @@ internal object StepDisplay {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.background(Palette.background, RoundedCornerShape(10.dp)).padding(10.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).background(Palette.background, RoundedCornerShape(Radius.tile(36.dp))), contentAlignment = Alignment.Center) {
             Symbol(symbol, size = 16.dp, tint = Palette.text)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -116,6 +118,7 @@ internal object StepDisplay {
     val ranks = stepRanks(graph)
     var origin by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val frames = remember { mutableStateMapOf<String, Rect>() }
+    // design-value-ok: drawn lines, thinner than the text the color is for
     val ink = Palette.secondary.copy(alpha = 0.55f)
     Box(Modifier.fillMaxWidth().onGloballyPositioned { origin = it }) {
         Canvas(Modifier.matchParentSize()) {
@@ -142,7 +145,7 @@ internal object StepDisplay {
                 }
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s32)) {
             for (rank in ranks) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                     for (id in rank) {
@@ -166,7 +169,7 @@ internal object StepDisplay {
 }
 
 @Composable private fun StepCard(node: WorkflowNode, names: (String) -> String?, number: Int?, parents: List<Int>, modifier: Modifier) {
-    Column(modifier.background(Palette.surface, RoundedCornerShape(14.dp)).padding(12.dp)) {
+    Column(modifier.background(Palette.surface, RoundedCornerShape(Radius.l)).padding(12.dp)) {
         StepLine(node, names, number, parents)
     }
 }

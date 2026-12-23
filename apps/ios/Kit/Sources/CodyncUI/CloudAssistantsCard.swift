@@ -51,7 +51,7 @@ struct CloudAssistantsCard: View {
     private func row(_ assistant: NetworkView.CloudAssistant) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "cloud").foregroundStyle(Palette.secondary).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(verbatim: assistant.label).foregroundStyle(Palette.text).lineLimit(1)
                 // Wraps, so a long address or domain never hides the count at its end.
                 Text(verbatim: detail(assistant)).font(.caption).foregroundStyle(Palette.secondary)

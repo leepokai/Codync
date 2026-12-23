@@ -331,7 +331,7 @@ struct RoutineEditorView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
-        .padding(.bottom, 28)
+        .padding(.bottom, Space.s24)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.background)
     }

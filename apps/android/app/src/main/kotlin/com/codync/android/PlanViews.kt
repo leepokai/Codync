@@ -84,7 +84,7 @@ import kotlinx.coroutines.CancellationException
 /** One of [PlanLines]: a quiet line, a tap away from [action] when there is one. */
 @Composable private fun PlanLine(symbol: String, text: String, modifier: Modifier, action: (() -> Unit)?) {
     Row(modifier.then(if (action != null) Modifier.plainButton(action = action) else Modifier), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Symbol(symbol, size = 11.dp, tint = Palette.tertiary)
         Text(text, style = Type.footnote, color = if (action != null) Palette.secondary else Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

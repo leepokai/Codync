@@ -139,9 +139,12 @@ private struct SourceText: UIViewRepresentable {
         view.backgroundColor = .clear
         view.textColor = UIColor(Palette.text)
         view.font = UIFontMetrics(forTextStyle: .footnote)
+            // design-value-ok: `.footnote` in monospace, which UIKit has no text style for
             .scaledFont(for: .monospacedSystemFont(ofSize: 13, weight: .regular))
         view.adjustsFontForContentSizeCategory = true
-        view.textContainerInset = UIEdgeInsets(top: 12, left: 11, bottom: 12, right: 11)
+        // The text container keeps some room of its own at each end of a line.
+        let side = Space.s16 - view.textContainer.lineFragmentPadding
+        view.textContainerInset = UIEdgeInsets(top: Space.s12, left: side, bottom: Space.s12, right: side)
         view.text = text
         return view
     }

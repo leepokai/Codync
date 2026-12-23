@@ -179,7 +179,7 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
     Column(Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).background(if (live) Palette.bubbleUser else Palette.surface).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Palette.background), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(32.dp).clip(RoundedCornerShape(Radius.tile(32.dp))).background(Palette.background), contentAlignment = Alignment.Center) {
                 Symbol(stepSymbol(NodeKind.fromWire(step.kind)), size = 16.dp, tint = Palette.text)
             }
             Text(title, Modifier.weight(1f), style = Type.body.medium, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)

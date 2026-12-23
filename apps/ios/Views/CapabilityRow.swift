@@ -10,6 +10,8 @@ struct CapabilityRow: View {
     let why: String?
     let chevron: Bool
 
+    private static let icon: CGFloat = 26
+
     init(_ title: String, systemImage: String, value: String?, why: String?, chevron: Bool = false) {
         self.title = title
         self.systemImage = systemImage
@@ -21,7 +23,7 @@ struct CapabilityRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 12) {
-                Image(systemName: systemImage).font(.system(size: 17)).frame(width: 26)
+                Image(systemName: systemImage).font(.system(size: 17)).frame(width: Self.icon)
                 Text(L10n.tr(title))
                 Spacer(minLength: 8)
                 if let value { Text(L10n.tr(value)).foregroundStyle(Palette.secondary) }
@@ -30,7 +32,7 @@ struct CapabilityRow: View {
                 }
             }
             if let why {
-                Text(why).font(.footnote).foregroundStyle(Palette.secondary).padding(.leading, 38)
+                Text(why).font(.footnote).foregroundStyle(Palette.secondary).padding(.leading, Self.icon + Space.s12)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

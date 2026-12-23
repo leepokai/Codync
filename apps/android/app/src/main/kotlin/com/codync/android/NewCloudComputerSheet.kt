@@ -145,7 +145,7 @@ private fun AccountContext.cloudBusy(offer: CloudOffer) =
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.weight(1f).plainButton(enabled, action = tap).semantics { contentDescription = provider.name },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(40.dp).clip(RoundedRectangle(11.dp)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).clip(RoundedRectangle(Radius.tile(40.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
                 ProviderIcon(provider.provider, 22.dp)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

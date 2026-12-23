@@ -35,7 +35,7 @@ public struct MarkdownText: View, Equatable {
             }
         }
         for run in text.runs where run.inlinePresentationIntent?.contains(.code) == true {
-            text[run.range].backgroundColor = Palette.text.opacity(0.08)
+            text[run.range].backgroundColor = Palette.field
         }
         return text
     }
@@ -79,7 +79,7 @@ private struct MarkdownBlock: View {
                     .foregroundStyle(Palette.text)
                     .padding(10)
             }
-            .background(Palette.codeBackground, in: RoundedRectangle(cornerRadius: 8))
+            .background(Palette.codeBackground, in: RoundedRectangle(cornerRadius: Radius.s))
         }
     }
 }
@@ -92,7 +92,7 @@ private struct MarkdownTable: View {
     var body: some View {
         let columns = max(header.count, rows.map(\.count).max() ?? 0)
         ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
+            Grid(alignment: .leading, horizontalSpacing: Space.s16, verticalSpacing: Space.s8) {
                 GridRow {
                     ForEach(0 ..< columns, id: \.self) { i in
                         Text(MarkdownText.inline(i < header.count ? header[i] : "")).fontWeight(.semibold)

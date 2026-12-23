@@ -16,7 +16,7 @@ struct AppLogo: View {
                 .foregroundStyle(Palette.secondary)
         }
         .frame(width: size, height: size)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.tile(size), style: .continuous))
         .accessibilityHidden(true)
     }
 }

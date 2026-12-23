@@ -39,6 +39,9 @@ import com.codync.android.core.remoteFullPath
 import com.codync.android.design.*
 import kotlinx.coroutines.launch
 
+/** The computer's badge, which everything under its name starts beside. */
+private val ROW_BADGE = 20.dp
+
 /** The folder prompt: to turn the computer on, or to add a folder. */
 private enum class FolderAsk { SwitchOn, Add }
 
@@ -68,7 +71,7 @@ private enum class FolderAsk { SwitchOn, Add }
         // On first asks for a folder (the computer turns on with Files there); off gives up every grant there.
         CodyncSwitch(row.on, { on -> if (on) ask(FolderAsk.SwitchOn) else send(BotComputerChange(on = false)) }, Modifier.fillMaxWidth(), enabled = editable) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ComputerBadge(if (row.os == "linux") "linux" else null, 20.dp)
+                ComputerBadge(if (row.os == "linux") "linux" else null, ROW_BADGE)
                 Text(row.computer, Modifier.weight(1f), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (busy) Spinner(12.dp)
                 Text(statusLine(row), style = Type.subheadline, color = if (row.status == RemoteStatus.TooOld) Palette.tertiary else Palette.secondary,
@@ -84,7 +87,7 @@ private enum class FolderAsk { SwitchOn, Add }
         val shown = row.shown
         AnimatedVisibility(row.on && shown != null, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
             exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-            if (shown != null) Column(Modifier.padding(start = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (shown != null) Column(Modifier.padding(start = ROW_BADGE + Space.s8), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Grants(row, shown, editable) { send(it) }
                 Folders(shown, editable, add = { ask(FolderAsk.Add) }) { send(BotComputerChange.removing(shown, it)) }
                 if (row.running.isNotEmpty()) Jobs(row.running, stopping, row.editable) { job ->

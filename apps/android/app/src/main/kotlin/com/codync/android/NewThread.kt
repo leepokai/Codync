@@ -172,7 +172,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
             }
         }) {
             NewThreadIntro(bot, plain?.takeIf { pick == null }, login,
-                Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = top + 50.dp, bottom = with(density) { composerHeight.toDp() }))
+                Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = top + GLASS_HEADER_HEIGHT, bottom = with(density) { composerHeight.toDp() }))
         }
     val plainStore = plain?.let { accounts.store(it.computer.id) }
     CodyncSheet(choosingModel, { choosingModel = false }) {

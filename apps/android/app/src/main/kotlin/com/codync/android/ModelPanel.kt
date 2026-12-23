@@ -188,7 +188,7 @@ private const val NEWEST = 6
 
 /** A model: its [name] and what it's for ([about]), checked and filled when it's the one in use ([on]). */
 @Composable private fun ModelRow(name: String, about: String?, on: Boolean, pick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedRectangle(14.dp))
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedRectangle(Radius.m))
         .background(if (on) Palette.bubbleAgent else Color.Transparent).clickable(role = Role.Button, onClick = pick)
         .semantics { this.selected = on }.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -212,7 +212,7 @@ private const val NEWEST = 6
     val settings: List<ModelOption> = catalog.settings(model)
     val error = catalog.selected(model)?.optionsError
     if (settings.isEmpty() && error == null && setMode == null && compaction == null && setFast == null && !readOnly) return
-    Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp).fillMaxWidth().clip(RoundedRectangle(20.dp)).background(Palette.surface)
+    Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp).fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface)
         .padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (option in settings) {
             if (option.isReasoning) {

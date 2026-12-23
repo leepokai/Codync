@@ -41,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -143,7 +142,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
 
 /** A chat's time separator: Today 3:27 AM. */
 @Composable internal fun TimeSeparator(at: Long) {
-    Text(RelativeTime.separator(at, tr("Today"), tr("Yesterday")), Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), style = Type.footnote,
+    Text(RelativeTime.separator(at, tr("Today"), tr("Yesterday")), Modifier.fillMaxWidth().padding(top = Space.s16, bottom = Space.s6), style = Type.footnote,
         color = Palette.tertiary, textAlign = TextAlign.Center)
 }
 
@@ -174,7 +173,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                 }
             }
             AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
-            Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
+            Box(Modifier.padding(start = if (group) AUTHOR_FACE + Space.s8 else 0.dp)) { ReactionsRow(entry, state, store) }
             RoundReports(entry)
         }
         "permission" -> Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -225,13 +224,16 @@ internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Un
 internal fun AppState.authorName(id: String?, fallback: String? = null): String =
     bots.firstOrNull { it.id == id }?.name ?: fallback ?: "A deleted bot"
 
+/** An author's face, which what hangs under their message starts beside. */
+private val AUTHOR_FACE = 26.dp
+
 /** Who wrote a message: their avatar and name in their color, or [name] for a bot on another computer; then, in a
  *  conversation, the thread of theirs that wrote it ([from]), which isn't a bot of its own. */
 @Composable internal fun AuthorLabel(botId: String?, state: AppState, name: String? = null, from: AskingThread? = null,
     openAsker: ((String, String) -> Unit)? = null) {
     val bot = state.bots.firstOrNull { it.id == botId } ?: state.bots.firstOrNull { it.id == from?.botId }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (bot != null) CharacterAvatar(bot.avatarShape, bot.avatarColor, 26.dp, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
+        if (bot != null) CharacterAvatar(bot.avatarShape, bot.avatarColor, AUTHOR_FACE, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
         Text(state.authorName(bot?.id ?: botId, name), style = Type.subheadline.medium, color = bot?.let { AvatarPalette.tint(it.avatarColor) } ?: Palette.secondary, maxLines = 1)
         if (from != null) AskingThreadLine(from, state, openAsker)
     }
@@ -247,7 +249,7 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     val focus = LocalFocusManager.current
     val attachments = entry.attachments
     val menu = MessageMenu.of(entry, store, reply, selectText, rewind)
-    Column(Modifier.fillMaxWidth().padding(start = 56.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = Space.s40), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
         val owner = state.bots.firstOrNull { it.id == entry.botId }
@@ -325,7 +327,7 @@ private val unresolvedReported = mutableSetOf<String>()
     val context = LocalContext.current
     val user = entry.kind == "user"
     val menu = { listOfNotNull(textCopyItem(context, entry.text), rewind?.let(::rewindItem)) }
-    Column(Modifier.fillMaxWidth().padding(start = if (user) 56.dp else 0.dp, end = if (user) 0.dp else 40.dp),
+    Column(Modifier.fillMaxWidth().padding(start = if (user) Space.s40 else 0.dp, end = if (user) 0.dp else Space.s40),
         horizontalAlignment = if (user) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (user) {
             val attachments = entry.attachments
@@ -347,9 +349,9 @@ private val unresolvedReported = mutableSetOf<String>()
     // A message that didn't go is deleted from its long-press menu, not from a button under it.
     val delete = { listOfNotNull(MenuItem("Delete", icon = "trash", destructive = true, action = discard).takeIf { send.status == SendStatus.Failed }) }
     val menu = { listOfNotNull(textCopyItem(context, send.text).takeIf { send.text.isNotEmpty() }) + delete() }
-    Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).padding(start = 56.dp),
+    Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).padding(start = Space.s40),
         horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (file in send.files) Text(file.name + " · " + formatBytes(file.size), Modifier.clip(RoundedRectangle(14.dp))
+        for (file in send.files) Text(file.name + " · " + formatBytes(file.size), Modifier.clip(RoundedRectangle(Radius.l))
             .contextActions(enabled = send.status == SendStatus.Failed) { listOf(nameCopyItem(context, file.name)) + delete() }
             .background(Palette.surface).padding(horizontal = 12.dp, vertical = 8.dp), style = Type.footnote, color = Palette.text)
         if (send.text.isNotEmpty() || send.replyTo != null) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu)) {
@@ -487,15 +489,15 @@ private val unresolvedReported = mutableSetOf<String>()
             Text(emoji, Modifier.pressScale(pressed).clip(Capsule()).background(Palette.surface)
                 .clickable(source, null, role = Role.Button) { store.command("react", body("entryId" to entry.id, "emoji" to emoji), "react:" + entry.id) }
                 .semantics { contentDescription = "Remove reaction $emoji" }
-                .padding(horizontal = 8.dp, vertical = 3.dp), style = Type.system(15f))
+                .padding(horizontal = Space.s8, vertical = Space.s4), style = Type.subheadline)
         }
         for ((emoji, bots) in theirs) {
             Row(Modifier.clip(Capsule()).background(Palette.surface)
                 .clearAndSetSemantics { contentDescription = "${bots.joinToString { it.name }} reacted $emoji" }
-                .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = Space.s8, vertical = Space.s4), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(emoji, style = Type.system(15f))
-                Row(horizontalArrangement = Arrangement.spacedBy((-5).dp)) {
+                Text(emoji, style = Type.subheadline)
+                Row(horizontalArrangement = Arrangement.spacedBy(-Space.s4)) {
                     for (bot in bots.take(3)) CharacterAvatar(bot.avatarShape, bot.avatarColor, 16.dp, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
                 }
             }
@@ -558,7 +560,7 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
             Text(text + length, style = Type.footnote.monospacedDigit, color = Palette.secondary)
         }
         entry.data.text("style") == "error" -> Row(Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp))
-            .background(Palette.danger.copy(alpha = 0.12f)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            .background(Palette.dangerTint).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Symbol("exclamationmark.triangle.fill", size = 16.dp, tint = Palette.danger)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SelectionContainer { Text(tr(text), style = Type.footnote, color = Palette.text) }

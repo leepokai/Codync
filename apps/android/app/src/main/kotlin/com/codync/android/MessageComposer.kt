@@ -60,7 +60,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -210,12 +209,12 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         MentionList(mentions, state.bots, ::mention, Modifier.padding(horizontal = 16.dp))
     }
     BoxOrCamera(camera, store, draftKey, { camera = false }) {
-    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(24.dp))
-        .recallOutline(flash, 24.dp).animateContentSize(Motion.layoutSize)) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(Radius.xl))
+        .recallOutline(flash, Radius.xl).animateContentSize(Motion.layoutSize)) {
         // Each quote keeps its own bar through the transition, so a cancelled one fades out with its text.
         AnimatedContent(replyTo?.text?.takeIf { about == null }, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
             label = "Reply") { quote ->
-            if (quote != null) Row(Modifier.padding(start = 18.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (quote != null) Row(Modifier.padding(start = Space.s16, end = Space.s6, top = Space.s8), verticalAlignment = Alignment.CenterVertically) {
                 QuoteLine(quote, Modifier.weight(1f))
                 IconButton("Cancel reply", "xmark", action = cancelReply)
             }
@@ -273,8 +272,8 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         var camera by remember(draftKey) { mutableStateOf(false) }
         val focusManager = LocalFocusManager.current
         BoxOrCamera(camera, store, draftKey, { camera = false }) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(24.dp))
-            .recallOutline(flash, 24.dp).animateContentSize(Motion.layoutSize)) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(Radius.xl))
+            .recallOutline(flash, Radius.xl).animateContentSize(Motion.layoutSize)) {
             DraftFiles(files, store, draftKey)
             val trailing = if (working && text.text.isEmpty() && files.isEmpty()) Trailing.Stop else Trailing.Send
             ComposerInput(text, placeholder, trailing, canSend, marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) },
@@ -442,12 +441,12 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
 @Composable private fun TrailingButton(state: Trailing, canSend: Boolean, modifier: Modifier, action: () -> Unit) {
     val enabled = state != Trailing.Send || canSend
     val fill by animateColorAsState(when {
-        state == Trailing.Interrupt -> Palette.danger
+        state == Trailing.Interrupt -> Palette.dangerFill
         state == Trailing.Send && !canSend -> Palette.accentDim
         else -> Palette.accentFill
     }, Motion.morph(), label = "Fill")
     val ink by animateColorAsState(when {
-        state == Trailing.Interrupt -> Color.White
+        state == Trailing.Interrupt -> Palette.onDanger
         state == Trailing.Send && !canSend -> Palette.tertiary
         else -> Palette.onAccent
     }, Motion.morph(), label = "Ink")

@@ -104,7 +104,7 @@ import kotlinx.coroutines.launch
 @Composable private fun SavedKey(credential: CloudCredential, busy: Boolean, canRemove: Boolean, replace: () -> Unit, remove: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Symbol("key.fill", size = 18.dp, tint = if (credential.problem == null) Palette.secondary else Palette.danger)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr("API key"), style = Type.body, color = Palette.text, maxLines = 1)
             Text(credential.hint, style = Type.caption.monospaced, color = Palette.tertiary, maxLines = 1)
         }

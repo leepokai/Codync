@@ -157,7 +157,7 @@ import kotlinx.coroutines.delay
         val openTitle = { if (bot.kind == "group") editGroup(bot) else details = DetailsRequest() }
         ChatHeader(bot, state, store, openFind, openTitle.takeIf { bot.conversation == null })
         // The call and the find bar float over the chat under the header, as on iOS; the chat stays readable and usable.
-        Column(Modifier.padding(top = top + 54.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(top = top + GLASS_HEADER_HEIGHT + Space.s4), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AnimatedVisibility(state.voice != null,
                 enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { -it }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { -it }) {
                 state.voice?.let { CallBar(it, state, store) }
@@ -194,8 +194,8 @@ import kotlinx.coroutines.delay
         }
     }) {
         CompositionLocalProvider(LocalLedTo provides ledTo) {
-            Transcript(bot, state, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,
-                bottom = with(density) { composerHeight.toDp() } + 8.dp), indicatorTop = top + 50.dp, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
+            Transcript(bot, state, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + GLASS_HEADER_HEIGHT + Space.s10,
+                bottom = with(density) { composerHeight.toDp() } + 8.dp), indicatorTop = top + GLASS_HEADER_HEIGHT, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
                 rewind = rewind, openSettings = { details = DetailsRequest.settings(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
                 openThread = { id, opened -> store.openThread(bot, id) { opened?.let(Analytics::capture); details = DetailsRequest(thread = id) } },
                 found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
@@ -231,9 +231,9 @@ import kotlinx.coroutines.delay
         val beside = if (state.screen == null) 52.dp else 104.dp
         Box(Modifier.align(Alignment.Center).padding(horizontal = beside).then(tap)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                     BotAvatar(bot, state.bots, 22.dp)
-                    Text(bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(bot.name, Modifier.weight(1f, fill = false), style = Type.footnote.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     HeldLevel.of(bot.conversation?.level)?.let { HeldLevelMark(it) }
                 }
                 ConnectionSubtitle(state, devServerSummary(bot.devServers))
@@ -280,7 +280,7 @@ import kotlinx.coroutines.delay
         DevServerSummary.Failed -> tr("Failed to start")
         is DevServerSummary.Running -> summary.text
     }
-    val style = Type.system(10f).medium
+    val style = Type.mini.medium
     val description = listOfNotNull(state.hostName, connectionDescription(state), servers).joinToString(", ")
     Row(Modifier.clearAndSetSemantics { contentDescription = description }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.width(12.dp), contentAlignment = Alignment.Center) {
@@ -290,7 +290,7 @@ import kotlinx.coroutines.delay
                 else -> Symbol("wifi.slash", size = 11.dp, tint = Palette.secondary)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(connectionLabel(state), style = style, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (servers != null) {
                 Text("·", style = style, color = Palette.secondary)
@@ -364,7 +364,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
         if (items.isEmpty() && bot.conversation == null) item("intro") { IntroCard(bot, state) }
         items(items, key = { it.id }) { item ->
             // The message holding find's shown match is highlighted.
-            RowIn(arrivals, item.id, item.mine) { Box(Modifier.background(if (item.id == found) Palette.attention.copy(alpha = 0.18f) else Color.Transparent)) {
+            RowIn(arrivals, item.id, item.mine) { Box(Modifier.background(if (item.id == found) Palette.findMatch else Color.Transparent)) {
             when (item) {
                 is ChatItem.Separator -> TimeSeparator(item.at)
                 is ChatItem.Message -> {

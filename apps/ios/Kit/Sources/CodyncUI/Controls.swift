@@ -38,7 +38,7 @@ public struct CodyncSwitch: ToggleStyle {
                         .frame(width: 34, height: 20)
                         .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                             // Black and white: the knob takes the opposite ink of an on track.
-                            Circle().fill(configuration.isOn ? Palette.onAccent : .white).padding(2)
+                            Circle().fill(configuration.isOn ? Palette.onAccent : Palette.white).padding(2)
                         }
                 }
                 .contentShape(Rectangle())
@@ -89,8 +89,8 @@ private struct StyledButton: View {
             .font(compact ? .footnote.weight(.medium) : .body.weight(.medium))
             .lineLimit(compact ? 1 : nil)
             .foregroundStyle(foreground)
-            .padding(.horizontal, compact ? 12 : 18)
-            .padding(.vertical, compact ? 6 : 11)
+            .padding(.horizontal, compact ? Space.s12 : Space.s20)
+            .padding(.vertical, compact ? Space.s6 : Space.s12)
             .background(fill, in: Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
             .scaleEffect(configuration.isPressed ? Motion.pressScale : 1)
@@ -204,7 +204,7 @@ public struct SegmentedChoice<ID: Hashable>: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(3)
+        .padding(Space.s2)
         .background(Palette.bubbleUser, in: Capsule())
     }
 }
@@ -322,7 +322,7 @@ public struct ValueRow<Value: View>: View {
 
     public var body: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr(label)).foregroundStyle(Palette.text)
                 if let detail {
                     Text(L10n.tr(detail))
@@ -415,7 +415,7 @@ struct ChipLabel<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Space.s4) {
             content
             Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.tertiary)
         }
@@ -440,7 +440,7 @@ extension View {
 
     func pill(fill: Color = Palette.background) -> some View {
         padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.vertical, Space.s8)
             .background(fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 

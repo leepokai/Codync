@@ -113,7 +113,7 @@ public struct CardSection<Content: View, Accessory: View>: View {
 
     private func heading(_ title: String) -> some View {
         Text(L10n.tr(title))
-            .font(.system(size: 15, weight: .semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.text)
             .accessibilityAddTraits(.isHeader)
     }
@@ -134,7 +134,7 @@ public struct CardOutline: View {
     public init(dashed: Bool = false) { self.dashed = dashed }
 
     public var body: some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
+        RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
             .strokeBorder(Palette.border, style: StrokeStyle(lineWidth: 1, dash: dashed ? [4, 3] : []))
     }
 }

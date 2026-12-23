@@ -257,7 +257,7 @@ private fun CardRows.harnessRows(project: BotMemory.Project?) {
 }
 
 @Composable private fun EmptyMemory(icon: String, text: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally,
+    Column(Modifier.fillMaxWidth().padding(vertical = Space.s20), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Symbol(icon, size = 24.dp, tint = Palette.tertiary)
         Text(tr(text), style = Type.body, color = Palette.secondary, textAlign = TextAlign.Center)

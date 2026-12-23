@@ -231,8 +231,8 @@ private class RosterBlock(private val context: Context, val key: String, private
         }
     }) {
         // Pull to refresh reconnects every computer and asks the account for its computers again (iOS `refreshable`).
-        PullToRefresh({ accounts.refreshRoster() }, Modifier.fillMaxSize(), indicatorTop = top + 50.dp) {
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 56.dp, bottom = bottomInset)) {
+        PullToRefresh({ accounts.refreshRoster() }, Modifier.fillMaxSize(), indicatorTop = top + GLASS_HEADER_HEIGHT) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + GLASS_HEADER_HEIGHT + Space.s6, bottom = bottomInset)) {
             // A newer app release (dismissible; everything still works). Computers update themselves, so a newer host gets no reminder here.
             item("appUpdate") { AppUpdateReminder(Modifier.padding(vertical = 4.dp)) }
             // One computer: its update notice leads the list. A computer waiting for an update has its card instead; its bots may not be readable yet.
@@ -616,7 +616,7 @@ internal fun messagePreview(text: String): String {
     Row(Modifier.height(44.dp).glass(Capsule(), pressed = pressed)
         .clickable(source, null, role = Role.Button, onClick = open)
         .semantics { contentDescription = "Switch account"; stateDescription = email ?: "Local pairing" }
-        .padding(start = 7.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        .padding(start = Space.s8, end = Space.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         AccountAvatar(state, 30.dp)
         Symbol("chevron.down", size = 21.dp, tint = Palette.secondary)
     }
@@ -627,7 +627,7 @@ internal fun messagePreview(text: String): String {
         listOf(MenuItem("New bot", icon = "plus", action = newBot),
             MenuItem("New group chat", icon = "person.2", enabled = groupEnabled, action = newGroup))
     }, Modifier.size(44.dp).glass(Capsule()), enabled = enabled, label = "New") {
-        Symbol("plus", size = 30.dp, tint = Palette.text.copy(alpha = if (enabled) 1f else 0.35f))
+        Symbol("plus", Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.35f }, size = 30.dp, tint = Palette.text)
     }
 }
 

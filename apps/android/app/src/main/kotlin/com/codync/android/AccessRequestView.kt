@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AccessTicket
@@ -95,7 +94,7 @@ private enum class AccessPhase { Renew, Asking, Code, Approved, Failed, Ended }
                                 SelectionContainer {
                                     Text(if (code.length == 6) "${code.take(3)} ${code.takeLast(3)}" else code,
                                         Modifier.semantics { contentDescription = spoken },
-                                        style = Type.system(52f, FontWeight.SemiBold).copy(fontFamily = FontFamily.Monospace), color = Palette.text)
+                                        style = Type.display.semibold.monospaced, color = Palette.text)
                                 }
                                 Text(tr("Approve only if the computer shows exactly this code. If it doesn't, deny it there: someone may be trying to get in."),
                                     style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
@@ -132,7 +131,7 @@ private enum class AccessPhase { Renew, Asking, Code, Approved, Failed, Ended }
         .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Spinner(16.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             if (cloud) Text(tr("Connecting to {name}…").replace("{name}", name), style = Type.subheadline.medium, color = Palette.text)
             else {
                 Text(tr("Approve on $name"), style = Type.subheadline.medium, color = Palette.text)

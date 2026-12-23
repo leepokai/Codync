@@ -25,7 +25,7 @@ import com.kyant.shapes.RoundedRectangle
 
 /** A list above the box: hugs its rows, scrolls past 280 dp (iOS `ComposerList`). */
 @Composable private fun ComposerList(modifier: Modifier, rows: @Composable () -> Unit) {
-    Column(modifier.fillMaxWidth().heightIn(max = 280.dp).glass(RoundedRectangle(20.dp)).verticalScroll(rememberScrollState())
+    Column(modifier.fillMaxWidth().heightIn(max = 280.dp).glass(RoundedRectangle(Radius.xl)).verticalScroll(rememberScrollState())
         .padding(vertical = 6.dp)) { rows() }
 }
 

@@ -194,7 +194,7 @@ struct CodeBox: View {
                 .padding(8)
         }
         .frame(maxHeight: 240)
-        .background(Palette.codeBackground, in: RoundedRectangle(cornerRadius: 8))
+        .background(Palette.codeBackground, in: RoundedRectangle(cornerRadius: Radius.s))
     }
 }
 
@@ -223,7 +223,7 @@ struct DiffView: View {
                 .padding(8)
             }
             .frame(maxHeight: 260)
-            .background(Palette.codeBackground, in: RoundedRectangle(cornerRadius: 8))
+            .background(Palette.codeBackground, in: RoundedRectangle(cornerRadius: Radius.s))
         }
     }
 }

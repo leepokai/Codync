@@ -60,7 +60,7 @@ import com.codync.android.design.*
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.plainButton(enabled = conversation != null || inPlace != null, action = open)
             .clearAndSetSemantics { contentDescription = label; onClick(hint) { open(); true } }
-            .clip(CircleShape).background(Palette.field).padding(horizontal = 10.dp, vertical = 7.dp),
+            .clip(CircleShape).background(Palette.field).padding(horizontal = Space.s10, vertical = Space.s6),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (capsule.failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
             ConversationSide(conversation?.otherSide(entries, owner), conversation, state)
@@ -99,7 +99,7 @@ private const val GAP = "\u2002"
 
 /** A level as a symbol and one word, in quiet ink. */
 @Composable internal fun HeldLevelMark(level: HeldLevel) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Symbol(level.symbol, size = 11.dp, tint = Palette.secondary)
         Text(tr(level.label), style = Type.footnote.medium, color = Palette.secondary, maxLines = 1)
     }

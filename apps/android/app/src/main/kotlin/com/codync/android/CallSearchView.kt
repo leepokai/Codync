@@ -32,7 +32,7 @@ private const val SEARCH_POLICY = "<meta http-equiv=\"Content-Security-Policy\" 
         Text(tr("Google Search"), style = Type.caption.semibold, color = Palette.text)
         if (result.text.isNotEmpty()) Text(result.text, Modifier.heightIn(max = 100.dp).verticalScroll(rememberScrollState()),
             style = Type.footnote, color = Palette.text)
-        AndroidView(modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(8.dp)), factory = {
+        AndroidView(modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(Radius.s)), factory = {
             WebView(it).apply {
                 settings.javaScriptEnabled = false
                 settings.domStorageEnabled = false

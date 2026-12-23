@@ -12,6 +12,10 @@ struct MemoryFilesList: View {
     @State private var action: MemoryNoteAction?
     @Environment(BotStore.self) private var host
 
+    private static let chevron: CGFloat = 12
+    /// One folder deeper: under its folder's name.
+    private static let indent = chevron + Space.s6
+
     var body: some View {
         let live = (shared ? files.yours : files.bot).files.filter { !$0.deleted }
         CardSection("Notes") {
@@ -40,17 +44,17 @@ struct MemoryFilesList: View {
         return Button {
             withAnimation(Motion.layout) { expanded.formSymmetricDifference([path]) }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Palette.tertiary)
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    .frame(width: 12)
+                    .frame(width: Self.chevron)
                 Text("\(name)/").fontWeight(.medium)
                 Spacer(minLength: 8)
                 Text(count.formatted()).foregroundStyle(Palette.tertiary)
             }
-            .padding(.leading, CGFloat(depth) * 18)
+            .padding(.leading, CGFloat(depth) * Self.indent)
             .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
@@ -62,7 +66,7 @@ struct MemoryFilesList: View {
         Button {
             open(.read(file.name, shared: shared))
         } label: {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(name)
                 if let description = file.description {
                     Text(description).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
@@ -71,7 +75,7 @@ struct MemoryFilesList: View {
                     Text(L10n.fill(L10n.tr("{tokens} tokens, over the recommended {cap}"), ["tokens": file.tokens.formatted(), "cap": cap.formatted()])).font(.caption).foregroundStyle(Palette.attention)
                 }
             }
-            .padding(.leading, CGFloat(depth) * 18 + 18)
+            .padding(.leading, CGFloat(depth + 1) * Self.indent)
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())

@@ -70,7 +70,7 @@ import kotlinx.serialization.json.jsonPrimitive
                 // On stays one tap; off names the risk and asks once more.
                 CodyncSwitch(sandbox.appsIsolated, { on -> if (on) store.setBotSandbox(bot, isolateApps = true) else confirming = true },
                     Modifier.fillMaxWidth(), enabled = enabled && !sandbox.appsLocked) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                         AppsTitle(sandbox.appsIsolated)
                         Text(shown(sandbox.appsCaption), style = Type.caption, color = Palette.secondary)
                     }

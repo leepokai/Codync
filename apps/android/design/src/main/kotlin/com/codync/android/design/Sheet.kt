@@ -36,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -46,7 +45,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.kyant.shapes.Capsule
-import com.kyant.shapes.UnevenRoundedRectangle
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -123,7 +121,7 @@ val LocalDismissModal = staticCompositionLocalOf<() -> Unit> { {} }
                 }
             }
         }
-        ModalDim(Color.Black.copy(alpha = (if (dark) 0.48f else 0.2f) * shown), dismiss)
+        ModalDim(SystemColors.sheetDim.let { it.copy(alpha = it.alpha * shown) }, dismiss)
         val offset = (1f - shown) * height + drag.value
         Column(Modifier.fillMaxSize(), verticalArrangement = if (fitted) Arrangement.Bottom else Arrangement.Top) {
             if (!fitted) {
@@ -133,7 +131,7 @@ val LocalDismissModal = staticCompositionLocalOf<() -> Unit> { {} }
             Box(Modifier.fillMaxWidth()
                 .then(if (fitted) Modifier else Modifier.fillMaxSize())
                 .offset { IntOffset(0, offset.roundToInt()) }
-                .graphicsLayer { shadowElevation = if (dark) 0f else 24f; shape = SheetShape; clip = true }
+                .graphicsLayer { shadowElevation = if (dark) 0f else 24f; shape = SystemShapes.sheet; clip = true }
                 .background(Palette.background)
                 .keepsTaps()
                 .draggable(rememberDraggableState { delta -> scope.launch { drag.snapTo((drag.value + delta).coerceAtLeast(0f)) } },
@@ -143,12 +141,10 @@ val LocalDismissModal = staticCompositionLocalOf<() -> Unit> { {} }
                     if (fitted) Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) { content() }
                     else GlassStage(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) { content() }
                 }
-                Box(Modifier.fillMaxWidth().padding(top = 5.dp), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.size(36.dp, 5.dp).clip(Capsule()).background(if (dark) Color(0xFF5A5A5A) else Color(0xFFC6C6C6)))
+                Box(Modifier.fillMaxWidth().padding(top = Space.s4), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.size(36.dp, 5.dp).clip(Capsule()).background(SystemColors.grabber))
                 }
             }
         }
     }
 }
-
-private val SheetShape = UnevenRoundedRectangle(topStart = 40.dp, topEnd = 40.dp)

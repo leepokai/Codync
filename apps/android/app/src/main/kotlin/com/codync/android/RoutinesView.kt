@@ -40,8 +40,8 @@ import kotlinx.coroutines.delay
         for (followUp in followUps) {
             Row(Modifier.outlinedCard(vertical = 0.dp, dashed = true), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Symbol("clock", Modifier.padding(top = 12.dp), size = 13.dp, tint = Palette.secondary)
-                Column(Modifier.weight(1f).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(followUp.note, style = Type.system(13f), color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                    Text(followUp.note, style = Type.footnote, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(tr(followUp.line(appLocale())), style = Type.caption, color = Palette.secondary)
                 }
                 IconButton("Cancel follow-up", "xmark", Modifier.padding(top = 2.dp).offset(x = 6.dp), enabled = idle) {

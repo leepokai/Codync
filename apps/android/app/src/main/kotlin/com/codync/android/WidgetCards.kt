@@ -59,9 +59,7 @@ internal val UsageProvider.logoRegistry: String get() = registry ?: if (id in li
 /** Claude keeps its orange; everyone else is ink, like the rest of the app. */
 @Composable internal fun UsageProvider.tint(): Color = if (id == "claude") claudeOrange else Palette.accent
 
-/** Gauges add Codex's blue so two providers' bars tell apart (CodyncKit `widgetTint`). */
-@Composable internal fun UsageProvider.widgetTint(): Color =
-    if (id == "codex") (if (LocalDark.current) Color(0xFF70ACDC) else Color(0xFF326FAD)) else tint()
+@Composable internal fun UsageProvider.widgetTint(): Color = if (id == "codex") codexGauge(LocalDark.current) else tint()
 
 /** "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label ([windowTitle]). */
 internal val UsageWindow.title: String get() = windowTitle(label)
@@ -131,8 +129,8 @@ internal fun until(at: Long, now: Long): String {
         if (original && logo != null) Box(Modifier.fillMaxSize().padding(size * 0.08f)) { AgentIcon(provider.logoRegistry, size * 0.84f) }
         else CharacterAvatar(if (provider.id == "codex") "hex" else "blob", "gray", size, if (full) "needsYou" else "idle", highlight = provider.tint())
         if (full) Box(Modifier.align(Alignment.TopEnd).offset(x = size * 0.12f, y = -size * 0.12f).size(size * 0.34f).clip(Capsule())
-            .background(Palette.danger), contentAlignment = Alignment.Center) {
-            Text("!", style = Type.system(size.value * 0.24f, FontWeight.Black), color = Color.White)
+            .background(Palette.dangerFill), contentAlignment = Alignment.Center) {
+            Text("!", style = Type.system(size.value * 0.24f, FontWeight.Black), color = Palette.onDanger)
         }
     }
 }
@@ -142,6 +140,7 @@ internal fun until(at: Long, now: Long): String {
     val value = if (percent.isFinite()) percent.coerceIn(0.0, 100.0) else 0.0
     val color = if (value >= 90) full else tint
     Canvas(Modifier.fillMaxWidth().height(height)) {
+        // design-value-ok: drawn ticks, a fixed share of each 4 points
         val gap = 1.5.dp.toPx()
         val count = maxOf(1, (size.width / 4.dp.toPx()).toInt())
         val filled = (count * value / 100).roundToInt()
@@ -155,42 +154,42 @@ internal fun until(at: Long, now: Long): String {
 @Composable internal fun ProviderWidgetCard(provider: UsageProvider, layout: ProviderLayout) {
     val tint = provider.widgetTint()
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (layout == ProviderLayout.Small) 6.dp else 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             ProviderMascot(provider, 22.dp)
-            Text(provider.name, Modifier.weight(1f), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (layout != ProviderLayout.Small) Text(tr("Usage"), style = Type.system(10f).medium, color = Palette.secondary)
+            Text(provider.name, Modifier.weight(1f), style = Type.footnote.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (layout != ProviderLayout.Small) Text(tr("Usage"), style = Type.mini.medium, color = Palette.secondary)
         }
         val top = provider.tightest
         if (layout == ProviderLayout.Small && top != null) {
             Spacer(Modifier.weight(1f))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(tr(top.title), style = Type.system(11f), color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr(top.title), style = Type.caption2, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.Bottom) {
                     val ink = if ((top.percent ?: 0.0) >= 90) Palette.danger else Palette.text
-                    Text("${(top.percent ?: 0.0).roundToInt()}", style = Type.system(32f).semibold.monospacedDigit, color = ink)
-                    Text("%", Modifier.padding(bottom = 4.dp), style = Type.system(17f).medium, color = ink)
+                    Text("${(top.percent ?: 0.0).roundToInt()}", style = Type.largeTitle.semibold.monospacedDigit, color = ink)
+                    Text("%", Modifier.padding(bottom = 4.dp), style = Type.body.medium, color = ink)
                 }
             }
             UsageTicks(top.percent ?: 0.0, tint, 13.dp)
             val reset = top.resetsShort()
-            Text(if (reset == null) tr("Usage reported by your computer") else resetLine(reset), style = Type.system(9f), color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (reset == null) tr("Usage reported by your computer") else resetLine(reset), style = Type.mini, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else {
             if (layout == ProviderLayout.Large && top != null) Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${(top.percent ?: 0.0).roundToInt()}%", style = Type.system(36f).semibold.monospacedDigit,
+                Text("${(top.percent ?: 0.0).roundToInt()}%", style = Type.largeTitle.semibold.monospacedDigit,
                     color = if ((top.percent ?: 0.0) >= 90) Palette.danger else Palette.text)
-                Text("${tr(top.title)} · ${tr("highest usage")}", Modifier.padding(bottom = 6.dp), style = Type.system(11f), color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${tr(top.title)} · ${tr("highest usage")}", Modifier.padding(bottom = 6.dp), style = Type.caption2, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             for (window in provider.limits.take(if (layout == ProviderLayout.Large) 4 else 2)) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(tr(window.title), Modifier.weight(1f), style = Type.system(11f).medium, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${(window.percent ?: 0.0).roundToInt()}%", style = Type.system(13f).semibold.monospacedDigit,
+                        Text(tr(window.title), Modifier.weight(1f), style = Type.caption2.medium, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${(window.percent ?: 0.0).roundToInt()}%", style = Type.footnote.semibold.monospacedDigit,
                             color = if ((window.percent ?: 0.0) >= 90) Palette.danger else Palette.text)
                     }
                     UsageTicks(window.percent ?: 0.0, tint, 12.dp)
                     val reset = window.resetsShort()
-                    if (reset != null) Text(resetLine(reset), Modifier.fillMaxWidth(), style = Type.system(9f), color = Palette.secondary,
+                    if (reset != null) Text(resetLine(reset), Modifier.fillMaxWidth(), style = Type.mini, color = Palette.secondary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
                 }
             }
@@ -203,13 +202,13 @@ internal fun until(at: Long, now: Long): String {
     val limits = usageLimits(report)
     val top = limits.firstOrNull() ?: return
     val rest = limits.drop(1)
-    if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+    if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.s16)) {
         Box(Modifier.width(118.dp)) { LimitHero(top) }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) { for (limit in rest.take(4)) LimitBar(limit) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s8)) { for (limit in rest.take(4)) LimitBar(limit) }
     } else Column(Modifier.fillMaxSize()) {
         LimitHero(top)
         Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) { for (limit in rest.take(2)) LimitBar(limit) }
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) { for (limit in rest.take(2)) LimitBar(limit) }
     }
 }
 
@@ -217,7 +216,7 @@ internal fun until(at: Long, now: Long): String {
     val percent = limit.window.percent ?: 0.0
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("${limit.provider} · ${limit.window.label}", style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("${percent.roundToInt()}%", style = Type.system(34f).semibold.monospacedDigit, color = if (percent >= 90) Palette.danger else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("${percent.roundToInt()}%", style = Type.largeTitle.semibold.monospacedDigit, color = if (percent >= 90) Palette.danger else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val reset = limit.window.resetsShort()
         Text(if (reset == null) " " else resetLine(reset), style = Type.caption2, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -255,21 +254,21 @@ private fun rank(bot: WidgetBot) = when (bot.status) { "needsYou" -> 0; "working
     val count = if (needs > 0) needs else if (working > 0) working else bots.size
     val label = if (needs > 0) (if (needs == 1) "Needs you" else "Need you") else if (working > 0) "Working" else if (bots.isEmpty()) "No bots yet" else "All quiet"
     val summary: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text("$count", style = Type.system(36f).semibold.monospacedDigit, color = if (needs > 0) Palette.attention else Palette.text)
-            Text(tr(label), style = Type.system(12f).medium, color = Palette.secondary)
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            Text("$count", style = Type.largeTitle.semibold.monospacedDigit, color = if (needs > 0) Palette.attention else Palette.text)
+            Text(tr(label), style = Type.caption.medium, color = Palette.secondary)
         }
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Bots", Modifier.weight(1f), style = Type.system(13f).semibold, color = Palette.text)
+            Text("Bots", Modifier.weight(1f), style = Type.footnote.semibold, color = Palette.text)
             Symbol("bubble.left.and.bubble.right", size = 15.dp, tint = Palette.secondary)
         }
         when {
             large -> {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Box(Modifier.weight(1f)) { summary() }
-                    Text("${bots.size} total · $working working", style = Type.system(11f), color = Palette.secondary)
+                    Text("${bots.size} total · $working working", style = Type.caption2, color = Palette.secondary)
                 }
                 Hairline()
                 BotRows(ordered.take(6), activities)
@@ -287,7 +286,7 @@ private fun rank(bot: WidgetBot) = when (bot.status) { "needsYou" -> 0; "working
                         for (bot in ordered.take(3)) CharacterAvatar(bot.avatarShape, bot.avatarColor, 23.dp, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
                     }
                     Spacer(Modifier.weight(1f))
-                    if (working > 0 && needs > 0) Text("$working working", style = Type.system(9f), color = Palette.secondary)
+                    if (working > 0 && needs > 0) Text("$working working", style = Type.mini, color = Palette.secondary)
                 }
             }
         }
@@ -298,17 +297,17 @@ private fun rank(bot: WidgetBot) = when (bot.status) { "needsYou" -> 0; "working
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (bot in bots) {
             val (label, tint) = widgetState(bot.status)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 CharacterAvatar(bot.avatarShape, bot.avatarColor, 24.dp, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(widgetName(bot), style = Type.system(11f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                    Text(widgetName(bot), style = Type.caption2.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val activity = activities[bot.id]?.takeIf { bot.status == "working" || bot.status == "needsYou" }
-                    if (activity != null) Text(tr(activity), style = Type.system(10f), color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (activity != null) Text(tr(activity), style = Type.mini, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(tr(label), style = Type.system(10f, if (bot.status == "needsYou") FontWeight.SemiBold else FontWeight.Normal), color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr(label), style = if (bot.status == "needsYou") Type.mini.semibold else Type.mini, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (bots.isEmpty()) Text("Create your first bot in Codync.", style = Type.system(12f), color = Palette.secondary)
+        if (bots.isEmpty()) Text("Create your first bot in Codync.", style = Type.caption, color = Palette.secondary)
     }
 }
 
@@ -317,14 +316,14 @@ private fun rank(bot: WidgetBot) = when (bot.status) { "needsYou" -> 0; "working
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (row in slots.chunked(2)) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (bot in row) Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedRectangle(16.dp))
-                .background(if (bot == null) Palette.bubbleAgent.copy(alpha = 0.5f) else Palette.bubbleAgent), contentAlignment = Alignment.Center) {
-                if (bot == null) Box(Modifier.size(26.dp)) { CharacterAvatar("blob", "gray", 26.dp, monochrome = Palette.text.copy(alpha = 0.18f)) }
+                .background(if (bot == null) Palette.field else Palette.bubbleAgent), contentAlignment = Alignment.Center) {
+                if (bot == null) Box(Modifier.size(26.dp)) { CharacterAvatar("blob", "gray", 26.dp, monochrome = Palette.fieldStrong) }
                 else {
                     Column(Modifier.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         CharacterAvatar(bot.avatarShape, bot.avatarColor, 30.dp, bot.status, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
-                        Text(widgetName(bot), style = Type.system(9f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(widgetName(bot), style = Type.mini.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (bot.status == "working" || bot.status == "failed") Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(7.dp)
+                    if (bot.status == "working" || bot.status == "failed") Box(Modifier.align(Alignment.TopEnd).padding(Space.s8).size(7.dp)
                         .clip(Capsule()).background(widgetState(bot.status).second))
                 }
             }

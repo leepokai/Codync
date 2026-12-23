@@ -130,7 +130,7 @@ class TabItem<T>(val value: T, val title: String, val systemImage: String, val d
         // A narrow window shares its width among the tabs.
         val width = minOf(TAB_WIDTH, maxWidth / tabs.size)
         val pill by animateDpAsState(width * index, Motion.layout(), label = "Tab selection")
-        Box(Modifier.offset(x = pill).size(width, 54.dp).clip(Capsule()).background(Palette.text.copy(alpha = 0.07f)))
+        Box(Modifier.offset(x = pill).size(width, 54.dp).clip(Capsule()).background(Palette.field))
         Row {
             for (tab in tabs) {
                 val on = tab.value == selection
@@ -143,7 +143,7 @@ class TabItem<T>(val value: T, val title: String, val systemImage: String, val d
                                 .semantics { contentDescription = dot.label; testTagsAsResourceId = true }.testTag(dot.tag))
                         }
                     }
-                    Text(tr(tab.title), style = Type.system(10f).medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(tr(tab.title), style = Type.mini.medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -199,7 +199,7 @@ private val TAB_DOT = 8.dp
                 .offset { IntOffset(if (under) (-0.3f * width * (1f - away.value)).roundToInt() else (width * away.value).roundToInt(), 0) }
                 .graphicsLayer { shadowElevation = if (!under && away.value > 0f) 16f else 0f }) {
                 holder.SaveableStateProvider(key(page)) { content(page) }
-                if (under) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12f * (1f - away.value))))
+                if (under) Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - away.value }.background(SystemColors.pushDim))
             }
         }
     }
@@ -220,4 +220,4 @@ internal fun <T> onePerKey(pages: List<T>, key: (T) -> Any): List<T> =
 
 /** A quiet "Beta" pill beside a feature still in beta (iOS `BetaTag`). */
 @Composable fun BetaTag() = Text(tr("Beta"), style = Type.caption.semibold, color = Palette.secondary,
-    modifier = Modifier.clip(Capsule()).background(Palette.bubbleAgent).padding(horizontal = 7.dp, vertical = 2.dp))
+    modifier = Modifier.clip(Capsule()).background(Palette.bubbleAgent).padding(horizontal = Space.s6, vertical = Space.s2))

@@ -31,7 +31,7 @@ struct BotComputerPage: View {
         HStack(spacing: 8) {
             ComputerBadge(model.computer, size: 20)
             Text(model.hostName)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
             Spacer(minLength: 8)

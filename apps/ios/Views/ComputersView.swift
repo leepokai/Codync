@@ -246,13 +246,13 @@ private struct ComputerRows: View {
         .codyncSheet(isPresented: $mcpSheet) { McpAccessSheet().environment(store) }
         .codyncOverlay(isPresented: $coloring) { close in
             ZStack {
-                Color.black.opacity(0.35).ignoresSafeArea().onTapGesture(perform: close)
+                Palette.scrim.ignoresSafeArea().onTapGesture(perform: close)
                 SwatchPanel(selected: store.computer.color) { id in
                     close()
                     accounts.setColor(store.computer.id, id)
                 }
                 .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
+                .shadow(color: Palette.shadow, radius: 24, y: 10)
             }
             .accessibilityAddTraits(.isModal)
         }
@@ -285,7 +285,7 @@ private struct CodyncVersionRow: View {
         if let line = store.hostVersionLine(now: max(now, .now)) {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.down.circle").font(.system(size: 17)).frame(width: 26)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     HStack(spacing: 8) {
                         Text(verbatim: "Codync")
                         Text(verbatim: line.version).foregroundStyle(Palette.secondary).monospacedDigit()
@@ -328,7 +328,7 @@ private struct SwatchPanel: View {
                         .frame(width: 32, height: 32)
                         .overlay {
                             if selected == swatch.id {
-                                Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white)
+                                Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Palette.white)
                             }
                         }
                 }

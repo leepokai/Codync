@@ -19,6 +19,8 @@ struct AgentBrings: View {
     @State private var rules = false
     @State private var plugins = false
 
+    private static let icon: CGFloat = 26
+
     var body: some View {
         // A stack, not a Group: `.task` on a Group with nothing in it never runs, so nothing would load.
         VStack(alignment: .leading, spacing: 12) {
@@ -60,10 +62,10 @@ struct AgentBrings: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 8)
-                        .padding(.leading, 36)
+                        .padding(.leading, Self.icon + Space.s10)
                         .overlay(alignment: .top) {
                             if index > 0 {
-                                Rectangle().fill(Palette.border).frame(height: 0.5).padding(.leading, 36)
+                                Rectangle().fill(Palette.border).frame(height: 0.5).padding(.leading, Self.icon + Space.s10)
                             }
                         }
                     }
@@ -73,7 +75,7 @@ struct AgentBrings: View {
                     Image(systemName: icon(title))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Palette.text)
-                        .frame(width: 26, height: 26)
+                        .frame(width: Self.icon, height: Self.icon)
                         .background(Palette.bubbleAgent, in: Circle())
                     Text(L10n.tr(title))
                     Spacer(minLength: 8)
@@ -81,7 +83,7 @@ struct AgentBrings: View {
                         .font(.caption.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, Space.s6)
                         .padding(.vertical, 2)
                         .background(Palette.bubbleAgent, in: Capsule())
                 }

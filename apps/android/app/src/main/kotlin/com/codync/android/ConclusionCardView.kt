@@ -38,13 +38,13 @@ internal val LocalLedTo = compositionLocalOf<String?> { null }
 /** The card of one exchange (iOS `ConclusionCardView`): what it was about, whose conclusion it is, held below Allow whose
  *  words they are too, then its words. [unfolded]: shown whole, however long. */
 @Composable internal fun ConclusionCardView(card: ConclusionCard, modifier: Modifier = Modifier, unfolded: Boolean = false) {
-    Column(modifier.fillMaxWidth().background(Palette.field, RoundedRectangle(18.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(modifier.fillMaxWidth().background(Palette.field, RoundedRectangle(Radius.l)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         card.parts.forEachIndexed { i, part ->
             key(part.report.home) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        if (i == 0) Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Symbol(if (card.failed) "exclamationmark.triangle.fill" else "checkmark.circle", Modifier.padding(top = 2.5.dp), size = 17.dp,
+                        if (i == 0) Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+                            Symbol(if (card.failed) "exclamationmark.triangle.fill" else "checkmark.circle", Modifier.padding(top = Space.s2), size = 17.dp,
                                 tint = if (card.failed) Palette.danger else Palette.text)
                             Text(card.topic ?: tr("Conclusion"), Modifier.semantics { heading() }, style = Type.headline, color = Palette.text)
                         }
@@ -69,8 +69,8 @@ internal val LocalLedTo = compositionLocalOf<String?> { null }
         }
         part.level?.let { held ->
             val from = report.from
-            if (from == null) HeldLevelMark(held) else Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Symbol(held.symbol, Modifier.padding(top = 3.5.dp), size = 11.dp, tint = Palette.secondary)
+            if (from == null) HeldLevelMark(held) else Row(horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+                Symbol(held.symbol, Modifier.padding(top = Space.s4), size = 11.dp, tint = Palette.secondary)
                 Text(fill(tr("From {name}, at {level}"), "name" to from, "level" to tr(held.label)), style = Type.footnote, color = Palette.secondary)
             }
         }

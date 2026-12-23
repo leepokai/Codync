@@ -91,7 +91,7 @@ import com.kyant.shapes.RoundedRectangle
         listOf(MenuItem("Open", icon = "arrow.up.right", action = open), MenuItem("Rename artifact", icon = "pencil", action = rename),
             MenuItem("Share artifact", icon = "square.and.arrow.up", action = share))
     }, { Symbol("chart.bar.doc.horizontal", size = 22.dp, tint = Palette.secondary) }) {
-        Text(artifact.title, Modifier.weight(1f), style = Type.system(13f), color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(artifact.title, Modifier.weight(1f), style = Type.footnote, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -113,7 +113,7 @@ import com.kyant.shapes.RoundedRectangle
 /** A file the user attached: an image opens full size, as in the chat; another file only shows. */
 @Composable private fun AttachmentRow(file: Attachment, botId: String, state: AppState, store: AppStore, openImage: () -> Unit) {
     if (file.isImage) LibraryRow(Modifier.plainButton(action = openImage), {
-        AttachmentImage(file, botId, 144, state, store, Modifier.size(36.dp).clip(RoundedRectangle(8.dp)), ContentScale.Crop)
+        AttachmentImage(file, botId, 144, state, store, Modifier.size(36.dp).clip(RoundedRectangle(Radius.s)), ContentScale.Crop)
     }) { NameAndDetail(file.name, formatBytes(file.size)) }
     else LibraryRow(Modifier.semantics(mergeDescendants = true) {}, { Symbol(AttachmentIcon.symbol(file.name), size = 22.dp, tint = Palette.secondary) }) {
         NameAndDetail(file.name, formatBytes(file.size))
@@ -122,13 +122,13 @@ import com.kyant.shapes.RoundedRectangle
 
 @Composable private fun RowScope.NameAndDetail(name: String, detail: String) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(name, style = Type.system(13f), color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        Text(name, style = Type.footnote, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         Text(detail, style = Type.caption2, color = Palette.secondary)
     }
 }
 
 @Composable private fun EmptyLibrary(name: String) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally,
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.s32, vertical = Space.s40), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Symbol("books.vertical", size = 36.dp, tint = Palette.tertiary)
         Text(tr("Library is empty"), style = Type.headline, color = Palette.text, textAlign = TextAlign.Center)

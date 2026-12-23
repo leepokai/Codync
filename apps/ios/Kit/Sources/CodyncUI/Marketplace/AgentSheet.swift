@@ -12,7 +12,7 @@ struct NodeNotice: View {
             Image(systemName: "shippingbox")
                 .font(.body)
                 .foregroundStyle(Palette.secondary)
-                .padding(.top, 1)
+                .padding(.top, Space.s2)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -27,14 +27,14 @@ struct NodeNotice: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.onAccent)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, Space.s8)
                     .background(Palette.accentFill, in: Capsule())
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(Palette.bubbleAgent.opacity(0.45), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .transition(.opacity)
     }
 }
@@ -153,7 +153,7 @@ struct AgentSheet: View {
                 HStack(spacing: 14) {
                     AgentIcon(registry: backend.registry ?? backend.id, size: 30)
                         .frame(width: 52, height: 52)
-                        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.tile(52), style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(backend.name).font(.title3.weight(.semibold))
                         if let d = backend.description, !d.isEmpty {
@@ -418,7 +418,7 @@ struct StepAction: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.text)
             .padding(.horizontal, 14)
-            .padding(.vertical, 7)
+            .padding(.vertical, Space.s8)
             .background(Palette.bubbleAgent, in: Capsule())
             .fixedSize()
     }

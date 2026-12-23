@@ -135,7 +135,7 @@ public struct WorkflowSummaryLine: View {
                 .frame(width: 18, height: 18)
                 .foregroundStyle(Palette.text)
                 .frame(width: 32, height: 32)
-                .background(onCard ? Palette.background : Palette.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .background(onCard ? Palette.background : Palette.surface, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(workflow.title).font(.body.weight(.medium)).foregroundStyle(Palette.text).lineLimit(1)
                 WorkflowIdLine(id: workflow.id)

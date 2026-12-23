@@ -50,12 +50,12 @@ private struct FeatureStory: View {
             if let clip = feature.clip {
                 LoopingClip(url: clip)
                     .aspectRatio(16 / 9, contentMode: .fit)
-                    .background(.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(Palette.black)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
                     .overlay(alignment: .bottomTrailing) { film }
                     .accessibilityHidden(feature.film == nil)
             }
-            HStack(spacing: 7) {
+            HStack(spacing: Space.s8) {
                 Text(L10n.tr(feature.title))
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(Palette.text)
@@ -74,7 +74,7 @@ private struct FeatureStory: View {
             Link(destination: url) {
                 Image(systemName: "play.fill")
                     .font(.footnote)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Palette.white)
                     .frame(width: 32, height: 32)
                     .background(.ultraThinMaterial.opacity(0.9), in: Circle())
                     .environment(\.colorScheme, .dark)

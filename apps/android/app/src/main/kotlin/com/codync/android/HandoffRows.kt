@@ -50,7 +50,7 @@ import kotlinx.serialization.json.JsonObject
         }
     }
     if (card.text("status") == "draft") {
-        Column(Modifier.padding(end = 40.dp).clip(RoundedRectangle(14.dp)).background(Palette.bubbleAgent).padding(12.dp),
+        Column(Modifier.padding(end = 40.dp).clip(RoundedRectangle(Radius.l)).background(Palette.bubbleAgent).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, content = label)
             Disclosure(expanded, { expanded = !expanded }, Modifier.fillMaxWidth(), {

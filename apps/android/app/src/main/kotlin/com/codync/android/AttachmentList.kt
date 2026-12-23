@@ -57,7 +57,7 @@ import kotlinx.coroutines.withContext
         .background(Palette.bubbleUser).semantics(mergeDescendants = true) { }
         .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Symbol(AttachmentIcon.symbol(file.name), size = 19.dp, tint = Palette.secondary)
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(file.name, style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             Text(formatBytes(file.size), style = Type.caption2, color = Palette.tertiary)
         }

@@ -191,7 +191,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     // Over the Threads tab it fills the screen and the chat scrolls under the status bar; in the bot's details, its sheet.
     val top = if (inDetails) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // The header's bottom: it grows with a plan's lines under the title.
-    val headerBottom = maxOf(with(density) { headerHeight.toDp() }, top + 50.dp)
+    val headerBottom = maxOf(with(density) { headerHeight.toDp() }, top + GLASS_HEADER_HEIGHT)
     // As the bot's chat: the header's glass buttons float over the rows, which blur away under it and over the composer.
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
         ScrollEdge(Edge.Top, headerBottom + 34.dp)
@@ -224,7 +224,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             val rows = remember(items) { items.arriving() }
             // The working line as shown below: its coming back with the link is a new last row to glide to.
             ConversationList(list, rows, rev = all.maxOfOrNull { it.rev }, working = live && online,
-                padding = PaddingValues(start = 16.dp, end = 16.dp, top = headerBottom + 26.dp, bottom = with(density) { composerHeight.toDp() } + 8.dp)) { arrivals ->
+                padding = PaddingValues(start = 16.dp, end = 16.dp, top = headerBottom + Space.s24, bottom = with(density) { composerHeight.toDp() } + 8.dp)) { arrivals ->
                 val failure = error
                 when {
                     failure != null -> item("note") { LoadFailure(failure) { attempt++ } }
@@ -327,7 +327,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
 @Composable private fun ToldSource(line: List<String>) {
     if (line.isEmpty()) return
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Symbol("arrow.turn.down.right", Modifier.padding(top = 3.dp), size = 11.dp, tint = Palette.tertiary)
+        Symbol("arrow.turn.down.right", Modifier.padding(top = Space.s4), size = 11.dp, tint = Palette.tertiary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(line.first(), style = Type.footnote, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (line.size > 1) Text(line.drop(1).joinToString(" ") { "· $it" }, style = Type.footnote, color = Palette.tertiary)
@@ -360,9 +360,9 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         GlassBackButton(back)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 if (bot.plain) AgentIcon(agentRegistry(state, task.agentOf(bot) ?: bot.backend), 18.dp) else BotAvatar(bot, state.bots, 22.dp, animated = false)
-                Text(task.title, Modifier.semantics { heading() }, style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(task.title, Modifier.semantics { heading() }, style = Type.footnote.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.testTag("thread-status").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

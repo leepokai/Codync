@@ -165,7 +165,7 @@ struct BotDetailsView: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(Palette.text)
                 .multilineTextAlignment(.center)
-            HStack(spacing: 5) {
+            HStack(spacing: Space.s6) {
                 AgentIcon(registry: model.agentRegistry(bot.backend), size: 13)
                 Text(bot.model.map { "\(model.backendName(bot.backend)) · \($0)" } ?? model.backendName(bot.backend))
             }
@@ -173,7 +173,7 @@ struct BotDetailsView: View {
             .foregroundStyle(Palette.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 64)
+        .padding(.top, Space.s40)
     }
 
     @ViewBuilder private var page: some View {

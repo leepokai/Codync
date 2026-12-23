@@ -4,15 +4,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.codync.android.design.Radius
+import com.codync.android.design.Space
 import com.codync.android.design.Symbol
 
 /** The capsule's shape, the desktop's `.command-capsule` (docs/design/visual-language.md, "Slash commands"). */
 internal object CapsuleShape {
-    val radius = 7.5.dp
-    val padding = 5.dp
+    val radius = Radius.xs
+    val padding = Space.s6
     val icon = 14.dp
     /** Between the symbol and the name. */
-    val gap = 3.dp
+    val gap = Space.s4
     /** What stands in for a capsule's `/`: the left padding, the symbol and the gap. */
     val slot = padding + icon + gap
 }

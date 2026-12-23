@@ -40,7 +40,7 @@ struct WidgetGalleryView: View {
                 HStack(spacing: 14) {
                     CharacterAvatar(shape: "hex", color: "gray", size: 42)
                         .frame(width: 58, height: 58)
-                        .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 16))
+                        .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: Radius.tile(58)))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(L10n.tr("Codync, at a glance."))
                             .font(.title3.weight(.semibold)).tracking(-0.4)
@@ -50,16 +50,16 @@ struct WidgetGalleryView: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 22))
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l))
 
-                VStack(alignment: .leading, spacing: 9) {
+                VStack(alignment: .leading, spacing: Space.s10) {
                     sectionLabel("Get set up")
                     VStack(spacing: 0) {
                         setupRow("Connect a computer", complete: !accounts.computers.isEmpty)
-                        Rectangle().fill(Palette.border).frame(height: 0.5).padding(.leading, 42)
+                        Rectangle().fill(Palette.border).frame(height: 0.5).padding(.leading, Space.s40)
                         setupRow("Add a Codync widget", complete: hasWidget == true,
                                  status: hasWidget == nil ? (widgetCheckFailed ? "Unable to check" : "Checking") : nil)
-                        Rectangle().fill(Palette.border).frame(height: 0.5).padding(.leading, 42)
+                        Rectangle().fill(Palette.border).frame(height: 0.5).padding(.leading, Space.s40)
                         Button(action: turnOnNotifications) {
                             setupRow(notificationsAllowed == false ? "Turn on notifications in Settings" : "Turn on notifications",
                                      complete: notificationsAllowed == true)
@@ -69,7 +69,7 @@ struct WidgetGalleryView: View {
                         .disabled(notificationsAllowed == true)
                         .accessibilityHint("Know when a bot is done or needs you.")
                     }
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18))
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l))
                     if widgetCheckFailed {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(L10n.tr("Couldn't check your widgets. You can still add one using the steps below."))
@@ -105,13 +105,13 @@ struct WidgetGalleryView: View {
                     if kind != "team" {
                         ChoicePicker(selection: $size, options: [("small", "Small"), ("medium", "Medium"), ("large", "Large")])
                     }
-                    VStack(spacing: 18) {
+                    VStack(spacing: Space.s16) {
                         preview(wide: size != "small")
                             .frame(width: size == "small" || kind == "team" ? 158 : nil, height: size == "large" && kind != "team" ? 338 : 158)
                         previewDescription
                     }
                     .padding(14)
-                    .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 26))
+                    .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl))
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -141,7 +141,7 @@ struct WidgetGalleryView: View {
                 Text(L10n.tr("Widgets show the latest report. Open Codync for live updates and approvals."))
                     .font(.caption2).foregroundStyle(Palette.tertiary)
             }
-            .padding(18)
+            .padding(Space.s20)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }

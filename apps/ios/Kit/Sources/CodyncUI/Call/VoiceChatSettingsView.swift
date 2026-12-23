@@ -213,7 +213,7 @@ private struct ProviderVoiceSettings: View {
             Image(systemName: "key.fill")
                 .foregroundStyle(Palette.secondary)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr("Key saved")).foregroundStyle(Palette.text).lineLimit(1)
                 Text(L10n.tr("Stays on \(store.hostName)")).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1)
             }

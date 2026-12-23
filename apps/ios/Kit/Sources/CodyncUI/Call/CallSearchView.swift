@@ -12,7 +12,7 @@ struct CallSearchView: View {
                 ScrollView { Text(result.text).font(.footnote).frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxHeight: 100)
             }
-            SearchSuggestionsHTML(html: result.html).frame(height: 120).clipShape(RoundedRectangle(cornerRadius: 8))
+            SearchSuggestionsHTML(html: result.html).frame(height: 120).clipShape(RoundedRectangle(cornerRadius: Radius.s))
         }
         .padding(12)
         .background(Palette.background, in: RoundedRectangle(cornerRadius: 16))

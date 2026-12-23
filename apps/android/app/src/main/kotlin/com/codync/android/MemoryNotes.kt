@@ -74,19 +74,24 @@ private fun noteMenu(file: MemoryFile, ask: (NoteAction) -> Unit) = listOf(
     NoteActions(action, { action = null }, memory, shared, state)
 }
 
+private val FOLDER_CHEVRON = 12.dp
+
+/** One folder deeper: under its folder's name. */
+private val FOLDER_INDENT = FOLDER_CHEVRON + Space.s6
+
 @Composable private fun FolderRow(folder: MemoryTreeRow.Folder, open: Boolean, toggle: () -> Unit) {
     val turn by animateFloatAsState(if (open) 0f else -90f, Motion.layout(), label = "Folder")
     val status = tr(if (open) "Expanded" else "Collapsed")
-    Row(Modifier.fillMaxWidth().plainButton(action = toggle).semantics { stateDescription = status }.padding(start = (folder.depth * 18).dp),
+    Row(Modifier.fillMaxWidth().plainButton(action = toggle).semantics { stateDescription = status }.padding(start = FOLDER_INDENT * folder.depth),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Symbol("chevron.down", Modifier.rotate(turn), size = 12.dp, tint = Palette.tertiary)
+        Symbol("chevron.down", Modifier.rotate(turn), size = FOLDER_CHEVRON, tint = Palette.tertiary)
         Text("${folder.name}/", Modifier.weight(1f), style = Type.body.medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("${folder.count}", style = Type.body, color = Palette.tertiary)
     }
 }
 
 @Composable private fun NoteRow(note: MemoryTreeRow.Note, cap: Int, modifier: Modifier) {
-    Column(modifier.fillMaxWidth().padding(start = (note.depth * 18 + 18).dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(modifier.fillMaxWidth().padding(start = FOLDER_INDENT * (note.depth + 1)), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         Text(note.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         note.file.description?.let { Text(it, style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         if (note.file.tokens > cap) Text(tr("{tokens} tokens, over the recommended {cap}").replace("{tokens}", "${note.file.tokens}").replace("{cap}", "$cap"),

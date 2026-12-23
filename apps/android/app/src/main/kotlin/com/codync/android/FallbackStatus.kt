@@ -99,7 +99,7 @@ internal fun statusHead(state: AppState, login: Login, back: Boolean): StatusHea
             if (busy) Spinner()
             else for (action in actions) CompactSecondaryButton(action.title, action.run)
         }
-    }, Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(20.dp))
+    }, Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(Radius.xl))
         .background(Palette.surface).padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)) { (summary, buttons), constraints ->
         val width = constraints.maxWidth
         val gap = 8.dp.roundToPx()
@@ -131,8 +131,8 @@ internal fun statusHead(state: AppState, login: Login, back: Boolean): StatusHea
         contentAlignment = Alignment.CenterStart) {
         AgentIcon(agentRegistry(state, head.backend), 18.dp)
         head.badge?.let {
-            Text(it, Modifier.align(Alignment.BottomEnd).clip(RoundedRectangle(4.dp)).background(Palette.text).padding(horizontal = 2.dp),
-                style = Type.system(8f).bold, color = Palette.background, maxLines = 1, softWrap = false)
+            Text(it, Modifier.align(Alignment.BottomEnd).clip(RoundedRectangle(Radius.xs)).background(Palette.text).padding(horizontal = 2.dp),
+                style = Type.mini.bold, color = Palette.background, maxLines = 1, softWrap = false)
         }
     }
 }

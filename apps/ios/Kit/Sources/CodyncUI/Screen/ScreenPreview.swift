@@ -24,7 +24,7 @@ struct ScreenPreview: View {
     private var idleCounts: Bool { session?.phase == .live }
 
     var body: some View {
-        Color.black
+        Palette.black
             .aspectRatio(16 / 10, contentMode: .fit)
             .overlay { picture }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -67,7 +67,7 @@ struct ScreenPreview: View {
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Palette.white)
                         .frame(width: 28, height: 28)
                         .background(.ultraThinMaterial, in: Circle())
                         .padding(8)

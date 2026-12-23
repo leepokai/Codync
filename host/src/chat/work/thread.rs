@@ -120,6 +120,9 @@ pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut
         let why = format!("\"{}\"'s result isn't saved yet: write to it once Codync has restarted", task.title);
         return Err(Refused::error("unsaved", why));
     }
+    // None for one that was stopped or failed: what it was before that is no state to go back to.
+    task.prior_done = (task.status == Status::Done)
+        .then(|| tasks::PriorDone { result: task.result.clone(), ended_at: task.ended_at });
     task.said = task.result.take().or(task.said.take());
     task.status = Status::Working;
     task.restarted = true;
@@ -127,21 +130,22 @@ pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut
     task.ended_at = None;
     task.failure = None;
     task.new_round();
-    // A worktree being looked over (`Settling`: its task just ended) is in use again too, which the look then leaves.
-    // ponytail: that look may still remove an untouched one; the thread then fails to start in it and says so. Hold
-    // the look until no message can come if that ever shows.
+    // A worktree being looked over (`Settling`: its task just ended) is in use again too, and `settle_then` re-checks
+    // under the box lock before touching disk so it leaves a reclaimed folder alone.
     if let Some(kept) = task.worktree.as_mut().filter(|w| worktree::usable(w)) {
         kept.left = worktree::Left::InUse;
     } else {
-        back_to_folder(hub, task.folder(owner), thread)?;
+        let leaves = task.worktree.as_ref().is_some_and(|w| w.leaves(&thread.cwd));
+        back_to_folder(hub, task.folder(owner), thread, leaves)?;
     }
     Ok(())
 }
 
 /// Moves `thread` to `folder` (its task's, the one a thread without a worktree works in) when the one it works in is
-/// gone (its worktree had nothing in it and went, or its thread removed it).
-pub(super) fn back_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig) -> Result<()> {
-    if Path::new(&thread.cwd).is_dir() {
+/// gone (its worktree had nothing in it and went, or its thread removed it), or is a worktree on its way out
+/// (`leaves`, [`worktree::Worktree::leaves`]), whose folder may still be there.
+pub(super) fn back_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig, leaves: bool) -> Result<()> {
+    if !leaves && Path::new(&thread.cwd).is_dir() {
         return Ok(());
     }
     thread.cwd = folder;

@@ -51,7 +51,7 @@ A pull request into main (a release) also needs the iPhone's macOS checks, which
 and the upstream agent check on every agent (RELEASE_CHECKS): until each has passed on the head commit, the gate isn't settled. A `fix:` pull request into dev
 likewise needs its Prove check (.github/workflows/prove.yml). `proven` says that check saw the PR's tests fail without
 its fix (never for a PR that edits the check itself, PROVE_PATHS); --require-proven isn't ready without it.
-`pictures` lists the platforms whose screens the pull request changes with nobody having said why yet
+`pictures` lists the platforms whose screens a pull request into dev changes with nobody having said why yet
 (docs/guides/after-code-change.md#ui-screenshots). It never holds the merge: most changes are meant, and someone looks.
 `infra_failing` names the failing checks (and their job ids) whose job stopped downloading or installing, before its tests ran (kind()):
 the only failures a rerun may clear. `earlier_failures` lists the red jobs of the head's earlier run attempts, each
@@ -135,9 +135,10 @@ SENSITIVE = (
     "host/crates/computer/*",
 )
 # (workflow, job) of the checks waited for but whose failure holds no merge: the Claude review's model run, whose
-# accounts may have no usable token (docs/guides/after-code-change.md#the-reviewers). Its `post` job isn't one: a
-# review that answered but whose findings weren't posted still fails.
-ADVISORY = {("Claude review", "review")}
+# accounts may have no usable token (docs/guides/after-code-change.md#the-reviewers), and the iPhone's pictures on a
+# release, which only inform (docs/guides/ui-screenshots.md#in-ci). The review's `post` job isn't one: a review that
+# answered but whose findings weren't posted still fails.
+ADVISORY = {("Claude review", "review"), ("UI screenshots", "ios / pictures")}
 # Workflows that check a pull request's title and description, which change with no push: each run answers for the text
 # its event carried (a rerun too), so on one head the newest run's answer is the one that counts (superseded()).
 READS_TEXT = {"PR validation"}
@@ -645,8 +646,9 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
     # A rename counts by its old path too: moving a sensitive file away is a change to it.
     paths = [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
     touched = sensitive(paths)
-    # Without a run on the head, nothing a picture can show is left in the diff: the list of changed screens is an older head's.
-    pictured = any(r["name"] == "UI screenshots" for r in runs)
+    # Without a run on the head, nothing a picture can show is left in the diff: the list of changed screens is an older
+    # head's. A release only gathers changes whose own pull requests said why.
+    pictured = view["baseRefName"] != "main" and any(r["name"] == "UI screenshots" for r in runs)
     now = datetime.datetime.now(datetime.timezone.utc)
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
          "ci": checks, "failing": failing, "failing_jobs": failing_jobs(view["statusCheckRollup"], failing), "infra_failing": infra_failing(view["statusCheckRollup"], failing),

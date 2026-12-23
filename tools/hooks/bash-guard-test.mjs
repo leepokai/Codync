@@ -29,7 +29,7 @@ for (const bad of [
   'sudo pkill -f vite',
 ]) check(selfMatching(bad), `refuses: ${bad}`)
 for (const ok of [
-  'pkill -x "Codync Dev"',
+  'pkill -x my-test-worker',
   'pkill -f "[s]erve --port 19398"',
   'pgrep -fl vite',
   'node tools/stop-port.mjs 19398',
@@ -257,6 +257,22 @@ check(strayXcodeBuild(`${RUN} -- 'xcodebuild -scheme iOS build'`), 'no stray App
 // As Claude Code runs it: JSON on stdin, exit 2 and a message naming the fix.
 const hook = fileURLToPath(new URL('./bash-guard.mjs', import.meta.url))
 const call = (command) => spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' })
+for (const command of ['pkill -x "Codync Dev"', 'killall Codync', 'sudo /usr/bin/killall -9 Codync\\ Dev', 'kill $(pgrep -x Codync)', 'pgrep -x "Codync Dev" | xargs kill']) {
+  const result = call(command)
+  check(result.status === 2 && result.stderr.includes('stop-desktop.sh'), `names the desktop fix: ${command}`)
+}
+for (const command of ['echo ${(f)files}', 'files=(${(f)"$(git diff --name-only)"})', 'echo "$(ls x" | head)"', "echo 'oops"]) {
+  const result = call(command)
+  check(result.status === 2 && result.stderr.includes('Bash'), `asks for valid Bash: ${command}`)
+}
+for (const command of ['pgrep -x "Codync Dev"', 'killall CodyncHelper', 'echo "pkill Codync"', "echo '${(f)files}'", 'echo "$(ls x | head)"', "cat <<'EOF'\n${(f)files}\nEOF", 'git diff --name-only | while IFS= read -r f; do echo "$f"; done']) {
+  check(call(command).status === 0, `passes: ${command}`)
+}
+for (const command of [
+  `git commit -m "$(cat <<'EOF'\nfix: don't stop other copies\nEOF\n)"`,
+  `echo "$(echo ok # don't run anything else\n)"`,
+  `echo $'don\\'t'`,
+]) check(call(command).status === 0, `passes literal apostrophes: ${command}`)
 let r = call('pkill -f "serve --port 19398"')
 check(r.status === 2 && r.stderr.includes('stop-port.mjs'), `hook blocks with the fix: ${r.status} ${r.stderr}`)
 r = call('git commit --no-verify -m x')

@@ -73,11 +73,11 @@ impl Routines {
 
     /// The notice's stable ID deduplicates a crash after `SQLite` inserted it but before the run is settled.
     fn report(&self, hub: &Hub, run: &Run) -> Result<()> {
-        let Some(bot) = hub.store.bot(&run.bot_id)?.filter(|b| !b.deleted).map(|b| b.config) else {
+        if hub.store.bot(&run.bot_id)?.is_none_or(|b| b.deleted) {
             self.settle_run(&hub.store, &run.id)?;
             left_for_a_deleted_chat(hub);
             return Ok(());
-        };
+        }
         let alert = match Outcome::of(run) {
             Outcome::Replied(text) => Some((text, AlertKind::Done)),
             Outcome::Notice { text, style, alert } => {
@@ -90,7 +90,10 @@ impl Routines {
             Outcome::Silent => None,
         };
         self.settle_run(&hub.store, &run.id)?;
-        if let Some((text, kind)) = alert {
+        // The chat may have been muted or deleted while the notice and the acknowledgement were written.
+        if let Some((text, kind)) = alert
+            && let Some(bot) = hub.store.bot(&run.bot_id)?.filter(|b| !b.deleted).map(|b| b.config)
+        {
             crate::remote::push::notify(hub, &bot, None, &bot.name, &text, kind, AlertSource::Routine, None);
         }
         Ok(())

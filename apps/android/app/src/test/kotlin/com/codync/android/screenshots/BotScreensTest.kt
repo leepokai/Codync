@@ -26,7 +26,7 @@ class BotScreensTest : Screens() {
     @Test fun `new-menu`() = screen { tap("New") }
     @Test fun `new-bot`() = screen(1500) { tap("New"); tap("New bot") }
     @Test fun `new-group`() = screen { tap("New"); tap("New group chat") }
-    @Test fun `roster-menu`() = screen { hold("Relay") }
+    @Test fun `roster-menu`() = screen(menu = { hold("Relay") })
     @Test fun `bot-section`() = screen { hold("Relay"); tap("Move to section"); tap("New section…") }
     @Test fun `bot-editor`() = screen(1500) { hold("Relay"); tap("Edit profile") }
     @Test fun `edit-group`() = screen { hold("Ship room"); tap("Edit group") }

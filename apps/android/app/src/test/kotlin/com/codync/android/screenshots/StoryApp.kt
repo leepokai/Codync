@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalCursorBlinkEnabled
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -104,7 +105,7 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
             activity.setContent {
                 val state by accounts.state.collectAsStateWithLifecycle()
                 val states by accounts.computerStates.collectAsStateWithLifecycle()
-                CompositionLocalProvider(LocalNetworkImages provides images) {
+                CompositionLocalProvider(LocalNetworkImages provides images, LocalCursorBlinkEnabled provides false) {
                     CodyncTheme(dark = dark) { OverlayRoot { CodyncApp(state, states, accounts) } }
                 }
             }
@@ -242,13 +243,18 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
     /** What a node of the screen says, where it is, and whether it is chosen or on. */
     private data class Said(val words: String?, val place: Rect, val selected: Boolean?, val on: ToggleableState?)
 
-    /** Draws what shows now in both themes. */
-    fun picture(name: String) {
+    /**
+     * Draws what shows now in both themes. [menu] opens in each of them anew: the app doesn't repaint what lies behind an open
+     * long-press menu when the theme changes.
+     */
+    fun picture(name: String, menu: (StoryApp.() -> Unit)?) {
         for (theme in listOf("light", "dark")) {
             dark = theme == "dark"
             settle()
+            menu?.invoke(this)
             val image = compose.onRoot().captureToImage().asAndroidBitmap()
             File(OUT, theme).apply { mkdirs() }.resolve("$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            if (menu != null) back()
         }
     }
 
@@ -270,7 +276,7 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         const val QUIET_STEPS = 3
         const val OFFLINE_GRACE = 3
         /** A Pixel 7's bars, in dp. */
-        const val STATUS_BAR = 48
+        const val STATUS_BAR = 52
         const val GESTURE_BAR = 24
         val OUT: String = requireNotNull(System.getProperty("codync.uiScreenshots"))
     }

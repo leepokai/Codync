@@ -42,7 +42,7 @@ class ChatScreensTest : Screens() {
     @Test fun `chat-mention-menu`() = screen { chat("ship"); type("@") }
     @Test fun `model-panel`() = screen { chat("atlas"); tap("Model") }
     @Test fun `model-compaction`() = screen { chat("pacer"); tap("Model") }
-    @Test fun `message-menu`() = screen { chat("relay"); hold(REPLY) }
+    @Test fun `message-menu`() = screen(menu = { hold(REPLY) }) { chat("relay") }
     @Test fun `select-text`() = screen { chat("relay"); hold(REPLY); tap("Select Text") }
     @Test fun `chat-reply`() = screen { chat("relay"); hold(REPLY); tap("Reply") }
     @Test fun rewind() = screen { chat("relay"); hold("Draft the release notes for 1.4 too."); tap("Rewind to here") }

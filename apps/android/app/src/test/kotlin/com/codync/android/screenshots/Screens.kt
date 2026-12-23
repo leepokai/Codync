@@ -31,14 +31,16 @@ abstract class Screens {
     @Before fun open() { app = StoryApp(compose) }
     @After fun close() = app.close()
 
-    /** Draws what [open] leads to, on a phone [height] dp tall: taller than a real one where the page is longer. [twist] is what each
-     *  computer's story tells differently here. */
+    /**
+     * Draws what [open] leads to, and then [menu], on a phone [height] dp tall: taller than a real one where the page is longer.
+     * [twist] is what each computer's story tells differently here.
+     */
     internal fun screen(height: Int = PHONE, paired: Boolean = true, account: (AccountContext) -> AccountContext = { it },
-        twist: StoryComputer.() -> Unit = {}, open: StoryApp.() -> Unit = {}) {
+        twist: StoryComputer.() -> Unit = {}, menu: (StoryApp.() -> Unit)? = null, open: StoryApp.() -> Unit = {}) {
         app.computers.forEach { it.twist() }
         app.start(height, paired, account)
         app.open()
-        app.picture(test.methodName)
+        app.picture(test.methodName, menu)
     }
 
     internal fun StoryApp.chat(bot: String) {

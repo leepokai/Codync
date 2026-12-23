@@ -12,6 +12,7 @@ improvements" line. Delete old sections.
 ### zh-Hant
 - Bot 可以在你的其他電腦上工作，資料夾由你選。
 - 新增「沙盒」（Beta）：限制 Bot 能改的檔案和能連的網路。
+- thread 中待回答的選擇卡片會留在最下方。
 - 推播預設改成「Important」；原本選「All」的請重新選。
 - Bot 和 thread 的往來統一成一顆膠囊，點一下看完整段對話。
 - 「+」選單新增「相機」。
@@ -19,13 +20,14 @@ improvements" line. Delete old sections.
 - 更新 Mac 或 Linux 電腦時，不用再等每個工作中的 Bot。
 - 修正多個閃退，減少記憶體用量，改善網路較慢時的載入和語音輸入。
 ### en-US
-- Bots can work on your other computers, in folders you pick.
+- Pick folders for bots on your other computers.
 - Sandbox (Beta) limits the files a bot can change and its network.
 - Notifications default to Important. If you used All, pick it again.
+- Pending choices stay last in threads.
 - Bot and thread conversations show as one capsule. Tap to read.
 - Camera in the + menu.
 - Compact while idle sums up long chats to save usage.
-- Updating a Mac or Linux computer no longer waits for every bot.
+- Mac/Linux updates can run while bots work.
 - Fewer crashes, less memory, better slow networks and voice.
 
 ## 2.64.3

@@ -12,6 +12,7 @@ tools/asc-submit.py reads the released version's section; a version without one 
 ### zh-Hant
 - Bot 可以在你的其他電腦上工作：在 Bot 詳細資料的「電腦」頁打開同一網路裡的電腦，選好資料夾，再決定要給「檔案」、「Shell」或「使用電腦」。在那台電腦上按「允許」後生效；新 thread 也能選那台電腦上的資料夾。
 - Bot 設定新增「沙盒」（Beta，預設關閉）：Bot 只能改自己的資料夾、專案和你加的資料夾，看不到你的憑證；網路也能限制成允許清單。
+- thread 中待回答的選擇卡片會留在最下方。
 - 推播預設改成「Important」：Bot 回你、做完工作，以及需要你處理時會響，thread 的回覆安靜送達。原本是「All」的電腦也會變成「Important」，想要每則都響，請在「管理電腦」重新選「All」。
 - Bot 和 thread 之間的往來統一成一顆膠囊，寫明對方是誰、目前進度和結論；點開就能依序看對話，每則訊息都標明是哪個 thread 說的。
 - 移除「完整對話」頁；想看 Bot 做了哪些步驟，請到「設定」的「對話」打開「顯示思考細節」，在它工作時點狀態那行。
@@ -33,6 +34,7 @@ tools/asc-submit.py reads the released version's section; a version without one 
 - Bots can work on your other computers: on the Computer page of a bot's details, turn on a computer in the same network, pick its folders, then choose Files, Shell or Use the computer. It takes effect once someone taps Allow on that computer. New threads can work in its folders too.
 - A bot's settings have a Sandbox (Beta, off by default): the bot can change only its own folder, its projects and the folders you add, and can't see your credentials. You can limit its network to an allowlist too.
 - Push notifications now default to Important: a bot's replies, finished work and anything that needs you make a sound, and thread replies arrive silently. Computers set to All move to Important too; to hear everything, pick All again in Manage computers.
+- Pending choices stay last in threads.
 - Talk between bots and threads shows as one capsule: who it is with, how it stands and what they settled on. Tap to see the conversation in order, with the thread named on each message.
 - The Full conversation page is gone. To follow a bot's steps, turn on Show thinking details in Settings, under Chat, then tap its status while it works.
 - When a bot switches to another agent, the chat names both, says why and shows when usage resets. Model labels now include the effort, such as Opus · High.

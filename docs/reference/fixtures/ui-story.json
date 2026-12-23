@@ -9228,13 +9228,13 @@
       "artifactId": "pace-report"
      },
      "result": {
-      "data": "PCFkb2N0eXBlIGh0bWw+PHRpdGxlPldlZWtseSBwYWNlIHJlcG9ydDwvdGl0bGU+PGJvZHkgc3R5bGU9Im1hcmdpbjowO2ZvbnQ6MTZweCBzYW5zLXNlcmlmO2JhY2tncm91bmQ6I2ZmZjtjb2xvcjojMTExIj48bWFpbiBzdHlsZT0icGFkZGluZzozMnB4Ij48aDEgc3R5bGU9Im1hcmdpbjowIDAgMTJweDtmb250LXNpemU6MjhweCI+V2Vla2x5IHBhY2UgcmVwb3J0PC9oMT48cD40Mi4xIGttIGluIHdlZWsgMjMsIDM4LjYga20gaW4gd2VlayAyNC48L3A+PGRpdiBzdHlsZT0iZGlzcGxheTpmbGV4O2dhcDoxMnB4O2FsaWduLWl0ZW1zOmZsZXgtZW5kO2hlaWdodDoxMjBweCI+PGkgc3R5bGU9ImJhY2tncm91bmQ6IzJmNmZlZDt3aWR0aDo0OHB4O2hlaWdodDo5MHB4Ij48L2k+PGkgc3R5bGU9ImJhY2tncm91bmQ6IzJmNmZlZDt3aWR0aDo0OHB4O2hlaWdodDoxMTJweCI+PC9pPjxpIHN0eWxlPSJiYWNrZ3JvdW5kOiMyZjZmZWQ7d2lkdGg6NDhweDtoZWlnaHQ6MTAwcHgiPjwvaT48L2Rpdj48L21haW4+PC9ib2R5Pg==",
-      "size": 520,
+      "data": "PCFkb2N0eXBlIGh0bWw+PHRpdGxlPldlZWtseSBwYWNlIHJlcG9ydDwvdGl0bGU+PGJvZHkgc3R5bGU9Im1hcmdpbjowO2ZvbnQ6MTZweCBzYW5zLXNlcmlmO2NvbG9yLXNjaGVtZTpsaWdodCBkYXJrO2JhY2tncm91bmQ6Q2FudmFzO2NvbG9yOkNhbnZhc1RleHQiPjxtYWluIHN0eWxlPSJwYWRkaW5nOjMycHgiPjxoMSBzdHlsZT0ibWFyZ2luOjAgMCAxMnB4O2ZvbnQtc2l6ZToyOHB4Ij5XZWVrbHkgcGFjZSByZXBvcnQ8L2gxPjxwPjQyLjEga20gaW4gd2VlayAyMywgMzguNiBrbSBpbiB3ZWVrIDI0LjwvcD48ZGl2IHN0eWxlPSJkaXNwbGF5OmZsZXg7Z2FwOjEycHg7YWxpZ24taXRlbXM6ZmxleC1lbmQ7aGVpZ2h0OjEyMHB4Ij48aSBzdHlsZT0iYmFja2dyb3VuZDojMmY2ZmVkO3dpZHRoOjQ4cHg7aGVpZ2h0OjkwcHgiPjwvaT48aSBzdHlsZT0iYmFja2dyb3VuZDojMmY2ZmVkO3dpZHRoOjQ4cHg7aGVpZ2h0OjExMnB4Ij48L2k+PGkgc3R5bGU9ImJhY2tncm91bmQ6IzJmNmZlZDt3aWR0aDo0OHB4O2hlaWdodDoxMDBweCI+PC9pPjwvZGl2PjwvbWFpbj48L2JvZHk+",
+      "size": 552,
       "artifact": {
        "id": "pace-report",
        "botId": "atlas",
        "title": "Weekly pace report",
-       "size": 520,
+       "size": 552,
        "sha256": "033eef621bc0ef3d8c163e08d008841d7e0f51235b261b0f2f3f6e8ab0bfbec9",
        "createdAt": 1781686560000,
        "updatedAt": 1781686560000

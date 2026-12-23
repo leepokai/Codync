@@ -258,6 +258,7 @@ impl Actor {
             if let Some(mut e) = self.hub.store.entry(id).filter(|e| e.kind == EntryKind::User.as_str()) {
                 e.data["status"] = json!(crate::chat::team::RequestStatus::Sent);
                 self.hub.set_entry(id, &e.data);
+                self.answer_heard(&e);
             }
         }
         self.lane = lane.clone();

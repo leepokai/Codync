@@ -760,7 +760,7 @@ pub fn context_compaction_failed(hub: &Hub, agent: &str, reason: CompactionFailu
     capture(hub, Event::ContextCompactionFailed, p.as_object().cloned().unwrap_or_default());
 }
 
-/// What became of a queued message the user had handled now (`message_steered`).
+/// What became of a queued message handled before its turn (`message_steered`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Steer {
@@ -778,10 +778,24 @@ pub enum Steer {
     Held,
 }
 
-/// `message_steered`: the agent and what became of the message.
-pub fn message_steered(hub: &Hub, agent: &str, how: Steer) {
-    let p = json!({"agent": agent, "how": how});
+/// `message_steered`: the agent and what became of the message. `answer`: it answers a choice card, which goes to the
+/// running turn by itself.
+pub fn message_steered(hub: &Hub, agent: &str, how: Steer, answer: bool) {
+    let p = json!({"agent": agent, "how": how, "answer": answer});
     capture(hub, Event::MessageSteered, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `decision_answer_waited`: the answer to a choice card has its turn (`chat`: in a bot's chat or a thread) after it
+/// waited `seconds` behind another, and `why` that one didn't take it. Before 2.65.0 no running turn was handed one.
+pub fn decision_answer_waited(
+    hub: &Hub,
+    agent: &str,
+    chat: &str,
+    why: crate::chat::decision::AnswerWait,
+    seconds: i64,
+) {
+    let p = json!({"agent": agent, "chat": chat, "why": why, "seconds": seconds});
+    capture(hub, Event::DecisionAnswerWaited, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `stop_crossed_message`: a Stop came while a message the chat already showed was still on its way to the bot, and

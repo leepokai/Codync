@@ -21,6 +21,8 @@ Source review, a passing build, local integration tests and production acceptanc
 | Work on the macOS, Linux and Windows desktop app (Electron) | [Desktop app](architecture/desktop-app.md), [desktop styles](guides/desktop-styles.md) |
 | Build, install, restart and run checks | [Development](guides/development.md), [Codync Dev beside production](guides/dev-app.md), [build cache for new worktrees](guides/build-cache.md), [Xcode build cache](guides/xcode-build-cache.md) |
 | Make, review, test and land a code change | [After code change](guides/after-code-change.md), [pull request loops](guides/pr-loops.md), [into dev](guides/clean-code.md#into-dev-through-a-pull-request), [test stack](guides/test-stack.md) |
+| Work beside other agents, brief one, commit, open a pull request, answer someone else's | [Several agents share `dev`](guides/working-together.md), [issue and PR review](guides/issue-pr-review.md) |
+| Bump the version, or ship a change | [Versioning](guides/versioning.md), [GitHub releases](guides/development.md#github-releases) |
 | Add or change interface text in any language | [Interface languages](guides/localization.md) |
 | Write or refactor code in any module | [Clean code](guides/clean-code.md), [host logging levels](guides/logging.md) |
 | Change something users see or do (keep the codync.dev manual current) | [User docs](guides/user-docs.md) |
@@ -166,7 +168,7 @@ docs/
 └── screenshots/               # Existing README images (frozen: new README and doc figures go in images/; review evidence goes in the PR description)
 ```
 
-Service-local entry points remain in [cloud/README.md](../cloud/README.md) and [relay/README.md](../relay/README.md). Repository-wide development rules are in [AGENTS.md](../AGENTS.md), the one file both Codex and Claude Code read; the repository has no `CLAUDE.md`.
+Service-local entry points remain in [cloud/README.md](../cloud/README.md) and [relay/README.md](../relay/README.md). Development rules are in [AGENTS.md](../AGENTS.md), which both Codex and Claude Code read, and in the `AGENTS.md` of `host/`, `apps/`, `cloud/` and `web/` for that part; the repository has no `CLAUDE.md`.
 
 ## Maintaining these docs
 

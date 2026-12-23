@@ -28,6 +28,8 @@ pub(super) struct Built {
     pub(super) texts: Vec<(usize, usize)>,
     /// Drawn on a task's thread page, which has no trace pane: a card leaves out the `t` that shows more there.
     pub(super) thread: bool,
+    /// What `S` sends now on this page (`App::next_out`): a card whose answer waits names the key when it is that one.
+    pub(super) sends_now: Option<String>,
 }
 
 struct TurnInfo {
@@ -99,7 +101,7 @@ pub(super) fn name_style(color: &str) -> Style {
 
 pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
     let t = theme();
-    let mut out = Built::default();
+    let mut out = Built { sends_now: app.next_out(&b.id).map(|e| e.id.clone()), ..Built::default() };
     let entries = app.chat(&b.id);
     let info = turn_info(&entries);
     if entries.is_empty() {
@@ -203,9 +205,15 @@ fn group_task_text(e: &Entry) -> Option<String> {
 }
 
 /// What a thread put in `b`'s chat (a card, a file, an artifact, a sign-in), drawn as the chat draws it, for the
-/// thread's own transcript.
-pub(super) fn shared_entry_lines(app: &App, b: &Bot, e: &Entry, width: usize) -> Vec<Line<'static>> {
-    let mut out = Built { thread: true, ..Built::default() };
+/// thread's own transcript. `sends_now`: what `S` sends there (`App::next_out_of`).
+pub(super) fn shared_entry_lines(
+    app: &App,
+    b: &Bot,
+    e: &Entry,
+    sends_now: Option<&str>,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let mut out = Built { thread: true, sends_now: sends_now.map(str::to_owned), ..Built::default() };
     entry_lines(&mut out, app, b, e, &HashMap::new(), width);
     out.lines
 }

@@ -23,6 +23,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Cursor 不肯在沒信任過的資料夾啟動時，聊天會跳卡片問你；按「信任」才用 --trust 重啟並重送，之後不再問。
 - 「網路」頁也列出預設規則，改過的會寫出原本的預設。
 - 「+」→「相機」直接在訊息框拍照並附加到訊息。
+- Bot 還在忙時回答選項卡，Claude、Codex 和 omp 會馬上讀到；其他代理會在卡片上說明這一輪結束後讀到，也可以按「立即送出」。按下的選項不再像一則排隊中的訊息。
 - 沒送出的訊息點「再試一次」就重送；要刪除請長按。
 - 開過很多長對話後，App 佔用的記憶體大幅減少。
 - 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
@@ -57,6 +58,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Cursor asks on a card before trusting a new folder.
 - Network lists the default rules.
 - + → Camera takes a photo in the message box.
+- Answer a choice card while the bot works: Claude, Codex and omp read it right away. With other agents the card says it is read once this turn ends, with Send now on it. The option you pressed no longer sits in the queue as a message.
 - A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
 - The app uses far less memory after you open many long chats.
 - Very long model lists load instead of timing out.

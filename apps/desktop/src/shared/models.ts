@@ -762,7 +762,7 @@ export interface EntryData {
   final?: boolean
   /** user: queued | sent | cancelled | failed · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired */
   status?: string
-  /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`withoutRemoved`). */
+  /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`isShown`). */
   removed?: boolean
   /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
   steering?: boolean
@@ -800,6 +800,9 @@ export interface EntryData {
   recommended?: number | null
   /** decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too. */
   ownWords?: boolean
+  /** decision: answered, but the agent hasn't read the answer yet: why (the host's word for it; the card only says that it
+   * waits). */
+  answerWaits?: string
   /** decision: the bot's chat answered a thread's card for the user, on their word in their message `message`. */
   forUser?: { message?: string }
   /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
@@ -878,16 +881,27 @@ export interface Entry {
   updatedAt: number
 }
 
+/** A message of the user's waiting behind the bot's work: the computer hasn't given it to the agent yet. */
+export function isQueued(e: Entry): boolean {
+  return e.kind === 'user' && e.data.status === 'queued'
+}
+
+/** Whether the views list `e`: not a message taken back (`unqueue`), nor an option pressed on a choice card that the
+ *  agent hasn't read yet, which only its card shows (`answerWaits`). */
+export function isShown(e: Entry): boolean {
+  return !e.data.removed && !(isQueued(e) && e.data.from === 'decision')
+}
+
 const shownOf = new WeakMap<Entry[], Entry[]>()
 
 /**
- * `list` as the views read it, without the messages taken back (`unqueue`): the store keeps those for its rev guard
- * against a late response. One array per list, because the chat's memos depend on its identity.
+ * `list` as the views read it (`isShown`): the store keeps the rest, for its rev guard against a late response. One array
+ * per list, because the chat's memos depend on its identity.
  */
-export function withoutRemoved(list: Entry[]): Entry[] {
+export function shownEntries(list: Entry[]): Entry[] {
   let shown = shownOf.get(list)
   if (!shown) {
-    shown = list.filter((e) => !e.data.removed)
+    shown = list.filter(isShown)
     shownOf.set(list, shown)
   }
   return shown

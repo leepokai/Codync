@@ -3,6 +3,7 @@
 use super::cmd::Refresh;
 use super::decisions::Picked;
 use super::opened_servers;
+use super::steer::Otherwise;
 use super::tools_change::{self, Apply, Change as ToolsChange};
 use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, Queued, RESUME_PROMPT, Seg, StartedBy};
 use crate::agent::fallback::carry::Change;
@@ -56,10 +57,11 @@ impl Actor {
                 if !self.try_decision_message(&lane, &entry_id, &mut text) {
                     // A message is a new input to the rebase: one tried on the old ones may run before it.
                     self.rebase_input();
-                    self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
+                    self.enqueue(Queued::User { lane, entry_id: entry_id.clone(), text }, done_tx).await;
+                    self.hand_answer_over(entry_id).await;
                 }
             }
-            Cmd::Steer { entry_id } => self.steer(entry_id).await,
+            Cmd::Steer { entry_id } => self.steer(entry_id, Otherwise::StopTurn).await,
             Cmd::Steered { entry_id, outcome } => self.steer_answered(&entry_id, &outcome, done_tx).await,
             Cmd::Unqueue { entry_id } => self.unqueue(&entry_id),
             Cmd::Recall { entry_id, ask, reply } => {
@@ -398,9 +400,8 @@ impl Actor {
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
                 Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
                 Queued::User { entry_id, .. } => {
-                    if let Some(mut e) = self.hub.store.entry(&entry_id) {
-                        e.data["status"] = "cancelled".into();
-                        self.hub.set_entry(&entry_id, &e.data);
+                    if let Some(message) = self.hub.store.entry(&entry_id) {
+                        self.cancel_waiting(message);
                     }
                 }
                 _ => {}
@@ -431,9 +432,8 @@ impl Actor {
     /// Cancels the user's messages up to `seen` that the chat shows as queued while this actor doesn't have them yet
     /// (`chat::messages` saves a message, then hands it over): Stop came in between, and they would run after it.
     fn stop_on_the_way(&self, seen: i64) {
-        for mut message in self.hub.store.queued_until(&self.cfg.id, seen) {
-            message.data["status"] = "cancelled".into();
-            self.hub.set_entry(&message.id, &message.data);
+        for message in self.hub.store.queued_until(&self.cfg.id, seen) {
+            self.cancel_waiting(message);
             crate::analytics::stop_crossed_message(&self.hub, &self.cfg.backend);
         }
     }

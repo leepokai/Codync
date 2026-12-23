@@ -23,7 +23,7 @@ follows; `LOST`: the same, the workflow lost (gone without an end); `JOIN`: the 
 turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command; `SHELL:<name>` reports another background command (`npm test`) that ends once `release-<name>` is there, after which the agent begins a turn by itself that reports (with `STOP`: it is stopped, and no such turn follows; `WOKEN:<name>`: that turn goes on until `release-<name>` is there); with `LATE` the server listens only once `release-serve` is there. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
 `CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
-A thread's question (`ask_chat`, each `CHATQ:` in a brief) the bot's side session answers with its reply,
+A thread's question (`ask_chat`, each `CHATQ:` in a brief, or in the words that joined its turn, once its `HOLD` ends) the bot's side session answers with its reply,
 `Chat: <the question>`, submitted as its conclusion too unless `UNSUBMITTED` is in it; `QUIET` in it: it passes, so no answer comes; `DECIDE`: it tries `request_decision` first
 (logged to `chat_decision.jsonl`) and answers that only the user can decide.
 The watchdog's turn in the chat answers `Watchdog: <why the task looks stuck>`, or `(pass)` for a task whose title
@@ -396,6 +396,8 @@ def work(text, session):
             hold("HOLD:" + later.group(1))
     ask_permission(session, brief, notes)
     hold(brief)
+    for asked in re.findall(r"CHATQ:([^;]+);", " ".join(joined)):
+        chat_tool("send_message", {"to": "coordinator", "text": asked})
     if "REMEMBER" in brief:
         arguments = {"file": "MEMORY.md", "append": "- Works at night"}
         notes.append(said(server_tool("memory", "edit_memory", arguments), "Remembered: ")[:40])

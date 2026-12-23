@@ -3424,6 +3424,25 @@ async fn what_a_side_submits_reaches_its_chat_while_the_thread_works_on_and_once
     assert_eq!(concluded(&host, working["thread"].as_str().unwrap()).await, Vec::<Value>::new(), "it had the answer");
 }
 
+/// What went home early ends nothing between the thread and its bot's side: the thread's next question reaches the same
+/// session, which knows what it answered before.
+#[tokio::test]
+async fn a_threads_next_question_reaches_the_side_that_answered_the_last_one() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
+    host.reply(&bot, "ADD Ships|CHATQ:which branch?;HOLD:ships").await;
+    let working = task(&host, &bot, "Ships", "working").await;
+    said_in_chat(&host, &bot, "Chat: which branch?").await;
+
+    let sent = tell(&host, &bot, &working, "CHATQ:which tag?;").await;
+    host.call("steer", json!({"botId": bot, "taskId": working["id"], "entryId": sent["entry"]["id"]})).await;
+    thread_status(&host, &bot, &working, &sent["entry"]["id"], "sent").await;
+    release(&host, &bot, "ships");
+    said_in_chat(&host, &bot, "Relayed: Heard Chat: which tag?").await;
+    let session = |words| question_session(&host, &bot, words).expect("the question's turn");
+    assert_eq!(session("which tag?"), session("which branch?"), "one exchange while the thread works");
+}
+
 /// A side that submits nothing doesn't wake its chat: what it said there goes nowhere before the thread's report.
 #[tokio::test]
 async fn a_side_that_submits_nothing_leaves_its_chat_alone_until_the_report() {

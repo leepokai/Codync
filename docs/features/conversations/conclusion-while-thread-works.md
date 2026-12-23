@@ -11,6 +11,8 @@ waited for the report. The rest is as for every [conclusion](../conversations.md
   `waited_for_report: true` when it came home only with the report.
 - **Once.** The thread's report doesn't bring it again, nor does its stop or a host restart. What the side submits in a
   later turn is a new conclusion.
+- **The exchange goes on.** The thread's next question, and its report, reach the same side session, which knows what it
+  answered before. The exchange ends as the thread's work does (`Delivery::Ahead`).
 - **Only the bot's chat gets it.** The thread's answers went to it already.
 - **What wasn't submitted waits for the report.** A side that submits nothing doesn't wake its chat.
 

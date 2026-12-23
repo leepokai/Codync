@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AutosavedDraft } from '@shared/autosaved-draft'
 import { rebase } from '@shared/draft-rebase'
 import { AUTO_MODE } from '@shared/agent-mode'
 import { draftOf, type Bot, type BotDraft } from '@shared/models'
 import { AVATAR_COLORS, AVATAR_SHAPES } from '../../lib/theme'
 import type { BotStore } from '../../store/bot-store'
+import { analytics } from '../../store/analytics'
 
 /** An installed connector (host `connectors`). */
 export interface InstalledConnector {
@@ -95,6 +97,64 @@ export function useFollowSaved(bot: Bot | undefined, change: (update: (d: BotDra
     const [base, fresh] = [JSON.parse(old) as BotDraft, JSON.parse(saved) as BotDraft]
     if (base.id === fresh.id) change((d) => rebase(d, base, fresh))
   }, [saved])
+}
+
+/** A bot's draft in a form that saves it a moment after each change, and what the last save said. */
+export function useAutosavedDraft(store: BotStore, botId: string) {
+  const form = useRef<AutosavedDraft | null>(null)
+  const saving = useRef<Promise<void> | null>(null)
+  const [draft, setDraft] = useState<BotDraft | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const show = useCallback(() => setDraft(form.current?.draft ?? null), [])
+  const change = useCallback((update: (d: BotDraft) => BotDraft) => {
+    if (!form.current) return
+    form.current.draft = update(form.current.draft)
+    show()
+  }, [show])
+
+  // Only a different bot reloads the form; a change made elsewhere moves the fields not edited here.
+  useEffect(() => {
+    const bot = store.bots.get(botId)
+    form.current = bot ? new AutosavedDraft(draftOf(bot), () => analytics.track({ event: 'settings_undo_preserved' })) : null
+    show()
+  }, [botId])
+  const bot = store.bots.get(botId)
+  const saved = bot ? JSON.stringify(draftOf(bot)) : null
+  useEffect(() => {
+    if (!saved || !form.current) return
+    form.current.follow(JSON.parse(saved) as BotDraft)
+    show()
+  }, [saved])
+
+  useEffect(() => {
+    const edited = form.current
+    if (!edited) return
+    const save = async () => {
+      // One at a time, each weighed against what the last one left: an edit undone while its save was out goes out next.
+      while (saving.current) await saving.current
+      const bot = store.bots.get(botId)
+      const next = bot && isValid(edited.draft) ? edited.send(draftOf(bot)) : null
+      if (!bot || !next) return
+      saving.current = store
+        .save(normalized(next, bot))
+        .then((b) => {
+          edited.landed(draftOf(b))
+          setError(null)
+        })
+        .catch((e: unknown) => {
+          edited.landed(null)
+          setError(errorText(e))
+        })
+        .finally(() => {
+          saving.current = null
+          if (form.current === edited) show()
+        })
+    }
+    const timer = setTimeout(() => void save(), 600)
+    return () => clearTimeout(timer)
+  }, [draft])
+
+  return { draft, change, error }
 }
 
 export const lastPathComponent = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path

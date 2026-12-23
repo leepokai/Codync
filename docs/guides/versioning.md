@@ -22,7 +22,7 @@ Each side names the oldest version of the other it works with (`minApp` in the h
 
 `tools/bump-version.py patch|minor|X.Y.Z` (it checks every place agrees, then sets them all), commit only its files as `build: bump version to X.Y.Z`. Never touch `CURRENT_PROJECT_VERSION` (Xcode Cloud sets the iOS build number).
 
-When a phone app changes, also write that version's section in its notes (zh-Hant + en-US, what that app's users notice; sections of `dev`-only bumps move to the version that ships): `apps/ios/WhatsNew.md` becomes the App Store "What's New", `apps/android/WhatsNew.md` the Google Play release notes. A whole release has 4000 characters per language on the App Store and 500 on Google Play, and longer notes fail the release PR: keep a change to one short bullet ([store notes](development.md#store-notes)). Only when the user calls a change important (重要, announce it), also add its in-app [What's new announcement](../features/whats-new.md#announcing-a-release); other releases show nothing.
+When a phone app changes, its users' notes (zh-Hant + en-US) go under *What's New* in the PR's description, never in a `WhatsNew.md`: the release branch writes the version's section from them (sections of `dev`-only bumps move to the version that ships). `apps/ios/WhatsNew.md` becomes the App Store "What's New", `apps/android/WhatsNew.md` the Google Play release notes: [store notes](development.md#store-notes). A whole release has 4000 characters per language on the App Store and 500 on Google Play, so keep a change to one short bullet. Only when the user calls a change important (重要, announce it), also add its in-app [What's new announcement](../features/whats-new.md#announcing-a-release); other releases show nothing.
 
 ## Releasing
 

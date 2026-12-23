@@ -183,7 +183,7 @@ last non-blank line is `(pass)` or ends a sentence with it, as in "Doesn't quali
 the run's steps. A status line such as "- lint (pass)" is still a report and is posted.
 Replying to a run's result goes to the bot's main session, with the result quoted. A test run can run a paused routine. Pausing or
 deleting cancels pending runs; work already running can finish. Deleting a bot
-cancels its pending work. Missed intervals coalesce rather than replaying a backlog.
+cancels its pending work and drops any outcome still to be reported in its chat, without an alert. Missed intervals coalesce rather than replaying a backlog.
 
 Pending runs survive a restart. A run is claimed only when a thread takes it, using the latest saved instruction. A run in the box that a restart cut off goes on in
 its thread: on macOS and Linux, after a host stop that isn't a crash, in the same agent, which kept working through it
@@ -265,7 +265,10 @@ session setup short, an agent that can reopen sessions is stopped too, so a sess
 still opening can't stay open unknown to the host; one that can't keeps running with the
 sessions it has. A run's outcome is
 saved before it is reported, and a failure notice has a stable transcript ID, so a
-restart never reports it twice. Failed reporting retries without rerunning the agent.
+restart never reports it twice. Reporting that fails is tried again every second without rerunning the agent
+(`routines/report.rs`), each run by itself, so one that can't be reported never holds up the others; the log and
+`routine_report_failed` get it once, as it starts failing. A run still to be reported in a chat that is deleted is
+settled with nothing posted, also one a host before 2.65.0 left behind (at the next start).
 The latest 1000 terminal runs are retained globally, plus active, unpublished and retryable runs;
 the panel returns the latest 200 runs per bot. Deduplication lasts while the
 corresponding run record is retained.
@@ -370,7 +373,9 @@ session recovery, hung-agent timeout, recurring work after failure, single-host
 ownership, silent completion (a reply that ends with `(pass)`), and the advertised routine MCP server (including key
 rotation). `host/tests/routine_retry_e2e.rs` checks a webhook run that failed before
 acting waiting 1 minute with its event (and running at once on a test run), and one
-that acted waiting for `retryRoutineRun`, which reuses the event once.
+that acted waiting for `retryRoutineRun`, which reuses the event once. It also checks that an outcome owed to a deleted
+chat is settled (by the delete, or at the next start) and that a notice the database refuses is posted later, while
+other chats get theirs.
 `host/tests/routine_unread_e2e.rs` checks that a routine result counts one unread in the
 chat, that `markRead` clears it once the run has released its session, and that a
 follow-up reply counts once again when it is final. `host/tests/agent_resources_e2e.rs`

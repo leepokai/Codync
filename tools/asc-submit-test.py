@@ -79,6 +79,21 @@ assert store_release.fit("- a\n" + "x" * 3996, "iPhone", "en-US") == "- a\n" + "
 assert store_release.fit("- a\n" + "x" * 3997, "iPhone", "en-US") == "- a"
 print("ok")
 
+# The bullets a release branch writes its sections from, and the check that keeps PRs into dev out of those sections.
+assert store_release.bullets(prs, {"a", "b", "c"}) == (
+    "## iPhone\n### zh-Hant\n- 例行任務改用同一個表單\n\n## iPhone\n### en-US\n- Routines use one form\n\n"
+    "## Android\n### zh-Hant\n- 通知改經由 Firebase 送達\n\n## Android\n### en-US\n- Notifications arrive through Firebase")
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp)
+    ios, android = root / "ios.md", root / "android.md"
+    ios.write_text("<!-- new words -->\n## 1.0.0\n### en-US\n- One\n")
+    android.write_text("## 1.0.0\n### en-US\n- One\n- Two\n")
+    with mock.patch.object(store_release, "ROOT", root), \
+            mock.patch.object(store_release, "NOTES", {"iPhone": ios, "Android": android}), \
+            mock.patch.object(store_release, "git", lambda *args: "<!-- old words -->\n\n## 1.0.0\n### en-US\n- One"):
+        assert store_release.written("HEAD^1") == ["android.md"]  # only the comment differs in the other
+print("ok")
+
 # The App Store rejects emoji: v2.19.2's ❤️ and 🎉 failed the submission after 2.19.1 was pulled back.
 # A bullet that repeats another once they're gone is dropped.
 assert asc.app_store_text("- Bots react with a ❤️ or a 🎉") == "- Bots react with a  or a"

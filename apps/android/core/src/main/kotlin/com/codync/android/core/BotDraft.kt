@@ -166,13 +166,14 @@ data class BotDraft(
     /**
      * This draft with each field it hasn't changed from [base] (the bot as the form loaded it) taken from [fresh] (the
      * bot as the host has it now), so saving the form keeps a change made elsewhere: a bot that manages the team,
-     * another device.
+     * another device. A field that differs in [sent] (the draft a save on the way carries) was edited here too, even when
+     * it's back at [base] by now.
      */
-    fun rebased(base: BotDraft, fresh: BotDraft): BotDraft {
-        val (mine, old, new) = listOf(this, base, fresh).map { WireJson.encodeToJsonElement(it).jsonObject }
-        val merged: BotDraft = WireJson.decodeFromJsonElement(JsonObject(mine.mapValues { (key, value) -> if (value == old[key]) new.getValue(key) else value }))
+    fun rebased(base: BotDraft, fresh: BotDraft, sent: BotDraft = base): BotDraft {
+        val (mine, old, new, out) = listOf(this, base, fresh, sent).map { WireJson.encodeToJsonElement(it).jsonObject }
+        val merged: BotDraft = WireJson.decodeFromJsonElement(JsonObject(mine.mapValues { (key, value) -> if (value == old[key] && out[key] == old[key]) new.getValue(key) else value }))
         // Limits one at a time: one changed here keeps one changed elsewhere.
-        return merged.copy(limits = rebasedLimits(limits, base.limits, fresh.limits))
+        return merged.copy(limits = rebasedLimits(limits, base.limits, fresh.limits, sent.limits))
     }
 
     companion object {

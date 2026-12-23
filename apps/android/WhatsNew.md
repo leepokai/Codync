@@ -1,11 +1,12 @@
 <!--
-Google Play release notes for the Android app. Write it in the change that bumps the version:
-a `## <version>` section with one `### <locale>` per Play language (zh-Hant, published as zh-TW;
-en-US), listing what Android users notice, each under Play's 500 characters. Keep what they notice
-most and fold small fixes into the last line: a release PR into main with a longer one fails
-(tools/store_release.py). tools/play-submit.py reads the released version's section; a version
-without one gets the PRs' "What's New: Android" bullets, else a generic "Bug fixes and
-improvements" line. Delete old sections.
+Google Play release notes for the Android app. Only the release branch writes it, from the "What's
+New: Android" bullets in the merged pull requests' descriptions; a pull request into dev that
+changes a section fails (docs/guides/development.md#store-notes). A `## <version>` section has one
+`### <locale>` per Play language (zh-Hant, published as zh-TW; en-US), listing what Android users
+notice, each under Play's 500 characters. Keep what they notice most and fold small fixes into the
+last line: a release pull request with a longer one fails (tools/store_release.py).
+tools/play-submit.py reads the released version's section; a version without one gets the bullets
+as they are, else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
 ## 2.65.0

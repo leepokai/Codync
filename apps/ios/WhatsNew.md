@@ -1,11 +1,13 @@
 <!--
-App Store "What's New" for the iPhone app. Write it in the change that bumps the version:
-a `## <version>` section with one `### <locale>` per App Store language (zh-Hant, en-US),
-listing what iPhone users notice, without emoji (the App Store rejects them; asc-submit.py drops
-any left), each under the App Store's 4000 characters. Keep what they notice most and fold small
-fixes into the last line: a release PR into main with a longer one fails (tools/store_release.py).
-tools/asc-submit.py reads the released version's section; a version without one gets the PRs'
-"What's New: iPhone" bullets, else a generic "Bug fixes and improvements" line. Delete old sections.
+App Store "What's New" for the iPhone app. Only the release branch writes it, from the "What's New:
+iPhone" bullets in the merged pull requests' descriptions; a pull request into dev that changes a
+section fails (docs/guides/development.md#store-notes). A `## <version>` section has one
+`### <locale>` per App Store language (zh-Hant, en-US), listing what iPhone users notice, without
+emoji (the App Store rejects them; asc-submit.py drops any left), each under the App Store's 4000
+characters. Keep what they notice most and fold small fixes into the last line: a release pull
+request with a longer one fails (tools/store_release.py). tools/asc-submit.py reads the released
+version's section; a version without one gets the bullets as they are, else a generic "Bug fixes
+and improvements" line. Delete old sections.
 -->
 
 ## 2.65.0

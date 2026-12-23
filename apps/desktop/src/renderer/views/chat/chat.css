@@ -21,12 +21,12 @@
   background: var(--background);
 }
 
+/* A title's picture and words are the pill's own items, so a long one ends in "…" inside it. */
 .title-pill {
   position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-8);
   padding: var(--space-6) var(--space-12) var(--space-6) var(--space-8);
   background: var(--chrome-fill);
   border-radius: var(--radius-pill);

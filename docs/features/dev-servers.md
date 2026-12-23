@@ -125,7 +125,8 @@ white, and color comes from the bots.
 
 - **Title:** the desktop's title pill shows `Builder :5173` in quiet text; the phones' subtitle shows `Connected · :5173`;
   the terminal's header shows it on the right. With more running it's `:5173 +2`; with no port, the server's name; none
-  running, `Starting` or `Failed to start`; stopped, nothing. Opening the bot's details is what the title already does.
+  running, `Starting` or `Failed to start`; stopped, nothing. Without room for both, this part ends in "…" before the
+  bot's name does (the desktop's tooltip has all of it). Opening the bot's details is what the title already does.
 - **Details:** a **Dev servers** section on the Details tab, after Routines, shown only when the bot has servers. A row is one line:
   name and port (or `Running`, `Starting`, `Stopped`, `Failed to start`). A server on many ports keeps at least 80 pt of
   name and cuts its ports (in the middle on the phones, at the end on the desktop), so the row never widens the page. A click opens it in the browser, or with no port

@@ -231,7 +231,7 @@ fn codex_urls(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     #[test]
     fn an_endpoint_of_the_users_comes_with_its_port() {
@@ -265,7 +265,7 @@ mod tests {
             ("OPENCODE_CONFIG".to_owned(), String::new()),
             ("OPENCODE_CONFIG_CONTENT".to_owned(), String::new()),
         ];
-        let named = |config: serde_json::Value| {
+        let named = |config: Value| {
             std::fs::write(dir.join("opencode/opencode.json"), config.to_string()).expect("write");
             config_urls("opencode", &env)
         };

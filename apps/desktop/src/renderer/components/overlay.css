@@ -247,6 +247,11 @@ html.overlay-open * {
   position: relative;
   z-index: 300;
 }
+/* A panel is placed by a transform, inside which `fixed` covers the panel alone and not the window: from wherever the
+   panel is, what catches the presses reaches past the window's edges. */
+.joined-layer > [data-base-ui-inert] {
+  inset: -100vmax !important;
+}
 .anchored-panel {
   position: relative;
   display: flex;

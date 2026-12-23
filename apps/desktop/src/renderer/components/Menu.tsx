@@ -4,7 +4,7 @@ import { Popover as BasePopover } from '@base-ui/react/popover'
 import { Fragment, useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTr } from '../lib/use-language'
 import { Icon } from './Icon'
-import { claimEscape, closeRequest, layerOf, SuspendWindowDrag } from './layer'
+import { claimEscape, closeMenuOnly, closeRequest, layerOf, SuspendWindowDrag } from './layer'
 import { HStack, IconSlot } from './Stack'
 import { Text } from './Text'
 
@@ -295,7 +295,7 @@ export function AnchoredMenu({ open, onClose, anchor, point, side, over, items, 
   const actions = kind === 'actions'
   const menu = (
     <BaseMenu.Root key={openings} open={open} onOpenChange={closeRequest(onClose)}>
-      <BaseMenu.Portal {...(over && { container: layerOf(over), className: 'joined-layer', onMouseDown: (e) => e.preventDefault() })}>
+      <BaseMenu.Portal {...(over && { container: layerOf(over), className: 'joined-layer', onMouseDown: closeMenuOnly })}>
         <SuspendWindowDrag />
         <BaseMenu.Positioner {...positionerProps(placed, actions)}>
           <BaseMenu.Popup

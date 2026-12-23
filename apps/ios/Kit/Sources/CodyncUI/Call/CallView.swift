@@ -45,6 +45,8 @@ struct CallView: View {
                     line("Audio paused by another app. Tap to resume.", color: Palette.secondary)
                 }
                 .buttonStyle(.plain)
+            } else if let download = session?.download {
+                line(download.line, color: Palette.secondary)
             } else if let notice {
                 line(notice, color: Palette.secondary)
             }
@@ -52,6 +54,7 @@ struct CallView: View {
         .padding(.horizontal, Space.s12)
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: session?.phase)
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: notice)
+        .animation(Motion.reduced(Motion.fade, reduceMotion), value: session?.download == nil)
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: session?.searchResult?.html)
         .onAppear {
             startedAt = .now
@@ -74,8 +77,10 @@ struct CallView: View {
             quality.report()
             activity?.end()
         }
+        .onChange(of: session?.download == nil) { _, isReady in quality.downloading(!isReady) }
         .onChange(of: session?.phase) { _, phase in
             if let phase {
+                quality.downloading(session?.download != nil)
                 quality.phase(phase)
                 activity?.phase(phase)
             }
@@ -172,8 +177,8 @@ struct CallView: View {
     }
 
     private func line(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.footnote)
+        Text(L10n.tr(text))
+            .font(.footnote.monospacedDigit())
             .foregroundStyle(color)
             .multilineTextAlignment(.center)
             .padding(.horizontal, Space.s12)

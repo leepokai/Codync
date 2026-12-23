@@ -1,4 +1,5 @@
-import type { AccountState, CallError, CodyncBridge, HostSnapshot, SpeechEvent, TextMenuTarget, UpdateState, WindowCommand } from '@shared/ipc'
+import type { AccountState, CallError, CodyncBridge, HostSnapshot, TextMenuTarget, UpdateState, WindowCommand } from '@shared/ipc'
+import type { SpeechEvent } from '@shared/speech'
 import type { SSHState } from '@shared/ssh'
 import { FakeHost } from './fake-host'
 import { demoOnly } from './notice'
@@ -51,16 +52,17 @@ const updates: UpdateState = {
  *  notice and stays quiet until it's hung up (a stop before it started would read as a failed call). */
 const speechListeners = new Set<(e: SpeechEvent) => void>()
 let calling = false
-const speech: Pick<CodyncBridge['speech'], 'available' | 'locales' | 'start' | 'stop' | 'onEvent' | 'setCalling'> = {
+const speech: Omit<CodyncBridge['speech'], 'shortcut' | 'setShortcut'> = {
   available: true,
-  locales: () => [],
+  languages: async () => ({ ids: [], picked: null }),
   start() {
     // A screenshot shows a call that listens.
-    if (screenshots) return void setTimeout(() => speechListeners.forEach((l) => l({ type: 'started' })), 0)
+    if (screenshots) return void setTimeout(() => speechListeners.forEach((l) => l({ type: 'started', engine: 'speech_transcriber' })), 0)
     demoOnly()
     if (!calling) setTimeout(() => speechListeners.forEach((l) => l({ type: 'stopped' })), 0)
   },
   stop() {},
+  cancelDownload() {},
   onEvent(listener) {
     speechListeners.add(listener)
     return () => speechListeners.delete(listener)

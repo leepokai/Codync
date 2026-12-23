@@ -76,9 +76,9 @@ export const docsPages = (src) => {
   const list = listed(src.exists(LONG_PAGES) ? src.read(LONG_PAGES) : '')
   const findings = src.list(PAGES).flatMap((file) => {
     const text = src.read(file)
-    const problems = [descriptionProblem(text)].filter(Boolean)
     // Whatever its size, so a page on the list is no exception.
     if (file.split('/').length - 1 > DEEPEST) return [`${file}: a detail page has no pages below it: merge this one into it, or move it up beside it`]
+    const problems = [descriptionProblem(text)].filter(Boolean)
     // Sizes and contents only of a page the change touches: two changes that each pass can add up to too much on dev,
     // and that is for the next one to the page to settle, not for everyone's check.
     const touched = src.base?.changed(file)

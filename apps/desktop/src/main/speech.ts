@@ -4,17 +4,21 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { app, ipcMain, type WebContents } from 'electron'
 import type { SpeechEvent, SpeechLanguages } from '../shared/speech'
+import { dataDir } from './host-controller'
 
 // On-device speech for dictation and calls: a small Swift helper (native/speech-macos) hears the microphone with Apple's
 // recognizers and prints what's said as JSON lines. macOS only.
 
 function helperPath() {
-  const candidates = [
-    app.isPackaged ? join(process.resourcesPath, 'codync-speech') : null,
-    join(__dirname, '../../native/speech-macos/.build/release/codync-speech'),
-    join(__dirname, '../../native/speech-macos/.build/debug/codync-speech'),
-  ]
-  return candidates.find((c): c is string => !!c && existsSync(c)) ?? null
+  const candidates = app.isPackaged
+    ? [join(process.resourcesPath, 'codync-speech')]
+    : [
+        // An end-to-end test's stand-in (e2e/on-device-speech.spec.ts).
+        join(dataDir, 'codync-speech'),
+        join(__dirname, '../../native/speech-macos/.build/release/codync-speech'),
+        join(__dirname, '../../native/speech-macos/.build/debug/codync-speech'),
+      ]
+  return candidates.find((path) => existsSync(path)) ?? null
 }
 
 /** Whether this build can transcribe on device. */

@@ -24,9 +24,12 @@ const devices = JSON.parse(readFileSync(file, 'utf8'))
 const save = (list) => writeFileSync(file, JSON.stringify(list))
 const log = (what) => appendFileSync(process.env.HOME + '/' + KIND + '.log', what + '\\n')
 const fail = (why) => { console.error(why); process.exit(2) }
-// The app: it leaves what came of its sign-in in its data.
-// sleep-ok: how long that sign-in takes, which phone-account has to wait out.
-const openApp = (folder) => spawn('/bin/sh', ['-c', 'sleep 1; mkdir -p ' + folder + '; printf %s "$SAYS" > ' + folder + '/dev-sign-in-outcome'], { cwd: process.env.HOME, detached: true, stdio: 'ignore' }).unref()
+// The app, opened with this token: it leaves what came of its sign-in in its data.
+const openApp = (token, folder) => {
+  log('token ' + token)
+  // sleep-ok: how long that sign-in takes, which phone-account has to wait out.
+  spawn('/bin/sh', ['-c', 'sleep 1; printf %s "$SAYS" > ' + folder + '/dev-sign-in-outcome'], { cwd: process.env.HOME, detached: true, stdio: 'ignore' }).unref()
+}
 `
 
 const XCRUN = STAND_IN.replaceAll('KIND', "'ios'") + `
@@ -40,7 +43,7 @@ else if (command === 'bootstatus') { console.log('Monitoring boot status'); devi
 else if (command === 'shutdown') { if (!device.on) fail('Unable to shutdown device in current state: Shutdown'); log('stopped ' + args[2]); device.on = false; save(devices) }
 else if (command === 'delete') save(devices.filter((d) => d !== device))
 else if (command === 'get_app_container') console.log(process.env.HOME)
-else if (command === 'launch') { log('token ' + process.env.SIMCTL_CHILD_CODYNC_DEV_SIGN_IN_TICKET); openApp('tmp') }
+else if (command === 'launch') openApp(process.env.SIMCTL_CHILD_CODYNC_DEV_SIGN_IN_TICKET, 'tmp')
 else fail('unexpected: ' + args.join(' '))
 `
 
@@ -63,7 +66,7 @@ if (args[0] === 'devices') {
 else if (command.startsWith('shell run-as ')) {
   // As on the phone, a shell of the app's own reads the rest, in the folder of its data.
   process.exitCode = spawnSync('/bin/sh', ['-c', args.slice(5).join(' ')], { cwd: process.env.HOME, stdio: 'inherit' }).status
-} else if (command.startsWith('shell am start ')) { log('token ' + readFileSync(process.env.HOME + '/files/dev-sign-in-ticket', 'utf8')); openApp('files') }
+} else if (command.startsWith('shell am start ')) openApp(readFileSync(process.env.HOME + '/files/dev-sign-in-ticket', 'utf8'), 'files')
 else if (!command.startsWith('shell am force-stop ')) fail('unexpected: ' + args.join(' '))
 `
 
@@ -224,7 +227,7 @@ test('a computer without simulators says so, and still stops the emulator', { sk
 })
 
 /** Clerk, for the helper's own requests: the sandbox's account exists, and its next token is `ticket-1`. */
-const CLERK = `data:text/javascript,globalThis.fetch = async (url) => Response.json(url.endsWith('/sign_in_tokens') ? { token: 'ticket-1' } : url.includes('?') ? [{ id: 'user_1' }] : {})`
+const CLERK = `data:text/javascript,globalThis.fetch = async (url) => Response.json(url.endsWith('/sign_in_tokens') ? { token: 'ticket-1' } : [{ id: 'user_1' }])`
 
 for (const [kind, data] of Object.entries({ ios: 'tmp', android: 'files' })) {
   const signIn = (says) => {

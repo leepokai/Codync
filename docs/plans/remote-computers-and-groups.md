@@ -4,7 +4,7 @@
 [decisions](#design-decisions). Part A (A1, A2, A3 and every client) is **Built**; its current state is on
 [remote computers](../features/remote-computers.md), which wins where this plan differs. Part B is built in its own
 thread. Two features, each
-built whole or not at all ([AGENTS.md](../../AGENTS.md#clean-code)): **A. Remote computers** (a bot works in a folder,
+built whole or not at all ([AGENTS.md](../../AGENTS.md#every-change)): **A. Remote computers** (a bot works in a folder,
 a shell and on the screen of another of the user's computers without moving there) and **B. Groups across
 computers**. Both build on codync-network; B with one copy on the owner also needs A's calls (A.2) for member
 computers to read the group, so that part of A1 comes first; otherwise either can be built without the other. Approved choices are marked **decided**; the rest is **proposed**, open to change.

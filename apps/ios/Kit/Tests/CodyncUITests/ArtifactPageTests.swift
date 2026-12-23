@@ -25,16 +25,19 @@ private struct PageFixture: Decodable {
     }
 }
 
+private let homeIndicator: CGFloat = 34
+
 /// An artifact's page in a phone's window, under the viewer's bar and message box.
 @MainActor private final class Viewer {
     static let height = 844.0
     let page = ArtifactPage()
     private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: height))
 
-    init(covered: UIEdgeInsets?) {
-        page.covered = covered
+    init(under cover: ArtifactPage.Cover?) {
+        page.cover = cover
         let controller = UIViewController()
         controller.view = page
+        controller.additionalSafeAreaInsets.bottom = homeIndicator
         window.rootViewController = controller
         window.makeKeyAndVisible()
     }
@@ -57,6 +60,11 @@ private struct PageFixture: Decodable {
         (try? await page.evaluateJavaScript(script)) as? Double
     }
 
+    /// Waits until the page has drawn what it was told.
+    func drawn() async throws {
+        _ = try await page.callAsyncJavaScript("await new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)))", contentWorld: .page)
+    }
+
     /// How far above the end of the screen the element shows, in whole points.
     func room(under id: String) async -> Double? {
         guard let end = await number("document.getElementById('\(id)').getBoundingClientRect().bottom + scrollY") else { return nil }
@@ -72,22 +80,28 @@ private struct PageFixture: Decodable {
     }
 }
 
-private let folded = UIEdgeInsets(top: 116, left: 0, bottom: 100, right: 0)
-private let open = UIEdgeInsets(top: 116, left: 0, bottom: 144, right: 0)
+private extension ArtifactPage.Cover {
+    static let folded = Self(bottom: 100)
+    static let open = Self(bottom: 144)
+
+    init(bottom: CGFloat, keyboard: CGFloat = 0) {
+        self.init(edges: UIEdgeInsets(top: 116, left: 0, bottom: bottom + keyboard, right: 0), ground: max(keyboard, homeIndicator))
+    }
+}
 
 @MainActor @Test(.timeLimit(.minutes(5))) func everyKindOfPageKeepsItsEndClearOfTheMessageBox() async throws {
     let fixture = try PageFixture.read()
-    let viewer = Viewer(covered: folded)
+    let viewer = Viewer(under: .folded)
     for kind in fixture.pages {
-        viewer.page.covered = folded
+        viewer.page.cover = .folded
         try await viewer.load(kind.body, style: fixture.style + (kind.style ?? ""), quirks: kind.quirks == true)
         let gap = kind.gap ?? 0
         if kind.long != true { #expect(await viewer.shows("last", 100 + gap), "\(kind.name), as it opens") }
         #expect(await viewer.shows("last", 100 + gap, scrolledTo: 1_000_000), "\(kind.name), under the button")
-        viewer.page.covered = open
+        viewer.page.cover = .open
         #expect(await viewer.shows("last", 144 + gap, scrolledTo: 1_000_000), "\(kind.name), under the open box")
         // Without scrolling: a page at its end stays there while the box folds away.
-        viewer.page.covered = folded
+        viewer.page.cover = .folded
         #expect(await viewer.shows("last", 100 + gap), "\(kind.name), folded again")
         #expect(await until {
             _ = try? await viewer.page.evaluateJavaScript("scrollTo(0, 0); 1")
@@ -98,10 +112,10 @@ private let open = UIEdgeInsets(top: 116, left: 0, bottom: 144, right: 0)
 
 /// `innerHeight` shrinks as someone zooms in, so the page isn't measured by it.
 @MainActor @Test(.timeLimit(.minutes(1))) func aPageZoomedIntoKeepsItsHeight() async throws {
-    let viewer = Viewer(covered: folded)
+    let viewer = Viewer(under: .folded)
     try await viewer.load("<div id=app></div>", style: "html { height: 100vh } body, #app { height: 100%; margin: 0 }")
     let height = "document.getElementById('app').offsetHeight"
-    let whole = Viewer.height - folded.top - folded.bottom
+    let whole = Viewer.height - 116 - 100
     #expect(await until { await viewer.number(height) == whole })
     #expect(await until {
         viewer.page.scrollView.setZoomScale(2, animated: false)
@@ -109,19 +123,51 @@ private let open = UIEdgeInsets(top: 116, left: 0, bottom: 144, right: 0)
     })
     // What the page changes has the script measure it again.
     _ = try await viewer.page.evaluateJavaScript("document.documentElement.className = 'later'; 1")
-    _ = try await viewer.page.callAsyncJavaScript("await new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)))", contentWorld: .page)
+    try await viewer.drawn()
     #expect(await viewer.number(height) == whole)
+}
+
+/// WebKit scrolls to a field by where it was as it was tapped, so its keyboard leaves the page's layout alone: what is as
+/// tall as the window would shrink and take the field below it out of view. The message box's keyboard doesn't.
+@MainActor @Test(.timeLimit(.minutes(1))) func aFieldOfThePagesOwnStaysWhereItIsAsItsKeyboardComes() async throws {
+    let viewer = Viewer(under: .folded)
+    try await viewer.load("<div id=window></div><input id=field>", style: "html, body, #window { height: 100%; margin: 0 } #field { display: block; margin: 0 }")
+    let place = "document.getElementById('field').offsetTop"
+    let whole = Viewer.height - 116 - 100
+    #expect(await until { await viewer.number(place) == whole })
+
+    try #require(viewer.page.becomeFirstResponder())
+    viewer.page.cover = .init(bottom: 100, keyboard: 300)
+    try await viewer.drawn()
+    #expect(await viewer.number(place) == whole)
+    #expect(viewer.page.scrollView.adjustedContentInset.bottom == 300, "room to scroll the field over it")
+
+    viewer.page.resignFirstResponder()
+    viewer.page.cover = .init(bottom: 144, keyboard: 280)
+    #expect(await until { await viewer.number(place) == whole - 44 - 280 })
+    #expect(viewer.page.scrollView.adjustedContentInset.bottom == 0, "no room left of the field's")
+}
+
+/// By `env()` a page that asks for the whole screen (`viewport-fit=cover`) keeps clear of its Home indicator, which the
+/// viewer has done already.
+@MainActor @Test(.timeLimit(.minutes(1))) func aPageClearsTheHomeIndicatorOnce() async throws {
+    let viewer = Viewer(under: .folded)
+    try await viewer.load("<meta name=viewport content='width=device-width, viewport-fit=cover'><footer></footer>",
+                          style: "footer { padding-bottom: env(safe-area-inset-bottom) }")
+    // WebKit works out what to say a few frames after the page has loaded.
+    for _ in 0..<10 { try await viewer.drawn() }
+    #expect(await viewer.number("document.querySelector('footer').offsetHeight") == 0)
 }
 
 /// Beside the button the page shows, so what it has there takes taps; WebKit finds nothing where it knows the page covered.
 @MainActor @Test(.timeLimit(.minutes(1))) func thePageIsInReachBesideTheButton() async throws {
-    let viewer = Viewer(covered: folded)
+    let viewer = Viewer(under: .folded)
     try await viewer.load("<div id=rows></div>", style: "#rows { height: 1600px }")
     #expect(await viewer.number("document.elementFromPoint(20, innerHeight - 50)?.id === 'rows' ? 1 : 0") == 1)
 }
 
 @MainActor @Test(.timeLimit(.minutes(1))) func aCardsPreviewLeavesItsPageAsItIs() async throws {
-    let viewer = Viewer(covered: nil)
+    let viewer = Viewer(under: nil)
     try await viewer.load("<div id=app></div>", style: "body { margin: 0 } #app { height: 100vh }")
     #expect(await viewer.number("document.getElementById('app').offsetHeight") == Viewer.height)
     #expect(await viewer.number("document.documentElement.offsetHeight") == Viewer.height)

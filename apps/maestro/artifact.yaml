@@ -95,11 +95,15 @@ onFlowComplete:
 - assertVisible:
     text: "Your name"
     above: "Message about “Bottom report”"
-# The words wait in the box, and go to the bot from there; the page has the screen to itself again.
+# Straight from there to the box, which takes the keyboard over: the page's buttons are clear of it, the words still in it.
 - tapOn: "Message about “Bottom report”"
 - extendedWaitUntil:
     visible: "Add a chart"
     timeout: 10000
+- waitForAnimationToEnd
+- tapOn: "Pinned button 2"
+- assertVisible: "Pinned button 3"
+# The words go to the bot from there, and the page has the screen to itself again.
 - tapOn: "Send"
 - extendedWaitUntil:
     notVisible: "Collapse"

@@ -8,9 +8,9 @@ import WebKit
 struct ArtifactWebView: UIViewRepresentable {
     let artifactId: String
     let html: ArtifactCache.HTML
-    /// In the viewer, which its page fills: how much of each edge something lies over. None in the chat card's preview,
-    /// which takes no touches and opens nothing.
-    var covered: EdgeInsets?
+    /// In the viewer, which its page fills: what lies over it. None in the chat card's preview, which takes no touches and
+    /// opens nothing.
+    var cover: ArtifactPage.Cover?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -25,10 +25,9 @@ struct ArtifactWebView: UIViewRepresentable {
 
     func updateUIView(_ view: ArtifactPage, context: Context) {
         let coordinator = context.coordinator
-        coordinator.interactive = covered != nil
-        view.isUserInteractionEnabled = covered != nil
-        // WebKit throws on an inset below zero.
-        view.covered = covered.map { UIEdgeInsets(top: max($0.top, 0), left: max($0.leading, 0), bottom: max($0.bottom, 0), right: max($0.trailing, 0)) }
+        coordinator.interactive = cover != nil
+        view.isUserInteractionEnabled = cover != nil
+        view.cover = cover
         let origin = Self.origin(artifactId)
         let shown = "\(artifactId)@\(html.updatedAt)"
         guard coordinator.shown != shown else { return }
@@ -53,7 +52,7 @@ struct ArtifactWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
-            (webView as? ArtifactPage)?.tellCovered()
+            (webView as? ArtifactPage)?.tellBottom()
         }
 
         /// The artifact's own document (its #anchors too) and the frames it embeds load here; a link the user follows

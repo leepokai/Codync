@@ -52,20 +52,22 @@ export function repeated(runs, value = '1') {
 /**
  * The runs `flows` need, in order: flows that keep the app's state, split so no two in one run name a variable for
  * different values; then each flow with a setup script; then each flow that runs alone (`alone`: one phone at a time);
- * then those that clear the state.
+ * then those that clear the state. On one phone every flow is alone, so those join the first runs, at their end.
  */
-export function planRuns(flows) {
+export function planRuns(flows, phones) {
   const runs = []
   const plan = (planned, more) => runs.push({ flows: planned, env: {}, clearsState: false, alone: false, setup: null, ...more })
   const own = (flow) => Object.fromEntries(Object.entries(flow.env).filter(([, v]) => v !== null))
-  for (const flow of flows.filter((f) => !f.clearsState && !f.alone && !f.setup)) {
+  const alone = flows.filter((f) => f.alone && !f.clearsState && !f.setup)
+  const shared = flows.filter((f) => !f.alone && !f.clearsState && !f.setup)
+  for (const flow of phones > 1 ? shared : [...shared, ...alone]) {
     const fits = (run) => Object.entries(flow.env).every(([k, v]) => v === null || run.env[k] === undefined || run.env[k] === v)
     const run = runs.find(fits) ?? runs[plan([]) - 1]
     run.flows.push(flow)
     for (const [k, v] of Object.entries(flow.env)) if (v !== null) run.env[k] = v
   }
   for (const flow of flows.filter((f) => f.setup && !f.clearsState)) plan([flow], { env: own(flow), setup: flow.setup })
-  for (const flow of flows.filter((f) => f.alone && !f.clearsState && !f.setup)) plan([flow], { env: own(flow), alone: true })
+  if (phones > 1) for (const flow of alone) plan([flow], { env: own(flow), alone: true })
   const clearing = flows.filter((f) => f.clearsState)
   if (clearing.length) plan(clearing, { clearsState: true })
   return runs

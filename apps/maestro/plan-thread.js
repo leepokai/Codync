@@ -2,7 +2,7 @@
 // `-e`), and opens a plan thread with it (`/plan` in its chat). Its agent is host/tests/fixtures/work_agent.py
 // (TASK_AGENT, its full path): `PLAN:save` saves a plan ("Fix the login") and `PLAN:propose` raises the start card. The
 // script waits until the plan's row has both; where the bot's chat opens no plan thread (`planUnavailable`) it leaves
-// `output.bot.unavailable` instead. `ENDED`, a plan's title, waits until that plan's turn has ended. `CLEANUP`, when the
+// `output.bot.unavailable` instead. `ASKED`, a plan's title, waits until that plan waits for the user's answer. `CLEANUP`, when the
 // flow completes, stops the bot's work and deletes it.
 const api = (method, body) => {
   const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {
@@ -30,8 +30,8 @@ if (typeof CLEANUP !== 'undefined') {
     api('stopWork', { botId: output.bot.id })
     api('deleteBot', { botId: output.bot.id })
   }
-} else if (typeof ENDED !== 'undefined') {
-  waitForPlan(output.bot.id, ENDED, (row) => row.planOpen, 'never ended its turn')
+} else if (typeof ASKED !== 'undefined') {
+  waitForPlan(output.bot.id, ASKED, (row) => row.status === 'needsYou', 'never asked')
 } else {
   const tag = Math.random().toString(36).slice(2, 6)
   const name = `Plan check ${tag}`

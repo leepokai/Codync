@@ -550,6 +550,8 @@ pub enum Event {
     ThreadOverlapNoticed,
     /// Looking for threads whose changes conflict failed for a thread (`stage`), once a host run.
     ThreadOverlapFailed,
+    /// A `send` named a thread by its own id, not its bot and task (`taskId`): refused as an unknown bot.
+    ThreadMessageMisrouted,
     /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
     /// A thread's open `ask_chat` question closed (`outcome`): its bot's side session's answer reached it, or no answer
@@ -1078,6 +1080,7 @@ impl Event {
             Self::CrossDomainMessage => "cross_domain_message",
             Self::ThreadOverlapNoticed => "thread_overlap_noticed",
             Self::ThreadOverlapFailed => "thread_overlap_failed",
+            Self::ThreadMessageMisrouted => "thread_message_misrouted",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
             Self::RunReplied => "run_replied",

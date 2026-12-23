@@ -1743,6 +1743,7 @@ mod turbo_tests {
         cfg.mode = Some("default".into());
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
+        actor.hub.run_built_in_schedules();
         rebase_due_now(actor, NEAR_EXPIRY);
         let lane = actor.lane.clone();
         let message = Queued::User { lane, entry_id: "m1".into(), text: "hello".into() };
@@ -1780,6 +1781,19 @@ mod turbo_tests {
         actor.cfg.idle_compaction = false;
         actor.base.idle_compaction = false;
         assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "*Compact while idle* off");
+    }
+
+    #[tokio::test]
+    async fn time_alone_rebases_no_chat_of_a_tests_host() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("rebase-tests-host");
+        let cfg = turbo_cfg("rebase-tests-host", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        rebase_due_now(actor, NEAR_EXPIRY);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "the bot is idle");
+        assert!(!actor.check_rebase(RebaseCause::Wake).await, "the computer woke");
+        assert!(actor.check_rebase(RebaseCause::Message).await, "someone writes: it goes ahead of the message");
     }
 
     #[tokio::test]
@@ -1919,6 +1933,7 @@ mod turbo_tests {
             started_at: 0,
         };
         rebase_due_now(&mut fixture.actor, NEAR_EXPIRY);
+        hub.run_built_in_schedules();
 
         // A dev server the agent started still runs: the rebase's stop would end it.
         hub.set_runtime(&id, |r| r.background = vec![build.clone()]);

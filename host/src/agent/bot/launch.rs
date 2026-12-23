@@ -26,6 +26,7 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
     let mut options = claude_options(cfg, sandboxed);
     codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
+    crate::agent::own_servers::claude_options(&mut options);
     acp::claude::session_meta(system, &options)
 }
 

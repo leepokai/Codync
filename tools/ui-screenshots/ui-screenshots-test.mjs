@@ -216,6 +216,18 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   assert.match(run('post.mjs', ['7'], { ...answers, 'ui-screenshots-desktop': { dir: join(forged, 'out') } }).stderr, /unknown platform/)
   write(join(forged, 'out/report.json'), JSON.stringify({ ...one.report, dir: one.out }))
   assert.match(run('post.mjs', ['7'], { ...answers, 'ui-screenshots-desktop': { dir: join(forged, 'out') } }).stderr, /ENOENT/)
+  const artifact = { ...answers, 'ui-screenshots-desktop': { dir: join(forged, 'out') } }
+  for (const [extra, error] of [
+    [{ digest: '000000000000 --> injected' }, /invalid digest/],
+    [{ changed: [{ ...one.report.changed[0], share: 'injected' }] }, /invalid change/],
+  ]) {
+    write(join(forged, 'out/report.json'), JSON.stringify({ ...one.report, ...extra }))
+    assert.match(run('post.mjs', ['7'], artifact).stderr, error)
+  }
+  write(join(one.out, 'report.json'), JSON.stringify({ ...one.report, changed: one.report.changed.map((c) => ({ ...c, what: 'injected' })) }))
+  const safe = run('post.mjs', ['7', '--meant', '*: all'], answers)
+  assert.equal(safe.status, 0, safe.stderr)
+  assert.doesNotMatch(readFileSync(call[call.indexOf('--body-file') + 1], 'utf8'), /injected/)
   rmSync(dirname(dirname(attached[0])), { recursive: true, force: true })
 }
 

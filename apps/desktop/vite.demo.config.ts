@@ -6,6 +6,7 @@ import { defineConfig, type Plugin } from 'vite'
 // web/ at /demo/desktop/. Separate from the Electron build (electron.vite.config.ts).
 // `--mode screenshots` builds the same page for the UI screenshots (e2e/screenshots), in the browser's own color
 // scheme and with the symbols left out: they are read from web/public/demo/desktop, as `npm run icons` needs a Mac.
+// Not into out/, which the packaged app takes whole (electron-builder.yml).
 // The website is dark: its demo always uses the app's dark palette (bridge.ts answers matchMedia).
 const alwaysDark: Plugin = {
   name: 'codync-demo-dark',
@@ -22,6 +23,6 @@ export default defineConfig(({ mode }) => {
     base: '/demo/desktop/',
     resolve: { alias: { '@shared': resolve('src/shared') } },
     plugins: [react(), !screenshots && alwaysDark],
-    build: { outDir: resolve(screenshots ? 'out/screenshots' : '../../web/public/demo/desktop'), emptyOutDir: true, chunkSizeWarningLimit: 1500 },
+    build: { outDir: resolve(screenshots ? 'test-results/screenshots-build' : '../../web/public/demo/desktop'), emptyOutDir: true, chunkSizeWarningLimit: 1500 },
   }
 })

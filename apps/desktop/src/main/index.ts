@@ -11,6 +11,7 @@ import { registerFileSaves } from './file-saves'
 import { keepArtifactsInFrame, registerArtifacts, registerContentSchemes } from './artifacts'
 import { registerPreviews } from './previews'
 import { registerRemoteKeyboard } from './remote-keyboard'
+import { offerTextMenu, registerTextMenu } from './text-menu'
 import { registerHostProxy } from './host-proxy'
 import { watchWakes } from './stream-stamp'
 import { readClipboardFiles, readFiles } from './files'
@@ -126,6 +127,7 @@ function openChat(backgroundLaunch = false) {
   chat.on('closed', () => (chat = null))
   watchAttention(chat)
   keepArtifactsInFrame(chat.webContents)
+  offerTextMenu(chat.webContents)
   void chat.loadURL(rendererURL('chat'))
   return chat
 }
@@ -166,6 +168,7 @@ function registerIPC(tray: Tray) {
   registerArtifacts()
   registerPreviews()
   registerRemoteKeyboard()
+  registerTextMenu()
   ipcMain.on('app:version', (e) => (e.returnValue = app.getVersion()))
   ipcMain.on('app:computerName', (e) => (e.returnValue = computerName()))
   ipcMain.on('app:openedAtLogin', (e) => (e.returnValue = openedAtLogin()))

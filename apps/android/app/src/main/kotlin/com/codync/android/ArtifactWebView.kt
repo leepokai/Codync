@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebMessage
 import android.webkit.WebResourceRequest
@@ -47,6 +48,9 @@ private class ArtifactView(context: Context, id: String, interactive: Boolean, o
     private val origin = "${id.lowercase()}.artifact.codync.invalid"
 
     init {
+        // Compose gives the view its size either way, but in one that wraps its content the page's window has no height,
+        // and a page as tall as its window (`height: 100%`) collapses.
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.allowFileAccess = false

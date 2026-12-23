@@ -118,7 +118,8 @@ All four clients show the same things; layout follows each platform.
     - On both, a style from another origin can't be read, so a `vh` in it still measures the whole window, and a script
       that reads `innerHeight` on Android or the desktop gets the whole window too.
     - Android draws the viewer's web view in a hardware layer, since drawn straight into the blur's backdrop it left parts
-      of the page unpainted. With the keyboard up its page ends at the keyboard.
+      of the page unpainted, and gives it `MATCH_PARENT` layout parameters: with Compose's own, Chromium takes the page's
+      window to have no height, and a `height: 100%` page collapses. With the keyboard up its page ends at the keyboard.
   - Desktop: the viewer takes focus when it opens, so `Tab` reaches its close key and the message button, `Return` opens
     the box, and `Escape` folds an open box, then closes the artifact back to the chat. The title being renamed and an open
     menu keep `Escape` for themselves: there it only cancels that. Left open, the artifact is there again when its

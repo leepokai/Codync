@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tests what happens around the iPhone's pictures (ios.mjs): the simulator is made for the run and gone after it however
-// it ends, no other is touched, and nothing is said but what went wrong. `xcrun` and `xcodebuild` are stand-ins that keep
-// their simulators in a file, so it runs on Linux too:
+// it ends, no other is touched nor runs beside a Maestro batch, and nothing is said but what went wrong or is waited for.
+// `xcrun` and `xcodebuild` are stand-ins that keep their simulators in a file, so it runs on Linux too:
 //
 //   node tools/ui-screenshots/ios-test.mjs
 import assert from 'node:assert/strict'
@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
+import { until } from '../until.mjs'
 
 const skip = process.platform === 'win32' && 'the stand-ins are scripts'
 const homes = []
@@ -48,8 +49,8 @@ if (process.env.FAIL === 'screen') fail('Tap Threads', 'S.swift:9: error: thread
 if (process.env.FAIL === 'never') { log('drawing'); setInterval(() => {}, 1000) }
 `
 
-/** Has the tool draw a checkout called `Some work`, beside a simulator of its name that a killed run left and another. */
-function drawing({ suite = true, env = {} } = {}) {
+/** Has the tool draw a checkout called `Some work`, beside a simulator of its name that a killed run left and another; `batch`: while a Maestro batch runs. */
+function drawing({ suite = true, batch = false, env = {} } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'ui-screenshots-ios-test-'))
   homes.push(home)
   const write = (path, text) => {
@@ -65,18 +66,24 @@ function drawing({ suite = true, env = {} } = {}) {
   write('log', '')
   write('tmp/.keep', '')
   const take = `const { take } = await import(${JSON.stringify(join(import.meta.dirname, 'ios.mjs'))}); await take(process.env.WORK, process.env.OUT, process.env.WORK)`
-  const child = spawn(process.execPath, ['--input-type=module', '-e', take], { env: { PATH: `${home}/bin:/bin`, HOME: home, TMPDIR: join(home, 'tmp'), WORK: join(home, 'Some work'), OUT: join(home, 'out'), ...env } })
+  const lock = join(home, 'maestro.lock')
+  if (batch) {
+    mkdirSync(lock)
+    writeFileSync(join(lock, 'pid'), String(process.pid))
+  }
+  const child = spawn(process.execPath, ['--input-type=module', '-e', take], { env: { PATH: `${home}/bin:/bin`, HOME: home, TMPDIR: join(home, 'tmp'), MAESTRO_LOCK: lock, WORK: join(home, 'Some work'), OUT: join(home, 'out'), ...env } })
   let said = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { said += data })
   return {
-    child,
+    child, lock,
+    said: () => said,
     log: () => readFileSync(join(home, 'log'), 'utf8').trim().split('\n').filter(Boolean),
     ended: new Promise((done) => {
       child.on('close', (status, signal) => done({
         status, signal, said,
         simulators: JSON.parse(readFileSync(join(home, 'simulators.json'), 'utf8')).map(({ udid }) => udid),
         drawn: existsSync(join(home, 'out/light/bots.png')),
-        left: readdirSync(join(home, 'tmp')).filter((name) => name !== '.keep'),
+        left: [...readdirSync(join(home, 'tmp')).filter((name) => name !== '.keep'), ...(existsSync(lock) ? ['the lock'] : [])],
       }))
     }),
   }
@@ -98,21 +105,44 @@ test('a checkout without the suite is left alone', { skip }, async () => {
   assert.deepEqual(await run.ended, { status: 0, signal: null, said: '', simulators: ['WALK', 'OLD'], drawn: false, left: [] })
 })
 
-for (const [FAIL, drawn, line] of [['build', false, /^A\.swift:2:1: error: no such thing$/m], ['screen', true, /^S\.swift:9: error: threads: nothing is called Threads$/m]]) {
-  test(`a ${FAIL} that fails says why, keeps what was drawn and leaves no simulator`, { skip }, async () => {
-    const run = drawing({ env: { FAIL } })
-    const { said, ...rest } = await run.ended
-    assert.deepEqual(rest, { status: 1, signal: null, simulators: ['WALK'], drawn, left: [] })
-    assert.match(said, line)
-    assert.doesNotMatch(said, /never mind|Tap Threads/)
-    assert.equal(run.log().some((line) => line.startsWith('booted')), drawn, 'boots only once there is an app')
-  })
-}
+test('a build that fails says why, and touches no simulator', { skip }, async () => {
+  const run = drawing({ batch: true, env: { FAIL: 'build' } })
+  const { said, ...rest } = await run.ended
+  assert.deepEqual(rest, { status: 1, signal: null, simulators: ['WALK', 'OLD'], drawn: false, left: ['the lock'] })
+  assert.match(said, /^A\.swift:2:1: error: no such thing$/m)
+  assert.doesNotMatch(said, /never mind/)
+})
+
+test('a screen that fails says why, keeps what was drawn and leaves no simulator', { skip }, async () => {
+  const { said, ...rest } = await drawing({ env: { FAIL: 'screen' } }).ended
+  assert.deepEqual(rest, { status: 1, signal: null, simulators: ['WALK'], drawn: true, left: [] })
+  assert.match(said, /^S\.swift:9: error: threads: nothing is called Threads$/m)
+  assert.doesNotMatch(said, /Tap Threads/)
+})
 
 test('a run that is stopped leaves no simulator either', { skip }, async () => {
   const run = drawing({ env: { FAIL: 'never' } })
-  const drawingNow = setInterval(() => { if (run.log().includes('drawing')) run.child.kill('SIGTERM') }, 50)
+  await until(() => run.log().includes('drawing'), { timeout: 60_000 })
+  assert.ok(existsSync(run.lock), 'no other run drives a phone meanwhile')
+  run.child.kill('SIGTERM')
   const { said: _, ...rest } = await run.ended
-  clearInterval(drawingNow)
   assert.deepEqual(rest, { status: null, signal: 'SIGTERM', simulators: ['WALK'], drawn: true, left: [] })
+})
+
+test('a run waits for the Maestro batch that is going on, and says so', { skip }, async () => {
+  const run = drawing({ batch: true })
+  await until(() => run.said().includes('wait for it'), { timeout: 60_000 })
+  assert.deepEqual(run.log(), [], 'no simulator yet')
+  rmSync(run.lock, { recursive: true })
+  const { said, ...rest } = await run.ended
+  assert.deepEqual(rest, { status: 0, signal: null, simulators: ['WALK'], drawn: true, left: [] })
+  assert.equal(said.trim().split('\n').length, 1)
+})
+
+test('a run that is stopped while it waits leaves the batch alone', { skip }, async () => {
+  const run = drawing({ batch: true })
+  await until(() => run.said().includes('wait for it'), { timeout: 60_000 })
+  run.child.kill('SIGTERM')
+  const { said: _, ...rest } = await run.ended
+  assert.deepEqual(rest, { status: null, signal: 'SIGTERM', simulators: ['WALK', 'OLD'], drawn: false, left: ['the lock'] })
 })

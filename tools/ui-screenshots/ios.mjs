@@ -8,6 +8,7 @@ import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { sandboxName } from '../../apps/desktop/src/shared/dev-sandbox.ts'
 import { iosSimulator } from '../ios-simulator.mjs'
+import { lockInTurn } from '../maestro-lock.mjs'
 
 /**
  * What can change a picture, and (`except`) what in there can't. The project file isn't here: every version bump changes
@@ -45,7 +46,7 @@ export async function take(root, out, head) {
   const own = mkdtempSync(join(tmpdir(), 'ui-screenshots-ios-'))
   const simulator = `${iosSimulator.prefix}${sandboxName(basename(head))}-pictures`
   const running = new AbortController()
-  let signal
+  let signal, release
   const end = (name) => {
     signal = name
     running.abort()
@@ -64,8 +65,9 @@ export async function take(root, out, head) {
     const clock = join(own, 'clock.dylib')
     await run('xcrun', ['--sdk', 'iphonesimulator', 'clang', '-target', 'arm64-apple-ios26.0-simulator', '-dynamiclib', '-framework', 'CoreFoundation', '-lobjc', '-o', clock, CLOCK])
     const tests = await build(root, run)
-    // Only once there is something to draw: it is a load of its own. And made new, so nothing an earlier run or anyone
-    // else did to it is in a picture.
+    // The simulator runs only once there is something to draw, and only while no other run drives a phone here.
+    release = await lockInTurn(running.signal)
+    // Made new, so nothing an earlier run or anyone else did to it is in a picture.
     iosSimulator.remove(simulator)
     const udid = iosSimulator.start(simulator, STEADY)
     // A call shows what it says without the microphone, instead of iOS asking for it.
@@ -78,7 +80,8 @@ export async function take(root, out, head) {
     })
   } finally {
     running.abort()
-    iosSimulator.remove(simulator)
+    if (release) iosSimulator.remove(simulator)
+    release?.()
     rmSync(own, { recursive: true, force: true })
     process.off('SIGINT', end).off('SIGTERM', end)
     if (signal) process.kill(process.pid, signal)

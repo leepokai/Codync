@@ -147,8 +147,9 @@ export const parse = (text) => {
       for (const { delimiter, quote, reader } of heredocs.splice(0)) {
         const { body, next } = heredocBody(text, i, delimiter)
         reader.stdin = body
-        // Without quotes around the delimiter the shell fills the body in as it does a double-quoted text.
-        if (!quote) commands.push(...parse(`"${body.replaceAll('"', '\\"')}"`).slice(0, -1))
+        // Without quotes around the delimiter the shell fills the body in as it does a double-quoted text, in which a
+        // `"` is only a character, and so is a `\` before one.
+        if (!quote) commands.push(...parse(`"${body.replace(/(\\*)"/g, (_, slashes) => `${slashes}${slashes.length % 2 ? '\\' : ''}\\"`)}"`).slice(0, -1))
         i = next
       }
     } else if (c === '&' && ('<>'.includes(text[i - 1] || ' ') || text[i + 1] === '>')) {

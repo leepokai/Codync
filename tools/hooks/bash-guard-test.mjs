@@ -160,11 +160,12 @@ for (const bad of [
   `echo "${BAD}" | sh`, `printf '%s\n' "${BAD}" | bash -s`, `cat <<'EOF' | bash\n${BAD}\nEOF`, `echo "${BAD}" |\n  sh`,
   `find . -name x -exec ${BAD} \\;`, `find . -execdir sh -c "${BAD}" +`, `su -c "${BAD}"`, `su - root --command "${BAD}"`,
   'G="git -C /tmp"; $G push --no-verify', 'S="sudo -u root" && ${S} git push --no-verify',
-  `nice -n 10 \\\n  ${BAD}`, `# don't stop here\n${BAD}`, `ls # it's fine\n${BAD}`, `echo "\`${BAD}\`"`, `cat <<EOF\n$(${BAD})\nEOF`,
+  `cat <<EOF\n\\"$(${BAD})\\"\nEOF`, `nice -n 10 \\\n  ${BAD}`, `# don't stop here\n${BAD}`, `ls # it's fine\n${BAD}`, `echo "\`${BAD}\`"`, `cat <<EOF\n$(${BAD})\nEOF`,
   `git commit -m "$(cat <<'EOF'\nfix: don't stop (here\nEOF\n)" && ${BAD}`,
 ]) check(skipsHooks(bad), `refuses: ${bad}`)
 for (const ok of [
   `cat <<'EOF' > notes.md\n${BAD}\nEOF`, `cat <<'EOF'\n$(${BAD})\n\`${BAD}\`\nEOF`, `cat <<EOF\n\\$(${BAD}) \\\`${BAD}\\\`\nEOF`,
+  `cat <<EOF > a.json\n{"run": "ssh host \\"cd x; ${BAD} && ls\\""}\nEOF`, `git commit -m "$(cat <<EOF\nfix: say \\"a; ${BAD} && b\\"\nEOF\n)"`,
   `python3 - <<'EOF'\n${BAD}\nEOF`, `bash tools/x.sh <<'EOF'\n${BAD}\nEOF`, `echo "${BAD}" | grep push`, `echo "${BAD}" || sh`, `cat <<< "${BAD}"`,
   `git commit -m "$(cat <<'EOF'\nfix: say don't use ${BAD}\nEOF\n)" && git push`, `find . -name "${BAD}" -print`, `echo a#b; echo $#`, `# ${BAD}`,
   `git commit -m "docs: name \\\`${BAD}\\\`"`, 'A=\'$A\'; $A push', '$UNKNOWN push --no-verify', 'bash', 'su', 'su -c', 'find . -exec', 'sh <<<', '| sh', 'bash <<EOF',

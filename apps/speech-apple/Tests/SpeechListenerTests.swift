@@ -57,6 +57,8 @@ import Testing
         for _ in 0..<Int(seconds * 8) { listener.hear(Data(count: MicTap.bytesPerSecond / 8), level: level) }
     }
 
+    /// Seconds of sound the listener has taken in.
+    var heard: TimeInterval { Double(events.count { if case .level = $0 { true } else { false } }) / 8 }
     /// What's shown now, and every stretch that was said.
     var shown: String? { events.compactMap { if case .heard(let text) = $0 { text } else { nil } }.last }
     var said: [String] { events.compactMap { if case .said(let text) = $0 { text } else { nil } } }
@@ -167,6 +169,7 @@ func aLongDictationIsHeardInMoreGoes(voice: TimeInterval, cut: TimeInterval) asy
     client.hear(0, 0.25)
     client.hear(0.5, 12)
     let first = try await client.recognizer.recognition(1)
+    #expect(await until { first.soundEnded })
     first.draft("Run the tests")
     first.stop()
     let second = try await client.recognizer.recognition(2)
@@ -178,6 +181,31 @@ func aLongDictationIsHeardInMoreGoes(voice: TimeInterval, cut: TimeInterval) asy
     #expect(await until { client.said == ["Run the tests and the build"] })
     try await client.recognizer.recognition(3).draft("Thanks")
     #expect(await until { client.shown == "Thanks" })
+}
+
+/// Words that come only after their long sentence is over are still its own: the next one, being said, isn't over yet.
+@MainActor @Test func lateWordsOfALongSentenceDontEndTheNextOne() async throws {
+    let client = Client(longest: 12, pause: 1)
+    client.hear(0, 0.25)
+    client.hear(0.5, 12)
+    let first = try await client.recognizer.recognition(1)
+    #expect(await until { first.soundEnded })
+    first.draft("Run the tests")
+    #expect(await until { client.shown == "Run the tests" })
+    client.hear(0, 1)
+    client.hear(0.5, 0.5)
+    #expect(await until { client.heard == 13.75 })
+    first.draft("Run the tests and the")
+    #expect(await until { client.shown == "Run the tests and the" })
+    client.hear(0, 1)
+    first.stop()
+    let second = try await client.recognizer.recognition(2)
+    second.draft("build")
+    second.stop()
+    #expect(await until { client.said == ["Run the tests and the build"] })
+    let third = try await client.recognizer.recognition(3)
+    #expect(await until { third.bytes == MicTap.bytesPerSecond * 3 / 2 })
+    #expect(!third.soundEnded)
 }
 
 /// A recognizer that ends by itself (the system's, after a while or an error) keeps its words, and another goes on.

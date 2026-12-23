@@ -105,7 +105,7 @@ public final class SpeechListener {
         let isSaid = pause().map(detector.isOver) ?? false
         guard isSaid || isFull else { return }
         stretch.end(cut: !isSaid)
-        stretch = Stretch()
+        stretch = Stretch(sentence: isSaid ? stretch.sentence + 1 : stretch.sentence)
         next.yield(stretch)
         if isSaid { detector.startOver() }
     }
@@ -155,7 +155,7 @@ public final class SpeechListener {
                 guard !said.isEmpty else { continue }
                 failures.reset()
                 words = before.joined(with: script?.written(said) ?? said)
-                if stretch === self.stretch || stretch.isCut { detector.reported(words.spokenLength) }
+                if stretch.sentence == self.stretch.sentence { detector.reported(words.spokenLength) }
                 onEvent(.heard(words))
             }
         } catch let failure as SpeechFailure {
@@ -174,12 +174,14 @@ public final class SpeechListener {
     }
 }
 
-/// Sound on its way to the recognizer, from one pause to the next.
+/// Sound on its way to the recognizer in one go: what's said from one pause to the next, or a part of it.
 @MainActor
 private final class Stretch {
     /// Once all the sound is in, a recognizer that says nothing for this long won't give the last words.
     private static let patience: Duration = .seconds(3)
 
+    /// Which sentence it's of, counted from the first: the parts of a long one have the same.
+    let sentence: Int
     private(set) var sound: AsyncStream<Data>
     private var audio: AsyncStream<Data>.Continuation
     /// Seconds of sound its recognition has so far.
@@ -192,7 +194,10 @@ private final class Stretch {
     /// When its recognizer has kept the next words for too long.
     private var deadline = ContinuousClock.now
 
-    init() { (sound, audio) = AsyncStream.makeStream(of: Data.self) }
+    init(sentence: Int = 0) {
+        self.sentence = sentence
+        (sound, audio) = AsyncStream.makeStream(of: Data.self)
+    }
 
     func hear(_ pcm: Data, for seconds: TimeInterval) {
         audio.yield(pcm)

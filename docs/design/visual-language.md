@@ -73,7 +73,7 @@ The ramp is the platform's (macOS / iOS text styles; desktop `--text-*`, scaled 
 | Messages, answers, row titles | `body` | regular; medium only for the chosen or first answer |
 | Secondary line under a row, quoted request | `subheadline` / `callout` | regular |
 | Metadata, hints, timestamps | `caption` | regular, `tertiary` |
-| Where nothing larger fits: a widget's notes, a badge, a tab's title | `mini` (10; desktop `--badge-text`) | medium |
+| Where nothing larger fits: a widget's notes, a badge, a tab's title | `mini` (10; desktop `--badge-text`) | regular; a title medium |
 
 A phone's widgets, Live Activities and the bar over a chat have a size of their own, so their words are the same styles
 at the default text size, whatever size the reader has set (iPhone `.fixedTextSize()`).

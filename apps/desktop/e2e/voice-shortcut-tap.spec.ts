@@ -35,7 +35,7 @@ async function dictateByShortcut(page: Page) {
 
 /**
  * Runs `check` where dictation hears "check the parser" in whatever is said, on the bot it creates with `createBot`. The
- * words arrive once `heard`, left out: at once, is over.
+ * words arrive once `heard`, left out: at once, is over, and not at all when it fails.
  */
 async function dictating(check: (page: Page, add: (bot: { id: string }) => void) => Promise<void>, heard: () => Promise<void> = async () => {}) {
   const { browser, page } = await attach()
@@ -45,7 +45,7 @@ async function dictating(check: (page: Page, add: (bot: { id: string }) => void)
     req.resume()
     req.on('end', async () => {
       const isSpeech = req.url?.includes('/audio/transcriptions')
-      if (isSpeech) await heard()
+      if (isSpeech) await heard().catch(() => { res.statusCode = 500 })
       res.end(isSpeech ? '{"text":"check the parser"}' : '{"data":[{"id":"whisper-1"}]}')
     })
   })
@@ -142,6 +142,22 @@ test("A double tap opens an artifact's message box, which folds away with the wo
   await unfold.click()
   await expect(layer.locator('.composer .composer-input')).toHaveAttribute('data-value', 'check the parser')
 }))
+
+test("An artifact's message box stays open when the words it waits for fail to come", () => dictating(async (page, add) => {
+  const { layer, unfold } = await openArtifact(page, add)
+  await unfold.click()
+  const input = layer.locator('.composer .composer-input')
+  const collapse = layer.getByRole('button', { name: 'Collapse', exact: true })
+  await input.fill('Please')
+  await recordByShortcut(page)
+  await collapse.click()
+  await page.getByRole('alertdialog', { name: 'Something went wrong' }).getByRole('button', { name: 'OK', exact: true }).click({ timeout: 20_000 })
+  await expect(layer.locator('.composer-recording')).toHaveCount(0)
+  await expect(input).toHaveAttribute('data-value', 'Please')
+  // With nothing to wait for it folds.
+  await collapse.click()
+  await expect(layer.locator('.composer')).toHaveCount(0)
+}, () => Promise.reject(new Error('no words'))))
 
 // Folding it unmounts the box at once with Reduce Motion, and once it has shrunk without.
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {

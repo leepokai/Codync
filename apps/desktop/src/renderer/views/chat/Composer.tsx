@@ -58,10 +58,12 @@ export interface ArtifactBox {
   placeholder: string
   /** The field takes the focus: the user opened the box, a draft left in it didn't. */
   focus: boolean
-  /** Asked to fold away. `folded` is the answer, once words still being dictated are in the draft: they'd go with the box. */
+  /** Asked to fold away. `folded` is the answer, once words still being dictated are in the draft: they'd go with the box.
+   * `stay`, when those words failed to come. */
   folding: boolean
   fold: (by: 'button' | 'escape') => void
   folded: () => void
+  stay: () => void
   /** A message went out. */
   sent: () => void
 }
@@ -150,9 +152,13 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   useEffect(() => {
     if (about?.focus) field.current?.focus({ preventScroll: true })
   }, [about?.focus])
+  const foldWaits = useRef(false)
   useEffect(() => {
+    const waited = foldWaits.current
+    foldWaits.current = !!about?.folding && dictation.busy
     if (!about?.folding) return
     if (dictation.busy) dictation.finish()
+    else if (waited && dictation.error) about.stay()
     else about.folded()
   }, [about?.folding, dictation.busy])
 

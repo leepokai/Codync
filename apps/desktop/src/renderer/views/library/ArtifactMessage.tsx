@@ -37,9 +37,10 @@ export function useArtifactBox(artifact: Artifact | undefined) {
     by,
     folding: state === 'folding',
     unfold: (how: 'button' | 'voice_key') => setBox({ state: 'open', by: how }),
-    /** Folds once the box is ready to (`ArtifactBox.folded`). */
+    /** Folds once the box is ready to (`ArtifactBox.folding`). */
     fold: (how: 'button' | 'escape') => setBox({ state: 'folding', by: how }),
     folded: () => setBox({ state: 'folded', by }),
+    stay: () => setBox({ state: 'open', by }),
     sent: () => setBox({ state: 'folded', by: 'sent' }),
   }
 }
@@ -64,7 +65,7 @@ export function ArtifactMessage({ botId, artifact, box }: { botId: string; artif
     <div className={shown ? 'artifact-message open' : 'artifact-message'}>
       {mounted ? (
         <div className="artifact-message-box" inert={!box.open}>
-          <Composer botId={botId} about={{ artifact, placeholder: label, focus: box.open && box.by !== 'draft', folding: box.folding, fold: box.fold, folded: box.folded, sent: box.sent }} />
+          <Composer botId={botId} about={{ artifact, placeholder: label, focus: box.open && box.by !== 'draft', folding: box.folding, fold: box.fold, folded: box.folded, stay: box.stay, sent: box.sent }} />
         </div>
       ) : null}
       <Action ref={button} className="artifact-message-button" title={label} aria-label={label} inert={box.open} onClick={() => box.unfold('button')}>

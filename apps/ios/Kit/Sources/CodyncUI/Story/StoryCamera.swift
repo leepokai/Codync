@@ -118,7 +118,11 @@ enum StoryCamera {
         return last
     }
 
+    private enum CaptureError: Error { case reduceMotionDisabled }
+
     private static func write(_ picture: UIImage, to file: URL) throws {
+        // One page request can span several captures, each separated by awaits.
+        guard UIAccessibility.isReduceMotionEnabled else { throw CaptureError.reduceMotionDisabled }
         try picture.pngData()?.write(to: file, options: .atomic)
     }
 

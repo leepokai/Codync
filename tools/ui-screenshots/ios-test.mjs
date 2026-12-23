@@ -63,7 +63,14 @@ const out = process.env.TEST_RUNNER_CODYNC_SCREENSHOTS_DIR + '/light'
 if (!readFileSync(args[args.indexOf('-xctestrun') + 1], 'utf8')) mkdirSync(out, { recursive: true })
 writeFileSync(out + '/bots.png', '')
 if (process.env.FAIL === 'screen') fail('Tap Threads', 'S.swift:9: error: threads: nothing is called Threads')
-if (process.env.FAIL === 'never') { log('drawing'); setInterval(() => {}, 1000) }
+if (process.env.FAIL === 'never') {
+  require('node:child_process').spawn(process.execPath, ['-e', \`
+    process.on('SIGTERM', () => { log('stopped'); process.exit() })
+    setTimeout(() => process.exit(1), 15000) // Bound the stand-in if its driver fails to stop the group.
+    function log(text) { require('node:fs').appendFileSync(process.env.HOME + '/log', text + '\\\\n') }
+    log('drawing')
+  \`], { stdio: ['ignore', 'inherit', 'inherit'] })
+}
 `
 
 /** Has the tool draw a checkout called `Some work`, beside a simulator of its name that a killed run left and another; `batch`: while a Maestro batch runs. */
@@ -146,6 +153,7 @@ test('a run that is stopped leaves no simulator either', { skip }, async () => {
   run.child.kill('SIGTERM')
   const { said: _, ...rest } = await run.ended
   assert.deepEqual(rest, { status: 143, signal: null, simulators: ['WALK'], drawn: true, left: [] })
+  assert.deepEqual(run.log().slice(-2), ['stopped', 'deleted NEW'])
 })
 
 test('a run waits for the Maestro batch that is going on, and says so', { skip }, async () => {

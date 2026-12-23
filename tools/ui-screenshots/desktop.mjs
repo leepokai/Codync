@@ -1,8 +1,7 @@
 // The desktop app's pictures: the renderer on made-up data in Chromium (apps/desktop/e2e/screenshots). Half a minute a side.
-import { execFile } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
+import { command as drive } from './command.mjs'
 
 /** What can change a picture, and (`except`) what in there can't. */
 export const sources = ['apps/desktop', 'apps/ios/Kit/Sources/CodyncUI/Resources/Announcements', 'web/public/demo/desktop/symbols']
@@ -26,11 +25,11 @@ export async function take(root, out, head, { signal } = {}) {
   if (!existsSync(suite)) return
   const run = async (command, args, env) => {
     try {
-      await promisify(execFile)(command, args, { cwd: app, signal, encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, ...env } })
+      await drive(command, args, { cwd: app, signal, env: { ...process.env, ...env } })
     } catch (error) {
       // Playwright says so of each picture, and writing them is the point.
       signal?.throwIfAborted()
-      console.error([error.stdout, error.stderr].join('\n').replace(/^.*A snapshot doesn't exist at .*\n/gm, ''))
+      console.error((error.output || error.message).replace(/^.*A snapshot doesn't exist at .*\n/gm, ''))
       throw new Error(`${command} ${args.join(' ')} failed in ${app}`)
     }
   }

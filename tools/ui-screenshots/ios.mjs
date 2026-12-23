@@ -8,6 +8,7 @@ import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { sandboxName } from '../../apps/desktop/src/shared/dev-sandbox.ts'
 import { iosSimulator } from '../ios-simulator.mjs'
+import { command as drive } from './command.mjs'
 import { until } from '../until.mjs'
 import { lockInTurn } from '../maestro-lock.mjs'
 
@@ -71,9 +72,9 @@ export async function take(root, out, head, { signal = new AbortController().sig
   let release
   const run = async (command, args, env) => {
     try {
-      await promisify(execFile)(command, args, { cwd: root, maxBuffer: 1 << 28, signal, env: { ...process.env, ...env } })
+      await drive(command, args, { cwd: root, maxBuffer: 1 << 28, signal, env: { ...process.env, ...env } })
     } catch (error) {
-      const said = [error.stdout, error.stderr].join('\n')
+      const said = (error.output || error.message)
       if (!signal.aborted) console.error(said.match(/^.*error: .*$/gm)?.join('\n') ?? said)
       throw new Error(`${command} ${args.join(' ')} failed in ${root}`)
     }
@@ -96,9 +97,11 @@ export async function take(root, out, head, { signal = new AbortController().sig
       TEST_RUNNER_CODYNC_STORY_CLOCK: clock,
     })
   } finally {
-    if (release) iosSimulator.remove(simulator)
-    release?.()
-    rmSync(own, { recursive: true, force: true })
+    try {
+      if (release) iosSimulator.remove(simulator)
+    } finally {
+      try { release?.() } finally { rmSync(own, { recursive: true, force: true }) }
+    }
   }
 }
 

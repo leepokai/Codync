@@ -1,10 +1,10 @@
 // The Android app's pictures: the app itself on made-up data, drawn by Android's own code on this computer's JVM
 // (Robolectric, apps/android/app/src/test/kotlin/com/codync/android/screenshots), so without an emulator. A minute a side
 // and the time a build takes. Needs what building the app needs (apps/android/README.md).
-import { execFile, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
+import { command as drive } from './command.mjs'
 
 /** What can change a picture, and (`except`) what in there can't. */
 export const sources = ['apps/android', 'apps/ios/Kit/Sources/CodyncKit/Resources/Languages',
@@ -25,11 +25,11 @@ export async function take(root, out, head, { signal } = {}) {
   // In CI a download that fails is tried again; what the two sides build alike is built once.
   const gradle = process.env.CI ? join(head, 'tools/ci-gradle.sh') : join(app, 'gradlew')
   try {
-    await promisify(execFile)(gradle, [':app:testDebugUnitTest', `-PuiScreenshots=${out}`, '--build-cache'],
-      { cwd: app, signal, encoding: 'utf8', maxBuffer: 1 << 26 })
+    await drive(gradle, [':app:testDebugUnitTest', `-PuiScreenshots=${out}`, '--build-cache'],
+      { cwd: app, signal })
   } catch (error) {
     signal?.throwIfAborted()
-    console.error([error.stdout, error.stderr].join('\n').replace(/^> Task .*\n/gm, ''))
+    console.error((error.output || error.message).replace(/^> Task .*\n/gm, ''))
     throw new Error(`The Android screens could not be drawn in ${app}`)
   }
 }

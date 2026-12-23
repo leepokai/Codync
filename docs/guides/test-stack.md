@@ -306,7 +306,7 @@ PR, and `--require-proven` (the [review shortcut](issue-pr-review.md#merging-a-p
 
 macOS runners are scarce (five at once, queues of an hour or more) and [after-code-change](after-code-change.md) already walks a change on a Mac, so a pull request into `dev`, ours or a contributor's, runs Linux and Windows jobs only. A release pull request into `main` (the `release-pr` workflow's, [GitHub releases](development.md#github-releases)) runs everything, macOS included, so some macOS breakage shows only there. No label turns it on earlier. What a pull request into `dev` no longer runs:
 
-- `kit.yml` and `ios-e2e.yml` (the iPhone, [phones in CI](#phones-in-ci)), `screen-macos.yml` (the macOS screen helper), `speech-macos.yml` (Apple's [speech recognition](../features/on-device-speech.md#checking-it) and the Mac's speech helper, which it also starts on macOS 15) and `macos-tool-tests.yml`: their `pull_request` trigger names `branches: [main]`, so they don't run on a PR into `dev` at all.
+- `kit.yml` and `ios-e2e.yml` (the iPhone, [phones in CI](#phones-in-ci)), `screen-macos.yml` (the macOS screen helper), `speech-macos.yml` (Apple's [speech](../features/on-device-speech/checking.md)) and `macos-tool-tests.yml`: their `pull_request` trigger names `branches: [main]`, so they don't run on a PR into `dev` at all.
 - `host.yml`: the `test` matrix adds `macos-latest` only when the base is `main` (into `dev` it runs on the pull request's [final run](pr-loops.md#the-outer-loop-final-gate); its `lint` job, formatting and clippy on Linux, on every push). The `build` job (tags and `dev` pushes, which publish the dev release channel's macOS host archives) is unchanged.
 - `rust-cache.yml`: the macOS cache is saved only on `main`, the one release PRs read.
 - `release-desktop.yml`: the `macos` job (signing and notarizing the Mac app) runs on tags, manual runs and release PRs into `main`, never on a PR into `dev`.
@@ -420,7 +420,7 @@ Computer Use (cua-driver, in the background: never bring an app to the front) ch
 - **Desktop**: the tray or menu bar icon and its menu; the approval island's global shortcut (not in a headless sandbox, like every step that needs a window: [what a headless run can't show](#headless-by-default)); system notification banners; macOS privacy prompts (screen recording, notifications); Clerk sign-in in the system browser and the `codync-dev://` callback back into the app; anything that needs the packaged `Codync Dev.app` (Codync Screen, computer use, `SMAppService`).
 - **Phones**: how system alerts and notification banners look; the desktop QR pairing (Computer Use reads the QR on the Mac, Maestro finishes on the phone; the QR needs the packaged app or a headed run); widgets, Live Activity and the Dynamic Island.
 
-**Covered by none of them**, so check on a physical device and say so in the report: microphone and voice-call audio (Apple's recognizers can hear a recording, on a real iPhone and in the Mac app: [on-device speech](../features/on-device-speech.md#checking-it)), and real APNs delivery (a simulator only simulates it with `xcrun simctl push`).
+**Covered by none of them**, so check on a physical device and say so in the report: microphone and voice-call audio ([a recording](../features/on-device-speech/checking.md) tests recognition), and real APNs delivery (a simulator only simulates it with `xcrun simctl push`).
 
 ## What a change runs
 

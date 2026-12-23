@@ -58,7 +58,7 @@ way open with a sentence or two, read aloud like any reply and part of the call 
 The composer's mic (beside send / call, as in Grok Bot) types what you say into the box with the
 same on-device recognizer and the call's language setting; nothing is sent until you send it.
 Words appear as they're recognized, after what's already typed, through any pause. The first dictation in a
-language waits for its speech model ([on-device speech](on-device-speech.md#the-languages-model)): the pill
+language waits for its speech model ([speech models](on-device-speech/models.md)): the pill
 says how much of it is here and its X stops the download. Android's `SpeechRecognizer` ends at a pause with
 `onResults`. While it listens the mic becomes
 a recording pill (stop, the time, dots that follow your voice), on the iPhone and the desktop, and

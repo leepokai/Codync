@@ -106,22 +106,30 @@ async fn all_settled(host: &Host) {
     assert!(settled.await.is_ok(), "somebody still waits: {:#?}", left());
 }
 
-/// A asks B, who asks C for it, who asks A for that: each question waits for the next one's answer and no page waits on
-/// a turn, so all three are answered.
+/// Ada asks Bo, who asks Cy for it, who asks Ada for that, who asks Bo again: that question joins the round Bo's own
+/// answer is still open in. Each waits for the next one's answer and no page waits on a turn, so all four are answered.
 #[tokio::test]
-async fn a_circle_of_three_questions_resolves() {
+async fn questions_that_come_round_in_a_circle_resolve() {
     let host = Host::start().await;
     let (a, b, c) = (bot(&host, "Ada", "").await, bot(&host, "Bo", "").await, bot(&host, "Cy", "").await);
     script(&host, &b, &json!([{"when": "START", "calls": [asks(&c, "MIDDLE")], "say": "asked Cy"}]));
     script(&host, &c, &json!([{"when": "MIDDLE", "calls": [asks(&a, "LAST")], "say": "asked Ada"}]));
+    script(&host, &a, &json!([{"when": ["LAST", "<group_chat"], "calls": [asks(&b, "AGAIN")], "say": "asked Bo"}]));
     say(&host, &a, &format!("DELEGATE {b} START")).await;
-    hears(&host, &a, "Relayed: Relayed: Relayed: reply: LAST").await;
+    hears(&host, &a, "Relayed: Relayed: Relayed: Relayed: reply: AGAIN").await;
     all_settled(&host).await;
     // Each page has its question, that its side asked on, and the answer once the next page's was back.
-    assert_eq!(finals(&host, &page(&host, &a, &b).await).await, ["START", "asked Cy", "Relayed: Relayed: reply: LAST"]);
-    assert_eq!(finals(&host, &page(&host, &b, &c).await).await, ["MIDDLE", "asked Ada", "Relayed: reply: LAST"]);
-    assert_eq!(finals(&host, &page(&host, &c, &a).await).await, ["LAST", "reply: LAST"]);
-    assert_eq!(finals(&host, &a).await, ["Message queued", "Relayed: Relayed: Relayed: reply: LAST"], "told once");
+    let (ab, bc, ca) = (page(&host, &a, &b).await, page(&host, &b, &c).await, page(&host, &c, &a).await);
+    let answer = "Relayed: Relayed: Relayed: reply: AGAIN";
+    assert_eq!(finals(&host, &ab).await, ["START", "asked Cy", "AGAIN", "reply: AGAIN", answer]);
+    assert_eq!(finals(&host, &bc).await, ["MIDDLE", "asked Ada", "Relayed: Relayed: reply: AGAIN"]);
+    assert_eq!(finals(&host, &ca).await, ["LAST", "asked Bo", "Relayed: reply: AGAIN"]);
+    let told = ["Message queued", "Relayed: Relayed: Relayed: Relayed: reply: AGAIN"];
+    assert_eq!(finals(&host, &a).await, told, "told once");
+    for page in [ab, bc, ca] {
+        let rounds = rows(&host, &format!("SELECT data FROM rounds WHERE page = '{page}'"));
+        assert_eq!(rounds.len(), 1, "one round held all of it");
+    }
 }
 
 /// An answer that takes longer work comes once, when the work is done: meanwhile whoever asked from a page hears once

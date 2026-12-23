@@ -65,7 +65,7 @@ final class Screenshots: XCTestCase {
         .page("panel-settings", "Scout, *", "Scout, view details", "Settings", shows: "Standing instructions"),
         .page("bot-fallbacks", "Quill, *", "Quill, view details", "Settings", shows: "Codex · *"),
         .page("bot-fallback", .then, "Codex · *", shows: "remove-fallback"),
-        .page("bot-agent", "Quill, *", "Quill, view details", "Settings", "Claude Code · *", shows: "effort-slider"),
+        .page("bot-agent", "Quill, *", "Quill, view details", "Settings", .tap("Claude Code · *", at: 1), shows: "effort-slider"),
         .screen("bot-fallback-menu", "Quill, *", "Quill, view details", "Settings", "Add fallback", shows: "Why another login?"),
         // The first Computer is the chat's own button, under the panel.
         .page("panel-computer", "Scout, *", "Scout, view details", .tap("Computer", at: 1), shows: "Other computers"),

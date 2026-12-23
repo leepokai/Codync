@@ -127,6 +127,12 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Dictation's microphone took this long (ms) to deliver its first sound while the pill already ran: what was said
     /// meanwhile was lost.
     case dictationSoundLate(Int)
+    /// On-device speech ended, or couldn't start: in what, which of Apple's recognizers heard it (nil: it didn't get that
+    /// far) and what went wrong (nil: nothing), both as CodyncSpeech names them.
+    case onDeviceSpeech(SpeechUse, engine: String?, failure: String?)
+    /// A language's speech model was downloaded, for the first dictation or call in that language: how it ended, after
+    /// how many seconds.
+    case speechModelDownload(engine: String, SpeechDownload, seconds: Int)
     /// A shared PDF or text file shown in the app, or why it couldn't be (`nil`: it opened); never which file.
     case filePreviewOpened(SharedFile.Preview, PreviewFailure?)
     /// Find in a conversation opened.
@@ -310,6 +316,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
     public enum VoiceStuck: String, Sendable { case none, connecting, reconnecting, speaking }
     public enum VoiceFailure: String, Sendable { case none, microphone, connection, provider }
+    public enum SpeechUse: String, Sendable { case dictation, call }
+    public enum SpeechDownload: Equatable, Sendable { case installed, cancelled, failed(String) }
     public enum Screen: String, Sendable {
         case bots, state, chat, botDetails = "bot_details", botComputer = "bot_computer", memory, routines, marketplace
         case settings, computers, usage, account, pairing, voiceSettings = "voice_settings", remoteScreen = "remote_screen"
@@ -533,6 +541,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .devServerAction: "dev_server_action"
         case .voiceNotePlayed: "voice_note_played"
         case .dictationSoundLate: "dictation_sound_late"
+        case .onDeviceSpeech: "on_device_speech"
+        case .speechModelDownload: "speech_model_download"
         case .filePreviewOpened: "file_preview_opened"
         case .conversationFindOpened: "conversation_find_opened"
         case .conversationFindSearched: "conversation_find_searched"
@@ -654,6 +664,19 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .reviewLinkOpened: return ["source": .string("settings")]
         case let .devServerAction(use): return ["action": .string(use.rawValue)]
         case let .dictationSoundLate(delay): return ["delay_ms": .int(delay), "pill_shown": .bool(true)]
+        case let .onDeviceSpeech(use, engine, failure):
+            var p: [String: Analytics.Value] = ["use": .string(use.rawValue), "outcome": .string(failure == nil ? "done" : "failed")]
+            p["engine"] = engine.map(Analytics.Value.string)
+            p["error"] = failure.map(Analytics.Value.string)
+            return p
+        case let .speechModelDownload(engine, outcome, seconds):
+            var p: [String: Analytics.Value] = ["engine": .string(engine), "seconds": .int(seconds)]
+            switch outcome {
+            case .installed: p["outcome"] = .string("installed")
+            case .cancelled: p["outcome"] = .string("cancelled")
+            case let .failed(error): p["outcome"] = .string("failed"); p["error"] = .string(error)
+            }
+            return p
         case let .voiceNotePlayed(failure):
             guard let failure else { return ["outcome": .string("played")] }
             return ["outcome": .string("failed"), "error": .string(failure.rawValue)]

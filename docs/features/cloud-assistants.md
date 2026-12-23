@@ -117,8 +117,9 @@ for being unseen.
   next talks to it"). Writing is always allowed, whatever the Cloud assistants switch says: not a setting
   (`chat/team/cloud_mail.rs`); the sender is told the letter goes through Codync's cloud to the assistant when it
   reads it. Nothing crosses to other computers: a letter waits on the computer it was written on. The assistant's
-  answer (`replyTo`) reaches a bot as its reply turn (as a session's answer does) and a session in its inbox (only
-  to a session that wrote to it; that link is kept in memory, the newest 256).
+  answer (`replyTo`) reaches a bot as its reply turn, read at the assistant's `cloud:` row (as a session's answer is at
+  the session's), and a session in its inbox (only to a session that wrote to it; that link is kept in memory, the
+  newest 256).
 - **Bots' replies** to the assistant's requests (and to a session's) are letters too: from the bot's address,
   `replyTo` the request, `status` `completed`, `failed` or `cancelled`. `read_replies` stays as a deprecated
   alias: the requests still running, then those reply letters, acknowledged like `check_inbox`'s.

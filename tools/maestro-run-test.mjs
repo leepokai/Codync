@@ -140,7 +140,7 @@ function lab(names) {
   const notes = () => (existsSync(join(mac.home, 'runs.jsonl')) ? jsonLines(join(mac.home, 'runs.jsonl')) : [])
   return {
     ...mac, ios, android, notes,
-    run: (args, env) => mac.start('tools/maestro-run.mjs', args, { CODYNC_MAX_PHONES: '3', ...env }),
+    run: (args, env) => mac.start('tools/maestro-run.mjs', args, { CODYNC_MAX_PHONES: '3', CODYNC_HEAVY_JOBS: '3', ...env }),
     /** Each Maestro run: what it was given, from when to when. */
     runs: () => notes().filter((n) => n.event === 'start').map((start) => ({ ...start, end: notes().find((n) => n.event !== 'start' && n.output === start.output)?.at })),
     started: (count) => until(() => notes().filter((n) => n.event === 'start').length >= count, { timeout: 120_000, every: 50, what: `${count} Maestro run(s) starting` }),
@@ -219,7 +219,7 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     const first = mac.run([...FLOW, '--name', 'a', '--phones', 'ios'], { ...room, ...HELD })
     await mac.started(1)
     const second = mac.run([...FLOW, '--name', 'b', '--phones', 'android'], room)
-    await says(second, /Waiting for room: a \(ios\) is first, and 1 phone can run flows at once here/)
+    await says(second, /Waiting for its turn, 0 ahead of it: a \(ios\) still runs, since 1 phone can run flows at once here/)
     mac.letGo()
     await Promise.all([first, second].map(passes))
     const [one, two] = mac.runs()

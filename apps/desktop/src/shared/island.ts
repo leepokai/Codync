@@ -51,6 +51,8 @@ export interface IslandPermission {
   bot: Pick<IslandBot, 'name' | 'shape' | 'color' | 'backend' | 'customIcon'>
   headline: string
   title: string
+  /** The request says more than fits here (a long command, a file's change, arguments): the chat shows it whole. */
+  more: boolean
   options: IslandOption[]
   /** The option on its way to the host. */
   answering: string | null

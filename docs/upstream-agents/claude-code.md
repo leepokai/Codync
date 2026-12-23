@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Claude Code misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Claude Code
 
 Codync drives Claude Code through its own adapter (`codync-host agent-native claude`,
@@ -28,6 +32,14 @@ are Claude Code's own behavior; the adapter is ours, so a defect of the adapter 
 | The compaction summary is streamed as a plain synthetic user line (`isSynthetic: true`); `isCompactSummary` goes only to the transcript, where the line is `isVisibleInTranscriptOnly` (2.1.345, 2026-12-11). Codync's notices had no summary from 2026-12-07 on and handoffs carried none, and the summary read as the user's words | `host/crates/agent/src/native/claude.rs`: the line whose `uuid` is the `compact_boundary`'s `compact_metadata.preserved_segment.anchor_uuid` is the summary (`Reader::is_summary`), else (a compaction that kept no messages names no anchor) the synthetic user line right after the boundary; `isCompactSummary` still counts | none | Keep: the boundary leads to the summary whatever its flags |
 | A `/compact` that failed or was interrupted is answered like one that went through (`result` `success`, `is_error: false`); only its `system/status` line says `compact_result: "failed"` (2.1.354, 2026-12-23) | `host/crates/agent/src/native/claude.rs`: that line ends the compaction as `failed`, so the host neither counts it nor stops the agent for it | none | Its `result` says it failed |
 | `claude -p /usage` routed off the subscription (a gateway's `ANTHROPIC_BASE_URL` and key or token, or a `CLAUDE_CODE_USE_*` provider switch, in the environment or its settings' `env`) reports token costs with no plan limits, so the shown limits went stale (2.1.327) | `host/crates/agent/src/usage/claude.rs`: the check passes `--settings` with `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` and `CLAUDE_CODE_USE_FOUNDRY` blank | [#372](https://github.com/leepokai/Codync/issues/372) | `/usage` reports the subscription's limits whatever the model routing |
+
+## Contents
+
+- [What the upstream check runs](#what-the-upstream-check-runs)
+- [Subagents](#subagents)
+- [Background work](#background-work)
+- [Prompt cache across a reopen](#prompt-cache-across-a-reopen)
+- [Fork](#fork)
 
 ## What the upstream check runs
 

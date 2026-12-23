@@ -1,7 +1,22 @@
+---
+description: Read before you change when a dot, a badge or a push shows that something is new, in any client.
+---
+
 # Notification dots
 
 How every client shows that something is new: one dot, no numbers. Agreed with the maintainer on 2026-11-30;
 [UI conventions](ui-conventions.md) points here.
+
+## Contents
+
+- [Who notifies](#who-notifies)
+- [The three dots](#the-three-dots)
+- [Cards that wait on you](#cards-that-wait-on-you)
+- [Where the dots are](#where-the-dots-are)
+- [Show bot threads' status](#show-bot-threads-status)
+- [Read state](#read-state)
+- [Push](#push)
+- [Protocol](#protocol)
 
 ## Who notifies
 

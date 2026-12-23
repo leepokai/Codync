@@ -1,3 +1,7 @@
+---
+description: Read before you change the programs a bot leaves running, their ports or their approval, or when one doesn't start, show or stop.
+---
+
 # Dev servers
 
 A bot can leave a program running on the computer: a dev server, a watch build. The host runs it, not the agent, so it
@@ -7,6 +11,18 @@ MCP helpers.
 
 It is independent of the bot, not isolated: a dev server runs as the user, with the user's files and network. The
 code is in `host/src/dev_servers/`.
+
+## Contents
+
+- [Why the host runs them](#why-the-host-runs-them)
+- [Bot tools](#bot-tools)
+- [Approval and safety](#approval-and-safety)
+- [Ports](#ports)
+- [Wire](#wire)
+- [UI](#ui)
+- [What a bot leaves running](#what-a-bot-leaves-running)
+- [Tests](#tests)
+- [Later](#later)
 
 ## Why the host runs them
 

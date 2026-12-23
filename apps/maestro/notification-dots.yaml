@@ -3,8 +3,7 @@
 # white one clears it (here and on the host, so on every device); opening the failed one leaves its coral mark dimmed;
 # opening the amber one leaves it amber until answered. Needs a phone signed in and paired with a `--cdp` sandbox,
 # whose PATH has the stand-in Devin (docs/guides/test-stack.md); the flow starts its own threads there:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags notification-dots \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+#   node tools/maestro-run.mjs --flows notification-dots.yaml
 # Each phone's shard starts threads of its own (its own titles), so one phone opening a thread never clears the other's.
 appId: com.pokai.Codync.ios.dev
 tags:

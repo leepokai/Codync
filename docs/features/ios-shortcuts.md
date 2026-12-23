@@ -1,3 +1,7 @@
+---
+description: Read before you change what Codync offers in Apple's Shortcuts app or on the Action button.
+---
+
 # iOS Shortcuts
 
 Codync exposes two actions in Apple's Shortcuts app:
@@ -7,7 +11,7 @@ Codync exposes two actions in Apple's Shortcuts app:
 
 Open Codync and connect a computer first so its bots are available in the picker. In Shortcuts, add an action, search for Codync, and select either action. The Bot parameter can be a saved selection, a compatible shortcut variable, or **Ask Each Time**. Text can be literal text, another action's output, **Shortcut Input**, or **Ask Each Time**. These are two separate actions; no manual URL construction or Bot ID is needed.
 
-Live brings Codync to the foreground. The text action only brings it forward when **Open Chat** is on. Live uses the normal microphone/speech permission flow; first use may require permission and unlocking the iPhone. Siri phrases are “Open Live Mode in Codync” or “Talk to Codync” (both call the lead bot) and “Send text with Codync” (use the installed app name, including Dev). Send Text to Bot always asks to unlock the iPhone first, also from Siri, so a locked iPhone never sends; a simulator run does not verify lock-screen use.
+Live brings Codync to the foreground. The text action only brings it forward when **Open Chat** is on. Live uses the normal microphone permission flow; first use may require permission and unlocking the iPhone. Siri phrases are “Open Live Mode in Codync” or “Talk to Codync” (both call the lead bot) and “Send text with Codync” (use the installed app name, including Dev). Send Text to Bot always asks to unlock the iPhone first, also from Siri, so a locked iPhone never sends; a simulator run does not verify lock-screen use.
 
 Only visible bots on computers the currently selected account can reach are offered. Stored selections carry the account scope and computer identity; switching accounts, removing the computer, or deleting/hiding the bot requires choosing a current bot again. Bots with the same name show their computer name. An empty list means Codync has no cached eligible bots yet: open Codync and let the computer sync.
 

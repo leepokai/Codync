@@ -5,9 +5,8 @@
 # one signed in in the sandbox host's own store, as apps/desktop/e2e/usage-logins.spec.ts does. Without
 # LOGIN_PROFILE the flow does nothing. Checked again, that login profile's own check fails (nothing is signed in), so
 # its limits stay, marked Out of date (docs/features/usage-limits.md#a-check-that-fails).
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags usage \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e LOGIN_PROFILE=<login profile id> apps/maestro
+#   LOGIN_PROFILE=<login profile id> node tools/maestro-run.mjs --flows usage-logins.yaml
+# maestro-run: -e LOGIN_PROFILE=<login profile id>
 # maestro-run: alone. It reads and writes Claude Code's usage, which is the host's, not the phone's: the other phone's flows
 # would change it under it, so tools/maestro-run.mjs runs it on one phone at a time with nothing beside it.
 appId: com.pokai.Codync.ios.dev

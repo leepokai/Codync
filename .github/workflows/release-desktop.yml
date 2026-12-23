@@ -8,7 +8,7 @@ on:
     tags: ["v*"]
   pull_request:
     # The desktop tests also check the iPhone, Android and terminal tr() phrases against the catalogs (#488).
-    paths: ["apps/desktop/**", "apps/ios/**/*.swift", "apps/ios/Kit/Sources/CodyncKit/Resources/Languages/**", "apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/**", "apps/android/app/src/main/**/*.kt", "host/src/tui/**", ".github/workflows/release-desktop.yml"]
+    paths: ["apps/desktop/**", "apps/speech-apple/**", "apps/ios/**/*.swift", "apps/ios/Kit/Sources/CodyncKit/Resources/Languages/**", "apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/**", "apps/android/app/src/main/**/*.kt", "host/src/tui/**", ".github/workflows/release-desktop.yml"]
   workflow_dispatch:
     inputs:
       windows_only:
@@ -79,7 +79,7 @@ jobs:
   macos:
     needs: check
     # The only pull requests it runs on are release PRs into main, which build, sign and notarize the Mac app
-    # before the tag (docs/guides/test-stack/macos.md). A fork's gets no secrets.
+    # before the tag (docs/guides/test-stack/ci-jobs.md#macos-only-on-release-pull-requests). A fork's gets no secrets.
     if: needs.check.outputs.package == 'true' && !inputs.windows_only && (github.event_name != 'pull_request' || (github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: macos-26
     # Uploads the Mac files to the tag's release.
@@ -126,7 +126,7 @@ jobs:
         run: |
           mkdir -p apps/desktop/build/native
           # The host is built by `npm run dist:mac:main` (tools/native-host.mjs) for the same environment.
-          # On-device speech for calls.
+          # On-device speech for dictation and calls.
           swift build -c release --arch arm64 --arch x86_64 --package-path apps/desktop/native/speech-macos
           cp "$(swift build -c release --arch arm64 --arch x86_64 --package-path apps/desktop/native/speech-macos --show-bin-path)/codync-speech" \
             apps/desktop/build/native/codync-speech

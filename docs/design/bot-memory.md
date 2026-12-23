@@ -720,7 +720,7 @@ ACP status as of 2026-10:
 - The mirror is open, marked 0.x with an unstable API, and 0.1.0 is on crates.io (2026-10-18; the core only, the
   proxy comes later). It ships with the Codync release that changes it: a pull request into `main` that changes
   the crate must raise its `version`, and the push to `main` publishes it with trusted publishing
-  ([codync-mem releases](../guides/development.md#codync-mem-releases)).
+  ([codync-mem releases](../guides/development/releases.md#codync-mem-releases)).
 - **Flip later.** When outside users send PRs, the API stops changing with host changes for a few months, or the
   proxy gains users:
   - stop the sync and develop in the mirror;

@@ -1,3 +1,7 @@
+---
+description: Read before you change how Codync drives Claude Code or Codex, or when one of the two starts, stops or answers wrongly.
+---
+
 # Native adapters: Claude Code and Codex
 
 Codync drives every agent over ACP, but Claude Code and Codex no longer go through the registry adapters
@@ -10,6 +14,14 @@ Why: the registry adapters are large (claude-agent-acp ~43k lines) and patched a
 ([upstream agent bugs](../upstream-agents/README.md)); a defect there waited for upstream. Reading the CLIs directly,
 as [OAR](https://github.com/botiverse/oar) does (Apache-2.0; its record stream and runtime notes are the design's
 source, no code is copied), puts every field the CLIs send within reach, and a defect of the adapter is ours to fix.
+
+## Contents
+
+- [Layers](#layers)
+- [What each ACP method does](#what-each-acp-method-does)
+- [Stopping](#stopping)
+- [Analytics](#analytics)
+- [Testing](#testing)
 
 ## Layers
 

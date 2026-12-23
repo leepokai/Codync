@@ -19,7 +19,7 @@ that already cover one part in depth are linked instead of repeated:
 | An agent that keeps working through a host restart | [agent shim](../architecture/agent-shim.md) |
 | Another agent taking a turn over | [agent fallbacks](agent-fallback.md) |
 | Each agent's bugs and what works around them | [upstream agent bugs](../upstream-agents/README.md) |
-| Releasing the crate | [crate releases](../guides/development.md#crate-releases) |
+| Releasing the crate | [crate releases](../guides/development/releases.md#crate-releases) |
 
 ## What the host gives it
 
@@ -484,7 +484,7 @@ Checked on the real CLI (macOS, December 2026) by the servers each session lists
 Copilot 1.0.129. OpenCode 1.19.5 and Kilo 7.8.40 list each server as disabled (`mcp list`) with the inline config a
 launch gets; no session was started on them. The other rows rest on each agent's documentation, Grok's and Mistral
 Vibe's launches checked on scripted stand-ins. The agents not in the table weren't looked at. Codync's use:
-[a test's host](../guides/test-stack/real-agents/test-host.md) (`agent/own_servers.rs` in the host).
+[a test's host](../guides/test-stack/real-agents.md#what-a-real-agent-on-a-test-host-reaches) (`agent/own_servers.rs` in the host).
 
 ## Accounts
 

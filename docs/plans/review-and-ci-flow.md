@@ -1,3 +1,7 @@
+---
+description: Read before you add a review, a scanner or a deploy to CI, to see what is built, planned and decided against.
+---
+
 # Cloud review and CI automation
 
 Decided 2026-12-12. The cloud review is built and described in
@@ -30,7 +34,7 @@ that needs a decision stops it and goes to the maintainer.
 
 **Fork pull requests** get no secrets, so they keep the local review, under the existing rule that
 outside code doesn't run on the maintainer's computer
-([running outside code](../guides/security-check.md#running-outside-code)).
+([running outside code](../guides/security-check/outside-code.md#running-outside-code)).
 
 **The Claude review** runs [Claude Code GitHub Actions](https://code.claude.com/docs/en/github-actions)
 with three accounts' subscription tokens tried in order (`CLAUDE_CODE_OAUTH_TOKEN_FFA` on Mythos, then
@@ -38,7 +42,7 @@ with three accounts' subscription tokens tried in order (`CLAUDE_CODE_OAUTH_TOKE
 uses Claude subscriptions instead of API billing. A public repository's workflow gets no secrets on a fork's pull request.
 Built: findings carry a severity and are ranked (P1, P2 for other wrong behavior, pre-existing, at most 3 nits, the nits
 as lines of the review's summary, never threads), reviews after the first post P1s only, and a light change gets no Claude review; each P1 is checked on the settling agent's computer, by a test or a reproduction where it can run one
-([how](../guides/after-code-change.md#the-reviewers)). Not yet: parallel finders by angle for the full tier.
+([how](../guides/after-code-change/reviewers.md#the-reviewers)). Not yet: parallel finders by angle for the full tier.
 
 **Not used: the hosted [Code Review](https://code.claude.com/docs/en/code-review).** It is for Team
 and Enterprise plans, offers no model choice, and is billed as
@@ -55,7 +59,7 @@ included usage.
 
 ## Cloudflare deploys from CI
 
-How it works: [deploying from CI](../guides/environments-and-deployment.md#deploying-from-ci).
+How it works: [deploying from CI](../guides/environments-and-deployment/deploying-from-ci.md#deploying-from-ci).
 
 - A merge into `dev` or `main` deploys automatically, with no approval step.
 - A release is tagged only after `main`'s deploy succeeds.
@@ -64,14 +68,14 @@ How it works: [deploying from CI](../guides/environments-and-deployment.md#deplo
   then block).
 - No approval of deployment files: agents on the maintainer's computer already have the rights to
   deploy, so a manual gate would stop little
-  ([why](../guides/environments-and-deployment.md#deploying-from-ci)).
+  ([why](../guides/environments-and-deployment/deploying-from-ci.md#deploying-from-ci)).
 - A Cloudflare token is limited to
   [accounts and zones](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/),
   not to one Worker, so the dev token can also change production's Workers. Accepted.
 
 ## Release follow-up in CI
 
-How it works: [after the merge](../guides/development.md#after-the-merge). CI does what the release
+How it works: [after the merge](../guides/development/releases.md#after-the-merge). CI does what the release
 agent polled for after a release pull request merges (back-merging `main` into `dev`, deleting the
 release branch, opening an issue for a failed release run), and the release workflow's mechanical
 steps move to cheaper models.

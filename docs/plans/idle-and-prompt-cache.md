@@ -1,3 +1,7 @@
+---
+description: Read before you change when an idle agent stops, or when you ask what a stop or a rebase costs in prompt cache.
+---
+
 # Idle stop and the prompt cache
 
 **Status: partly built** (2026-12-03): a bot's own agent stops by its prompt cache, counted from the last turn's end,
@@ -8,6 +12,19 @@ measurements are still proposed. The owner
 asked (2026-12-03) to redesign the fixed 30-minute idle stop around how long each model provider keeps a prompt
 cached. The TTL read per turn and per session, which this stop keys off, and the rebase that replaced idle
 compaction (run at rest, before the cache expires), are in [warm patch and rebase](cold-rebase.md).
+
+## Contents
+
+- [What ran before](#what-ran-before)
+- [The problem](#the-problem)
+- [Two costs, kept apart](#two-costs-kept-apart)
+- [Provider cache lifetimes](#provider-cache-lifetimes)
+- [Options](#options)
+- [Measured: does a reopened session read the cache?](#measured-does-a-reopened-session-read-the-cache)
+- [Built](#built)
+- [Recommendation](#recommendation)
+- [Interactions](#interactions)
+- [Open questions](#open-questions)
 
 ## What ran before
 

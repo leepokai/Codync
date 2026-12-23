@@ -1,3 +1,7 @@
+---
+description: Read when the protocol itself leaves something open, whatever the agent, and the host has to cover it.
+---
+
 # Gaps in ACP itself
 
 Not one agent's bug: the protocol leaves these open, and the host covers them for every agent. Rules:

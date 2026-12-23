@@ -1,3 +1,7 @@
+---
+description: Read when an Apple build from the command line is slow or acts on a stale cache, or before you change `tools/xcodebuild.sh`.
+---
+
 # Xcode build cache
 
 Every Apple build from the command line goes through `tools/xcodebuild.sh`. (The host's Rust builds in a new worktree are seeded from a warm checkout by the `post-checkout` hook instead: [build cache](build-cache.md).) It takes `xcodebuild`'s own arguments and adds Xcode's compilation cache, so a new worktree, whose `build/dd` starts empty, reuses whatever any other checkout on the machine already compiled.

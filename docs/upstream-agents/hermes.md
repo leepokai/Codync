@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Hermes misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Hermes
 
 Rules: [README](README.md).

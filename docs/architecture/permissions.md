@@ -129,9 +129,9 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   turn reads or quotes there (`group::raised`), the user's own turn too. This computer's own row holds each
   of its turns again, so what a turn says there carries every level but the row.
 - An answer with `replyTo` in the matching conversation goes back at the level of the turn that gave it, a thread's as much as the side
-  session's (`Ceilings::answers_at`). To another computer, and on its message here, it carries only the levels of
-  others than its asker (`Hold::others`), not what held the turn to that asker, whose own rule says how it reads this
-  computer. If the level can't go along, the asker hears why (`remote::send_back`).
+  session's (`Ceilings::answers_at`). To another computer, and on its message here, it carries only what others than its
+  asker said there in the whole exchange (`with_others`, `asked_there_too`): the asker's own rule says how it reads
+  this one. If the level can't go along, the asker hears why (`remote::send_back`).
 - Work a turn leaves running in the background holds the turn its agent later begins about it as that turn was held
   (`inflight::background_hold`), whatever ran in between and after a host restart.
 - A conversation is with one party: two clients of a cloud assistant behind one computer's address, or one address in

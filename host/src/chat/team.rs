@@ -557,8 +557,12 @@ impl MessageLifetime {
             }
             Back::Remote(to) if cancelled => remote::cancelled(&self.hub, to, self.hops),
             Back::Remote(to) => {
+                // This host's own words where there is no answer, which carry nothing.
+                let answered = self.entry.as_deref().filter(|_| matches!(end, End::Replied { .. }));
+                let others =
+                    answered.map_or(held.others, |entry| conversation::others_in_answer(&self.hub, entry, held));
                 let answer = if passed { Ok(NOTHING_TO_ADD.to_owned()) } else { outcome };
-                remote::answer(&self.hub, to, &answer, held.others, self.hops);
+                remote::answer(&self.hub, to, &answer, others, self.hops);
             }
             Back::Assistant { request } if cancelled => assistant::cancelled(&self.hub, request),
             Back::Assistant { request } => {

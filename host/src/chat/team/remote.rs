@@ -66,6 +66,8 @@ struct Waiter {
 const SESSION_WAIT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// How often an answer that waits for its asker's computer is looked after ([`follow`]).
 const FOLLOWED_EVERY: Duration = Duration::from_secs(5);
+/// Where a question back was asked from ([`asked_in`]): the very conversation it goes to.
+const HERE: &str = "here";
 
 /// Where an answer goes.
 enum ReplyTo {
@@ -372,8 +374,10 @@ async fn send(
     expire(hub);
     let rule = computer_rule(&to.network, &letter.to, None);
     let (body, floor) = (&letter.body, letter.level);
+    let from = origin.clone().or_else(|| asker.as_ref().map(|thread| thread.task_id.clone()));
     let asked = Asked { source, id: &id, address: &address, peer: &peer, rule: &rule, body, floor, origin, asker };
     let entry = open_request(hub, asked, None, letter.hops)?;
+    let letter = asked_in(hub, letter, &entry, from);
     hub.waiting.wait_until(&id, wait_until(hub, to));
     // Before it goes out: an answer can come before the send returns.
     if waits {
@@ -401,6 +405,15 @@ async fn send(
         "requestId": id, "botId": address, "name": peer, "status": RequestStatus::Queued,
         "note": format!("{said} The reply comes back to you as a new turn where you asked: don't wait or poll for it."),
     }))
+}
+
+/// `letter` with where it was asked `from` (a conversation here, or a thread), while it carries a level: the computer it
+/// goes to has one conversation for all that this bot asks its bot at that level, and says with an answer when that may
+/// repeat what another asked (`conversation::others_in_answer`). `entry`: its message here.
+fn asked_in(hub: &Hub, letter: Letter, entry: &str, from: Option<String>) -> Letter {
+    let Some(from) = from.filter(|_| letter.level.is_ceiling()) else { return letter };
+    let here = hub.store.entry(entry).is_some_and(|asked| asked.bot_id == from);
+    letter.meta(json!({"askedIn": if here { HERE } else { &from }}))
 }
 
 /// Where a request to another computer was asked from: the running turn, the conversation, the thread.
@@ -703,13 +716,14 @@ fn requested(
     // The level the sender's turn was held to is the conversation's floor: every turn of the side session here is
     // held to the stricter of it and the rule as it is now.
     let conversation = super::conversation::between(hub, target, other, m.level)?;
+    let asked_in = m.meta.as_ref().and_then(|meta| meta["askedIn"].as_str());
     let new = super::conversation::New {
         id: &m.id,
         from: other,
         to: Side::Bot(target),
         text: &m.body,
         hops: m.hops,
-        origin: None,
+        origin: asked_in.map(|from| if from == HERE { conversation.id.as_str() } else { from }),
         asker: None,
     };
     lifetime.entry = Some(super::conversation::open(hub, &conversation.id, &new)?);
@@ -743,8 +757,8 @@ fn note(hub: &Hub, network: &str, target: &BotConfig, m: &Message) {
     );
 }
 
-/// The outcome of a request from another computer goes back to the agent that sent it. `others`: what others than that
-/// agent said held the answering turn to (`Hold::others`), which its answer carries.
+/// The outcome of a request from another computer goes back to the agent that sent it. `others`: the level its answer
+/// carries (`conversation::others_in_answer`).
 pub(super) fn answer(
     hub: &Arc<Hub>,
     to: &Return,

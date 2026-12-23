@@ -1,118 +1,201 @@
-//! What an asker on another computer hears when the answer's level can't go with it: a real host in one network with the
-//! test's own node, called laptop.
+//! What goes along with an answer to another computer, and what its asker there hears when the level it carries can't: a
+//! real host, the desk, in one network with the test's own nodes and other hosts.
 
 use codync_network::{Access, Address, Agent, AgentKind, Connector, Letter, Message, Node, Reach, Rule, Sent};
 use common::host::Host;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
 use tokio::sync::mpsc::Receiver;
 
-struct Laptop {
+/// A computer whose agents the test speaks for.
+struct Computer {
     node: Node,
     inbox: Receiver<Message>,
     dir: PathBuf,
-    /// How its lead is reached; its helper is a Codync bot.
-    lead: Reach,
+    /// Its agents, and how each is reached.
+    agents: Vec<(&'static str, Reach)>,
 }
 
-impl Drop for Laptop {
+impl Drop for Computer {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
-impl Laptop {
-    async fn start(lead: Reach) -> Self {
+/// The answer an agent of a [`Computer`] got.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Answer {
+    to: String,
+    /// How the request ended.
+    ended: String,
+    /// The level it carries, as a rule names it.
+    level: String,
+    says: String,
+}
+
+/// `says`, answered to `to` at `level`.
+fn answered(to: &str, level: &str, says: &str) -> Answer {
+    Answer { to: to.into(), ended: "completed".into(), level: level.into(), says: says.into() }
+}
+
+impl Computer {
+    /// One in the `desk`'s network as `name`, whose `agents` the desk has heard.
+    async fn join(desk: &Host, name: &str, agents: impl IntoIterator<Item = (&'static str, Reach)>) -> Self {
+        let computer = Self::start(agents).await;
+        computer.joins(desk, name).await;
+        computer
+    }
+
+    async fn start(agents: impl IntoIterator<Item = (&'static str, Reach)>) -> Self {
         let dir = std::env::temp_dir().join(format!("codync-level-e2e-{}", uuid::Uuid::new_v4()));
-        let (node, inbox) = Node::start(&dir, &Connector::Private).await.expect("start the laptop's node");
-        Self { node, inbox, dir, lead }
+        let (node, inbox) = Node::start(&dir, &Connector::Private).await.expect("start a node");
+        Self { node, inbox, dir, agents: agents.into_iter().collect() }
     }
 
     fn offer(&self) {
         let agent = |id: &str| Agent { id: id.into(), name: id.into(), about: String::new(), kind: AgentKind::Codync };
-        self.node.set_agents([(agent("lead"), self.lead.clone()), (agent("helper"), Reach::App)]);
+        self.node.set_agents(self.agents.iter().map(|(id, reach)| (agent(id), reach.clone())));
     }
 
-    /// It joins `desk`'s network, and the desk has heard what it offers.
-    async fn join(&self, desk: &Host) {
+    async fn joins(&self, desk: &Host, name: &str) {
         self.offer();
-        desk.call("networkCreate", json!({"name": "desk", "connector": "private"})).await;
-        let invite = desk.call("networkInvite", json!({})).await;
-        self.node.join(invite["invite"].as_str().expect("an invite"), "laptop").await.expect("join the desk's network");
-        common::eventually("the desk heard what the laptop offers", Duration::from_secs(20), async || {
-            let peers = desk.call("networkPeers", json!({})).await;
-            peers.to_string().contains("helper")
-        })
-        .await;
+        self.node.join(&invite(desk).await, name).await.expect("join the desk's network");
+        let agents: Vec<&str> = self.agents.iter().map(|(id, _)| *id).collect();
+        hears_of(desk, &agents).await;
     }
 
-    /// It starts again on the same data, and no longer knows what its agents asked.
-    async fn restart(&mut self) {
+    /// It is off until [`Self::back`].
+    async fn off(&self) {
         self.node.shutdown().await;
-        let (node, inbox) = Node::start(&self.dir, &Connector::Private).await.expect("start the laptop's node again");
+    }
+
+    /// It starts again on the same data, and no longer knows what its agents asked. It answers once it offers them
+    /// ([`Self::offer`]).
+    async fn back(&mut self) {
+        let (node, inbox) = Node::start(&self.dir, &Connector::Private).await.expect("start the node again");
         (self.node, self.inbox) = (node, inbox);
+    }
+
+    /// Its lead's mailbox takes what the desk's reviewer writes.
+    fn open_to_the_reviewer(&self) {
+        self.node.set_rules(vec![Rule::new(Access::Allow, "reviewer@desk", "lead").expect("a rule")]).expect("set it");
     }
 
     async fn send(&self, letter: Letter) {
         assert_eq!(self.node.send(letter).await.expect("the desk takes it"), Sent::Delivered);
     }
 
-    /// The lead asks the desk's reviewer.
-    async fn ask(&self, message: &str) {
-        self.send(Letter::new("lead", "reviewer@desk".parse::<Address>().expect("an address"), message)).await;
+    /// Its agent `from` asks the desk's reviewer.
+    async fn ask(&self, from: &str, message: &str) {
+        self.ask_at("reviewer@desk", from, message).await;
+    }
+
+    async fn ask_at(&self, to: &str, from: &str, message: &str) {
+        self.send(Letter::new(from, to.parse::<Address>().expect("an address"), message)).await;
     }
 
     async fn next(&mut self) -> Message {
         let next = tokio::time::timeout(Duration::from_secs(40), self.inbox.recv()).await;
-        next.expect("a letter from the desk").expect("the laptop's node runs")
+        next.expect("a letter from the desk").expect("the node runs")
     }
 
-    /// The answer the lead gets: how it ended, the level it carries and what it says.
-    async fn answer(&mut self) -> (String, Access, String) {
-        let answer = self.next().await;
-        assert_eq!((answer.to.as_str(), answer.reply_to.is_some()), ("lead", true), "{answer:?}");
-        let ended = answer.meta.as_ref().and_then(|meta| meta["codync"].as_str()).expect("how it ended");
-        (ended.to_owned(), answer.level, answer.body)
-    }
-
-    /// The lead asks the reviewer, which asks the helper on the way: what the helper gets, once the turn that asked it is
-    /// over, as before an answer that takes a while.
-    async fn ask_by_the_helper(&mut self, desk: &Host) -> Message {
-        self.ask("DELEGATE helper@laptop hi").await;
+    /// What the desk's reviewer asks its agent `to` on the way to an answer.
+    async fn asked(&mut self, to: &str) -> Message {
         let asked = self.next().await;
-        assert_eq!((asked.to.as_str(), asked.body.as_str(), asked.level), ("helper", "hi", Access::Allow));
-        common::eventually("the reviewer's turn ended", Duration::from_secs(20), async || {
-            desk.snapshot().await["bots"].as_array().expect("bots").iter().all(|b| b["status"] == "idle")
-        })
-        .await;
+        assert_eq!((asked.to.as_str(), asked.body.split(' ').next(), asked.level), (to, Some("hi"), Access::Allow));
         asked
     }
 
-    /// The helper answers `asked`, and the lead hears why it gets none of that: the reason.
-    async fn hear_why(&mut self, asked: Message) -> String {
-        self.send(Letter::new("helper", asked.from, "the helper's words").reply_to(asked.id)).await;
-        let (ended, level, said) = self.answer().await;
-        assert_eq!((ended.as_str(), level), ("failed", Access::Allow), "{said}");
+    /// Its agent answers `asked` with its own words.
+    async fn answers(&self, asked: Message) {
+        let words = format!("the {}'s words", asked.to);
+        self.send(Letter::new(asked.to, asked.from, words).reply_to(asked.id)).await;
+    }
+
+    /// The next answer one of its agents gets.
+    async fn answer(&mut self) -> Answer {
+        let answer = self.next().await;
+        assert!(answer.reply_to.is_some(), "{answer:?}");
+        let ended = answer.meta.as_ref().and_then(|meta| meta["codync"].as_str()).expect("how it ended").to_owned();
+        Answer { to: answer.to, ended, level: answer.level.word().to_owned(), says: answer.body }
+    }
+
+    /// Its lead hears that no answer comes, in the desk's own words, and none of the helper's: the reason.
+    async fn hear_why(&mut self) -> String {
+        let answer = self.answer().await;
+        let said = &answer.says;
+        assert_eq!((answer.to.as_str(), answer.ended.as_str(), answer.level.as_str()), ("lead", "failed", "allow"));
         assert!(said.starts_with("Couldn't pass the answer on"), "{said}");
         assert!(!said.contains("the helper's words"), "none of what it can't take: {said}");
-        said
+        answer.says
     }
 }
 
-/// A desk whose Reviewer can work at every level.
-async fn desk() -> Host {
-    let desk = Host::start().await;
-    let bot = desk.fixture_bot("Reviewer", "team_agent.py", "").await;
+/// An invite to the `desk`'s network, made at the first one.
+async fn invite(desk: &Host) -> String {
+    if desk.call("networkStatus", json!({})).await["joined"] == false {
+        desk.call("networkCreate", json!({"name": "desk", "connector": "private"})).await;
+    }
+    desk.call("networkInvite", json!({})).await["invite"].as_str().expect("an invite").to_owned()
+}
+
+async fn hears_of(host: &Host, agents: &[&str]) {
+    common::eventually("it heard what the other computers offer", Duration::from_secs(20), async || {
+        let peers = host.call("networkPeers", json!({})).await.to_string();
+        agents.iter().all(|id| peers.contains(&format!("\"{id}\"")))
+    })
+    .await;
+}
+
+/// A bot of `host` whose agent can work at every level: its id.
+async fn able(host: &Host, name: &str) -> String {
+    let bot = host.fixture_bot(name, "team_agent.py", "").await;
     let modes = [json!({"id": "bypassPermissions", "name": "Bypass"}), json!({"id": "default", "name": "Default"})];
     let listed = json!({"modes": {"currentModeId": "bypassPermissions", "availableModes": modes}});
-    std::fs::write(desk.workspace(&bot).join("modes.json"), listed.to_string()).expect("write the agent's modes");
+    std::fs::write(host.workspace(&bot).join("modes.json"), listed.to_string()).expect("write the agent's modes");
+    bot
+}
+
+/// A desk with a bot, Reviewer.
+async fn desk() -> Host {
+    let desk = Host::start().await;
+    able(&desk, "Reviewer").await;
     desk
 }
 
-/// The desk lets the laptop's lead work freely and holds its helper at Ask.
+/// The desk holds the helper of any computer to Ask and lets everyone else there work freely.
 async fn hold_the_helper(desk: &Host) {
-    let rule = |from: &str, access: &str| json!({"fromComputer": "laptop", "fromAgent": from, "toAgent": "*", "access": access});
-    desk.call("setNetworkRules", json!({"rules": [rule("lead", "allow"), rule("helper", "ask")]})).await;
+    let rule =
+        |from: &str, access: &str| json!({"fromComputer": "*", "fromAgent": from, "toAgent": "*", "access": access});
+    desk.call("setNetworkRules", json!({"rules": [rule("helper", "ask"), rule("*", "allow")]})).await;
+}
+
+/// Every turn on `host` is over.
+async fn at_rest(host: &Host) {
+    common::eventually("the turns ended", Duration::from_secs(20), async || {
+        host.snapshot().await["bots"].as_array().expect("bots").iter().all(|b| b["status"] == "idle")
+    })
+    .await;
+}
+
+/// What each conversation on `host` whose row passes `of` says, oldest first.
+async fn said_in(host: &Host, of: impl Fn(&Value) -> bool) -> Vec<Vec<Value>> {
+    let bots = host.snapshot().await["bots"].as_array().expect("bots").clone();
+    let mut pages = vec![];
+    for talk in bots.iter().filter(|b| b["conversation"].is_object() && of(b)) {
+        let page = host.call("history", json!({"botId": talk["id"]})).await;
+        pages.push(page["entries"].as_array().expect("entries").clone());
+    }
+    pages
+}
+
+/// The desk's conversation with the laptop's lead says `text`.
+async fn says(desk: &Host, text: &str) {
+    common::eventually(text, Duration::from_secs(40), async || {
+        let pages = said_in(desk, |b| b["conversation"]["peer"]["id"] == "lead@laptop").await;
+        pages.iter().flatten().any(|e| e["data"]["text"] == text)
+    })
+    .await;
 }
 
 /// A computer from before letters carried a level never takes one that does: an answer that carries none goes there as ever,
@@ -120,17 +203,20 @@ async fn hold_the_helper(desk: &Host) {
 #[tokio::test]
 async fn a_computer_too_old_for_a_level_hears_why_no_answer_comes() {
     let desk = desk().await;
-    let mut laptop = Laptop::start(Reach::App).await;
+    let mut laptop = Computer::start([("lead", Reach::App), ("helper", Reach::App)]).await;
     laptop.node.go_as_older();
-    laptop.join(&desk).await;
+    laptop.joins(&desk, "laptop").await;
 
     // The desk's rule holds its reviewer to Auto, as by default: the answer carries nothing of that.
-    laptop.ask("first").await;
-    assert_eq!(laptop.answer().await, ("completed".into(), Access::Allow, "reply: first".into()));
+    laptop.ask("lead", "first").await;
+    assert_eq!(laptop.answer().await, answered("lead", "allow", "reply: first"));
 
     hold_the_helper(&desk).await;
-    let asked = laptop.ask_by_the_helper(&desk).await;
-    let why = laptop.hear_why(asked).await;
+    laptop.ask("lead", "DELEGATE helper@laptop hi").await;
+    let asked = laptop.asked("helper").await;
+    at_rest(&desk).await;
+    laptop.answers(asked).await;
+    let why = laptop.hear_why().await;
     assert!(why.contains("Once Codync is updated on laptop, ask again"), "{why}");
 }
 
@@ -139,14 +225,173 @@ async fn a_computer_too_old_for_a_level_hears_why_no_answer_comes() {
 #[tokio::test]
 async fn an_agent_that_cant_be_held_to_a_level_hears_why_no_answer_comes() {
     let desk = desk().await;
-    let mut laptop = Laptop::start(Reach::Mailbox { session: "s1".into() }).await;
-    laptop.join(&desk).await;
+    let agents = [("lead", Reach::Mailbox { session: "s1".into() }), ("helper", Reach::App)];
+    let mut laptop = Computer::join(&desk, "laptop", agents).await;
     hold_the_helper(&desk).await;
-    let asked = laptop.ask_by_the_helper(&desk).await;
+    laptop.ask("lead", "DELEGATE helper@laptop hi").await;
+    let asked = laptop.asked("helper").await;
+    at_rest(&desk).await;
 
-    laptop.restart().await;
-    laptop.node.set_rules(vec![Rule::new(Access::Allow, "reviewer@desk", "lead").expect("a rule")]).expect("set it");
+    laptop.off().await;
+    laptop.back().await;
+    laptop.open_to_the_reviewer();
     laptop.offer();
-    let why = laptop.hear_why(asked).await;
+    laptop.answers(asked).await;
+    let why = laptop.hear_why().await;
     assert!(why.contains("lead can't be held to asking its user"), "{why}");
+}
+
+/// The answer had to wait for the asker's computer, which can't take it once it is back: its lead hears why all the same.
+#[tokio::test]
+async fn an_answer_that_waited_for_a_computer_that_cant_take_it_says_why() {
+    let desk = desk().await;
+    let mut server = Computer::join(&desk, "server", [("helper", Reach::App)]).await;
+    let mut laptop = Computer::join(&desk, "laptop", [("lead", Reach::Mailbox { session: "s1".into() })]).await;
+    hold_the_helper(&desk).await;
+    let (refuses, too_old) = ("lead can't be held to asking its user", "Once Codync is updated on laptop");
+    for says_why in [refuses, too_old] {
+        laptop.ask("lead", &format!("DELEGATE helper@server hi until {says_why}")).await;
+        let asked = server.asked("helper").await;
+        at_rest(&desk).await;
+        laptop.off().await;
+        server.answers(asked).await;
+        says(&desk, "Relayed: the helper's words").await;
+        at_rest(&desk).await;
+
+        laptop.back().await;
+        if says_why == too_old {
+            laptop.node.go_as_older();
+        }
+        laptop.open_to_the_reviewer();
+        laptop.offer();
+        let why = laptop.hear_why().await;
+        assert!(why.contains(says_why), "{why}");
+    }
+}
+
+/// The reviewer reads each answer it asked for in a turn of its own, and the last one ends the request: what goes back
+/// carries what others said in any of them. The next exchange begins with none of it.
+#[tokio::test]
+async fn an_answer_carries_what_others_said_in_an_earlier_turn() {
+    let desk = desk().await;
+    let agents = ["lead", "helper", "scout"].map(|id| (id, Reach::App));
+    let mut laptop = Computer::join(&desk, "laptop", agents).await;
+    hold_the_helper(&desk).await;
+    laptop.ask("lead", "DELEGATE_EACH helper@laptop,scout@laptop hi").await;
+    let (helper, scout) = (laptop.asked("helper").await, laptop.asked("scout").await);
+    at_rest(&desk).await;
+    laptop.answers(helper).await;
+    says(&desk, "Relayed: the helper's words").await;
+    at_rest(&desk).await;
+    laptop.answers(scout).await;
+    assert_eq!(laptop.answer().await, answered("lead", "ask", "Relayed: the scout's words"));
+
+    at_rest(&desk).await;
+    laptop.ask("lead", "later").await;
+    assert_eq!(laptop.answer().await, answered("lead", "allow", "reply: later"));
+}
+
+/// A bot the desk's reviewer asks on the way to an answer: one of the desk's own, or of another computer's.
+struct Helper<'a> {
+    on: &'a Host,
+    dir: PathBuf,
+    /// What the reviewer calls it.
+    id: String,
+}
+
+impl<'a> Helper<'a> {
+    /// The desk's own Writer.
+    async fn on_the_desk(desk: &'a Host) -> Self {
+        let id = able(desk, "Writer").await;
+        Self { on: desk, dir: desk.workspace(&id), id }
+    }
+
+    /// The Helper of `laptop`, whose words the desk takes freely.
+    async fn on_the_laptop(laptop: &'a Host, desk: &Host) -> Self {
+        let bot = able(laptop, "Helper").await;
+        let join = json!({"invite": invite(desk).await, "name": "laptop", "connector": "private"});
+        laptop.call("networkJoin", join).await;
+        hears_of(desk, &["helper"]).await;
+        hears_of(laptop, &["reviewer"]).await;
+        let free = json!({"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "allow"});
+        desk.call("setNetworkRules", json!({"rules": [free]})).await;
+        Self { on: laptop, dir: laptop.workspace(&bot), id: "helper@laptop".into() }
+    }
+
+    /// Asks the reviewer to ask it `message`.
+    fn told(&self, message: &str) -> String {
+        format!("DELEGATE {} {message}", self.id)
+    }
+
+    /// It was asked `n` things in one conversation that it hasn't answered yet.
+    async fn has_open(&self, n: usize) {
+        common::eventually("it has the requests", Duration::from_secs(20), async || {
+            let open = |e: &&Value| ["queued", "sent"].iter().any(|s| e["data"]["request"]["status"] == *s);
+            said_in(self.on, |_| true).await.iter().any(|page| page.iter().filter(open).count() == n)
+        })
+        .await;
+    }
+}
+
+/// A phone whose agents ask the desk, which holds each at Auto, as by default.
+async fn phone(desk: &Host) -> Computer {
+    Computer::join(desk, "phone", ["lead", "scout", "guest"].map(|id| (id, Reach::App))).await
+}
+
+/// Two agents of the phone have the reviewer ask one `helper`, the second while the first still waits: the helper reads
+/// both in one conversation, so either answer may repeat what the other asked and carries the level the desk holds that
+/// one at. An agent that asks alone gets an answer that carries none, before and after.
+async fn asked_for_two_at_once(phone: &mut Computer, helper: &Helper<'_>) {
+    phone.ask("lead", &helper.told("alone")).await;
+    assert_eq!(phone.answer().await, answered("lead", "allow", "Relayed: reply: alone"));
+
+    at_rest(helper.on).await;
+    phone.ask("scout", &helper.told("BLOCK")).await;
+    helper.has_open(1).await;
+    phone.ask("lead", &helper.told("meanwhile")).await;
+    helper.has_open(2).await;
+    if helper.id == "helper@laptop" {
+        // The reviewer has its say in that conversation too, before either is answered: what a third has the helper ask.
+        phone.ask_at("helper@laptop", "guest", "DELEGATE reviewer@desk hi").await;
+        assert_eq!(phone.answer().await, answered("guest", "auto", "Relayed: reply: hi"));
+    }
+    std::fs::write(helper.dir.join("release"), "").expect("let the helper answer");
+    let mut answers = [phone.answer().await, phone.answer().await];
+    answers.sort();
+    let to_lead = answered("lead", "auto", "Relayed: reply: meanwhile");
+    assert_eq!(answers, [to_lead, answered("scout", "auto", "Relayed: reply: BLOCK")]);
+
+    at_rest(helper.on).await;
+    phone.ask("lead", &helper.told("later")).await;
+    assert_eq!(phone.answer().await, answered("lead", "allow", "Relayed: reply: later"));
+}
+
+#[tokio::test]
+async fn an_answer_carries_what_another_asked_a_bot_of_the_same_computer_meanwhile() {
+    let desk = desk().await;
+    let mut phone = phone(&desk).await;
+    asked_for_two_at_once(&mut phone, &Helper::on_the_desk(&desk).await).await;
+}
+
+#[tokio::test]
+async fn an_answer_carries_what_another_asked_a_bot_of_another_computer_meanwhile() {
+    let desk = desk().await;
+    let mut phone = phone(&desk).await;
+    let laptop = Host::start().await;
+    asked_for_two_at_once(&mut phone, &Helper::on_the_laptop(&laptop, &desk).await).await;
+}
+
+/// What another agent asked before, and was answered, is over for a helper on another computer too: later answers carry
+/// nothing of it.
+#[tokio::test]
+async fn an_answer_carries_nothing_of_what_another_asked_before() {
+    let desk = desk().await;
+    let mut phone = phone(&desk).await;
+    let laptop = Host::start().await;
+    let helper = Helper::on_the_laptop(&laptop, &desk).await;
+    for (from, word) in [("scout", "first"), ("lead", "second"), ("lead", "third")] {
+        phone.ask(from, &helper.told(word)).await;
+        assert_eq!(phone.answer().await, answered(from, "allow", &format!("Relayed: reply: {word}")));
+        at_rest(&laptop).await;
+    }
 }

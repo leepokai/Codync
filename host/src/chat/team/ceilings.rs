@@ -63,9 +63,9 @@ pub struct Hold {
     /// The levels of other parties' messages the turn handles (docs/plans/trust-domains.md): what it sends on carries
     /// it, so a message never reaches further than its sender could.
     pub carried: Access,
-    /// The part of `carried` that goes back to the other side of its conversation: the levels of what others said to it.
-    /// What holds that side's own words ([`Self::of_side`]) isn't in it: where that side reads the answer, its own
-    /// computer's rules hold it.
+    /// What goes back to the other side of its conversation: the levels of what others said to its session, in this turn
+    /// (then in `carried` too) or one before it (`conversation::with_others`). What holds that side's own words
+    /// ([`Self::of_side`]) isn't in it: where that side reads the answer, its own computer's rules hold it.
     pub others: Access,
     /// This computer's own row (`access::local_level`), for a message from another of its bots or threads: it holds the
     /// turn that handles the message and nothing that turn sends on, which the row holds again where it applies.
@@ -110,6 +110,11 @@ impl Hold {
     /// Held by this computer's own row at `row` too.
     pub const fn with_row(self, row: Access) -> Self {
         Self { row: Self::clamp_ceiling(row), ..self }
+    }
+
+    /// What holds the turn's work alone: nothing of what others said to its session ([`Self::others`]).
+    pub const fn without_others(self) -> Self {
+        Self { others: Access::Allow, ..self }
     }
 
     /// Held by the thread's own level `own` too.
@@ -174,7 +179,7 @@ struct SessionModes {
 }
 
 /// Each bot's ceiling and its agent's last-seen session modes, keyed by the bot whose turn runs (a thread's own id for
-/// a thread); a bot under no ceiling has no entry in `holds`.
+/// a thread); a bot nothing holds has no entry in `holds`.
 #[derive(Default)]
 pub struct Ceilings {
     /// Watched: what runs beside a bot's turns hears of a change ([`Self::stricter_than`]).
@@ -191,13 +196,13 @@ impl Ceilings {
         self.hold(bot, Hold::message(access));
     }
 
-    /// [`Self::set`], its two parts apart. `Allow` and `Deny` hold no turn ceiling and clear any entry.
+    /// [`Self::set`], its parts apart. [`Hold::FREE`] clears any entry.
     pub fn hold(&self, bot: &str, hold: Hold) {
         self.holds.send_modify(|holds| {
-            if hold.access().is_ceiling() {
-                holds.insert(bot.to_owned(), hold);
-            } else {
+            if hold == Hold::FREE {
                 holds.remove(bot);
+            } else {
+                holds.insert(bot.to_owned(), hold);
             }
         });
     }
@@ -543,6 +548,10 @@ mod tests {
         }
         assert!(!asker.covers(Hold::message(Access::Auto)), "it would answer as if nobody else had spoken");
         assert!(asker.joined(Hold::message(Access::Auto)).covers(Hold::message(Access::Auto)));
+        // What others said to an earlier turn of the session goes on with the answer, and holds this turn no further.
+        ceilings.hold("t", Hold { others: Access::Ask, ..Hold::FREE });
+        assert!(!ceilings.holds("t") && !ceilings.carried("t").is_ceiling());
+        assert_eq!(ceilings.answers_at("t").others, Access::Ask);
         assert_eq!(Hold::of_side(Access::Deny).access(), Access::Ask, "a hold never opens up");
         // An outside app's thread answers with that app's words in it, whoever asked.
         assert_eq!(asker.under(Access::Ask).answer().others, Access::Ask);

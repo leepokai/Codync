@@ -841,6 +841,8 @@ impl Actor {
             self.forget_parked();
             self.drop_handoff();
             self.hub.store.kv_set(&crate::chat::group::chats::turns_key(&self.cfg.id), "1")?;
+            // The new session knows nothing of what others said to the one before it.
+            self.hub.store.kv_delete(&crate::chat::team::conversation::others_key(&self.cfg.id))?;
             self.hub.store.kv_set(&key, &boundary)?;
         }
         Ok(())

@@ -17,7 +17,7 @@ enum OlderRecognizer {
         }
     }
 
-    /// Apple's servers hear a minute of sound in one go, and nothing after it.
+    /// Apple's servers hear a minute of sound in one go, and nothing after it: a stretch for them ends at least 5 s sooner.
     static func longest(in locale: Locale) -> TimeInterval {
         SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition == true ? .infinity : 55
     }

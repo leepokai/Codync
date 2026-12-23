@@ -119,7 +119,6 @@ public final class SpeechListener {
 
     /// Recognizes `stretch` until its last words are in, or don't come any more.
     private func settle(_ stretch: Stretch) async {
-        stretch.expectWords()
         await withTaskGroup(of: Void.self) { tasks in
             tasks.addTask { await self.follow(stretch) }
             tasks.addTask { await stretch.missesWords() }
@@ -204,7 +203,6 @@ private final class Stretch {
         isOver = true
         isCut = cut
         audio.finish()
-        expectWords()
         over.continuation.finish()
     }
 
@@ -214,6 +212,7 @@ private final class Stretch {
     /// Returns once all of its sound is in and the words after it have been missing for too long.
     func missesWords() async {
         for await _ in over.stream {}
+        expectWords()
         while deadline > .now, !Task.isCancelled { try? await Task.sleep(until: deadline) }
     }
 

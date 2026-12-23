@@ -10,7 +10,7 @@ struct Recognizers: Sendable {
     var prepare: @Sendable (SpeechLanguage, @escaping @MainActor (Double?) -> Void) async throws -> Void = { _, _ in }
     let recognize: @Sendable (SpeechLanguage) -> SpeechListener.Recognize
     /// How much sound the one that hears a language takes in one go.
-    var longest: @Sendable (SpeechLanguage) -> TimeInterval = { _ in .infinity }
+    let longest: @Sendable (SpeechLanguage) -> TimeInterval
 
     static var installed: Recognizers {
         Recognizers(

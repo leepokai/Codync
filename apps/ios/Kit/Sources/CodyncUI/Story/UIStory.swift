@@ -11,6 +11,15 @@ public struct UIStory: Decodable, Sendable {
     /// Where the pictures and what went wrong with them go, for the UI test that asked for them.
     private static let folder = ProcessInfo.processInfo.environment["CODYNC_UI_STORY_PICTURES"].map { URL(filePath: $0) }
 
+    /// Whose phone the app opens on.
+    enum Phone {
+        /// One that has paired the story's computers, without an account.
+        case paired
+        /// One that never had the app.
+        case new
+    }
+    @MainActor static var phone = Phone.paired
+
     let computers: [StoryComputer]
 
     private init(path: String) {
@@ -21,19 +30,26 @@ public struct UIStory: Decodable, Sendable {
         }
     }
 
-    /// A phone that has paired the story's computers and knows nothing else: a store of its own beside this phone's,
-    /// empty at every start, that asks nothing of the network.
+    /// Has the app do what the UI test that takes its pictures asks (`StoryCamera`). `reopen` brings it back to how it
+    /// opens, on new `accounts()`.
+    @MainActor
+    public static func takePictures(reopen: @escaping @MainActor () -> AccountStore) {
+        if current != nil, let folder { StoryCamera.listen(folder: folder, reopen: reopen) }
+    }
+
+    /// What the phone has: whatever this one had is gone, no setting was ever changed, and nothing is asked of the
+    /// network.
     @MainActor
     public func accounts() -> AccountStore {
         URLProtocol.registerClass(StoryOffline.self)
-        if let folder = Self.folder { StoryCamera.listen(folder: folder) }
-        let suite = "com.pokai.Codync.ui-story"
-        UserDefaults.standard.removePersistentDomain(forName: suite)
-        let storage = SharedStore.Context(accountID: nil, suite: suite)
-        let paired = computers.enumerated().map { $1.paired(number: $0 + 1) }
+        let settings = UserDefaults.standard
+        if let app = Bundle.main.bundleIdentifier { settings.removePersistentDomain(forName: app) }
+        for done in ["onboardingCompleted", "withoutAccount"] { settings.set(Self.phone == .paired, forKey: done) }
+        let storage = SharedStore.Context(accountID: nil, suite: "com.pokai.Codync.ui-story")
+        storage.erase()
+        let paired = Self.phone == .paired ? computers.enumerated().map { $1.paired(number: $0 + 1) } : []
         let hosts = Dictionary(uniqueKeysWithValues: zip(paired, computers))
         storage.computers = paired
-        for computer in paired { try? FileManager.default.removeItem(at: BotStore.cacheURL(of: computer.id, in: storage)) }
         return AccountStore(storage: storage, cloud: nil) { computer in
             BotStore(computer: computer, storage: storage) { _ in
                 guard let host = hosts[computer] else { throw HostError.unreachable }
@@ -79,7 +95,7 @@ struct StoryComputer: Decodable, Sendable {
     }
 
     /// Calls that only tell the computer something, and those that have it do something: nothing comes of either.
-    private static let told: Set<String> = ["markRead", "refreshBackends", "registerDevice", "unregisterDevice"]
+    private static let told: Set<String> = ["markRead", "refreshBackends", "refreshThreadPr", "registerDevice", "unregisterDevice"]
 
     func answer(_ method: String, _ body: [String: JSONValue]) -> JSONValue? {
         if method == "hello" { return hello }

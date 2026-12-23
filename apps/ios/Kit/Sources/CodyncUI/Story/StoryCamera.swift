@@ -8,44 +8,63 @@ import WebKit
 /// home indicator), which comes and goes by itself, is in no picture, and a long page fits in one.
 @MainActor
 enum StoryCamera {
-    private enum Height {
-        /// As the phone shows it: menus and dialogs belong where they opened.
+    /// What the test asks for, as `com.pokai.Codync.story.<it>`.
+    private enum Request: String, CaseIterable {
+        /// The picture of what the phone shows: menus and dialogs belong where they opened.
         case screen
-        /// As tall as the page is long.
+        /// The picture of the page in front, as tall as it is long; a very long one goes on in further pictures.
         case page
+        /// The app as it opens, on the phone that has the story's computers or on a new one.
+        case reopen, new
     }
 
     /// How many drawings in a row are the same before nothing moves any more.
     private static let still = 4
-    /// The tallest picture, in points: a texture has at most 16384 pixels a side.
-    private static let tallest: CGFloat = 5400
+    /// The tallest picture, in points: a drawing of more than 8192 pixels a side comes out black in the simulator.
+    private static let tallest: CGFloat = 2730
 
-    /// Draws `picture.png` into `folder` each time the test posts `.screen` or `.page`, and says `.taken`.
-    static func listen(folder: URL) {
+    /// Does what the test asks, a picture going to `picture.png` in `folder` (and `picture-2.png`…), and says `.done`.
+    static func listen(folder: URL, reopen: @escaping @MainActor () -> AccountStore) {
         // Pushes, sheets and menus are there at once, and leave no spring still settling when they look done.
         UIView.setAnimationsEnabled(false)
-        for (name, height) in [("screen", Height.screen), ("page", .page)] {
+        for request in Request.allCases {
             var token: Int32 = 0
-            notify_register_dispatch("com.pokai.Codync.story.\(name)", &token, .main) { _ in
+            notify_register_dispatch("com.pokai.Codync.story.\(request.rawValue)", &token, .main) { _ in
                 Task { @MainActor in
                     do {
-                        try await take(height, into: folder)
+                        try await answer(request, folder: folder, reopen: reopen)
                     } catch {
                         UIStory.report("No picture: \(error)")
                     }
-                    notify_post("com.pokai.Codync.story.taken")
+                    notify_post("com.pokai.Codync.story.done")
                 }
             }
         }
     }
 
-    private static func take(_ height: Height, into folder: URL) async throws {
+    private static func answer(_ request: Request, folder: URL, reopen: () -> AccountStore) async throws {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
-              let window = scene.keyWindow ?? scene.windows.first else { return }
-        let normal = window.frame.height
-        if height == .page { try await fit(window, atLeast: normal) }
-        try await stillPicture(of: scene).pngData()?.write(to: folder.appending(path: "picture.png"), options: .atomic)
-        window.frame.size.height = normal
+              let window = scene.keyWindow ?? scene.windows.first else { return UIStory.report("No picture: the app has no window") }
+        switch request {
+        case .reopen, .new:
+            UIStory.phone = request == .new ? .new : .paired
+            window.rootViewController?.dismiss(animated: false)
+            let accounts = reopen()
+            // A row that has yet to come moves the others under the test's finger.
+            while !accounts.computersBehind.isEmpty { try await nextFrame() }
+        case .page:
+            let normal = window.frame.height
+            try await fit(window, atLeast: normal)
+            let list = frontList(in: window)
+            var number = 1
+            repeat {
+                try await takePicture(of: scene, to: folder.appending(path: number == 1 ? "picture.png" : "picture-\(number).png"))
+                number += 1
+            } while list?.turnPage() == true
+            window.frame.size.height = normal
+        case .screen:
+            try await takePicture(of: scene, to: folder.appending(path: "picture.png"))
+        }
         try await nextFrame()
     }
 
@@ -72,40 +91,39 @@ enum StoryCamera {
             .max { $0.bounds.height < $1.bounds.height }
     }
 
-    /// The windows once nothing on them moves.
-    private static func stillPicture(of scene: UIWindowScene) async throws -> UIImage {
+    /// The picture of the windows once nothing on them moves.
+    private static func takePicture(of scene: UIWindowScene, to file: URL) async throws {
         var (last, same) = (draw(scene), 1)
-        var loaded: Set<WKWebView> = []
         while same < still {
             try await nextFrame()
-            for page in scene.windows.flatMap({ $0.descendants(WKWebView.self) }) where loaded.insert(page).inserted {
-                try await show(page)
-                same = 0
-            }
             let next = draw(scene)
-            same = next.isSame(as: last) ? same + 1 : 1
+            same = next.isSame(as: last) && scene.windows.flatMap({ $0.descendants(WKWebView.self) }).allSatisfy(isShown) ? same + 1 : 1
             last = next
         }
-        return last
+        try last.pngData()?.write(to: file, options: .atomic)
     }
 
-    /// Waits until a web page is loaded and drawn: another process does both, in its own time.
-    private static func show(_ page: WKWebView) async throws {
-        while page.isLoading { try await nextFrame() }
-        _ = try await page.takeSnapshot(configuration: nil)
+    private static let shownPages = NSHashTable<WKWebView>.weakObjects()
+
+    /// Whether a web page is loaded and drawn: another process does both, in its own time.
+    private static func isShown(_ page: WKWebView) -> Bool {
+        if !page.isLoading, !shownPages.contains(page) { page.takeSnapshot(with: nil) { _, _ in shownPages.add(page) } }
+        return shownPages.contains(page)
     }
 
     private static func draw(_ scene: UIWindowScene) -> UIImage {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = scene.screen.scale
-        format.opaque = true
-        format.preferredRange = .standard
         let windows = scene.windows.filter { !$0.isHidden }.sorted { $0.windowLevel < $1.windowLevel }
         let bounds = windows.reduce(CGRect.null) { $0.union($1.frame) }
-        return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-            // What is on the screen now: having it updated first changes the glass by a shade.
-            for window in windows { window.drawHierarchy(in: window.frame, afterScreenUpdates: false) }
+        func image(of draw: () -> Void) -> UIImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = scene.screen.scale
+            format.preferredRange = .standard
+            return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in draw() }
         }
+        // As they are on the screen: having them updated for the picture changes the glass by a shade.
+        let drawn = windows.map { window in image { window.drawHierarchy(in: window.frame, afterScreenUpdates: false) } }
+        // Each by itself first: a window drawn on top of another blackens what shows through it.
+        return drawn.count == 1 ? drawn[0] : image { drawn.forEach { $0.draw(in: bounds) } }
     }
 
     /// Lets what just changed be laid out, sent to the screen and drawn.
@@ -118,6 +136,14 @@ enum StoryCamera {
 private extension UIScrollView {
     /// How much of its content doesn't fit; negative when there is room left.
     var hiddenHeight: CGFloat { contentSize.height + adjustedContentInset.top + adjustedContentInset.bottom - bounds.height }
+
+    /// Scrolls on to what comes after what it shows; false when it is at its end.
+    func turnPage() -> Bool {
+        let end = contentSize.height + adjustedContentInset.bottom - bounds.height
+        guard contentOffset.y < end - 1 else { return false }
+        contentOffset.y = min(contentOffset.y + bounds.height - adjustedContentInset.top - adjustedContentInset.bottom, end)
+        return true
+    }
 }
 
 private extension UIView {

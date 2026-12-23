@@ -1,24 +1,154 @@
 import XCTest
 
+/// The pictures of the app's main screens (docs/guides/ui-screenshots.md#adding-a-screen).
+@MainActor
 final class Screenshots: XCTestCase {
-    override func setUp() { continueAfterFailure = false }
+    /// Each opened from the roster, as the app starts, the way a person gets there.
+    private static let screens: [Screen] = [
+        .page("bots", shows: "Ship room, *"),
+        .screen("roster-menu", .hold("Relay, *"), shows: "Make lead agent"),
+        .screen("bot-section-menu", .then, "Move to section", shows: "New section…"),
+        .screen("bot-section", .then, "New section…", shows: "Section name"),
+        .screen("delete-bot", .hold("Relay, *"), "Delete", shows: "Delete Relay?"),
+        .page("edit-bot", .hold("Quill, *"), "Edit profile", shows: "Edit Bot avatar"),
+        .page("edit-group", .hold("Ship room, *"), "Edit group", shows: "Add Member"),
+        .screen("search", "Search", shows: "Search bots"),
+        .screen("new-menu", "New", shows: "New group chat"),
+        // It opens with an avatar picked at random.
+        .screen("new-bot", .then, "New bot", "pebble shape", "Blue", shows: "Name your bot"),
+        .page("new-group", "New", "New group chat", shows: "Create"),
+        .screen("computers-menu", "Computers, *", shows: "Manage computers"),
+        .page("computers", .then, "Manage computers", shows: "MCP access"),
+        .page("network", .then, "Network*", shows: "Who may message bots here"),
+        .screen("computer-menu", "Computers, *", "Manage computers", .hold("MacBook Pro"), shows: "Rename…"),
+        .screen("computer-rename", .then, "Rename…", shows: "Computer name"),
+        .page("computer-voice", "Computers, *", "Manage computers", "Voice chat", shows: "Reading speed"),
+        .page("computer-mcp", "Computers, *", "Manage computers", "MCP access*", shows: "Revoke access"),
+        .page("pair", "Computers, *", "Manage computers", "Pair a computer", shows: "Step 1 of 2"),
+        .page("account", "Switch account", shows: "Continue with GitHub"),
+        .page("welcome", .newPhone, shows: "Continue without an account*"),
+        .page("welcome-pair", .then, "Continue without an account*", shows: "Step 1 of 2"),
 
-    @MainActor func testBots() throws {
-        for theme in StoryApp.Theme.allCases { try bots(StoryApp(theme)) }
-    }
+        .page("chat-group", "Ship room, *", shows: "Ask everyone *"),
+        .page("chat-group-details", .then, "Ship room, view details", shows: "Add Member"),
+        .screen("chat-message-menu", "Ship room, *", .hold("Ship it once *"), shows: "Select Text"),
+        .page("chat-select-text", .then, "Select Text", shows: "select-text"),
+        .page("chat-approval", "Pacer, *", shows: "Yes, allow all edits *"),
+        .page("chat-approval-details", .then, "Details", shows: "pace.js"),
+        .page("chat-model-picker", "Pacer, *", "Model", shows: "effort-slider"),
+        .screen("chat-agent-menu", .then, .tap("Claude Code", at: 1), shows: "Add login profile"),
+        .page("chat-work", "Scout, *", shows: "Ask Scout"),
+        .page("chat-full-conversation", .then, "Full conversation", shows: "Settled with Pacer: *"),
+        .page("chat-conversation", "Scout, *", "Messaged, Pacer*", shows: "Scout ⇄ Pacer"),
+        .screen("chat-find", "Scout, *", "Find in conversation", .type("week"), shows: "1/5"),
+        .screen("chat-command-menu", "Scout, *", "Ask Scout", .type("/"), shows: "Side question"),
+        .screen("chat-attach-menu", "Scout, *", "Add files", shows: "Photos"),
+        .page("chat-quote", "Relay, *", shows: "Ask Relay"),
+        .page("chat-thread", .then, "Handed out, *", shows: "From thread *"),
+        .screen("chat-call", "Relay, *", "Call", shows: "End call"),
+        .screen("chat-dictation-menu", "Relay, *", "Dictation engine", shows: "On device"),
+        .page("chat-notice", "Reviewer, *", shows: "Ask Reviewer"),
+        .page("chat-files", "Atlas, *", shows: "Artifact: Weekly pace report"),
+        .page("chat-artifact", .then, "Artifact: Weekly pace report", shows: "Share artifact"),
+        .screen("chat-image", "Atlas, *", "weekly-pace.png", shows: "Copy image"),
+        .page("chat-cards", "Quill, *", shows: "Add a fallback"),
+        .page("chat-working", "Pilot, *", shows: "Queue a message for Pilot"),
+        .page("chat-working-details", .then, "Work · *", shows: "Watch the error rate, *"),
 
-    @MainActor private func bots(_ story: StoryApp) throws {
-        let app = story.app
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Quill'")).firstMatch.waitForExistence(timeout: 20))
-        try story.page("bots")
-        for (name, bot) in [("chat-bot", "Relay"), ("chat-files", "Atlas"), ("chat-cards", "Quill"), ("chat-working", "Pilot"), ("chat-work", "Scout"), ("chat-approval", "Pacer"), ("chat-group", "Ship room"), ("chat-notice", "Reviewer")] {
-            let start = ContinuousClock.now
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", bot)).firstMatch.tap()
-            print("LAP \(name) opened \(ContinuousClock.now - start)")
-            try story.page(name)
-            print("LAP \(name) taken \(ContinuousClock.now - start)")
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-            print("LAP \(name) back \(ContinuousClock.now - start)")
+        .page("panel-details", "Scout, *", "Scout, view details", shows: "Set up a routine"),
+        .page("panel-library", .then, "Library", shows: "weekly-totals.csv, *"),
+        .page("panel-memory", .then, "Memory", shows: "projects/, *"),
+        .page("memory-note", .then, "projects/, *", "release.md, *", shows: "More"),
+        .page("panel-settings", "Scout, *", "Scout, view details", "Settings", shows: "Standing instructions"),
+        // The first Computer is the chat's own button, under the panel.
+        .page("panel-computer", "Scout, *", "Scout, view details", .tap("Computer", at: 1), shows: "Other computers"),
+        .page("routine", "Scout, *", "Scout, view details", "Nightly test run, *", shows: "Test run"),
+        .screen("routine-time-zone", .then, "Time zone*", shows: "Search time zones"),
+        .page("routine-new", "Scout, *", "Scout, view details", "Set up a routine", shows: "Create routine"),
+        .page("panel-memory-notes", "Quill, *", "Quill, view details", "Memory", shows: "pace/, *"),
+        .page("memory-dreams", .then, "Dreams", shows: "Added to pace/decisions.md"),
+        .page("memory-yours", .then, "About you", shows: "health/, *"),
+        .page("memory-new", "Quill, *", "Quill, view details", "Memory", "New note", shows: "memory-editor-text"),
+
+        .page("threads", "Threads", shows: "Plan, Offline sync"),
+        .screen("threads-search", .then, "Search", shows: "Close"),
+        .screen("thread-row-menu", "Threads", .hold("Fix the flaky sync test"), shows: "Open pull request"),
+        .page("thread", "Threads", "Add a weekly pace chart*", shows: "Done: WeeklyChart *"),
+        .screen("thread-menu", .then, "thread-more", shows: "Copy title"),
+        .page("thread-told", "Threads", "Add a weekly pace chart*", "What it was told", shows: "Add a small chart *"),
+        .page("thread-working", "Threads", "Fix the flaky sync test", shows: "Editing sync/queue.js"),
+        .page("thread-needs-you", "Threads", "Deploy the staging build*", shows: "Needs you, *"),
+        .page("thread-plan", "Threads", "Plan, Offline sync", shows: "plan-read-only"),
+        .page("plan", .then, "thread-plan", shows: "plan-text"),
+        .page("thread-new", "Threads", "New thread", shows: "What should it work on?"),
+        .screen("thread-folder-menu", .then, "thread-folder", shows: "Browse other folders"),
+        .page("thread-folder", .then, "Browse other folders", "Browse other folders", shows: "Filter this folder"),
+
+        // The first Workflows is the MacBook Pro's, whose workflows these are.
+        .page("workflows", "Workflows", shows: "Weekly release, *"),
+        .page("workflow", .then, "Weekly release, *", shows: "Run 11, *"),
+        .screen("workflow-labels", .then, "Mode", shows: "Dependency display"),
+        .page("workflow-run", "Workflows", "Weekly release, *", "Run 12, *", shows: "Approve"),
+        .screen("workflow-menu", "Workflows", .hold("Weekly release, *"), shows: "Pin"),
+
+        .page("extensions", "Extensions", shows: "Gemini CLI, *"),
+        .page("extensions-logins", .then, "Login profiles", shows: "Add account, *"),
+        .page("extensions-connectors", .then, "Connectors", shows: "Custom connector*"),
+        .page("connector", .then, "Sentry*", shows: "Not connected"),
+        .page("connector-custom", "Extensions", "Connectors", "Custom connector*", shows: "Environment"),
+        .page("extensions-skills", "Extensions", "Skills", shows: "frontend-design*"),
+        .page("skill-new", .then, "Your own skill*", shows: "When to use it"),
+        .page("agent", "Extensions", "Claude Code, *", shows: "Anthropic's coding agent"),
+        .page("installed", "Extensions", "G, P, *", shows: "Remove Postgres"),
+        .page("connector-installed", .then, "G, GitHub, *", shows: "Tools (1)"),
+        .page("skill", "Extensions", "G, P, *", "release, *", shows: "Bots read these before using the skill."),
+        .page("credentials", "Extensions", "Credentials", shows: "Save sign-in"),
+
+        .page("settings", "Settings", shows: "settings-usage"),
+        .screen("start-over", .then, "Start over", shows: "Start over?"),
+        .page("usage", "Settings", "settings-usage", shows: "38% used"),
+        .page("usage-arrange", .then, "Choose and arrange", shows: "Reorder Claude"),
+        .page("status", "Settings", "Show status", shows: "Choose your widget"),
+        .screen("status-live-activity", .then, "Live Activity", shows: "Lock Screen preview"),
+        .screen("status-dynamic-island", .then, "Dynamic Island", shows: "Compact preview"),
+    ]
+
+    func testLight() throws { try take(.light) }
+    func testDark() throws { try take(.dark) }
+
+    private func take(_ theme: StoryApp.Theme) throws {
+        continueAfterFailure = true
+        var story = try StoryApp(theme)
+        /// The way to where the app is; nil once it is lost.
+        var place: [Step]? = []
+        var way: [Step] = []
+        var lost = 0
+        for screen in Self.screens {
+            let above = screen.steps.first == .then ? way : []
+            way = above + screen.steps.filter { $0 != .then }
+            do {
+                let isAbove = place == above
+                if place == nil { story = try StoryApp(theme) } else if !isAbove { try story.reopen() }
+                try story.picture(screen.name, isAbove ? Array(way.dropFirst(above.count)) : way, shows: screen.shows, whole: screen.whole)
+                place = way
+            } catch {
+                XCTFail("\(screen.name): \(error)")
+                place = nil
+                lost += 1
+                if lost == 5 { return XCTFail("The screens after \(screen.name) weren't tried") }
+            }
         }
     }
+}
+
+/// One screen of the app: how to get there, and something only it shows.
+private struct Screen {
+    let name: String
+    let steps: [Step]
+    let shows: String
+    /// The whole page, else only what the phone shows, for what lies over a page where it was opened.
+    let whole: Bool
+
+    static func page(_ name: String, _ steps: Step..., shows: String) -> Screen { Screen(name: name, steps: steps, shows: shows, whole: true) }
+    static func screen(_ name: String, _ steps: Step..., shows: String) -> Screen { Screen(name: name, steps: steps, shows: shows, whole: false) }
 }

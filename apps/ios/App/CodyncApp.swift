@@ -21,6 +21,9 @@ struct CodyncApp: App {
         OpenBotIntent.open = { AppStore.shared.open($0) }
         MuteCallIntent.run = { CallActivity.toggleMute(botId: $0) }
         EndCallIntent.run = { CallActivity.hangUp(botId: $0) }
+        #if DEBUG
+        UIStory.takePictures { AppStore.shared.reopen() }
+        #endif
     }
 
     var body: some Scene {
@@ -386,6 +389,24 @@ final class AppStore {
         #endif
         return AccountStore(storage: storage, cloud: cloud)
     }
+
+    #if DEBUG
+    /// The app as it opens, for the next picture of the made-up computers.
+    func reopen() -> AccountStore {
+        accounts.retire()
+        tab = .bots
+        showComputers = false
+        showStatus = false
+        showUsage = false
+        marketplace = nil
+        workflowComputer = nil
+        pendingWorkflow = nil
+        pendingThread = nil
+        (accounts, cloud) = Self.makeAccounts(storage, session: account)
+        generation += 1
+        return accounts
+    }
+    #endif
 
     /// Takes back this iPhone's account access to a computer (its grant), and forgets the computer here.
     /// Also the way out when an earlier install was approved but this one never checked the code.

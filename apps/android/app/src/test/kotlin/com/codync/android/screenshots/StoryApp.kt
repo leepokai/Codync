@@ -13,6 +13,7 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -39,6 +41,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -46,6 +49,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
@@ -78,15 +82,18 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
     private val played = PlayedComputers(computers.associateBy { it.hostName })
     private val main = shadowOf(Looper.getMainLooper())
     private var dark by mutableStateOf(false)
+    /** How many questions the app had asked when it last settled. */
+    private var known = 0
     lateinit var accounts: AccountStore
         private set
     private lateinit var scenario: ActivityScenario<ComponentActivity>
+    private var beside: ActivityScenario<ComponentActivity>? = null
 
-    /** Opens the app on a phone [height] dp tall, as [account] leaves it once it has loaded. */
-    fun start(height: Int, paired: Boolean, account: (AccountContext) -> AccountContext) {
+    /** Opens the app on a phone [width] by [height] dp, as [account] leaves it once it has loaded. */
+    fun start(width: Int, height: Int, paired: Boolean, account: (AccountContext) -> AccountContext) {
         check(System.currentTimeMillis() == Story.now) { "The clock isn't stopped in Codync's code (StoryRunner)." }
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-        RuntimeEnvironment.setQualifiers("en-rUS-w412dp-h${height}dp-normal-long-notround-notnight-420dpi-keyshidden-nonav")
+        RuntimeEnvironment.setQualifiers("en-rUS-w${width}dp-h${height}dp-normal-long-notround-notnight-420dpi-keyshidden-nonav")
         // Time moves only where settle() says so: left on, it would run with the wall clock during a wait.
         compose.mainClock.autoAdvance = false
         MemoryKeyStore.install()
@@ -135,16 +142,17 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
             .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, (GESTURE_BAR * density).toInt()))
             .build()
         ViewCompat.setOnApplyWindowInsetsListener(content) { _, _ -> bars }
+        ViewCompat.requestApplyInsets(content)
     }
 
     /**
      * Waits until everything the app asked for has arrived and shows. The app's own time (debounces, grace periods) stands
      * still while anything is under way and moves on in whole steps after it, so nothing depends on how fast this computer is.
-     * An open page may ask the same again and again: only what wasn't asked before means there is more to come.
+     * An open page may ask the same again and again: only what wasn't asked before means there is more to come. That counts
+     * from the last time it settled, not from here: what a touch just started may already have asked, or not yet.
      */
     fun settle() {
         var steps = 0
-        var known = asked()
         var left = MOST_STEPS
         while (steps < QUIET_STEPS) {
             check(left-- > 0) { "The app never stops asking the computer for something new: ${computers.flatMap { it.asked }.takeLast(QUIET_STEPS)}" }
@@ -176,6 +184,10 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
     fun tap(label: String) = act(label) { performClick() }
     fun hold(label: String) = act(label) { performTouchInput { longClick() } }
 
+    /** Picks [action] of [label]'s own: a button inside it, which a screen reader offers under this name. */
+    @OptIn(ExperimentalTestApi::class)
+    fun choose(action: String, label: String) = act(label) { performCustomAccessibilityActionWithLabel(action) }
+
     /** Types [text] into the text field that says [into], or else the topmost one. */
     fun type(text: String, into: String? = null) {
         compose.onAllNodes(if (into == null) hasSetTextAction() else hasSetTextAction() and hasText(into)).onLast().performTextInput(text)
@@ -183,7 +195,13 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
     }
 
     fun back() {
-        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        val page = beside
+        if (page == null) scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        else {
+            page.close()
+            beside = null
+            scenario.moveToState(Lifecycle.State.RESUMED)
+        }
         settle()
     }
 
@@ -214,6 +232,20 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         scenario.onActivity { activity ->
             shadowOf(activity).run { receiveResult(nextStartedActivityForResult.intent, Activity.RESULT_OK, Intent().setData(file)) }
         }
+        settle()
+    }
+
+    /** Opens a page Codync has beside the app, an activity of its own, until [back]. It follows the phone's theme. */
+    fun beside(page: Intent) {
+        RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+        scenario.moveToState(Lifecycle.State.CREATED)
+        beside = ActivityScenario.launch<ComponentActivity>(page).onActivity { phoneBars(it.findViewById(android.R.id.content)) }
+        settle()
+    }
+
+    /** Shows [content] in the app's place, as what Codync draws outside of its own pages. */
+    fun show(content: @Composable (dark: Boolean) -> Unit) {
+        scenario.onActivity { it.setContent { content(dark) } }
         settle()
     }
 
@@ -267,10 +299,10 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         }
     }
 
-    /** Fails a screen that asked what the story can't answer, or that shows an error of its own. */
+    /** Fails a screen that asked what the story can't answer, or that shows an error no computer was told to give. */
     override fun close() {
         val unanswered = computers.flatMap { it.unanswered }
-        val errors = accounts.stores.value.mapNotNull { it.state.value.error }
+        val errors = accounts.stores.value.mapNotNull { it.state.value.error } - computers.flatMap { it.refusals }.toSet()
         scenario.close()
         played.close()
         check(unanswered.isEmpty()) { "The story has no answer to $unanswered: add it to apps/desktop/src/renderer/demo/screens.ts" }

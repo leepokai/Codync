@@ -7,7 +7,8 @@ import org.junit.Test
 /** The Threads and Workflows tabs, and what opens from them. */
 class WorkScreensTest : Screens() {
     @Test fun threads() = screen { page(LinkPage.Threads) }
-    @Test fun `threads-filter-menu`() = screen { page(LinkPage.Threads); tap("Computers, 2 connected. Filter conversations") }
+    @Test fun `threads-filter-menu`() = screen { page(LinkPage.Threads); tap(FILTER) }
+    @Test fun `threads-by-status`() = screen { page(LinkPage.Threads); tap(FILTER); tap("Group by status"); back() }
     @Test fun `threads-search`() = screen { page(LinkPage.Threads); tap("Search"); type("notes") }
     @Test fun `thread-menu`() = screen { page(LinkPage.Threads); hold(CHART) }
     @Test fun `thread-rename`() = screen { page(LinkPage.Threads); hold(CHART); tap("Rename") }
@@ -34,7 +35,10 @@ class WorkScreensTest : Screens() {
     @Test fun `thread-computer-folder`() = screen(twist = { answer("remoteBrowse", """{"folders": ["/Users/demo/code/pace", "/Users/demo/projects/site"]}""") }) {
         page(LinkPage.Threads); tap("New thread"); tap("Choose a bot"); tap("Scout"); tap("Workspace"); tap("Browse other folders"); tap("mac-mini")
     }
-    @Test fun `thread-folder`() = screen { page(LinkPage.Threads); tap("New thread"); tap("Workspace"); tap("Browse other folders") }
+    @Test fun `thread-folder`() = screen(twist = { answer("listDirs", FOLDERS) }) { folders(); tap("/Users/demo/code/pace") }
+    @Test fun `thread-folder-first`() = screen { folders() }
+    @Test fun `thread-folders`() = screen(twist = { answer("listDirs", FOLDERS) }) { folders(); tap("Browse other folders"); tap("Enter folder path") }
+    @Test fun `thread-folder-empty`() = screen(twist = { answer("listDirs", FOLDERS) }) { folders(); type("zz") }
 
     @Test fun workflows() = screen { page(LinkPage.Workflows) }
     @Test fun `workflow-menu`() = screen { page(LinkPage.Workflows); hold("Weekly release") }
@@ -46,14 +50,27 @@ class WorkScreensTest : Screens() {
     @Test fun `workflow-runs`() = screen(twist = { answer("workflowRuns", RUNS) }) { open(RELEASE); reach("Show older runs"); tap("Show older runs") }
     @Test fun `workflow-step`() = screen(twist = { answer("workflowStep", STEP) }) { open(RELEASE, step = "step-alone") }
 
+    /** Where a new thread may work, on this computer. */
+    private fun StoryApp.folders() {
+        page(LinkPage.Threads)
+        tap("New thread")
+        tap("Workspace")
+        tap("Browse other folders")
+    }
+
     private fun StoryApp.open(workflow: String, run: String? = null, step: String? = null) {
         accounts.focusWorkflows(computers[0].id, workflow, run, step)
         settle()
     }
 
     private companion object {
+        const val FILTER = "Computers, 2 connected. Filter conversations"
         const val CHART = "Add a weekly pace chart"
         const val RELEASE = "flow-release"
+        const val FOLDERS = """{"path": "/Users/demo/code", "parent": "/Users/demo", "ancestors": [{"name": "Users", "path": "/Users"},
+            {"name": "demo", "path": "/Users/demo"}, {"name": "code", "path": "/Users/demo/code"}], "dirs": [{"name": "pace", "path": "/Users/demo/code/pace", "isGit": true},
+            {"name": "notes", "path": "/Users/demo/code/notes"}], "recent": [{"path": "/Users/demo/code/pace", "usedAt": 1781686800000},
+            {"path": "/Users/demo/projects/site", "usedAt": 1781600400000}]}"""
         const val QUOTES = """{"entries": [
             {"id": "t0", "botId": "thread-chart", "kind": "user", "data": {"text": "Add a small chart of the weekly pace.", "planContext": "Which week should it start from?\n\nTwelve weeks ago."},
                 "seq": 1, "rev": 1, "turn": 1, "createdAt": 1781686860000, "updatedAt": 1781686860000},

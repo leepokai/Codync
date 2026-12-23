@@ -32,13 +32,13 @@ abstract class Screens {
     @After fun close() = app.close()
 
     /**
-     * Draws what [open] leads to, and then [menu], on a phone [height] dp tall: taller than a real one where the page is longer.
+     * Draws what [open] leads to, and then [menu], on a phone [width] by [height] dp: taller than a real one where the page is longer.
      * [twist] is what each computer's story tells differently here.
      */
-    internal fun screen(height: Int = PHONE, paired: Boolean = true, account: (AccountContext) -> AccountContext = { it },
+    internal fun screen(height: Int = 915, width: Int = 412, paired: Boolean = true, account: (AccountContext) -> AccountContext = { it },
         twist: StoryComputer.() -> Unit = {}, menu: (StoryApp.() -> Unit)? = null, open: StoryApp.() -> Unit = {}) {
         app.computers.forEach { it.twist() }
-        app.start(height, paired, account)
+        app.start(width, height, paired, account)
         app.open()
         app.picture(test.methodName, menu)
     }
@@ -61,8 +61,4 @@ abstract class Screens {
     }
 
     private object Still : MotionDurationScale { override val scaleFactor = 0f }
-
-    private companion object {
-        const val PHONE = 915
-    }
 }

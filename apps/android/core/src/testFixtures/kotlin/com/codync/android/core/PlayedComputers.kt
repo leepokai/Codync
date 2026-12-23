@@ -1,6 +1,6 @@
 package com.codync.android.core
 
-import java.io.IOException
+import java.net.UnknownHostException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.channels.Channel
@@ -38,7 +38,8 @@ class PlayedComputers(private val computers: Map<String, PlayedComputer>) : Auto
 
     init {
         HostConnector.dial = { request ->
-            val computer = computers[request.url.host]?.takeIf { plugged } ?: throw IOException("Nobody plays ${request.url.host}")
+            val computer = computers[request.url.host]?.takeIf { plugged }
+                ?: throw UnknownHostException("Unable to resolve host \"${request.url.host}\": No address associated with hostname")
             PlayedSocket(computer, frames).also(sockets::add)
         }
     }

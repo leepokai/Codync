@@ -2,6 +2,7 @@ package com.codync.android.screenshots
 
 import androidx.test.core.app.ApplicationProvider
 import com.codync.android.AccountContext
+import com.codync.android.LaunchLayer
 import com.codync.android.SavedAccount
 import com.codync.android.WhatsNew
 import com.codync.android.core.AccessTicket
@@ -14,18 +15,25 @@ import com.codync.android.core.CloudPlacement
 import com.codync.android.core.CloudProvider
 import com.codync.android.core.CloudProviderOffer
 import com.codync.android.core.ImportableMachine
+import com.codync.android.design.CodyncTheme
 import org.junit.Test
 
 /** The first start, the account, and what comes from it: access to its computers and cloud computers. */
 class StartScreensTest : Screens() {
+    @Test fun launch() = screen { show { CodyncTheme(dark = it) { LaunchLayer(loading = true, caughtUp = false) {} } } }
     @Test fun welcome() = screen(paired = false)
-    @Test fun pairing() = screen(paired = false) { tap("Continue without an account") }
+    @Test fun pairing() = screen(1000, paired = false) { tap("Continue without an account") }
     @Test fun `pairing-scan`() = screen(paired = false) { tap("Continue without an account"); tap("Continue") }
+    @Test fun `pairing-failed`() = screen(1250, paired = false) {
+        unplug(); tap("Continue without an account"); tap("Continue"); type(link(computers[0])); tap("Pair")
+    }
     @Test fun `choose-computer`() = screen(paired = false, account = ::choosing)
     @Test fun access() = screen(account = ::sharing) { tap(MANAGE); tap("Manage computers"); reach("Code"); tap("Code") }
     @Test fun `access-banner`() = screen(account = ::sharing)
     @Test fun account() = screen { tap("Switch account") }
     @Test fun `account-signed-in`() = screen(account = ::signedIn) { tap("Switch account") }
+    @Test fun `account-add`() = screen(account = ::signedIn) { tap("Switch account"); tap("Add account") }
+    @Test fun `pair-another`() = screen { tap("Switch account"); tap("Scan a computer's code") }
     @Test fun `account-sign-out`() = screen(account = ::signedIn) { tap("Switch account"); tap("Sign out") }
     @Test fun `whats-new`() = try {
         screen {
@@ -50,6 +58,11 @@ class StartScreensTest : Screens() {
         tap(MANAGE); tap("Manage computers"); reach("Pair a computer"); tap("More"); tap("Example Cloud API key"); tap("Use the command line instead")
     }
     @Test fun `access-revoke`() = screen(account = ::sharing) { tap(MANAGE); tap("Manage computers"); reach("Revoke"); tap("Revoke") }
+
+    /** The code [computer] shows to pair with. */
+    private fun link(computer: StoryComputer) = computer.paired().let {
+        "codync-dev://pair?v=4&code=${"A".repeat(22)}&id=${it.id}&name=Studio&sk=${it.signKey}&urls=${it.urls.first()}"
+    }
 
     private fun signedIn(app: AccountContext) = app.copy(withoutAccount = false, account = app.account.copy(userId = "user-1", multiple = true,
         accounts = listOf(SavedAccount("user-1", "session-1", "sam@example.com", null), SavedAccount("user-2", "session-2", "work@example.com", null))))

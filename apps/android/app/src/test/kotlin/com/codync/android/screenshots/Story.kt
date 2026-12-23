@@ -39,6 +39,11 @@ internal fun fileId(name: String) = UUID.nameUUIDFromBytes(name.toByteArray()).t
 internal const val ON_FALLBACK = """{"agentStep": {"step": 1, "agent": "codex", "since": 1781688000000, "reason": "usageLimit",
     "headRest": {"until": 1781697900000, "reason": "usageLimit"}}, "resting": [{"agent": "claude", "until": 1781697900000, "reason": "usageLimit"}]}"""
 
+/** For [StoryComputer.tell]: a computer whose screen can be seen, not used. */
+internal const val SCREEN = """{"screen": {"enabled": true, "connected": true, "platform": "macos", "capture": true, "input": false, "permissionApp": "Codync Screen",
+    "capabilities": [{"feature": "computerUse", "level": "partial", "reason": "accessibility"}, {"feature": "remoteScreen", "level": "full"}],
+    "displays": [{"id": 1, "name": "Built-in Retina Display", "width": 3024, "height": 1964, "main": true}]}}"""
+
 /** A host method the app called, and what with. */
 internal data class Question(val method: String, val body: JsonObject)
 
@@ -65,7 +70,9 @@ internal class StoryComputer(story: JsonObject, override val seed: ByteArray) : 
         Question(answer.jsonObject.getValue("method").jsonPrimitive.content, answer.jsonObject.getValue("body").jsonObject) to answer.jsonObject.getValue("result")
     }
 
-    private val refusals = mutableMapOf<String, String>()
+    private val refused = mutableMapOf<String, String>()
+    /** Why it refuses what it refuses. */
+    val refusals: Collection<String> get() = refused.values
 
     val id: String get() = side.computerId
     val name = hello.getValue("name").jsonPrimitive.content
@@ -104,7 +111,7 @@ internal class StoryComputer(story: JsonObject, override val seed: ByteArray) : 
 
     /** Refuses [method], as the computer says [why]. */
     fun refuse(method: String, why: String) {
-        refusals[method] = why
+        refused[method] = why
     }
 
     /** Leaves out the messages of [bot], or every bot there is. */
@@ -117,7 +124,7 @@ internal class StoryComputer(story: JsonObject, override val seed: ByteArray) : 
     override fun answer(method: String, body: JsonObject): JsonElement {
         val question = Question(method, body)
         asked += question
-        refusals[method]?.let { throw HostError(409, it) }
+        refused[method]?.let { throw HostError(409, it) }
         return when (method) {
             "hello" -> hello
             "refreshBackends" -> JsonObject(mapOf("backends" to hello.getValue("backends")))

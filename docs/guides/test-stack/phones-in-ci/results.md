@@ -1,0 +1,10 @@
+---
+description: Read to find a phone shard's report, screenshots and logs, or when Maestro's driver died in one.
+---
+# Results of a phone shard
+
+**When the driver dies.** When an attempt ends with Maestro's driver gone (no report, or one saying port 7001 refused or the app no longer launching), `maestro-run.mjs` boots the iPhone simulator again before the next attempt or run: after an app crash the driver otherwise never came back, and one shard lost its pairing and every flow after it (2026-12-12). A pairing that still fails runs none of the rest, but `maestro-run.mjs --not-run <why>` notes each of them in the results, so the summary names every flow the shard didn't run and why. The iPhone shards also upload the app's crash reports (`~/Library/Logs/DiagnosticReports/Codync*`) with Maestro's, and give Maestro's driver five minutes to start (`MAESTRO_DRIVER_STARTUP_TIMEOUT`: it missed its start time on a busy runner after a simulator boot).
+
+**The summary.** `maestro-run.mjs --results` notes each flow's outcome per attempt from Maestro's JUnit report, and a step that runs even when the emulator died writes the shard's job summary from it (`tools/ci-e2e-summary.mjs`): one ✅ line with its counts, or the failed flows with their file in `apps/maestro`, the flows that passed only on the retry, or that the shard stopped before any flow reported; like the desktop's, a passed line on a job that failed outside its flows (pairing the phone, a timeout) turns ⚠️. A runner has its own emulator, so there is no Maestro or emulator lock to take there: `maestro-run.mjs` takes the lock all the same, on a machine where nothing else holds it.
+
+**Artifacts.** A failed Android job uploads what shows why (`android-e2e-shard-<shard>`, `android-e2e-instrumented`): Maestro's report per flow with the screen at the failure (`~/.maestro/tests`), the screenshots the flows took, the emulator's logcat and the host log, or the instrumentation output. Like every check, a red one holds the merge ([`tools/pr-gate.py`](../../../../tools/pr-gate.py) waits for every check on the head commit).

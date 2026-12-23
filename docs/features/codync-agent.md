@@ -480,11 +480,11 @@ switch:
 | Cursor, Antigravity, Hermes Agent, pi | no switch that keeps the app's | all |
 
 Checked on the real CLI (macOS, December 2026) by the servers each session lists: Claude Code 2.1.354, Codex 0.167.0
-(its latest version again in every run of the [upstream check](../guides/test-stack.md#upstream-agents), `test-host`) and
+(its latest version again in every run of the [upstream check](../guides/test-stack/upstream-agents.md), `test-host`) and
 Copilot 1.0.129. OpenCode 1.19.5 and Kilo 7.8.40 list each server as disabled (`mcp list`) with the inline config a
 launch gets; no session was started on them. The other rows rest on each agent's documentation, Grok's and Mistral
 Vibe's launches checked on scripted stand-ins. The agents not in the table weren't looked at. Codync's use:
-[a test's host](../guides/test-stack.md#what-a-real-agent-on-a-test-host-reaches) (`agent/own_servers.rs` in the host).
+[a test's host](../guides/test-stack/real-agents/test-host.md) (`agent/own_servers.rs` in the host).
 
 ## Accounts
 
@@ -607,5 +607,5 @@ The protocol, what the host leaves running and how the next host takes a turn ov
   --edition 2024 --test crates/agent/README.md` with `-L dependency=target/debug/deps` and an `--extern` for the
   crate and each crate an example uses).
   `tests/stop_all.rs` is its own binary, as `stop_all` closes the process-wide list for good.
-- The real agents are checked by the `agent-upstream` workflow, daily, on agent-code PRs and on every release branch ([test stack](../guides/test-stack.md#upstream-agents)),
+- The real agents are checked by the `agent-upstream` workflow, daily, on agent-code PRs and on every release branch ([test stack](../guides/test-stack/upstream-agents.md)),
   and each one's bugs are on its page under [upstream agent bugs](../upstream-agents/README.md).

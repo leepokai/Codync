@@ -1,0 +1,7 @@
+---
+description: Read when a spec times out at a screenshot, or the app has another size after one.
+---
+# Flaky: screenshots
+
+- **A screenshot that left the app another size.** `locator.screenshot()` of an element that doesn't fit the window makes Chromium lay the whole page out at the element's size for the capture. On CI's Linux that capture sometimes never got its frame (runs 49053876991 and 49410546721, December 2026): the spec timed out on its last line (`work.spec.ts`, the 368 × 1518 Limits section), and the app stayed 368 wide, so the side panel covered the buttons that later specs of the shard click (`a thread waiting on the user…`, `workflow-canvas-bars.spec.ts`), their retries too. Take an element's picture with `shoot(locator, path)` from `sandbox.ts`, which saves the part the window shows; ESLint refuses the other.
+- **A picture that never came.** Taking only a part of the window (`page.screenshot` with a `clip`, as `shoot` used to) also makes Chromium resize the page, to the part's size, and on Windows CI that capture got no frame either: it held `thread-panel-bar.spec.ts` until its 60 s ran out (four runs on 2026-12-22, 51172093749 among them, always at that one call), and the retry met the first try's thread, which had the same title, and failed too. `shoot` now takes the whole window, at its own size, and cuts the part out; ESLint refuses a `clip`. A thread a spec finds by its title gets a title of its own on each run.

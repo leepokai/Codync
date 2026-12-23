@@ -30,7 +30,7 @@ are Claude Code's own behavior; the adapter is ours, so a defect of the adapter 
 
 ## What the upstream check runs
 
-The daily [upstream check](../guides/test-stack.md#upstream-agents) runs Claude Code with aimock as its model, through
+The daily [upstream check](../guides/test-stack/upstream-agents.md) runs Claude Code with aimock as its model, through
 every scenario in `tools/agent-upstream/scenarios.mjs`, so a release that changes one of the rows above fails it:
 
 - The interrupt row: `stop-hook` (a `UserPromptSubmit` hook in the check's home holds the message), `stop-early`

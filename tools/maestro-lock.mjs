@@ -1,5 +1,5 @@
 // One run at a time drives phones on a Mac: a Maestro batch (maestro-run.mjs) and the iPhone's pictures
-// (ui-screenshots/ios.mjs) hold this lock meanwhile (docs/guides/test-stack.md#phones-maestro).
+// (ui-screenshots/ios.mjs) hold this lock meanwhile (docs/guides/test-stack/maestro.md).
 import { existsSync, mkdirSync, readFileSync, lstatSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'

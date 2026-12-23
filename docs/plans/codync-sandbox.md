@@ -285,7 +285,7 @@ Parked on 2026-12-17 (decided 12); kept as it was.
 
 Today an outside pull request is normally only read, and the code of one the maintainer names to be merged itself runs
 only in the `codync-untrusted` VM until they approve it for their Mac ([running outside
-code](../guides/security-check.md#running-outside-code)); that stays the rule. Proposed for macOS, needing a
+code](../guides/security-check/outside-code.md#running-outside-code)); that stays the rule. Proposed for macOS, needing a
 feasibility prototype first:
 
 - The reviewing agent stays in the ordinary sandbox (it keeps its own sign-in in the keychain). Every run of the pull

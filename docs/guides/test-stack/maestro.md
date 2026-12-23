@@ -16,7 +16,7 @@ One `-e` holds one value for a whole Maestro run, so flows naming one variable f
 
 When two phones share the sandbox's one host, a flow that reads state of the host's that the other phone's flows change (Claude Code's usage: `usage-guard`, `thread-header`, `usage-logins`; the apps with MCP access, which the other phone's run adds to: `mcp-access`) says `# maestro-run: alone` in its header, and the runner gives it each phone in turn with nothing beside it: run beside the other phone, the iPhone's cleanup set Claude back to 5% while Android's `usage-guard` still needed 91%, and `usage-chooser` hid Claude under `thread-header`.
 
-Don't run a plain `maestro test --include-tags` over several tags.
+Don't run a plain `maestro test --include-tags` over several tags. A run's `commands*.json` and `maestro.log` can hold the sandbox host's token (`HOST_TOKEN`): attach only its pictures to a pull request.
 
 The phones are the sandbox's own simulator `Codync <sandbox name>` (`node tools/ios-simulator.mjs start`) and emulator `codync-<sandbox name>` (`node tools/android-emulator.mjs start`), used [the same way](../dev-app.md#worktree-sandboxes). Install the worktree's builds first: `tools/xcodebuild.sh … -scheme "iOS Dev" -configuration DevDebug -derivedDataPath build/dd` for the simulator, `./gradlew :app:assembleDebug` for the emulator.
 

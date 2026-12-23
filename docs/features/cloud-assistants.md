@@ -1,3 +1,7 @@
+---
+description: Read before you change the MCP connector for ChatGPT, Claude and other hosted assistants, or when one can't sign in or reach a bot.
+---
+
 # Cloud assistants (the Codync MCP connector)
 
 A hosted assistant the user already talks to (ChatGPT, Claude on the web or phone, any MCP client) adds Codync as
@@ -6,6 +10,16 @@ give one a task and read its reply. The bots run on the user's computers as alwa
 through the Codync cloud over the computer's relay socket, like public routine webhooks
 ([relay reference §7.9](../reference/remote-relay.md#79-cloud-assistantmcp-connector)). The reasons behind each
 choice: [design](../design/codync-network.md#cloud-assistants).
+
+## Contents
+
+- [How it works](#how-it-works)
+- [One address per assistant app](#one-address-per-assistant-app)
+- [Mailboxes](#mailboxes)
+- [Who can get in](#who-can-get-in)
+- [Configuration](#configuration)
+- [Verification](#verification)
+- [Current limits](#current-limits)
 
 ## How it works
 

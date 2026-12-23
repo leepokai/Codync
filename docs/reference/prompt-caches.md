@@ -1,3 +1,7 @@
+---
+description: Read before you change `prompt_caches.json`, or when you check again what a provider says of its prompt cache.
+---
+
 # Prompt caches
 
 `host/crates/memory/src/prompt_caches.json` holds what each model provider says of its prompt cache: how long it keeps
@@ -9,6 +13,12 @@ size on. It ships with the host; nothing is fetched while the host runs.
 (`codync_mem::compaction::When`, `codync_mem::prompt_caches::Price::pays_from`), so a new fact moves it by itself.
 What a provider doesn't say is `null`, never a guess. No provider's API is called with anyone's credentials, and
 nothing is measured for money.
+
+## Contents
+
+- [What decides a chat's values](#what-decides-a-chats-values)
+- [The file](#the-file)
+- [Checking the facts again](#checking-the-facts-again)
 
 ## What decides a chat's values
 

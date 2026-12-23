@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,8 +45,7 @@ internal val JsonObject.isGrantRequest: Boolean get() = text("actionKind") == GR
     val allow = options.firstOrNull { it.text("kind") == "allow_once" }?.text("optionId")
     val decline = options.firstOrNull { it.text("kind") == "reject_once" }?.text("optionId")
     fun answer(id: String) { chosen = id; respond(id) }
-    Column(Modifier.padding(end = Space.s40).widthIn(max = 420.dp).clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent)
-        .padding(vertical = Space.s16, horizontal = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
+    Column(Modifier.askingCard().padding(vertical = Space.s16, horizontal = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         // The rows run 8dp wider than the words, so their numbers line up under them, as on the choice card.
         Column(Modifier.padding(horizontal = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             Text(d.text("title").orEmpty(), style = Type.headline, color = Palette.text)

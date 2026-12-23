@@ -1,3 +1,7 @@
+---
+description: "Read before you add, rotate or delete a key, or when one leaks or is lost: where it lives and what it does."
+---
+
 # Secrets
 
 Every key the project uses: where it lives, what it does, and what to do when it leaks or is lost. The repository is
@@ -5,6 +9,18 @@ public, so this page holds names and purposes only. Values, where backups are ke
 cloud computer never go here: they stay in the git-ignored `.env.<env>` files (as values or comments) or the owner's
 password manager. Publishable keys (Clerk `pk_…`) and the public halves of signing keys are configuration, not
 secrets.
+
+## Contents
+
+- [Rules](#rules)
+- [Cloud: Cloudflare Worker (`cloud/`)](#cloud-cloudflare-worker-cloud)
+- [Push relay (`relay/`)](#push-relay-relay)
+- [Discord Cloudflare Worker (`discord/`)](#discord-cloudflare-worker-discord)
+- [GitHub Actions (`leepokai/Codync`)](#github-actions-leepokaicodync)
+- [GitHub environments `dev` and `main`](#github-environments-dev-and-main)
+- [GitHub environment `agent-upstream`](#github-environment-agent-upstream)
+- [Sign-in providers (in Clerk)](#sign-in-providers-in-clerk)
+- [Local files](#local-files)
 
 ## Rules
 
@@ -87,11 +103,11 @@ Set with `gh secret set <name>`. The workflow that reads each one is in `.github
 
 ## GitHub environments `dev` and `main`
 
-Environment secrets, read only by the `deploy` job of `cloudflare-deploy.yml` ([deploying from CI](../guides/environments-and-deployment.md#deploying-from-ci)); each environment is restricted to its branch (`dev` → `dev`, `main` → `main`) and has no approval step. Set with `gh secret set <name> --env <dev|main>`. The tokens are never in `.env.<env>`: CI is their only user, and a lost one is simply made again.
+Environment secrets, read only by the `deploy` job of `cloudflare-deploy.yml` ([deploying from CI](../guides/environments-and-deployment/deploying-from-ci.md#deploying-from-ci)); each environment is restricted to its branch (`dev` → `dev`, `main` → `main`) and has no approval step. Set with `gh secret set <name> --env <dev|main>`. The tokens are never in `.env.<env>`: CI is their only user, and a lost one is simply made again.
 
 | Secret | Environments | What it does | Lost or leaked |
 |---|---|---|---|
-| `CLOUDFLARE_API_TOKEN` | dev, main | An account API token, one per environment (`codync-ci-deploy-dev`, `codync-ci-deploy-main`), with the same permissions: *Workers Scripts Write* (account: `wrangler deploy`, versions, rollback) and *D1 Write* (account: migrations, restore points); *Workers Routes Write* and *Zone Read* on the `codync.dev` zone (routes and custom domains). It expires after one year (2027-12-12): rotate it before, or every deploy fails. Cloudflare can't limit a token to one Worker, so the dev token can also change production's Workers ([why accepted](../guides/environments-and-deployment.md#deploying-from-ci)) | Delete it in Cloudflare (Manage account → Account API tokens), make a new one with these permissions, set it again |
+| `CLOUDFLARE_API_TOKEN` | dev, main | An account API token, one per environment (`codync-ci-deploy-dev`, `codync-ci-deploy-main`), with the same permissions: *Workers Scripts Write* (account: `wrangler deploy`, versions, rollback) and *D1 Write* (account: migrations, restore points); *Workers Routes Write* and *Zone Read* on the `codync.dev` zone (routes and custom domains). It expires after one year (2027-12-12): rotate it before, or every deploy fails. Cloudflare can't limit a token to one Worker, so the dev token can also change production's Workers ([why accepted](../guides/environments-and-deployment/deploying-from-ci.md#deploying-from-ci)) | Delete it in Cloudflare (Manage account → Account API tokens), make a new one with these permissions, set it again |
 | `CLOUDFLARE_ACCOUNT_ID` | dev, main | The Cloudflare account the Workers live in (an identifier, not a credential) | Read it from the dashboard |
 | `DISCORD_DEPLOY_ALERT_WEBHOOK` (optional) | dev, main | Webhook of a Discord channel that is told when a rollback failed and production may be broken; unset, the run only warns | Delete the webhook, make a new one |
 

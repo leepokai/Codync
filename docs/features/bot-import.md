@@ -1,3 +1,7 @@
+---
+description: Read before you change the import of Grok Bot agents, or when an export file doesn't import as expected.
+---
+
 # Bot import
 
 People coming from Grok Bot (or from an app that already imported their Grok Bot agents) bring their agents

@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Codex misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Codex
 
 Codync drives Codex through its own adapter (`codync-host agent-native codex`,

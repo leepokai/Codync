@@ -1,8 +1,20 @@
+---
+description: Read before you change how threads of one bot talk to each other, or when you ask why they get an overlap notice and not a lock.
+---
+
 # Thread communication: when to talk, and through what
 
 Design decision (2026-12): how threads of one bot avoid breaking each other's work. The feature itself:
 [threads talking to each other](../features/work.md#threads-talking-to-each-other) and the
 [overlap notice](../features/work.md#overlap-notice).
+
+## Contents
+
+- [What we do](#what-we-do)
+- [Why](#why)
+- [Why `tell_thread`, not Claude Code's or Codex's own messaging](#why-tell_thread-not-claude-codes-or-codexs-own-messaging)
+- [Why thread-to-thread delivery doesn't go through codync-network](#why-thread-to-thread-delivery-doesnt-go-through-codync-network)
+- [Where it is in the code](#where-it-is-in-the-code)
 
 ## What we do
 

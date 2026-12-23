@@ -31,7 +31,7 @@ The workflow runs the base branch's copy of the script, but GitHub takes the wor
 the PR's tests run in the same job. So a PR that edits `.github/workflows/`, the script or the helpers it runs is never counted
 as proven (`PROVE_PATHS` in `tools/pr-gate.py`), and the check is a guard against tests that prove nothing, not against
 a hostile author: that is the [security check](../security-check.md)'s job. `pr-gate.py` waits for the check on a `fix:`
-PR, and `--require-proven` (the [review shortcut](../issue-pr-review.md#merging-a-pull-request-itself)) accepts only a proven one.
+PR, and `--require-proven` (the [review shortcut](../issue-pr-review/outside-pull-requests.md#merging-a-pull-request-itself)) accepts only a proven one.
 `node tools/pr-prove-test.mjs` tests the script.
 
 **A fix inside a pull request that isn't titled `fix:`** is one the check never sees: from 2026-12-16 to 12-23 at least 6 of 81 `feat`, `refactor` and `perf` pull requests carried a fix of a bug already on `dev`, and two of them had such a fix with no test of its own (#1382, #1497). Such a fix gets a `fix:` pull request of its own; when it can't stand alone, the pull request's Evidence has a row "Also fixes: <bug>" with the test that fails without it, or why no test can.

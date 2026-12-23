@@ -1,3 +1,7 @@
+---
+description: Read before you change the iPhone's onboarding, widgets, Live Activity or Dynamic Island (in Chinese).
+---
+
 # Mobile onboarding 與 Widgets 設計
 
 更新：2026-09-26。本文件描述 iOS onboarding、WidgetKit 與 ActivityKit 的目前設計。連線與部署另見 [Cloudflare 測試](../guides/cloudflare-testing.md)。

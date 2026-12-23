@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { animationsDone, api, attach, echoBot, sandbox, setPref, shoot, useEnglish, withPrefs } from './sandbox.ts'
+import { animationsDone, api, attach, echoBot, openVoiceSettings, sandbox, setPref, shoot, useEnglish, valueRow, withPrefs } from './sandbox.ts'
 
 // On-device speech in the chat window (docs/features/on-device-speech.md), on a stand-in for the Mac's speech helper
 // (speech-helper-stand-in.mjs): the language picked in the call settings sets what it does. Apple's recognizers have
@@ -105,4 +105,17 @@ test('Without internet to get the speech model, dictation and a call say what to
   await shot(call(page), 'call-offline')
   await page.getByRole('button', { name: 'End call' }).click()
   await expect(page.locator('.call-bar')).toHaveCount(0)
+}))
+
+// Chromium has no name for the last two, and an older version saved the language with an underscore.
+test('Settings lists the languages by name, and shows the saved one', () => chatting('ja_JP', async (page) => {
+  await openVoiceSettings(page)
+  const picker = valueRow(page, 'Language').locator('.choice-picker')
+  await expect(picker).toHaveAttribute('title', 'Japanese (Japan)')
+  await picker.click()
+  await expect(page.getByRole('menuitemradio')).toHaveText([
+    'System', 'American English', 'French (France)', 'German (Germany)', 'Japanese (Japan)', 'Kashmiri (India)', 'Multiple languages (India)',
+  ])
+  await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('Japanese (Japan)')
+  await page.keyboard.press('Escape')
 }))

@@ -17,8 +17,8 @@ const lasting = (ms) => new Promise((done) => setTimeout(done, ms)) // sleep-ok:
 
 const setting = option('--languages')
 if (setting !== undefined) {
-  const ids = ['de-DE', 'en-US', 'fr-FR', 'ja-JP']
-  write({ ids, picked: ids.includes(setting) ? setting : undefined })
+  const ids = ['de-DE', 'en-US', 'fr-FR', 'ja-JP', 'ks-IN', 'mul-IN']
+  write({ ids, picked: ids.find((id) => id === setting.replace('_', '-')) })
   process.exit(0)
 }
 

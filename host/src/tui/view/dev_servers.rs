@@ -14,8 +14,8 @@ use crate::dev_servers::Status;
 
 const WIDTH: u16 = 84;
 
-/// The port in quiet text, left of the status; a click opens the servers. A server without one shows its name, cut before
-/// it reaches the bot's, which ends at `from`. Returns where the header's free room ends.
+/// The port in quiet text, left of the status; a click opens the servers. A server without one shows its name, cut to
+/// the room between `from` (past the bot's name) and `end`. Returns where the header's free room ends.
 pub(super) fn in_header(buf: &mut Buffer, r: Rect, from: u16, end: u16, app: &mut App, b: &Bot) -> u16 {
     let t = theme();
     let (text, style) = match dev_server_summary(&b.dev_servers) {

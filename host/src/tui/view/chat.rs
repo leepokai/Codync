@@ -44,9 +44,6 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         _ => (String::new(), t.dim),
     };
     let mut sx = rput(buf, r.right() - 1, r.y, &status, ss.add_modifier(Modifier::BOLD));
-    // The name comes before a server's.
-    let name_end = x + 3 + u(w(&title(app, &b, usize::from(r.width / 3))));
-    sx = super::dev_servers::in_header(buf, r, name_end + 2, sx, app, &b);
     // What a conversation is held to; no other chat has a level.
     let held = b.level.as_deref().and_then(held_word);
     // It is named by its two sides already: only that level follows, so they get the rest.
@@ -54,6 +51,8 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let held_width = held_label.as_deref().map_or(0, |label| u(w(label)) + 2);
     let name_room = if b.conversation { sx.saturating_sub(x + 5 + held_width) } else { r.width / 3 };
     x = put(buf, x + 3, r.y, name_room, &title(app, &b, usize::from(name_room)), t.bold) + 2;
+    // A server's name gets what the bot's leaves of the header (a conversation, which takes all of it, has no servers).
+    sx = super::dev_servers::in_header(buf, r, x, sx, app, &b);
     let room = sx.saturating_sub(x + 2);
     if b.conversation {
         if let Some(label) = held_label {
@@ -542,7 +541,8 @@ mod tests {
     async fn a_dev_servers_name_gives_way_to_the_bots_name_and_how_it_stands() {
         use crate::tui::app::{Msg, test_app};
         use serde_json::json;
-        let header = |width: u16, server: &str, ports: serde_json::Value| {
+        let server = "phone-agent-settings sandbox";
+        let header = |width: u16, ports: serde_json::Value| {
             let mut app = test_app();
             app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "b", "name": "Codync MacBook", "status": "needsYou",
                 "devServers": [{"id": "s", "name": server, "command": "x", "status": "running", "managed": true, "ports": ports}]}})));
@@ -552,11 +552,10 @@ mod tests {
             chat(&mut buf, area, &mut app, width < 60);
             (0..width).map(|x| buf[(x, 0)].symbol()).collect::<String>().trim_end().to_owned()
         };
-        let server = "phone-agent-settings sandbox";
-        let whole = header(120, server, json!([]));
+        let whole = header(120, json!([]));
         assert!(whole.ends_with(&format!("  {server}  ◆ needs you")), "{whole}");
         for width in 42..120 {
-            let shown = header(width, server, json!([]));
+            let shown = header(width, json!([]));
             let (names, _) =
                 shown.rsplit_once("  ◆ needs you").unwrap_or_else(|| panic!("how it stands, at {width}: {shown}"));
             let (_, after) = names
@@ -568,7 +567,7 @@ mod tests {
                 "at {width}: {shown}"
             );
         }
-        let port = header(48, server, json!([{"port": 5173, "local": "http://localhost:5173", "remote": []}]));
+        let port = header(48, json!([{"port": 5173, "local": "http://localhost:5173", "remote": []}]));
         assert!(port.ends_with("  :5173  ◆ needs you"), "a port is whole: {port}");
     }
 

@@ -9,7 +9,8 @@ as copies that drift. Host code: `host/src/agent/project_settings/`; the agent f
 `.mcp.json`'s format) in `host/crates/agent/src/project_config.rs` and `project_mcp.rs`.
 
 The chat stays in the bot's folder and threads keep working in the project; this changes only what the chat's agent
-reads.
+reads. It is the one way a project's agent config reaches the chat: a project given to the agent as a folder to work in
+is given for its files ([task execution](bot-workspaces.md#task-execution)).
 
 ## What is linked, per agent
 

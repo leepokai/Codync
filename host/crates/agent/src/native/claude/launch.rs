@@ -66,14 +66,11 @@ pub fn args(id: &str, start: Start<'_>, params: &Value, bypass_allowed: bool) ->
     if let Some(model) = options["model"].as_str() {
         args.extend(["--model".to_owned(), model.to_owned()]);
     }
-    if let Some(settings) = settings(options, bypass_allowed) {
+    if let Some(settings) = settings(options, &params["additionalDirectories"], bypass_allowed) {
         args.extend(["--settings".to_owned(), settings.to_string()]);
     }
     if let Some(servers) = mcp_config(&params["mcpServers"]) {
         args.extend(["--mcp-config".to_owned(), servers.to_string()]);
-    }
-    for dir in params["additionalDirectories"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-        args.extend(["--add-dir".to_owned(), dir.to_owned()]);
     }
     for (flag, value) in options["extraArgs"].as_object().into_iter().flatten() {
         args.push(format!("--{flag}"));
@@ -93,16 +90,29 @@ pub fn env(params: &Value) -> Vec<(String, String)> {
     env.into_iter().flatten().filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned()))).collect()
 }
 
-/// The `--settings` value: Codync's own, plus `disableBypassPermissionsMode` when Bypass isn't allowed (a
-/// `bypassPermissions` default in the user's settings would make Claude Code exit; this starts it in `default`).
-fn settings(options: &Value, bypass_allowed: bool) -> Option<Value> {
-    let mut settings = options["settings"].as_object().cloned().unwrap_or_default();
+/// The `--settings` value: Codync's own, plus the session's more `folders`, and `disableBypassPermissionsMode` when
+/// Bypass isn't allowed (a `bypassPermissions` default in the user's settings would make Claude Code exit; this starts
+/// it in `default`).
+///
+/// The folders go in `permissions.additionalDirectories`, which gives Claude Code their files alone: it reads and edits
+/// them like its own folder's, and takes no skills, commands, agents or settings from them
+/// (<https://code.claude.com/docs/en/permissions#additional-directories-grant-file-access-not-configuration>). What a
+/// session uses of a folder's agent config is the app's to bring in ([`crate::project_config`]).
+fn settings(options: &Value, folders: &Value, bypass_allowed: bool) -> Option<Value> {
+    let own = &options["settings"];
+    let mut settings = own.as_object().cloned().unwrap_or_default();
+    let mut permissions = own["permissions"].as_object().cloned().unwrap_or_default();
+    let listed = own["permissions"]["additionalDirectories"].as_array().into_iter().flatten();
+    let given = folders.as_array().into_iter().flatten().filter(|folder| folder.is_string());
+    let all: Vec<&Value> = listed.chain(given).collect();
+    if !all.is_empty() {
+        permissions.insert("additionalDirectories".to_owned(), json!(all));
+    }
     if !bypass_allowed {
-        let permissions = settings.entry("permissions").or_insert_with(|| json!({}));
-        if !permissions.is_object() {
-            *permissions = json!({});
-        }
-        permissions["disableBypassPermissionsMode"] = json!("disable");
+        permissions.insert("disableBypassPermissionsMode".to_owned(), json!("disable"));
+    }
+    if !permissions.is_empty() {
+        settings.insert("permissions".to_owned(), permissions.into());
     }
     (!settings.is_empty()).then_some(Value::Object(settings))
 }
@@ -159,7 +169,6 @@ mod tests {
         assert_eq!(after("--append-system-prompt"), Some("Be brief."));
         assert!(args.iter().any(|a| a == "--exclude-dynamic-system-prompt-sections"));
         assert_eq!(after("--thinking-display"), Some("summarized"));
-        assert_eq!(after("--add-dir"), Some("/more"));
         let servers: Value = serde_json::from_str(after("--mcp-config").expect("servers")).expect("JSON");
         assert_eq!(
             servers["mcpServers"]["chat"],
@@ -167,7 +176,22 @@ mod tests {
         );
         assert_eq!(servers["mcpServers"]["web"], json!({"type": "http", "url": "https://x", "headers": {"A": "b"}}));
         let settings: Value = serde_json::from_str(after("--settings").expect("settings")).expect("JSON");
-        assert_eq!(settings["permissions"]["allow"][0], "mcp__chat");
+        assert_eq!(settings, json!({"permissions": {"allow": ["mcp__chat"], "additionalDirectories": ["/more"]}}));
+        assert_eq!(after("--add-dir"), None, "what the folder keeps for agents is the app's to bring in");
+    }
+
+    #[test]
+    fn more_folders_go_in_the_permissions_beside_the_apps_own() {
+        let folders = json!(["/code/app", "C:\\code"]);
+        let given =
+            |options: &Value, bypass| settings(options, &folders, bypass).expect("settings")["permissions"].clone();
+        assert_eq!(given(&json!({}), true), json!({"additionalDirectories": folders}));
+        assert_eq!(
+            given(&json!({}), false),
+            json!({"additionalDirectories": folders, "disableBypassPermissionsMode": "disable"})
+        );
+        let own = json!({"settings": {"permissions": {"additionalDirectories": ["/own"]}}});
+        assert_eq!(given(&own, true), json!({"additionalDirectories": ["/own", "/code/app", "C:\\code"]}));
     }
 
     #[test]

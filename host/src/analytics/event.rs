@@ -67,6 +67,7 @@ pub enum Event {
     PhoneConnected,
     StarPromptAnswered,
     LinkOpened,
+    LinkOpenFailed,
     ScreenViewed,
     RemoteScreenPaused,
     ImagePreviewOpened,
@@ -500,6 +501,9 @@ pub enum Event {
     /// A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (10 minutes while
     /// connected, #802): the app stopped showing it as updating. Desktop through `track`, iOS and Android themselves.
     CloudUpdateStalled,
+    /// The desktop's channel to a Codync Cloud computer gave up on its relay socket (`cause`: `silent`, nothing heard
+    /// past its heartbeat's limit; `wake`, dropped when the computer woke from sleep, #1459). Desktop through `track`.
+    RelaySocketDropped,
     /// The desktop window took in a change over 5 s after it came (`seconds`).
     WindowFellBehind,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
@@ -852,6 +856,7 @@ impl Event {
             Self::PhoneConnected => "phone_connected",
             Self::StarPromptAnswered => "star_prompt_answered",
             Self::LinkOpened => "link_opened",
+            Self::LinkOpenFailed => "link_open_failed",
             Self::ScreenViewed => "screen_viewed",
             Self::RemoteScreenPaused => "remote_screen_paused",
             Self::ImagePreviewOpened => "image_preview_opened",
@@ -1045,6 +1050,7 @@ impl Event {
             Self::PushTrimmed => "push_trimmed",
             Self::ChannelVersionRefused => "channel_version_refused",
             Self::CloudUpdateStalled => "cloud_update_stalled",
+            Self::RelaySocketDropped => "relay_socket_dropped",
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",

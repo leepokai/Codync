@@ -31,11 +31,11 @@ impl Computer {
             .expect("written");
         let turn = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("crates/agent/src/native/fixtures/claude-2.1.337-background-heard.jsonl");
-        let args = files.join("claude.jsonl");
+        let launches = files.join("claude.jsonl");
         let agents = [
             ("CODEX_HOME", files.as_os_str()),
             ("FAKE_CLAUDE_LINES", turn.as_os_str()),
-            ("FAKE_CLAUDE_ARGS", args.as_os_str()),
+            ("FAKE_CLAUDE_LAUNCHES", launches.as_os_str()),
         ];
         let host = Host::start_with(&[&agents, env].concat()).await;
         let added =

@@ -169,6 +169,10 @@ afterEvaluate {
         googleServicesJsonFiles.set(listOf(firebaseConfig))
     }
 }
+// The bare-address cases every client's renderer checks (MarkdownLinkTest).
+android.testOptions.unitTests.all {
+    it.systemProperty("codync.bareLinks", rootProject.file("../../docs/reference/fixtures/bare-links.json").absolutePath)
+}
 kotlin.compilerOptions {
     jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     // A Kotlin warning fails the build; a deprecation stays a warning, since its replacement can change behavior (README).
@@ -185,6 +189,7 @@ dependencies {
     implementation(libs.commonmark)
     implementation(libs.commonmark.tables)
     implementation(libs.commonmark.strikethrough)
+    implementation(libs.commonmark.autolink)
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
     implementation(libs.clerk)

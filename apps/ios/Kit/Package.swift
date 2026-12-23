@@ -41,6 +41,6 @@ let package = Package(
             resources: [.process("Resources/AgentIcons.xcassets"), .process("Resources/PullIcons.xcassets"), .copy("Resources/Announcements")]
         ),
         .testTarget(name: "CodyncKitTests", dependencies: ["CodyncKit"], resources: [.copy("Fixtures"), .process("remote-relay-vectors.json")]),
-        .testTarget(name: "CodyncUITests", dependencies: ["CodyncUI", "CodyncKit"]),
+        .testTarget(name: "CodyncUITests", dependencies: ["CodyncUI", "CodyncKit"], resources: [.process("bare-links.json")]),
     ]
 )

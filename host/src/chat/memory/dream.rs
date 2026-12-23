@@ -811,9 +811,9 @@ mod tests {
 
     #[test]
     fn only_dates_trigger_the_time_review() {
-        assert!(dated("Going to Singapore in July 2026"));
-        assert!(dated("下個月 3號 要搬家"));
-        assert!(dated("Dentist on Oct 21"));
+        assert!(dated("The lantern fair opens in March 2031"));
+        assert!(dated("下個月 9號 放風箏"));
+        assert!(dated("Kite contest on May 14"));
         assert!(!dated("Prompt is too long: Provided 10,389 tokens"));
         assert!(!dated("Has 2 cats"));
     }

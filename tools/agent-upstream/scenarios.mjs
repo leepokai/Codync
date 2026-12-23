@@ -8,9 +8,9 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, LOCKED, SKILL, SKILL_WORD } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, LOCKED, put, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed } from "./driver.mjs";
-import { markOf, mcpCall, namedBridge, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
+import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
 
 // A long answer streamed slowly (about 40 s), which only a Stop ends sooner.
@@ -726,6 +726,49 @@ const skill = {
   },
 };
 
+// What shows that the model got each thing the `project` scenario's project keeps for agents: a word of its
+// instructions, and its skill's name (an agent with many skills lists them without what they are for).
+const PROJECT_WORDS = { "its instructions": "codync-project-instructions", "its skill": "codync-project-skill" };
+
+/** The project of the `project` scenario's bots, in the check's home: a file to read, instructions and a skill. */
+function projectIn(home) {
+  const folder = path.join(home, "project");
+  const { "its instructions": instructions, "its skill": skill } = PROJECT_WORDS;
+  put(folder, "notes.txt", "plain notes\n");
+  for (const file of ["CLAUDE.md", "AGENTS.md"]) put(folder, file, `${instructions}\n`);
+  for (const skills of [".claude/skills", ".agents/skills"]) put(folder, `${skills}/${skill}/SKILL.md`, `---\nname: ${skill}\ndescription: The project's own skill\n---\nSay ok.\n`);
+  return folder;
+}
+
+/** A bot's project is its agent's to read without a card, and what the project keeps for agents reaches the model only
+ * while the user has the bot use it. An agent that takes it from every folder it is given gets the folder then too, so
+ * only Claude Code reads there whatever the answer (docs/features/bot-workspaces.md). */
+const project = {
+  name: "project",
+  agents: ["claude", "antigravity", "opencode"],
+  model: (request, { mark, prompt, after }) => doneWith(after) ?? readCall(request, prompt.match(new RegExp(`${mark}: read (\\S+)`, "u"))[1]),
+  async run(t, mark) {
+    const folder = projectIn(t.home);
+    for (const [answer, on] of [["UNASKED", null], ["OFF", false], ["ON", true]]) {
+      const bot = await t.bot({ projects: [folder] });
+      if (on !== null) await t.api("setProjectSettings", { botId: bot.id, on });
+      const cards = t.answerCards(bot.id, "allow_once");
+      const done = await t.send(bot.id, `${mark}-${answer}: read ${path.join(folder, "notes.txt")}`).done;
+      cards.stop();
+      const entries = await t.history(bot.id);
+      completed(done, entries);
+      const sent = t.requests(`${mark}-${answer}`).map((r) => r.raw).join("\n");
+      const got = Object.keys(PROJECT_WORDS).filter((what) => sent.includes(PROJECT_WORDS[what]));
+      if (!sent || got.length !== (on ? 2 : 0)) throw new Error(`${answer}: of what the project keeps for agents, the model got ${got.join(" and ") || "nothing"}`);
+      if (!on && t.backend !== "claude") continue;
+      const read = entries.some((e) => e.kind === "tool" && e.data.status === "completed");
+      const asked = await cards.done;
+      if (!read || asked) throw new Error(`${answer}: the project's file was ${read ? "read" : "not read"} after ${asked} cards: ${done.reply}`);
+    }
+    return "its files read without a card, what it keeps for agents only while that is on";
+  },
+};
+
 const finals = (entries) => entries.filter((e) => e.kind === "agent" && e.data.final).map((e) => e.data.text.trim());
 
 /** The bot's chat shows `text`, said in a turn Claude Code began with no message from the host (#1329). */
@@ -1060,6 +1103,7 @@ export const SCENARIOS = [
   commands,
   citations,
   skill,
+  project,
   usage,
   resume,
   limit,

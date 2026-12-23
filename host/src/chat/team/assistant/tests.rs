@@ -663,7 +663,7 @@ async fn a_sessions_answer_the_bots_agent_cant_be_held_to_comes_to_its_chat_fram
     f.shutdown().await;
 }
 
-/// A cloud assistant's answer is read at the cloud assistants' row, whatever the sessions here may do.
+/// A cloud assistant's answer is read at its own row, whatever the other assistants and the sessions here may do.
 #[tokio::test]
 async fn a_cloud_assistants_answer_is_read_at_its_own_row() {
     let f = Fixture::new();
@@ -672,8 +672,10 @@ async fn a_cloud_assistants_answer_is_read_at_its_own_row() {
     in_account(hub);
     set_enabled(hub, true).unwrap();
     crate::remote::assistants::mailbox(hub, GPT, "chatgpt", "ChatGPT").unwrap();
-    let rows =
-        json!([{"from": "cloud:*", "to": "*", "access": "ask"}, {"from": "session:*", "to": "*", "access": "allow"}]);
+    let rows = json!([
+        {"from": Sender::Cloud(GPT.into()).word(), "to": "*", "access": "ask"},
+        {"from": "cloud:*", "to": "*", "access": "allow"}, {"from": "session:*", "to": "*", "access": "allow"},
+    ]);
     crate::access::api::set(hub, &rows, &Value::Null).await.unwrap();
     hub.team.start_turn("b", 0);
     let sent = bot_sends(hub, "b", "chatgpt@cloud", "is it out?").await;

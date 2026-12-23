@@ -61,7 +61,7 @@ export const CHECKS = [
     name: 'maestro-by-hand',
     pattern: '^#.*[^[:alnum:]./-]maestro (--[a-z]|test |…)',
     paths: ['apps/maestro/*.yaml'],
-    message: 'A flow\'s header starts it with `node tools/maestro-run.mjs --flows <file>.yaml`, never with `maestro` itself: that one is another version, waits for nobody and shares its ports and home folder with the runs beside it (docs/guides/test-stack/maestro/several-runs.md). What the flow needs goes on a `# maestro-run:` line, such as `# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`.',
+    message: 'A flow\'s header starts it with `node tools/maestro-run.mjs --flows <file>.yaml`, never with `maestro` itself: that one is another version, waits for nobody and shares its ports and home folder with the runs beside it (docs/guides/test-stack/maestro.md#several-runs-at-once). What the flow needs goes on a `# maestro-run:` line, such as `# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`.',
   },
   {
     name: 'maestro-short-wait',
@@ -163,7 +163,7 @@ export const CHECKS = [
   {
     name: 'tool-test-git',
     run: (src) => toolTestGit(src),
-    message: "A tool test's git runs in its scratch repository only: clear the GIT_* variables a git hook sets (GIT_DIR, GIT_INDEX_FILE, …) from the test's environment or pass git a cleared env, else `git -C <scratch>` still acts on the real repository; and give commits their identity with `-c user.name=… -c user.email=…` or GIT_AUTHOR_*/GIT_COMMITTER_*, never `git config user.*` (docs/guides/test-stack/host-tests/scratch-repositories.md).",
+    message: "A tool test's git runs in its scratch repository only: clear the GIT_* variables a git hook sets (GIT_DIR, GIT_INDEX_FILE, …) from the test's environment or pass git a cleared env, else `git -C <scratch>` still acts on the real repository; and give commits their identity with `-c user.name=… -c user.email=…` or GIT_AUTHOR_*/GIT_COMMITTER_*, never `git config user.*` (docs/guides/test-stack/host-tests.md#tests-never-touch-the-real-repository).",
   },
   {
     name: 'build-number',

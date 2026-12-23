@@ -26,20 +26,20 @@ through the same [steps](../issue-pr-review.md#steps) as an issue, with these di
   ([running outside code](../security-check/outside-code.md#running-outside-code)), and its branch is checked out with its git hooks
   off. Steps only this Mac can do (the iPhone simulator, the macOS app) end it as `approve_mac`; on a yes, rerun with
   `runOnMac: [{number, head: <full sha read>}]` beside `mergePr`, and its result says the maintainer approved (`ranOn`).
-- **The proof.** A `fix:` PR that brings a unit test is proven by CI's [Prove check](../test-stack/prove-check.md), with
+- **The proof.** A `fix:` PR that brings a unit test is proven by CI's [Prove check](../test-stack/ci-jobs.md#the-prove-check), with
   no app run: the agent approves its CI, reads the check's report and counts it only when the failures without the fix
   are the bug. Its head must be the security-checked commit, and `origin/dev` is merged into it, never rebased.
 - **The shortcut.** It is squash-merged as it is, with no reviewer and no app run, when it is a
   [routine bug fix](tiers-and-outcomes.md#routine-or-excessive) in which neither the security check nor the judge found anything to fix, it
   is not in the [full tier](tiers-and-outcomes.md#tiers), its Prove check passed (`pr-gate.py --require-proven --require-score`) and its **gate** passes on
-  the checked commit (`python3 tools/pr-gate.py <n>`, the [same gate as ours](../clean-code.md#into-dev-through-a-pull-request)),
-  with a Greptile score: while [Greptile is out of credits](../clean-code.md#when-greptile-is-out-of-credits) it goes the
+  the checked commit (`python3 tools/pr-gate.py <n>`, the [same gate as ours](../clean-code/pull-requests.md#into-dev-through-a-pull-request)),
+  with a Greptile score: while [Greptile is out of credits](../clean-code/pull-requests.md#when-greptile-is-out-of-credits) it goes the
   next way, whose local reviewer reads it.
 - **Otherwise after-code-change finishes it**, with `untrusted: true` until it is approved for this Mac: one local
   reviewer settles what the security check and the judge found, our commits are pushed to the PR's own branch, and it
   answers and resolves the reviewers' threads as on a pull request of ours.
 - **More than a routine bug fix**: its author finishes it. They bring Greptile to 4/5 or more (5/5 on a sensitive path; none while
-  [it is out of credits](../clean-code.md#when-greptile-is-out-of-credits)),
+  [it is out of credits](../clean-code/pull-requests.md#when-greptile-is-out-of-credits)),
   answer every reviewer finding and validate it end to end themselves; we don't fix its defects for them (outcome
   `changes`).
 

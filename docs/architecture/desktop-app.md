@@ -121,7 +121,7 @@ The TUI connects to one host at a time, so it keeps its single roster.
   `com.pokai.Codync.desktop` older installs wrote. GNOME ties the window to the entry named after
   its Wayland app ID, which Electron takes from the app's name since `package.json` has no
   `desktopName`; another name shows Codync twice in the Dock (`tools/install-sh-test.mjs` checks both).
-- **Windows** (x64 or ARM64, per-user NSIS install; the installer is signed through SignPath once the Foundation's release certificate is issued, until then SmartScreen warns once: [Windows signing](../guides/development.md#windows-signing)) bundles
+- **Windows** (x64 or ARM64, per-user NSIS install; the installer is signed through SignPath once the Foundation's release certificate is issued, until then SmartScreen warns once: [Windows signing](../guides/development/releases.md#windows-signing)) bundles
   `codync-host.exe` and `codync-hostw.exe` in `resources/`. `codync-host install` writes the
   per-user Run key (`HKCU\…\Run\CodyncHost`), which starts `codync-hostw.exe` at sign-in: a
   windowless launcher that runs the host with a hidden console (the agents share it, so none
@@ -185,7 +185,7 @@ npm run typecheck && npm run lint && npm test
 ```
 
 UI checks: `CODYNC_HEADLESS=1` keeps every window off the screen (what `npm run dev -- --cdp` sets:
-[headless by default](../guides/test-stack/headless.md)), `CODYNC_SHOW_INACTIVE=1` opens the window without taking focus,
+[headless by default](../guides/test-stack/e2e-checks.md#headless-by-default)), `CODYNC_SHOW_INACTIVE=1` opens the window without taking focus,
 `CODYNC_DEBUG_OPEN=newBot|newGroup|plugins|computers|<bot name>` opens a screen, and
 `CODYNC_REMOTE_DEBUG=<port>` lets a script drive the renderer over the DevTools protocol.
 Each packaging script names its environment:

@@ -9,7 +9,7 @@ the [plan](../plans/codync-sandbox.md); how Codex, Gemini CLI and Antigravity sa
 
 This page is about the **OS sandbox around an agent's process tree**. Other things are also called a sandbox in
 these docs and are unrelated: a worktree's dev sandbox (its own Codync Dev, host and port:
-[dev app](../guides/dev-app.md#worktree-sandboxes), [test stack](../guides/test-stack.md)) and a cloud computer or
+[dev app](../guides/dev-app/worktree-sandboxes.md), [test stack](../guides/test-stack.md)) and a cloud computer or
 Cloudflare test sandbox (the cloud pages).
 
 The same OS sandbox keeps plan threads read-only across agents. The design study (2026-12-11, the bot's artifact
@@ -84,7 +84,7 @@ for the first ones), not 1–6 ms: fine for an agent that starts once per sessio
 VM, so a native ARM64 or x64 build on real hardware should be faster. The Windows test's bound is
 sandboxed < plain + 200 ms.
 
-The crate ships like `codync-agent` ([crate releases](../guides/development.md#crate-releases)): mirrored read-only to
+The crate ships like `codync-agent` ([crate releases](../guides/development/releases.md#crate-releases)): mirrored read-only to
 [leepokai/codync-sandbox](https://github.com/leepokai/codync-sandbox) and published on crates.io with the release
 that carries it, 0.1.0 first. Only the host depends on it; `codync-agent` stays free of it.
 

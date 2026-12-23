@@ -26,6 +26,8 @@ const MAY_GROW = new Set([
   'docs/reference/compatibility.md', // A raised `MIN_APP` or `MIN_HOST`.
 ])
 const PAGES = ['docs/**/*.md']
+/** The folders above a detail page, `docs/<area>/<page>/<topic>.md`: a page further down is out of its overview's sight. */
+const DEEPEST = 3
 
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u
 /**
@@ -75,6 +77,7 @@ export const docsPages = (src) => {
   const findings = src.list(PAGES).flatMap((file) => {
     const text = src.read(file)
     const problems = [descriptionProblem(text)].filter(Boolean)
+    if (file.split('/').length - 1 > DEEPEST) problems.push('a detail page has no pages below it: merge this one into it, or move it up beside it')
     // Sizes and contents only of a page the change touches: two changes that each pass can add up to too much on dev,
     // and that is for the next one to the page to settle, not for everyone's check.
     const touched = src.base?.changed(file)

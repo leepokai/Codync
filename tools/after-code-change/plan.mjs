@@ -164,7 +164,7 @@ const pickSpecs = (runtime, tier, specs, history) => {
   return { whole, specs: whole ? [] : [...named].filter((s) => specs.includes(s)).sort(), unmapped }
 }
 
-/** Maestro tags: smoke plus the areas the change names, as docs/guides/test-stack/e2e-checks/by-tool.md says. */
+/** Maestro tags: smoke plus the areas the change names, as docs/guides/test-stack/e2e-checks.md#e2e-checks-by-tool says. */
 const pickTags = (runtime, tier, flows, history) => {
   const tags = new Set()
   const phoneKinds = runtime.filter((k) => k.phones !== 'none')
@@ -203,7 +203,7 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast, os = p
   const { tier, asked, reasons, areas, lines } = pickTier(runtime, changed, { force, atLeast })
   const desktop = pickSpecs(runtime, tier, specs, history)
   // Linux too for platform code, packaging and the main process, or when someone asked for the full tier (Windows runs
-  // in CI: desktop-e2e.yml's Windows job, docs/guides/test-stack/desktop-in-ci/windows.md).
+  // in CI: desktop-e2e.yml's Windows job, docs/guides/test-stack/desktop.md#windows-in-ci).
   const platforms = tier === 'full' && (asked === 'full' || runtime.some((k) => k.platforms === 'all')) ? 'all' : 'this'
   return {
     tier,

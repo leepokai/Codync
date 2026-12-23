@@ -1,4 +1,4 @@
-// Whose turn it is on this computer's phones (docs/guides/test-stack/maestro/several-runs.md). A flow run takes a place
+// Whose turn it is on this computer's phones (docs/guides/test-stack/maestro.md#several-runs-at-once). A flow run takes a place
 // in the queue and starts once no other run is on its phones or its sandbox's host, and the computer has room for its
 // phones beside those already in use. Runs start in the order they came, except past one that waits for a phone or host
 // of its own.
@@ -15,7 +15,7 @@ import { maestroCache } from './maestro-install.mjs'
 
 const LOOK_EVERY = 1_000
 
-/** How many phones run flows at once here (measured: docs/guides/test-stack/maestro/several-runs.md); CODYNC_MAX_PHONES sets another number. */
+/** How many phones run flows at once here (measured: docs/guides/test-stack/maestro.md#several-runs-at-once); CODYNC_MAX_PHONES sets another number. */
 export function phoneLimit(cores = availableParallelism(), memory = totalmem()) {
   const asked = Number(process.env.CODYNC_MAX_PHONES)
   return asked >= 1 ? Math.floor(asked) : Math.max(1, Math.min(Math.floor(cores / 3), Math.floor(memory / 2 ** 30 / 8)))

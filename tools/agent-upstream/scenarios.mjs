@@ -8,7 +8,7 @@
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, LOCKED, SKILL, SKILL_WORD } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, LOCKED, SKILL, SKILL_WORD, copilotOnAnthropic } from "./agents.mjs";
 import { completed } from "./driver.mjs";
 import { markOf, mcpCall, namedBridge, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
@@ -921,15 +921,13 @@ const { agents: CACHES } = JSON.parse(readFileSync(new URL("../../host/crates/me
 const TELLS_CACHE_TIME = CACHES.filter((agent) => agent.reports).map((agent) => agent.id);
 
 /** A turn writes its prompt to an hour's cache, as the provider's answer says: the agent passes that on, the chat's
- * recommended time to compact goes by it, and its reason names the agent. Copilot says it only of Anthropic's answers,
- * where its Claude models hide the MCP tools the other scenarios call, so here alone its bot runs on that wire. */
+ * recommended time to compact goes by it, and its reason names the agent. Copilot says it only of Anthropic's answers. */
 const cacheTime = {
   name: "cache-time",
   agents: TELLS_CACHE_TIME,
   model: () => ({ content: "ok", usage: { input_tokens: 12, output_tokens: 3, cache_creation_input_tokens: 6000, cache_creation: { ephemeral_1h_input_tokens: 6000 } } }),
   async run(t, mark) {
-    const anthropic = `env COPILOT_PROVIDER_TYPE=anthropic COPILOT_PROVIDER_BASE_URL=${t.url} COPILOT_MODEL=claude-opus-5-5 copilot --acp --stdio`;
-    const bot = await t.bot(t.backend === "copilot" ? { command: anthropic } : {});
+    const bot = await t.bot(t.backend === "copilot" ? { command: copilotOnAnthropic(t.url) } : {});
     completed(await t.send(bot.id, `${mark}: hello`).done);
     await t.idle(bot.id);
     const { text, reason } = (await t.state(bot.id)).idleCompactionAdvice.time;

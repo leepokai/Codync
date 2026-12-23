@@ -64,6 +64,11 @@ export const LOCKED = { provider: "locked", model: "refused" };
 const providers = (url) => Object.fromEntries([["aimock", "mock"], [LOCKED.provider, LOCKED.model]].map(([name, model]) => [name,
   { npm: "@ai-sdk/openai-compatible", name, options: { baseURL: `${url}/v1`, apiKey: name }, models: { [model]: { name: model, tool_call: true } } }]));
 
+/** Copilot's command on Anthropic's wire to the mock at `url`, for a scenario of what it says only there. The others go
+ * over OpenAI's (`AGENTS.copilot`): on a Claude model Copilot hides the MCP tools they call behind a search. */
+export const copilotOnAnthropic = (url) =>
+  `env COPILOT_PROVIDER_TYPE=anthropic COPILOT_PROVIDER_BASE_URL=${url} COPILOT_MODEL=claude-opus-5-5 copilot --acp --stdio`;
+
 const AGENTS = {
   // Claude Code gives up on a failed request at once (the limit scenario's usage limit, not minutes of retries). A
   // UserPromptSubmit hook in its user settings holds the stop-hook scenario's message for 4 s, leaving a mark that it ran,

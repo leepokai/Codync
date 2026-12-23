@@ -66,9 +66,9 @@ export function silent(entries) {
   const pages = new Map()
   for (const { id, reports, sources } of entries) {
     if (reports) continue
-    for (const { url, quote } of sources) if (!quote) pages.set(url, [...(pages.get(url) ?? []), id])
+    for (const { url, quote } of sources) if (!quote) pages.set(url, (pages.get(url) ?? new Set()).add(id))
   }
-  return [...pages].map(([url, ids]) => `${url} (${[...new Set(ids)].join(', ')})`)
+  return [...pages].map(([url, ids]) => `${url} (${[...ids].join(', ')})`)
 }
 
 /** What became of each entry, a cache or an agent. `pages`: every source's texts by its address (empty: it couldn't

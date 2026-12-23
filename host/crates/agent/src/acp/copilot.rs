@@ -8,19 +8,21 @@ use chrono::DateTime;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const MINUTE: Duration = Duration::from_mins(1);
+/// The notification each session event comes in.
+pub const SESSION_EVENT: &str = "github.com/copilot/sessionEvent";
+/// The event of a model call.
+const USAGE: &str = "assistant.usage";
 
 /// What `initialize`'s `clientCapabilities._meta` adds to hear of each model call ([`Event::ModelCall`]).
 pub fn events_meta() -> Value {
-    json!({"github.com/copilot": {"events": ["assistant.usage"]}})
+    json!({"github.com/copilot": {"events": [USAGE]}})
 }
 
 /// The model call a notification (`method`, `params`) tells of, as an update of its session. None for anything else,
 /// and for a call that isn't the conversation's own: a subagent's or a summary's has a prompt and a cache of its own.
 pub fn model_call(method: &str, params: &Value) -> Option<Update> {
     let data = &params["data"];
-    let conversation = data["interactionType"] == "conversation-agent";
-    if method != "github.com/copilot/sessionEvent" || params["type"] != "assistant.usage" || !conversation {
+    if method != SESSION_EVENT || params["type"] != USAGE || data["interactionType"] != "conversation-agent" {
         return None;
     }
     let tokens = |key: &str| data[key].as_u64().unwrap_or(0);
@@ -33,26 +35,24 @@ pub fn model_call(method: &str, params: &Value) -> Option<Update> {
     Some(Update { session: Some(params["sessionId"].as_str()?.to_owned()), event: Event::ModelCall(call) })
 }
 
-/// How long the call's cache lasts: as Copilot read it in the provider's answer, else until when it says it lasts.
-/// The latter is the one its docs name; the real Copilot was only seen sending the policy, after a write (a check of
-/// `tools/agent-upstream` watches for it).
+/// How long the call's cache lasts: its effective time, else its policy's, else until when it is said to last. Copilot's
+/// package names all three (`schemas/session-events.schema.json`), its docs the last alone; the real one was only seen
+/// sending the policy's, after a write (a check of `tools/agent-upstream` watches for it).
 fn cached_for(event: &Value) -> Option<Duration> {
     let data = &event["data"];
     let stated = ["cacheTtlSeconds", "cachePolicyTtlSeconds"].iter().find_map(|key| data[key].as_u64());
     let lasts = stated.map(Duration::from_secs).or_else(|| {
         let at = |v: &Value| DateTime::parse_from_rfc3339(v.as_str()?).ok();
         let left = (at(&data["cacheExpiresAt"])? - at(&event["timestamp"])?).to_std().ok()?;
-        // The event comes a moment after the call the time counts from.
-        Some(MINUTE * u32::try_from((left + MINUTE / 2).as_secs() / MINUTE.as_secs()).ok()?)
+        // In whole minutes: the event comes a moment after the call the time counts from.
+        Some(Duration::from_mins((left.as_secs() + 30) / 60))
     });
-    lasts.filter(|time| *time >= MINUTE)
+    lasts.filter(|time| *time >= Duration::from_mins(1))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const EVENT: &str = "github.com/copilot/sessionEvent";
 
     /// An event as Copilot 1.0.129 sent it of a call that wrote its prompt to an hour's cache.
     fn usage(data: &Value) -> Value {
@@ -67,7 +67,7 @@ mod tests {
     }
 
     fn call(data: &Value) -> Option<ModelCall> {
-        let update = model_call(EVENT, &usage(data))?;
+        let update = model_call(SESSION_EVENT, &usage(data))?;
         assert_eq!(update.session.as_deref(), Some("s1"));
         match update.event {
             Event::ModelCall(call) => Some(call),
@@ -88,6 +88,8 @@ mod tests {
             Some(ModelCall { input: 6012, cached_read: 6000, cached_write: 0, cached_for: None }),
             "one that only reads the cache doesn't say"
         );
+        let effective = call(&json!({"cacheTtlSeconds": 300})).expect("a call").cached_for;
+        assert_eq!(effective, Some(Duration::from_mins(5)), "goes before its policy's");
     }
 
     #[test]
@@ -109,6 +111,6 @@ mod tests {
         assert_eq!(model_call("session/update", &usage(&json!({}))), None);
         let mut turn_ended = usage(&json!({}));
         turn_ended["type"] = "assistant.turn_end".into();
-        assert_eq!(model_call(EVENT, &turn_ended), None);
+        assert_eq!(model_call(SESSION_EVENT, &turn_ended), None);
     }
 }

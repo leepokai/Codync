@@ -46,7 +46,7 @@ mod tests {
             // What the agent sends of an hour's cache, as the field `prompt_caches.json` names carries it.
             let read = match agent {
                 "claude" => by_usage(&json!({"_meta": {"cacheWrites": {"5m": 0, "1h": 900}}})),
-                "copilot" => copilot::model_call("github.com/copilot/sessionEvent", &copilots()).and_then(|update| {
+                "copilot" => copilot::model_call(copilot::SESSION_EVENT, &copilots()).and_then(|update| {
                     let Event::ModelCall(call) = update.event else { return None };
                     by_call(call)
                 }),

@@ -985,7 +985,7 @@ mod turbo_tests {
     use crate::chat::calls::context::tests::hub;
     use crate::chat::group::{Asked, GroupTurn, TurnKind};
     use crate::chat::team::control::Level;
-    use codync_agent::acp::Incoming;
+    use codync_agent::acp::{Incoming, copilot};
     use codync_agent::modes::BYPASS as TURBO;
     use codync_mem::cache_ttl::{CacheTtl, Source};
     use codync_mem::compaction as rules;
@@ -1871,7 +1871,7 @@ mod turbo_tests {
         let event = json!({"sessionId": SID, "type": "assistant.usage", "data": {"interactionType": "conversation-agent",
             "inputTokens": 150_000, "cacheReadTokens": read, "cacheWriteTokens": written,
             "cachePolicyTtlSeconds": seconds}});
-        let call = codync_agent::acp::copilot::model_call("github.com/copilot/sessionEvent", &event);
+        let call = copilot::model_call(copilot::SESSION_EVENT, &event);
         Incoming::Update(call.expect("a call of the conversation's"))
     }
 

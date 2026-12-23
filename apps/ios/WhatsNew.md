@@ -8,6 +8,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.65.0
 ### zh-Hant
+- 機器人設定剛改又馬上改回來時，不會再自己跳回去。
 - 只收到符合通知等級的提醒，其他更新仍可在 App 內查看。
 - 對話依序顯示派工、補充和原始回報。入口標明對方的任務名稱，結論卡會標出僅保留紀錄的回覆。
 - 在聊天頂端點「完整對話」就能查看工作步驟。長按訊息仍可複製或回覆。
@@ -52,6 +53,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 雲端電腦超過 10 分鐘還沒升級完成時，不再一直轉圈顯示正在升級，會改說明沒有升級，並告訴你去哪裡回報。
 - Bot 傳來的圖片，下載後在分享選單裡可以「儲存影像」存到照片，只存一張；GIF 會保留動畫。
 ### en-US
+- A bot setting you change and quickly change back now stays as you left it.
 - Only alerts that match your notification level reach your phone. Other updates stay in the app.
 - Conversations show assignments, follow-ups and original reports in order. Open them by thread name and see which conclusions stay in history.
 - Open Full conversation from the top of a chat to see the steps. Touch and hold a message to copy or reply.

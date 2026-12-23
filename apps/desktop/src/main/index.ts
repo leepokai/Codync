@@ -180,8 +180,9 @@ function registerIPC(tray: Tray) {
   ipcMain.handle('host:snapshot', () => snapshot())
   ipcMain.on('host:install', () => void host.install())
   ipcMain.on('host:restart', () => host.restart())
-  ipcMain.on('app:openExternal', (_e, url: string) => {
-    if (isWebLink(url) || url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)
+  ipcMain.handle('app:openExternal', (_e, url: string) => {
+    if (!isWebLink(url) && !url.startsWith('x-apple.systempreferences:')) return Promise.resolve(false)
+    return shell.openExternal(url).then(() => true, () => false)
   })
   ipcMain.on('app:openSettings', (_e, url: string) => {
     if (url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)

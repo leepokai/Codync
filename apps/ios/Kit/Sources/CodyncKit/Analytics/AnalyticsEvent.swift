@@ -93,6 +93,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// while a long one was scrolled far down).
     case detailsPageOutOfView
     case linkOpened(Link)
+    /// No app opened a link the user tapped (iOS answered false).
+    case linkOpenFailed(Link)
     case voiceCallStarted(VoiceEngine)
     /// How one engine of a call fared, when it's replaced or the call ends: milliseconds until it was ready (nil:
     /// never), reconnects, the first phase stuck too long, why it failed.
@@ -242,7 +244,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {
         case github, issues, appStore = "app_store", demo, tailscale, privacy, installCommand = "install_command", installLink = "install_link",
-             whatsNewFilm = "whats_new_film", docs, pullRequest = "pull_request", markdown
+             whatsNewFilm = "whats_new_film", docs, pullRequest = "pull_request", markdown,
+             bareUrl = "bare_url"
     }
     public enum ImageAction: String, Sendable { case zoom, copyImage = "copy_image", copyName = "copy_name", download }
     /// Where it was done: inside the full-size viewer, or from a picture's menu in a chat while the viewer is closed.
@@ -509,6 +512,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .openChatBotDeleted: "open_chat_bot_deleted"
         case .detailsPageOutOfView: "details_page_out_of_view"
         case .linkOpened: "link_opened"
+        case .linkOpenFailed: "link_open_failed"
         case .voiceCallStarted: "voice_call_started"
         case .voiceCallQuality: "voice_call_quality"
         case .screenViewed: "screen_viewed"
@@ -631,7 +635,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return ["place": .string(place.rawValue), "deleted": .string(deleted.rawValue), "outcome": .string(outcome.rawValue)]
         case .switchNoticeTruncated: return [:]
         case let .commandBubbleUnresolved(place): return ["where": .string(place.rawValue)]
-        case let .linkOpened(link): return ["link": .string(link.rawValue)]
+        case let .linkOpened(link), let .linkOpenFailed(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]
         case let .voiceCallQuality(engine, readyMs, reconnects, stuck, failure, searches):
             var p: [String: Analytics.Value] = ["engine": .string(engine.rawValue), "reconnects": .int(reconnects),

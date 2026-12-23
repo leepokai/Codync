@@ -349,7 +349,8 @@ export interface CodyncBridge {
     onAttended(cb: (attended: boolean) => void): () => void
     /** Error tracking: an uncaught error in this window (shared/error-report.ts). */
     reportError(report: ErrorReport): void
-    openExternal(url: string): void
+    /** Opens a web or mail address (or macOS settings) in its app: false when it isn't one, or nothing opened it. */
+    openExternal(url: string): Promise<boolean>
     copy(text: string): void
     /** The remote screen keyboard took or lost focus: while it has it, shortcuts go to the other computer, not the menu. */
     remoteKeyboard(on: boolean): void

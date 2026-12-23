@@ -1231,12 +1231,16 @@ pub fn doing(hub: &Hub, cfg: &BotConfig) -> Vec<Doing> {
     at_work.collect()
 }
 
-/// Whether `task` needs the user: it works (or is a plan resting between turns) and its thread waits on them (a card,
-/// a sign-in, a limit's reset), or it is a plan whose start card waits.
+/// Whether `task` needs the user: it works and its thread waits on them (a card, a sign-in, a limit's reset), or it is
+/// a plan whose start card waits, or one at rest whose question's card does. The card alone says so there: a plan's
+/// actor stops with its turn (`dispatch`), and what its runtime said goes with it.
 pub(super) fn asks_user(hub: &Hub, task: &Task) -> bool {
     super::plan::awaits_start(&hub.store, task)
-        || (task.status == Status::Working || task.kind == Kind::Plan && task.status == Status::Done)
-            && task.thread.as_deref().is_some_and(|thread| thread_asks_user(hub, thread))
+        || task.thread.as_deref().is_some_and(|thread| match task.status {
+            Status::Working => thread_asks_user(hub, thread),
+            Status::Done => task.kind == Kind::Plan && thread_card_waits(hub, thread),
+            _ => false,
+        })
 }
 
 /// Whether thread `thread` waits on the user: its runtime says so while a card of its still waits
@@ -1245,11 +1249,15 @@ pub(super) fn asks_user(hub: &Hub, task: &Task) -> bool {
 /// Needs you behind (#847).
 pub(super) fn thread_asks_user(hub: &Hub, thread: &str) -> bool {
     hub.runtime(thread).status == BotStatus::NeedsYou
-        && (crate::agent::fallback::resend::waits(&hub.store, thread)
-            || hub.store.thread_card_waits(thread).unwrap_or_else(|error| {
-                tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread's waiting cards");
-                true
-            }))
+        && (crate::agent::fallback::resend::waits(&hub.store, thread) || thread_card_waits(hub, thread))
+}
+
+/// Whether a card of thread `thread` waits on the user; one that can't be read counts as waiting.
+fn thread_card_waits(hub: &Hub, thread: &str) -> bool {
+    hub.store.thread_card_waits(thread).unwrap_or_else(|error| {
+        tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread's waiting cards");
+        true
+    })
 }
 
 /// How `cfg` stands to what shows it outside its chat (a Live Activity, an ongoing notification), given its

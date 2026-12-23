@@ -382,9 +382,15 @@ pub async fn respond(
         return crate::chat::work::plan::start::answer(hub, &card, option);
     }
     let owner = crate::chat::work::card_actor(&card);
+    crate::chat::work::reopen_for_answer(hub, &card, option)?;
     let pressed = |reply| Cmd::Decision { entry_id: entry_id.to_owned(), choice: option.to_owned(), by, reply };
     let within = Duration::from_secs(10);
-    hand_over(hub, &owner, Handed::Choice, within, pressed).await
+    let taken = hand_over(hub, &owner, Handed::Choice, within, pressed).await;
+    if taken.as_ref().is_err_and(|error| error.is::<crate::hub::ActorGone>()) {
+        let reason = serde_json::Map::from_iter([("reason".into(), "asker_gone".into())]);
+        crate::analytics::capture(hub, crate::analytics::Event::DecisionFailed, reason);
+    }
+    taken
 }
 
 /// Why a choice card stopped waiting; the `reason` of `decision_expired` (never the question or its options).

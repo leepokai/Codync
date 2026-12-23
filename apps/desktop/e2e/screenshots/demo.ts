@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test as base, type Page } from '@playwright/test'
 import { NOW } from '../../src/renderer/demo/screens-chats.ts'
-import type { WindowCommand } from '../../src/shared/ipc.ts'
+import type { TextMenuTarget, WindowCommand } from '../../src/shared/ipc.ts'
 
 const build = resolve(__dirname, '../../test-results/screenshots-build')
 // The committed copies of the SF Symbols: making them (`npm run icons`) needs a Mac.
@@ -66,6 +66,9 @@ export async function visit(page: Page, start?: 'welcome' | 'access' | 'no-host'
 
 /** What picking an item of the menu bar sends the window. */
 export const menuCommand = (page: Page, command: WindowCommand) => page.evaluate((detail) => dispatchEvent(new CustomEvent('menu-command', { detail })), command)
+
+/** What a right-click in the text field that has the focus sends the window. */
+export const textMenu = (page: Page, target: TextMenuTarget) => page.evaluate((detail) => dispatchEvent(new CustomEvent('text-menu', { detail })), target)
 
 /** Lets everything that is still to happen happen: what is due within a second, then whatever that moves. */
 export async function settled(page: Page) {

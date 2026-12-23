@@ -47,6 +47,8 @@ export type ImageAction = 'zoom' | 'copy_image' | 'copy_name' | 'download'
 export type ImageFrom = 'viewer' | 'menu'
 /** Why a picture copy or download failed: its bytes weren't there, couldn't be converted, the clipboard refused them, or the transfer broke. */
 export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
+/** A row of a text field's right-click menu: a spelling suggestion, Add to dictionary, or an editing command. */
+export type TextMenuAction = 'suggestion' | 'learn' | 'cut' | 'copy' | 'paste' | 'select_all'
 /** Why an SSH computer isn't connected: it doesn't answer, a computer that had codync-host no longer runs it, or it never had it. */
 export type SSHProblem = 'unreachable' | 'host_missing' | 'not_installed'
 /** Why a sign-in names no post-quantum key exchange: this computer's ssh has none, or didn't say which it has. */
@@ -199,6 +201,9 @@ export type AnalyticsEvent =
   | { event: 'island_composition_reset' }
   /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
   | { event: 'message_copied'; part: 'selection' | 'whole' }
+  /** A row of a text field's right-click menu was picked: which, never the text. `failed`: the field was gone, or the
+   * dictionary refused the word. */
+  | { event: 'text_menu_used'; action: TextMenuAction; outcome: 'done' | 'failed' }
   | { event: 'panel_split'; on: boolean }
   /** A plan thread's plan shown in its panel tab: the version shown. */
   | { event: 'plan_viewed'; version: number }

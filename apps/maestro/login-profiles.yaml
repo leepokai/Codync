@@ -77,6 +77,13 @@ onFlowComplete:
       - tapOn: "Settings"
       - scrollUntilVisible:
           element: ".*· ${output.profiles.home}.*"
+      # The picker is open as it was, or closed: on the iPhone it stays open only when the page had been scrolled. Open,
+      # its agent button reads just the login; closed, only the summary has the name, with the model after it.
+      - runFlow:
+          when:
+            notVisible: ".*· ${output.profiles.home}"
+          commands:
+            - tapOn: ".*· ${output.profiles.home}.*"
       - tapOn: ".*· ${output.profiles.home}"
       # Searching keeps it at the end of a short list.
       - tapOn: "Search agents"

@@ -211,11 +211,11 @@ test("an artifact's bottom buttons stay clear of the message box", () =>
       await expect(unfold).toBeVisible()
       const folded = await clickAll()
       await shoot(layer, test.info().outputPath('artifact-bottom-folded.png'))
-      // Beside the button the strip is the page's.
+      // Beside the button the page shows, so what it has there takes the clicks.
       const strip = (await dock.boundingBox())!
-      await frame.locator('html').evaluate(() => addEventListener('click', () => { document.body.dataset.beside = 'yes' }, { once: true }))
+      await frame.locator('html').evaluate(() => window.scrollTo(0, 0))
       await page.mouse.click(strip.x + 40, strip.y + strip.height / 2)
-      await expect(frame.locator('body')).toHaveAttribute('data-beside', 'yes')
+      await expect(frame.locator('#more')).toHaveText('More 1')
 
       await unfold.click()
       await expect(composer).toBeFocused()

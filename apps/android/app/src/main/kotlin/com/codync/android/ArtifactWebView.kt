@@ -46,6 +46,7 @@ private class ArtifactView(context: Context, id: String, interactive: Boolean, o
     private var cover: PageCover? = null
     /** Never resolves: relative links go nowhere, and the artifact gets an origin to keep its storage under (as on iPhone). */
     private val origin = "${id.lowercase()}.artifact.codync.invalid"
+    private val script by lazy { pageScript(context) }
 
     init {
         // Compose gives the view its size either way, but in one that wraps its content the page's window has no height,
@@ -95,7 +96,7 @@ private class ArtifactView(context: Context, id: String, interactive: Boolean, o
             return
         }
         shown = html
-        val page = if (covered == null) html else viewerPage(html, covered.top, covered.bottom)
+        val page = if (covered == null) html else viewerPage(html, script, covered.top, covered.bottom)
         loadDataWithBaseURL("https://$origin/", page, "text/html", "UTF-8", null)
     }
 

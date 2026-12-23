@@ -104,19 +104,23 @@ All four clients show the same things; layout follows each platform.
     page as tall as its window (`height: 100%`, `100vh`) keeps its last row above the box. That follows the box as it
     opens, grows and folds. The strip beside the button, and beside the desktop's box, takes the page's own clicks.
     The card's preview and the saved or shared file are the page unchanged.
-    - iPhone (`ArtifactPage`): WebKit is told what covers the page (`obscuredContentInsets`) and does most of it. A
-      script in the page adds the room at its end, as the root's padding so the page's background runs on under the box,
-      and turns `vh` into `dvh`, since WebKit measures `vh` by the whole screen.
-    - Android and the desktop: Chromium has no such insets, so the viewer adds a style and a script after the page's
-      doctype and any comments before it (`artifact-viewer-inset.ts`, mirrored by Android's `ArtifactViewerInset.kt`),
-      and posts it the box's height as that changes. The root is padded at both ends; the script moves what the page pins
-      to its window, or places from it with no positioned ancestor (`position: absolute`, such as a full-page `main` at
-      `inset: 0`), and measures `vh` and a percentage of the window's height by what shows between the two. A bar sticky
-      inside its own scrolling box, or fixed inside a box that holds it (a transform, a filter, containment), stays with
-      that box. What the script writes goes back before each recheck, so a later class, media query or the page's own
-      value takes effect.
-    - On both, a style from another origin can't be read, so a `vh` in it still measures the whole window, and a script
-      that reads `innerHeight` on Android or the desktop gets the whole window too.
+    - One script sees to it in every app, run in the page before the page's own code
+      (`apps/ios/Kit/Sources/CodyncUI/Resources/ArtifactPage/artifact-page.js`) and posted the box's height as that
+      changes. The root is padded at both ends; the script moves what the page pins to its window, or places from it with
+      no positioned ancestor (`position: absolute`, such as a full-page `main` at `inset: 0`), and measures `vh` and a
+      percentage of the window's height by what shows between the two. A bar sticky inside its own scrolling box, or fixed
+      inside a box that holds it (a transform, a filter, containment), stays with that box. What the script writes goes
+      back before each recheck, so a later class, media query or the page's own value takes effect. The desktop
+      (`artifact-viewer-inset.ts`) and Android (`ArtifactViewerInset.kt`) put it after the page's doctype and any comments
+      before it; the iPhone adds it as a user script (`ArtifactPage`).
+    - The iPhone tells WebKit of the bar (`obscuredContentInsets`), which starts the page below it, and leaves only the
+      bottom to the script: WebKit gives a page no taps where it knows it covered, and beside the button the page shows.
+      WebKit takes the bar off an `lvh` but never off a `vh`, so the script measures by `lvh`, the same as `vh` in
+      Chromium. And it would end the page's window above the Home indicator, so the web view says it has no safe area at
+      its bottom. The scroll view's own insets stay automatic: they make the room a field of the page's own needs to scroll
+      into view over its keyboard.
+    - A style from another origin can't be read, so a `vh` in it still measures the whole window, and a script that reads
+      `innerHeight` gets the whole window too (on the iPhone, what is below the bar).
     - Android draws the viewer's web view in a hardware layer, since drawn straight into the blur's backdrop it left parts
       of the page unpainted, and gives it `MATCH_PARENT` layout parameters: with Compose's own, Chromium takes the page's
       window to have no height, and a `height: 100%` page collapses. With the keyboard up its page ends at the keyboard.

@@ -12,7 +12,8 @@ import { useVoiceKeyUnfolds } from '../chat/voice-shortcut-keys'
 
 /**
  * Whether the message box over an artifact shows, or the button it folds into: the button first, so the page shows
- * whole, unless a message to the artifact was left unsent.
+ * whole, unless a message to the artifact was left unsent. `artifact`: undefined while it loads, and for one which takes
+ * no messages.
  */
 export function useArtifactBox(artifact: Artifact | undefined) {
   const store = useStore()
@@ -24,7 +25,7 @@ export function useArtifactBox(artifact: Artifact | undefined) {
   // Once, when the artifact is known: emptying that draft later doesn't fold the box under the caret.
   if (artifact && !box) setBox({ state: drafted() ? 'open' : 'folded', by: 'draft' })
   const { state = 'folded', by = 'draft' } = box ?? {}
-  const open = state !== 'folded'
+  const open = !!artifact && state !== 'folded'
   const wasOpen = useRef(false)
   useEffect(() => {
     if (open === wasOpen.current) return

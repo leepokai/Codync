@@ -15,7 +15,7 @@ struct ArtifactWebView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> ArtifactPage {
-        let view = ArtifactPage(covered: covered != nil)
+        let view = ArtifactPage()
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         // In the viewer the page scrolls under the sheet's bar, softly, as the chat does under its own.
@@ -34,7 +34,7 @@ struct ArtifactWebView: UIViewRepresentable {
         guard coordinator.shown != shown else { return }
         coordinator.shown = shown
         coordinator.origin = origin?.host
-        view.loadHTMLString(html.text, baseURL: origin)
+        view.load(html.text, at: origin)
     }
 
     /// Never resolves: relative links go nowhere, and the artifact gets an origin to keep its storage under.
@@ -50,6 +50,10 @@ struct ArtifactWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
             decisionHandler(policy(for: action))
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
+            (webView as? ArtifactPage)?.tellCovered()
         }
 
         /// The artifact's own document (its #anchors too) and the frames it embeds load here; a link the user follows

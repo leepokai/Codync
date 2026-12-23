@@ -38,9 +38,9 @@ let package = Package(
                 .product(name: "WebRTC", package: "WebRTC"),
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
             ],
-            resources: [.process("Resources/AgentIcons.xcassets"), .process("Resources/PullIcons.xcassets"), .copy("Resources/Announcements")]
+            resources: [.process("Resources/AgentIcons.xcassets"), .process("Resources/PullIcons.xcassets"), .copy("Resources/Announcements"), .copy("Resources/ArtifactPage")]
         ),
         .testTarget(name: "CodyncKitTests", dependencies: ["CodyncKit"], resources: [.copy("Fixtures"), .process("remote-relay-vectors.json")]),
-        .testTarget(name: "CodyncUITests", dependencies: ["CodyncUI", "CodyncKit"], resources: [.process("bare-links.json")]),
+        .testTarget(name: "CodyncUITests", dependencies: ["CodyncUI", "CodyncKit"], resources: [.process("artifact-pages.json"), .process("bare-links.json")]),
     ]
 )

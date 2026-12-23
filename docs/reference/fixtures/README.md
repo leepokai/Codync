@@ -34,3 +34,14 @@ their bare `http(s)` addresses, as `[label, url]` ([chat messages](../../feature
 Consumers: `apps/desktop/src/renderer/views/chat/markdown-inline.test.ts`, `apps/android/app/src/test/kotlin/com/codync/android/MarkdownLinkTest.kt`
 (path from `app/build.gradle.kts`), `apps/ios/Kit/Tests/CodyncUITests/MarkdownBareLinksTests.swift` (through the link
 `bare-links.json` beside it) and `host/src/tui/md.rs` (labels only).
+
+## Artifact pages
+
+[artifact-pages.json](artifact-pages.json) lists the ways a page can be built, each with a button `#last` at its end,
+which must stay clear of what an artifact's viewer lays over that end ([artifacts](../../features/artifacts.md), Viewer):
+`style` goes into every page before the page's own, `gap` is how far above the message box the button ends (0 when left
+out), a `long` page reaches below its window, so its button only shows once it is scrolled there, and a page with
+`quirks` has no doctype. The script that sees to it is one file for every app
+(`apps/ios/Kit/Sources/CodyncUI/Resources/ArtifactPage/artifact-page.js`), so the list is run once in each engine:
+`apps/desktop/e2e/artifact-layouts.spec.ts` in Chromium and `apps/ios/Kit/Tests/CodyncUITests/ArtifactPageTests.swift`
+in WebKit (through the link `artifact-pages.json` beside it).

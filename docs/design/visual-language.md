@@ -59,6 +59,9 @@ its words hold (code, a table, a long message folded); a shared file or an artif
 the bubble is `bubbleAgent`, radius 18, 16 pt at the sides and 10 above and below (`AgentBubble` in `ChatRows.swift` /
 `ChatRows.kt`), and the website's live phone draws it so. The terminal UI draws no bubbles.
 
+Known limit on the phones: a code block's fill (`codeBackground`, `#f4f4f4` / `#111111`) is close to the bubble it lies
+in, about 1.04:1 light and 1.11:1 dark, so the block's edge barely shows; its text (about 17:1 in both) reads clearly.
+
 ### Glass over a page
 
 The message box over an open [artifact](../features/artifacts.md#apps), and the button it folds into, lie on a page that
@@ -68,9 +71,6 @@ holds enough of the app's own ground (`glass`: white, or in the dark a step abov
 93 % on Android (`LocalGlassOverPage`), 92 % on the desktop (`--glass`). The page still glows through and bends at the
 edge. What the chat's box has in `tertiary` (its placeholder, the desktop's model name) is `secondary` there. Any other
 glass over content the app doesn't color does the same; glass over the app's own screens stays the plain one.
-
-Known limit on the phones: a code block's fill (`codeBackground`, `#f4f4f4` / `#111111`) is close to the bubble it lies
-in, about 1.04:1 light and 1.11:1 dark, so the block's edge barely shows; its text (about 17:1 in both) reads clearly.
 
 ## Type
 

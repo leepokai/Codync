@@ -35,7 +35,10 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
   const newest = artifact?.updatedAt
   useEffect(() => store.artifacts.load(store.client, botId, artifactId), [store, store.client, botId, artifactId, newest])
   useScreenViewed('artifact', artifactId)
-  const box = useArtifactBox(artifact)
+  // A message here replies to the artifact's card, so its bot knows which artifact (`chat::replies`), from this chat even
+  // when the card is in another chat of its bot's; one published without a card (for another bot) has nothing to reply to.
+  const replying = artifact?.entryId ? artifact : undefined
+  const box = useArtifactBox(replying)
   const [covered, cover] = useCoveredPage()
   return (
     <PageFrame ref={back} tabIndex={-1} className={cameBack ? 'artifact-layer' : 'artifact-layer fade-in'} onKeyDown={(e) => {
@@ -63,10 +66,7 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
       onComposerHeight={cover}
       composer={<>
         {error ? <Text as="div" size="caption" tone="danger" role="alert" className="artifact-error">{error}</Text> : null}
-        {/* A message here replies to the artifact's card, so its bot knows which artifact (`chat::replies`), from this chat
-            even when the card is in another chat of its bot's; one published without a card (for another bot) has nothing
-            to reply to. */}
-        {artifact?.entryId ? <ArtifactMessage botId={botId} artifact={artifact} box={box} /> : null}
+        {replying ? <ArtifactMessage botId={botId} artifact={replying} box={box} /> : null}
       </>}
     >
       <div className="artifact-body">

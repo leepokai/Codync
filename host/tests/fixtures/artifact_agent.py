@@ -79,15 +79,17 @@ def prompt(message):
             results.append(call('publish_artifact', {'path':'absolute.html', 'title':'Absolute report'}))
         elif 'bottom-artifact' in text:
             # What a page has at its bottom: a button at the foot of a section as tall as the window (`height: 100%`), one
-            # at the very end of a long page, and one pinned to the window. Each counts its clicks in its name.
-            def button(id):
+            # at the very end of a long page, below a field, and one pinned to the window; "More", below that section,
+            # shows beside the folded message box. Each but the field counts its clicks in its name.
+            def counts(tag, name):
                 count = "this.dataset.n = +(this.dataset.n || 0) + 1; this.textContent = this.title + ' ' + this.dataset.n"
-                return f'<button id="{id}" title="{id.title()} button" onclick="{count}">{id.title()} button</button>'
+                return f'<{tag} id="{name.split()[0].lower()}" title="{name}" onclick="{count}">{name}</{tag}>'
             (cwd / 'bottom.html').write_text('<!doctype html><html><head><style>'
                 'html,body{height:100%;margin:0}#window{height:100%;display:flex;flex-direction:column}main{flex:1}'
-                'p{height:1600px;margin:0}button{width:50%;height:48px;font-size:16px}#pinned{position:fixed;bottom:0;right:0}</style></head><body>'
-                f'<section id="window"><main>Bottom report</main><div>{button("foot")}</div></section>'
-                f'<p>More</p>{button("last")}{button("pinned")}</body></html>')
+                'p{height:1600px;margin:0}button,input{width:50%;height:48px;font-size:16px}input{display:block;box-sizing:border-box}'
+                '#pinned{position:fixed;bottom:0;right:0}</style></head><body>'
+                f'<section id="window"><main>Bottom report</main><div>{counts("button", "Foot button")}</div></section>'
+                f'{counts("p", "More")}<input aria-label="Your name">{counts("button", "Last button")}{counts("button", "Pinned button")}</body></html>')
             results.append(call('publish_artifact', {'path':'bottom.html', 'title':'Bottom report'}))
         elif 'quiet-new' in text:
             (cwd / 'report.html').write_text('<h1>Weekly report</h1>')

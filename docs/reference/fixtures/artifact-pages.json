@@ -1,0 +1,127 @@
+{
+  "style": "* { box-sizing: border-box } body { margin: 0 } .rows { height: 1600px } main { flex: 1; overflow: auto } #last { display: block; height: 40px }",
+  "pages": [
+    {
+      "name": "a long page",
+      "body": "<div class=\"rows\"></div><button id=\"last\">Last</button>",
+      "long": true
+    },
+    {
+      "name": "a long page in a root as tall as the window",
+      "style": "html, body { height: 100% }",
+      "body": "<div class=\"rows\"></div><button id=\"last\">Last</button>",
+      "long": true
+    },
+    {
+      "name": "the same without a doctype",
+      "quirks": true,
+      "style": "html, body { height: 100% }",
+      "body": "<div class=\"rows\"></div><button id=\"last\">Last</button>",
+      "long": true
+    },
+    {
+      "name": "a body at least as tall as the window",
+      "style": "body { min-height: 100vh; background: linear-gradient(#ffecd2, #fcb69f) }",
+      "body": "<div class=\"rows\"></div><button id=\"last\">Last</button>",
+      "long": true
+    },
+    {
+      "name": "a first screen as tall as the window",
+      "style": "html, body, section { height: 100% }",
+      "body": "<section></section><div class=\"rows\"></div><button id=\"last\">Last</button>",
+      "long": true
+    },
+    {
+      "name": "an app of height 100%",
+      "style": "html, body { height: 100% } body { display: flex; flex-direction: column }",
+      "body": "<main><div class=\"rows\"></div></main><footer><button id=\"last\">Last</button></footer>"
+    },
+    {
+      "name": "an app of height 100vh",
+      "style": "body { overflow: hidden } #app { height: 100vh; display: flex; flex-direction: column }",
+      "body": "<div id=\"app\"><main><div class=\"rows\"></div></main><footer><button id=\"last\">Last</button></footer></div>"
+    },
+    {
+      "name": "an app of height 100dvh",
+      "style": "body { height: 100dvh; overflow: hidden; display: flex; flex-direction: column }",
+      "body": "<main><div class=\"rows\"></div></main><footer><button id=\"last\">Last</button></footer>"
+    },
+    {
+      "name": "an app of height 100svh",
+      "style": "body { height: 100svh; overflow: hidden; display: flex; flex-direction: column }",
+      "body": "<main><div class=\"rows\"></div></main><footer><button id=\"last\">Last</button></footer>"
+    },
+    {
+      "name": "an app below its own header",
+      "style": "body { overflow: hidden } header { height: 64px } #app { height: calc(100vh - 64px); display: flex; flex-direction: column }",
+      "body": "<header></header><div id=\"app\"><main><div class=\"rows\"></div></main><footer><button id=\"last\">Last</button></footer></div>"
+    },
+    {
+      "name": "a height in the element itself",
+      "style": "body { overflow: hidden } #last { position: absolute; bottom: 0 }",
+      "body": "<div style=\"height: 100vh; position: relative\"><button id=\"last\">Last</button></div>"
+    },
+    {
+      "name": "a root of at least the window",
+      "style": "html { min-height: 100%; display: flex } body { flex: 1; align-self: stretch; position: relative } #last { position: absolute; bottom: 0 }",
+      "body": "<button id=\"last\">Last</button>"
+    },
+    {
+      "name": "a root of height 100vh",
+      "style": "html { height: 100vh; display: flex } body { flex: 1; position: relative } #last { position: absolute; bottom: 0 }",
+      "body": "<button id=\"last\">Last</button>"
+    },
+    {
+      "name": "a page where everything glides",
+      "style": "* { transition: all 0.3s } html, body { height: 100% }",
+      "body": "<div class=\"rows\"></div><button id=\"last\">Last</button>",
+      "long": true
+    },
+    {
+      "name": "a button pinned to the window",
+      "style": "#last { position: fixed; right: 0; bottom: 0 }",
+      "body": "<div class=\"rows\"></div><button id=\"last\">Last</button>"
+    },
+    {
+      "name": "a pinned button with a margin",
+      "style": "#last { position: fixed; right: 24px; bottom: 24px }",
+      "body": "<div class=\"rows\"></div><button id=\"last\">Last</button>",
+      "gap": 24
+    },
+    {
+      "name": "a pinned button that glides",
+      "style": "#last { position: fixed; right: 0; bottom: 0; transition: all 0.3s }",
+      "body": "<div class=\"rows\"></div><button id=\"last\">Last</button>"
+    },
+    {
+      "name": "a bar stuck to the bottom",
+      "style": "#last { position: sticky; bottom: 0 }",
+      "body": "<div class=\"rows\"></div><button id=\"last\">Last</button>"
+    },
+    {
+      "name": "a side bar as tall as the window",
+      "style": "nav { position: fixed; top: 0; left: 0; width: 99px; height: 100vh } #last { position: absolute; bottom: 0 }",
+      "body": "<nav><button id=\"last\">Last</button></nav><div class=\"rows\"></div>"
+    },
+    {
+      "name": "a stage placed from the window",
+      "style": "#stage { position: absolute; top: 0; left: 0; width: 100%; height: 100% } #last { position: absolute; bottom: 0 }",
+      "body": "<div id=\"stage\"><button id=\"last\">Last</button></div>"
+    },
+    {
+      "name": "a stage pinned on all sides",
+      "style": "#stage { position: fixed; inset: 0; display: flex; flex-direction: column }",
+      "body": "<div id=\"stage\"><main><div class=\"rows\"></div></main><footer><button id=\"last\">Last</button></footer></div>"
+    },
+    {
+      "name": "a style that arrives later",
+      "body": "<div id=\"app\"><main><div class=\"rows\"></div></main><footer><button id=\"last\">Last</button></footer></div><script>addEventListener('load', () => { document.head.append(Object.assign(document.createElement('style'), { textContent: 'body { overflow: hidden } #app { height: 100vh; display: flex; flex-direction: column }' })) })</script>"
+    },
+    {
+      "name": "a page that grows",
+      "style": "html, body { height: 100% }",
+      "body": "<details><summary>More</summary><div class=\"rows\"></div></details><button id=\"last\">Last</button><script>addEventListener('load', () => { document.querySelector('details').open = true })</script>",
+      "long": true
+    }
+  ]
+}

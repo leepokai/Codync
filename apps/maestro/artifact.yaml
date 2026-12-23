@@ -72,6 +72,7 @@ onFlowComplete:
 - scrollUntilVisible:
     element: "Last button"
     speed: 80
+    timeout: 60000
 - repeat:
     times: 2
     commands:

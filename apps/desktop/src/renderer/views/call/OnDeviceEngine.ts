@@ -53,8 +53,6 @@ export class OnDeviceEngine extends VoiceEngine {
   readonly provider = null
   /** The helper is running (between our start and stop). */
   private recognizing = false
-  /** It has been heard once: the language is ready, the permissions granted. */
-  private started = false
   private lastRestart = 0
   private offEvents: (() => void) | null = null
   private speakGeneration = 0
@@ -130,8 +128,8 @@ export class OnDeviceEngine extends VoiceEngine {
   // MARK: listening
 
   private listen() {
-    // Muted from its start, a call has nothing to get ready until it's unmuted.
-    if (this.phase !== 'listening' && (this.started || this.muted)) this.setPhase('listening')
+    // A call still getting ready stays so until it hears; muted, it has nothing to get ready.
+    if (this.phase === 'speaking' || this.muted) this.setPhase('listening')
     if (this.muted || this.ended) return
     this.recognizing = true
     window.codync.speech.start(VoiceSettings.language() || null, VoiceSettings.pause())
@@ -153,7 +151,6 @@ export class OnDeviceEngine extends VoiceEngine {
         return this.changed()
       case 'started':
         this.download = null
-        this.started = true
         if (this.phase === 'starting') this.setPhase('listening')
         // Muted while it got ready.
         if (this.muted) this.stopListening()

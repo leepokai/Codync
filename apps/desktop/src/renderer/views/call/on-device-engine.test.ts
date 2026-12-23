@@ -20,12 +20,15 @@ registerHooks({
 })
 
 let listener: ((e: SpeechEvent) => void) | null = null
+/** The reply being read aloud. */
+let reply: SpeechSynthesisUtterance | null = null
 /** What the call asked of the helper. */
 let asked: string[] = []
 const disk = new Map<string, string>()
 Object.assign(globalThis, {
   localStorage: { getItem: (key: string) => disk.get(key) ?? null, setItem: (key: string, value: string) => disk.set(key, value) },
-  speechSynthesis: { getVoices: () => [], cancel() {} },
+  SpeechSynthesisUtterance: class {},
+  speechSynthesis: { getVoices: () => [], cancel() {}, speak: (utterance: SpeechSynthesisUtterance) => void (reply = utterance) },
   window: {
     addEventListener() {},
     codync: {
@@ -49,11 +52,12 @@ const preparing: SpeechEvent = { type: 'preparing', engine: 'speech_transcriber'
 const done: AnalyticsEvent = { event: 'on_device_speech', use: 'call', engine: 'speech_transcriber', outcome: 'done' }
 
 /** A call that began, before the helper says anything. */
-async function call() {
+async function call({ muted = false } = {}) {
   asked = []
   const sent: string[] = []
   const events: AnalyticsEvent[] = []
   const engine = new OnDeviceEngine((text) => sent.push(text), (event) => events.push(event))
+  engine.muted = muted
   await engine.start()
   return { engine, sent, events, say: (e: SpeechEvent) => listener?.(e) }
 }
@@ -100,6 +104,21 @@ test('muted while it still gets ready, a call hears nothing until it is unmuted'
   assert.deepEqual(sent, [])
   engine.muted = false
   assert.equal(asked.length, 3)
+  engine.end()
+})
+
+test('unmuted while a reply is read, a call that began muted listens once the reply is over', async () => {
+  const { engine, sent, say } = await call({ muted: true })
+  engine.speak('The tests pass.')
+  engine.muted = false
+  assert.equal(engine.phase, 'speaking')
+  assert.deepEqual(asked, [])
+  reply?.onend?.({} as SpeechSynthesisEvent)
+  assert.equal(engine.phase, 'listening')
+  assert.deepEqual(asked, ['start null 1.5'])
+  say(started)
+  say({ type: 'said', text: 'Thanks.' })
+  assert.deepEqual(sent, ['Thanks.'])
   engine.end()
 })
 

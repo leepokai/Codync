@@ -73,7 +73,7 @@ jobs:
       fail-fast: false
       matrix:
         # Windows hosts ship inside the desktop app (release-desktop.yml), so no release archive below.
-        # macOS only on release pull requests (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
+        # macOS only on release pull requests (docs/guides/test-stack/macos.md).
         os: ${{ fromJSON(github.base_ref == 'main' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

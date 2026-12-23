@@ -1,3 +1,7 @@
+---
+description: Read when the first Rust or app build in a new worktree is slow, or before you change what the `post-checkout` hook copies.
+---
+
 # Build cache for new worktrees
 
 Every task works in a fresh git worktree, and a fresh worktree has no `host/target` and no `build/dd`, so its first
@@ -10,6 +14,13 @@ build is cold. Two layers make it warm:
   rebuilds only what differs.
 - **sccache** (`rustc-wrapper` in `~/.cargo/config.toml`, a per-machine setting) serves third-party crates that a
   seeded folder doesn't have yet. Apple builds have their own shared cache: [Xcode build cache](xcode-build-cache.md).
+
+## Contents
+
+- [How the hook seeds](#how-the-hook-seeds)
+- [Why workspace crates miss sccache](#why-workspace-crates-miss-sccache)
+- [Measured](#measured)
+- [Limits](#limits)
 
 ## How the hook seeds
 

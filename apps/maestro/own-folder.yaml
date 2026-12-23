@@ -6,9 +6,8 @@
 # `welcome`, whose clearState undoes that; the flow makes its own bots there, the second with PROJECT_DIR, a git
 # repository, as its project, and ADD_DIR, another inside it, for the folder picker to add:
 #   project=$(mktemp -d) && git -C "$project" init -q && added="$project/added-repo" && git init -q "$added"
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-settings \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" -e PROJECT_DIR="$project" -e ADD_DIR="$added" apps/maestro
+#   node tools/maestro-run.mjs --flows own-folder.yaml
+# maestro-run: -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" -e PROJECT_DIR="$project" -e ADD_DIR="$added"
 appId: com.pokai.Codync.ios.dev
 tags:
   - bot-settings

@@ -180,7 +180,7 @@ Decided: 1, falling back to "unsupported, too old a system" below glibc 2.34 (wh
 - `schema.json`: written from the types (`UPDATE_SCHEMA=1 cargo test -p codync-screen-protocol`), unknown fields refused; a test fails when it's old. Only the Swift tests read it.
 - `protocol` in `status` (1; a helper that names none, as Codync Screen does, speaks 1). The host treats a helper of another one as having no grants and says so in `host.log`; the [capability model](#capability-model) turns that into a reason people see.
 - At run time both sides ignore fields they don't know, so an installed helper with one more field keeps working; the strictness is in the tests.
-- Codync Screen's program is unchanged (macOS stays as it is), so it still reads `[String: Any]`. `apps/screen-macos-tests/Tests/ProtocolTests.swift` checks the candidates and refusals it sends against the schema and reads the host's requests from the fixtures. Its `status`, `session` and `stats` are built next to WebRTC and AppKit, outside that package: their fixtures are copies of what it sends, checked by walking the real app. The tests run in `screen-macos.yml`, which like every macOS job runs on release pull requests ([why](../guides/test-stack.md#macos-only-on-release-pull-requests)); a change to the crate triggers it there, and `screen-linux.yml` on every pull request.
+- Codync Screen's program is unchanged (macOS stays as it is), so it still reads `[String: Any]`. `apps/screen-macos-tests/Tests/ProtocolTests.swift` checks the candidates and refusals it sends against the schema and reads the host's requests from the fixtures. Its `status`, `session` and `stats` are built next to WebRTC and AppKit, outside that package: their fixtures are copies of what it sends, checked by walking the real app. The tests run in `screen-macos.yml`, which like every macOS job runs on release pull requests ([why](../guides/test-stack/macos.md)); a change to the crate triggers it there, and `screen-linux.yml` on every pull request.
 
 ## Capability model
 
@@ -222,7 +222,7 @@ Every client in the same change (iOS, Android, desktop on macOS/Linux/Windows, T
 
 ## Phases
 
-Each phase is its own PR into `dev`, through after-code-change, built in this order; the whole plan is built, none of it left as a follow-up. `host/src/screen/` and `apps/screen-*` are the full [tier](../guides/after-code-change.md#tiers) (the macOS and Linux Playwright suites here, Windows in CI), so every phase but 0 walks all three systems.
+Each phase is its own PR into `dev`, through after-code-change, built in this order; the whole plan is built, none of it left as a follow-up. `host/src/screen/` and `apps/screen-*` are the full [tier](../guides/after-code-change/tiers-and-tests.md#tiers) (the macOS and Linux Playwright suites here, Windows in CI), so every phase but 0 walks all three systems.
 
 | PR | Phase | Waits for | Risk |
 | --- | --- | --- | --- |

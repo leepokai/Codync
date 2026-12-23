@@ -1,9 +1,18 @@
+---
+description: "Read when you need what Boat really did in the hands-on trial of 2026-10-24: steps, times and findings."
+---
+
 # Codync Cloud on Boat: trial log
 
 Hands-on test of [Boat](https://boat.dev) as the first Codync Cloud backend ([plan](codync-cloud.md#boat-first)),
 2026-10-24, on the owner's Boat trial (personal account, trial ends 2026-10-31: 25 h compute, 2 sandboxes,
 5/25/75 starts per minute/hour/day, auto-stop ≤2 h). CLI `boat` 1.0.68. Host `codync-host` 2.24.0 from the
 public install script. Times are wall clock from this Mac unless noted.
+
+## Contents
+
+- [Steps and results](#steps-and-results)
+- [Findings](#findings)
 
 ## Steps and results
 

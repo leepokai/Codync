@@ -15,5 +15,6 @@ description: Read to find the UI rules, or the design write-up behind a larger f
 | Ask why memory is files and not a database or embeddings | [Bot memory research](bot-memory-research.md) |
 | Ask why codync-network uses iroh, connectors and relays, or how trust, addresses and quiet letters were chosen | [codync-network design](codync-network.md) |
 | Ask when threads need to talk, and why not over codync-network or the agents' own messaging | [Thread communication](thread-communication.md) |
+| Change how several bots answer one question, or ask what research says about agents in a group | [Agent collaboration research](agent-collaboration-research.md) |
 
 `reference/` holds the reference screenshots the designs follow.

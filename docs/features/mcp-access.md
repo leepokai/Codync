@@ -1,3 +1,7 @@
+---
+description: Read before you change what an outside MCP client may do with threads, routines and workflows, or its access levels.
+---
+
 # MCP access: outside apps driving threads
 
 Any MCP client (a coding agent in a terminal, an editor, a hosted assistant) can start and follow Codync threads,
@@ -11,6 +15,16 @@ run routines and workflows through two servers with the same tools:
 
 A thread started this way is a plain [thread](work.md#other-sources) of a bot, or of the box of threads
 without a bot, marked with who started it. Code: `host/src/chat/team/control/`.
+
+## Contents
+
+- [Who is calling](#who-is-calling)
+- [Levels](#levels)
+- [Tools](#tools)
+- [Tasks](#tasks)
+- [What the user sees](#what-the-user-sees)
+- [Verification](#verification)
+- [Not built yet](#not-built-yet)
 
 ## Who is calling
 

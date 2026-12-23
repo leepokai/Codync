@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,7 +24,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,7 +37,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -92,7 +89,7 @@ internal val Entry.takesOwnWords: Boolean
     val diffs = (d["diffs"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
     // An MCP tool's call reads as the host's sentence with its symbol, its arguments as rows instead of the raw detail.
     val tool = d.toolLabel
-    Column(Modifier.padding(end = Space.s40).widthIn(max = 420.dp).clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent).padding(vertical = Space.s16, horizontal = Space.s8),
+    Column(Modifier.askingCard().padding(vertical = Space.s16, horizontal = Space.s8),
         verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         // The rows run 8dp wider than the rest, so their numbers line up under the text, as on the choice card.
         // The choice card's form: the question, where it runs, then the whole request, nothing behind a tap: it is what

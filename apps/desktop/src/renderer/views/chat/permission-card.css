@@ -1,8 +1,7 @@
-/* The approval card in the chat, and the command and diff boxes it shares with the working line's steps. */
+/* The cards that ask in the chat (a choice, an approval), and the command and diff boxes they share with the working
+   line's steps. They grow with the text, as the chat's column does, so a line holds as many words at every text size. */
 .permission-card {
-  width: fit-content;
-  min-width: min(100%, 300px);
-  max-width: min(100%, 420px);
+  width: min(100%, 560px * var(--scale));
   padding: var(--space-14);
   background: var(--bubble-agent);
   border-radius: var(--radius-xl);
@@ -86,11 +85,6 @@
 }
 
 /* A choice card: the question, a numbered row per option and one for the user's own words, then what was picked. */
-/* The approval card has the same form and width. */
-.permission-card.decision-card,
-.permission-card.approval-card {
-  width: 100%;
-}
 .decision-card-question {
   white-space: pre-wrap;
 }

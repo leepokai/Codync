@@ -1,3 +1,7 @@
+---
+description: Read when you ask why the host runs voice calls and not the phone, and in which stages that was built.
+---
+
 # Voice calls owned by the host
 
 Status: all four stages shipped (stage 1 in 2.25.0, stages 2–4 in 2.26.0; stage 4 without CallKit). Supersedes [voice call transcripts](voice-call-transcripts.md),

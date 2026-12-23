@@ -683,6 +683,11 @@ impl Actor {
         if self.agent_text.len() < AGENT_TEXT_KEPT {
             self.agent_text.push_str(text);
         }
+        // What an agent says of a compaction no one asked it for answers no one: the compaction's line tells of it. A
+        // turn of its own that joined speaks to the chat.
+        if self.compacts_unasked() && self.agent_turn.is_none() {
+            return;
+        }
         self.append(SegKind::Text, text);
         self.set_activity("Writing a reply…");
     }

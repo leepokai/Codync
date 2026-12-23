@@ -189,7 +189,7 @@ Boat came first; InstaBox (InsForge) is the second (2026-11-08), E2B the third (
   below.", and `setup.commands`; its free plan (`offer`) if any; every `plan`, step, `label` and `detail` sentence added
   to every language catalog) and its base URL override for tests in `sendWith`. No migration: no CHECK
   names providers. `cloud/machines/test/` holds each driver's request and answer tests. A provider that asks to be added
-  is asked whether it can provide a test key ([cloud computer providers](../guides/issue-pr-review.md#cloud-computer-providers)).
+  is asked whether it can provide a test key ([cloud computer providers](../guides/issue-pr-review/comments-to-authors.md#cloud-computer-providers)).
 
 ### What Codync can still do
 

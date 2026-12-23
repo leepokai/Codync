@@ -57,10 +57,7 @@ struct PermissionCard: View {
             WorkThreadLine(data: d)
             buttons
         }
-        .padding(Space.s16)
-        .frame(maxWidth: 420, alignment: .leading)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
-        .padding(.trailing, Space.s40)
+        .askingCard()
     }
 
     private var request: some View {

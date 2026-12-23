@@ -1,3 +1,7 @@
+---
+description: Read before you work around a bug of a coding agent, to find its page and how a row is written and removed.
+---
+
 # Upstream agent bugs
 
 Codync drives every agent through its ACP adapter (`host/crates/agent/src/acp.rs`, `host/src/agent/bot/`); Claude Code
@@ -12,7 +16,7 @@ tools, a resumed session; for Claude Code also hooks, model and mode changes, co
 and a usage limit) on each adapter's new registry version and on each agent Codync runs from its own CLI, against a
 scripted model, and
 [`tools/agent-upstream/accepted.json`](../../tools/agent-upstream/accepted.json) holds the agents it runs and the
-versions it last passed ([upstream agents](../guides/test-stack.md#upstream-agents)). That check finds an adapter that no
+versions it last passed ([upstream agents](../guides/test-stack/upstream-agents.md)). That check finds an adapter that no
 longer does one of those or loses part of it; a failure it already knows is listed there as `known`, with its row on
 the agent's page. The other rows here are what a person found by reading and testing.
 

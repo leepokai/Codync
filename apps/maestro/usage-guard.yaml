@@ -3,9 +3,8 @@
 # one's Slow down near usage limit (touch and hold) opens the bot's Settings at that switch, which tasks.js turned on; turned off,
 # the waiting task starts. The phone must already be signed in and paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bot with tasks.js:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tasks \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows usage-guard.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
 # maestro-run: alone. It reads and writes Claude Code's usage, which is the host's, not the phone's: the other phone's flows
 # would change it under it, so tools/maestro-run.mjs runs it on one phone at a time with nothing beside it.
 appId: com.pokai.Codync.ios.dev
@@ -59,10 +58,11 @@ onFlowComplete:
 - longPressOn: ".*Fix the build.*"
 - tapOn: "Slow down near usage limit"
 # iOS reads the switch row as one element, its title then its detail.
-- scrollUntilVisible:
-    element: "Slow down near usage limit.*"
-    centerElement: true
-    timeout: 60000
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Slow down near usage limit.*"
+      LAST: "Pause bot-to-bot work near usage limit.*"
 - assertVisible: ".*Near the agent's usage limit, run one thread at a time\\. Off: up to Threads at once\\."
 # In its own Limits section (checked below), with the other brakes off; turned on, this one shows the percent it starts
 # at.
@@ -91,38 +91,40 @@ onFlowComplete:
             id: "brake-slow"
 - assertVisible: "80%"
 - tapOn: "Slow down near usage limit.*"
-# The section's title sits above, under the pinned tabs once the switch was centered: checked last, as scrolling up to
-# it can push the rows above off a shorter screen.
+# The section's title sits above: checked last, as scrolling up to it can push the rows above off a shorter screen.
 - scrollUntilVisible:
     element: "Limits"
     direction: UP
     timeout: 20000
 - assertVisible: "Limits"
 # The brakes on work without you sit below, each off: turned on, one shows the number it holds to. Their section's
-# title is checked after them: centering a row can leave it under the pinned tabs.
-- scrollUntilVisible:
-    element: "Limit waiting tasks.*"
-    centerElement: true
-    timeout: 60000
+# title is checked after them: it can be above the screen by then.
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Limit waiting tasks.*"
+      LAST: "Limit conversation rounds.*"
 - tapOn: "Limit waiting tasks.*"
 - assertVisible:
     id: "limit-waitingTasks"
 - assertVisible: "At most"
 - takeScreenshot: usage-guard-limits
 - tapOn: "Limit waiting tasks.*"
-- scrollUntilVisible:
-    element: "Limit conversation rounds.*"
-    centerElement: true
-    timeout: 60000
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Limit conversation rounds.*"
+      LAST: "Limit follow-ups in a row.*"
 - tapOn: "Limit conversation rounds.*"
 - assertVisible:
     id: "limit-conversationRounds"
 - tapOn: "Limit conversation rounds.*"
 # Last in Work without you, for a Claude Code bot: the agent's own session messaging, off until allowed.
-- scrollUntilVisible:
-    element: "Allow the agent's own session messaging.*"
-    centerElement: true
-    timeout: 60000
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Allow the agent's own session messaging.*"
+      LAST: "Allow the agent's own session messaging.*"
 - assertVisible:
     id: "agent-messaging"
 - takeScreenshot: usage-guard-agent-messaging

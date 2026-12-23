@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Devin CLI misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Devin CLI
 
 What Codync works around in Devin CLI (`devin acp`). Rows follow [upstream agent bugs](README.md).

@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { docsLinks, docsPages, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
+import { docsLinks, docsPages, LINE_LIMIT, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
@@ -16,6 +16,8 @@ import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mj
 const MAESTRO_TRANSIENT = ['Copied', "Couldn't copy image"]
 /** The shortest `extendedWaitUntil` for something to show. */
 const MAESTRO_MIN_WAIT_MS = 10000
+/** The commands that don't act on the phone. Maestro counts a wait's timeout from the last one that did. */
+const MAESTRO_LOOKS = ['extendedWaitUntil', 'assertVisible', 'assertNotVisible', 'takeScreenshot']
 
 /** The checks. `grep` ones list `path:line:text` matches of `pattern` in `paths`; `run` ones return findings. */
 export const CHECKS = [
@@ -27,7 +29,7 @@ export const CHECKS = [
   {
     name: 'docs-pages',
     run: (src) => docsPages(src),
-    message: `A page in docs/ opens with a frontmatter \`description: Read when …\` and stays within ${TOKEN_LIMIT} tokens (an estimate: four characters each, a Chinese one a token). Move what doesn't fit to a new page in the folder named after the page (docs/guides/<page>.md → docs/guides/<page>/<topic>.md) and link it from the page's table. A page in ${LONG_PAGES} is older than the rule: it may gain a link and no more, so what you add goes on a new page (docs/guides/writing-docs.md).`,
+    message: `A page in docs/ opens with a frontmatter \`description: Read when …\`, stays under ${TOKEN_LIMIT} tokens (an estimate: four characters each, a Chinese one a token) and ${LINE_LIMIT} lines, and over 100 lines opens with its contents (\`node tools/docs-pages.mjs --contents <page>\` writes them). A page about to pass a limit becomes an overview that links its detail pages, docs/guides/<page>/<topic>.md, one level and no deeper. A page in ${LONG_PAGES} is older than the limits: it may gain a link and no more, so what you add goes on a detail page (docs/guides/writing-docs.md).`,
   },
   {
     name: 'docs-links',
@@ -53,12 +55,28 @@ export const CHECKS = [
     // Quoted or not, alone or in a regex (`".*Copied.*"`), with a trailing comment or none.
     pattern: `^[[:space:]]*(-[[:space:]]*)?(assertVisible|visible|text|tapOn):[[:space:]]*["']?(\\.\\*)?(${MAESTRO_TRANSIENT.join('|').replaceAll("'", '.')})(\\.\\*)?["']?[[:space:]]*(#.*)?$`,
     paths: ['apps/maestro/*.yaml'],
-    message: 'A Maestro flow never waits for a notice that shows for a moment ("Copied" lasts 1.5 s, less than one screen read on a busy CI phone): check what the action did instead, such as pasting what was copied (docs/guides/test-stack.md#flaky-specs).',
+    message: 'A Maestro flow never waits for a notice that shows for a moment ("Copied" lasts 1.5 s, less than one screen read on a busy CI phone): check what the action did instead, such as pasting what was copied (docs/guides/test-stack/flaky.md).',
+  },
+  {
+    name: 'maestro-by-hand',
+    pattern: '^#.*[^[:alnum:]./-]maestro (--[a-z]|test |…)',
+    paths: ['apps/maestro/*.yaml'],
+    message: 'A flow\'s header starts it with `node tools/maestro-run.mjs --flows <file>.yaml`, never with `maestro` itself: that one is another version, waits for nobody and shares its ports and home folder with the runs beside it (docs/guides/test-stack/maestro/several-runs.md). What the flow needs goes on a `# maestro-run:` line, such as `# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`.',
   },
   {
     name: 'maestro-short-wait',
     run: (src) => maestroShortWaits(src),
-    message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack.md#flaky-specs).`,
+    message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms of its own: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. Right after another wait its timeout is that one's plus its own time: Maestro counts both from the last action before them. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack/flaky.md).`,
+  },
+  {
+    name: 'maestro-first-tap',
+    run: (src) => maestroFirstTaps(src),
+    message: 'A Maestro flow that has just started the app waits for the bot or group it made before tapping it: `runFlow: subflows/bot-list.yaml` starts the app and waits for the bot in `output.bot`, or give the tap an `extendedWaitUntil` with a timeout of 60000. The list comes once the app has reached its computer, and a tap alone looks for 17 seconds (docs/guides/test-stack/flaky.md).',
+  },
+  {
+    name: 'maestro-rating-window',
+    run: (src) => maestroRatingWindow(src),
+    message: 'A Maestro flow that sends from the message box starts the iPhone app with the argument `"-reviewInvitationOff": true`: the App Store\'s rating window comes up after a few messages on that phone, whichever flow sent them, and covers what the flow taps next. `runFlow: subflows/bot-list.yaml` starts it so (docs/features/review-invitation.md#testing).',
   },
   {
     name: 'package-checks-off',
@@ -75,7 +93,7 @@ export const CHECKS = [
   {
     name: 'fixed-sleep',
     run: (src) => fixedSleep(src),
-    message: 'An e2e wait is triggered by an event, never by time: poll the condition with a timeout (Playwright `expect.poll` / `toPass`, Maestro `extendedWaitUntil`, shell `until <check>; do …; done` under `timeout`, Kotlin `waitUntil(timeoutMs) { … }`, a Node `until(check, ms)`). A sleep that is the poll interval of such a loop, or a duration the product itself needs, says why on a `sleep-ok: <reason>` comment on its line or the line above (docs/guides/test-stack.md#flaky-specs).',
+    message: 'An e2e wait is triggered by an event, never by time: poll the condition with a timeout (Playwright `expect.poll` / `toPass`, Maestro `extendedWaitUntil`, shell `until <check>; do …; done` under `timeout`, Kotlin `waitUntil(timeoutMs) { … }`, a Node `until(check, ms)`). A sleep that is the poll interval of such a loop, or a duration the product itself needs, says why on a `sleep-ok: <reason>` comment on its line or the line above (docs/guides/test-stack/flaky.md).',
   },
   {
     name: 'ci-polling',
@@ -145,7 +163,7 @@ export const CHECKS = [
   {
     name: 'tool-test-git',
     run: (src) => toolTestGit(src),
-    message: "A tool test's git runs in its scratch repository only: clear the GIT_* variables a git hook sets (GIT_DIR, GIT_INDEX_FILE, …) from the test's environment or pass git a cleared env, else `git -C <scratch>` still acts on the real repository; and give commits their identity with `-c user.name=… -c user.email=…` or GIT_AUTHOR_*/GIT_COMMITTER_*, never `git config user.*` (docs/guides/test-stack.md#tests-never-touch-the-real-repository).",
+    message: "A tool test's git runs in its scratch repository only: clear the GIT_* variables a git hook sets (GIT_DIR, GIT_INDEX_FILE, …) from the test's environment or pass git a cleared env, else `git -C <scratch>` still acts on the real repository; and give commits their identity with `-c user.name=… -c user.email=…` or GIT_AUTHOR_*/GIT_COMMITTER_*, never `git config user.*` (docs/guides/test-stack/host-tests/scratch-repositories.md).",
   },
   {
     name: 'build-number',
@@ -362,8 +380,8 @@ const suppressWithoutReason = (src) => {
 }
 
 /** The e2e code: tests and the scripts that boot and drive them. Playwright's `waitForTimeout` is ESLint's (apps/desktop). */
-const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-run*.mjs', 'tools/android-emulator.mjs',
-  'tools/ios-simulator.mjs', 'tools/sandbox-phones*.mjs', 'tools/test-phone.mjs',
+const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-*.mjs', 'tools/android-emulator.mjs',
+  'tools/ios-simulator.mjs', 'tools/sandbox-phones*.mjs', 'tools/phone-stand-ins.mjs', 'tools/test-phone.mjs', 'tools/until.mjs',
   'tools/agent-upstream', 'apps/maestro/*.mjs', 'apps/maestro/*.js', 'apps/desktop/e2e', 'apps/android/app/src/androidTest',
   '.github/workflows/*e2e*.yml']
 const FIXED_SLEEP = String.raw`(^|[^A-Za-z0-9_.])(sleep [0-9$"(]|sleep\(|setTimeout\()|\.sleep\(|SystemClock\.sleep|Thread\.sleep|(^|[^A-Za-z0-9_.])delay\(|usleep|Task\.sleep`
@@ -394,25 +412,56 @@ const LONG_WAIT = String.raw`(^|[^A-Za-z0-9_.-])timeout +(24[1-9]|2[5-9][0-9]|[3
 /** A CI-polling line in the agents' instructions with no `watch-ok:` reason. */
 const ciPolling = (src) => unexcused(src, CI_POLL, WAIT_RULE_PATHS, 'watch-ok:')
 
-/** An `extendedWaitUntil` that waits for something to show (`visible:`) for less than `MAESTRO_MIN_WAIT_MS`, not
- * `optional`, with no `wait-ok:` reason in its block or on the line above. */
+/** The lines under the flow command that starts on line `i`, whose name stands at `column`. */
+const under = (lines, i, column) => {
+  const end = lines.findIndex((line, j) => j > i && line.trim() && line.length - line.trimStart().length <= column)
+  return lines.slice(i + 1, end < 0 ? undefined : end)
+}
+
+/** An `extendedWaitUntil` that waits for something to show (`visible:`) for less than `MAESTRO_MIN_WAIT_MS` after the
+ * waits right before it, not `optional`, with no `wait-ok:` reason in its block or on the line above. */
 const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
   const lines = src.read(file).split('\n')
-  const indent = (line) => line.length - line.trimStart().length
+  // How long the waits since the last action may have taken.
+  let waited = 0
   return lines.flatMap((line, i) => {
+    const command = line.match(/^\s*-\s+(\w+)/)?.[1]
+    if (command && !MAESTRO_LOOKS.includes(command)) waited = 0
     const start = line.match(/^(\s*)(-\s+)?extendedWaitUntil:\s*(#.*)?$/)
     if (!start) return []
-    const own = start[1].length + (start[2]?.length ?? 0)
-    const block = []
-    for (const next of lines.slice(i + 1)) {
-      if (next.trim() && indent(next) <= own) break
-      block.push(next)
-    }
-    const timeout = block.map((b) => b.match(/^\s*timeout:\s*(\d+)/)).find(Boolean)
-    const short = timeout && Number(timeout[1]) < MAESTRO_MIN_WAIT_MS
+    const block = under(lines, i, start[1].length + (start[2]?.length ?? 0))
+    const timeout = Number(block.map((b) => b.match(/^\s*timeout:\s*(\d+)/)).find(Boolean)?.[1])
+    const own = timeout - waited
+    waited = Math.max(waited, timeout || 0)
     const shows = block.some((b) => /^\s*visible:/.test(b))
     const excused = block.some((b) => /^\s*optional:\s*true/.test(b) || b.includes('wait-ok:')) || [line, lines[i - 1] ?? ''].some((l) => l.includes('wait-ok:'))
-    return short && shows && !excused ? [`${file}:${i + 1}:timeout ${timeout[1]}`] : []
+    return own < MAESTRO_MIN_WAIT_MS && shows && !excused ? [`${file}:${i + 1}:timeout ${timeout}${own < timeout ? `, ${Math.max(own, 0)} of its own` : ''}`] : []
+  })
+})
+
+/** A tap on something the flow made (`${…}`) as the first thing after the app was started, with no wait before it. */
+const maestroFirstTaps = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
+  let started = false
+  return src.read(file).split('\n').flatMap((line, i) => {
+    // Another subflow looks at the screen itself; a `runFlow` with its own commands, or a script, doesn't.
+    if (/^\s*(-\s+runFlow|file):\s*\S+\.yaml/.test(line)) started = false
+    const command = line.match(/^\s*-\s+(\w+)/)?.[1]
+    if (command === 'launchApp') started = true
+    if (!started || !command || ['launchApp', 'runFlow', 'runScript', 'evalScript'].includes(command)) return []
+    started = false
+    return /^\s*-\s+tapOn:.*\$\{/.test(line) ? [`${file}:${i + 1}:${line.trim()}`] : []
+  })
+})
+
+/** A start of the iPhone app that lets the rating window come up, in a flow that sends from the message box. */
+const maestroRatingWindow = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
+  const lines = src.read(file).split('\n')
+  if (!lines.some((line) => /^\s*(-\s+tapOn|text):\s*["']?Send["']?\s*(#.*)?$/.test(line))) return []
+  return lines.flatMap((line, i) => {
+    const start = line.match(/^(\s*-\s+)launchApp\b/)
+    if (!start) return []
+    const command = [line, ...under(lines, i, start[1].length)]
+    return command.some((l) => /"-reviewInvitation|\.android\./.test(l)) ? [] : [`${file}:${i + 1}:${line.trim()}`]
   })
 })
 
@@ -469,6 +518,7 @@ const source = (cwd, staged, base) => {
     }
   }
   const lines = (text) => text.split('\n').filter(Boolean)
+  const texts = new Map()
   /** Whether `file` is in the working tree, a dangling symlink included. */
   const present = (file) => {
     try {
@@ -490,7 +540,7 @@ const source = (cwd, staged, base) => {
   }
   const atBase = (file) => (git(['ls-tree', '--name-only', base, '--', file]).trim() ? git(['show', `${base}:${file}`]) : undefined)
   let pathsAtBase
-  /** Each file that differs from `base`, with the path it had there. */
+  /** Each file that differs from `base`, a new one included, with the path it had there. */
   const differing = () => {
     if (pathsAtBase) return pathsAtBase
     pathsAtBase = new Map()
@@ -500,6 +550,7 @@ const source = (cwd, staged, base) => {
       if (/^R/.test(fields[i])) i += 1
       pathsAtBase.set(fields[i + 1], from)
     }
+    if (!staged) for (const file of git(['ls-files', '--others', '--exclude-standard', '-z']).split('\0')) pathsAtBase.set(file, file)
     return pathsAtBase
   }
   const globs = (paths) => paths.map((path) => `:(glob)${path}`)
@@ -512,10 +563,11 @@ const source = (cwd, staged, base) => {
     list: (paths) => (staged ? changed(globs(paths)) : tree(paths)),
     /** Every file matching the glob `paths`, changed or not. */
     tree,
-    /** What the change is compared with: the path a file had at `base` before it moved, its text there when it differs
-     * now, and any text there; `undefined` for one it lacks. */
+    /** What the change is compared with: the path a file had at `base` before it moved, whether it differs now, its text
+     * there when it does, and any text there; `undefined` for one it lacks. */
     base: base && {
       pathOf: (file) => differing().get(file) ?? file,
+      changed: (file) => differing().has(file),
       before: (file) => (differing().has(file) ? atBase(differing().get(file)) : undefined),
       read: (file) => atBase(file),
     },
@@ -534,7 +586,11 @@ const source = (cwd, staged, base) => {
     /** Whether `file` is in the working tree, or in the index when staged. */
     exists: (file) => (staged ? git(['ls-files', '--', file]).trim() !== '' : existsSync(join(cwd, file))),
     /** A file's text, from the index when staged. */
-    read: (file) => (staged ? git(['show', `:${file}`]) : readFileSync(join(cwd, file), 'utf8')),
+    read(file) {
+      // Several rules read the same flow, and each read of the index starts a git.
+      if (!texts.has(file)) texts.set(file, staged ? git(['show', `:${file}`]) : readFileSync(join(cwd, file), 'utf8'))
+      return texts.get(file)
+    },
     /** A file's size in bytes, from the index when staged. */
     size: (file) => (staged ? Number(git(['cat-file', '-s', `:${file}`])) : lstatSync(join(cwd, file)).size),
     /** The staged diff of `paths`, without context. */

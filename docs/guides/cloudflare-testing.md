@@ -1,6 +1,19 @@
+---
+description: Read before you test the relay, account approval or anything else that goes through Cloudflare, or when that path fails.
+---
+
 # Testing the Cloudflare path
 
 The remote channel, account approval and relay implementation exist. You can begin testing the **development** path after the prerequisites below. A successful iOS build/install is not an end-to-end relay result. See [environments](environments-and-deployment.md).
+
+## Contents
+
+- [Which cloud a change is tested on](#which-cloud-a-change-is-tested-on)
+- [Prerequisites](#prerequisites)
+- [Prove traffic uses the relay](#prove-traffic-uses-the-relay)
+- [Scenario checklist](#scenario-checklist)
+- [Repeatable local integration](#repeatable-local-integration)
+- [Troubleshooting](#troubleshooting)
 
 ## Which cloud a change is tested on
 
@@ -12,7 +25,7 @@ there.
 |---|---|---|
 | `cloud/` on a branch (a worktree) | that worktree's own local Cloudflare Worker (`wrangler dev --env local`, a local D1, its own port); `npm run dev` in `apps/desktop` starts one for the sandbox by itself | `npm run e2e` (a real host, a fake agent, test tokens), [real phones against a local cloud](#real-phones-against-a-local-cloud), and for cloud computers `npm run e2e:cloud` or `npm run cloud:stack` ([cloud computer testing](cloud-computer-testing.md)) |
 | only the apps or the host | the dev cloud as deployed | Codync Dev builds, or a worktree sandbox with `npm run dev -- --cloud` |
-| `cloud/` merged into `dev` | `dev-api.codync.dev` | CI deploys it after the push to `dev` (migrations first, routes checked: `cloudflare-deploy.yml`), so `dev-api` always runs what `dev` has ([deploying from CI](environments-and-deployment.md#deploying-from-ci)) |
+| `cloud/` merged into `dev` | `dev-api.codync.dev` | CI deploys it after the push to `dev` (migrations first, routes checked: `cloudflare-deploy.yml`), so `dev-api` always runs what `dev` has ([deploying from CI](environments-and-deployment/deploying-from-ci.md#deploying-from-ci)) |
 | `cloud/` released | `api.codync.dev` | CI deploys it after the merge into `main`, and Auto Tag tags the release only once that succeeded, so no host ships ahead of its cloud |
 | `relay/` (push) or `discord/` | their tests (`npm test`); each has one production Cloudflare Worker that dev phones and hosts share too, with no dev env | CI deploys them after the merge into `main` (the same run as `cloud/`), then check the real path ([releasing Cloudflare Worker changes](environments-and-deployment.md#releasing-cloudflare-worker-changes)); nothing deploys them after a merge into `dev` |
 

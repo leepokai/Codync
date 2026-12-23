@@ -1,8 +1,20 @@
+---
+description: "Read before you change the desktop message box: drafts, keys, attachments or queued messages."
+---
+
 # Composer behavior and regression checks
 
 The Electron composer keeps the draft behavior previously fixed in `080b602`
 (per-conversation drafts) and `f0abd80` (Shift-Return). Drafts also survive restarting
 the client.
+
+## Contents
+
+- [Text and keyboard](#text-and-keyboard)
+- [Attachments](#attachments)
+- [Queued messages](#queued-messages)
+- [Draft lifetime](#draft-lifetime)
+- [Verification](#verification)
 
 ## Text and keyboard
 

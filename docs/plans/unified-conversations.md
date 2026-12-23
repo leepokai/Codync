@@ -116,7 +116,7 @@ fork answers that it has to come as the task, and has its bot put it there when 
   `work_status`, the opening of a round and every record give them. A thread reaches its bot as `bot:<id>`, like any
   other; `coordinator` goes.
 - `to` takes one or several. Whoever is on the page is asked there; the others on the page they share with the sender,
-  where they answer in turn. The call returns each one's state.
+  where they answer at once. The call returns each one's state.
 - **A group is a recipient** for its members: from their own chat, a thread or a routine's run. It is a place, so
   `group:<id>` alone puts the words there and wakes nobody. `bot:<id>` beside it asks that member there, and the answers
   come to the sender's fork in the group.
@@ -240,6 +240,7 @@ The same for a talk and for a task:
 | A routine's result is shown in the chat as it is | The user's choice: they asked for that message |
 | A thread the user started can be asked by its bot, but not changed or stopped | The user's choice: it is theirs |
 | Naming nobody, the user still wakes one member; a bot wakes nobody | The user's choice: they are never left without an answer |
+| Several asked answer at once; [the last one named reads the rest](../design/agent-collaboration-research/proposal.md) | The user's choice: separate views |
 | A group's record lights no dot | The user's choice: they read it there |
 | Letters and outside parties keep `replyTo` | Physical limit: their answer comes from another system |
 | A home is woken with the original words when its fork failed | Physical limit: nobody was left to judge |

@@ -4,7 +4,7 @@ use super::background_work::Left;
 use super::fallback::History;
 use super::held::Held;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
-use crate::analytics::{self, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
+use crate::analytics::{self, AlertSkip, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
 use crate::chat::team::Hold;
@@ -593,6 +593,7 @@ impl Actor {
         let started_at = self.hub.runtime(&self.id()).started_at;
         // A compaction is no use of the session: the agent still stops on the clock of the last turn before it.
         let compaction = self.compacting.is_some();
+        let unasked = self.compacts_unasked();
         self.after_turn(done);
         self.forget_tried();
         self.versions.after(&self.hub);
@@ -790,6 +791,11 @@ impl Actor {
             && host_turn.is_none_or(HostTurn::alerts)
             && let Some(kind) = turn_alert(failed, &stop_reason, more || held_back || passed)
         {
+            // Codync's own compaction answers no one, unless a turn the agent began by itself joined it.
+            if unasked && final_text.is_none() {
+                analytics::alert_skipped(&self.hub, kind, AlertSkip::Compaction);
+                return waits;
+            }
             let body = final_text.unwrap_or_else(|| match (kind, reacted) {
                 (AlertKind::Done, Reacted::With(emoji)) => format!("Reacted {emoji} to your message"),
                 (AlertKind::Done, _) => "Finished.".into(),
@@ -803,7 +809,7 @@ impl Actor {
                 .flatten();
             let (kind, source, body) = match waiting {
                 Some(WaitingCard::Alerted) => {
-                    analytics::alert_skipped(&self.hub, kind);
+                    analytics::alert_skipped(&self.hub, kind, AlertSkip::CardWaits);
                     return waits;
                 }
                 // A login, app or key request sends no alert of its own: this one says the user is needed.

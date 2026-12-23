@@ -1,3 +1,7 @@
+---
+description: Read before you change how computers, bots and cloud assistants reach each other, or when you ask why the network is built on iroh.
+---
+
 # codync-network and cloud assistants: design
 
 Why the user's computers, their bots and hosted assistants connect the way they do, the options weighed, and
@@ -7,6 +11,21 @@ what comes next. How it behaves today: [codync-network](../features/codync-netwo
 Status (2026-10-26): built on `feat/codync-network`. The cloud side (`mcp.codync.dev`, Clerk, the zone rule) is
 deployed to dev and production; the host side ships in 2.28.0. The crate is on crates.io (0.1.0) and mirrored to
 leepokai/codync-network.
+
+## Contents
+
+- [Goals](#goals)
+- [Why iroh](#why-iroh)
+- [How two computers reach each other](#how-two-computers-reach-each-other)
+- [Relays for production (planned)](#relays-for-production-planned)
+- [Membership and trust](#membership-and-trust)
+- [Addresses](#addresses)
+- [Several networks: one node each](#several-networks-one-node-each)
+- [Letters, quiet by design](#letters-quiet-by-design)
+- [A server (VPS)](#a-server-vps)
+- [Cloud assistants](#cloud-assistants)
+- [Who sees what](#who-sees-what)
+- [Next, in order](#next-in-order)
 
 ## Goals
 

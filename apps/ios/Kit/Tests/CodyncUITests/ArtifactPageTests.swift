@@ -217,10 +217,24 @@ private extension ArtifactPage.Cover {
 
     /// What `look` finds in a phone's window with the message as it opens over `page`.
     func shown<Value>(over page: UIView = UIView(), _ look: (UIWindow) throws -> Value) rethrows -> Value {
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
-        window.rootViewController = UIHostingController(rootView: Page(view: page).overlay(alignment: .bottom) {
+        try shown(Page(view: page).overlay(alignment: .bottom) {
             ArtifactMessage(botId: "b1", artifact: artifact, drafted: store.hasArtifactDraft(artifact))
-        }.environment(store))
+        }, look)
+    }
+
+    /// How much of its page's end the whole viewer covers, for the artifact with `card`.
+    func covered(card: String?) throws -> CGFloat {
+        var artifact = artifact
+        artifact.entryId = card
+        store.artifacts.store(artifact, html: "<p>Report</p>")
+        return try shown(ArtifactView(target: ArtifactTarget(botId: "b1", id: artifact.id, title: artifact.title))) {
+            try #require($0.firstArtifactPage?.cover).edges.bottom
+        }
+    }
+
+    private func shown<Value>(_ root: some View, _ look: (UIWindow) throws -> Value) rethrows -> Value {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
+        window.rootViewController = UIHostingController(rootView: root.environment(store))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         window.layoutIfNeeded()
@@ -244,6 +258,16 @@ private extension ArtifactPage.Cover {
     #expect(message.shown { $0.firstTextView?.text } == nil, "blank is no message")
 }
 
+/// One published without a card has nothing a message could reply to: neither the button nor, with a message left unsent,
+/// the box lies over its page.
+@MainActor @Test func anArtifactWithoutACardTakesNoMessages() async throws {
+    let message = try await MessageOverPage()
+    #expect(try message.covered(card: "e9") > 0, "the button")
+    #expect(try message.covered(card: nil) == 0)
+    message.draft = "Add a chart"
+    #expect(try message.covered(card: nil) == 0, "a message left unsent")
+}
+
 /// The page shows through the box, but a touch between two of the box's buttons isn't one on what the page has there.
 @MainActor @Test func theBoxKeepsItsTouchesOffThePage() async throws {
     let message = try await MessageOverPage()
@@ -255,5 +279,12 @@ private extension ArtifactPage.Cover {
         let through = stride(from: 20.0, through: 370, by: 5).filter { window.hitTest(CGPoint(x: $0, y: buttons), with: nil) === page }
         #expect(through.isEmpty, "the page is touched there")
         #expect(window.hitTest(CGPoint(x: 8, y: buttons), with: nil) === page, "beside the box")
+    }
+}
+
+private extension UIView {
+    var firstArtifactPage: ArtifactPage? {
+        if let page = self as? ArtifactPage { return page }
+        return subviews.lazy.compactMap(\.firstArtifactPage).first
     }
 }

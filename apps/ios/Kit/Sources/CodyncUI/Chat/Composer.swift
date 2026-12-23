@@ -389,7 +389,7 @@ struct Composer: View {
     /// Folds the box over an artifact's page away, once the words still on their way are in it.
     private func foldButton(_ about: ArtifactBox) -> some View {
         Button {
-            dictation.finish {
+            dictation.finishToFold {
                 // The store's copy follows the box a view update late, and the box is gone by then.
                 model.setComposerDraft(draft, for: draftKey)
                 about.fold(.button)

@@ -205,7 +205,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     // Sent once the words still on their way are in the box, with what was typed.
     fun send() = if (dictation.busy) dictation.finish { latestSend() } else sendNow()
     // Folds the box over an artifact's page away, once the words still on their way are in it.
-    fun fold(by: ArtifactBoxToggle) = dictation.finish {
+    fun fold(by: ArtifactBoxToggle) = dictation.finishToFold {
         // The store hears of an edit a frame late, and the box may be gone by then.
         store.editDraft(draftKey, current())
         about?.fold(by)

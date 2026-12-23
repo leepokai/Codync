@@ -35,14 +35,21 @@ async function dictateByShortcut(page: Page) {
   await expect(page.locator('.composer-recording')).toHaveCount(0, { timeout: 20_000 })
 }
 
-/** Runs `check` where dictation hears "check the parser" in whatever is said, on the bot it creates with `createBot`. */
-async function dictating(check: (page: Page, add: (bot: { id: string }) => void) => Promise<void>) {
+/**
+ * Runs `check` where dictation hears "check the parser" in whatever is said, on the bot it creates with `createBot`. The
+ * words arrive once `heard`, left out: at once, is over.
+ */
+async function dictating(check: (page: Page, add: (bot: { id: string }) => void) => Promise<void>, heard: () => Promise<void> = async () => {}) {
   const { browser, page } = await attach()
   test.skip(!(await page.evaluate(() => window.codync.speech.available)), 'The voice input shortcut needs on-device speech (macOS).')
   const compatible = createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json')
     req.resume()
-    req.on('end', () => res.end(req.url?.includes('/audio/transcriptions') ? '{"text":"check the parser"}' : '{"data":[{"id":"whisper-1"}]}'))
+    req.on('end', async () => {
+      const isSpeech = req.url?.includes('/audio/transcriptions')
+      if (isSpeech) await heard()
+      res.end(isSpeech ? '{"text":"check the parser"}' : '{"data":[{"id":"whisper-1"}]}')
+    })
   })
   await new Promise<void>((done) => compatible.listen(0, '127.0.0.1', done))
   const address = `http://127.0.0.1:${(compatible.address() as AddressInfo).port}`
@@ -113,7 +120,8 @@ test('Tap again to: Stop without sending keeps the words in the box, Send sends 
   await expect(page.locator('.composer .composer-input')).toHaveAttribute('data-value', '')
 }))
 
-test("A double tap opens an artifact's message box, which folds away with the words said", () => dictating(async (page, add) => {
+/** Opens the artifact of a new bot: its viewer, and the button of its message box. */
+async function openArtifact(page: Page, add: (bot: { id: string }) => void) {
   const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
   const name = `Voice artifact e2e ${Date.now()}`
   const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
@@ -126,6 +134,11 @@ test("A double tap opens an artifact's message box, which folds away with the wo
   const layer = page.locator('.artifact-layer')
   const unfold = layer.getByRole('button', { name: 'Message about “Weekly report”', exact: true })
   await expect(unfold).toBeVisible()
+  return { layer, unfold }
+}
+
+test("A double tap opens an artifact's message box, which folds away with the words said", () => dictating(async (page, add) => {
+  const { layer, unfold } = await openArtifact(page, add)
   await recordByShortcut(page)
   await expect(layer.locator('.composer-recording')).toBeVisible()
   // Folded while still recording: the box goes once the words are in it, and keeps them.
@@ -134,3 +147,29 @@ test("A double tap opens an artifact's message box, which folds away with the wo
   await unfold.click()
   await expect(layer.locator('.composer .composer-input')).toHaveAttribute('data-value', 'check the parser')
 }))
+
+// Folding it unmounts the box at once with Reduce Motion, and once it has shrunk without.
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`A message sent while dictating goes when the box is folded before its last words are in (motion: ${reducedMotion})`, () => {
+    let sayWords = () => {}
+    const words = new Promise<void>((resolve) => { sayWords = resolve })
+    return dictating(async (page, add) => {
+      await page.emulateMedia({ reducedMotion })
+      const { layer, unfold } = await openArtifact(page, add)
+      await unfold.click()
+      const input = layer.locator('.composer .composer-input')
+      await input.fill('Please')
+      await recordByShortcut(page)
+      await layer.getByRole('button', { name: 'Send', exact: true }).click()
+      await expect(layer.locator('.composer-recording')).toHaveText('Transcribing…')
+      await layer.getByRole('button', { name: 'Collapse', exact: true }).click()
+      sayWords()
+      await expect(page.locator('.message.user').last()).toContainText('Please check the parser')
+      await expect(layer.locator('.composer')).toHaveCount(0)
+      // Nothing of it stays behind as a draft.
+      await unfold.click()
+      await expect(input).toHaveAttribute('data-value', '')
+      await page.emulateMedia({ reducedMotion: null })
+    }, () => words)
+  })
+}

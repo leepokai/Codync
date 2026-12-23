@@ -37,7 +37,7 @@ the corner on the desktop.
   without a card has neither button nor box: there is nothing to reply to.
 - "Collapse" (`chevron.down`) and a message sent fold it into the button again, and so do Android's Back and the
   desktop's `Escape`. A tap on the page doesn't, since that tap is the page's own. Folding waits for the last dictated
-  words.
+  words, and a message already sent with them goes first.
 - It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's, with its files, also while it is folded: an
   artifact left with one opens with the box open, without the keyboard.
 - Both are the app's own glass in the app's theme, whatever the page's

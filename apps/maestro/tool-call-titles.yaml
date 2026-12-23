@@ -2,9 +2,8 @@
 # arguments and the token hidden, and the steps the working line unfolds (Show thinking details on) read every call in
 # words, never as `mcp__…`; a call opens to its arguments. The phone must already be paired with the host (a worktree's
 # sandbox, docs/guides/dev-app.md#worktree-sandboxes):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tool-titles \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e MCP_AGENT="$PWD/host/tests/fixtures/mcp_tools_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows tool-call-titles.yaml
+# maestro-run: -e MCP_AGENT="$PWD/host/tests/fixtures/mcp_tools_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - tool-titles

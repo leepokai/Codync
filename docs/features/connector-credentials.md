@@ -26,7 +26,7 @@ its selected host.
   logins, the 1Password token, stdio connectors' environment, unproxied agent variables, and a remote connector's URL,
   a token in its query or user part included) stay readable by the agents:
   [Agents and the host's secrets](../plans/codync-cloud.md#agents-and-the-hosts-secrets).
-- Disposable hosts only (tests and [worktree sandboxes](../guides/dev-app.md#worktree-sandboxes)): a Dev build
+- Disposable hosts only (tests and [worktree sandboxes](../guides/dev-app/worktree-sandboxes.md)): a Dev build
   with `CODYNC_VAULT=folder` keeps the key in `<data dir>/vault.key`, protected by file permissions alone.
   A production build ignores the switch.
 

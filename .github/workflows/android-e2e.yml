@@ -17,7 +17,13 @@ on:
       - "apps/maestro/**"
       - "apps/shared/**"
       - "host/**"
-      - "tools/maestro-run.mjs"
+      - "tools/maestro*"
+      - "!tools/maestro*-test.mjs"
+      - "tools/android-emulator.mjs"
+      - "tools/sandbox-phones.mjs"
+      - "tools/test-phone.mjs"
+      - "tools/work-queue.mjs"
+      - "tools/until.mjs"
       - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
@@ -32,7 +38,13 @@ on:
       - "apps/maestro/**"
       - "apps/shared/**"
       - "host/**"
-      - "tools/maestro-run.mjs"
+      - "tools/maestro*"
+      - "!tools/maestro*-test.mjs"
+      - "tools/android-emulator.mjs"
+      - "tools/sandbox-phones.mjs"
+      - "tools/test-phone.mjs"
+      - "tools/work-queue.mjs"
+      - "tools/until.mjs"
       - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
@@ -58,9 +70,6 @@ permissions:
   contents: read
 
 env:
-  # The version the flows are written against, and its release archive's checksum.
-  MAESTRO_VERSION: 2.1.0
-  MAESTRO_SHA256: 973c34d5dfeb5e746cebf128df8a8003ff471b6146b23cbbac41c9aa36df1066
   # A month's last build: BtbN keeps those for two years and deletes the daily ones after two weeks.
   FFMPEG_BUILD: autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1
   FFMPEG_SHA256: 3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da
@@ -94,7 +103,7 @@ jobs:
       - id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       # The suite's shards (six, so each stays short: the long ones lost their runner more often), and on a pull
-      # request into dev that changes flows, jobs that burn those in (docs/guides/test-stack/burn-in.md).
+      # request into dev that changes flows, jobs that burn those in (docs/guides/test-stack/ci-jobs.md#burn-in).
       - name: Plan the shards and the burn-in
         id: jobs
         env:
@@ -276,12 +285,9 @@ jobs:
         run: |
           chmod +x host/target/debug/codync-host
           tools/ci-e2e-host.sh
+      # The version and checksum in tools/maestro.json, where tools/maestro-run.mjs then finds it.
       - name: Install Maestro
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
-          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | sha256sum -c
-          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+        run: node tools/maestro-install.mjs
       - name: Let the runner use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -326,7 +332,7 @@ jobs:
           # over the app (tools/ci-android-no-error-dialog.sh closes one already up). The second keeps 128 MB
           # free: adb reaches this emulator over vsock, and the guest's kernel sends each 64 KB of it from one block of
           # 128 KB. Just after boot there often was none, so adb dropped while Maestro read the app's APK, and the first
-          # flow failed with "Unable to launch app" (docs/guides/test-stack/phones-in-ci/android-emulator.md).
+          # flow failed with "Unable to launch app" (docs/guides/test-stack/phones-in-ci.md#the-android-emulator-in-ci).
           script: |
             tools/ci-android-no-error-dialog.sh
             adb shell su 0 sysctl -w vm.min_free_kbytes=131072
@@ -337,6 +343,7 @@ jobs:
             if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then tools/ci-e2e-account.sh --results "$RUNNER_TEMP/maestro-results.jsonl"; fi
       # The failed flows on the checks page, without opening the log; also when the emulator died or the job timed out.
       - name: Summary
+        id: summary
         if: always()
         env:
           TITLE: Android emulator · ${{ matrix.name }}
@@ -351,16 +358,16 @@ jobs:
           CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
         run: |
           if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then node apps/desktop/tools/ci-account-cleanup.mjs "ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-android"; fi
+      # Also when a flow failed only its first try: nothing else shows what made it fail.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: ${{ failure() || steps.summary.outputs.failed == 'true' }}
         with:
           name: android-e2e-shard-${{ matrix.id }}
-          # Maestro's report per flow (its commands, the screen when one failed), the screenshots the flows took,
-          # the emulator's log and the host's.
+          # Maestro's folder per run (each flow's commands, its screenshots, the screen when it failed), the emulator's
+          # log and the host's.
           path: |
             ${{ runner.temp }}/logcat.txt
             ~/.maestro/tests
-            *.png
             ~/.codync-dev-*/host.log
           include-hidden-files: true
           retention-days: 14

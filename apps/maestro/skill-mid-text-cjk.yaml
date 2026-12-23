@@ -19,6 +19,9 @@ onFlowComplete:
           appId: com.pokai.Codync.ios.dev
           arguments:
             "-reviewInvitationOff": true
+      - extendedWaitUntil:
+          visible: ${output.bot.name}
+          timeout: 60000
       - tapOn: ${output.bot.name}
       - tapOn: "Ask .*"
       - inputText: "日本語 /"

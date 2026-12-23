@@ -230,7 +230,7 @@ mark, `conversation::limited` (which read levels off messages to choose fork or 
 | app Cursor ⇄ Reviewer, Cursor's row is Auto | Reviewer's | Auto |
 | Cursor's thread ⇄ thread "Fix login" | "Fix login"'s side session | Auto; "Fix login" itself stays Bypass |
 | Pacer ⇄ its thread "Fix login" | Pacer's side session; "Fix login" itself | this computer's row (Allow) |
-| a coding agent's session ⇄ Reviewer | Reviewer's | the session's row |
+| a coding agent's session, or a cloud assistant ⇄ Reviewer | Reviewer's | the session's row, or the assistant's |
 
 Each computer holds its own sides to its own rule for the other: in Lead (laptop) ⇄ Reviewer (desk), the laptop holds
 Lead's side session to its rule for desk; desk holds Reviewer's to its rule for laptop.
@@ -551,7 +551,7 @@ taskId, title, botId}`: the sides that are threads, which no list shows) and, fo
 
 ## Analytics
 
-`conversation_turn.fresh` marks a turn prepared with recent history for a fresh session. `session_started` records how it actually opened, including a refused or unsupported fork.
+`conversation_turn.fresh` marks a turn prepared with recent history for a fresh session. `session_started` records how it actually opened, including a refused or unsupported fork, and what it knows of its home's chat ([a session that can't be a fork](agent-fallback/session-that-cant-fork.md)).
 
 Feature use only, never content; the fields are in [analytics events](../reference/analytics-events.md):
 `conversation_started`, `conversation_turn` (whether the guidance keeps conversations short now that nothing stops

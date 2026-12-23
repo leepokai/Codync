@@ -1,3 +1,4 @@
+import type { SpeechDownload } from './on-device-speech'
 import type { SearchResult } from './search-result'
 import type { HostClient } from '../../client/host-client'
 import type { VoiceFailure } from '@shared/analytics'
@@ -63,7 +64,7 @@ export const VoiceSettings = {
   /** What a call's engine is built from (`CallView`'s `begin`): a different one picked mid-call takes over the call. */
   engineChoice: (p: VoiceProvider | null): string =>
     !p
-      ? `device ${VoiceSettings.language()}`
+      ? `device ${VoiceSettings.language()} ${VoiceSettings.pause()}`
       : VoiceSettings.isSpeechMode(p)
         ? `${p} speech ${VoiceSettings.transcribeModel(p)} ${VoiceSettings.speechModel(p)} ${VoiceSettings.voice(p)}`
         : `${p} ${VoiceSettings.model(p)} ${VoiceSettings.voice(p)} ${VoiceSettings.googleSearch(p)}`,
@@ -110,6 +111,8 @@ export abstract class VoiceEngine extends Observable {
   phase: VoicePhase = 'starting'
   failure: string | null = null
   failureKind: VoiceFailureKind | null = null
+  /** The spoken language's model is on its way onto the Mac, before an on-device call can hear anything. */
+  download: SpeechDownload | null = null
   /** Microphone loudness, 0…1, while listening. Read every frame; not observed. */
   level = 0
   abstract readonly provider: VoiceProvider | null

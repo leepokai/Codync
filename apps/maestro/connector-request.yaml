@@ -3,9 +3,8 @@
 # desktop's half is the last test of apps/desktop/e2e/connector-detail.spec.ts. The phone must already be signed in and
 # paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from
 # `welcome`; it needs the host online to reach the connectors catalog, and makes its own bot:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags extensions \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e REQUEST_AGENT="$PWD/host/tests/fixtures/connection_request_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows connector-request.yaml
+# maestro-run: -e REQUEST_AGENT="$PWD/host/tests/fixtures/connection_request_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - extensions

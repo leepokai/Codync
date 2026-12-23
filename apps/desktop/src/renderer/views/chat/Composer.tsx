@@ -272,14 +272,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
             {canAttach ? <AddFilesButton pick={attach.pick} /> : null}
             <span className="composer-toolbar-space" />
             {thread ? thread.controls : bot && !isGroup(bot) ? <BotRunOptions bot={bot} /> : null}
-            {dictation.listening || dictation.transcribing ? (
-              <RecordingPill
-                startedAt={dictation.startedAt}
-                sample={() => dictation}
-                onStop={() => dictation.finish()}
-                transcribing={dictation.transcribing}
-                className="composer-recording"
-              />
+            {dictation.phase !== 'idle' ? (
+              <RecordingPill dictation={dictation} className="composer-recording" />
             ) : dictation.available ? (
               <HStack as="span" gap={0} className="composer-mic-group">
                 <Action className="press composer-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(draft)}>

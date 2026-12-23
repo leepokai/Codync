@@ -15,9 +15,9 @@ const api = (method, body) => {
 
 const answer = (botId, text) => {
   api('send', { botId, text })
-  for (let tries = 0; tries < 100; tries++) {
+  for (let tries = 0; tries < 300; tries++) {
     const until = Date.now() + 100
-    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 10 s
+    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 30 s
     const reply = api('history', { botId, limit: 5 }).entries.find((e) => e.kind === 'agent' && e.data.final && e.data.text.endsWith(text))
     if (reply) return reply.data.text
   }

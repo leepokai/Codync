@@ -140,7 +140,7 @@ One scale of corners, the same on every client (the phones' `Radius.s`):
 On the desktop, the iPhone and Android a padding, margin or gap, a corner radius, a type size and a color outside the
 tokens above fail the lint, whose message names the token to use: Stylelint and ESLint on the desktop ([the
 lint](../guides/desktop-styles.md#the-lint)), `tools/phone-design-values.mjs` for the phones, which `tools/repo-lint.mjs`
-runs on every pull request ([lint rules](../guides/clean-code.md#lint-rules)). Each has a `--fix` that writes a number a
+runs on every pull request ([lint rules](../guides/clean-code/lint-rules.md)). Each has a `--fix` that writes a number a
 token holds as that token. This page and every client's tokens are compared too: a step that is in one and not in
 another fails.
 
@@ -158,8 +158,8 @@ two cards next to each other read as one family:
 
 1. **Question**: `headline`, what is asked, in words a person uses.
 2. **Context line**: `caption` `tertiary`, where and from what (a computer, a folder, a background task); its one
-   action (**Details**, **Show more**) sits at the end of this line, `caption` medium `secondary` with a chevron.
-3. **Quoted material**, when there is any: the request, the command, the option's preview, in a well.
+   action (**Show more**) sits at the end of this line, `caption` medium `secondary` with a chevron.
+3. **Quoted material**, when there is any: the request, the command, the option's preview, in a well ([an approval's](../features/chat-messages/approval-cards.md) is never cut).
 4. **Answers**: one row per answer, 36 px tall, a 22 px badge (`field` fill, its number or key in `secondary`
    semibold) and the label in `body` `text`; the row fills with `field` on hover or press. No filled buttons, no red,
    the first answer the safe one. The terminal draws the same rows with its own keys.
@@ -186,7 +186,7 @@ across the whole chat. A sign-in's card stays a small form, up to 400.
   listening in amber (`warning`). The thread lists' notification dots stay dots ([notification dots](notification-dots.md)). Lint checks it on the desktop
   (system and hand-made indicators), the iPhone (system indicators and a turning `repeatForever`) and Android (system
   indicators); a hand-made Compose animation, the terminal and the site go unchecked
-  ([lint rules](../guides/clean-code.md#lint-rules)). The terminal can't draw the orb and keeps its braille spinner. One exception: the
+  ([lint rules](../guides/clean-code/lint-rules.md)). The terminal can't draw the orb and keeps its braille spinner. One exception: the
   iPhone's native `List` screens (bot list, Usage, Manage computers, the model panel) keep the system `.refreshable`
   control, which can't take a custom view; the chat's own pull-to-refresh shows `Spinner`.
 

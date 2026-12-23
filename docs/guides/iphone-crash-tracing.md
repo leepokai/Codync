@@ -104,7 +104,7 @@ The one found on 2026-12-22, before it shipped, was `bots[id]?.sandbox = try awa
 `?.` for writing before it waits, and the compiler doesn't refuse it: an update of the same bot meanwhile was undone,
 and both copies then freed the same text. The app closed a moment later, in the chat's model chip. SwiftLint's
 `await_in_optional_assignment` now refuses such a line: await first, then assign. The forms it doesn't see are in
-[lint rules](clean-code.md#lint-rules).
+[lint rules](clean-code/lint-rules.md).
 
 ## Versions before 2.19.2, by hand
 

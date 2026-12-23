@@ -1,8 +1,9 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { chatWindowMinWidth } from '../src/shared/chat-layout.ts'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, sandbox, shoot, typeMessage } from './sandbox.ts'
+import { api, attach, sandbox, setPref, setViewport, shoot, typeMessage, withPrefs } from './sandbox.ts'
 
 type Entry = { id: string; turn: number; kind: string; data: { decision?: boolean; status?: string; selected?: string; from?: string; decisionId?: string } }
 
@@ -205,6 +206,37 @@ test('an answer taken back before the bot read it asks again on its card, and on
     await expect(card).not.toContainText(WAITS)
   } finally {
     await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test('a choice and an approval are equally wide, wider with larger text, and never wider than the chat', async ({}, testInfo) => {
+  const { browser, page } = await attach()
+  const cdp = await page.context().newCDPSession(page)
+  const restore = await withPrefs(page, { conversationFontSize: 12 })
+  let botId: string | undefined
+  try {
+    await setViewport(cdp, 1500, 800)
+    botId = await openBot(page, `Card width e2e ${Date.now()}`)
+    // Both cards at once: the turn asks for a permission, then the user.
+    await api(page, 'send', { botId, text: 'ASK_PERMISSION Which way?|Left|Right' })
+    const cards = page.locator('.transcript .permission-card')
+    await expect(cards).toHaveCount(2)
+    const widths = () => cards.evaluateAll((all) => all.map((card) => Math.round(card.getBoundingClientRect().width)))
+    await expect.poll(widths, 'at the default text size').toEqual([560, 560])
+    await shoot(cards.last(), testInfo.outputPath('decision-default-text.png'))
+    await setPref(page, 'conversationFontSize', 18)
+    await expect.poll(widths, 'at the largest text size').toEqual([840, 840])
+
+    await setViewport(cdp, chatWindowMinWidth, 800)
+    const chat = await page.locator('.transcript').evaluate((el) => ({ width: el.clientWidth, wider: el.scrollWidth > el.clientWidth }))
+    expect(chat.wider, 'the narrowest chat scrolls sideways').toBe(false)
+    for (const width of await widths()) expect(width).toBeLessThan(chat.width)
+    await page.screenshot({ path: testInfo.outputPath('cards-narrow-chat.png') })
+  } finally {
+    await cleanUp(page, botId)
+    await restore()
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
     await browser.close()
   }
 })

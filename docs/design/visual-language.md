@@ -165,6 +165,11 @@ two cards next to each other read as one family:
    the first answer the safe one. The terminal draws the same rows with its own keys.
 5. **Settled**: the card folds to one line, `radius-l`: the question's subject and how it ended, in `secondary`.
 
+A card that asks (a choice, an approval, another computer's request) is as wide as the chat leaves the agent's side, up
+to 560 at the default text size and growing with the text, so a question of a few sentences reads whole:
+`.permission-card` on the desktop, `askingCard` on the iPhone and Android, where only a tablet reaches that width. A
+sign-in's card stays a small form, up to 400.
+
 ## Controls
 
 - Icon-only wherever an icon is unambiguous, with a tooltip / accessibility label; words only for answers and choices,

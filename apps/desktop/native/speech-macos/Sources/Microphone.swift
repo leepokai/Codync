@@ -14,12 +14,15 @@ struct Microphone {
     /// The Mac's.
     static var mac: Microphone {
         let engine = AVAudioEngine()
+        var isOpen = false
         return Microphone(
             allowed: { await AVCaptureDevice.requestAccess(for: .audio) },
             open: { heard, onLost in
-                // Another microphone (AirPods) stops the engine: it goes on with that one.
+                isOpen = true
+                // Another microphone (AirPods) stops the engine: it goes on with that one. Closing it changes AirPods as
+                // well, back to music: that doesn't open it again.
                 let goOn: @MainActor () -> Void = {
-                    guard !engine.isRunning else { return }
+                    guard isOpen, !engine.isRunning else { return }
                     do { try engine.startMicrophone(heard) } catch { onLost() }
                 }
                 NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { _ in
@@ -27,7 +30,10 @@ struct Microphone {
                 }
                 try engine.startMicrophone(heard)
             },
-            close: { engine.stopMicrophone() })
+            close: {
+                isOpen = false
+                engine.stopMicrophone()
+            })
     }
 
     /// A recording instead (`CODYNC_SPEECH_AUDIO`), then silence: for checks of the packaged app on a Mac nobody speaks to.

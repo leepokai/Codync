@@ -1,6 +1,7 @@
 import type { Artifact, LibraryItem } from '@shared/artifacts'
-import type { Backend } from '@shared/models'
+import type { Backend, Entry } from '@shared/models'
 import type { MemoryView } from '../store/memory-store'
+import { NOTE_CAP } from '../views/bots/memory-edits'
 import { emptyDraft, type RoutineListing, type RoutineSchedulePreview } from '../views/routines/routine'
 import type { RunDetail, RunSummary, WorkflowDetail, WorkflowStep, WorkflowSummary } from '../views/workflows/workflow'
 import { computers, files, report, REPORT_SHA } from './screens-chats'
@@ -130,9 +131,17 @@ function memory(now: number): MemoryView {
   }
 }
 
+/** What the user and Quill said on their voice call. */
+function called(now: number): Entry[] {
+  const said = (seq: number, kind: Entry['kind'], text: string, more: Entry['data'] = {}): Entry =>
+    ({ id: `call-1-${seq}`, botId: 'quill', kind, seq, rev: seq, turn: 1, data: { text, call: 'call-1', ...more }, createdAt: minutes(now, 44) + seq, updatedAt: minutes(now, 44) + seq })
+  return [said(1, 'user', 'Where does the chart start?'), said(2, 'agent', 'Twelve weeks ago, in kilometers.', { final: true })]
+}
+
 /** `computer`'s answer to a method the website's demo leaves empty; null where the demo's own stands. */
 export function answer(computer: DemoComputer, method: string, body: Record<string, unknown>, now = Date.now()): object | null {
   if (method === 'routineSchedule') return schedule(now)
+  if (method === 'startCall') return { instructions: '', tools: [] }
   if (computer.id !== computers[0].id) return null
   switch (method) {
     case 'readUpload':
@@ -142,8 +151,18 @@ export function answer(computer: DemoComputer, method: string, body: Record<stri
     }
     case 'readArtifact':
       return { data: btoa(report), size: report.length, artifact: { ...artifact(now), size: report.length, sha256: REPORT_SHA } }
-    case 'memory':
-      return body.botId === 'quill' ? memory(now) : null
+    case 'memory': {
+      if (body.botId !== 'quill') return null
+      const view = memory(now)
+      // The desktop knows how long a note should be, the phones read it here.
+      return { ...view, files: { ...view.files, cap: NOTE_CAP } }
+    }
+    case 'callEntries':
+      return { entries: called(now) }
+    case 'credentialStatus':
+      return { provider: 'Keychain', onePasswordConnected: false }
+    case 'routineWebhook':
+      return { url: `https://codync.example.com/v1/hooks/macbook/${String(body.id)}`, needsAccount: false, localUrl: `http://127.0.0.1:19222/hooks/routines/${String(body.id)}`, key: 'made-up-key', connected: true }
     case 'routines':
       return body.botId === 'scout' || !body.botId ? routines(now) : null
     case 'library':
@@ -154,8 +173,6 @@ export function answer(computer: DemoComputer, method: string, body: Record<stri
       return { workflow: workflows(now).find((workflow) => workflow.id === body.id) }
     case 'workflowRun':
       return { run: run(now) }
-    case 'startCall':
-      return { instructions: '', tools: [] }
     case 'workflowRuns':
       return { runs: body.id === 'flow-release' ? runs(now) : [], hasMore: false }
     default:

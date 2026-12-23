@@ -28,7 +28,8 @@ enum class ConversationLead { Asked, HandedOut }
 data class ConversationLink(val id: String, val name: String, val status: String, val incoming: Boolean = false,
     val lead: ConversationLead? = null, val app: String? = null) {
     val open: Boolean get() = status == "queued" || status == "sent"
-    val failed: Boolean get() = status == "failed" || status == "cancelled"
+    val failed: Boolean get() = status == "failed"
+    val stopped: Boolean get() = status == "cancelled"
 }
 
 /** What a conversation settled on (`data.conclusion` of a notice), which its capsule says: whose it is ([to], as its card
@@ -72,6 +73,7 @@ fun conversationCapsule(entries: List<Entry>, conversation: Bot?): ConversationC
     val attention = open && (conversation?.waiting ?: 0) > 0
     // Handed out work stands as its task does; else one message that failed is worth a look.
     val failed = handed?.failed ?: (links.any { it.failed } || conclusion?.failed == true)
+    val stopped = handed?.stopped ?: (!failed && conclusion == null && links.any { it.stopped })
     return ConversationCapsule(
         lead = when {
             settled != null -> null
@@ -86,6 +88,7 @@ fun conversationCapsule(entries: List<Entry>, conversation: Bot?): ConversationC
             attention -> "Waiting for you"
             open -> "Working"
             failed -> "Failed"
+            stopped -> "Stopped"
             conclusion != null -> if (work) "Done" else "Settled"
             asked && !incoming && one.status == "completed" -> "Answered"
             else -> null

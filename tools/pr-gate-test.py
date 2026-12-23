@@ -657,6 +657,8 @@ s = gated(comments=changed_screens, workflows=("CI", "UI screenshots"))
 assert s["ready"] and s["pictures"] == ["desktop"]
 # Every change a picture can show taken back: CI draws nothing on this head, so nobody could explain the older list.
 assert gated(comments=changed_screens)["pictures"] == []
+# A release gathers changes whose own pull requests said why.
+assert gated("main", comments=changed_screens, workflows=("CI", "UI screenshots"))["pictures"] == []
 # A sensitive path may merge too, and `sensitive` still names it (after-code-change's local reviewer reads it then).
 s = gated(paths=("tools/pr-gate.py",))
 assert s["ready"] and s["sensitive"] == ["tools/pr-gate.py"] and s["min_score"] == 5

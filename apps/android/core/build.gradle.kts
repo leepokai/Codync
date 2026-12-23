@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
+    `java-test-fixtures`
 }
 
 kotlin {
@@ -24,6 +25,10 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.bouncycastle)
     implementation(libs.zxing)
+    // The computer's side of the channel, played by the tests here and by the app's UI screenshots.
+    testFixturesImplementation(libs.coroutines.core)
+    testFixturesImplementation(libs.serialization.json)
+    testFixturesImplementation(libs.okhttp)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.mockwebserver)

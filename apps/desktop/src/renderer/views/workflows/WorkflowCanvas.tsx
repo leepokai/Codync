@@ -146,7 +146,8 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
 
   const onKey = (event: React.KeyboardEvent) => {
     const field = event.target instanceof HTMLElement && event.target.closest('input, textarea')
-    if (event.key === 'Escape') {
+    // As it is pressed: the Escape that closed a field's menu is let go in the field, which has the focus back by then.
+    if (event.key === 'Escape' && event.type === 'keydown') {
       setQuery(null)
       setMenu(null)
       return

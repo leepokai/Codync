@@ -244,6 +244,11 @@ test('the workflow canvas keeps its own right-click menu, beside the one of its 
     await expect(page.getByRole('menu')).toHaveCount(1)
     await choose(page, 'Paste')
     await expect(search).toHaveValue('approval')
+    await openMenu(search)
+    await escape(page)
+    await expect(search, 'Escape closed the menu alone, though its key was let go in the field').toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(search, 'without a menu Escape closes the search').toHaveCount(0)
   } finally {
     for (const id of await ids().catch(() => [])) if (!before.has(id)) await api(page, 'deleteWorkflow', { id }).catch(() => {})
     await openPage(page, 'Bots').catch(() => {})

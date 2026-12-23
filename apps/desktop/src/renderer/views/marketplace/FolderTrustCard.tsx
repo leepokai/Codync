@@ -19,7 +19,7 @@ export function FolderTrustCard({ entry, request }: { entry: Entry; request: Con
   return (
     <VStack gap={12} className="request-card">
       <HStack gap={14}>
-        <AgentTile registry={backend?.registry ?? request.backend} icon={26} tile={46} radius={12} />
+        <AgentTile registry={backend?.registry ?? request.backend} icon={26} tile={46} />
         <VStack gap={2} grow>
           <Text size="body" weight="semibold" tone="text" truncate>{request.title}</Text>
           {entry.data.text ? <Text size="subheadline" tone="secondary">{entry.data.text}</Text> : null}

@@ -47,9 +47,9 @@ import kotlinx.serialization.json.jsonPrimitive
     LaunchedEffect(bot.id, bot.backend, bot.mode, bot.loginProfile, online) { if (online) store.refreshBotSandbox(bot) }
     CardSection("Sandbox", fold = "bot.sandbox", accessory = { BetaTag() }) {
         row {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s14)) {
                 GroupHeading("This bot")
-                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.s14)) {
                     for (choice in sandbox.choices(backendName(state, bot.backend))) ChoiceRow(choice, choice.id == sandbox.inEffect, enabled) {
                         store.setBotSandbox(bot, hold = choice.id)
                     }
@@ -57,7 +57,7 @@ import kotlinx.serialization.json.jsonPrimitive
             }
         }
         if (sandbox.inEffect == BotSandbox.Holder.Codync) row {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s14)) {
                 ValueRow("Folders it can change") { IconButton("Add folder", "plus", enabled = enabled) { picking = true } }
                 for (folder in sandbox.folders) FolderRow(folder, enabled) { store.setBotSandbox(bot, writable = sandbox.added - folder.path) }
                 Gaps(sandboxGaps(state))
@@ -65,12 +65,12 @@ import kotlinx.serialization.json.jsonPrimitive
         }
         if (sandbox.inEffect == BotSandbox.Holder.Codync && sandbox.network != null) row { SandboxNetworkRows(store, bot, sandbox, enabled) }
         row {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s14)) {
                 GroupHeading("Threads outside apps start here")
                 // On stays one tap; off names the risk and asks once more.
                 CodyncSwitch(sandbox.appsIsolated, { on -> if (on) store.setBotSandbox(bot, isolateApps = true) else confirming = true },
                     Modifier.fillMaxWidth(), enabled = enabled && !sandbox.appsLocked) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                         AppsTitle(sandbox.appsIsolated)
                         Text(shown(sandbox.appsCaption), style = Type.caption, color = Palette.secondary)
                     }
@@ -102,8 +102,8 @@ import kotlinx.serialization.json.jsonPrimitive
 /** One way to hold the bot, with a checkmark on the one in use; one that can't be picked says why. */
 @Composable private fun ChoiceRow(choice: BotSandbox.Choice, selected: Boolean, enabled: Boolean, pick: () -> Unit) {
     Row(Modifier.fillMaxWidth().selectable(selected, enabled = enabled && !choice.disabled, role = Role.RadioButton, onClick = { if (!selected) pick() }),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(shown(choice.label), Modifier.alpha(if (choice.disabled) 0.4f else 1f), style = Type.body, color = Palette.text)
             Text(shown(choice.caption), style = Type.subheadline, color = Palette.secondary)
         }
@@ -112,9 +112,9 @@ import kotlinx.serialization.json.jsonPrimitive
 }
 
 @Composable private fun FolderRow(folder: BotSandbox.Folder, enabled: Boolean, remove: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol("folder", size = 16.dp, tint = Palette.secondary)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(if (folder.kind == "own") tr("Bot's folder") else folderName(folder.path), style = Type.body, color = Palette.text, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
             Text(folder.path, style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

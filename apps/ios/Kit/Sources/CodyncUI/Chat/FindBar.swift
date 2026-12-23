@@ -10,7 +10,7 @@ struct FindBar: View {
     let close: () -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             SearchField("Find in conversation", text: Binding(get: { find.query }, set: { find.type($0) }), autoFocus: true)
                 .onSubmit { step(true) }
                 .submitLabel(.search)
@@ -21,7 +21,7 @@ struct FindBar: View {
                     .foregroundStyle(matches.isEmpty ? Palette.attention : Palette.secondary)
                     .lineLimit(1)
                     .fixedSize()
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, Space.s4)
             }
             IconButton("Previous match", systemImage: "chevron.up") { step(false) }
                 .disabled(matches.isEmpty)
@@ -29,10 +29,10 @@ struct FindBar: View {
                 .disabled(matches.isEmpty)
             IconButton("Close", systemImage: "xmark", action: close)
         }
-        .padding(.leading, 6)
-        .padding(.trailing, 4)
-        .padding(.vertical, 4)
+        .padding(.leading, Space.s6)
+        .padding(.trailing, Space.s4)
+        .padding(.vertical, Space.s4)
         .glass(in: Capsule())
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Space.s12)
     }
 }

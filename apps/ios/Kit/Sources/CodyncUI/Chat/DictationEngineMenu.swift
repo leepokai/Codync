@@ -18,7 +18,7 @@ struct DictationEngineMenu: View {
                 .foregroundStyle(Palette.secondary)
                 .frame(width: 14, height: height)
                 // The capsule's end is part of the tap area, away from the mic.
-                .padding(.trailing, 6)
+                .padding(.trailing, Space.s6)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Dictation engine")

@@ -97,12 +97,12 @@ struct ArtifactView: View {
                     .ignoresSafeArea(.container, edges: .top)
                     .transition(.opacity)
             } else if let failure = model.artifacts.failures[target.id] {
-                VStack(spacing: 6) {
+                VStack(spacing: Space.s6) {
                     Text(L10n.tr("Couldn't open the artifact")).font(.headline).foregroundStyle(Palette.text)
                     Text(L10n.tr(failure)).font(.subheadline).foregroundStyle(Palette.secondary).textSelection(.enabled)
                 }
                 .multilineTextAlignment(.center)
-                .padding(24)
+                .padding(Space.s24)
             } else {
                 Spinner(size: 20)
             }

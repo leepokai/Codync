@@ -25,7 +25,7 @@ function McpRow({ server }: { server: AgentMcpServer }) {
   const { label, tone } = stateMeta(server.state)
   const body = (
     <HStack gap={10} align="center">
-      <VStack gap={1} grow shrink>
+      <VStack gap={2} grow shrink>
         <Text size="subheadline" truncate>{server.name}</Text>
         {server.detail ? <Text size="caption" tone="tertiary" truncate>{server.detail}</Text> : null}
       </VStack>
@@ -46,7 +46,7 @@ function Skeleton() {
   return (
     <VStack gap={10} className="mcp-skeleton" aria-label="Loading">
       {[0, 1, 2].map((i) => (
-        <VStack key={i} gap={5} className="skeleton">
+        <VStack key={i} gap={6} className="skeleton">
           <span className="skeleton-title" />
           <span className="skeleton-subtitle" />
         </VStack>

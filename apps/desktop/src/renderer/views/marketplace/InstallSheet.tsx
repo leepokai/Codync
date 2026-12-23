@@ -106,7 +106,7 @@ export function InstallSheet({ backend, step, back }: {
           <HStack gap={12}>
             {step === 'node'
               ? <span className="agent-tile install-tile"><Icon name="shippingbox" size={22} color="var(--text)" /></span>
-              : <AgentTile registry={backend?.registry ?? backend?.id} icon={26} tile={44} radius={12} />}
+              : <AgentTile registry={backend?.registry ?? backend?.id} icon={26} tile={44} />}
             <VStack gap={2} grow shrink>
               <Text size="headline" weight="semibold" tone="text" truncate>{name}</Text>
               <Text size="caption" tone="tertiary" truncate>{fill(tr('On {name}'), { name: store.hostName })}</Text>

@@ -3,11 +3,11 @@
   flex: none;
   width: 64px; /* railWidth in src/shared/chat-layout.ts */
   height: 100%;
-  padding: 10px 0 12px;
+  padding: var(--space-10) 0 var(--space-12);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   background: var(--window-chrome);
 }
 .nav-rail-space {
@@ -25,11 +25,11 @@
   transition: background-color var(--hover), color var(--hover);
 }
 .nav-rail-entry:hover {
-  background: rgba(var(--text-rgb), 0.05);
+  background: var(--field);
   color: var(--text);
 }
 .nav-rail-entry.selected {
-  background: rgba(var(--text-rgb), 0.1);
+  background: var(--field-strong);
   color: var(--text);
 }
 /* An entry's notification dot (NotificationDot), in its corner. */
@@ -46,22 +46,19 @@
   right: 2px;
   min-width: 15px;
   height: 15px;
-  padding: 0 4px;
+  padding: 0 var(--space-4);
   border-radius: var(--radius-pill);
   background: var(--accent-fill);
   color: var(--on-accent);
-  font-size: 10px;
+  font-size: var(--badge-text);
   font-weight: 600;
   line-height: 15px;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.nav-rail-notice.icon-button {
-  color: var(--attention);
-  background: color-mix(in srgb, var(--attention) 24%, transparent);
-}
+.nav-rail-notice.icon-button,
 .nav-rail-notice.icon-button:hover {
-  background: color-mix(in srgb, var(--attention) 32%, transparent);
+  color: var(--attention);
 }
 
 /* An available release: one filled circle that stands out from the quiet chrome around it. */

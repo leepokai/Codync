@@ -77,13 +77,13 @@ struct AttachmentList: View {
     @Environment(\.openImage) private var openImage
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: .trailing, spacing: Space.s4) {
             ForEach(attachments) { file in
                 if file.isImage {
                     let source = ImageSource.sent(file, botId: botId)
                     AttachmentImage(source, maxPixels: 720)
                         .frame(maxWidth: 220, maxHeight: 280)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
                         .contentShape(Rectangle())
                         .onTapGesture { openImage(ImageViewing(source: source, menu: menu)) }
                         .contextActions(reactions: menu.reactions) { menu.items(copy: ImageCopy.menuItems(source, model: model)) }
@@ -97,11 +97,11 @@ struct AttachmentList: View {
     }
 
     private func card(_ file: Attachment) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Image(systemName: AttachmentIcon.symbol(file.name))
                 .font(.system(size: 16))
                 .foregroundStyle(Palette.secondary)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(file.name)
                     .font(.subheadline)
                     .foregroundStyle(Palette.text)
@@ -112,9 +112,9 @@ struct AttachmentList: View {
                     .foregroundStyle(Palette.tertiary)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, Space.s12)
+        .padding(.vertical, Space.s8)
+        .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .contextActions(reactions: menu.reactions) {
             menu.items(copy: [MenuItem("Copy name", icon: "square.on.square") { Pasteboard.copy(file.name) }])
         }
@@ -141,7 +141,7 @@ struct AttachmentImage: View {
             if let image {
                 Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: contentMode)
             } else {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
                     .fill(Palette.bubbleUser)
                     .frame(width: 160, height: 120)
                     .overlay { Image(systemName: "photo").foregroundStyle(Palette.tertiary) }

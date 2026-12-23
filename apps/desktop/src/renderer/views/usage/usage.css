@@ -13,7 +13,7 @@
 .usage-mascot-alert {
   position: absolute;
   color: var(--danger);
-  background: #fff;
+  background: var(--white);
   border-radius: 50%;
 }
 /* A usage limit's bar (UsageBar): thicker than a progress bar, on the bubble color. */

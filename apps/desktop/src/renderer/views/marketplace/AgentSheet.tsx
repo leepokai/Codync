@@ -8,6 +8,7 @@ import { ModalHeader, SheetPage } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
+import { tileRadius } from '../../lib/design-values'
 import { useStore } from '../../store/context'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
@@ -25,9 +26,9 @@ import { OpenExtensions } from '../NavRail'
 type SetupRoute = { kind: 'install' } | { kind: 'node' } | { kind: 'terminal'; method: AuthMethod | null; loginProfile?: string } | { kind: 'keys'; method: AuthMethod } | { kind: 'profileKeys'; loginProfile: string }
 
 /** An agent's registry logo on a rounded tile. */
-export function AgentTile({ registry, icon, tile, radius }: { registry?: string | null; icon: number; tile: number; radius: number }) {
+export function AgentTile({ registry, icon, tile }: { registry?: string | null; icon: number; tile: number }) {
   return (
-    <div className="agent-tile" style={{ width: tile, height: tile, borderRadius: radius }}>
+    <div className="agent-tile" style={{ width: tile, height: tile, borderRadius: tileRadius(tile) }}>
       <AgentIcon registry={registry} size={icon} />
     </div>
   )
@@ -211,7 +212,7 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
   const overview = (
     <SheetPage>
       <ModalHeader
-        icon={<AgentTile registry={backend.registry ?? backend.id} icon={18} tile={32} radius={9} />}
+        icon={<AgentTile registry={backend.registry ?? backend.id} icon={18} tile={32} />}
         title={backend.name}
         subtitle={backend.description || undefined}
       />

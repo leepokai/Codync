@@ -40,6 +40,12 @@ import com.codync.android.design.Symbol
     }
 }
 
+/** A cloud provider's brand color, by the cloud's id for it; null: ink. */
+internal fun cloudBrand(provider: String): Color? = if (provider == "boat") Color(0xFF263FA9) else null
+
+/** Gauges add Codex's blue so two providers' bars tell apart (CodyncKit `widgetTint`). */
+internal fun codexGauge(dark: Boolean) = if (dark) Color(0xFF70ACDC) else Color(0xFF326FAD)
+
 /** Which way a brand's gradient runs over its logo, named like iOS's `UnitPoint`s (desktop: CSS's `to …`). */
 internal enum class Direction(private val start: Offset, private val end: Offset) {
     TopToBottom(Offset(0f, 0f), Offset(0f, 1f)),

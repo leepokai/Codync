@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AccessTicket
@@ -74,10 +73,10 @@ private enum class AccessPhase { Renew, Asking, Code, Approved, Failed, Ended }
     // Closing keeps waiting in the background; the computer shows up once approved.
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ModalHeader("Access")
-        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(Modifier.fillMaxWidth().padding(Space.s24), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s24)) {
             ComputerBadge(computer.device, 64.dp)
             AnimatedContent(phase, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) }, label = "Access") { shown ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s24)) {
                     when (shown) {
                         AccessPhase.Renew -> {
                             Text(tr("This phone already has approval. If access no longer works, request a new approval on the computer."),
@@ -90,17 +89,17 @@ private enum class AccessPhase { Renew, Asking, Code, Approved, Failed, Ended }
                         AccessPhase.Code -> {
                             val code = ticket?.code.orEmpty()
                             val spoken = "${tr("Code")} ${code.toList().joinToString(" ")}"
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                                 Text(tr("Check the code on ${computer.name}"), style = Type.headline, color = Palette.text)
                                 SelectionContainer {
                                     Text(if (code.length == 6) "${code.take(3)} ${code.takeLast(3)}" else code,
                                         Modifier.semantics { contentDescription = spoken },
-                                        style = Type.system(52f, FontWeight.SemiBold).copy(fontFamily = FontFamily.Monospace), color = Palette.text)
+                                        style = Type.display.semibold.monospaced, color = Palette.text)
                                 }
                                 Text(tr("Approve only if the computer shows exactly this code. If it doesn't, deny it there: someone may be trying to get in."),
                                     style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                                 Spinner()
                                 Text(tr("Waiting for approval…"), style = Type.subheadline, color = Palette.secondary)
                                 IconButton("Cancel request", "xmark.circle.fill") { store.cancelAccess(computer.computerId); dismiss() }
@@ -114,7 +113,7 @@ private enum class AccessPhase { Renew, Asking, Code, Approved, Failed, Ended }
                             Text(tr(ended.orEmpty()), style = Type.body, color = Palette.secondary, textAlign = TextAlign.Center)
                             SecondaryButton("Ask again") { ended = null; sawTicket = false; store.requestAccess(computer, renew = renewRequest) }
                         }
-                        AccessPhase.Asking -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AccessPhase.Asking -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                             Spinner()
                             Text(tr(if (computer.online != false) "Asking ${computer.name}…" else "${computer.name} is offline. Turn it on to continue."),
                                 style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
@@ -128,11 +127,11 @@ private enum class AccessPhase { Renew, Asking, Code, Approved, Failed, Ended }
 
 /** The pending access request over the tabs: approve on that computer, or cancel. A cloud computer approves by itself. */
 @Composable internal fun AccessBanner(ticket: AccessTicket, name: String, cloud: Boolean = false, cancel: () -> Unit) {
-    Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedRectangle(16.dp)).background(Palette.bubbleAgent)
-        .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.padding(horizontal = Space.s16).fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.bubbleAgent)
+        .padding(start = Space.s14, end = Space.s6, top = Space.s8, bottom = Space.s8), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Spinner(16.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             if (cloud) Text(tr("Connecting to {name}…").replace("{name}", name), style = Type.subheadline.medium, color = Palette.text)
             else {
                 Text(tr("Approve on $name"), style = Type.subheadline.medium, color = Palette.text)

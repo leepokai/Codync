@@ -26,7 +26,7 @@ struct BotComputerRow: View {
     private func phrase(_ text: String) -> String { L10n.fill(L10n.tr(text), ["computer": row.computer]) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s10) {
             header
             if row.waitsForAllow {
                 Label(phrase("Waiting for Allow on {computer}"), systemImage: "hourglass")
@@ -58,16 +58,19 @@ struct BotComputerRow: View {
 
     // MARK: header
 
+    /// The computer's badge, which everything under the header starts beside.
+    private static let badge: CGFloat = 20
+
     private var header: some View {
         // A closure, not `set: switchTo`: Xcode 26.6 crashes on the thunk it makes of the method.
         Toggle(isOn: Binding(get: { row.isOn }, set: { switchTo($0) })) {
-            HStack(spacing: 8) {
-                ComputerBadge(os: row.os, size: 20)
+            HStack(spacing: Space.s8) {
+                ComputerBadge(os: row.os, size: Self.badge)
                 Text(verbatim: row.computer)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 if busy { Spinner(size: 12) }
                 Text(status)
                     .font(.subheadline)
@@ -100,7 +103,7 @@ struct BotComputerRow: View {
     // MARK: grants
 
     private func grants(_ shown: RemoteGrant) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s10) {
             grantSwitch(.files, "Files", detail: "Reads and changes files in its folders on {computer}.", shown)
             grantSwitch(.shell, "Shell", detail: "Runs commands on {computer} as its user.", shown)
             sandbox(shown)
@@ -110,7 +113,7 @@ struct BotComputerRow: View {
                             : "Set up Computer access on {computer} first.",
                         shown)
         }
-        .padding(.leading, 28)
+        .padding(.leading, Self.badge + Space.s8)
         .transition(.opacity)
     }
 
@@ -146,20 +149,20 @@ struct BotComputerRow: View {
     // MARK: folders
 
     private func folders(_ shown: RemoteGrant) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s6) {
+            HStack(spacing: Space.s8) {
                 Text(L10n.tr("Folders")).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text)
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 IconButton("Add folder", systemImage: "plus") { ask(.add) }
                     .disabled(!row.editable || busy)
             }
             ForEach(shown.folders, id: \.self) { folder in
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     Image(systemName: "folder").font(.caption).foregroundStyle(Palette.secondary)
                     Text(verbatim: folder)
                         .font(.subheadline.monospaced()).foregroundStyle(Palette.secondary)
                         .lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.s8)
                     IconButton("Remove folder", systemImage: "minus.circle") {
                         send(.removing(folder, on: row, botId: botId))
                     }
@@ -167,24 +170,24 @@ struct BotComputerRow: View {
                 }
             }
         }
-        .padding(.leading, 28)
+        .padding(.leading, Self.badge + Space.s8)
         .transition(.opacity)
     }
 
     // MARK: jobs
 
     private var jobs: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s6) {
             Text(L10n.tr("Now")).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text)
             ForEach(row.running) { job in
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: Space.s8) {
+                    VStack(alignment: .leading, spacing: Space.s2) {
                         Text(verbatim: job.command).font(.subheadline.monospaced()).foregroundStyle(Palette.text).lineLimit(2)
                         if !job.cwd.isEmpty {
                             Text(verbatim: job.cwd).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1).truncationMode(.middle)
                         }
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.s8)
                     if stopping.contains(job.id) {
                         Spinner(size: 12).frame(width: 36, height: 36)
                     } else {
@@ -194,7 +197,7 @@ struct BotComputerRow: View {
                 }
             }
         }
-        .padding(.leading, 28)
+        .padding(.leading, Self.badge + Space.s8)
         .transition(.opacity)
     }
 

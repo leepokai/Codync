@@ -103,9 +103,9 @@ struct FolderPicker: View {
         Button {
             withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { on = computer }
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s12) {
                 Label(name, systemImage: symbol).lineLimit(1)
-                Spacer(minLength: 4)
+                Spacer(minLength: Space.s4)
                 if on == computer { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
             }
             .contentShape(Rectangle())
@@ -120,7 +120,7 @@ struct FolderPicker: View {
             ForEach(computer.allowed?.folders ?? [], id: \.self) { path in
                 NavigationLink(value: FolderRoute.remote(computer: computer.computer, path: path)) {
                     Label {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Space.s2) {
                             Text(path.folderName).lineLimit(1)
                             Text(path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         }
@@ -167,14 +167,14 @@ struct FolderPicker: View {
             selected = item.path
             confirm.error = nil
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s12) {
                 Label {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Space.s2) {
                         Text(item.path.folderName).lineLimit(1)
                         Text(item.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     }
                 } icon: { Image(systemName: "folder") }
-                Spacer(minLength: 4)
+                Spacer(minLength: Space.s4)
                 if selected == item.path { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
             }
             .contentShape(Rectangle())

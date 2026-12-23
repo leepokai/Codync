@@ -1,3 +1,4 @@
+import { designValues } from './tools/design-values-tsx.mjs'
 import { rendererControls } from './tools/renderer-controls.mjs'
 // Rules an agent would otherwise have to remember from CLAUDE.md. Each message says what to do instead.
 import { defineConfig } from 'eslint/config'
@@ -145,6 +146,14 @@ export default defineConfig([
       'no-restricted-properties': ['error', ...rendererProperties],
       'no-restricted-syntax': ['error', ...rendererSyntax],
     },
+  },
+  {
+    // The design's values in the views, as Stylelint checks them in the stylesheets. The island is a drawing over the
+    // screen, sized to the camera housing it grows from; the demo's data is content, not styling.
+    files: ['src/renderer/**/*.tsx'],
+    ignores: ['src/renderer/views/island/**', 'src/renderer/demo/**'],
+    plugins: { design: { rules: { values: designValues } } },
+    rules: { 'design/values': 'error' },
   },
   {
     // A promise nobody awaits or catches ends as an unhandled rejection report: await it, return it, `.catch` it, or

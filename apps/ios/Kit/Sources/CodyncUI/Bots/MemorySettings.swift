@@ -87,7 +87,7 @@ struct DreamSettings: View {
     }
 
     private var pickers: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Space.s8) {
             row("Agent", ChoicePicker(selection: Binding(get: { bot.dreamAgent != nil }, set: { pick in
                 // The bot's own agent and login, else (a custom command, which the app can't pick) the first one here with a login.
                 let own = backends.first { $0.id == bot.backend }
@@ -129,7 +129,7 @@ struct DreamSettings: View {
     }
 
     private func row(_ title: String, _ picker: some View) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Text(L10n.tr(title)).frame(maxWidth: .infinity, alignment: .leading)
             picker
         }
@@ -151,7 +151,7 @@ private struct PerAgentModelRow: View {
     @State private var models = AgentModelCatalog()
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             AgentIcon(registry: host.agentRegistry(backend.id), size: 18)
             Text(backend.name).frame(maxWidth: .infinity, alignment: .leading)
             ChoicePicker(selection: Binding(get: { bot.dreamModels?[backend.id] ?? "" }, set: { id in

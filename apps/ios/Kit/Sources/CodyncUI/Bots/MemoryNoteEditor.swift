@@ -101,7 +101,7 @@ struct MemoryNoteEditor: View {
                 .font(.footnote.monospaced())
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s12) {
                 Button(L10n.tr("Use theirs")) { Task { await read() } }
                     .buttonStyle(.secondary)
                 Button(L10n.tr("Save mine")) { save(over: conflict.hash) }
@@ -178,8 +178,8 @@ struct MemoryHistoryView: View {
     }
 
     private func row(_ version: MemoryFileVersion, current: String?) -> some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: Space.s8) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(who(version))
                 Text(Date(milliseconds: version.at).formatted(.relative(presentation: .named)))
                     .font(.caption).foregroundStyle(Palette.secondary)
@@ -193,7 +193,7 @@ struct MemoryHistoryView: View {
                 .disabled(memory.busy)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.s4)
     }
 
     private func who(_ version: MemoryFileVersion) -> String {

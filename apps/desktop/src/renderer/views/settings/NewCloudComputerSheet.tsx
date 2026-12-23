@@ -82,7 +82,7 @@ function ProviderRow({ provider, model, pick, openKey }: { provider: CloudProvid
         <span className="cloud-provider-tile">
           <ProviderIcon provider={provider.provider} size={16} />
         </span>
-        <VStack as="span" gap={1} grow>
+        <VStack as="span" gap={2} grow>
           <Text tone="text" truncate>{provider.name}</Text>
           <Text size="caption" tone={detail.error ? 'danger' : 'secondary'} lines={2}>{detail.text}</Text>
         </VStack>

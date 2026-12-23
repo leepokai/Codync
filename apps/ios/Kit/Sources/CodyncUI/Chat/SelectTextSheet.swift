@@ -31,7 +31,7 @@ private struct SelectableText: UIViewRepresentable {
         view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
         view.textColor = UIColor(Palette.text)
-        view.textContainerInset = UIEdgeInsets(top: 4, left: 16, bottom: 24, right: 16)
+        view.textContainerInset = UIEdgeInsets(top: Space.s4, left: Space.s16, bottom: Space.s24, right: Space.s16)
         view.showsVerticalScrollIndicator = false
         view.delegate = context.coordinator
         view.accessibilityIdentifier = "select-text"

@@ -29,7 +29,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -132,7 +131,7 @@ import kotlinx.coroutines.withContext
         })
     }
 
-    Box(modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedRectangle(24.dp)).background(Color.Black)) {
+    Box(modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedRectangle(Radius.xl)).background(Palette.black)) {
         when (val shown = phase) {
             CameraPhase.Starting, CameraPhase.Live, CameraPhase.Capturing -> {
                 if (standIn == CameraStandIn.Photo) {
@@ -143,11 +142,11 @@ import kotlinx.coroutines.withContext
                     hasFlash = bound.cameraInfo.hasFlashUnit()
                     if (phase == CameraPhase.Starting) phase = CameraPhase.Live
                 }, onSwitchable = { canSwitch = it }, onFailed = { phase = CameraPhase.Failed(CameraFailure.Start) })
-                AnimatedVisibility(failure != null, Modifier.align(Alignment.TopCenter).padding(top = 14.dp),
+                AnimatedVisibility(failure != null, Modifier.align(Alignment.TopCenter).padding(top = Space.s14),
                     enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
                     Text(tr(if (failure == CameraFailure.TooLarge) "The photo is larger than 100 MB." else "Couldn't take the photo."),
-                        style = Type.footnote.medium, color = Color.White,
-                        modifier = Modifier.clip(Capsule()).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 6.dp))
+                        style = Type.footnote.medium, color = Palette.white,
+                        modifier = Modifier.clip(Capsule()).background(Palette.shade).padding(horizontal = Space.s12, vertical = Space.s6))
                 }
             }
             CameraPhase.Denied -> CameraNotice("camera", "Camera access is off", "Allow camera access in Settings to take a photo here.") {
@@ -156,7 +155,7 @@ import kotlinx.coroutines.withContext
             CameraPhase.Unavailable -> CameraNotice("camera", "No camera", "This device has no camera to take a photo with.")
             is CameraPhase.Failed -> CameraNotice("exclamationmark.triangle", "Couldn't start the camera", "Close the camera and try again.")
         }
-        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(Space.s16), verticalAlignment = Alignment.CenterVertically) {
             CameraControl("Close camera", "chevron.left", action = close)
             Spacer(Modifier.weight(1f))
             if (phase.showsCamera) {
@@ -203,18 +202,18 @@ private fun cameraOptions(canSwitch: Boolean, lens: CameraLens, hasFlash: Boolea
     Box(Modifier.size(68.dp).pressScale(pressed).graphicsLayer { alpha = if (enabled) 1f else 0.5f }.glass(Capsule(), pressed = pressed)
         .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action).semantics { contentDescription = label },
         contentAlignment = Alignment.Center) {
-        Box(Modifier.size(56.dp).clip(CircleShape).background(Color.White))
+        Box(Modifier.size(56.dp).clip(CircleShape).background(Palette.white))
     }
 }
 
 /** Why there's no picture: what happened and what to do, above the card's controls. */
 @Composable private fun CameraNotice(symbol: String, title: String, message: String, action: (@Composable () -> Unit)? = null) {
-    Column(Modifier.fillMaxSize().background(Palette.surface).padding(start = 28.dp, end = 28.dp, bottom = CONTROL),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
+    Column(Modifier.fillMaxSize().background(Palette.surface).padding(start = Space.s24, end = Space.s24, bottom = CONTROL),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s10, Alignment.CenterVertically)) {
         Symbol(symbol, size = 32.dp, tint = Palette.secondary)
         Text(tr(title), style = Type.headline, color = Palette.text, textAlign = TextAlign.Center)
         Text(tr(message), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
-        if (action != null) Box(Modifier.padding(top = 6.dp)) { action() }
+        if (action != null) Box(Modifier.padding(top = Space.s6)) { action() }
     }
 }
 

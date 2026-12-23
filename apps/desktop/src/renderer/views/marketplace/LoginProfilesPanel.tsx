@@ -88,7 +88,7 @@ function AgentLogins({ backend, startLogin, onAgent }: { backend: Backend; start
         footer={null}
         title={(
           <HStack gap={10} align="center">
-            <AgentTile registry={backend.registry ?? backend.id} icon={14} tile={24} radius={7} />
+            <AgentTile registry={backend.registry ?? backend.id} icon={14} tile={24} />
             <Text size="body" weight="semibold" tone="text">{backend.name}</Text>
           </HStack>
         )}

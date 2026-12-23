@@ -39,7 +39,7 @@ export function RosterSection({ name, count, dot, folded, toggle, onContext, dra
           e.preventDefault()
           onContext?.(e.clientX, e.clientY)
         }}>
-        <HStack gap={5}>
+        <HStack gap={6}>
           <span className={`computer-roster-chevron ${folded ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>
           <Text size="caption" weight="semibold" truncate grow>{name}</Text>
           <Text size="caption" tone="tertiary" tabular>{count}</Text>
@@ -59,7 +59,7 @@ export function StatusLabel({ group, count }: { group: BotStatusGroup; count: nu
   const label = useRef<HTMLDivElement>(null)
   useSlide(label)
   return <div ref={label} className="roster-label" role="heading" aria-level={3}>
-    <HStack gap={5}>
+    <HStack gap={6}>
       <Text as="span" size="caption" weight="semibold" tone="secondary" grow>{tr(statusGroupTitle(group, 'bots'))}</Text>
       <Text as="span" size="caption" tone="tertiary" tabular>{count}</Text>
     </HStack>

@@ -45,13 +45,13 @@ import com.codync.android.design.*
 /** An offer notice: its text, then Use project settings and Not now while the bot asks ([offer] `Ask`), or the answer;
  *  [answer] sends the choice. */
 @Composable internal fun ProjectSettingsNotice(entry: Entry, offer: ProjectSettingsOffer?, busy: Boolean, answer: (Boolean) -> Unit) {
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Text(tr(entry.text), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
         AnimatedContent(offer, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) using SizeTransform(clip = false) },
             label = "Project settings offer") { shown ->
             when {
                 shown == ProjectSettingsOffer.Ask && busy -> Spinner(14.dp)
-                shown == ProjectSettingsOffer.Ask -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                shown == ProjectSettingsOffer.Ask -> Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                     PrimaryButton("Use project settings") { answer(true) }
                     SecondaryButton("Not now") { answer(false) }
                 }
@@ -75,7 +75,7 @@ import com.codync.android.design.*
     CardSection("Project agent settings") {
         row {
             CodyncSwitch(settings.on, { store.setProjectSettings(bot, it) }, Modifier.fillMaxWidth(), enabled = projectSettingsKey(bot) !in state.busy) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(tr("Use the project's agent settings in the chat"), style = Type.body, color = Palette.text)
                     Text(tr("From {name}").replace("{name}", folderName(settings.project)), style = Type.caption, color = Palette.secondary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -103,7 +103,7 @@ import com.codync.android.design.*
 @Composable private fun ProjectAgent(state: AppState, agent: String, groups: List<ProjectSettingsGroup>, open: Boolean, toggle: () -> Unit,
     group: @Composable (ProjectSettingsGroup) -> Unit) {
     Disclosure(open, toggle, Modifier.fillMaxWidth(), label = {
-        Row(Modifier.weight(1f).semantics { heading() }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.weight(1f).semantics { heading() }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             AgentIcon(agentRegistry(state, agent), 18.dp)
             Text(backendName(state, agent), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             AnimatedVisibility(!open, Modifier.weight(1f), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
@@ -115,7 +115,7 @@ import com.codync.android.design.*
     }) {
         groups.forEachIndexed { index, it ->
             key(it.id) {
-                Hairline(Modifier.padding(top = if (index == 0) 6.dp else 14.dp, bottom = 14.dp))
+                Hairline(Modifier.padding(top = if (index == 0) Space.s6 else Space.s14, bottom = Space.s14))
                 group(it)
             }
         }
@@ -126,12 +126,12 @@ import com.codync.android.design.*
 @Composable private fun ProjectGroup(group: ProjectSettingsGroup, open: Boolean, toggle: () -> Unit) {
     Disclosure(open, toggle, Modifier.fillMaxWidth(), label = {
         Text(tr(group.category.title), style = Type.body, color = Palette.text)
-        Text("${group.files.size}", Modifier.padding(start = 6.dp), style = Type.caption, color = Palette.tertiary)
-        Text(summary(group.summary), Modifier.weight(1f).padding(start = 8.dp), style = Type.caption,
+        Text("${group.files.size}", Modifier.padding(start = Space.s6), style = Type.caption, color = Palette.tertiary)
+        Text(summary(group.summary), Modifier.weight(1f).padding(start = Space.s8), style = Type.caption,
             color = if (group.hasProblem) Palette.attention else Palette.secondary, textAlign = TextAlign.End, maxLines = 1,
             overflow = TextOverflow.Ellipsis)
     }) {
-        Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(top = Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
             group.files.forEach { file -> key(file.path) { ProjectFileRow(file) } }
         }
     }
@@ -149,7 +149,7 @@ import com.codync.android.design.*
 @Composable private fun ProjectFileRow(file: ProjectSettingsFile) {
     val (_, copy) = rememberCopyPath()
     Column(Modifier.fillMaxWidth().contextActions { listOf(MenuItem("Copy path", "doc.on.doc") { copy(file.path) }) },
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         Text(file.displayName, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         file.statusTitle?.let { title ->
             val at = file.at?.takeIf { file.status == ProjectSettingsFileStatus.Layered }

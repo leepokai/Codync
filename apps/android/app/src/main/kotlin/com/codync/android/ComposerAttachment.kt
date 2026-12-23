@@ -56,14 +56,14 @@ private val THUMBNAIL = 112.dp
     }
     val shown = image
     if (shown != null || expectsImage && !loaded) Box(Modifier.size(THUMBNAIL)) {
-        Box(Modifier.fillMaxSize().clip(RoundedRectangle(16.dp)).background(Palette.surface)
+        Box(Modifier.fillMaxSize().clip(RoundedRectangle(Radius.l)).background(Palette.surface)
             .semantics { contentDescription = "Image attachment: ${file.name}" }, contentAlignment = Alignment.Center) {
             if (shown != null) Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else Symbol("photo", size = 20.dp, tint = Palette.secondary)
         }
-        RemoveButton(file.name, Color.White, Modifier.align(Alignment.TopEnd).padding(4.dp).clip(Capsule()).background(Color.Black.copy(alpha = 0.75f)), remove)
-    } else Row(Modifier.clip(Capsule()).background(Palette.surface).padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        RemoveButton(file.name, Palette.white, Modifier.align(Alignment.TopEnd).padding(Space.s4).clip(Capsule()).background(Palette.shade), remove)
+    } else Row(Modifier.clip(Capsule()).background(Palette.surface).padding(start = Space.s10, end = Space.s4, top = Space.s4, bottom = Space.s4),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol(AttachmentIcon.symbol(file.name), size = 18.dp, tint = Palette.secondary)
         Text(file.name, Modifier.widthIn(max = 160.dp), style = Type.footnote, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         RemoveButton(file.name, Palette.secondary, action = remove)

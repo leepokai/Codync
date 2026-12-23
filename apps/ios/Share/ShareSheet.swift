@@ -40,7 +40,7 @@ struct ShareSheet: View {
     @ViewBuilder private var status: some View {
         switch share.phase {
         case let .sending(sent, total) where total > 0:
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.s6) {
                 Text(L10n.tr("Uploading {sent} of {total}")
                     .replacingOccurrences(of: "{sent}", with: sent.formatted(.byteCount(style: .file)))
                     .replacingOccurrences(of: "{total}", with: total.formatted(.byteCount(style: .file))))
@@ -81,16 +81,16 @@ struct ShareSheet: View {
         return Button {
             share.selected = row.recipient
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s12) {
                 BotAvatar(bot: row.bot, members: row.members, size: 32, animated: false)
                     .frame(width: 32, height: 32)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(row.bot.name).foregroundStyle(Palette.text).lineLimit(1)
                     if showsComputer {
                         Text(row.computerName).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(1)
                     }
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 Image(systemName: "checkmark")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Palette.text)
@@ -109,7 +109,7 @@ private struct FileRow: View {
     let file: IncomingFile
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Group {
                 if let thumbnail = file.thumbnail {
                     Image(uiImage: thumbnail).resizable().scaledToFill()
@@ -118,8 +118,8 @@ private struct FileRow: View {
                 }
             }
             .frame(width: 36, height: 36)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
+            .clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(file.name).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.middle)
                 Group {
                     switch file.content {

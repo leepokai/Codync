@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
     LaunchedEffect(state.request, online) { state.load(online, load) }
     Column(Modifier.fillMaxSize()) {
         ModalHeader("Choose workspace")
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             Text(tr("Your bot will work in this folder."), style = Type.subheadline, color = Palette.secondary)
             computerRow?.invoke() ?: ComputerLine(computer, tr(if (online) "Connected" else "Disconnected"))
             if (noRecent) FolderBrowse(!state.saving) { open(start) }
@@ -45,14 +45,14 @@ import kotlinx.coroutines.launch
                     val ancestors = state.listing?.ancestors
                     if (ancestors != null) ancestors.forEachIndexed { i, dir ->
                         if (i > 0) Text("/", color = Palette.tertiary, style = Type.caption)
-                        Text(dir.name, Modifier.padding(6.dp).plainButton(enabled = !state.saving) { open(dir.path) }, style = Type.caption, maxLines = 1)
+                        Text(dir.name, Modifier.padding(Space.s6).plainButton(enabled = !state.saving) { open(dir.path) }, style = Type.caption, maxLines = 1)
                     } else Text(state.listing?.path ?: tr("Folders"), style = Type.caption, maxLines = 1)
                 }
                 IconButton("Parent folder", "arrow.up", enabled = state.listing?.parent != null && !state.busy && !state.saving) { state.listing?.parent?.let(open) }
                 IconButton("Enter folder path", "pencil", enabled = !state.saving) { state.pathInput = state.listing?.path.orEmpty(); state.pathOpen = !state.pathOpen }
             }
             AnimatedVisibility(state.pathOpen) {
-                Row(Modifier.background(Palette.surface, RoundedCornerShape(10.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.background(Palette.surface, RoundedCornerShape(Radius.s)).padding(Space.s10), verticalAlignment = Alignment.CenterVertically) {
                     PlainTextField(state.pathInput, { state.pathInput = it }, Modifier.weight(1f), prompt = "Paste an absolute path", singleLine = true, enabled = !state.saving)
                     IconButton("Go to folder", "arrow.right", enabled = state.pathInput.isNotBlank() && !state.saving) { open(state.pathInput.trim()) }
                 }
@@ -61,16 +61,16 @@ import kotlinx.coroutines.launch
                 SearchField(state.filter, { state.filter = it }, prompt = if (state.mode == FolderMode.Recent) "Search recent workspaces" else "Filter this folder")
                 Text(tr(if (state.mode == FolderMode.Recent) "Recent workspaces" else "Folders"), style = Type.caption, color = Palette.secondary)
                 when {
-                    state.busy -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Spinner(20.dp) }
+                    state.busy -> Box(Modifier.fillMaxWidth().padding(Space.s24), contentAlignment = Alignment.Center) { Spinner(20.dp) }
                     state.mode == FolderMode.Recent -> {
                         val items = state.listing?.recent.orEmpty().filter { it.path.contains(state.filter, ignoreCase = true) }
                         // One card, as the iPhone's list section and the desktop's list box; the picked row a step up.
-                        Column(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(16.dp)).padding(4.dp)) {
+                        Column(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(Radius.l)).padding(Space.s4)) {
                             items.forEach { item ->
-                                Row(Modifier.fillMaxWidth().background(if (state.selected == item.path) Palette.bubbleUser else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(12.dp))
-                                    .plainButton(enabled = !state.saving) { state.selected = item.path }.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(Modifier.fillMaxWidth().background(if (state.selected == item.path) Palette.bubbleUser else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(Radius.m))
+                                    .plainButton(enabled = !state.saving) { state.selected = item.path }.padding(Space.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
                                     Symbol("folder", size = 18.dp, tint = Palette.secondary)
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
                                         Text(folderName(item.path), style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(item.path, style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
@@ -84,7 +84,7 @@ import kotlinx.coroutines.launch
                         val dirs = state.listing?.dirs.orEmpty().filter { it.name.contains(state.filter, ignoreCase = true) }
                         Column {
                             dirs.forEach { dir ->
-                                Row(Modifier.fillMaxWidth().plainButton(enabled = !state.saving) { open(dir.path) }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(Modifier.fillMaxWidth().plainButton(enabled = !state.saving) { open(dir.path) }.padding(vertical = Space.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
                                     Symbol(if (dir.isGit) "arrow.triangle.branch" else "folder", size = 18.dp, tint = Palette.secondary)
                                     Text(dir.name, Modifier.weight(1f), style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Symbol("chevron.right", size = 12.dp, tint = Palette.tertiary)
@@ -97,10 +97,10 @@ import kotlinx.coroutines.launch
             }
             state.error?.let { Text(tr(it), style = Type.subheadline, color = Palette.danger) }
             if (state.mode == FolderMode.Recent && !noRecent) FolderBrowse(!state.saving) { open(start) }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Space.s12))
         }
-        Row(Modifier.fillMaxWidth().background(Palette.surface).padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().background(Palette.surface).padding(Space.s20), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
                 Text(tr(if (state.mode == FolderMode.Recent) "Selected folder" else "Current folder"), style = Type.caption, color = Palette.secondary)
                 Text(state.selected.ifEmpty { tr("Choose a folder") }, style = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -113,13 +113,13 @@ import kotlinx.coroutines.launch
 }
 
 @Composable private fun FolderEmpty(message: String) {
-    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(vertical = Space.s24), contentAlignment = Alignment.Center) {
         Text(tr(message), style = Type.subheadline, color = Palette.secondary)
     }
 }
 
 @Composable private fun FolderBrowse(enabled: Boolean, onBrowse: () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(16.dp)).plainButton(enabled = enabled, action = onBrowse).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(Radius.l)).plainButton(enabled = enabled, action = onBrowse).padding(Space.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Symbol("folder", size = 18.dp)
         Text(tr("Browse other folders"), Modifier.weight(1f), style = Type.body)
         Symbol("chevron.right", size = 12.dp)
@@ -128,7 +128,7 @@ import kotlinx.coroutines.launch
 
 /** The computer the folders are on: its symbol, [name] and [status]. */
 @Composable private fun ComputerLine(name: String, status: String) {
-    Row(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(Radius.m)).padding(Space.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol("desktopcomputer", size = 18.dp)
         Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = Type.body)
         Text(status, style = Type.caption, color = Palette.secondary)
@@ -141,10 +141,10 @@ import kotlinx.coroutines.launch
  * one by name, null for its own.
  */
 @Composable internal fun ComputerChooser(own: String, others: List<String>, picked: String?, choose: (String?) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(16.dp)).padding(4.dp)) {
+    Column(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(Radius.l)).padding(Space.s4)) {
         (listOf(null) + others).forEach { computer ->
-            Row(Modifier.fillMaxWidth().plainButton { choose(computer) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().plainButton { choose(computer) }.padding(Space.s12), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
                 Symbol(if (computer == null) "desktopcomputer" else "network", size = 18.dp)
                 Text(computer ?: own, Modifier.weight(1f), style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (picked == computer) Symbol("checkmark", size = 16.dp, tint = Palette.accent)

@@ -86,10 +86,12 @@ test('a speech model on its way shows how much of it is here, and listening wait
   assert.deepEqual(s.dictation.download, { language: 'zh-TW', share: null })
   s.say({ type: 'preparing', engine: 'speech_transcriber', language: 'zh-TW', share: 0.42 })
   assert.deepEqual(s.dictation.download, { language: 'zh-TW', share: 0.42 })
+  assert.equal(s.dictation.downloadLabel, 'Getting ready… 42%')
   assert.equal(s.dictation.startedAt, 0)
   s.say(started)
   assert.equal(s.dictation.phase, 'listening')
   assert.equal(s.dictation.download, null)
+  assert.equal(s.dictation.downloadLabel, null)
   assert.ok(s.dictation.startedAt > 0)
 })
 

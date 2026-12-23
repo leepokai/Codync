@@ -23,7 +23,6 @@ import { ComposerAttachment } from './ComposerAttachment'
 import { useComposerFiles } from './use-composer-files'
 import { QuoteRow } from './ChatRows'
 import { useDictation } from './dictation-platform'
-import { downloadLabel } from '../call/on-device-speech'
 import { DictationEngineMenu } from './DictationEngineMenu'
 import { mentionSuggestions, returnMentions, withMention } from './mentions'
 import { builtInCommand, capsules as capsulesOf, chatCommands, matching, offeredAt, returnRuns, slashCommands, type SlashCommand } from './slash-commands'
@@ -274,15 +273,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
             <span className="composer-toolbar-space" />
             {thread ? thread.controls : bot && !isGroup(bot) ? <BotRunOptions bot={bot} /> : null}
             {dictation.phase !== 'idle' ? (
-              <RecordingPill
-                phase={dictation.phase}
-                download={dictation.download && downloadLabel(dictation.download)}
-                startedAt={dictation.startedAt}
-                sample={() => dictation}
-                onStop={() => dictation.finish()}
-                onCancel={() => dictation.cancelDownload()}
-                className="composer-recording"
-              />
+              <RecordingPill dictation={dictation} className="composer-recording" />
             ) : dictation.available ? (
               <HStack as="span" gap={0} className="composer-mic-group">
                 <Action className="press composer-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(draft)}>

@@ -5,7 +5,6 @@ import { CharacterAvatar } from '../../components/Avatar'
 import { Button, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { RecordingPill } from '../../components/RecordingPill'
-import { downloadLabel } from '../call/on-device-speech'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
 import { useCompositionReset } from '../../lib/use-composition-reset'
 import { useModel } from '../../lib/observable'
@@ -239,15 +238,7 @@ export function Message({ model }: { model: IslandModel }) {
               }}
             />
             {dictation.phase !== 'idle' ? (
-              <RecordingPill
-                phase={dictation.phase}
-                download={dictation.download && downloadLabel(dictation.download)}
-                startedAt={dictation.startedAt}
-                sample={() => dictation}
-                onStop={() => dictation.finish()}
-                onCancel={() => dictation.cancelDownload()}
-                color="#ffffff"
-              />
+              <RecordingPill dictation={dictation} color="#ffffff" />
             ) : dictation.available ? (
               <Action type="button" className="island-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(model.draft)}>
                 <Icon name="mic" size={12} weight="medium" scaled={false} />

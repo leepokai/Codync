@@ -3,7 +3,7 @@ import type { CodyncBridge } from '../../../shared/ipc.ts'
 import type { SpeechEvent } from '../../../shared/speech.ts'
 import { VoiceKeyRouter, type VoiceKey, type VoiceTap } from '../../../shared/voice-shortcut.ts'
 import { Observable } from '../../lib/observable.ts'
-import { speechFailureText, SpeechReport, type SpeechDownload } from '../call/on-device-speech.ts'
+import { downloadLabel, speechFailureText, SpeechReport, type SpeechDownload } from '../call/on-device-speech.ts'
 import type { VoiceProvider } from '../settings/voice-settings.ts'
 import { inOrder, joinDictated, MIN_SAMPLES, pieces } from './dictation-pieces.ts'
 import { trNow } from '../../lib/tr-now.ts'
@@ -105,6 +105,11 @@ export class Dictation extends Observable {
   /** On-device speech here, or a host to transcribe with a provider. */
   get available() {
     return this.platform.speech !== null || this.platform.host
+  }
+
+  /** The recording pill's words while `downloading`. */
+  get downloadLabel() {
+    return this.download && downloadLabel(this.download)
   }
 
   /** Listening, or stopped and waiting for the last words. */

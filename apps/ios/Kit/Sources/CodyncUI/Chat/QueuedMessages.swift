@@ -10,6 +10,7 @@ struct QueuedMessages: View {
     @Environment(\.workThread) private var thread
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private static let verticalPadding: CGFloat = 2
     private enum QueueEnd { case fits, more, end }
     @State private var queueEnd = QueueEnd.fits
 
@@ -39,12 +40,13 @@ struct QueuedMessages: View {
                             row(entry).id(entry.id).transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, Self.verticalPadding)
                 }
                 .onScrollGeometryChange(for: QueueEnd.self) { geometry in
                     let height = geometry.contentSize.height
                     guard height > geometry.containerSize.height + 1 else { return .fits }
-                    return geometry.visibleRect.maxY < height - 1 ? .more : .end
+                    // scrollTo anchors the row itself, leaving the stack’s bottom padding below it.
+                    return geometry.visibleRect.maxY < height - Self.verticalPadding - 1 ? .more : .end
                 } action: { _, now in
                     queueEnd = now
                 }

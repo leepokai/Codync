@@ -3,7 +3,7 @@ description: Read when Android e2e or iOS e2e fails, or to know which pull reque
 ---
 # Phones in CI
 
-Two workflows run the phones' end-to-end tests: `.github/workflows/android-e2e.yml` on Linux for Android, `.github/workflows/ios-e2e.yml` on macOS for the iPhone.
+Two workflows run the phones' end-to-end tests: `.github/workflows/android-e2e.yml` on Linux for Android, `.github/workflows/ios-e2e.yml` on macOS for the iPhone. A shard where a flow failed, even one that then passed on its retry, keeps Maestro's folders, with the screen at each failure, for 14 days (artifacts `android-e2e-shard-<n>`, `ios-e2e-shard-<n>`): look there before fixing a flaky flow.
 
 | When | Android emulator (Linux, for KVM) | iPhone (macOS) |
 | --- | --- | --- |

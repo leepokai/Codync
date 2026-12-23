@@ -228,6 +228,7 @@
     "event:entry(permission).entry.botId": "string",
     "event:entry(permission).entry.createdAt": "number",
     "event:entry(permission).entry.data": "object",
+    "event:entry(permission).entry.data.arguments": "object",
     "event:entry(permission).entry.data.author": "string",
     "event:entry(permission).entry.data.command": "string",
     "event:entry(permission).entry.data.cwd": "string",

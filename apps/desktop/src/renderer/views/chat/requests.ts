@@ -99,6 +99,17 @@ export function settledAs(e: Entry): string | null {
   return `${e.data.status}${again}:${chosen?.kind ?? ''}${name ? `:${name}` : ''}`
 }
 
+/** The longest title the notch island shows on its one line. */
+const ISLAND_LINE = 56
+
+/** Whether a request says more than its title on one short line does: a longer command, a file's change, arguments. */
+export function saysMore(d: EntryData): boolean {
+  const title = d.tool?.title ?? d.title ?? ''
+  const lines = [title, d.command ?? ''].some((text) => text.length > ISLAND_LINE || text.includes('\n'))
+  const other = !!d.command && d.command.trim() !== requestName(title).name
+  return lines || other || !!d.diffs?.length || paramRows(d.arguments ?? d.input) !== null || requestDetail(d.detail) !== null
+}
+
 /**
  * The symbol of a request, so one tells from the next down a chat: by the tool's kind, and for a tool of no kind (an MCP
  * server's) by the verb its name starts with.
@@ -125,6 +136,19 @@ export function requestParams(detail: string | null): [string, string][] | null 
   } catch {
     return null
   }
+}
+
+/**
+ * What a request says beside its command and changes: its arguments as rows, then those its own text adds (each once),
+ * and that text as it is when it is no JSON object.
+ */
+export function requestSays(d: EntryData): { params: [string, string][] | null; text: string | null } {
+  const detail = requestDetail(d.detail)
+  const own = requestParams(detail)
+  const rows = paramRows(d.arguments ?? d.input) ?? []
+  const added = (own ?? []).filter(([name, value]) => !rows.some(([n, v]) => n === name && v === value))
+  const params = [...rows, ...added]
+  return { params: params.length ? params : null, text: own ? null : detail }
 }
 
 /** An object's fields as name and value rows, or `null` for anything else or an empty one. */

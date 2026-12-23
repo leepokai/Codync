@@ -3,8 +3,7 @@
 # finding it in the list; then a webhook routine's URL and key rows. The phone must already be signed in and paired with
 # the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the iPhone
 # gets Italian from its launch arguments, Android from its launch intent's `appLanguage` extra (both for that launch only):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags routines \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+#   node tools/maestro-run.mjs --flows routines.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
   - routines

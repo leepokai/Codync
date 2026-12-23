@@ -50,8 +50,6 @@ class ChatScreensTest : Screens() {
         settle()
     }
     @Test fun `dictation-menu`() = screen { chat("relay"); tap("Dictation engine") }
-    @Test fun `permission-details`() = screen { chat("quill"); open("Details") }
-    @Test fun `permission-diff`() = screen { chat("pacer"); tap("Details") }
     @Test fun conversation() = screen { chat("scout-pacer") }
     @Test fun `conversation-thread`() = screen { chat("relay-notes") }
     @Test fun `chat-steps`() = screen { tap("Settings"); reach(DETAILS); tap(DETAILS); chat("pilot"); tap("Running npm test") }

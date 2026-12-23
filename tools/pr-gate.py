@@ -38,8 +38,8 @@ evidence): there is no deferring it. `unhandled` lists what's left, the worst fi
 --watch waits without waking the agent (docs/guides/clean-code.md#waiting-for-ci): it re-checks when a pull request event
 arrives (`gh event listen`; every 30 s instead when that preview feature fails) and every 5 minutes regardless (a reply,
 a resolved thread or a Greptile score edit sends no event), retries a failed GitHub call itself, and prints one line
-only once the gate settles, the head moves, fork runs need an approval or --budget SECONDS (480: a foreground shell
-call's 10 minutes, with room for the last check and the logs) run out; that line's `rerun=` is the exact command to run again on
+only once the gate settles, the head moves, fork runs need an approval or --budget SECONDS (240: a workflow
+step's prompt cache lives 5 minutes) run out; that line's `rerun=` is the exact command to run again on
 exit 2 or 3 (a wrong command line exits 64). --hold SECONDS waits at most that long, and keeps a settled verdict back until a pull
 request event (a reviewer answering a reply). The full state goes
 to gate-<pr>.json in a temp folder of this user's (codync-gate-<uid>), each failing job's log tail (its last 60 lines, 4 KB at most) to a file beside it.
@@ -114,7 +114,7 @@ SENSITIVE = (
     "tools/hooks/*", "osv-scanner.toml", "*.entitlements", "apps/desktop/resources/entitlements*",
     # The merge gate and security tooling.
     "tools/pr-gate*", "tools/commit-msg*", "tools/release-gate*", "tools/release-deploy*", "tools/pr-validation*", "tools/pr-security-scan*", "tools/pr-outside-files*",
-    "tools/security-scan*", "tools/semgrep/*", ".semgrepignore", ".gitleaks.toml",
+    "tools/security-scan*", "tools/*swift-plugins*", "tools/semgrep/*", ".semgrepignore", ".gitleaks.toml",
     "tools/untrusted-vm*", "tools/post-comment*", "tools/pr-prove*", "tools/temp-home*", "tools/review-issue-pr/*", "docs/guides/security-check.md", "docs/guides/issue-pr-review.md",
     "SECURITY.md",
     # Secrets.
@@ -138,6 +138,9 @@ SENSITIVE = (
 # accounts may have no usable token (docs/guides/after-code-change.md#the-reviewers). Its `post` job isn't one: a
 # review that answered but whose findings weren't posted still fails.
 ADVISORY = {("Claude review", "review")}
+# Workflows that check a pull request's title and description, which change with no push: each run answers for the text
+# its event carried (a rerun too), so on one head the newest run's answer is the one that counts (superseded()).
+READS_TEXT = {"PR validation"}
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 # (workflow, job) of the checks a release needs beyond dev's: the iPhone's macOS checks (kit.yml and ios-e2e.yml run only
 # on pull requests into main, docs/guides/test-stack.md#phones-in-ci) and the upstream agent check with every agent,
@@ -178,7 +181,7 @@ REVIEWED = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-f]
 
 # --watch (watch()): how long one call may wait, how often it re-checks with and without events, how long it lets a
 # burst of events (several check suites ending together) settle, and the cap on each failing job's log tail.
-BUDGET = 480
+BUDGET = 240
 # A gh call that hangs is a failed call: retried, never a silent stall.
 GH_TIMEOUT = 60
 # Exit code of a wrong command line, apart from every gate verdict.
@@ -192,9 +195,10 @@ AFTER_ERROR = 5
 # Where the details and log tails go: a folder of this user's, never the working directory, which may be an outside
 # contributor's worktree whose files (a committed `.codync` symlink) would steer the writes off it.
 DETAILS = pathlib.Path(tempfile.gettempdir()) / f"codync-gate-{getattr(os, 'getuid', lambda: 'user')()}"
-# Seconds past the budget the last check and the failed jobs' logs may take, all together: the budget plus this stays
-# inside a foreground shell call's 10 minutes, and the verdict is printed even when they run out.
-LOG_ROOM = 60
+# Seconds past the budget the last check and the failed jobs' logs may take, all together: the budget plus this ends
+# 15 s before the 5 minutes a foreground shell call gets, so the verdict is printed even when they run out (a gh call
+# that hangs lasts until STOP; with no time between them the shell call ended first, with no line at all).
+LOG_ROOM = 45
 # When set (time.monotonic()), no gh call runs past it: watch() sets it to its budget's end plus LOG_ROOM.
 STOP = None
 EVENTS = ("com.github.pull_request.review.submitted.v1", "com.github.pull_request.state.changed.v1",
@@ -419,18 +423,20 @@ def run_id(check):
 
 
 def superseded(check, rollup, succeeded):
-    """Whether a cancelled check run was replaced: the same job of the same workflow succeeded on this head in a newer
+    """Whether a failed check run was replaced: the same job of the same workflow succeeded on this head in a newer
     run, and after it was cancelled. Two events at once (a pull request opened, then edited) start two runs, the workflow's
     `concurrency` cancels the first, and the rollup keeps both. A job the newer run skipped counts too when that whole run
     succeeded (`succeeded`: the ids of the runs that did): alone, a skipped job holds nothing (`proven` beside a
-    `Prove: N/A`, #1043). Only a cancelled run is ever left out: a failure holds whatever came after it."""
-    run = run_id(check)
-    if check.get("conclusion") != "CANCELLED" or not run:
+    `Prove: N/A`, #1043). Only a cancelled run is ever left out: a failure holds whatever came after it. Except in a
+    READS_TEXT workflow, where an older run checked a text since edited: however it ended and whenever (rerun, it reads
+    the old text again, #1478), it is left out for the newer one."""
+    run, text = run_id(check), check.get("workflowName") in READS_TEXT
+    if not run or not (text or check.get("conclusion") == "CANCELLED"):
         return False
     return any(c.get("__typename") == "CheckRun"
                and (c.get("conclusion") == "SUCCESS" or (c.get("conclusion") == "SKIPPED" and run_id(c) in succeeded))
                and (c.get("workflowName"), c.get("name")) == (check.get("workflowName"), check.get("name"))
-               and run_id(c) > run and (c.get("completedAt") or "") >= (check.get("completedAt") or "~")
+               and run_id(c) > run and (text or (c.get("completedAt") or "") >= (check.get("completedAt") or "~"))
                for c in rollup)
 
 

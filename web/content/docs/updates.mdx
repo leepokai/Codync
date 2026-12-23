@@ -20,17 +20,39 @@ Both offer the same controls:
 
 While a release is available, an **Update** button also appears in the chat window's sidebar. One click downloads it (a ring shows the progress, and Codync stays usable) and restarts into it.
 
-A finished download never quits the app by itself. Automatic installation waits until no Codync window is in front, you haven't used the keyboard or mouse for ten minutes, and no bot is working. A downloaded update also installs when you quit Codync. On macOS and Windows, quitting the app also stops its bundled host ([Quitting Codync stops it](/docs/troubleshooting#quitting-codync-stops-it)).
+A finished download never quits the app by itself. Automatic installation waits until no Codync window is in front, you haven't used the keyboard or mouse for ten minutes, and the restart would interrupt no bot ([what an update waits for](#what-an-update-waits-for)). A downloaded update also installs when you quit Codync. On macOS and Windows, quitting the app also stops its bundled host ([Quitting Codync stops it](/docs/troubleshooting#quitting-codync-stops-it)).
 
-The exception is **Update now** chosen for this computer on another device (see [below](#when-the-phone-and-computer-versions-dont-match)): the app then downloads the release, even with automatic download off, and restarts into it in the background as soon as no bot is working, without waiting for you to step away.
+The exception is **Update now** chosen for this computer on another device (see [below](#when-the-phone-and-computer-versions-dont-match)): the app then downloads the release, even with automatic download off, and restarts into it in the background as soon as that interrupts no bot, without waiting for you to step away.
 
 On macOS and Windows, updating the app also updates this computer's host: the app stops the host, installs, and starts the new one. If you installed the Mac app with Homebrew, it still updates itself this way.
+
+## What an update waits for
+
+On macOS and Linux, a bot's agent keeps running while Codync restarts: a bot that's working keeps working, and the new version carries on with its reply. An update doesn't wait for it.
+
+It waits only for work the restart would interrupt:
+
+- A reply in a [group chat](/docs/groups), or to a bot on [another computer](/docs/teamwork#bots-on-your-other-computers).
+- A step of a [workflow](/docs/workflows).
+- A [plan thread](/docs/conversations#plan-threads) that's working.
+- A thread that waits for your answer or for a sign-in. One that waits for a usage limit to reset holds an update up too, though it would go on afterwards.
+- A reply the agent starts by itself, for example when a command it left running in the background ends.
+- A bot whose [network is limited](/docs/bots#sandbox), and on Linux a bot or thread in the **Codync sandbox**, while it works.
+- An install or a sign-in that's running.
+
+On Windows a restart interrupts every bot that's working, so an update waits for all of them.
+
+When you ask for an update meanwhile, Codync says which bot or thread is in the way; try again when it's done. It says that a thread is working even when the thread only waits: answer it, or stop it, to update sooner.
+
+An update doesn't wait for what a bot left running in the background between replies, such as a long command. Where a restart would interrupt the bot's replies, it stops that work too.
+
+On macOS and Windows, **Restart to update** and the sidebar's **Update** button don't wait: you chose the moment, so they restart Codync even when that interrupts such work.
 
 ## The host on its own
 
 On Linux, and on a Mac or server where you installed only `codync-host`, the host updates separately from any app.
 
-- **Installed with the install script** and running as the background service: the host updates itself. It checks once a day while no bot is working, checks that the download is signed, and keeps your data. If the new version doesn't start, it puts the previous one back.
+- **Installed with the install script** and running as the background service: the host updates itself. It checks once a day when an update would interrupt no bot, checks that the download is signed, and keeps your data. If the new version doesn't start, it puts the previous one back.
 - **Installed with Homebrew:** run `brew upgrade leepokai/codync/codync-host`, then `codync-host install`.
 - **Re-running the install script** also upgrades the host and restarts its service.
 
@@ -43,11 +65,11 @@ codync-host update --status    # progress of an update
 codync-host update --auto off  # turn automatic updates off (on to turn them back on)
 ```
 
-A manual update won't interrupt a bot that's working unless you add `--force`. On macOS and Linux, a bot's agent keeps running through a host restart: a bot that's working keeps working and the new host carries on with its reply, and an idle bot keeps what it started in the background (a long command, a dev server). If the host doesn't come back, the agent stops about 10 minutes later. On Windows, interrupted bots pick up their sessions again. In the terminal UI, press `^k` and choose **Check for updates**.
+A manual update won't interrupt a bot's work unless you add `--force`: it waits up to a minute for the work [an update waits for](#what-an-update-waits-for), then gives up, and `codync-host update --status` says so. On macOS and Linux, a bot's agent keeps running through a host restart, so an idle bot keeps what it started in the background too (a long command, a dev server), unless [a restart would interrupt that bot](#what-an-update-waits-for). If the host doesn't come back, the agent stops about 10 minutes later. On Windows, interrupted bots pick up their sessions again. In the terminal UI, press `^k` and choose **Check for updates**.
 
 ## A computer's version and its update
 
-On the iPhone, tap the filter button at the top right of the Bots tab, choose **Manage computers**, and look at **Codync** at the bottom of the computer's card. It shows the version that computer runs, and says **Up to date** or which newer version is available. On a Mac or Linux computer that runs Codync 2.56.0 or later it also says **Bots and threads won't be interrupted**: the update waits for a bot that's working, and a bot that starts working while the computer restarts keeps going. Tap **Update** to have the computer download it and restart into it, usually within a few minutes; the row says it's updating until the computer is back. While it restarts, the computer reads **Updating…** instead of offline, and its card doesn't ask for access. It's the same update as **Update now** on the notice [below](#when-the-phone-and-computer-versions-dont-match), with the same rules: a computer doesn't update while a bot is working on it, and a Mac or Windows computer updates this way while the Codync app is open on it. When the computer can't be updated from your phone, the row says how to do it there.
+On the iPhone, tap the filter button at the top right of the Bots tab, choose **Manage computers**, and look at **Codync** at the bottom of the computer's card. It shows the version that computer runs, and says **Up to date** or which newer version is available. On a Mac or Linux computer that runs Codync 2.56.0 or later it also says **Bots and threads won't be interrupted**: a bot that's working keeps going while the computer restarts, and the update waits for the few kinds of work that wouldn't ([what an update waits for](#what-an-update-waits-for)). Tap **Update** to have the computer download it and restart into it, usually within a few minutes; the row says it's updating until the computer is back. While it restarts, the computer reads **Updating…** instead of offline, and its card doesn't ask for access. It's the same update as **Update now** on the notice [below](#when-the-phone-and-computer-versions-dont-match), with the same rules: a computer doesn't update while that would interrupt a bot, and a Mac or Windows computer updates this way while the Codync app is open on it. When the computer can't be updated from your phone, the row says how to do it there.
 
 A Windows computer shows only its version there, with **Update** only when this app needs a newer Codync; otherwise it updates with its desktop app. A host installed with Homebrew also shows only its version: update it with `brew` ([above](#the-host-on-its-own)).
 
@@ -70,7 +92,7 @@ Each side knows the oldest version of the other side it still works with. When o
 | Notice | What to do |
 | --- | --- |
 | **Update this app** | The app you're using is too old for that computer. On the iPhone, **Update Codync** opens the App Store; if the version you need is still in App Store review, the button stays greyed out until it's available. In the desktop app, use the update button on the notice. |
-| **Update Codync on** and the computer's name | The computer's host is too old for this app. Choose **Update now** on the notice: the computer downloads the new version and restarts into it, usually within a few minutes, and the notice goes away once it's back. A computer doesn't update while a bot is working on it; the notice then says so, and you can try again when the bot is done. A Mac or Windows computer updates this way while the Codync app is open on it. When the computer can't be updated from another device (the app isn't open there, or its Codync is older), the notice says how to do it there: on a Mac, open Codync and check for updates; on Linux, run `codync-host update`. |
+| **Update Codync on** and the computer's name | The computer's host is too old for this app. Choose **Update now** on the notice: the computer downloads the new version and restarts into it, usually within a few minutes, and the notice goes away once it's back. A computer doesn't update while that would interrupt a bot; the notice then says which one, and you can try again when it's done. A Mac or Windows computer updates this way while the Codync app is open on it. When the computer can't be updated from another device (the app isn't open there, or its Codync is older), the notice says how to do it there: on a Mac, open Codync and check for updates; on Linux, run `codync-host update`. |
 | **Your cloud computer didn't update** | The cloud computer still hasn't updated itself after about 10 minutes with the app open, and its status reads **Needs update**. The app keeps trying. If it stays like this, use **Report an issue** in Settings. |
 
 In the terminal UI, the status line shows **needs update** with the reason, and sending is blocked until you update.

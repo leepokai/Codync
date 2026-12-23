@@ -4,6 +4,7 @@ import contextlib
 import datetime
 import importlib.util
 import io
+import json
 import pathlib
 import sys
 import urllib.error
@@ -129,6 +130,37 @@ assert pins.mismatches(swift, {}, {"apps/project.yml"}) == []
 gone = pins.mismatches(yml + swift, None, used)
 assert len(gone) == 1 and "is missing" in gone[0][1], gone
 assert pins.mismatches(swift, None, {"apps/project.yml"}) == []
+
+# A reviewed plugin (tools/swift-plugins.json) is the one Package.resolved builds: its package at the same commit.
+OLD, NEW = "a" * 40, "b" * 40
+
+
+def reviewed(**changes):
+    return {"packageIdentity": "term", "targetName": "InfoPlugin", "version": "1.0.0", "fingerprint": OLD,
+            "review": "Reads its own checkout.", **changes}
+
+
+def plugin_problems(plugins, version="1.0.0", revision=OLD):
+    resolved = {"pins": [{"identity": "term", "location": "https://github.com/a/Term.git",
+                          "state": {"version": version, "revision": revision}},
+                         {"identity": "plain", "location": "https://github.com/a/plain", "state": {"revision": NEW}}]}
+    text = plugins if isinstance(plugins, str) else json.dumps(plugins, indent=2)
+    return pins.plugin_problems(text, json.dumps(resolved))
+
+
+assert plugin_problems([reviewed()]) == []
+# Packages without a listed plugin pass with nothing to do, whatever moves.
+assert plugin_problems([]) == []
+# Any other commit of the package needs a new look, with a moved tag and with an unchanged plugin too.
+for version in ("1.1.0", "1.0.0"):
+    (line, moved), = plugin_problems([reviewed()], version, NEW)
+    assert line == 6 and f"https://github.com/a/Term/compare/{OLD}...{NEW}" in moved and "read what the plugin runs" in moved, moved
+assert len(plugin_problems([reviewed(version="0.9.0")])) == 1
+assert "take its plugin InfoPlugin out" in plugin_problems([reviewed(packageIdentity="gone")])[0][1]
+assert "listed twice" in plugin_problems([reviewed(), reviewed()])[0][1]
+# A list that can't be read, or an entry that doesn't say what was reviewed, fails.
+for broken in ("", "{", "{}x", '["x"]', [{"packageIdentity": "term"}], [reviewed(review="")]):
+    assert len(plugin_problems(broken)) == 1, broken
 
 NOW = datetime.datetime(2026, 12, 17, 15, 0, tzinfo=datetime.UTC)
 

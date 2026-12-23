@@ -134,8 +134,8 @@ struct HealthQuery {
     app: bool,
 }
 
-/// `GET /health`, open to the network. Where the binary lives (a path with the user's name) and whether
-/// a turn is running are for this computer's updater and desktop app only.
+/// `GET /health`, open to the network. Where the binary lives (a path with the user's name) and whether a restart would
+/// cut work off (`busy`) are for this computer's updater and desktop app only.
 async fn health(
     State(hub): State<Arc<Hub>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -155,7 +155,7 @@ async fn health(
         let binary = crate::service::binary_identity();
         health["binaryPath"] = json!(binary.map(|(path, _)| path));
         health["binaryHash"] = json!(binary.map(|(_, hash)| hash));
-        health["busy"] = hub.busy().into();
+        health["busy"] = hub.cut_off().is_some().into();
         health["updateRequested"] = crate::update::app_requested().into();
     }
     Json(health)

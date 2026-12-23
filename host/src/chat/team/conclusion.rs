@@ -380,7 +380,7 @@ fn settle(hub: &Hub, talk: &BotConfig, read: Option<i64>) {
         return;
     }
     // Ahead of the report of a thread that works on, only what the bot's chat submitted: the thread has its answers.
-    let ahead = !any_waiting(hub, talk, |said, _| said.report) && thread_works(hub, talk, false);
+    let ahead = !any_waiting(hub, talk, |said, _| said.report) && thread_works(hub, talk);
     let members: Vec<String> = talk.members.iter().filter(|m| !ahead || !is_thread(hub, m)).cloned().collect();
     let guard = hub.unsettled.locked();
     if hub.store.last_seq(group) == newest {
@@ -395,12 +395,11 @@ fn any_waiting(hub: &Hub, talk: &BotConfig, is: impl Fn(&Said, &str) -> bool) ->
 
 /// Whether the thread of `talk`, a bot's conversation with its own thread, keeps it open by its work
 /// (`work::holds_conclusion`). A thread that only talked to another bot or thread is done with it once answered.
-/// `ready`: something waits there that goes home all the same.
-fn thread_works(hub: &Hub, talk: &BotConfig, ready: bool) -> bool {
+fn thread_works(hub: &Hub, talk: &BotConfig) -> bool {
     conversation::own_work(hub, talk)
         && talk.members.iter().any(|member| {
             hub.store.bot(member).ok().flatten().is_some_and(|row| {
-                row.config.in_box() && work::holds_conclusion(&hub.store, &row.config, turn_runs(hub, member), ready)
+                row.config.in_box() && work::holds_conclusion(&hub.store, &row.config, turn_runs(hub, member))
             })
         })
 }
@@ -556,11 +555,11 @@ fn lost(hub: &Hub, talk: &BotConfig, why: Lost) {
 fn settled(hub: &Hub, talk: &BotConfig) -> bool {
     let open = |member: &str| hub.team.open_for(member).into_iter().any(|r| r.conversation == talk.id);
     // A bot's own thread is its side itself: their conversation is that thread's task, which moves on while it works,
-    // whatever it asked meanwhile. Its report goes home as it comes, and so does what the bot's side submitted for its
-    // chat: the report can be hours away.
+    // whatever it asked meanwhile. A report in hand goes home all the same, as it ends what the thread was handed, and
+    // so does what the bot's side submitted for its chat: the report can be hours away.
     let ready = any_waiting(hub, talk, |said, side| said.report || said.submitted() && !is_thread(hub, side));
     hub.store.waiting_cards(&talk.id).is_ok_and(|cards| cards.is_empty())
-        && !thread_works(hub, talk, ready)
+        && (ready || !thread_works(hub, talk))
         && talk
             .members
             .iter()

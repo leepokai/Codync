@@ -3356,8 +3356,7 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
 /// The texts of the conclusions `bot`'s chat shows, oldest first.
 async fn conclusions(host: &Host, bot: &str) -> Vec<String> {
     let chat = history(host, bot).await;
-    let texts = chat.iter().filter_map(|e| e["data"]["conclusion"]["text"].as_str().map(str::to_owned));
-    texts.collect()
+    chat.iter().filter_map(|e| e["data"]["conclusion"]["text"].as_str().map(str::to_owned)).collect()
 }
 
 /// Once `answer` reached the thread of `task`.
@@ -3382,9 +3381,9 @@ async fn what_a_side_submits_reaches_its_chat_while_the_thread_works_on_and_once
     assert_eq!(task(&host, &bot, "Ships", "working").await["id"], working["id"], "the thread still works");
     assert_eq!(conclusions(&host, &bot).await, ["Chat: which branch?"]);
     // The side is told what reaches the user, and the thread how to wait: neither hears the other's.
-    let told = host.log(&bot, "prompts.jsonl");
+    let prompts = host.log(&bot, "prompts.jsonl");
     let told = |tag: &str| {
-        let found = told.iter().filter_map(|p| p["text"].as_str()).find(|t| t.contains(tag));
+        let found = prompts.iter().filter_map(|p| p["text"].as_str()).find(|t| t.contains(tag));
         found.expect("a prompt with it").to_owned()
     };
     let (side, thread) = (told("<thread_question"), told("<task_brief"));

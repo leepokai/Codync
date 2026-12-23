@@ -194,7 +194,7 @@ private fun runMark(entries: List<Entry>): JsonObject? {
                 val bare = command == null && diffs.isEmpty()
                 if (bare) RequestArguments(d)
                 d.text("error")?.let { CodeBox(it) }
-                RequestCaption(entry, hostName, details = !bare && (d.toolParams != null || requestDetail(d.text("detail")) != null))
+                RequestCaption(entry, hostName, details = !bare && (d.toolParams != null || d.requestText != null))
             }
         }
     }
@@ -202,7 +202,7 @@ private fun runMark(entries: List<Entry>): JsonObject? {
 
 @Composable private fun RequestArguments(d: JsonObject) {
     d.toolParams?.let { ParamRows(it) }
-    requestDetail(d.text("detail"))?.let { CodeBox(it) }
+    d.requestText?.let { CodeBox(it) }
 }
 
 /** How a request was answered, when and where; with [details], what else was asked shows under it on demand. */

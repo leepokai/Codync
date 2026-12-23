@@ -255,7 +255,10 @@ pub(super) fn whole_request(app: &App, e: &Entry, b: &Bot, inner: usize) -> Vec<
         let value = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
         wrapped(&format!("{name}: {value}"), t.secondary, "");
     }
-    if let Some(detail) = e.data["detail"].as_str().filter(|d| !d.trim().is_empty()) {
+    // The agent's note is on the card or the line already.
+    let note = e.data["summary"]["text"].as_str().filter(|_| e.data["summary"]["kind"] == "note");
+    let detail = e.data["detail"].as_str().filter(|d| !d.trim().is_empty() && Some(d.trim()) != note);
+    if let Some(detail) = detail {
         wrapped(detail, t.secondary, "");
     }
     lines
@@ -424,6 +427,10 @@ mod tests {
             "tool": {"title": "Tracker · Create issue"}, "input": {"title": "Relay test times out"}}));
         assert!(short.contains("title: Relay test times out"), "{short}");
         assert!(!short.contains("↑"), "a short one shows whole at a glance: {short}");
+
+        let noted = card(json!({"status": "pending", "title": "npm test", "command": "npm test", "options": [],
+            "detail": "Run them all", "summary": {"kind": "note", "text": "Run them all"}}));
+        assert_eq!(noted.matches("Run them all").count(), 1, "the agent's note once: {noted}");
     }
 
     #[test]

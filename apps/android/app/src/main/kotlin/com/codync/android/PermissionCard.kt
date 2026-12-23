@@ -115,7 +115,7 @@ internal val Entry.takesOwnWords: Boolean
             d.text("command")?.takeIf(String::isNotEmpty)?.let { CodeBox(it) }
             for (diff in diffs) DiffView(diff)
             d.toolParams?.let { ParamRows(it) }
-            requestDetail(d.text("detail"))?.let { CodeBox(it) }
+            d.requestText?.let { CodeBox(it) }
             d.requestSummary?.takeIf { it.kind == "note" }?.let {
                 Text(fill(tr("Agent’s note: {note}"), "note" to it.text), style = Type.footnote, color = Palette.secondary)
             }
@@ -163,6 +163,10 @@ internal fun requestDetail(text: String?): String? {
         whole.substringAfter('\n').removeSuffix("```").trim() else whole
     return bare.takeIf { it !in listOf("", "{}", "[]") }
 }
+
+/** What a request's own text says beside the agent's note, which its card or line shows already. */
+internal val JsonObject.requestText: String?
+    get() = requestDetail(text("detail")).takeUnless { text -> requestSummary?.let { it.kind == "note" && it.text == text } == true }
 
 /** The domain a network card asks about and the bot it is for (`network`); null for any other request. */
 internal val JsonObject.networkRequest: Pair<String, String>?

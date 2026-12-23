@@ -10,8 +10,8 @@ import { useTr } from '../../lib/use-language'
 import { trNow } from '../../lib/tr-now.ts'
 import { fill } from '@shared/fill'
 import {
-  STATE_WORDS, grantOptionLabel, isGrantRequest, isNetworkRequest, permissionOptionLabel, requestDetail, requestEnding, requestIcon, requestLine, requestName, requestParams,
-  requestState, runWords, type RequestState,
+  STATE_WORDS, grantOptionLabel, isGrantRequest, isNetworkRequest, permissionOptionLabel, requestEnding, requestIcon, requestLine, requestName, requestParams,
+  requestState, requestText, runWords, type RequestState,
 } from './requests'
 import type { ApprovalRow } from '@shared/analytics'
 import { analytics } from '../../store/analytics'
@@ -71,7 +71,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   const tr = useTr()
   const d = entry.data
   const pending = d.status === 'pending'
-  const detail = requestDetail(d.detail)
+  const detail = requestText(d)
   const options = sortedOptions(d.options ?? [])
   const cwd = d.cwd ? ` · ${d.cwd.split('/').filter(Boolean).pop() ?? d.cwd}` : ''
   // A remote tool runs on the computer it names, not this one.
@@ -309,7 +309,7 @@ function SettledRequest({ entry, hostName, result }: { entry: Entry; hostName: s
   const d = entry.data
   const line = requestLine(d, tr)
   const state = requestState(d)
-  const detail = requestDetail(d.detail)
+  const detail = requestText(d)
   const params = toolParams(d) ?? requestParams(detail)
   const text = detail && !requestParams(detail) ? detail : null
   const diffs = d.diffs ?? []

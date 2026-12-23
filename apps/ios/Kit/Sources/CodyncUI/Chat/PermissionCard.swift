@@ -80,7 +80,7 @@ struct PermissionCard: View {
             if let command = d.command, !command.isEmpty { CodeBox(text: command) }
             ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
             if let params = d.toolParams { ToolParams(params: params) }
-            if let detail = Request.detail(d.detail) { CodeBox(text: detail) }
+            if let detail = Request.text(d) { CodeBox(text: detail) }
             if let note = d.summary, note.kind == "note" {
                 Text(L10n.fill(L10n.tr("Agent’s note: {note}"), ["note": note.text])).font(.footnote).foregroundStyle(Palette.secondary)
             }

@@ -164,7 +164,7 @@ export function saysMore(d: EntryData): boolean {
   const title = d.tool?.title ?? d.title ?? ''
   const lines = [title, d.command ?? ''].some((text) => text.length > ISLAND_LINE || text.includes('\n'))
   const other = !!d.command && d.command.trim() !== requestName(title).name
-  return lines || other || !!d.diffs?.length || paramRows(d.arguments ?? d.input) !== null || requestDetail(d.detail) !== null
+  return lines || other || !!d.diffs?.length || paramRows(d.arguments ?? d.input) !== null || requestText(d) !== null
 }
 
 /**
@@ -183,6 +183,12 @@ export function requestIcon(toolKind?: string, title?: string): string {
 export function requestDetail(text?: string): string | null {
   const bare = (text ?? '').trim().replace(/^```[\w-]*\n([\s\S]*?)\n?```$/, '$1').trim()
   return bare === '' || bare === '{}' || bare === '[]' ? null : bare
+}
+
+/** What a request's own text says beside the agent's note, which its card or line shows already. */
+export function requestText(d: EntryData): string | null {
+  const text = requestDetail(d.detail)
+  return d.summary?.kind === 'note' && d.summary.text === text ? null : text
 }
 
 /** A request's arguments as name and value rows, when its detail is a JSON object; null otherwise. */

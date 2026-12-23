@@ -190,6 +190,12 @@ enum Request {
         return ["", "{}", "[]"].contains(bare) ? nil : bare
     }
 
+    /// What a request's own text says beside the agent's note, which its card or line shows already.
+    static func text(_ d: EntryData) -> String? {
+        let text = detail(d.detail)
+        return d.summary?.kind == "note" && d.summary?.text == text ? nil : text
+    }
+
     /// "<server>-<tool>: <tool>"
     private static func mcpTool(_ title: String) -> (server: String, tool: String)? {
         let t = title.trimmingCharacters(in: .whitespaces)
@@ -301,14 +307,14 @@ struct SettledRequest: View {
 
     @ViewBuilder private var arguments: some View {
         if let params = d.toolParams { ToolParams(params: params) }
-        if let detail = Request.detail(d.detail) { CodeBox(text: detail) }
+        if let detail = Request.text(d) { CodeBox(text: detail) }
     }
 
     private var caption: some View {
         let folder = d.cwd.map { ($0 as NSString).lastPathComponent }
         let words = [Request.ending(d), entry.date.formatted(date: .omitted, time: .shortened), d.remoteComputer ?? hostName, d.thread?.title ?? folder]
             .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
-        let hasMore = !bare && (d.toolParams != nil || Request.detail(d.detail) != nil)
+        let hasMore = !bare && (d.toolParams != nil || Request.text(d) != nil)
         return HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
             Text(verbatim: words).foregroundStyle(Palette.tertiary)
             if hasMore {

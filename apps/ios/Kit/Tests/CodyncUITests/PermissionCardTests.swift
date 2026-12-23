@@ -143,6 +143,15 @@ import Testing
         #expect(words(ran { $0.status = "expired" }, ran { $0.status = "cancelled" }) == [fill("{count} tool requests", 2), fill("{count} cancelled", 1), fill("{count} expired", 1)])
     }
 
+    @Test func aRequestsOwnTextThatIsTheAgentsNoteShowsOnce() {
+        let text = { (detail: String, kind: String) in
+            Request.text(ran { $0.detail = detail; $0.summary = RequestSummary(kind: kind, text: "Run the tests") })
+        }
+        #expect(text("Run the tests", "note") == nil)
+        #expect(text("It needs the network", "note") == "It needs the network")
+        #expect(text("Run the tests", "code") == "Run the tests")
+    }
+
     @Test func aRequestSaysWhatItDidAndStandsOutOnlyWhenItIsntAllowedOnceAndDone() {
         #expect(Request.state(ran()) == nil)
         #expect(Request.state(ran { $0.failed = true }) == .failed)

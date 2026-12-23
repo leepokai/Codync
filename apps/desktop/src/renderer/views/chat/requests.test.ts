@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { Entry, EntryData } from '@shared/models'
 import {
   grantOptionLabel, isGrantRequest, isNetworkRequest, isSettledRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestEnding,
-  requestIcon, requestLine, requestName, requestParams, requestState, runWords, saysMore,
+  requestIcon, requestLine, requestName, requestParams, requestState, requestText, runWords, saysMore,
 } from './requests.ts'
 
 test('an MCP tool reads as its name in words and its server', () => {
@@ -92,6 +92,13 @@ test('a request shows its detail without the fence, and nothing for no arguments
   assert.equal(requestDetail('```json\n{"id": 3}\n```'), '{"id": 3}')
   assert.equal(requestDetail('Not in allowlist: date'), 'Not in allowlist: date')
   assert.equal(requestDetail(undefined), null)
+})
+
+test("a request's own text that is the agent's note shows once", () => {
+  const summary = { kind: 'note', text: 'Run the tests' } as const
+  assert.equal(requestText({ detail: 'Run the tests', summary }), null)
+  assert.equal(requestText({ detail: 'It needs the network', summary }), 'It needs the network')
+  assert.equal(requestText({ detail: 'npm test', summary: { kind: 'code', text: 'npm test' } }), 'npm test')
 })
 
 test("a request's JSON object reads as name and value rows; anything else stays a block", () => {

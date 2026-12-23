@@ -54,12 +54,14 @@ fn file(card: &Value) -> Option<Summary> {
 }
 
 fn note(card: &mut Value) -> Option<Summary> {
-    let arguments = card.get_mut("arguments")?.as_object_mut()?;
-    let key = NOTES
-        .into_iter()
-        .find(|key| arguments.get(*key).and_then(Value::as_str).is_some_and(|words| !words.trim().is_empty()))?;
-    let words = arguments.remove(key)?;
-    Some(Summary::Note(one_line(words.as_str()?)))
+    let said = |part: &str, key: &str| card[part][key].as_str().filter(|words| !words.trim().is_empty()).map(one_line);
+    // Words the request's own text repeats are in `detail` and the step's `input` alone.
+    let (key, words) =
+        NOTES.into_iter().find_map(|key| Some((key, said("arguments", key).or_else(|| said("input", key))?)))?;
+    if let Some(arguments) = card["arguments"].as_object_mut() {
+        arguments.remove(key);
+    }
+    Some(Summary::Note(words))
 }
 
 /// The page or file a call reads.
@@ -162,6 +164,9 @@ mod tests {
         let mut alone = json!({"toolKind": "execute", "command": "ls", "arguments": {"description": "List it"}});
         write(&mut alone);
         assert_eq!(alone["arguments"], json!({}), "set, so no app falls back to the step's input");
+        let repeated = summary(json!({"toolKind": "execute", "command": "ls", "arguments": {}, "detail": "List it",
+            "input": {"description": "List it"}}));
+        assert_eq!(repeated["text"], "List it", "words the request's own text says too");
     }
 
     #[test]

@@ -75,6 +75,14 @@ class PermissionCardTest {
         assertEquals(null, requestDetail(null))
     }
 
+    @Test fun `a request's own text that is the agent's note shows once`() {
+        fun text(detail: String, kind: String) = JsonObject(mapOf("detail" to JsonPrimitive(detail),
+            "summary" to JsonObject(mapOf("kind" to JsonPrimitive(kind), "text" to JsonPrimitive("Run the tests"))))).requestText
+        assertEquals(null, text("Run the tests", "note"))
+        assertEquals("It needs the network", text("It needs the network", "note"))
+        assertEquals("Run the tests", text("Run the tests", "code"))
+    }
+
     @Test fun `a change shows every line, in its color`() {
         val lines = (1..120).joinToString("\n") { "+line $it" } + "\n-gone\n same"
         val patch = coloredPatch(lines + "\n", Color.Green, Color.Red)

@@ -3,7 +3,7 @@
 // the app calling itself 9.0.0 until the next one.
 import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { constants, tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { sandboxName } from '../../apps/desktop/src/shared/dev-sandbox.ts'
@@ -84,7 +84,8 @@ export async function take(root, out, head) {
     release?.()
     rmSync(own, { recursive: true, force: true })
     process.off('SIGINT', end).off('SIGTERM', end)
-    if (signal) process.kill(process.pid, signal)
+    // Ends as one the signal stopped does, but what the caller has to do on `exit` is still done.
+    if (signal) process.exit(128 + constants.signals[signal])
   }
 }
 

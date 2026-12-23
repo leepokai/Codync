@@ -126,7 +126,7 @@ test('a run that is stopped leaves no simulator either', { skip }, async () => {
   assert.ok(existsSync(run.lock), 'no other run drives a phone meanwhile')
   run.child.kill('SIGTERM')
   const { said: _, ...rest } = await run.ended
-  assert.deepEqual(rest, { status: null, signal: 'SIGTERM', simulators: ['WALK'], drawn: true, left: [] })
+  assert.deepEqual(rest, { status: 143, signal: null, simulators: ['WALK'], drawn: true, left: [] })
 })
 
 test('a run waits for the Maestro batch that is going on, and says so', { skip }, async () => {
@@ -144,5 +144,5 @@ test('a run that is stopped while it waits leaves the batch alone', { skip }, as
   await until(() => run.said().includes('wait for it'), { timeout: 60_000 })
   run.child.kill('SIGTERM')
   const { said: _, ...rest } = await run.ended
-  assert.deepEqual(rest, { status: null, signal: 'SIGTERM', simulators: ['WALK', 'OLD'], drawn: false, left: ['the lock'] })
+  assert.deepEqual(rest, { status: 143, signal: null, simulators: ['WALK', 'OLD'], drawn: false, left: ['the lock'] })
 })

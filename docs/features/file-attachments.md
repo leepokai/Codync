@@ -1,6 +1,18 @@
+---
+description: Read before you change how users attach files, or how a bot shares one.
+---
+
 # File attachments
 
-Files travel in both directions: users attach inputs, and bots explicitly share generated outputs.
+Files go both ways: users attach them, and bots share what they made.
+
+## Contents
+
+- [Files from the user](#files-from-the-user)
+- [The camera card](#the-camera-card)
+- [Files from a bot](#files-from-a-bot)
+
+## Files from the user
 
 - Composer: the **+** button at the bottom left of the message box. iPhone and Android: a menu with Camera, Photos
   (sent as JPEG) and Files (plus Paste when the clipboard has an image); desktop: an open panel.

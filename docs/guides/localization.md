@@ -1,3 +1,7 @@
+---
+description: Read before you add or change a text people see, or a language, in any client.
+---
+
 # Interface languages
 
 Each device can choose Follow system, English, Simplified Chinese, Traditional

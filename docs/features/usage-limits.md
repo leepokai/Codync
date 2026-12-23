@@ -165,7 +165,7 @@ host-wide cap of 64 waiting bot requests is gone: only this computer's own bots 
 | Cursor | the saved login, then its dashboard service ([Cursor usage](marketplace.md#cursor-usage)) | a real login |
 | GitHub Copilot | `account.getQuota` on `copilot --headless --stdio` | a real login |
 | Hermes Agent | `hermes usage --json` | source only: this provider had no account reading |
-| Grok Build | the `x.ai/billing` ACP extension (`_x.ai/billing` on 1.0.117) | the 1.0.75 binary's strings; 1.0.117's sign-in refusal on an API key in the [upstream check](../guides/test-stack.md#upstream-agents); no login |
+| Grok Build | the `x.ai/billing` ACP extension (`_x.ai/billing` on 1.0.117) | the 1.0.75 binary's strings; 1.0.117's sign-in refusal on an API key in the [upstream check](../guides/test-stack/upstream-agents.md); no login |
 | Auggie | `auggie account status --json` | the 0.36.0 source; no login |
 | Kilo | `kilo profile --json`, the dollar balance as a note | the 7.8.18 source; no login |
 | Amp, Junie, Kimi Code, Kiro CLI, Mistral Vibe, oh-my-pi, OpenCode | their own commands, logs or files (each reader's header) | as each says |

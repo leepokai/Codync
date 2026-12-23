@@ -411,6 +411,61 @@ mod tests {
         }
     }
 
+    /// Whether `quote` has one of `spelled`, its number whole: "1,024 tokens" and "a 5-minute TTL" have "1024" and
+    /// "5 minute", and "15 minutes" hasn't the latter.
+    fn says(quote: &str, spelled: &[String]) -> bool {
+        let quote = quote.to_lowercase().replace(',', "").replace('-', " ");
+        let more = |c: char| c.is_ascii_digit() || c == '.';
+        spelled.iter().flat_map(|words| quote.match_indices(words.as_str())).any(|(at, words)| {
+            !quote[..at].ends_with(more) && !quote[at + words.len()..].starts_with(|c: char| c.is_ascii_digit())
+        })
+    }
+
+    /// How a page may write a time: "30 minutes", "30m", "five-minute", "24 hours", "one hour".
+    fn time(minutes: u32) -> Vec<String> {
+        let (n, unit) = if minutes.is_multiple_of(60) { (minutes / 60, "hour") } else { (minutes, "minute") };
+        let in_words = ["zero", "one", "two", "three", "four", "five"].get(n as usize).map(|n| format!("{n} {unit}"));
+        [format!("{n} {unit}"), format!("{n}{}", &unit[..1])].into_iter().chain(in_words).collect()
+    }
+
+    /// Only a quote shows whoever reads the file next that a number is the provider's: one no page states is null.
+    #[test]
+    fn every_number_stands_in_the_words_quoted_for_it() {
+        let mut unquoted = Vec::new();
+        for c in file().caches {
+            // A time that was measured is told in `note`.
+            let stated = c.evidence == Evidence::Documented;
+            // Writing at the input's own price has no number: the page says that it costs nothing more.
+            let write = |p: EntryPrice| match p.write {
+                1.0 => vec!["no separate cache write charge".to_owned()],
+                times => vec![format!("{times}x"), format!("{times} times")],
+            };
+            let numbers = [
+                ("atLeastMinutes", c.at_least_minutes.filter(|_| stated).map(time)),
+                ("atMostMinutes", c.at_most_minutes.filter(|_| stated).map(time)),
+                ("minTokens", c.min_tokens.map(|n| vec![n.to_string()])),
+                ("price.write", c.price.filter(|p| p.documented_write).map(write)),
+            ];
+            for (field, spelled) in numbers.into_iter().filter_map(|(field, spelled)| Some((field, spelled?))) {
+                if !c.sources.iter().any(|s| says(&s.quote, &spelled)) {
+                    unquoted.push(format!("{} {field}: {}", c.id, spelled.join(" / ")));
+                }
+            }
+        }
+        let missing = unquoted.join("\n");
+        assert!(unquoted.is_empty(), "add the page's words to `sources`, or write null, for\n{missing}");
+    }
+
+    #[test]
+    fn a_number_is_read_whole() {
+        let has = |quote: &str, n: &str| says(quote, &[n.to_owned()]);
+        assert!(has("A minimum of 1,024 tokens in length.", "1024") && has("range from 512 to 4,096 tokens", "512"));
+        assert!(!has("at least 1512 tokens", "512") && !has("5120 tokens", "512") && !has("1.512 tokens", "512"));
+        let kept = |quote: &str, minutes: u32| says(quote, &time(minutes));
+        assert!(kept("the default 5-minute caching", 5) && kept("a five-minute lifetime", 5) && !kept("15 minutes", 5));
+        assert!(kept("within one hour", 60) && kept("the 24-hour expiration", 1440) && kept("The default is 30m;", 30));
+    }
+
     /// Lists them too, for whoever checked the facts again: `cargo test -p codync-mem recommended_time -- --nocapture`.
     #[test]
     fn every_cache_has_a_recommended_time_and_size() {

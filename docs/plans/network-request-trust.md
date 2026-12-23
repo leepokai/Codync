@@ -1,3 +1,7 @@
+---
+description: Read before you add protection to requests from other computers. What is left after the `auto` and `ask` levels.
+---
+
 # Requests from other computers: what's left
 
 Status (2026-11-15): the levels are built. A network rule is `allow`, `auto`, `ask` or `deny`, and `auto` and `ask`

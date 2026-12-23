@@ -1,3 +1,7 @@
+---
+description: Read when a bot on oh-my-pi misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # oh-my-pi
 
 Rules: [README](README.md).

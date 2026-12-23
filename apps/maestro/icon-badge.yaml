@@ -5,8 +5,7 @@
 # must already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes)
 # with no other card waiting there, so run it apart from `welcome`, whose clearState undoes that; the flow makes its own
 # bots on the stand-in Devin, which only a `--cdp` sandbox has:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags badge \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+#   node tools/maestro-run.mjs --flows icon-badge.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
   - badge
@@ -81,6 +80,9 @@ onFlowComplete:
       - launchApp:
           appId: com.pokai.Codync.ios.dev
           stopApp: false
+      - extendedWaitUntil:
+          visible: ${output.bots[0].name}
+          timeout: 60000
       - tapOn: ${output.bots[0].name}
       # Its chat is open on the card (the turn waits on it, so the composer queues).
       - extendedWaitUntil:

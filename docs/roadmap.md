@@ -1,3 +1,7 @@
+---
+description: Read before you choose what to build next, or when you ask whether something fits the product's direction.
+---
+
 # Roadmap
 
 Direction agreed with the owner: **personal agent first, multiplayer AI later**, 2026-11-13. Reviewed 2026-12-04:
@@ -9,6 +13,12 @@ Detailed plans live in [plans/](plans/); current behavior lives in [features/](f
 Move completed plans to [archive/](archive/README.md) and update corresponding feature docs.
 Each stage and track below lists what has landed since the last review (with the feature page that describes it),
 what is in progress and what is next.
+
+## Contents
+
+- [Product stages](#product-stages)
+- [Four continuous technical tracks](#four-continuous-technical-tracks)
+- [Maintenance and execution](#maintenance-and-execution)
 
 ## Product stages
 

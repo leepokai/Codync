@@ -2,8 +2,7 @@
 # opening the row under it, a swipe over the rows scrolls and moves nothing, and Remove fallback in a row's panel removes
 # that step. Maestro's swipe moves at once, so it can't hold and then drag: that part is checked with XCUITest's
 # press(forDuration:thenDragTo:) on the iPhone. Needs a phone signed in and paired with the host, as fallback-edit.yaml says:
-#   maestro --device "<simulator udid>" test --include-tags fallback-reorder \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+#   node tools/maestro-run.mjs --flows fallback-reorder.yaml --phones ios
 appId: com.pokai.Codync.ios.dev
 tags:
   - fallbacks
@@ -15,20 +14,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: fallback-reorder.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"

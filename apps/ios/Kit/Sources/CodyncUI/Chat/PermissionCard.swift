@@ -139,10 +139,7 @@ struct PermissionCard: View {
 
             buttons
         }
-        .padding(Space.s16)
-        .frame(maxWidth: 420, alignment: .leading)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
-        .padding(.trailing, Space.s40)
+        .askingCard()
     }
 
     /// The card draws a labeled tool's arguments in place of the request's raw detail.

@@ -33,10 +33,11 @@ tags:
     centerElement: true
     timeout: 60000
 - tapOn: "Kilo"
-# The step's button, after its title (which reads "Install" too).
+# The step's button, beside its title (which reads "Install" too). It reads "Details" when an earlier run left the
+# install failed, and stands higher than the title then, so not by its place in the order.
 - tapOn:
     text: "Install|Details|Show"
-    index: 1
+    rightOf: "Install"
 - extendedWaitUntil:
     visible: "Couldn't install"
     timeout: 60000

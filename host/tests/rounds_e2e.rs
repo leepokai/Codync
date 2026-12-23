@@ -274,7 +274,7 @@ async fn stop_ends_a_round_and_the_work_it_handed_out_goes_on() {
     assert_eq!(finals(&host, &lead).await, ["Message queued", "Relayed: failed"], "nobody asks for it any more");
 }
 
-/// What [`a_host_that_dies_at_any_step_leaves_every_question_answered`] waits for: `chat` says `answer`.
+/// What [`every_question_is_answered_after`] waits for: `chat` says `answer`.
 struct Awaits {
     chat: String,
     answer: &'static str,
@@ -345,28 +345,39 @@ async fn at_every_step(host: &Host) -> Vec<Awaits> {
 
 /// The host stops or crashes with talks in every step: a turn goes on (taken over with its agent, or resumed once), what
 /// hadn't begun is asked again, an answer or conclusion nobody read is brought again, and each is heard once.
-#[tokio::test]
-async fn a_host_that_dies_at_any_step_leaves_every_question_answered() {
-    // Windows has no shim (docs/architecture/agent-shim.md): its agent always ends with the host.
-    let cases: &[(&str, bool)] =
-        if cfg!(windows) { &[("off", false)] } else { &[("off", false), ("on", false), ("on", true)] };
-    for &(shims, crash) in cases {
-        let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new(shims))]).await;
-        let awaits = at_every_step(&host).await;
-        if crash {
-            host.crash();
-        }
-        host.restart(|_| {}).await;
-        for bot in awaits.iter().flat_map(|a| &a.holding) {
-            release(&host, bot);
-        }
-        for Awaits { chat, answer, .. } in &awaits {
-            hears(&host, chat, answer).await;
-        }
-        all_settled(&host).await;
-        for Awaits { chat, answer, .. } in &awaits {
-            let said = finals(&host, chat).await;
-            assert_eq!(said.iter().filter(|s| s == answer).count(), 1, "shims {shims}, crash {crash}: {said:?}");
-        }
+async fn every_question_is_answered_after(shims: &str, crash: bool) {
+    let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new(shims))]).await;
+    let awaits = at_every_step(&host).await;
+    if crash {
+        host.crash();
     }
+    host.restart(|_| {}).await;
+    for bot in awaits.iter().flat_map(|a| &a.holding) {
+        release(&host, bot);
+    }
+    for Awaits { chat, answer, .. } in &awaits {
+        hears(&host, chat, answer).await;
+    }
+    all_settled(&host).await;
+    for Awaits { chat, answer, .. } in &awaits {
+        let said = finals(&host, chat).await;
+        assert_eq!(said.iter().filter(|s| s == answer).count(), 1, "{said:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_host_that_stops_with_its_agents_leaves_every_question_answered() {
+    every_question_is_answered_after("off", false).await;
+}
+
+#[cfg(unix)] // Windows has no shim (docs/architecture/agent-shim.md): its agents always end with the host.
+#[tokio::test]
+async fn a_host_that_stops_while_its_agents_run_on_leaves_every_question_answered() {
+    every_question_is_answered_after("on", false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_host_that_crashes_while_its_agents_run_on_leaves_every_question_answered() {
+    every_question_is_answered_after("on", true).await;
 }

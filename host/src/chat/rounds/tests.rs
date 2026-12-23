@@ -1145,6 +1145,7 @@ async fn a_question_nothing_is_left_to_come_for_ends_and_one_under_way_stays() {
     put(&talk.hub, Question::for_test("away", "rev@laptop"), |q| {
         q.letter = Some(Letter { session: None, until: None });
         q.under_way = Some(UnderWay::default());
+        q.asked_at = crate::store::now_ms();
     });
     talk.hub.rounds.locked().held = false;
     sweep(&talk.hub);

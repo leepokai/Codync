@@ -1,3 +1,7 @@
+---
+description: Read before you add a review, a scanner or a deploy to CI, to see what is built, planned and decided against.
+---
+
 # Cloud review and CI automation
 
 Decided 2026-12-12. The cloud review is built and described in

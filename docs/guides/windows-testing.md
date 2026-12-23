@@ -1,3 +1,7 @@
+---
+description: Read before you test on real Windows, in CI or in the VM, or reproduce a Windows bug.
+---
+
 # Windows testing
 
 Codync ships x64 and ARM64 Windows apps (Electron + the matching bundled `codync-host.exe`). Real Windows behavior is
@@ -16,9 +20,7 @@ Host CI runs `cargo nextest run --workspace --profile ci` on every OS (`host/.co
 home of its own ([`tools/temp-home.mjs`](test-stack/host-tests/temporary-home.md)):
 each test runs in its own process, so fixture hosts no longer contend on process-global memory scan
 locks and Windows runs them in parallel too. A test that fails and then passes on a retry is
-reported as FLAKY instead of failing the run: fix it rather than lean on the retry. The tests the
-`ci-deadline` profile's filter names (the open choice card's) run in a nextest run of their own beside the rest
-(`ci-rest`); no choice card waits out a deadline any more, so that split no longer saves a core's slot.
+reported as FLAKY instead of failing the run: fix it rather than lean on the retry.
 
 Desktop release CI builds x64 on `windows-latest` and ARM64 on `windows-11-arm`, then smoke-tests
 each installed host after running the installer and checking the native app/host executable headers.
@@ -31,6 +33,20 @@ Windows packaging forces the supported BCJ archive filter: the bundled NSIS deco
 executables compressed with modern 7z ARM64 filters, even when the installer reports success.
 For a manual CI check, dispatch **Release desktop** with `windows_only` enabled to build both
 Windows architectures without requiring Mac signing secrets or running Linux packaging.
+
+## Contents
+
+- [The VM](#the-vm)
+- [Installing a release](#installing-a-release)
+- [Driving the host over SSH](#driving-the-host-over-ssh)
+- [Agents](#agents)
+- [Checking an agent by hand](#checking-an-agent-by-hand)
+- [Testing an unreleased host](#testing-an-unreleased-host)
+- [codync-network between the VM and the Mac](#codync-network-between-the-vm-and-the-mac)
+- [The sandbox's escape tests](#the-sandboxs-escape-tests)
+- [A sandboxed plan thread](#a-sandboxed-plan-thread)
+- [Reproducing Windows conditions on the Mac](#reproducing-windows-conditions-on-the-mac)
+- [Limits](#limits)
 
 ## The VM
 

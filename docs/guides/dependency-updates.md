@@ -1,8 +1,22 @@
+---
+description: Read before you finish a Dependabot pull request, or raise, pin or add a dependency.
+---
+
 # Dependency updates
 
 Every dependency stays on its latest stable release, majors included. [Dependabot](https://docs.github.com/en/code-security/dependabot)
 opens the pull requests every week (`.github/dependabot.yml`; a [security update](#security-updates) at once), and a
 bot of ours finishes each one like [a change of our own](after-code-change.md) and merges it into `dev`.
+
+## Contents
+
+- [What Dependabot opens](#what-dependabot-opens)
+- [Security updates](#security-updates)
+- [Security](#security)
+- [Processing a Dependabot pull request](#processing-a-dependabot-pull-request)
+- [Swift packages in apps/project.yml](#swift-packages-in-appsprojectyml)
+- [Package plugins](#package-plugins)
+- [Peer ranges held open](#peer-ranges-held-open)
 
 ## What Dependabot opens
 

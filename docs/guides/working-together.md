@@ -1,3 +1,7 @@
+---
+description: Read when others change what you are changing, before you brief another agent, and before you commit or open a pull request.
+---
+
 # Several agents share `dev`
 
 Several agents, and people, often work in this repository at once. The rules every task needs are in [AGENTS.md](../../AGENTS.md); this is the rest.

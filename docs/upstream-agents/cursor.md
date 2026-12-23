@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Cursor misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Cursor
 
 Runs as `cursor-agent acp`. Rules: [README](README.md).

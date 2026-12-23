@@ -1,3 +1,7 @@
+---
+description: Read before you work around a bug of a coding agent, to find its page and how a row is written and removed.
+---
+
 # Upstream agent bugs
 
 Codync drives every agent through its ACP adapter (`host/crates/agent/src/acp.rs`, `host/src/agent/bot/`); Claude Code

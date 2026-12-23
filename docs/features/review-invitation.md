@@ -1,3 +1,7 @@
+---
+description: Read before you change when the phone asks for a store rating, or when you test that it does.
+---
+
 # Rating invitations
 
 The phone asks its store (StoreKit on iPhone, Google Play's in-app review on Android) for a review about a second after the fifth prompt it sent reaches the

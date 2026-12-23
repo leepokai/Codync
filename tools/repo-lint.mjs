@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { docsLinks, docsPages, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
+import { docsLinks, docsPages, LINE_LIMIT, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
@@ -29,7 +29,7 @@ export const CHECKS = [
   {
     name: 'docs-pages',
     run: (src) => docsPages(src),
-    message: `A page in docs/ opens with a frontmatter \`description: Read when …\` and stays within ${TOKEN_LIMIT} tokens (an estimate: four characters each, a Chinese one a token). Move what doesn't fit to a new page in the folder named after the page (docs/guides/<page>.md → docs/guides/<page>/<topic>.md) and link it from the page's table. A page in ${LONG_PAGES} is older than the rule: it may gain a link and no more, so what you add goes on a new page (docs/guides/writing-docs.md).`,
+    message: `A page in docs/ opens with a frontmatter \`description: Read when …\`, stays under ${TOKEN_LIMIT} tokens (an estimate: four characters each, a Chinese one a token) and ${LINE_LIMIT} lines, and over 100 lines opens with its contents (\`node tools/docs-pages.mjs --contents <page>\` writes them). A page about to pass a limit becomes an overview that links its detail pages, docs/guides/<page>/<topic>.md, one level and no deeper. A page in ${LONG_PAGES} is older than the limits: it may gain a link and no more, so what you add goes on a detail page (docs/guides/writing-docs.md).`,
   },
   {
     name: 'docs-links',
@@ -540,7 +540,7 @@ const source = (cwd, staged, base) => {
   }
   const atBase = (file) => (git(['ls-tree', '--name-only', base, '--', file]).trim() ? git(['show', `${base}:${file}`]) : undefined)
   let pathsAtBase
-  /** Each file that differs from `base`, with the path it had there. */
+  /** Each file that differs from `base`, a new one included, with the path it had there. */
   const differing = () => {
     if (pathsAtBase) return pathsAtBase
     pathsAtBase = new Map()
@@ -550,6 +550,7 @@ const source = (cwd, staged, base) => {
       if (/^R/.test(fields[i])) i += 1
       pathsAtBase.set(fields[i + 1], from)
     }
+    if (!staged) for (const file of git(['ls-files', '--others', '--exclude-standard', '-z']).split('\0')) pathsAtBase.set(file, file)
     return pathsAtBase
   }
   const globs = (paths) => paths.map((path) => `:(glob)${path}`)
@@ -562,10 +563,11 @@ const source = (cwd, staged, base) => {
     list: (paths) => (staged ? changed(globs(paths)) : tree(paths)),
     /** Every file matching the glob `paths`, changed or not. */
     tree,
-    /** What the change is compared with: the path a file had at `base` before it moved, its text there when it differs
-     * now, and any text there; `undefined` for one it lacks. */
+    /** What the change is compared with: the path a file had at `base` before it moved, whether it differs now, its text
+     * there when it does, and any text there; `undefined` for one it lacks. */
     base: base && {
       pathOf: (file) => differing().get(file) ?? file,
+      changed: (file) => differing().has(file),
       before: (file) => (differing().has(file) ? atBase(differing().get(file)) : undefined),
       read: (file) => atBase(file),
     },

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -101,7 +100,7 @@ internal val Entry.takesOwnWords: Boolean
     // A labeled tool's arguments, drawn in place of the request's raw detail.
     val params = d.toolParams.takeIf { tool != null }
     val hasDetail = network == null && (!d.text("command").isNullOrEmpty() || !d.text("detail").isNullOrEmpty() || diffs.isNotEmpty())
-    Column(Modifier.padding(end = Space.s40).widthIn(max = 420.dp).clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent).padding(vertical = Space.s16, horizontal = Space.s8),
+    Column(Modifier.askingCard().padding(vertical = Space.s16, horizontal = Space.s8),
         verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         // The rows run 8dp wider than the rest, so their numbers line up under the text, as on the choice card.
         // The choice card's form: the question, where it runs with Details, the request in a well.

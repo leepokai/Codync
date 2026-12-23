@@ -56,9 +56,7 @@ struct DecisionCard: View {
             }
             WorkThreadLine(data: d)
         }
-        .padding(Space.s16).frame(maxWidth: 420, alignment: .leading)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
-        .padding(.trailing, Space.s40)
+        .askingCard()
         .accessibilityElement(children: .contain).accessibilityIdentifier("decision-card")
     }
 
@@ -164,7 +162,22 @@ struct RowStyle: ButtonStyle {
     }
 }
 
+/// The form of a card that asks: a choice, an approval, another computer's request.
+private struct AskingCard: ViewModifier {
+    /// The widest it gets, on an iPad: it grows with the text, so a line holds as many words at every text size.
+    @ScaledMetric private var width: CGFloat = 560
+
+    func body(content: Content) -> some View {
+        content
+            .padding(Space.s16).frame(maxWidth: width, alignment: .leading)
+            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+            .padding(.trailing, Space.s40)
+    }
+}
+
 extension View {
+    func askingCard() -> some View { modifier(AskingCard()) }
+
     func decisionRow() -> some View {
         frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .padding(.horizontal, Space.s8).padding(.vertical, Space.s4).contentShape(Rectangle())

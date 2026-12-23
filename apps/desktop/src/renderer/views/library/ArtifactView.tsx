@@ -1,5 +1,5 @@
 import { Action } from '../../components/Primitives'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react'
 import type { Artifact } from '@shared/artifacts'
 import { DropdownMenu, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -20,13 +20,21 @@ import { ArtifactFrame, artifactShareItems, renameArtifact, TitleField, useCover
  * `kept`: left open, it comes back with its conversation, at once and without taking the focus (the arrows may be going
  * through the bot list).
  */
-export function ArtifactView({ botId, artifactId, kept = false, close }: { botId: string; artifactId: string; kept?: boolean; close: () => void }) {
+export function ArtifactView(props: { botId: string; artifactId: string; kept?: boolean; close: () => void }) {
+  // Another one opened from the Library beside it takes its place at once, with a title, message box and focus of its own.
+  const replaces = useRef(false)
+  useEffect(() => { replaces.current = true }, [])
+  return <OpenArtifact key={props.artifactId} {...props} replaces={replaces.current} />
+}
+
+function OpenArtifact({ botId, artifactId, kept = false, replaces, close }: ComponentProps<typeof ArtifactView> & { replaces: boolean }) {
   const tr = useTr()
   const store = useStore()
   const back = useRef<HTMLDivElement>(null)
   const focusLayer = useCallback(() => back.current?.focus({ preventScroll: true }), [])
   // Take focus when the artifact opens: Escape and Tab then act on the artifact, not on the chat it covers.
   const [cameBack] = useState(kept)
+  const [atOnce] = useState(kept || replaces)
   useEffect(() => { if (!cameBack) focusLayer() }, [cameBack, focusLayer])
   const [error, setError] = useState<string | null>(null)
   const artifact = store.artifacts.byId.get(artifactId)
@@ -41,7 +49,7 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
   const box = useArtifactBox(replying)
   const [covered, cover] = useCoveredPage()
   return (
-    <PageFrame ref={back} tabIndex={-1} className={cameBack ? 'artifact-layer' : 'artifact-layer fade-in'} onKeyDown={(e) => {
+    <PageFrame ref={back} tabIndex={-1} className={atOnce ? 'artifact-layer' : 'artifact-layer fade-in'} onKeyDown={(e) => {
       // Escape folds the message box, then leaves the artifact. A sheet, dialog or menu opened on top runs its own Escape
       // first and prevents this one (Base UI stops the key), and typing fields keep Escape for themselves.
       if (e.key !== 'Escape' || e.defaultPrevented) return

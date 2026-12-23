@@ -172,6 +172,11 @@ const bridge: CodyncBridge = {
     finish: (id) => ipcRenderer.invoke('files:finish', id),
     cancel: (id) => ipcRenderer.invoke('files:cancel', id),
   },
+  textMenu: {
+    onOpen: (cb) => listen('textMenu:open', cb),
+    edit: (command) => ipcRenderer.send('textMenu:edit', command),
+    learn: (word) => ipcRenderer.invoke('textMenu:learn', word),
+  },
   app: {
     attended: () => ipcRenderer.invoke('app:attended'),
     onAttended: (cb) => listen('app:attended', cb),

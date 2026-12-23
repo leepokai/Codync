@@ -212,6 +212,10 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   const taken = run('post.mjs', ['7', '--meant', '*: all'], { ...answers, 'ui-screenshots-desktop': { dir: join(forged, 'out') } })
   assert.match(taken.stderr, /names a picture 'light\/\.\.\/\.\.\/\.\.\/secret'/)
   assert.ok(!taken.calls.some(({ args }) => args[1] === 'comment'))
+  write(join(forged, 'out/report.json'), JSON.stringify({ ...one.report, platform: '../outside' }))
+  assert.match(run('post.mjs', ['7', '--from', join(forged, 'out')]).stderr, /unknown platform/)
+  write(join(forged, 'out/report.json'), JSON.stringify({ ...one.report, dir: one.out }))
+  assert.match(run('post.mjs', ['7', '--from', join(forged, 'out')]).stderr, /ENOENT/)
   rmSync(dirname(dirname(attached[0])), { recursive: true, force: true })
 }
 

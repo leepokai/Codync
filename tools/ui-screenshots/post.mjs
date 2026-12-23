@@ -52,11 +52,11 @@ function fromCi() {
 /** A folder's report. The branch's own code wrote it, a fork's too, and a name in it leads to a file that is uploaded: only `<theme>/<screen>` does. */
 function open(dir) {
   const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'))
-  if (!Object.hasOwn(platforms, report.platform)) throw new Error(`${dir} is of no platform: '${report.platform}'`)
+  if (typeof report.platform !== 'string' || !Object.hasOwn(platforms, report.platform)) throw new Error(`${dir} names an unknown platform`)
   for (const name of [...report.changed.map((change) => change.name), ...report.added, ...report.removed]) {
-    if (!/^(light|dark)\/[\w-]+$/.test(name)) throw new Error(`${dir} names a picture '${name}', not <theme>/<screen>`)
+    if (typeof name !== 'string' || !/^(light|dark)\/[\w-]+$/.test(name)) throw new Error(`${dir} names a picture '${name}', not <theme>/<screen>`)
   }
-  return { dir, ...report }
+  return { ...report, dir }
 }
 /** A report made here, which answers for its platform by what it was drawn from: that must be what the head has. */
 async function made(dir) {

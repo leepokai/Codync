@@ -348,6 +348,17 @@ impl Entry {
         self.kind == Kind::User && self.data["status"] == "queued"
     }
 
+    /// Whether no list shows it: a queued message the user took back (`unqueue`), or an option pressed on a choice card
+    /// that the agent hasn't read yet, which only its card shows (`answer_waits`).
+    pub fn hidden(&self) -> bool {
+        self.data["removed"] == true || (self.queued() && self.data["from"] == "decision")
+    }
+
+    /// A choice card whose answer the agent hasn't read yet.
+    pub fn answer_waits(&self) -> bool {
+        self.kind == Kind::Decision && !self.data[decision::ANSWER_WAITS].is_null()
+    }
+
     /// Another computer's bot asking to use this computer (a `remoteGrant` stored action's card, `actionKind`): it
     /// reads Allow / Decline, answered with `a` / `d`.
     pub fn is_grant_request(&self) -> bool {

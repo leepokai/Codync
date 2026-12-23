@@ -118,7 +118,8 @@ function LivePermission({ entry }: { entry: Entry }) {
   return <PermissionCard entry={entry} hostName={store.hostName} answering={store.answering.get(entry.id) ?? null} respond={(o) => store.respond(entry, o)} result={result?.data} />
 }
 
-/** The user's press on a choice card, or their own words, on its way to the computer. */
+/** The user's press on a choice card, or their own words, on its way to the computer, and the answer the agent has yet
+ *  to read, handed over now. */
 function LiveDecision({ entry }: { entry: Entry }) {
   const store = useLiveStore()
   return (
@@ -127,6 +128,7 @@ function LiveDecision({ entry }: { entry: Entry }) {
       answering={store.answering.get(entry.id) ?? null}
       respond={(option) => store.decide(entry, option)}
       reply={(text) => store.send(text, entry.botId)}
+      sendNow={() => store.steer(entry)}
     />
   )
 }

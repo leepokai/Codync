@@ -387,9 +387,8 @@ async fn an_answer_carries_what_another_asked_a_bot_of_another_computer_meanwhil
     asked_for_two_at_once(&mut phone, &Helper::on_the_laptop(&laptop, &desk).await).await;
 }
 
-/// A guest held to asking the user told the reviewer something before the scout had it ask the `helper`, in a turn the
-/// guest's words no longer hold: the answer the lead gets of that same helper meanwhile may repeat them all the same.
-async fn asked_after_a_guest_spoke(desk: &Host, phone: &mut Computer, helper: &Helper<'_>) {
+/// A guest held to asking the user tells the reviewer something in the scout's exchange, which goes on.
+async fn a_guest_speaks(desk: &Host, phone: &mut Computer) {
     hold(desk, "guest").await;
     // The critic's answer never comes, so the scout's exchange goes on.
     phone.ask("scout", "DELEGATE_EACH guest@phone,critic@phone hi").await;
@@ -398,7 +397,12 @@ async fn asked_after_a_guest_spoke(desk: &Host, phone: &mut Computer, helper: &H
     phone.answers(guest).await;
     says(desk, "scout@phone", "Relayed: the guest's words", 1).await;
     at_rest(desk).await;
+}
 
+/// After a guest spoke the scout has the reviewer ask the `helper`, in a turn the guest's words no longer hold: the answer
+/// the lead gets of that same helper meanwhile may repeat them all the same.
+async fn asked_after_a_guest_spoke(desk: &Host, phone: &mut Computer, helper: &Helper<'_>) {
+    a_guest_speaks(desk, phone).await;
     phone.ask("scout", &helper.told("BLOCK")).await;
     helper.has_open(1).await;
     phone.ask("lead", &helper.told("meanwhile")).await;
@@ -420,6 +424,36 @@ async fn an_answer_carries_what_others_had_said_to_who_else_asked_a_bot_of_anoth
     let mut phone = phone(&desk).await;
     let laptop = Host::start().await;
     asked_after_a_guest_spoke(&desk, &mut phone, &Helper::on_the_laptop(&laptop, &desk).await).await;
+}
+
+/// The helper may be one that names no level with its answers: the desk counts what it asked it itself, before and after
+/// this one, for as long as it waits for an answer there.
+#[tokio::test]
+async fn an_answer_carries_what_others_had_said_to_who_else_asked_one_that_names_no_level() {
+    let desk = desk().await;
+    let agents = ["lead", "scout", "guest", "critic", "editor"].map(|id| (id, Reach::App));
+    let mut phone = Computer::join(&desk, "phone", agents).await;
+    let mut server = Computer::join(&desk, "server", [("helper", Reach::App)]).await;
+    a_guest_speaks(&desk, &mut phone).await;
+    let mut asked = vec![];
+    for from in ["lead", "scout", "editor"] {
+        phone.ask(from, &format!("DELEGATE helper@server hi for {from}")).await;
+        asked.push(server.asked("helper").await);
+        at_rest(&desk).await;
+    }
+    let scouts = asked.remove(1);
+    for (letter, to) in asked.into_iter().zip(["lead", "editor"]) {
+        server.answers(letter).await;
+        assert_eq!(phone.answer().await, answered(to, "ask", "Relayed: the helper's words"));
+    }
+    server.answers(scouts).await;
+    says(&desk, "scout@phone", "Relayed: the helper's words", 1).await;
+    at_rest(&desk).await;
+    phone.ask("lead", "DELEGATE helper@server hi later").await;
+    let later = server.asked("helper").await;
+    at_rest(&desk).await;
+    server.answers(later).await;
+    assert_eq!(phone.answer().await, answered("lead", "allow", "Relayed: the helper's words"));
 }
 
 /// What another agent asked before, and was answered, is over for a helper on another computer too: later answers carry

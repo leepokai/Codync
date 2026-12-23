@@ -88,6 +88,17 @@ impl Waiting {
         self.all.locked().remove(id)
     }
 
+    /// The bots' requests that wait in `conversation`, each with its message there.
+    fn open_in(&self, hub: &Hub, conversation: &str) -> HashMap<String, String> {
+        let all = self.all.locked();
+        let theirs = all.iter().filter_map(|(id, w)| match &w.to {
+            ReplyTo::Bot { entry, .. } => Some((id, entry)),
+            ReplyTo::Replies => None,
+        });
+        let there = |entry: &str| hub.store.entry(entry).is_some_and(|e| e.bot_id == conversation);
+        theirs.filter(|(_, entry)| there(entry)).map(|(id, entry)| (id.clone(), entry.clone())).collect()
+    }
+
     /// Whether request `id` still waits for its answer.
     fn waits(&self, id: &str) -> bool {
         self.all.locked().contains_key(id)
@@ -466,6 +477,8 @@ fn open_request(hub: &Hub, asked: Asked<'_>, session: Option<(&Session, String)>
     let session = session.map(|(to, signed)| (to.key.clone(), signed, to.kind));
     let waiter = Waiter { to, quote: truncate(body, REQUEST_QUOTE_BYTES), peer: peer.to_owned(), session, hops, until };
     hub.waiting.insert(id.to_owned(), waiter);
+    let open: Vec<String> = hub.waiting.open_in(hub, &conversation.id).into_values().collect();
+    super::conversation::share_others(hub, &open);
     Ok(entry)
 }
 
@@ -479,19 +492,8 @@ fn fail_request(hub: &Hub, id: &str, entry: &str, error: anyhow::Error) -> anyho
 /// Cancels the requests in `conversation` that wait on another computer or a session here: their askers hear so,
 /// and an answer that comes later finds nothing to end.
 pub(super) fn cancel_in(hub: &Hub, conversation: &str) {
-    let gone: Vec<(String, Waiter)> = {
-        let mut all = hub.waiting.all.locked();
-        let ids: Vec<String> = all
-            .iter()
-            .filter(|(_, w)| {
-                matches!(&w.to, ReplyTo::Bot { entry, .. }
-                    if hub.store.entry(entry).is_some_and(|e| e.bot_id == conversation))
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
-        ids.into_iter().filter_map(|id| all.remove(&id).map(|w| (id, w))).collect()
-    };
-    for (id, waiter) in gone {
+    for id in hub.waiting.open_in(hub, conversation).into_keys() {
+        let Some(waiter) = hub.waiting.take(&id) else { continue };
         if let Some((key, ..)) = &waiter.session {
             hub.waiting.mark_ended(key, &id, None);
         } else {

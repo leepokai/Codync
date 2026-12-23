@@ -35,15 +35,9 @@ docs/features/routines.md
 docs/features/usage-limits.md
 docs/features/voice-call.md
 docs/features/work.md
-docs/guides/accounts-and-ssh.md
-docs/guides/after-code-change.md
 docs/guides/clean-code.md
 docs/guides/dev-app.md
 docs/guides/development.md
-docs/guides/environments-and-deployment.md
-docs/guides/issue-pr-review.md
-docs/guides/security-check.md
-docs/guides/updates.md
 docs/plans/android-app.md
 docs/plans/bots-projects-threads.md
 docs/plans/cloud-assistant-addresses.md

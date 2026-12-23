@@ -27,7 +27,7 @@ It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and
 |---|---|---|
 | Desktop | The real renderer on made-up data, in Playwright's Chromium: the website demo's build (`apps/desktop/vite.demo.config.ts`, `--mode screenshots`), with more to show in `src/renderer/demo/screens.ts` and `screens-chats.ts` | `apps/desktop/e2e/screenshots/screens.spec.ts`, each in both themes |
 | Android | Compose on Robolectric with native graphics, API 36. Each test opens the app on the shared story and draws both themes. | The screen tests under `apps/android/app/src/test/kotlin/com/codync/android/screenshots/`, including widgets |
-| iPhone | The Screenshots scheme drives a debug build in a fresh iOS Simulator. It shares the Maestro lock and removes its simulator after each run. | `apps/ios-screenshots/Screenshots.swift`, including sheet and context menus and long pages in both themes |
+| iPhone | The Screenshots scheme drives a debug build in a fresh iOS Simulator. It takes its turn among the Maestro runs ([several runs at once](test-stack/maestro/several-runs.md)) and removes its simulator after each run. | `apps/ios-screenshots/Screenshots.swift`, including sheet and context menus and long pages in both themes |
 
 The desktop suite leaves out what the system draws (menus, window frames, the tray), the terminal and the remote screen, the page inside an artifact's card (only Electron serves it, so the card stays white), the island, *What's new* (it plays clips) and the pairing sheet (a QR code).
 

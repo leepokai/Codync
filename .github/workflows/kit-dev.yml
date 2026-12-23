@@ -11,8 +11,9 @@ on:
     # labeled: the ready-to-merge label starts a pull request's final run (final-run.yml).
     types: [opened, synchronize, reopened, labeled]
     # What the tests and SwiftLint read: the app's Swift, language files and resources, the two shared fixtures linked into
-    # the test folders, and the package plugin list. Not apps/project.yml or the Xcode project, which the package's
-    # tests never open (every version bump changes them), nor Markdown (store notes).
+    # the test folders, and the package plugin list with its scripts (their Xcode test builds through tools/xcodebuild.sh).
+    # Not apps/project.yml or the Xcode project, which the package's tests never open (every version bump changes them),
+    # nor Markdown (store notes).
     paths:
       - ".github/workflows/kit.yml"
       - ".github/workflows/kit-dev.yml"
@@ -22,6 +23,7 @@ on:
       - "docs/reference/fixtures/remote-relay-vectors.json"
       - "tools/swift-plugins.json"
       - "tools/trust-swift-plugins*.py"
+      - "tools/xcodebuild.sh"
 
 # A newer push to the same pull request supersedes the run in progress. Another label's run (which runs nothing) has a
 # group of its own, so it never cancels one. The prefix keeps it apart from kit.yml's group, which carries this

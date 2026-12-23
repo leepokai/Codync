@@ -34,8 +34,8 @@ const HEREDOC = /^<<-?\s*(['"]?)([A-Za-z_]\w*)\1/
 const heredocBody = (text, i, delimiter) => {
   const lines = text.slice(i).split('\n')
   const end = lines.findIndex((line) => line.trim() === delimiter)
-  const body = lines.slice(0, end < 0 ? undefined : end).join('\n')
-  return { body, next: end < 0 ? text.length : Math.min(text.length, i + lines.slice(0, end + 1).join('\n').length + 1) }
+  if (end < 0) return { body: text.slice(i), next: text.length }
+  return { body: lines.slice(0, end).join('\n'), next: Math.min(text.length, i + lines.slice(0, end + 1).join('\n').length + 1) }
 }
 
 /** Index of the `)` closing the `(` at `open`, or the end of `text`. */
@@ -51,9 +51,7 @@ const closing = (text, open) => {
       i += heredoc[0].length - 1
     } else if (!quote && text.startsWith('<<<', i)) i += 2
     else if (c === '\n' && heredocs.length) {
-      i++
-      for (const delimiter of heredocs.splice(0)) i = heredocBody(text, i, delimiter).next
-      i--
+      for (const delimiter of heredocs.splice(0)) i = heredocBody(text, i + 1, delimiter).next - 1
     } else if (quote) {
       if (c === quote) quote = null
       else if (c === '\\' && quote === '"') i++
@@ -157,9 +155,10 @@ export const parse = (text) => {
       // `2>&1`, `&> log`: part of a redirect, which ends no command.
       add(text[i++])
     } else if (';&|()`'.includes(c)) {
-      // `a & b`, not `a && b`.
-      background = c === '&' && text[i - 1] !== '&' && text[i + 1] !== '&'
-      const feeds = c === '|' && text[i - 1] !== '|' && text[i + 1] !== '|' ? words : undefined
+      // `a & b` and `a | b`, not `a && b` or `a || b`.
+      const alone = text[i - 1] !== c && text[i + 1] !== c
+      background = c === '&' && alone
+      const feeds = c === '|' && alone ? words : undefined
       endCommand()
       piped = feeds
       i++
@@ -201,11 +200,14 @@ const WRAPPERS = new Map(Object.entries({
 }))
 WRAPPERS.set('gtimeout', WRAPPERS.get('timeout'))
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh'])
+// A shell's own options with a value, as in WRAPPERS.
+const SHELL_OPTIONS = { letters: 'Oo', values: ['--rcfile', '--init-file'] }
+
 /** `words` without its redirects (`> log`, `2>&1`, `<<< text`). */
 const withoutRedirects = (words) => words.filter((word, at) => !REDIRECT.test(word) && words[at - 1]?.match(REDIRECT)?.[1] !== '')
 
 /** The text a command reads, as far as its line tells: its here-string or heredoc, or what is printed into it. */
-const input = (words) => {
+const textRead = (words) => {
   const at = words.findIndex((word) => word.startsWith('<<<'))
   if (at >= 0) return words[at].slice(3) || words[at + 1]
   if (words.stdin !== undefined || !words.piped) return words.stdin
@@ -213,8 +215,6 @@ const input = (words) => {
   if (name === 'echo') return args.filter((arg) => !/^-[neE]+$/.test(arg)).join(' ')
   return name === 'printf' ? args.join('\n') : words.piped.stdin
 }
-
-const SHELL_OPTIONS = { letters: 'Oo', values: ['--rcfile', '--init-file'] }
 
 /** How many words the option `word` (`-x…`, `+x…`, `--x…`) takes, its value included. */
 const optionWords = (word, { letters = '', values = [] }) => {
@@ -225,10 +225,23 @@ const optionWords = (word, { letters = '', values = [] }) => {
   return at === word.length - 1 ? 2 : 1
 }
 
+/** What the shell at `k` of `words` runs: `script`, a script's words, or else `text`, its `-c` text or the text it reads. */
+const shellRuns = (words, k) => {
+  const args = withoutRedirects(words.slice(k + 1))
+  let at = 0
+  let given = ''
+  for (; /^[-+]/.test(args[at] ?? ''); at += optionWords(args[at], SHELL_OPTIONS)) {
+    if (/^-[A-Za-z]/.test(args[at])) given += args[at]
+  }
+  if (given.includes('c')) return { text: args[at] }
+  if (given.includes('s') || at >= args.length) return { text: textRead(words) }
+  return { script: args.slice(at) }
+}
+
 /**
  * The programs a command line runs, as `{ name, args, vars }`: past `VAR=value` words and wrappers, a shell's script
- * (`bash tools/x.sh`), its `-c` text or the text it reads as commands of their own. `vars` holds the variables set so far, `limit`
- * the duration of the `timeout` it runs under.
+ * (`bash tools/x.sh`), its `-c` text or the text it reads as commands of their own. `vars` holds the variables set so
+ * far, `limit` the duration of the `timeout` it runs under.
  */
 export const programs = (text, vars = {}) => parse(text).flatMap((words) => programsOf(words, vars))
 
@@ -241,7 +254,7 @@ const programsOf = (words, vars) => {
   // Puts the words of `text` in place of `count` words at `k`.
   const splitIn = (text, count) => {
     const { background, stdin, piped } = words
-    words = Object.assign([...words.slice(0, k), ...parse(text).flat(), ...words.slice(k + count)], { background, stdin, piped })
+    words = Object.assign(words.toSpliced(k, count, ...parse(text).flat()), { background, stdin, piped })
   }
   for (;;) {
     for (; k < words.length; k++) {
@@ -279,15 +292,9 @@ const programsOf = (words, vars) => {
   // A line of assignments only (`DD=build/dd; …`) sets them for the commands after it.
   if (k >= words.length) Object.assign(vars, own)
   if (SHELLS.has(basename(words[k] ?? ''))) {
-    const args = withoutRedirects(words.slice(k + 1))
-    let at = 0
-    let given = ''
-    for (; /^[-+]/.test(args[at] ?? ''); at += optionWords(args[at], SHELL_OPTIONS)) {
-      if (/^-[A-Za-z]/.test(args[at])) given += args[at]
-    }
-    if (given.includes('c')) return inText(args[at])
-    if (given.includes('s') || at >= args.length) return inText(input(words))
-    words = Object.assign(args.slice(at), { background: words.background })
+    const { script, text } = shellRuns(words, k)
+    if (!script) return inText(text)
+    words = Object.assign(script, { background: words.background })
     k = 0
   }
   if (k >= words.length) return []

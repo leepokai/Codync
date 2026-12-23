@@ -30,13 +30,29 @@ const TRUST_FIX = 'Leave it out: a package plugin or macro runs code on this com
 // `<<EOF`, `<<-'EOF'`: the body that follows is text, not commands.
 const HEREDOC = /^<<-?\s*(['"]?)([A-Za-z_]\w*)\1/
 
+/** The heredoc body that starts at `i` and ends at its `delimiter` line, and where the text goes on after it. */
+const heredocBody = (text, i, delimiter) => {
+  const lines = text.slice(i).split('\n')
+  const end = lines.findIndex((line) => line.trim() === delimiter)
+  if (end < 0) return { body: text.slice(i), next: text.length }
+  return { body: lines.slice(0, end).join('\n'), next: Math.min(text.length, i + lines.slice(0, end + 1).join('\n').length + 1) }
+}
+
 /** Index of the `)` closing the `(` at `open`, or the end of `text`. */
 const closing = (text, open) => {
   let depth = 0
   let quote = null
+  const heredocs = []
   for (let i = open; i < text.length; i++) {
     const c = text[i]
-    if (quote) {
+    const heredoc = c === '<' && !quote && text.slice(i).match(HEREDOC)
+    if (heredoc) {
+      heredocs.push(heredoc[2])
+      i += heredoc[0].length - 1
+    } else if (!quote && text.startsWith('<<<', i)) i += 2
+    else if (c === '\n' && heredocs.length) {
+      for (const delimiter of heredocs.splice(0)) i = heredocBody(text, i + 1, delimiter).next - 1
+    } else if (quote) {
       if (c === quote) quote = null
       else if (c === '\\' && quote === '"') i++
     } else if (c === "'" || c === '"') quote = c
@@ -50,7 +66,8 @@ const closing = (text, open) => {
 /**
  * The simple commands in a shell command line, each as its words with the quotes taken off: split at `;`, `&`, `|`,
  * newlines, parentheses and backticks. Quoted text stays one word, so a commit message or an echo that only mentions
- * a command runs nothing; a `$( … )` is also read as commands of its own; heredoc bodies are skipped.
+ * a command runs nothing; a `$( … )` or backticks are also read as commands of their own. A command keeps what it reads:
+ * `stdin`, the body of its heredoc, and `piped`, the command before its `|`.
  */
 export const parse = (text) => {
   const commands = []
@@ -58,6 +75,7 @@ export const parse = (text) => {
   let word = null
   // The command ends in a lone `&`: the shell runs it in the background.
   let background = false
+  let piped
   const add = (part) => { word = (word ?? '') + part }
   const endWord = () => {
     if (word !== null) words.push(word)
@@ -65,7 +83,10 @@ export const parse = (text) => {
   }
   const endCommand = () => {
     endWord()
-    if (words.length) commands.push(Object.assign(words, { background }))
+    if (words.length) {
+      commands.push(Object.assign(words, { background, piped }))
+      piped = undefined
+    }
     words = []
     background = false
   }
@@ -76,13 +97,24 @@ export const parse = (text) => {
     add(text.slice(i, end + 1))
     return end + 1
   }
+  // Backticks inside double quotes, the same way.
+  const backticks = (i) => {
+    const [whole, inner] = text.slice(i).match(/^`((?:\\.|[^`\\])*)`/s) ?? [text[i], '']
+    commands.push(...parse(inner.replaceAll('\\`', '`')))
+    add(whole)
+    return i + whole.length
+  }
   const heredocs = []
   let i = 0
   while (i < text.length) {
     const c = text[i]
     if (c === '\\') {
-      add(text[i + 1] ?? '')
+      // Before a newline it only continues the line.
+      if (text[i + 1] !== '\n') add(text[i + 1] ?? '')
       i += 2
+    } else if (c === '#' && word === null) {
+      const eol = text.indexOf('\n', i)
+      i = eol < 0 ? text.length : eol
     } else if (c === "'") {
       const end = text.indexOf("'", i + 1)
       add(text.slice(i + 1, end < 0 ? text.length : end))
@@ -95,34 +127,41 @@ export const parse = (text) => {
           add(text[i + 1])
           i += 2
         } else if (text.startsWith('$(', i)) i = substitution(i)
+        else if (text[i] === '`') i = backticks(i)
         else add(text[i++])
       }
       i++
     } else if (text.startsWith('$(', i)) i = substitution(i)
-    else if (HEREDOC.test(text.slice(i))) {
-      const [whole, , delimiter] = text.slice(i).match(HEREDOC)
+    else if (text.startsWith('<<<', i)) {
+      // A here-string: its text is on this line, and no body follows.
+      add('<<<')
+      i += 3
+    } else if (HEREDOC.test(text.slice(i))) {
+      const [whole, quote, delimiter] = text.slice(i).match(HEREDOC)
       endWord()
-      heredocs.push(delimiter)
+      heredocs.push({ delimiter, quote, reader: words })
       i += whole.length
     } else if (c === '\n') {
       endCommand()
       i++
-      for (const delimiter of heredocs.splice(0)) {
-        while (i < text.length) {
-          const next = text.indexOf('\n', i)
-          const eol = next < 0 ? text.length : next
-          const line = text.slice(i, eol)
-          i = eol + 1
-          if (line.trim() === delimiter) break
-        }
+      for (const { delimiter, quote, reader } of heredocs.splice(0)) {
+        const { body, next } = heredocBody(text, i, delimiter)
+        reader.stdin = body
+        // Without quotes around the delimiter the shell fills the body in as it does a double-quoted text, in which a
+        // `"` is only a character, and so is a `\` before one.
+        if (!quote) commands.push(...parse(`"${body.replace(/(\\*)"/g, (_, slashes) => `${slashes}${slashes.length % 2 ? '\\' : ''}\\"`)}"`).slice(0, -1))
+        i = next
       }
     } else if (c === '&' && ('<>'.includes(text[i - 1] || ' ') || text[i + 1] === '>')) {
       // `2>&1`, `&> log`: part of a redirect, which ends no command.
       add(text[i++])
     } else if (';&|()`'.includes(c)) {
-      // `a & b`, not `a && b`.
-      background = c === '&' && text[i - 1] !== '&' && text[i + 1] !== '&'
+      // `a & b` and `a | b`, not `a && b` or `a || b`.
+      const alone = text[i - 1] !== c && text[i + 1] !== c
+      background = c === '&' && alone
+      const feeds = c === '|' && alone ? words : undefined
       endCommand()
+      piped = feeds
       i++
     } else if (/\s/.test(c)) {
       endWord()
@@ -134,22 +173,77 @@ export const parse = (text) => {
 }
 
 const ASSIGNMENT = /^([A-Za-z_]\w*)=(.*)$/s
-// Words that run the next one: `sudo …`, `env …`, `xcrun xcodebuild …`.
+// A redirect before the program (`2>/dev/null …`); with nothing after the arrow its file is the next word. A word
+// with a space after its arrow is quoted text that starts with one (`sh -c ">&2 echo …"`), not a redirect.
+const REDIRECT = /^(?:\d+|&)?(?:<<<|(?:<>|>>|<|>)(?!.*\s))(.*)$/s
+// Words that run what follows them, with what they take before it: `letters`, their one-letter options with a value
+// (`-n 10`, `-n10`, last in a cluster: `-kt 0`), `values`, their longer ones (`--signal INT`, not `--signal=INT`),
+// `operands`, their own leading words (`timeout 600 …`, `lockf <file> …`). Two take a command as text: `splits`, an
+// option whose text becomes words before the others, and `shell`, one after the operands whose text a shell runs.
 // Shell keywords that start a command (`until …; do sleep 60; done`) count the same way.
-const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'timeout', 'lockf', 'xcrun', 'do', 'then', 'else', 'elif', 'while', 'until', 'if', '{', '!'])
-// What a wrapper takes before the program it runs: `values`, its options followed by a word of their own, and
-// `operands`, its own leading words (`nice -n 10 …`, `timeout -k 5 600 …`, `lockf -t 0 <file> …`).
-const WRAPPER_WORDS = {
-  nice: { values: ['-n', '--adjustment'] },
-  timeout: { values: ['-s', '-k', '--signal', '--kill-after'], operands: 1 },
-  lockf: { values: ['-t'], operands: 1 },
+const WRAPPERS = new Map(Object.entries({
+  sudo: { letters: 'aCcDghpRrTtUu', values: ['--auth-type', '--close-from', '--login-class', '--chdir', '--group', '--host', '--prompt', '--chroot', '--role', '--command-timeout', '--type', '--other-user', '--user'] },
+  doas: { letters: 'aCu' },
+  env: { letters: 'aCPu', values: ['--argv0', '--chdir', '--unset'], splits: /^(?:-[0iv]*S|--split-string(?:=|$))(.*)$/s },
+  exec: { letters: 'a' },
+  time: { letters: 'fo', values: ['--format', '--output'] },
+  nice: { letters: 'n', values: ['--adjustment'] },
+  timeout: { letters: 'ks', values: ['--signal', '--kill-after'], operands: 1 },
+  lockf: { letters: 't', operands: 1 },
+  flock: { letters: 'Ew', values: ['--wait', '--timeout', '--conflict-exit-code'], operands: 1, shell: /^(?:-c|--command(?:=|$))(.*)$/s },
+  xargs: { letters: 'adEIJLnPRSs', values: ['--arg-file', '--delimiter', '--max-args', '--max-procs', '--max-chars', '--process-slot-var'] },
+  xcrun: { values: ['-sdk', '--sdk', '-toolchain', '--toolchain'] },
+  arch: { values: ['-arch', '-d', '-e'] },
+  caffeinate: { letters: 'tw' },
+  taskpolicy: { letters: 'cdgjlmpSt' },
+  stdbuf: { letters: 'eio', values: ['--input', '--output', '--error'] },
+  ionice: { letters: 'cnPpu', values: ['--class', '--classdata', '--pid', '--pgid', '--uid'] },
+  ...Object.fromEntries(['command', 'builtin', 'nohup', 'setsid', 'noglob', 'nocorrect', 'do', 'then', 'else', 'elif', 'while', 'until', 'if', '{', '!'].map((name) => [name, {}])),
+}))
+WRAPPERS.set('gtimeout', WRAPPERS.get('timeout'))
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh'])
+// A shell's own options with a value, as in WRAPPERS.
+const SHELL_OPTIONS = { letters: 'Oo', values: ['--rcfile', '--init-file'] }
+
+/** `words` without its redirects (`> log`, `2>&1`, `<<< text`). */
+const withoutRedirects = (words) => words.filter((word, at) => !REDIRECT.test(word) && words[at - 1]?.match(REDIRECT)?.[1] !== '')
+
+/** The text a command reads, as far as its line tells: its here-string or heredoc, or what is printed into it. */
+const textRead = (words) => {
+  const at = words.findIndex((word) => word.startsWith('<<<'))
+  if (at >= 0) return words[at].slice(3) || words[at + 1]
+  if (words.stdin !== undefined || !words.piped) return words.stdin
+  const [name, ...args] = words.piped
+  if (name === 'echo') return args.filter((arg) => !/^-[neE]+$/.test(arg)).join(' ')
+  return name === 'printf' ? args.join('\n') : words.piped.stdin
 }
-const SHELLS = new Set(['bash', 'sh', 'zsh'])
+
+/** How many words the option `word` (`-x…`, `+x…`, `--x…`) takes, its value included. */
+const optionWords = (word, { letters = '', values = [] }) => {
+  if (values.includes(word)) return 2
+  if (word.startsWith('--')) return 1
+  // In a cluster the first letter with a value takes the rest of the word, or the next one when nothing is left.
+  const at = [...word].findIndex((letter, i) => i > 0 && letters.includes(letter))
+  return at === word.length - 1 ? 2 : 1
+}
+
+/** What the shell at `k` of `words` runs: `script`, a script's words, or else `text`, its `-c` text or the text it reads. */
+const shellRuns = (words, k) => {
+  const args = withoutRedirects(words.slice(k + 1))
+  let at = 0
+  let given = ''
+  for (; /^[-+]/.test(args[at] ?? ''); at += optionWords(args[at], SHELL_OPTIONS)) {
+    if (/^-[A-Za-z]/.test(args[at])) given += args[at]
+  }
+  if (given.includes('c')) return { text: args[at] }
+  if (given.includes('s') || at >= args.length) return { text: textRead(words) }
+  return { script: args.slice(at) }
+}
 
 /**
  * The programs a command line runs, as `{ name, args, vars }`: past `VAR=value` words and wrappers, a shell's script
- * (`bash tools/x.sh`) or its `-c` text read as commands of their own. `vars` holds the variables set so far, `limit`
- * the duration of the `timeout` it runs under.
+ * (`bash tools/x.sh`), its `-c` text or the text it reads as commands of their own. `vars` holds the variables set so
+ * far, `limit` the duration of the `timeout` it runs under.
  */
 export const programs = (text, vars = {}) => parse(text).flatMap((words) => programsOf(words, vars))
 
@@ -157,30 +251,73 @@ const programsOf = (words, vars) => {
   let k = 0
   let limit
   const own = { ...vars }
+  // A command line given as text, run where this one runs.
+  const inText = (text = '') => programs(text, own).map((one) => ({ ...one, background: one.background || words.background, limit: one.limit ?? limit }))
+  // Puts the words of `text` in place of `count` words at `k`.
+  const splitIn = (text, count) => {
+    const { background, stdin, piped } = words
+    words = Object.assign(words.toSpliced(k, count, ...parse(text).flat()), { background, stdin, piped })
+  }
   for (;;) {
-    while (k < words.length && ASSIGNMENT.test(words[k])) {
-      const [, name, value] = words[k++].match(ASSIGNMENT)
-      own[name] = value
+    for (; k < words.length; k++) {
+      const assignment = words[k].match(ASSIGNMENT)
+      const redirect = words[k].match(REDIRECT)
+      if (assignment) own[assignment[1]] = assignment[2]
+      else if (!redirect) break
+      else if (!redirect[1]) k++
     }
-    if (!WRAPPERS.has(words[k])) break
-    const wrapper = words[k++]
-    const { values = [], operands = 0 } = WRAPPER_WORDS[wrapper] ?? {}
-    while (words[k]?.startsWith('-')) k += values.includes(words[k]) ? 2 : 1
-    if (wrapper === 'timeout') limit = words[k]
-    k += operands
+    // A program held in a variable set on this line (`G="git -C x"; $G push`).
+    const name = words[k]?.match(/^\$\{?([A-Za-z_]\w*)\}?$/)?.[1]
+    const held = Object.hasOwn(own, name) && own[name]
+    if (held && !held.includes('$')) {
+      splitIn(held, 1)
+      continue
+    }
+    const wrapper = basename(words[k] ?? '')
+    const takes = WRAPPERS.get(wrapper)
+    if (!takes) break
+    k++
+    while (words[k]?.startsWith('-')) {
+      const split = takes.splits && words[k].match(takes.splits)
+      if (split) {
+        splitIn(split[1] || (words[k + 1] ?? ''), split[1] ? 1 : 2)
+        continue
+      }
+      const option = words[k]
+      k += optionWords(option, takes)
+      if (option === '--') break
+    }
+    if (wrapper.endsWith('timeout')) limit = words[k]
+    k += takes.operands ?? 0
+    const shell = takes.shell && words[k]?.match(takes.shell)
+    if (shell) return inText(shell[1] || words[k + 1])
   }
   // A line of assignments only (`DD=build/dd; …`) sets them for the commands after it.
   if (k >= words.length) Object.assign(vars, own)
-  if (SHELLS.has(words[k])) {
-    const script = words.findIndex((word, at) => at > k && /^-[a-z]*c[a-z]*$/.test(word))
-    if (script >= 0) return programs(words[script + 1] ?? '', own).map((one) => ({ ...one, limit: one.limit ?? limit }))
-    k++
-    while (words[k]?.startsWith('-')) k++
+  if (SHELLS.has(basename(words[k] ?? ''))) {
+    const { script, text } = shellRuns(words, k)
+    if (!script) return inText(text)
+    words = Object.assign(script, { background: words.background })
+    k = 0
   }
   if (k >= words.length) return []
   const program = { name: basename(words[k]), args: words.slice(k + 1), vars: own, background: words.background, limit }
+  if (program.name === 'eval') return inText(program.args.join(' '))
+  if (program.name === 'su') {
+    const at = program.args.findIndex((arg) => arg === '-c' || arg === '--command')
+    return at < 0 ? [program] : inText(program.args[at + 1])
+  }
+  if (program.name === 'find') return [program, ...executed(program.args).flatMap((command) => programsOf(command, own))]
   return [program, ...handedOver(program)]
 }
+
+/** The commands find's `-exec` and its kin run, each up to its `;` or `+`. */
+const executed = (args) => args.flatMap((arg, at) => {
+  if (!/^-(exec|ok)(dir)?$/.test(arg)) return []
+  const command = args.slice(at + 1)
+  const end = command.findIndex((word) => word === ';' || word === '+')
+  return [end < 0 ? command : command.slice(0, end)]
+})
 
 /** The arguments `program` gives the repository's Python script `script` (`python3 -I tools/<script> …`), or null. */
 const scriptArgs = ({ name, args }, script) => {

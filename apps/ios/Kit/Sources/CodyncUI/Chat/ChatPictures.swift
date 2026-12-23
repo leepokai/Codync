@@ -11,7 +11,7 @@ import ImageIO
     static let rowPixels = 720
 
     private let drawn = NSCache<NSString, CGImage>()
-    /// Nil for a picture whose file isn't here: the disk is asked once, `keep` says the rest.
+    /// Nil for a picture whose file isn't here: the disk is asked once, then again once it is (`fetched`).
     private var sizes: [String: CGSize?] = [:]
 
     init() {
@@ -27,6 +27,11 @@ import ImageIO
         let size = BotStore.attachmentCache(source.id).flatMap { ImageData.size(of: $0) }
         sizes.updateValue(size, forKey: source.id)
         return size
+    }
+
+    /// `source`'s file came, for whatever shows it: a size its message doesn't say is in it now.
+    func fetched(_ source: ImageSource) {
+        if let known = sizes[source.id], known == nil { sizes.removeValue(forKey: source.id) }
     }
 
     func image(of source: ImageSource) -> CGImage? { drawn.object(forKey: source.id as NSString) }

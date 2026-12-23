@@ -173,6 +173,7 @@ struct AttachmentImage: View {
             guard image == nil else { return }
             let place = ChatPictures.shared.size(of: source)
             guard let data = await source.data(model) else { return }
+            ChatPictures.shared.fetched(source)
             let size = maxPixels
             guard let loaded = await Task.detached(operation: { ImageData.thumbnail(data, maxPixels: size) }).value else { return }
             image = loaded

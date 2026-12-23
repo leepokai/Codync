@@ -109,6 +109,7 @@ internal fun SharedFile.imageSource(entryId: String, store: AppStore) =
         try {
             val place = if (inRow) ChatPictures.size(source) else null
             val file = source.load()
+            ChatPictures.fetched(source)
             val loaded = withContext(Dispatchers.IO) { AttachmentFiles.thumbnail(file, maxPixels).asImageBitmap() }
             image = loaded
             if (inRow) {

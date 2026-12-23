@@ -21,7 +21,7 @@ internal object ChatPictures {
     private val drawn = object : LruCache<String, ImageBitmap>(64 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
-    // Null for a picture whose file isn't here: the disk is asked once, `keep` says the rest.
+    // Null for a picture whose file isn't here: the disk is asked once, then again once it is ([fetched]).
     private val sizes = mutableMapOf<String, IntSize?>()
 
     /** The picture's size: as its message says it, else as read before, else from its file on this phone. Null for one no
@@ -31,6 +31,11 @@ internal object ChatPictures {
         if (width != null && height != null && width > 0 && height > 0) return IntSize(width, height)
         if (source.id in sizes) return sizes[source.id]
         return source.cached()?.let(AttachmentFiles::pictureSize).also { sizes[source.id] = it }
+    }
+
+    /** [source]'s file came, for whatever shows it: a size its message doesn't say is in it now. */
+    fun fetched(source: ImageSource) {
+        if (sizes[source.id] == null) sizes.remove(source.id)
     }
 
     fun image(source: ImageSource): ImageBitmap? = drawn[source.id]

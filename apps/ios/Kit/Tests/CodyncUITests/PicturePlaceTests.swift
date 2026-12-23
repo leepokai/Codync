@@ -52,3 +52,16 @@ private func png(width: CGFloat, height: CGFloat) -> Data {
     #expect(abs(wide.before.height - 220 * 900 / 1600) < 1)
     #expect(wide.before == wide.after)
 }
+
+@MainActor @Test func aPictureFetchedOutsideTheChatHasItsPlaceThere() throws {
+    let id = UUID().uuidString
+    let source = ImageSource.sent(CodyncKit.Attachment(id: id, name: "chart.png", size: 1), botId: "b1")
+    #expect(ChatPictures.shared.size(of: source) == nil)
+    let cached = try #require(BotStore.attachmentCache(id))
+    try FileManager.default.createDirectory(at: cached.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try png(width: 1600, height: 900).write(to: cached)
+    defer { try? FileManager.default.removeItem(at: cached) }
+    // The Library showed it.
+    ChatPictures.shared.fetched(source)
+    #expect(ChatPictures.shared.size(of: source) == CGSize(width: 1600, height: 900))
+}

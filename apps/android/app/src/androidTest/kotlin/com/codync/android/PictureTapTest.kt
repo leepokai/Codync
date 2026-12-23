@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.design.plainButton
@@ -72,6 +73,18 @@ class PictureTapTest {
         compose.waitForIdle()
         shown.value = true
         assertEquals(place, compose.onNodeWithTag("picture").fetchSemanticsNode().size)
+    }
+
+    /** A picture the Library downloaded first has its place in the chat, though its message says no size. */
+    @Test fun aPictureFetchedOutsideTheChatHasItsPlaceThere() {
+        val shown = mutableStateOf(false)
+        var file: File? = null
+        val source = ImageSource("library", "chart.png", width = null, height = null, cached = { file }) { png().also { file = it } }
+        assertEquals(null, ChatPictures.size(source))
+        compose.setContent { Hosted { if (shown.value) RemoteImage(source, 144, AppState(previewComputer), Modifier.testTag("picture"), ContentScale.Fit) } }
+        shown.value = true
+        compose.waitUntil(5_000) { ChatPictures.size(source) != null }
+        assertEquals(IntSize(1200, 800), ChatPictures.size(source))
     }
 
     private fun png() = File.createTempFile("picture", ".png", InstrumentationRegistry.getInstrumentation().targetContext.cacheDir).apply {

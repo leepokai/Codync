@@ -123,6 +123,7 @@ Unlock the phone when required; when it is locked or away, report it and move on
 | Host checks | `cd host && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` | Local agent credentials are unnecessary for unit tests |
 | iOS Kit | `cd apps/ios/Kit && ../../../tools/xcodebuild.sh test -scheme CodyncKit-Package -destination 'platform=iOS Simulator,id=<sim-id>'` | Swift 6 / Xcode; iOS-only package |
 | Desktop | `cd apps/desktop && npm ci && npm run typecheck && npm run lint && npm test` | Node and npm; CI uses Node 24 |
+| Apple speech | `swift test --package-path apps/speech-apple && swift test --package-path apps/desktop/native/speech-macos` | macOS; Apple's own recognizers are tested from macOS 26, on a Mac that has them ([on-device speech](../features/on-device-speech.md#checking-it)) |
 | iOS app | `xcodegen generate --spec apps/project.yml`, then the build in [iOS app](#ios-app) | Xcode; `brew install xcodegen` |
 | iOS lint | `cd apps/ios && swiftlint lint --strict` | `brew install swiftlint`; rules in [lint rules](clean-code.md#lint-rules) |
 | Android | `cd apps/android && ./gradlew :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:detekt` (CI: `.github/workflows/android.yml`); `adb install -r -d app/build/outputs/apk/debug/app-debug.apk` installs Codync Dev | JDK 21, Android SDK 37.2 (`platforms;android-37.2`) |

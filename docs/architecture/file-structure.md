@@ -46,6 +46,7 @@ Codync/
 │   │       │       ├── Story/    # Debug builds only: the app on made-up computers, taking its own pictures
 │   │       │       └── Resources/
 │   │       └── Tests/         # CodyncKitTests and CodyncUITests
+│   ├── speech-apple/          # CodyncSpeech: Apple's speech recognition, for the iPhone's Kit and the Mac's codync-speech ([on-device speech](../features/on-device-speech.md))
 │   ├── ios-screenshots/       # The UI test that asks the iPhone app for those pictures
 │   ├── desktop/               # Electron app for macOS, Linux and Windows (see desktop-app.md)
 │   │   ├── src/main/          # Host service, tray, account, updates, SSH, screen, speech

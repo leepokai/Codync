@@ -81,7 +81,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Follow-ups](features/follow-ups.md) (a bot sets itself one later turn in its chat, to look at something again)
 - [Dev servers](features/dev-servers.md) (programs a bot keeps running: the host runs them, every client shows their port)
 - [Workflows](features/workflows.md) and their [spec](design/workflows.md) (canvas graph and script)
-- [Voice calls](features/voice-call.md)
+- [Voice calls](features/voice-call.md) and [on-device speech](features/on-device-speech.md) (Apple's recognizers on the iPhone and the Mac)
 - [iOS Shortcuts](features/ios-shortcuts.md)
 - [File attachments](features/file-attachments.md)
 - [Share to a bot](features/share-to-bot.md) (other apps' share sheets send text, links and files to a bot, on iPhone and Android)

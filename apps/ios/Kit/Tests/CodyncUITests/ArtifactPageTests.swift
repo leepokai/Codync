@@ -74,6 +74,17 @@ private let homeIndicator: CGFloat = 34
         return (page.bounds.height - (end - page.scrollView.contentOffset.y)).rounded()
     }
 
+    /// Whether the page, scrolled back to its top, comes to start below the viewer's bar. By the scroll view: a page loaded
+    /// while that is still on its way there would open where the one before it was.
+    func startsBelowTheBar() async -> Bool {
+        await until {
+            _ = try? await self.page.evaluateJavaScript("scrollTo(0, 0); 1")
+            guard let start = await self.number("document.body.firstElementChild.getBoundingClientRect().top + scrollY"),
+                  let bar = self.page.cover?.edges.top else { return false }
+            return start - self.page.scrollView.contentOffset.y >= bar
+        }
+    }
+
     /// Whether the element comes to show `room` above the end of the screen, the page first scrolled to `y`, if anywhere.
     func shows(_ id: String, _ room: Double, scrolledTo y: Int? = nil) async -> Bool {
         await until {
@@ -106,10 +117,7 @@ private extension ArtifactPage.Cover {
         // Without scrolling: a page at its end stays there while the box folds away.
         viewer.page.cover = .folded
         #expect(await viewer.shows("last", 100 + gap), "\(kind.name), folded again")
-        #expect(await until {
-            _ = try? await viewer.page.evaluateJavaScript("scrollTo(0, 0); 1")
-            return await viewer.number("document.body.firstElementChild.getBoundingClientRect().top") ?? -1 >= 0
-        }, "\(kind.name): it starts below the bar")
+        #expect(await viewer.startsBelowTheBar(), "\(kind.name), back at its top")
     }
 }
 

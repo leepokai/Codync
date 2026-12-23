@@ -110,8 +110,6 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const field = useRef<HTMLDivElement>(null)
   /** Where the caret is in the draft; null while the box isn't focused (a query then ends the draft). */
   const [caret, setCaret] = useState<Caret | null>(null)
-  /** Text pasted into this draft since the last send. */
-  const pasted = useRef<string[]>([])
   const working = thread ? thread.working : !!bot && isWorkingIn(bot, botId)
   // A thread says itself whether it takes files: one about to start may have no bot yet.
   const canAttach = thread ? !!thread.files : !!bot
@@ -209,14 +207,13 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
     if (command) return run(command)
     const sent = () => {
       cancelReply?.()
-      pasted.current = []
       setDraft('')
       attach.clear()
       if (about) about.sent()
       else field.current?.focus()
     }
-    const allPasted = [...store.takeRecalledPasted(draftKey), ...pasted.current]
-    if (!thread) store.send(draft, botId, { files, pasted: allPasted, replyTo: reply ?? (about && artifactQuote(about.artifact)) })
+    const pasted = drafts.takePasted(draftKey)
+    if (!thread) store.send(draft, botId, { files, pasted, replyTo: reply ?? (about && artifactQuote(about.artifact)) })
     const waits = thread?.send(draft, files)
     if (!waits) return sent()
     setStarting(true)
@@ -293,7 +290,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
                 // Pasted text is sent marked as pasted: memory never takes it as the user's own words.
                 const text = e.clipboardData.getData('text/plain')
                 // A paste with text always leaves it to the field, files or not (`pasteAction`).
-                if (text) pasted.current.push(text)
+                if (text) drafts.addPasted(draftKey, [text])
                 attach.paste(e)
               }}
             />

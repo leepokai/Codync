@@ -7,12 +7,14 @@ What a bot's side session submits with `report_conclusion` in its conversation w
 that side's turn ends (`conclusion::settle`), though the thread works on: its report can be hours away. Until 2.65.0 it
 waited for the report. The rest is as for every [conclusion](../conversations.md#conclusions).
 
-- **It waits** while another question is open there, a card waits or a turn runs. `conversation_settled` says
-  `waited_for_report: true` when it came home only with the report.
+- **It waits** while another question is open there, a card waits there or a side session's turn runs; the thread's own
+  turn doesn't hold it. `conversation_settled` says `waited_for_report: true` when it came home only with the report.
 - **Once.** The thread's report doesn't bring it again, nor does its stop or a host restart. What the side submits in a
   later turn is a new conclusion.
 - **The exchange goes on.** The thread's next question, and its report, reach the same side session, which knows what it
   answered before. The exchange ends as the thread's work does (`Delivery::Ahead`).
+- **It has a card of its own** on the conversation's page, under the message it came after; what the report's turn
+  submits gets another. So such an exchange can have more than one [card](../conversations.md#conclusion-cards).
 - **Only the bot's chat gets it.** The thread's answers went to it already.
 - **What wasn't submitted waits for the report.** A side that submits nothing doesn't wake its chat.
 

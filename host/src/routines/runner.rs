@@ -426,25 +426,6 @@ mod tests {
     }
 
     #[test]
-    fn a_deleted_bots_ended_runs_have_nothing_left_to_report() {
-        use super::super::report::tests::untold;
-        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
-        let routines = Routines::default();
-        let routine = super::super::tests::routine();
-        let other = Routine { id: "other".into(), bot_id: "other".into(), ..routine.clone() };
-        routines
-            .change(&store, |s| {
-                s.runs.extend([untold(&routine), untold(&other), new_run(&routine, Value::Null, None)]);
-                s.routines.extend([routine, other]);
-                Ok(())
-            })
-            .unwrap();
-        assert_eq!(routines.disable_bot(&store, "bot").unwrap(), 1, "a run that was cancelled had nothing to report");
-        let state = routines.state.locked();
-        assert_eq!(state.runs.iter().map(|r| r.report_pending).collect::<Vec<_>>(), [false, true, false]);
-    }
-
-    #[test]
     fn a_queued_delivery_doesnt_take_the_scheduled_wake() {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let routines = Routines::default();

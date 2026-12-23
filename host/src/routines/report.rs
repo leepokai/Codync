@@ -118,18 +118,36 @@ fn capture_failure(hub: &Hub, error: &'static str) {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::super::{Routine, new_run, tests::routine};
     use super::*;
     use crate::chat::calls::context::tests::bot;
     use crate::remote::identity::Identity;
 
     /// A run of `routine` that failed, its outcome still to be told.
-    pub(in crate::routines) fn untold(routine: &Routine) -> Run {
+    fn untold(routine: &Routine) -> Run {
         let mut run = new_run(routine, json!(null), None);
         run.status = Status::Failed;
         run.report_pending = true;
         run
+    }
+
+    #[test]
+    fn a_deleted_bots_ended_runs_have_nothing_left_to_report() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let routines = Routines::default();
+        let routine = routine();
+        let other = Routine { id: "other".into(), bot_id: "other".into(), ..routine.clone() };
+        routines
+            .change(&store, |s| {
+                s.runs.extend([untold(&routine), untold(&other), new_run(&routine, json!(null), None)]);
+                s.routines.extend([routine, other]);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(routines.disable_bot(&store, "bot").unwrap(), 1, "a run that was cancelled had nothing to report");
+        let state = routines.state.locked();
+        assert_eq!(state.runs.iter().map(|r| r.report_pending).collect::<Vec<_>>(), [false, true, false]);
     }
 
     /// A hub with the bots `ids`, each owed the notice of a failed run named after it, and a second connection to its

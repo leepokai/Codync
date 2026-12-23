@@ -8,6 +8,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+from itertools import islice
 from pathlib import Path
 
 # A bot that has nothing but what the evaluation tells it.
@@ -55,16 +56,10 @@ class Host:
 
     def snapshot(self):
         """Every bot, group, conversation and side session with its state now, by id: what an app reads as it connects."""
-        rows = {}
-        with self._open("/events?since=0&client=eval", timeout=2) as stream:
-            try:
-                for line in stream:
-                    event = json.loads(line[5:]) if line.startswith(b"data:") else {}
-                    if event.get("type") == "bot":
-                        rows[event["bot"]["id"]] = event["bot"]
-            except TimeoutError:  # caught up: the stream stays open for what comes next
-                pass
-        return rows
+        with self._open("/events?since=0&client=eval") as stream:
+            events = (json.loads(line[5:]) for line in stream if line.startswith(b"data:"))
+            missed = islice(events, next(events)["catchUp"])  # the first, hello, says how many tell of the past
+            return {event["bot"]["id"]: event["bot"] for event in missed if event["type"] == "bot"}
 
     def settle(self, bots, wait=900, calm=10):
         """Waits until none of `bots` (ids) works or waits for the user any more, in its chat, its threads or a talk with

@@ -155,6 +155,11 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "Planning · Tidy the docs PLAN:save"
           timeout: 20000
+      # The notice, one short line, moves in the chat while the plan is written: it is tapped once that turn has ended.
+      - runScript:
+          file: plan-thread.js
+          env:
+            ENDED: "Tidy the docs PLAN:save"
       - tapOn: "Planning · Tidy the docs PLAN:save"
       - extendedWaitUntil:
           visible: "Planning · read only"

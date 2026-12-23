@@ -144,8 +144,8 @@ ADVISORY = {("Claude review", "review"), ("UI screenshots", "ios / pictures")}
 READS_TEXT = {"PR validation"}
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 # (workflow, job) of the checks a release needs beyond dev's: the iPhone's macOS checks (kit.yml and ios-e2e.yml run only
-# on pull requests into main, docs/guides/test-stack.md#phones-in-ci) and the upstream agent check with every agent,
-# Cursor's real turn its own job (agent-upstream.yml, on each push to a release/* branch: docs/guides/test-stack.md#upstream-agents). A sharded job's
+# on pull requests into main, docs/guides/test-stack/phones-in-ci.md) and the upstream agent check with every agent,
+# Cursor's real turn its own job (agent-upstream.yml, on each push to a release/* branch: docs/guides/test-stack/upstream-agents.md). A sharded job's
 # checks are named "<job> · <i> of <n>" (SHARD): it has passed once each of its n shards has.
 RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "iPhone simulator"), ("iOS e2e", "iphone-reconnect"),
                   ("agent-upstream", "check"), ("agent-upstream", "cursor"))
@@ -157,7 +157,7 @@ PROVE_PATHS = (".github/workflows/*", ".github/actions/*", "tools/pr-prove*", "t
 # A job failed on infrastructure when its first failed step only downloads or installs (an unnamed `uses:` or `run:`
 # step is named "Run <action or command>"), or a failure annotation says a download failed (tools/ci-gradle.sh writes
 # "Dependency download failed"). Everything else is `test`, a lost runner included: on the Android e2e shards that
-# came from the flows themselves (docs/guides/test-stack.md#phones-in-ci).
+# came from the flows themselves (docs/guides/test-stack/phones-in-ci.md).
 INFRA_STEP = re.compile(r"(?i)^(set up job$|install \S|use google's maven|run (actions/(checkout|download-artifact|cache)"
                         r"|[\w./-]+/setup-[\w-]+|swatinem/rust-cache|sdkmanager)\b)")
 INFRA_ANNOTATION = re.compile(r"Dependency download failed|status code 429|Too Many Requests|Could not resolve host"

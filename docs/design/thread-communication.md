@@ -49,8 +49,9 @@ Not built, on purpose: file locks, periodic syncs, broadcasting progress, a mode
   recommendations, 554 (over 70%) rated useful by the people who got them (self-rated).
   <https://arxiv.org/abs/2101.06542>
 - **Coordination costs.** Kim et al. (Google Research, DeepMind, MIT; 260 configurations, six benchmarks, one of them
-  SWE-bench Verified): token overhead against one agent was +58% (independent) to +515% (hybrid), tasks one agent
-  already solves above 45% got worse with more agents, and errors were amplified up to 17.2x without a coordinator.
+  SWE-bench Verified): token overhead against one agent was +58% (independent) to +515% (hybrid), and tasks one agent
+  already solves above 45% got worse with more agents. Without a coordinator, wrong steps in the traces were amplified
+  up to 17.2x, errors in the results only 1.1x to 1.3x. More: [agent collaboration research](agent-collaboration-research.md).
   <https://arxiv.org/abs/2512.08296>
 - **Tools that did the same thing.** Claude Code's agent teams (experimental, off by default) have teammates message
   each other and tell you to give each teammate its own files; they use "significantly more tokens"

@@ -268,6 +268,11 @@ for (const command of ['echo ${(f)files}', 'files=(${(f)"$(git diff --name-only)
 for (const command of ['pgrep -x "Codync Dev"', 'killall CodyncHelper', 'echo "pkill Codync"', "echo '${(f)files}'", 'echo "$(ls x | head)"', "cat <<'EOF'\n${(f)files}\nEOF", 'git diff --name-only | while IFS= read -r f; do echo "$f"; done']) {
   check(call(command).status === 0, `passes: ${command}`)
 }
+for (const command of [
+  `git commit -m "$(cat <<'EOF'\nfix: don't stop other copies\nEOF\n)"`,
+  `echo "$(echo ok # don't run anything else\n)"`,
+  `echo $'don\\'t'`,
+]) check(call(command).status === 0, `passes literal apostrophes: ${command}`)
 let r = call('pkill -f "serve --port 19398"')
 check(r.status === 2 && r.stderr.includes('stop-port.mjs'), `hook blocks with the fix: ${r.status} ${r.stderr}`)
 r = call('git commit --no-verify -m x')

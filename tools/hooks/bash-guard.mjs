@@ -122,6 +122,7 @@ export const parse = (text, syntax) => {
       i = eol < 0 ? text.length : eol
     } else if (c === "'") {
       const end = text.indexOf("'", i + 1)
+      if (syntax && end < 0) syntax.unpaired = true
       add(text.slice(i + 1, end < 0 ? text.length : end))
       i = end < 0 ? text.length : end + 1
     } else if (c === '"') {
@@ -136,6 +137,7 @@ export const parse = (text, syntax) => {
         else if (text[i] === '`') i = backticks(i)
         else add(text[i++])
       }
+      if (syntax && i >= text.length) syntax.unpaired = true
       i++
     } else if (text.startsWith('$(', i)) i = substitution(i)
     else if (text.startsWith('<<<', i)) {
@@ -534,13 +536,13 @@ const desktopStop = (command) => {
 }
 
 const shellSyntax = (command) => {
-  if (command.includes('${(f)')) {
-    const syntax = {}
-    parse(command, syntax)
-    if (syntax.zsh) return 'Replace zsh line splitting with a Bash pipeline such as while IFS= read -r f; do echo "$f"; done.'
-  }
-  // Parse only, without startup files or inherited shell configuration. Ignore unrelated dialect differences.
-  if (/['"]/.test(command) && existsSync('/bin/bash')) {
+  if (!/['"]/.test(command) && !command.includes('${(f)')) return null
+  const syntax = {}
+  parse(command, syntax)
+  if (syntax.zsh) return 'Replace zsh line splitting with a Bash pipeline such as while IFS= read -r f; do echo "$f"; done.'
+  // Require both parsers to agree. Bash 3.2 misreads literal quotes in heredocs and comments
+  // inside substitutions. Our substitution scanner skips heredocs but also sees comment text.
+  if (syntax.unpaired && !(command.includes('$(') && /\s#/.test(command)) && existsSync('/bin/bash')) {
     const { stderr } = spawnSync('/bin/bash', ['--noprofile', '--norc', '-n'], {
       input: command, encoding: 'utf8', env: { LC_ALL: 'C' }, timeout: 1000,
     })

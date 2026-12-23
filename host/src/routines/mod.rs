@@ -11,6 +11,8 @@ mod kept;
 mod mcp;
 pub use mcp::{BRIEF, INSTRUCTIONS, call, tools};
 mod progress;
+mod report;
+pub use report::left_for_a_deleted_chat;
 mod retry;
 mod runner;
 mod schedule;
@@ -156,6 +158,7 @@ pub struct Routines {
     resumed: Mutex<Vec<setup::Resumed>>,
     /// When `setup::check_agents` last looked.
     agents_checked_at: std::sync::atomic::AtomicI64,
+    failing: report::Failing,
 }
 
 impl Default for Routines {
@@ -168,6 +171,7 @@ impl Default for Routines {
             following: follow_up::Following::default(),
             resumed: Mutex::default(),
             agents_checked_at: std::sync::atomic::AtomicI64::default(),
+            failing: report::Failing::default(),
         }
     }
 }

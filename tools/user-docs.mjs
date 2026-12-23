@@ -58,9 +58,10 @@ const followers = (map, file) => {
 }
 const isLeftOut = (map, file) => map.leftOut.some((row) => row.file === file) || (isDetail(file) && isLeftOut(map, overviewOf(file)))
 
-/** A reason that says something: more than `N/A`, a dash or one word (four characters in Chinese or Japanese). */
+/** A reason that says something: more than `N/A`, a dash, a `<placeholder>` left as it stood or one word (four characters
+ * in Chinese or Japanese). */
 const saysWhy = (text) => {
-  const words = text.replace(/\bn\/?a\b/gi, ' ').match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}]+/gu) ?? []
+  const words = text.replace(/<[^>]*>|\bn\/?a\b/gi, ' ').match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}]+/gu) ?? []
   return words.length >= (/\p{Script=Han}/u.test(text) ? 4 : 2)
 }
 

@@ -93,7 +93,8 @@ for (const reason of ['the manual says so already', 'only a typo', '只改了錯
 }
 check(!behind(edited, '- Manual: N/A: only a typo').length, 'the line may be a list item')
 for (const body of ['', 'Manual: N/A', 'Manual: N/A:', 'Manual: only a typo', 'Prove: N/A: only a typo', '<!-- Manual: N/A: <what changed, and why> -->', '`Manual: N/A: only a typo` is how',
-  ...['N/A', 'n/a.', '-', 'typo', '沒有', '不用改'].map((reason) => `Manual: N/A: ${reason}`)]) {
+  // The placeholder of the template and of the finding, pasted as it stands, is no reason either.
+  ...['N/A', 'n/a.', '-', 'typo', '沒有', '不用改', '<why>', '<what changed, and why users needn\'t read about it>'].map((reason) => `Manual: N/A: ${reason}`)]) {
   const lines = behind(edited, body)
   check(lines.length === 2 && lines[1].includes('with a reason on it'), `no reason in "${body}", and the finding says so: ${lines}`)
 }

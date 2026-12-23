@@ -17,15 +17,21 @@ type Entry = { kind: string; data: { conversation?: { id: string }; author?: str
 /** Runs `check` with the page light, then dark, and saves `target` in each. */
 async function inBothThemes(page: Page, target: Locator, name: string, check: () => Promise<void>) {
   const dir = process.env.PAGE_FRAME_SHOTS
+  // CI's macOS runners have Reduce transparency on, which leaves the header's blur out. Both features go in one call:
+  // each call replaces the one before, so `page.emulateMedia` would bring the runner's setting back.
+  const cdp = await page.context().newCDPSession(page)
   try {
-    for (const scheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: scheme })
+    for (const scheme of ['light', 'dark']) {
+      await cdp.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-transparency', value: 'no-preference' }],
+      })
       await frames(page, 2)
       await check()
       if (dir) await shoot(target, join(dir, `${name}-${scheme}.png`))
     }
   } finally {
-    await page.emulateMedia({ colorScheme: null })
+    await cdp.send('Emulation.setEmulatedMedia', { features: [] })
+    await cdp.detach()
   }
 }
 

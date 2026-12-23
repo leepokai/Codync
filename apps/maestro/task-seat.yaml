@@ -75,17 +75,14 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 10000
-- assertVisible: ".*2 messages with,? ${output.bot.name},? Allow.*"
+- assertVisible: ".*2 messages with,? ${output.bot.name}.*"
 - assertNotVisible: ".*and the tests.*"
 - assertNotVisible: "Send now"
 - takeScreenshot: task-seat-told
 - runFlow: subflows/thread-back.yaml
 - tapOn: "Close details"
 # Answered, the asking task goes on and reports, and the next task takes its seat.
-# Target the approval, not the conversation's permission level.
-- tapOn:
-    text: "Allow"
-    below: "Run the tests"
+- tapOn: "Allow"
 - extendedWaitUntil:
     visible: "Relayed: Report Asks first.*"
     timeout: 20000

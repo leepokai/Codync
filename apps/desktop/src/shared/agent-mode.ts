@@ -61,12 +61,12 @@ export function modeChoices(mode: string | null, catalog: ModeCatalog | null): {
   return { choices, selected }
 }
 
-/** A level a conversation is held to, in the pickers' word and icon; null for none, or a word this app doesn't know. */
-export const levelOf = (level: string | null | undefined) =>
-  level === 'allow' ? { label: 'Allow', icon: 'lock.open' }
-    : level === 'auto' ? { label: 'Auto', icon: 'checkmark.shield' }
-      : level === 'ask' ? { label: 'Ask', icon: 'hand.raised' }
-        : null
+/** What a conversation or a turn is held to, in the pickers' word and icon; null at Allow, the normal level, which is
+ * never written out, and for a word this app doesn't know. */
+export const heldLevel = (level: string | null | undefined) =>
+  level === 'auto' ? { label: 'Auto', icon: 'checkmark.shield' }
+    : level === 'ask' ? { label: 'Ask', icon: 'hand.raised' }
+      : null
 
 /** A mode as an icon: asking, approving everything, or the agent's own mode read from its name. */
 export const modeIcon = ({ id, label }: Pick<ModeChoice, 'id' | 'label'>) =>

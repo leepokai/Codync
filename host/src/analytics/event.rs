@@ -326,6 +326,9 @@ pub enum Event {
     /// A routine waiting for its agent runs again (`via`: `signed_in`, `answered`, `user`, `installed`,
     /// `agent_changed`), after `hours`, having skipped `skipped` scheduled fires.
     RoutineSetupResumed,
+    /// The host paused a routine at start because croner can no longer read its stored cron (`error`:
+    /// `illegal_characters`, `component`, `no_occurrence`, `time_zone`, `other`).
+    RoutineScheduleUnreadable,
     /// A script workflow's run failed because its `workflow-script` child gave no reply (`reason`:
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
@@ -383,6 +386,9 @@ pub enum Event {
     /// `send_message` to a bot was refused because too many requests already waited to start (`queue`:
     /// `chat::team::requests::Full`, `agent`).
     BotMessageQueueFull,
+    /// `send_message` to a bot was refused as sent outside a turn, though its sender's turn runs (`agent`): must stay
+    /// zero (Bug fixes dashboard).
+    BotMessageTurnLost,
     /// A bot's `save_progress` ended (`outcome`).
     RoutineProgressSaved,
     /// A bot's `follow_up` ended (`outcome`).
@@ -967,6 +973,7 @@ impl Event {
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::RoutineWaitingForSetup => "routine_waiting_for_setup",
+            Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
@@ -990,6 +997,7 @@ impl Event {
             Self::ConclusionLost => "conclusion_lost",
             Self::MainChatHeld => "main_chat_held",
             Self::BotMessageQueueFull => "bot_message_queue_full",
+            Self::BotMessageTurnLost => "bot_message_turn_lost",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
             Self::FollowUpFired => "follow_up_fired",

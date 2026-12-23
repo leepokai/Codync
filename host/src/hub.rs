@@ -22,6 +22,7 @@ mod agent_flip;
 mod auto_resend;
 mod bot_thread_status;
 mod bots;
+pub(crate) mod cut_off;
 mod dot;
 mod groups;
 mod lead;
@@ -180,8 +181,8 @@ pub struct Hub {
     pub groups: crate::chat::group::Rooms,
     /// Held while a conversation of two bots is looked up or made (`chat::team::conversation`): one per pair.
     pub(crate) conversations: Mutex<()>,
-    /// What the sides of conversations that haven't settled yet last said (`chat::team::conclusion`).
-    pub(crate) unsettled: crate::chat::team::conclusion::Unsettled,
+    /// Held while what a conversation's side has waiting, or its draft, changes hands (`chat::team::conclusion`).
+    pub(crate) unsettled: Mutex<()>,
     /// Held while a thread is handed the conclusions waiting for it, before a box's lock (`chat::team::conclusion`).
     pub(crate) handing_home: Mutex<()>,
     /// The user's other computers (codync-network), once this one is in a network.
@@ -256,16 +257,6 @@ pub(crate) fn entry_event(store: &Store, e: &Entry) -> Value {
 }
 
 impl Hub {
-    /// Whether something runs that a host restart would cut off: a turn, a thread whose task waits between turns, a
-    /// terminal. A bot's own chat whose card waits between turns is not: a choice left open doesn't hold back updates.
-    pub fn busy(&self) -> bool {
-        self.runtime
-            .locked()
-            .iter()
-            .any(|(id, r)| r.turn_runs() || (r.status == BotStatus::NeedsYou && crate::store::is_side_id(id)))
-            || self.terms.busy()
-    }
-
     /// Whether this host starts agents on its own clock (`test_host::built_in_schedules`).
     pub fn built_in_schedules(&self) -> bool {
         self.built_in_schedules.load(Ordering::Relaxed)
@@ -298,7 +289,7 @@ impl Hub {
             work: crate::chat::work::Work::default(),
             groups: crate::chat::group::Rooms::default(),
             conversations: Mutex::new(()),
-            unsettled: crate::chat::team::conclusion::Unsettled::default(),
+            unsettled: Mutex::new(()),
             handing_home: Mutex::new(()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
@@ -349,7 +340,8 @@ impl Hub {
         projects::migrate(self);
         projects::unstamp_shared_memory(self);
         crate::agent::project_settings::migrate(self);
-        self.routines.restore(&self.store)?;
+        let paused = self.routines.restore(&self.store)?;
+        crate::routines::report_paused(self, paused);
         crate::market::turn_on_installed_once(&self.store)?;
         for row in self.store.bots()? {
             if row.deleted {

@@ -263,8 +263,7 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
             card_row(out, vec![Span::styled(padded, s)], inner);
         }
         if n > 6 {
-            let more = format!("… {} more lines{}", n - 6, if out.thread { "" } else { " · t shows the whole diff" });
-            card_row(out, vec![Span::styled(more, t.dim)], inner);
+            card_row(out, vec![Span::styled(format!("… {} more lines", n - 6), t.dim)], inner);
         }
     }
     if e.data[NETWORK].is_object() {

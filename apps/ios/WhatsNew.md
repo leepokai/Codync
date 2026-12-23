@@ -9,8 +9,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ## 2.65.0
 ### zh-Hant
 - 只收到符合通知等級的提醒，其他更新仍可在 App 內查看。
-- 對話依序顯示派工、補充和原始回報。入口標明對方的任務名稱，結論卡會標出僅保留紀錄的回覆。
-- 在聊天頂端點「完整對話」就能查看工作步驟。長按訊息仍可複製或回覆。
+- 對話依序顯示派工、補充和原始回報。入口標明對方的任務名稱。每輪結束時有一張結論卡，標題就是這次談的主題，下面寫明交給誰，以及哪些僅保留紀錄；太長會先收起來。
+- 移除「完整對話」頁，以及長按訊息選單裡的「顯示它做了什麼」。想看 Bot 做了哪些步驟，請到「設定」的「對話」打開「顯示思考細節」，在它工作時點一下狀態那行就會展開。
 - 切換或備援到其他代理時，權限選單會顯示目前代理的模式。
 - 打開 Bot 之間的對話，就能依序查看雙方訊息、時間與來源，每輪結束時也能看到各自向誰回報了什麼。
 - 聊天裡的備援切換會顯示雙方圖示、名稱和原因。用量達上限時也會顯示重置時間。切換提示太長時會自動換行。
@@ -28,7 +28,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 模型面板頂端的「切換回去」列和下方選中的模型之間留出間距，寬度也對齊了。
 - 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
 - 兩個 Bot 的對話會標明是哪個 thread 問的，點了就打開。
-- Bot 之間、Bot 和 thread、thread 之間的往來，聊天和 thread 裡都統一成一顆膠囊，thread 收到的回覆也是：寫明對方是誰、目前進度、對方在這裡的權限（Allow、Auto 或 Ask），談完後直接顯示結論；點了就打開對話。
+- Bot 之間、Bot 和 thread、thread 之間的往來，聊天和 thread 裡都統一成一顆膠囊，thread 收到的回覆也是：寫明對方是誰、目前進度，權限受限（Auto 或 Ask）時也會標出；談完後固定一行，寫出談了什麼和結果，點了就打開對話，直接看到那次的結論。
 - 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
 - 用 Gemini 做語音輸入或朗讀時，回答較慢不會再於 15 秒就失敗；OpenAI 或 Gemini 忙線時會自動再試。
 - Bot 的記憶不再誤擋提到密碼或 API key 的一般句子，只擋真正的密鑰、token 和密碼值；記憶或筆記超過建議大小時照樣存下，只提醒你整理。筆記沒有描述時也會提醒。
@@ -39,18 +39,20 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 選 agent 的清單只列出有登入的 agent；沒裝也沒登入的不再出現，到「擴充套件」登入或加上 API key 就會列出。
 - 「限制」裡的「限制 bot 之間的來回次數」改成「限制對話來回次數」（預設關閉），涵蓋 bot 之間、bot 和 thread、thread 之間，以及和其他電腦的對話；「限制 thread 之間的訊息」已移除。
 - 「管理電腦」現在分開列出「使用電腦」和「遠端螢幕」，各自寫明就緒、部分可用或無法使用，以及原因，例如缺哪個套件、系統太舊，或每次重開後要再核准。
+- 在「管理電腦」更新 Mac 或 Linux 電腦時，不用再等正在工作的 Bot：它們會接著工作；只有重新啟動會打斷的工作才要等，並會寫出是哪個 Bot 或 thread。
 - Linux 的 GNOME 和 KDE 上，關掉「遠端螢幕」不再讓 Bot 停下；更新時如果「遠端螢幕」是關的，Codync 會先關掉那些 Bot 的「使用電腦」並在聊天裡告訴你，要用再打開。
 - Linux 的 GNOME 上，螢幕有縮放時點擊會落在正確的位置；電腦重新啟動 Codync 後，桌面記得核准的話會自己恢復分享。
 - 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
 - 「摘要長對話」選單多了兩個開關：「閒置時壓縮」（預設開，建議）會在你離開時、快取過期前先用 agent 自己的指令（例如 Claude Code 的 /compact）摘要長對話，讓下一則訊息更省，選單上會寫出用的是哪個；「保持快取溫熱」（預設關，建議關）只出現在會自己送請求保溫快取的 agent（pi、oh-my-pi、OpenCode、Droid、Hermes、Devin）。你在 agent 自己設定裡設過的值會照用，顯示為「來自你的 agent 設定」。
 - Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
-- 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫。
+- 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫，展開後從開頭讀起。
 - 電腦上的 Codync 早於 2.63.0 時，routine 的 thread 不再顯示按了一定失敗的「重新命名」。
 - 雲端電腦超過 10 分鐘還沒升級完成時，不再一直轉圈顯示正在升級，會改說明沒有升級，並告訴你去哪裡回報。
+- Bot 傳來的圖片，下載後在分享選單裡可以「儲存影像」存到照片，只存一張；GIF 會保留動畫。
 ### en-US
 - Only alerts that match your notification level reach your phone. Other updates stay in the app.
-- Conversations show assignments, follow-ups and original reports in order. Open them by thread name and see which conclusions stay in history.
-- Open Full conversation from the top of a chat to see the steps. Touch and hold a message to copy or reply.
+- Conversations show assignments, follow-ups and original reports in order. Open them by thread name. Each round ends with a conclusion card titled with what it was about; under it, who it was for and which ones stay in history. A long one folds.
+- The Full conversation page is gone, along with Show what it did in a message’s menu. To follow a bot’s steps, turn on Show thinking details in Settings, under Chat, then tap its status while it works.
 - After a switch or fallback, the permissions menu shows the active agent’s mode.
 - Open a conversation to see who said what and when, followed by each side’s conclusion and who it was for.
 - Chat shows both agents’ icons and names, why the bot switched and when usage resets. Long switch notices wrap to fit the screen.
@@ -68,7 +70,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - In the model panel, the Switch back row now sits apart from the model in use, at the same width as the list.
 - A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
 - A conversation between two bots names the thread that asked and opens it.
-- Bots talking to each other, to their threads, and threads to each other now show as one capsule in chats and threads, the answers a thread gets included: who it is with, how it stands, what they may do here (Allow, Auto or Ask) and, once done, what they settled on. Tap it to open the conversation.
+- Bots talking to each other, to their threads, and threads to each other now show as one capsule in chats and threads, the answers a thread gets included: who it is with, how it stands and, when they are held back, the level (Auto or Ask). Once done it is a single line with what it was about and how it ended; tap it to open the conversation right at that conclusion.
 - Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
 - Dictation and speech with Gemini no longer fail when an answer takes longer than 15 seconds, and a busy OpenAI or Gemini is asked again.
 - Bot memory no longer turns away ordinary sentences that mention a password or an API key, only real keys, tokens and passwords. Memory or a note past its recommended size is still saved, with a reminder to tidy it, as is a note without a description.
@@ -79,14 +81,16 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Agent lists show only agents with a login. To add another, sign in to it or give it an API key in Extensions.
 - Limits' "Limit bot-to-bot rounds" is now "Limit conversation rounds" (off by default): it covers bots, their threads and your other computers. "Limit messages between threads" is gone.
 - Manage computers now lists Computer use and Remote screen separately, each Ready, Partial or Not available, with the reason: a missing package, a system that's too old, or a desktop that asks for approval again after each restart.
+- Updating a Mac or Linux computer from Manage computers no longer waits for bots that are working: they carry on. It waits only for work a restart would interrupt, and says which bot or thread that is.
 - On Linux with GNOME or KDE, turning Remote screen off no longer stops bots. If it was off when you updated, Codync turned Use the computer off for those bots and said so in their chats; turn it on again for the ones that should work.
 - On Linux with GNOME, taps land in the right place on a scaled display, and after Codync restarts the screen is shared again by itself where the desktop remembers your approval.
 - Agents with several providers, such as OpenCode, list their models under each provider’s name, and searching for a provider finds its models.
 - Two switches in the Summarize long chats menu: Compact while idle (on, recommended) summarizes a long chat with the agent's own command (such as Claude Code's /compact) before its cache expires while you're away, so your next message costs less, and the menu says which command runs; Keep the cache warm (off, recommended off) shows only for agents that send their own requests to keep the cache (pi, oh-my-pi, OpenCode, Droid, Hermes, Devin). A value you set in the agent's own settings is kept and shown as From your agent's settings.
 - A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
-- Long messages in conversations now fade out inside their bubble, with Show more and a chevron that unfolds them smoothly.
+- Long messages in conversations now fade out inside their bubble, with Show more and a chevron that unfolds them smoothly, read from their start.
 - Rename no longer shows on a routine's run when the computer runs a Codync older than 2.63.0, where it always failed.
 - A cloud computer that hasn't finished updating after 10 minutes no longer shows as updating forever: the app says it didn't update and where to report it.
+- A picture a bot sends can now be saved to Photos: download it and pick Save Image in the share sheet. It saves once, and a GIF stays animated.
 
 ## 2.64.3
 ### zh-Hant

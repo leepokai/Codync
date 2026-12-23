@@ -62,6 +62,7 @@ For one more look at something in a conversation you're already having ("check t
 
 - **Test run** (the play button in the editor; `r` in the terminal UI's list) runs the routine now. It does the real work, side effects included, and works on a paused routine. If a retry is waiting, Test run runs it now; if a run is under way, the new one waits for it to finish (up to 16 can wait). The bot doesn't test a routine it just created unless you ask it to.
 - **Pause** with the routine's switch (space in the terminal UI). A paused routine has no next run and refuses webhook deliveries. Pausing cancels runs that haven't started; a run already under way can finish.
+- A routine whose saved cron expression the host can no longer read (a few rare forms, such as a month name in the weekday field like `0 9 * * jan`) is paused when the host starts, and a "Paused routine" line in the bot's chat says why. Edit its schedule and turn it back on. The whole routine is paused, so its webhook or other triggers wait too.
 - **Delete** with the trash button (`x` in the terminal UI). It cancels pending runs. What the routine already posted stays in the chat.
 
 ## Where results appear

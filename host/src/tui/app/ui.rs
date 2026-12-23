@@ -10,20 +10,12 @@ use super::super::manage::{
     AgentSetup, AllWork, AnalyticsSheet, ComputerPage, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport,
     Library, Market, MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
 };
-use super::{Editor, Exchange, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
+use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Focus {
     Roster,
     Chat,
-    Trace,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TraceMode {
-    Off,
-    Pane,
-    Full,
 }
 
 /// Width class, set by the last draw.
@@ -33,10 +25,8 @@ pub enum Width {
     Narrow,
     /// 80–99: compact roster.
     Mid,
-    /// 100–149.
+    /// ≥ 100.
     Wide,
-    /// ≥ 150.
-    Huge,
 }
 
 pub const FILTERS: [(&str, Option<Mark>); 5] = [
@@ -637,8 +627,8 @@ pub enum Click {
     Composer,
     /// The working line: unfolds or folds the turn's steps.
     Steps,
-    /// A conversation's capsule.
-    Conversation(Exchange),
+    /// A conversation's capsule, by the first entry of its run.
+    Capsule(String),
     /// The thread whose question the chat's row tells of, by its bot and its task's id.
     ThreadAsk {
         bot: String,
@@ -656,6 +646,5 @@ pub enum Click {
 pub struct Hits {
     pub roster: Rect,
     pub chat: Rect,
-    pub trace: Rect,
     pub clicks: Vec<(Rect, Click)>,
 }

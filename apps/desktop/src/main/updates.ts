@@ -58,7 +58,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     staged: false,
     installing: false,
     autoCheck: prefs.get('updatesAutoCheck') !== false,
-    // On unless turned off: installs still wait until Codync is idle.
+    // On unless turned off: installs still wait until Codync is idle and a restart interrupts no bot.
     autoDownload: prefs.get('updatesAutoDownload') !== false,
     lastCheck: (prefs.get('updatesLastCheck') as number | undefined) ?? null,
     error: null,
@@ -68,7 +68,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
   private installWhenDownloaded = false
   /**
    * Until when another device's request to update this computer (`installHostUpdate`) lasts: the
-   * release downloads, and installs once no bot is working without waiting for the person.
+   * release downloads, and installs once that interrupts no bot, without waiting for the person.
    */
   private requestedUntil = 0
   private preparing: Promise<boolean> | null = null
@@ -240,7 +240,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
   }
 
   /**
-   * Waits until no bot is working and, unless another device asked for the update, the app is in
+   * Waits until a restart interrupts no bot and, unless another device asked for the update, the app is in
    * the background and nobody has typed for ten minutes.
    */
   private installWhenIdle() {

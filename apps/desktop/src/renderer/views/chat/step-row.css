@@ -1,0 +1,17 @@
+/* A working turn's steps (StepRow.tsx). A label's icon sits centered on its first line of caption text. */
+.step-label-icon {
+  min-height: calc(var(--text-caption) * 1.25);
+}
+.step-label-text {
+  min-width: 0;
+}
+.step-plan-done {
+  text-decoration: line-through;
+}
+.step-thought {
+  white-space: pre-wrap;
+}
+/* A subagent's step, under the call that launched it. */
+.step-nested {
+  margin-left: 24px;
+}

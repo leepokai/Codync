@@ -2,19 +2,21 @@
 
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::BTreeMap;
 
-use super::super::app::{App, Bot, Click, Entry, Exchange, Item, Kind, Status, group};
+use super::super::app::{App, Bot, Click, Entry, Item, Kind, Status, group};
 use super::super::l10n::{fill, tr};
 use super::super::md::{self, truncate, width as w};
-use super::avatar::{Mood, large, person};
+use super::avatar::{Mood, large};
 use super::buffer::u;
 use super::chat::with_bg;
+use super::conversation::capsule;
 use super::permission::{background_line, chosen_line, decided_line, decision_card, permission_card};
 use super::roster::plain;
 use super::style::{bot_color, spin, theme};
 use super::time::clock;
 use super::usage::when_future;
+use crate::chat::team::conclusion::timeline::{FOLD_CHARS, FOLD_LINES};
 
 #[derive(Default)]
 pub(super) struct Built {
@@ -26,36 +28,6 @@ pub(super) struct Built {
     pub(super) messages: Vec<(String, usize, usize)>,
     /// The lines (first, end) that hold what a message says, the text find in the conversation searches.
     pub(super) texts: Vec<(usize, usize)>,
-    /// Drawn on a task's thread page, which has no trace pane: a card leaves out the `t` that shows more there.
-    pub(super) thread: bool,
-}
-
-struct TurnInfo {
-    steps: usize,
-    files: BTreeSet<String>,
-    /// The turn's last message to the user: the steps line goes under it.
-    last_message: Option<String>,
-}
-
-fn turn_info(entries: &[&Entry]) -> HashMap<i64, TurnInfo> {
-    let mut m: HashMap<i64, TurnInfo> = HashMap::new();
-    for e in entries {
-        let ti = m.entry(e.turn).or_insert_with(|| TurnInfo { steps: 0, files: BTreeSet::new(), last_message: None });
-        // Counted as the working line counts them while the turn runs.
-        ti.steps += usize::from(e.is_working_step());
-        match e.kind {
-            Kind::Tool => {
-                for d in e.data["diffs"].as_array().into_iter().flatten() {
-                    if let Some(p) = d["path"].as_str() {
-                        ti.files.insert(p.to_owned());
-                    }
-                }
-            }
-            Kind::Agent if e.is_final() => ti.last_message = Some(e.id.clone()),
-            _ => {}
-        }
-    }
-    m
 }
 
 /// A folder trust card's line (`market::folder_trust`): what it asks, then the keys that answer it, or its answer.
@@ -101,7 +73,6 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
     let t = theme();
     let mut out = Built::default();
     let entries = app.chat(&b.id);
-    let info = turn_info(&entries);
     if entries.is_empty() {
         intro(&mut out, app, b, width);
         return out;
@@ -109,13 +80,13 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
     if !app.history_complete(&b.id) {
         out.lines.push(Line::from(Span::styled(" ↑ older messages load when you scroll up", t.dim)));
     }
-    // A bot's messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace.
+    // A bot's messages arrive whole (Grok Bot's `send_message`); what it writes along the way isn't shown.
     for item in group(&entries, super::super::routine_runs::shown()) {
         match item {
             Item::Entry(e) => {
-                entry_lines(&mut out, app, b, e, &info, width);
+                entry_lines(&mut out, app, b, e, width);
             }
-            Item::Conversation(run) => conversation_line(&mut out, app, &b.id, &b.id, &run, width),
+            Item::Conversation(run) => capsule(&mut out, app, &b.id, &b.id, &run, width),
             Item::Runs { last, count } => {
                 gap(&mut out);
                 notice_line(&mut out, format!("{} ({count})", last.notice_text()), width);
@@ -205,8 +176,8 @@ fn group_task_text(e: &Entry) -> Option<String> {
 /// What a thread put in `b`'s chat (a card, a file, an artifact, a sign-in), drawn as the chat draws it, for the
 /// thread's own transcript.
 pub(super) fn shared_entry_lines(app: &App, b: &Bot, e: &Entry, width: usize) -> Vec<Line<'static>> {
-    let mut out = Built { thread: true, ..Built::default() };
-    entry_lines(&mut out, app, b, e, &HashMap::new(), width);
+    let mut out = Built::default();
+    entry_lines(&mut out, app, b, e, width);
     out.lines
 }
 
@@ -218,13 +189,13 @@ pub(super) fn thread_capsule_lines(
     run: &[&Entry],
     width: usize,
 ) -> Vec<Line<'static>> {
-    let mut out = Built { thread: true, ..Built::default() };
-    conversation_line(&mut out, app, thread, owner, run, width);
+    let mut out = Built::default();
+    capsule(&mut out, app, thread, owner, run, width);
     out.lines
 }
 
 /// One chat entry.
-fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i64, TurnInfo>, width: usize) {
+fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
     let t = theme();
     // In a group each reply is its author's; elsewhere the bot's own.
     let listed = |id: &serde_json::Value| app.bots.get(id.as_str().unwrap_or_default());
@@ -316,29 +287,20 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 if e.data["voiceNote"] == true {
                     message_text(out, e, width);
                 }
-            } else if e.data["foldable"] == true && !app.unfolded.contains(&e.id) {
-                let preview = e.text().lines().take(6).collect::<Vec<_>>().join("\n");
-                out.lines.extend(md::render(&truncate(&preview, 600), width, 1));
-                notice_line(out, format!("o · {}", tr("Show more")), width);
             } else {
-                message_text(out, e, width);
-                if e.data["foldable"] == true {
-                    notice_line(out, format!("o · {}", tr("Show less")), width);
+                let folds = e.data["foldable"] == true;
+                let open = !folds || app.unfolded.contains(&e.id);
+                if open {
+                    message_text(out, e, width);
+                } else {
+                    out.lines.extend(md::render(&start_of(e.text()), width, 1));
+                }
+                if folds && let Some(key) = fold_key(app, e, open) {
+                    notice_line(out, key, width);
                 }
             }
             reactions(out, app, e);
             out.messages.push((e.id.clone(), from, out.lines.len()));
-            if let Some(ti) = info.get(&e.turn).filter(|ti| ti.steps > 0 && ti.last_message.as_ref() == Some(&e.id)) {
-                let files = if ti.files.is_empty() {
-                    String::new()
-                } else {
-                    format!(" · {} file{} changed", ti.files.len(), if ti.files.len() == 1 { "" } else { "s" })
-                };
-                out.lines.push(Line::from(Span::styled(
-                    format!("   ↳ {} step{}{files} · o opens them", ti.steps, if ti.steps == 1 { "" } else { "s" }),
-                    t.dim,
-                )));
-            }
         }
         // Pickable waiting too: Work's `↵` on a task that needs you picks its card, which brings it on screen.
         Kind::Permission => {
@@ -457,31 +419,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
         }
         _ => {}
     }
-    if let Some(cards) = e.data["reports"].as_array() {
-        for card in cards {
-            let Some((to, body)) = card["to"].as_str().zip(card["text"].as_str()) else { continue };
-            let level =
-                card["level"].as_str().and_then(level_word).map_or_else(String::new, |level| format!(" · {level}"));
-            let title = if card["delivery"] == "history" {
-                format!(" {} · {to} · {}{level}", tr("Conclusion"), tr("History only"))
-            } else {
-                format!(" ✓ {} → {to}{level}", tr("Conclusion"))
-            };
-            gap(out);
-            let mut lines = md::wrap(&[Span::styled(title, t.text)], width, &[], &[]);
-            if body.trim() == e.text().trim() {
-                lines.extend(md::wrap(
-                    &[Span::styled(tr("Same as the message above"), t.dim)],
-                    width,
-                    &[Span::raw(" ↑ ")],
-                    &[],
-                ));
-            } else {
-                lines.extend(md::render(body, width, 1));
-            }
-            out.lines.extend(with_bg(lines, width, t.band));
-        }
-    }
+    super::conversation::cards(out, app, e, width);
 }
 
 /// A quiet line from the computer.
@@ -557,122 +495,34 @@ fn call_lines(app: &App, b: &Bot, line: &Entry) -> Vec<String> {
     said.into_iter().map(|(_, text)| text).collect()
 }
 
-/// The full text a chat line folds away: what a handoff carries, or what an agent taking over was told.
+/// What a long text shows while it is folded: as much of it as one that doesn't fold may have.
+pub(super) fn start_of(text: &str) -> String {
+    let lines = text.lines().take(FOLD_LINES).collect::<Vec<_>>().join("\n");
+    match lines.char_indices().nth(FOLD_CHARS) {
+        Some((cut, _)) => format!("{}…", &lines[..cut]),
+        None => lines,
+    }
+}
+
+/// The key under a long text of the row `e`: what `o` does next, none under one that shows whole while another of the
+/// row is still folded.
+pub(super) fn fold_key(app: &App, e: &Entry, open: bool) -> Option<String> {
+    let word = if !open {
+        "Show more"
+    } else if app.shows_all(e) {
+        "Show less"
+    } else {
+        return None;
+    };
+    Some(format!("o · {}", tr(word)))
+}
+
+/// The full text a chat line folds away: a long message, what a handoff carries, or what an agent taking over was told.
 pub(in crate::tui) fn unfoldable(e: &Entry) -> Option<&str> {
     if e.data["foldable"] == true {
         return Some(e.text());
     }
     e.data["handoff"]["text"].as_str().or_else(|| e.data["agentSwitch"]["carried"].as_str()).filter(|t| !t.is_empty())
-}
-
-/// The side a capsule in `lane` (a chat, or a thread of the bot `owner`) names, whose mark it shows: a bot's or a
-/// thread's id, none for one that isn't on this computer. A thread that isn't a side itself is there through its bot:
-/// what it asked in that bot's conversation the bot answered, and what the bot wrote for it went to the other side.
-fn other_side<'a>(talk: &'a Bot, links: &[&serde_json::Value], lane: &'a str, owner: &'a str) -> Option<&'a str> {
-    let side = if talk.members.iter().any(|m| m == lane) { lane } else { owner };
-    if side != lane && talk.peer.is_none() && links.iter().any(|l| l["incoming"] == true || l["lead"] == "asked") {
-        return Some(owner);
-    }
-    talk.members.iter().map(String::as_str).find(|m| *m != side)
-}
-
-/// A conversation's capsule in `lane`, a chat or a thread of the bot `owner`: `run`, never empty, the rows in a row
-/// that lead to it ("· Messaged O Owen Ask ›", "· Asked by Fix login · Waiting for you ›"): who, the level they have
-/// there, and how it stands, never what was said. What it settled on goes under it. A click or `↵` opens it.
-fn conversation_line(out: &mut Built, app: &App, lane: &str, owner: &str, run: &[&Entry], width: usize) {
-    let (Some(first), Some(last)) = (run.first(), run.last()) else { return };
-    let links: Vec<&serde_json::Value> =
-        run.iter().map(|e| &e.data["conversation"]).filter(|l| l.is_object()).collect();
-    let conclusion = Some(&last.data["conclusion"]).filter(|c| c.is_object());
-    let to = Exchange::of(run);
-    let talk = to.as_ref().and_then(|to| app.bots.get(&to.conversation));
-    let t = theme();
-    gap(out);
-    let from = out.lines.len();
-    let says = |l: &&&serde_json::Value, words: &[&str]| l["status"].as_str().is_some_and(|s| words.contains(&s));
-    let handed = links.iter().find(|l| l["lead"] == "handedOut");
-    let open = links.iter().any(|l| says(&l, &["queued", "sent"]));
-    let waiting = open && talk.is_some_and(|c| c.waiting > 0);
-    // Handed out work stands as its task does; else one message that failed is worth a look.
-    let failed = handed.map_or_else(
-        || links.iter().any(|l| says(&l, &["failed", "cancelled"])),
-        |l| says(&l, &["failed", "cancelled"]),
-    );
-    let one = links.last().filter(|_| links.len() == 1);
-    let incoming = one.is_none_or(|l| l["incoming"] == true);
-    let lead = match links.len() {
-        _ if handed.is_some() => tr("Handed out").into_owned(),
-        count if count > 1 => fill(&tr("{count} messages with"), &[("count", &count.to_string())]),
-        _ => tr(match (one.is_some_and(|l| l["lead"] == "asked"), incoming) {
-            (true, true) => "Asked by",
-            (true, false) => "Asked",
-            (false, true) => "From",
-            (false, false) => "Messaged",
-        })
-        .into_owned(),
-    };
-    let answered = one.is_some_and(|l| l["lead"] == "asked" && l["incoming"] != true && l["status"] == "completed");
-    let state = match () {
-        () if waiting => Some("Waiting for you"),
-        () if open => Some("Working"),
-        () if failed => Some("Failed"),
-        () if conclusion.is_some() => Some("Settled"),
-        () if answered => Some("Answered"),
-        () => None,
-    };
-    let (mark, tone) = match () {
-        () if waiting => (" ◆ ", t.amber),
-        () if failed => (" × ", t.red),
-        () => (" · ", t.secondary),
-    };
-    let name =
-        links.last().and_then(|l| l["name"].as_str()).or_else(|| conclusion?["from"].as_str()).unwrap_or_default();
-    let name = talk.and_then(|c| c.counterparts.get(lane)).map_or(name, String::as_str);
-    let application = links.last().and_then(|l| l["app"]["label"].as_str()).map(|app| format!(" · {app}"));
-    let level = conclusion.and_then(|c| c["level"].as_str()).or_else(|| talk?.level.as_deref());
-    let level = level.and_then(level_word).map(|word| format!("  {}", tr(word)));
-    let peer = talk.and_then(|c| other_side(c, &links, lane, owner)).and_then(|id| app.bots.get(id));
-    let state = state.map(|word| format!(" · {}", tr(word)));
-    // What follows the name is never cut off: the name gives way to it.
-    let after: usize = [&application, &state, &level].into_iter().flatten().map(|s| w(s)).sum();
-    let room = width.saturating_sub(w(&lead) + after + 8);
-    let mut line = vec![Span::styled(format!("{lead} "), if failed { t.red } else { t.secondary })];
-    if let Some(peer) = peer {
-        line.extend([person(app, &peer.id), Span::raw(" ")]);
-    }
-    let color = peer.map_or("gray", |p| p.color.as_str());
-    line.push(Span::styled(truncate(name, room), if failed { t.red } else { name_style(color) }));
-    line.extend(application.map(|app| Span::styled(app, t.secondary)));
-    line.extend(state.map(|state| Span::styled(state, tone)));
-    line.extend(level.map(|level| Span::styled(level, t.secondary)));
-    if let Some(to) = to {
-        line.push(Span::styled(" ›", t.dim));
-        let wide = u(line.iter().map(|s| w(&s.content)).sum());
-        out.buttons.push((out.lines.len(), 3, wide, Click::Conversation(to)));
-    }
-    line.insert(0, Span::styled(mark, tone));
-    out.lines.push(Line::from(line));
-    if let Some(text) = conclusion.and_then(|c| c["text"].as_str()) {
-        let indent = [Span::raw("   ")];
-        out.lines.extend(md::wrap(&[Span::styled(text.to_owned(), t.secondary)], width, &indent, &indent));
-        // Below Allow: whose words they are, and how far they were held.
-        let held = conclusion.and_then(|c| level_word(c["level"].as_str()?)).filter(|level| *level != "Allow");
-        if let (Some(level), Some(who)) = (held, conclusion.and_then(|c| c["from"].as_str())) {
-            let words = fill(&tr("From {name}, at {level}"), &[("name", who), ("level", &tr(level))]);
-            out.lines.extend(md::wrap(&[Span::styled(words, t.dim)], width, &indent, &indent));
-        }
-    }
-    out.messages.push((first.id.clone(), from, out.lines.len()));
-}
-
-/// A level as the apps name it; none for a word this app doesn't know.
-pub(super) fn level_word(level: &str) -> Option<&'static str> {
-    match level {
-        "allow" => Some("Allow"),
-        "auto" => Some("Auto"),
-        "ask" => Some("Ask"),
-        _ => None,
-    }
 }
 
 /// After the author's name (the first `at` columns) in a conversation between bots: the thread of theirs that asked
@@ -731,4 +581,4 @@ fn quote_line(e: &Entry, width: usize) -> Option<Line<'static>> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

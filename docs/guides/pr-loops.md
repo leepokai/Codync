@@ -71,7 +71,7 @@ On a pull request into `dev`, each only when the pull request touches its paths:
 |---|---|---|---|
 | `Repository lint`, `Tool tests`, `Security scan`, `PR validation` | yes | from the round before (no new run) | 1 to 2 min |
 | `Release desktop` (desktop typecheck, lint, unit tests, `tr()` catalogs) | yes | from the round before | 2 min |
-| `UI screenshots` (the desktop's main screens before and after; a difference fails nothing: [how](ui-screenshots.md)) | yes | from the round before | not measured |
+| `UI screenshots` (the desktop's and Android's main screens before and after; a difference fails nothing: [how](ui-screenshots.md)) | yes | from the round before | desktop 2 min, Android TODO |
 | `Android` (build, unit tests), `codync-cloud` | yes | from the round before | not measured |
 | `codync-host / lint` (formatting, clippy) | yes | from the round before | not measured yet |
 | `Prove` (a `fix:` pull request) | yes | from the round before | 7 min |

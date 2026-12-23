@@ -11,8 +11,9 @@ that it cancelled them, with no `result`; `FAKE_CLAUDE_INTERRUPTED`: an `interru
 as the end of the turn it stopped. `FAKE_CLAUDE_MODELS`: `initialize` answers with that JSON model list, and
 `set_model` takes a model the list names by value or `resolvedModel`, or an alias of `FAKE_CLAUDE_ALIASES` (JSON, alias
 to model id), answering with the model it runs, and refuses any other as Claude Code does; `FAKE_CLAUDE_QUITS_ON`: it
-exits at `set_model` of that model, unanswered. `claude auth status` says signed out. Every other control request is
-answered with an empty success.
+exits at `set_model` of that model, unanswered. `FAKE_CLAUDE_LAUNCHES`: each start adds its arguments to that file in the
+folder it starts in, a JSON line each. `claude auth status` says signed out. Every other control request is answered with
+an empty success.
 """
 
 import json
@@ -25,6 +26,10 @@ CAPTURED_UUID = "11111111-1111-4111-8111-111111111111"
 if "auth" in sys.argv[1:]:
     print(json.dumps({"loggedIn": False}))
     sys.exit(0)
+
+if "FAKE_CLAUDE_LAUNCHES" in os.environ:
+    with open(os.environ["FAKE_CLAUDE_LAUNCHES"], "a", encoding="utf-8") as launches:
+        launches.write(json.dumps(sys.argv[1:]) + "\n")
 
 with open(os.environ["FAKE_CLAUDE_LINES"], encoding="utf-8") as f:
     LINES = f.read().splitlines()[:int(os.environ.get("FAKE_CLAUDE_FIRST", "0")) or None]

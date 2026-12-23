@@ -35,7 +35,7 @@ import { outsideQueue, waitingMessages } from './queued-messages'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { WindowBarSlots } from '../WindowBar'
 import { DetailsPanel } from './DetailsPanel'
-import { OpenBeside, panelOpener } from './panel-opener'
+import { browserBesideMember, OpenBeside, panelOpener } from './panel-opener'
 import { panelKind } from './panel-views'
 import { isOwnTab } from '@shared/panel-layout'
 import { PanelBarButtons } from './PanelBarButtons'
@@ -109,7 +109,10 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
 
   const showDetails = panel.tabs.show
   // A thread, a plan or a conversation between bots opens beside the chat, a group's too.
-  const beside = useMemo(() => panelOpener(store, showDetails, kind.shared ? botId : null), [store, showDetails, kind.shared, botId])
+  const beside = useMemo(() => {
+    const opener = panelOpener(store, showDetails, { bot: botId, shared: kind.shared })
+    return group ? { ...opener, browser: (author: string, link: string) => browserBesideMember(store, author, link) } : opener
+  }, [store, showDetails, kind.shared, botId, group])
 
   // Which chat a conversation that takes the window belongs to: the bot's own.
   const homeChat = bot?.conversation ? bot.members.find((id) => store.bots.has(id)) : undefined

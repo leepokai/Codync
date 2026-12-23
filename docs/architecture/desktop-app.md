@@ -140,7 +140,11 @@ The TUI connects to one host at a time, so it keeps its single roster.
   dial), asks each for access once per launch (they approve the account's devices by themselves), and the window uses them
   like any computer: chats, bots and their settings, setup terminals. The channel is open only while someone looks
   at the window (shown, not minimized, the computer used in the last 10 minutes: `main/attention.ts`), as a phone
-  connects only in the foreground, since a connected device keeps a cloud computer awake and billed. Other
+  connects only in the foreground, since a connected device keeps a cloud computer awake and billed. The channel
+  pings every 15 s and, at the next ping, gives up on a socket silent for over 35 s (the relay answers pings without waking its Durable
+  Object, so they cost a cloud computer nothing); when the computer wakes from sleep (`powerMonitor` `resume`,
+  `onWake` in `attention.ts`) it drops the socket at once, since one from before the sleep may be half-open, and
+  dials again without waiting out its backoff if anything is waiting (`relay_socket_dropped`, #1459). Other
   computers' "Ask for access" rows show status only: the product targets one computer. Every offline row
   but a cloud computer's (deleted in its own section) has *Remove from account* (confirmed first); an older copy of a computer the app uses also reads
   *Older copy · last seen …*.

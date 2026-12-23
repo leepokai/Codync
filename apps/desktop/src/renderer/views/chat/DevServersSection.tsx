@@ -91,7 +91,7 @@ function tooltip(server: DevServer, tr: (text: string) => string): string {
 
 function openAddress(address: string) {
   analytics.track({ event: 'dev_server_action', action: 'open' })
-  window.codync.app.openExternal(address)
+  void window.codync.app.openExternal(address)
 }
 
 function menuItems(bot: Bot, server: DevServer, onThisComputer: boolean, store: BotStore, showLogs: () => void): MenuItem[] {

@@ -45,6 +45,8 @@ private final class CertificateCloudStub: URLProtocol {
 /// Pairing's certificate: an unregistered device registers once and gets one; it's held while more than a
 /// day is left, renewed after, and offline a still valid one will do. Offline with none, pairing can't start.
 @MainActor @Test func pairingCertificateIsRegisteredForHeldAndRenewed() async throws {
+    // Left by an earlier run in the same process (CI runs a failed test again).
+    CertificateCloudStub.state.withLock { $0 = .init() }
     let suite = "PairingCertificate.\(UUID().uuidString)"
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let config = URLSessionConfiguration.ephemeral

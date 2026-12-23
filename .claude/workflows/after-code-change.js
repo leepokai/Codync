@@ -244,7 +244,7 @@ const AFTER_GATE = `4) Exit 0: run \`python3 ${TOOLS}/pr-gate.py <n> --approve-c
 const ASK_GREPTILE = `once every check has finished, if Greptile still has not reviewed <sha> after 10 minutes and the gate's line has no \`greptile=\`, comment \`@greptileai review\` once (not when one posted since that push is there already) and keep waiting: after 30 minutes without any answer the gate takes Greptile as out of credits and settles by itself (docs/guides/clean-code.md#when-greptile-is-out-of-credits); never decide that yourself`
 // The screens a change alters: CI lists them on the pull request, and its writer looks at each and says why
 // (docs/guides/after-code-change.md#ui-screenshots). The gate names what is still unexplained and holds nothing on it.
-const SCREENS = `for each platform the gate's \`pictures\` names, screens changed and nobody has said why. \`node ${TOOLS}/ui-screenshots/post.mjs <n>\` lists them and saves each one before and after, side by side: look at every picture (the Read tool). One the change doesn't mean is a real finding: fix it, and explain the rest after that push, from its new pictures. Then post why with \`node ${TOOLS}/ui-screenshots/post.mjs <n> --meant '<screens>: <why>'\`, one reason for each kind of change (\`--not-meant\` for one nobody wanted that stays, with why it stays)`
+const SCREENS = `for each platform the gate's \`pictures\` names, screens changed and nobody has said why. \`node ${TOOLS}/ui-screenshots/post.mjs <n>\` lists them and saves each one before and after, side by side: look at every picture (the Read tool). \`ios\` among them says that files the iPhone's screens are drawn from changed, and CI doesn't draw those: on a Mac, once everything is committed and pushed, \`${long(1800, 'node tools/ui-screenshots/run.mjs ios')}\` does (at once when the walk drew the same files), and \`--from tools/ui-screenshots/out/ios\` goes on both post.mjs lines, which post it too when no iPhone screen changed; on another computer leave \`ios\` and say that nobody drew it. One the change doesn't mean is a real finding: fix it, and explain the rest after that push, from its new pictures. Then post why with \`node ${TOOLS}/ui-screenshots/post.mjs <n> --meant '<screens>: <why>'\`, one reason for each kind of change (\`--not-meant\` for one nobody wanted that stays, with why it stays)`
 // What a person (or a workflow with its own pull request) follows when this one doesn't ship it.
 // How a reviewer's finding is answered (tools/pr-gate.py checks the reply's opening words).
 const ANSWER = 'reply to every finding with its evidence: `Fixed in <sha>: ...` for a real one, `False positive: ...` with command output or file:line for a wrong one (only a P2 or P3 may instead say why it stays; a real P0, P1 or unrated one is always fixed), in its thread and then resolve it, or for a finding with no thread (Greptile\'s Comments Outside Diff) as a pull request comment holding its link; first read what is there: a finding that already has this answer from us gets no second one'
@@ -546,6 +546,11 @@ const phone = PHONE[e2e.phone] ?? PHONE.unknown
 const phonesText = e2e.maestro.length
   ? `Phones: only ${phone.name}, the phone this computer covers; not ${phone.other} (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os). Sign it in and pair it with the sandbox first (below), then \`${long(Math.min(commandSeconds, 1800), `node tools/maestro-run.mjs --tags ${e2e.maestro.join(',')}`)}\`: it takes the Maestro lock, gives each flow the sandbox's HOST_PORT/HOST_TOKEN and the stand-in agents its header names (split into several Maestro runs where flows need different ones), and runs the flows that clear the apps' state (\`smoke\`: welcome, continue-without-account) last, since they sign the phone out (the runner picks this computer's phone by itself); never the whole Maestro suite, and never one \`maestro --include-tags\` run mixing them.${remoteScreenText}`
   : 'Phones: no Maestro run (the change reaches no phone flow).'
+// CI draws the iPhone's screens only for a release (docs/guides/ui-screenshots.md#the-iphone); their pictures are kept, so
+// the step that posts them needn't draw them again.
+const screensText = e2e.phone === 'ios' && !untrusted
+  ? `The iPhone's screens before and after, \`${long(1800, 'node tools/ui-screenshots/run.mjs ios')}\` with everything committed (it ends at once when the change touches nothing they show): look at each picture its report.json names, in tools/ui-screenshots/out/ios (before/ and after/). One the change doesn't mean is a flow it broke. One check for it: how many changed and why, or that none did.`
+  : ''
 // Below the full tier no suite catches these, so someone has to walk them.
 const unmappedText = !e2e.wholeSuite && e2e.unmapped?.length
   ? `No test names these changed files: ${e2e.unmapped.join(', ')}. Walk the flows they change by hand too, each its own check, and add a spec or flow where one can express it.`
@@ -567,6 +572,7 @@ const vmText = `OUTSIDE CODE: walk in the VM only. There: the builds and unit te
 const appsText = untrusted ? vmText : `${platformsText}
 ${desktopText}
 ${phonesText}
+${screensText}
 ${unmappedText}
 Computer Use (cua-driver, in the background) only for the native steps docs/guides/test-stack.md lists, and only for a changed flow that needs one.${nativeText}`
 

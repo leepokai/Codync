@@ -2,7 +2,7 @@ import { Action, EntryForm, TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import { devServerAddress } from '@shared/dev-servers'
 import type { Bot } from '@shared/models'
-import { previewAddress } from '@shared/panel-layout'
+import { linkPreview, newMultiTab, previewAddress } from '@shared/panel-layout'
 import { IconButton } from '../../components/Controls'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -12,6 +12,16 @@ import './browser-tab.css'
 
 /** The address each bot's browser tab shows, kept while the app runs: a tab left and shown again is where it was. */
 const shown = new Map<string, string>()
+
+/** A new Browser tab of `botId`'s panel showing `link` (a reply's link, from its menu), or null when `linkPreview` refuses it. */
+export function browserTabFor(botId: string, link: string): string | null {
+  const address = linkPreview(link, location.origin)
+  if (!address) return null
+  const tab = newMultiTab('browser')
+  shown.set(`${botId}/${tab}`, address)
+  analytics.track({ event: 'preview_opened', from: 'link' })
+  return tab
+}
 
 /**
  * A web page beside the chat: what one of the bot's dev servers serves, or any address typed. Only http and https

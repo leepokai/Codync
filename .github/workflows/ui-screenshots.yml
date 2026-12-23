@@ -4,7 +4,7 @@ name: UI screenshots
 # platform draws both sides on one runner, on made-up data, and compares them; the comment job lists what changed on
 # the pull request, with a link to the page that shows both sides. A difference fails nothing, a screen that can no
 # longer be drawn does. The iPhone needs one of the account's few macOS runners, so only a release pull request pictures
-# it here (dev's nightly run and the Macs that walk a change do the rest). Defenses:
+# it here, and dev's nightly run: into dev, the comment asks whoever runs the pull request for it. Defenses:
 # - the branch's code runs with a token that only reads and with no secret, so a fork's pull request runs it too;
 # - the job that may write checks out its script alone, runs nothing else of the branch's and reads the reports as data;
 #   a fork's pull request has no such job, and its report is on the run's page.
@@ -37,16 +37,17 @@ jobs:
       contents: read
     outputs:
       platforms: ${{ steps.changed.outputs.platforms }}
+      ios: ${{ steps.changed.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2 # The merge commit's first parent is the base it is compared with.
+          fetch-depth: 2 # The merge commit's parents: the base it is compared with, and the pull request's head.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - id: changed
-        run: node tools/ui-screenshots/changed.mjs --base HEAD^1
+        run: node tools/ui-screenshots/changed.mjs --base HEAD^1 --head HEAD^2
 
   desktop:
     needs: plan
@@ -148,7 +149,7 @@ jobs:
     uses: ./.github/workflows/ui-screenshots-ios.yml
 
   comment:
-    needs: [desktop, android, ios]
+    needs: [plan, desktop, android, ios]
     # A platform with nothing to draw is skipped; one that failed to draw leaves the comment as it was.
     if: ${{ !cancelled() && !failure() && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
@@ -174,4 +175,5 @@ jobs:
           ANDROID_PAGE: ${{ needs.android.outputs.page }}
           IOS_REPORT: ${{ needs.ios.outputs.report }}
           IOS_PAGE: ${{ needs.ios.outputs.page }}
+          IOS_ASKED: ${{ github.base_ref == 'dev' && needs.plan.outputs.ios || '' }}
         run: node tools/ui-screenshots/comment.mjs

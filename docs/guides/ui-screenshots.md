@@ -1,12 +1,14 @@
 # UI screenshots
 
-A change to how the app looks hides well in a diff: one number in a shared style moves forty screens. So the app's main screens are pictured before and after a change, light and dark, and compared pixel by pixel. The pull request lists what differs, and whoever runs it says why ([after code change](after-code-change.md#ui-screenshots)). A difference fails nothing: most are meant.
+A change to how an app looks hides well in a diff: one number in a shared style moves forty screens. So the main screens of the desktop, Android and iPhone apps are pictured before and after a change, light and dark, and compared pixel by pixel. The pull request lists what differs, and whoever runs it says why ([after code change](after-code-change.md#ui-screenshots)). A difference fails nothing: most are meant.
 
 ## Running it
 
 ```sh
 node tools/ui-screenshots/run.mjs desktop               # this checkout, uncommitted changes included, against its merge base with origin/dev
 node tools/ui-screenshots/run.mjs desktop --base HEAD   # against the last commit
+node tools/ui-screenshots/run.mjs android               # the same for the Android app
+node tools/ui-screenshots/run.mjs ios                   # and the iPhone app, on a Mac
 ```
 
 It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and where the report is: one page with both sides of every changed screen. A click opens a picture large, another swaps before and after in place, and *What differs, lit up* shows only the pixels that changed.
@@ -19,7 +21,7 @@ It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and
 
 | App | Drawn by | Its screens |
 |---|---|---|
-| Desktop | The real renderer on made-up data, in Playwright's Chromium: the website demo's build (`apps/desktop/vite.demo.config.ts`, `--mode screenshots`), with more to show in `src/renderer/demo/screens.ts` and `screens-chats.ts` | `apps/desktop/e2e/screenshots/screens.spec.ts`, 68 screens in both themes |
+| Desktop | The real renderer on made-up data, in Playwright's Chromium: the website demo's build (`apps/desktop/vite.demo.config.ts`, `--mode screenshots`), with more to show in `src/renderer/demo/screens.ts` and `screens-chats.ts` | `apps/desktop/e2e/screenshots/screens.spec.ts`, each in both themes |
 
 Not pictured: what the system draws (menus, window frames, the tray), the terminal and the remote screen, the page inside an artifact's card (only Electron serves it, so the card stays white), the island, *What's new* (it plays clips) and the pairing sheet (a QR code).
 
@@ -49,10 +51,28 @@ The same code gives the same pixels, so a difference always comes from the chang
 
 A screen that differs with no change behind it is a fault of the suite: find what moves and hold it still. To check them all, add a space to a comment in a stylesheet and run with `--base HEAD`: it must say `none changed` (on a clean checkout nothing is drawn).
 
+## The iPhone
+
+A pull request into `dev` that changes what the iPhone's screens are drawn from gets a comment saying so, and the gate names it (`pictures=unexplained:ios`) until whoever runs it, on a Mac, has drawn them and posted what changed:
+
+```sh
+node tools/ui-screenshots/run.mjs ios                                     # with everything committed and pushed
+node tools/ui-screenshots/post.mjs <n> --from tools/ui-screenshots/out/ios   # lists what changed, together with what CI drew
+```
+
+The second line then takes `--meant` as for any other app ([how](after-code-change.md#ui-screenshots)). When no iPhone screen changed there is nothing to say, and it posts that. A report drawn from other files than the pull request's head has is refused, and a push that changes those files asks for the pictures again. The gate holds nothing on it, so a pull request run on Linux or Windows says that nobody drew them.
+
+At night `.github/workflows/ios-e2e-nightly.yml` compares `dev` with where it stood a day before; what changed is in the summary of its job *pictures*.
+
 ## In CI
 
-`.github/workflows/ui-screenshots.yml` runs on every push of a pull request into `dev` that touches what a picture can show. One job draws both sides, the base being the merge commit's first parent, and uploads the report's page (open for 30 days; GitHub asks you to sign in). A second job keeps one comment on the pull request up to date: which screens changed and how much of each, with a link to the page. While nothing has changed there is no comment.
+| App | Drawn in CI |
+|---|---|
+| Desktop, Android | On every push of a pull request into `dev` that touches what their pictures show |
+| iPhone | On a release pull request into `main`, and every night what the day changed on `dev`. The account has few macOS runners, so a pull request into `dev` leaves [its pictures](#the-iphone) to whoever runs it |
 
-- **It fails** only when a screen of the change can't be drawn. A base that can't be drawn whole holds nothing, or the change that repairs it could never merge: the screens it lacks count as new, and the report says so.
+In `.github/workflows/ui-screenshots.yml` a short job first reads which apps the changed files can show in (`changed.mjs`). One job for each of those draws both sides on one runner, the base being the merge commit's first parent, and uploads the report's page (open for 30 days; GitHub asks you to sign in). A last job keeps one comment on the pull request up to date: which screens changed and how much of each, with links to the pages. While nothing has changed there is no comment.
+
+- **It fails** only when a screen of the change can't be drawn; the iPhone's failing holds no release (`ADVISORY` in `tools/pr-gate.py`), as its pictures only inform there. A base that can't be drawn whole holds nothing, or the change that repairs it could never merge: the screens it lacks count as new, and the report says so.
 - **The branch's code runs with a token that only reads and with no secret**, so a fork's pull request runs it too. The job that writes the comment runs only its own script (no package), and reads the report and the address of its page as data. A fork's pull request gets no comment: its report is on the run's page.
 - **The pictures themselves are posted by whoever runs the pull request** (`tools/ui-screenshots/post.mjs`). GitHub takes a picture for a comment from a person's login, not from a workflow's token ([cli/cli#14309](https://github.com/cli/cli/issues/14309)).

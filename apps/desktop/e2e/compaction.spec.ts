@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, jsonLines, openDetails, typeMessage } from './sandbox.ts'
+import type { IdleAdvice } from '../src/shared/models.ts'
 
 // A scripted agent that answers `initialize` the way Claude's adapter does and reports the context use a message names
 // (host/tests/fixtures/instructions_agent.py). Playwright loads specs as CommonJS here, so `__dirname` is defined.
@@ -251,7 +252,7 @@ test("the chat's model panel switches Compact while idle, and a Claude bot has n
     await page.locator('.roster-row', { hasText: name }).click()
     await page.locator('.thread-option[title="Model"]').click()
     const menu = page.locator('.model-picker[data-open] .model-picker-compaction')
-    await expect(menu).toHaveAttribute('title', /\nCompact while idle: On · Codync runs .+'s own \/compact$/)
+    await expect(menu).toHaveAttribute('title', /\nCompact while idle: On · Codync runs .+'s own \/compact\nIdle time: Recommended · .+\nChat size: Recommended · 100K$/)
     await menu.click()
     const idle = menuRow(page, 'Compact while idle')
     await expect(idle).toHaveAttribute('aria-checked', 'true')
@@ -265,7 +266,118 @@ test("the chat's model panel switches Compact while idle, and a Claude bot has n
     await expect(idle).toContainText('Off')
     await idle.click()
     await expect.poll(async () => (await switches()).idleCompaction).toBe(true)
-    await expect(menu).toHaveAttribute('title', /\nCompact while idle: On · Codync runs .+'s own \/compact$/)
+    await expect(menu).toHaveAttribute('title', /\nCompact while idle: On · Codync runs .+'s own \/compact\nIdle time: Recommended · .+\nChat size: Recommended · 100K$/)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('under Compact while idle its time and size are the recommended ones with the reason, one picked or one typed', async () => {
+  const { browser, page } = await attach()
+  const name = `Idle time e2e ${Date.now()}`
+  let botId: string | undefined
+  type Idle = { idleCompaction: boolean; idleCompactionAfter: number | null; idleCompactionSize: number | null; idleCompactionAdvice: IdleAdvice | null }
+  const kept = async () => (await api<{ bot: Idle }>(page, 'updateBot', { id: botId })).bot
+  const own = async () => { const bot = await kept(); return [bot.idleCompactionAfter, bot.idleCompactionSize] }
+  const panel = page.locator('.thread-option[title="Model"]')
+  const menu = page.locator('.model-picker[data-open] .model-picker-compaction')
+  const time = menuRow(page, 'Idle time')
+  const size = menuRow(page, 'Chat size')
+  /** Types `text` into the dialog open over the closed panel, then opens the menu again. */
+  const type = async (text: string) => {
+    await expect(page.locator('.model-picker'), "the dialog isn't drawn under the panel").toHaveCount(0)
+    await page.locator('.dialog-field').fill(text)
+    await page.locator('.dialog-button', { hasText: 'Save' }).click()
+    await panel.click()
+    await menu.click()
+  }
+  try {
+    const command = `${fixtureCommand(agent)} claude`
+    botId = (await api<{ bot: Bot }>(page, 'createBot', { name, backend: 'custom', command, connectors: [], skills: [], notify: false })).bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    await typeMessage(page, 'USAGE 10000 SIZE 1000000')
+    await expect(page.getByRole('log', { name: 'Messages' }).getByText('ok', { exact: true })).toBeVisible({ timeout: 20_000 })
+    await panel.click()
+    await menu.click()
+
+    // The recommended ones say their numbers in the menu, and why inside: no turn has reported a time yet, so it is the
+    // provider's docs, with the day they were read (an hour on a plan, five minutes with a key).
+    const advice = (await kept()).idleCompactionAdvice!
+    expect(advice.time.reason).toMatch(/^Anthropic's docs \(\d{4}-\d{2}-\d{2}\) say the cache lasts .+\.$/)
+    expect(await own()).toEqual([null, null])
+    await expect(time).toContainText(`Recommended · ${advice.time.text}`)
+    await expect(size).toContainText('Recommended · 100K')
+    await time.click()
+    const recommended = menuRow(page, /^Recommended/)
+    await expect(recommended).toHaveAttribute('aria-checked', 'true')
+    // Its date never breaks over two lines.
+    await expect(recommended).toContainText(advice.time.reason.replaceAll('-', '\u2011'))
+    // A time past the cache says what it costs before it is picked, and in the menu after.
+    const late = 'The cache is gone by then, so the summary costs more.'
+    await expect(page.locator('.menu-heading', { hasText: late })).toBeVisible()
+    await menuRow(page, /^2 hours/).click()
+    await expect.poll(own).toEqual([120, null])
+    await menu.click()
+    await expect(time).toContainText(`2 hours · ${late}`)
+
+    // One typed, in minutes, held to what the host takes.
+    await time.click()
+    await menuRow(page, 'Custom time…').click()
+    await expect(page.locator('.dialog-field')).toHaveAttribute('placeholder', '5–1440')
+    await expect(page.locator('.dialog-field')).toHaveValue('120')
+    await type('2')
+    await expect.poll(own).toEqual([5, null])
+    await expect(time).toContainText('5 minutes')
+
+    // The size the same way, in the sizes the window has; a small one says it doesn't pay.
+    await size.click()
+    await expect(recommended).toContainText(advice.size.reason)
+    // This menu is longer than its room: it scrolls, and still draws the lines around its sizes.
+    const sizes = page.locator('.menu-panel').filter({ has: page.locator('.menu-row', { hasText: 'Custom size…' }) })
+    expect(await sizes.evaluate((el) => el.scrollHeight > el.clientHeight), 'the menu scrolls').toBe(true)
+    expect(await sizes.locator('.menu-divider').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height > 0))).toEqual([true, true])
+    await menuRow(page, /^200K$/).click()
+    await expect.poll(own).toEqual([5, 200_000])
+    await menu.click()
+    await size.click()
+    await menuRow(page, 'Custom size…').click()
+    await expect(page.locator('.dialog-field')).toHaveValue('200')
+    await type('84')
+    await expect.poll(own).toEqual([5, 80_000])
+    await expect(size).toContainText('80K · Below 100K, a summary costs more than it saves.')
+
+    // They go with the switch and come back with it as they were; Summarize long chats never moved.
+    await menuRow(page, 'Compact while idle').click()
+    await expect.poll(async () => (await kept()).idleCompaction).toBe(false)
+    await menu.click()
+    await expect(menuRow(page, 'Compact while idle')).toBeVisible()
+    await expect(time).toHaveCount(0)
+    await expect(size).toHaveCount(0)
+    await menuRow(page, 'Compact while idle').click()
+    await expect(menu).toHaveAttribute('title', /\nIdle time: 5 minutes\nChat size: 80K · Below 100K/)
+    expect(await own()).toEqual([5, 80_000])
+    expect(await stored(page, botId)).toBe('off')
+
+    // And back to the recommended ones.
+    await menu.click()
+    await time.click()
+    await recommended.click()
+    await menu.click()
+    await size.click()
+    await recommended.click()
+    await expect.poll(own).toEqual([null, null])
+
+    // A turn that reports what its cache writes were for is believed over the docs: the time and its reason follow it.
+    const reported = "Claude Code reports that this chat's cache lasts 5 minutes."
+    await panel.click()
+    await typeMessage(page, 'WROTE 5m')
+    await expect.poll(async () => (await kept()).idleCompactionAdvice!.time).toMatchObject({ text: 'When you come back', reason: reported })
+    await panel.click()
+    await menu.click()
+    await expect(time).toContainText('Recommended · When you come back')
+    await time.click()
+    await expect(recommended).toContainText(reported)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

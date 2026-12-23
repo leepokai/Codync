@@ -46,6 +46,7 @@ enum StoryCamera {
     private static func answer(_ request: Request, folder: URL, reopen: () -> AccountStore) async throws {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
               let window = scene.keyWindow ?? scene.windows.first else { return UIStory.report("No picture: the app has no window") }
+        guard UIAccessibility.isReduceMotionEnabled else { return UIStory.report("No picture: Reduce Motion is off") }
         guard purgeRenderServer != nil else { return UIStory.report("No picture: this iOS has no CARenderServerPurgeServer") }
         switch request {
         case .reopen, .new:
@@ -105,6 +106,8 @@ enum StoryCamera {
 
     /// The picture of the windows once nothing on them moves.
     private static func stillPicture(of scene: UIWindowScene) async throws -> UIImage {
+        // A long menu shows its scroll bar as it opens, for a while.
+        for list in scene.windows.flatMap({ $0.descendants(UIScrollView.self) }) { list.showsVerticalScrollIndicator = false }
         // iOS answers in turn: once it has said this, it has also answered the page that asked before.
         _ = await UNUserNotificationCenter.current().notificationSettings()
         var (last, same) = (draw(scene), 1)
@@ -117,7 +120,11 @@ enum StoryCamera {
         return last
     }
 
+    private enum CaptureError: Error { case reduceMotionDisabled }
+
     private static func write(_ picture: UIImage, to file: URL) throws {
+        // One page request can span several captures, each separated by awaits.
+        guard UIAccessibility.isReduceMotionEnabled else { throw CaptureError.reduceMotionDisabled }
         try picture.pngData()?.write(to: file, options: .atomic)
     }
 

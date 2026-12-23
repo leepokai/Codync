@@ -42,7 +42,7 @@ A changed step (a renamed button) fails the screen that takes it, here and in CI
 
 ## Keeping the pictures steady
 
-Both phones read the same fictitious host responses. Android keeps Compose motion off and drains the main thread and background work before drawing. On iPhone the app uses the story clock and waits for identical frames and any web view to finish drawing. The sample HTML uses the system color scheme so sheet controls have a stable background in both themes.
+Both phones read the same fictitious host responses. Android keeps Compose motion off and drains the main thread and background work before drawing. A new iPhone simulator may reset accessibility after it finishes booting. The driver waits for the initial reset, enables Reduce Motion and a steady cursor, and reads both settings back. The app checks Reduce Motion on every camera request and before saving each page so an unexpected reset stops the capture before moving frames reach the cache. The app uses the story clock, hides scroll bars (a long menu shows its own for a while after it opens) and waits for identical frames and any web view to finish drawing. The sample HTML uses the system color scheme so sheet controls have a stable background in both themes.
 
 The same code gives the same pixels, so a difference always comes from the change. There is no tolerance: one that hides noise hides a one-pixel shift too. What makes it so (`apps/desktop/e2e/screenshots/demo.ts` and its `playwright.config.ts`):
 

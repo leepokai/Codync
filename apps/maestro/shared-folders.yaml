@@ -27,16 +27,7 @@ onFlowComplete:
 - tapOn: "Shared folders"
 - tapOn: "Folder name"
 - inputText: "./node_modules"
-# Maestro's typing hides the iPhone keyboard for about a second; the first touch while it is away only brings it back,
-# so Add folder is tapped once the keyboard is there again.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - extendedWaitUntil:
-          visible:
-            id: "delete"
-          timeout: 10000
+- runFlow: subflows/keyboard-back.yaml
 - tapOn: "Add folder"
 - assertVisible: "node_modules"
 - takeScreenshot: shared-folders

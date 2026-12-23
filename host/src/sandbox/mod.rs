@@ -621,7 +621,7 @@ pub(crate) fn unavailable_in(
 /// only the values the launch sets are read from the vault.
 fn agent_folders(store: &Store, backend: &str, login_profile: Option<&str>) -> Vec<(String, String)> {
     use crate::agent::auth;
-    auth::launch_sets_of(store, backend, login_profile, codync_agent::footprint::FOLDER_VARS)
+    auth::launch_sets(store, backend, login_profile, codync_agent::footprint::FOLDER_VARS)
         .into_iter()
         .filter_map(|name| {
             let value = auth::launch_value(store, backend, login_profile, name).ok().flatten()?;

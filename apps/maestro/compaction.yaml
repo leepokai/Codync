@@ -2,7 +2,8 @@
 # Fast mode and the permissions; bot settings have no row of their own for it): once its agent has replied and told its
 # window, the menu has the three choices (Auto, the default, first) and Set a size, which lists sizes by 100K up to what
 # the window holds and Custom size… for one typed in; a size picked or typed shows on the control and the host keeps it,
-# and so does a choice, which the reopened panel shows again; below them Compact while idle, on, turns off. The phone
+# and so does a choice, which the reopened panel shows again; below them Compact while idle, on, with its time and size
+# (recommended, picked or typed), turns off. The phone
 # must already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes),
 # so run it apart from `welcome`, whose clearState undoes that; the flow makes its own bot there:
 #   node tools/maestro-run.mjs --flows compaction.yaml
@@ -53,20 +54,11 @@ onFlowComplete:
 - tapOn: "Set a size"
 - tapOn: "Custom size…"
 - assertVisible: "Custom size"
-- eraseText
 # Rounded to the nearest 10K.
-- inputText: "354"
-# Maestro's typing hides the iPhone keyboard for about a second; coming back, it lifts the dialog, so Save is tapped
-# once it's back, not where it was before.
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - extendedWaitUntil:
-          visible:
-            id: "delete"
-          timeout: 10000
-- tapOn: "Save"
+    file: subflows/save-typed.yaml
+    env:
+      VALUE: "354"
 - runScript:
     file: compaction.js
     env:
@@ -92,9 +84,60 @@ onFlowComplete:
 # The iPhone reads the row and its detail as one element ("Compact while idle, On · …").
 - assertVisible: ".*On · .*"
 - assertNotVisible: "Keep the cache warm.*"
+# While it is on, its time and size follow it, on the recommended ones, whose reason their own menus say. The scripted
+# agent runs as Claude Code, whose cache lasts an hour: a later time says what it costs before it is picked, and after.
+- assertVisible: ".*Recommended · 55 minutes.*"
+- assertVisible: ".*Recommended · 100K.*"
+- runFlow: subflows/menu-end.yaml
 - takeScreenshot: compaction-switches
+- tapOn: "Idle time.*"
+- assertVisible: ".*Anthropic's docs \\(.*\\) say the cache lasts 1 hour\\..*"
+- assertVisible: ".*The cache is gone by then, so the summary costs more\\..*"
+- takeScreenshot: compaction-idle-time
+- tapOn: "2 hours"
+- runScript:
+    file: compaction.js
+    env:
+      FIELD: idleCompactionAfter
+      STORED: "120"
+- tapOn: "Summarize long chats.*"
+- assertVisible: ".*2 hours · The cache is gone by then.*"
+- tapOn: "Idle time.*"
+- runFlow: subflows/menu-end.yaml
+- tapOn: "Custom time…"
+- assertVisible: "Custom time"
+# Held to the least the host takes.
+- runFlow:
+    file: subflows/save-typed.yaml
+    env:
+      VALUE: "2"
+- runScript:
+    file: compaction.js
+    env:
+      FIELD: idleCompactionAfter
+      STORED: "5"
+- tapOn: "Summarize long chats.*"
+- runFlow: subflows/menu-end.yaml
+- tapOn: "Chat size.*"
+- tapOn: "200K"
+- runScript:
+    file: compaction.js
+    env:
+      FIELD: idleCompactionSize
+      STORED: "200000"
+- tapOn: "Summarize long chats.*"
+- runFlow: subflows/menu-end.yaml
+- tapOn: "Chat size.*"
+- tapOn: "Recommended.*"
+- runScript:
+    file: compaction.js
+    env:
+      FIELD: idleCompactionSize
+      STORED: "null"
+- tapOn: "Summarize long chats.*"
 - tapOn: "Compact while idle.*"
 - runScript:
     file: compaction.js
     env:
-      IDLE: "false"
+      FIELD: idleCompaction
+      STORED: "false"

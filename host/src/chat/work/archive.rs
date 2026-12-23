@@ -455,8 +455,8 @@ mod tests {
             None,
             crate::chat::decision::Answers::OptionsOnly,
         );
+        // Its turn is over and its actor stopped with it, so no runtime says that it waits.
         hub.add_entry(&Lane::main(THREAD), EntryKind::Notice, 1, &data).expect("a card");
-        hub.set_runtime(THREAD, |rt| rt.status = crate::hub::BotStatus::NeedsYou);
         let cfg = hub.store.bot("b1").expect("read").expect("a bot").config;
         let row = &tasks::wire(&hub, &cfg)[0];
         assert_eq!(

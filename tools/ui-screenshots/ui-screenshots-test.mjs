@@ -247,7 +247,11 @@ import { PNG } from './png.mjs'
 export const sources = ['app']
 export const except = ['app/*.test']
 export const drawnBy = () => process.env.DRAWN_BY ?? ''
-export function take(root, out, head) {
+export async function take(root, out, head) {
+  if (root !== head && process.env.STOP) {
+    process.kill(process.pid, 'SIGTERM')
+    await new Promise((resolve) => setImmediate(() => setImmediate(resolve)))
+  }
   if (root !== head && process.env.MEANWHILE) execFileSync(process.execPath, process.argv.slice(1), { env: { ...process.env, MEANWHILE: '', GITHUB_OUTPUT: '' } })
   appendFileSync(process.env.TAKEN, (root === head ? 'after' : 'before') + '\\n')
   const text = readFileSync(root + '/app/screen', 'utf8')
@@ -297,6 +301,13 @@ export function take(root, out, head) {
   assert.deepEqual(take(first), { status: 0, stdout: 'Desktop screens: nothing changed that a picture can show\n', stderr: '', taken: [], report: null })
 
   write(join(repo, 'app/screen'), 'two')
+  if (process.platform !== 'win32') {
+    const stopped = take(first, { STOP: '1' })
+    assert.equal(git('worktree', 'list').split('\n').length, 1, 'interrupted base leaves no checkout')
+    assert.deepEqual(readdirSync(join(cacheHome, 'codync-ui-screenshots/desktop')), [], 'no interrupted pictures or cache')
+    assert.equal(stopped.status, 143)
+    assert.equal(stopped.report, null)
+  }
   const drew = take(first)
   assert.equal(drew.status, 0, drew.stderr)
   assert.deepEqual(drew.taken, ['after', 'before'])

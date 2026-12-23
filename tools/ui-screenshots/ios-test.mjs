@@ -35,6 +35,21 @@ else if (command === 'create') { save([...all, { name: udid, udid: 'NEW', state:
 else if (command === 'boot') { log('booted ' + udid + ' ' + Object.keys(process.env).filter((name) => name.startsWith('SIMCTL_CHILD_')).sort()); one.state = 'Booted'; save(all) }
 else if (command === 'shutdown') { one.state = 'Shutdown'; save(all) }
 else if (args[3] === 'launchctl' && one.state === 'Booted') args[4] === 'list' ? console.log('- 0 com.apple.mobileassetd') : log(args.slice(4).join(' '))
+else if (args[3] === 'defaults' && args[5] === 'com.apple.Accessibility') {
+  const key = args[6]
+  if (args[4] === 'write') {
+    if (process.env.FAIL !== key) one[key] = Number(args[8] === 'true')
+  } else {
+    if (key === 'AXSDidResetD22Preferences' && !one[key]) {
+      one.reads = (one.reads || 0) + 1
+      if (one.reads < 3 || process.env.FAIL === 'reset') { save(all); process.exit(1) }
+      one.ReduceMotionEnabled = 0
+      one[key] = 1
+    }
+    console.log(one[key] ?? 0)
+  }
+  save(all)
+}
 else if (command === 'delete') { log('deleted ' + udid); save(all.filter((each) => each !== one)) }
 else if (one?.state !== 'Booted' && all.find((each) => each.udid === args[2])?.state !== 'Booted') fail('it does not run: ' + args.join(' '))
 `
@@ -44,11 +59,20 @@ mkdirSync('build/dd/Build/Products', { recursive: true })
 writeFileSync('build/dd/Build/Products/Screenshots_iphonesimulator27.0-arm64.xctestrun', '')
 `
 const XCODEBUILD = `${STAND_IN}
+const phone = JSON.parse(readFileSync(home + '/simulators.json', 'utf8')).find(({ udid }) => udid === 'NEW')
+if (process.env.FAIL !== 'never' && (!phone.AXSDidResetD22Preferences || !phone.ReduceMotionEnabled || !phone.PrefersNonBlinkingCursorIndicator)) fail('error: accessibility not ready')
 const out = process.env.TEST_RUNNER_CODYNC_SCREENSHOTS_DIR + '/light'
 if (!readFileSync(args[args.indexOf('-xctestrun') + 1], 'utf8')) mkdirSync(out, { recursive: true })
 writeFileSync(out + '/bots.png', '')
 if (process.env.FAIL === 'screen') fail('Tap Threads', 'S.swift:9: error: threads: nothing is called Threads')
-if (process.env.FAIL === 'never') { log('drawing'); setInterval(() => {}, 1000) }
+if (process.env.FAIL === 'never') {
+  require('node:child_process').spawn(process.execPath, ['-e', \`
+    process.on('SIGTERM', () => { log('stopped'); process.exit() })
+    setTimeout(() => process.exit(1), 15000) // Bound the stand-in if its driver fails to stop the group.
+    function log(text) { require('node:fs').appendFileSync(process.env.HOME + '/log', text + '\\\\n') }
+    log('drawing')
+  \`], { stdio: ['ignore', 'inherit', 'inherit'] })
+}
 `
 
 /** The runs in the queue at `file`, by their labels. */
@@ -78,7 +102,9 @@ async function drawing({ suite = true, batch = false, env = {} } = {}) {
   write('simulators.json', JSON.stringify([{ name: 'Codync Some-work', udid: 'WALK', state: 'Booted' }, { name: 'Codync Some-work-pictures', udid: 'OLD', state: 'Booted' }]))
   write('log', '')
   write('tmp/.keep', '')
-  const take = `const { take } = await import(${JSON.stringify(join(import.meta.dirname, 'ios.mjs'))}); await take(process.env.WORK, process.env.OUT, process.env.WORK)`
+  const take = `const { take } = await import(${JSON.stringify(join(import.meta.dirname, 'ios.mjs'))}); const running = new AbortController()
+    process.on('SIGTERM', () => { process.exitCode = 143; running.abort() })
+    try { await take(process.env.WORK, process.env.OUT, process.env.WORK, { signal: running.signal, resetTimeout: process.env.FAIL === 'reset' ? 100 : 60000 }) } catch (error) { if (!running.signal.aborted) throw error }`
   const file = join(home, '.cache/codync-maestro/queue.db')
   const other = batch && await takeTurn({ sandbox: 'other', phones: ['PHONE'], label: 'other (ios)' }, { file })
   // Node 22 says on every start that the queue's SQLite is experimental.
@@ -139,6 +165,7 @@ test('a run that is stopped leaves no simulator either', { skip }, async () => {
   run.child.kill('SIGTERM')
   const { said: _, ...rest } = await run.ended
   assert.deepEqual(rest, { status: 143, signal: null, simulators: ['WALK'], drawn: true, left: [] })
+  assert.deepEqual(run.log().slice(-2), ['stopped', 'deleted NEW'])
 })
 
 test('a run waits for a Maestro run when there is no room beside it, and says so', { skip }, async () => {
@@ -159,3 +186,11 @@ test('a run that is stopped while it waits gives up its place and leaves the oth
   assert.deepEqual(rest, { status: 143, signal: null, simulators: ['WALK', 'OLD'], drawn: false, left: ['other (ios)'] })
   run.other.leave()
 })
+
+for (const key of ['AXSDidResetD22Preferences', 'ReduceMotionEnabled', 'PrefersNonBlinkingCursorIndicator']) {
+  test(`a missing ${key} stops drawing and releases the simulator`, { skip }, async () => {
+    const { said, ...rest } = await (await drawing({ env: { FAIL: key.startsWith('AXS') ? 'reset' : key } })).ended
+    assert.deepEqual(rest, { status: 1, signal: null, simulators: ['WALK'], drawn: false, left: [] })
+    assert.ok(said.includes(key), said)
+  })
+}

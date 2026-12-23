@@ -32,7 +32,7 @@ export function dictationPlatform(host: (() => Promise<HostClient>) | null = nul
     microphone: micPCM16k,
     transcribe: async (provider, piece) => transcribeOnHost(await client(), provider, VoiceSettings.transcribeModel(provider), wav([piece])),
     count: countVoiceUsage,
-    soundLate: (delay, pillShown) => analytics.track({ event: 'dictation_sound_late', delay_ms: delay, pill_shown: pillShown }),
+    track: (event) => analytics.track(event),
     report,
     shortcutTap: prefs.voiceShortcutTap.get,
   }

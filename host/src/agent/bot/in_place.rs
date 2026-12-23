@@ -48,6 +48,15 @@ impl InPlace {
     pub(super) fn lost(&mut self, count: usize) {
         self.beside.lost += count;
     }
+
+    /// Takes its answer: an error where none came.
+    fn take_answer(&mut self) -> Done {
+        let missing = || Err(anyhow!("it wasn't answered"));
+        match &mut self.answer {
+            Answer::Awaited(answer) => answer.try_recv().unwrap_or_else(|_| missing()),
+            Answer::Came(done) => std::mem::replace(done, missing()),
+        }
+    }
 }
 
 /// The answer of the compaction in place once it comes; never while none runs.
@@ -148,15 +157,14 @@ impl Actor {
     /// The compaction in place is over: as its answer says, or failed where none came. The agent and its work go on, and
     /// the chat waits for them as it did.
     pub(super) fn end_in_place(&mut self) {
-        let Some(InPlace { rebase, sid, answer, stopped, beside, .. }) = self.in_place.take() else { return };
-        let done = match answer {
-            Answer::Came(done) => done,
-            Answer::Awaited(mut answer) => answer.try_recv().unwrap_or_else(|_| Err(anyhow!("it wasn't answered"))),
-        };
+        let Some(running) = &mut self.in_place else { return };
+        let (sid, told, stopped) = (running.sid.clone(), running.rebase.told, running.stopped);
+        let done = running.take_answer();
         if let Err(error) = &done {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't compact beside the work that runs");
         }
-        let ok = self.settle_asked(&sid, rebase.told, &done, stopped);
+        // Settled before it is taken, as a turn's is: one counted only now is found as Codync's own (`asked_in`).
+        let ok = self.settle_asked(&sid, told, &done, stopped);
         self.settle_summary(&done);
         if let Some(conn) = self.conn.as_mut() {
             conn.own_compaction = None;
@@ -168,7 +176,9 @@ impl Actor {
             r.lane = None;
         });
         let outcome = if ok { RebaseOutcome::Done } else { RebaseOutcome::Failed };
-        self.report(&rebase, RebaseVia::InPlace(beside), outcome);
+        if let Some(InPlace { rebase, beside, .. }) = self.in_place.take() {
+            self.report(&rebase, RebaseVia::InPlace(beside), outcome);
+        }
     }
 
     /// The agent begins a turn by itself: the compaction in place is over, though its answer may still be on its way.

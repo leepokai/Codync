@@ -250,6 +250,25 @@ async fn a_failed_one_changes_nothing_and_the_message_behind_it_goes_out_at_once
 }
 
 #[tokio::test]
+async fn one_its_agent_answers_without_a_word_of_it_is_still_codyncs_own() {
+    let mut fixture = chat("unreported").await;
+    let (done_tx, _done_rx) = mpsc::unbounded_channel();
+    let actor = &mut fixture.actor;
+    assert!(actor.check_rebase(RebaseCause::IdleTick).await);
+    // Neither a `compaction_update` nor a smaller context: only the answer tells that the command ran.
+    answered(actor, &done_tx).await;
+    let c = actor.conversation(SID);
+    assert_eq!((c.compactions, c.host_compactions.len()), (1, 1), "one of the day's three");
+    let notices = compaction_notices(actor);
+    assert_eq!((notices.len(), &notices[0]["byHost"]), (1, &json!(true)));
+    let sent = actor.hub.analytics.take_events();
+    let of = |name: &str| sent.iter().find(|e| e["event"] == name).map(|e| &e["properties"]);
+    assert_eq!(of("context_compacted"), None, "not the agent's");
+    assert_eq!(of("context_compaction_failed").map(|p| &p["reason"]), Some(&json!("unconfirmed")));
+    assert_eq!(of("rebase").map(|p| &p["outcome"]), Some(&json!("done")));
+}
+
+#[tokio::test]
 async fn stop_ends_one_and_leaves_the_agent_with_its_work() {
     let mut fixture = chat("stopped").await;
     let (done_tx, _done_rx) = mpsc::unbounded_channel();

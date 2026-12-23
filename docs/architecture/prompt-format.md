@@ -10,7 +10,7 @@ where outside words start and end, which the older bracket notes (`[Codync: …]
 
 The rule is checked: `tools/repo-lint.mjs`'s `prompt-format` check fails an old bracket header or quote mark, or a
 Codync tag written by hand, anywhere in the host, its crates or the fake agents in `host/tests/fixtures/` outside
-`host/src/prompt/` ([lint rules](../guides/clean-code.md#lint-rules)).
+`host/src/prompt/` ([lint rules](../guides/clean-code/lint-rules.md)).
 
 ## Writing prompt text
 

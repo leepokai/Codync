@@ -7,7 +7,7 @@ description: Read before you test on real Windows, in CI or in the VM, or reprod
 Codync ships x64 and ARM64 Windows apps (Electron + the matching bundled `codync-host.exe`). Real Windows behavior is
 checked in CI by default: `desktop-e2e.yml` runs the whole desktop Playwright suite, and the app's own host
 replacement, on a `windows-latest` runner on release pull requests, every night and on pull requests into `dev` that
-touch Windows ([Windows in CI](test-stack/desktop-in-ci/windows.md)); to run it on a branch before its pull request,
+touch Windows ([Windows in CI](test-stack/desktop.md#windows-in-ci)); to run it on a branch before its pull request,
 `gh workflow run desktop-e2e.yml --ref <branch> -f windows_only=true`. Everyday end-to-end checks stay on the Mac
 (minimal e2e).
 
@@ -17,7 +17,7 @@ to dig into a CI failure by hand. The VM slows the whole Mac down: start it for 
 check is done.
 
 Host CI runs `cargo nextest run --workspace --profile ci` on every OS (`host/.config/nextest.toml`), in an empty
-home of its own ([`tools/temp-home.mjs`](test-stack/host-tests/temporary-home.md)):
+home of its own ([`tools/temp-home.mjs`](test-stack/host-tests.md#tests-never-see-the-real-home)):
 each test runs in its own process, so fixture hosts no longer contend on process-global memory scan
 locks and Windows runs them in parallel too. A test that fails and then passes on a retry is
 reported as FLAKY instead of failing the run: fix it rather than lean on the retry.
@@ -261,7 +261,7 @@ The VM's agents can't reach a model, so aimock on the Mac answers them. [The ste
 ## Reproducing Windows conditions on the Mac
 
 When the VM can't run a check, reproduce the Windows condition in the worktree's desktop sandbox
-(`npm run dev -- --cdp`, [worktree sandboxes](dev-app.md#worktree-sandboxes)); the host and the
+(`npm run dev -- --cdp`, [worktree sandboxes](dev-app/worktree-sandboxes.md)); the host and the
 agents it starts inherit the environment:
 
 - **Signed out**: `CLAUDE_CONFIG_DIR=<empty folder> npm run dev -- --cdp`. Use a fresh folder per

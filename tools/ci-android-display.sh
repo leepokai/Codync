@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Halves the resolution of the Maestro shards' emulator (.github/workflows/android-e2e.yml): a Pixel 7 at 540 × 1200 and
 # 210 dpi instead of 1080 × 2400 and 420, the same size in dp, so the app lays out the same on a quarter of the pixels. A
-# runner has no GPU: at the full size one frame took the CPU about 1.2 s (docs/guides/test-stack/phones-in-ci/speed.md).
+# runner has no GPU: at the full size one frame took the CPU about 1.2 s (docs/guides/test-stack/phones-in-ci.md#speed-of-cis-phones).
 #
 #   tools/ci-android-display.sh avd <name>   before the emulator starts: the screen's size, in that AVD's settings
 #   tools/ci-android-display.sh cutout       once it runs: the camera cutout, and with it the status bar's height

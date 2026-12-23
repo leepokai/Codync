@@ -242,7 +242,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   user typed worth reading; `waited`: the agent rests, or near the usage limit; `nothing`, `wrote`, `conflict`; `settings_changed`:
   memory, remembering the user or the shared memory switched while it ran, so nothing is written; `failed`), what
   it wrote, dropped and read, `inputChars` and `ms` (the agent reports no tokens to a background job).
-  **On a test host** (a [worktree's sandbox](../guides/dev-app.md#worktree-sandboxes), an end-to-end test's host)
+  **On a test host** (a [worktree's sandbox](../guides/dev-app/worktree-sandboxes.md), an end-to-end test's host)
   time alone starts no run: no daily time review, none for a changed `MEMORY.md`, no new try of a failed one. A full
   batch of messages, a new session, a compaction or a call's end does; after a failed run, not before its retry
   time.
@@ -472,7 +472,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 
   A rollover that is due goes first.
   A stopped agent is started for it. One tried (or found held) isn't tried again until a new input
-  (`Conversation::rebase_tried`, `rebase_held`), so a failed one doesn't loop. A [test host](../guides/dev-app.md#worktree-sandboxes)
+  (`Conversation::rebase_tried`, `rebase_held`), so a failed one doesn't loop. A [test host](../guides/dev-app/worktree-sandboxes.md)
   checks it neither on waking nor on the idle tick.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
   reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no end-of-turn compaction or rollover from the host, only the rebase of

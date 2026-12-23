@@ -75,7 +75,7 @@ How it works: [deploying from CI](../guides/environments-and-deployment/deployin
 
 ## Release follow-up in CI
 
-How it works: [after the merge](../guides/development.md#after-the-merge). CI does what the release
+How it works: [after the merge](../guides/development/releases.md#after-the-merge). CI does what the release
 agent polled for after a release pull request merges (back-merging `main` into `dev`, deleting the
 release branch, opening an issue for a failed release run), and the release workflow's mechanical
 steps move to cheaper models.

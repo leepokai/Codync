@@ -267,7 +267,8 @@ const programsOf = (words, vars) => {
       else if (!redirect[1]) k++
     }
     // A program held in a variable set on this line (`G="git -C x"; $G push`).
-    const held = own[words[k]?.match(/^\$\{?([A-Za-z_]\w*)\}?$/)?.[1]]
+    const name = words[k]?.match(/^\$\{?([A-Za-z_]\w*)\}?$/)?.[1]
+    const held = Object.hasOwn(own, name) && own[name]
     if (held && !held.includes('$')) {
       splitIn(held, 1)
       continue

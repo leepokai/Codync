@@ -168,7 +168,7 @@ for (const ok of [
   `cat <<EOF > a.json\n{"run": "ssh host \\"cd x; ${BAD} && ls\\""}\nEOF`, `git commit -m "$(cat <<EOF\nfix: say \\"a; ${BAD} && b\\"\nEOF\n)"`,
   `python3 - <<'EOF'\n${BAD}\nEOF`, `bash tools/x.sh <<'EOF'\n${BAD}\nEOF`, `echo "${BAD}" | grep push`, `echo "${BAD}" || sh`, `cat <<< "${BAD}"`,
   `git commit -m "$(cat <<'EOF'\nfix: say don't use ${BAD}\nEOF\n)" && git push`, `find . -name "${BAD}" -print`, `echo a#b; echo $#`, `# ${BAD}`,
-  `git commit -m "docs: name \\\`${BAD}\\\`"`, 'A=\'$A\'; $A push', '$UNKNOWN push --no-verify', 'bash', 'su', 'su -c', 'find . -exec', 'sh <<<', '| sh', 'bash <<EOF',
+  `git commit -m "docs: name \\\`${BAD}\\\`"`, 'A=\'$A\'; $A push', '$UNKNOWN push --no-verify', '$constructor push --no-verify', 'A=b $toString', 'bash', 'su', 'su -c', 'find . -exec', 'sh <<<', '| sh', 'bash <<EOF',
 ]) check(!skipsHooks(ok), `allows: ${ok}: ${skipsHooks(ok)}`)
 
 // CI is waited for by pr-gate.py --watch; nothing polls it from the model or sleeps in the foreground.

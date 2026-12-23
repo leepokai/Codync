@@ -91,7 +91,7 @@ quotes itself.
   It carries the bot's own chat instructions (`context::render_bot`) with the `GROUP` paragraph in place of the
   own chat's "Other conversations" one: it is the bot's chat in one group, beside its own chat; how turns read; who
   sees what; `(pass)`; @-mention, not `send_message` to `bot:<id>`; work and follow-ups come back here; and what to keep in memory
-  ([context and memory](context-and-memory.md#memory)). It runs on the bot's own agent and settings, copied from the bot
+  ([context and memory](context-and-memory.md#memory-hostsrcchatmemory-crate-hostcratesmemory)). It runs on the bot's own agent and settings, copied from the bot
   before each room turn and as soon as the bot's setup changes (an approval turned to Ask holds at once), with the
   `team` and `routines` servers mounted as in the own chat; it gets computer use and Manage the team when the bot has
   them, under the computer lock and the team lock ([work](work.md)). Since it can't see the bot's

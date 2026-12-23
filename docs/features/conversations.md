@@ -94,106 +94,11 @@ kv conversation.cards.*, .topic.*  the cards on a page's messages, and its topic
 something one side asks the other, an answer that comes back, a report on work handed out there, a follow-up set there.
 Each gives one side a turn in its fork.
 
-### Whose turn it is
-
-One side speaks at a time on a page, and each reads what is new there. A turn the last host left comes first, then the
-user's newest words, then everything else in the order it came. Other pages run at the same time. After ten minutes the
-next side speaks, and the long turn goes on beside it.
-
-| A turn for | Comes |
+| When you need | Read |
 | --- | --- |
-| What the user wrote | To the side they name or answer, else to every side |
-| A question | To its recipient |
-| Answers | To the fork that asked, once nobody has a turn left for anything it asked for the same thing |
-| Reports | To the fork that handed the work out; what comes back for one question before its turn is one turn |
-| A follow-up | To the fork that set it |
-| What its agent left running | To the fork whose agent it was, once that ended |
-
-### Questions
-
-A question waits until its recipient answers, passes or can't, however many turns, further questions or tasks that takes.
-It ends once, and whoever asked hears it once, where they asked: a fork on the page it asked from, a chat, a thread or
-somebody outside. An answer that is held never reaches a private chat ([why](#the-private-chat-is-never-held)): that
-bot's fork on the question's page reads it.
-
-| It ends | When |
-| --- | --- |
-| `answered` | Its recipient's turn is over and nothing started for it is left: what was said last is the answer. A `send_message` that names it in `replyTo` answers it at once |
-| `passed` | The same, with nothing said |
-| `failed` | With a reason: `stopped` by the user, `error`, `notStarted`, `restart` (cut off twice), `gone` (deleted), `closed` (the user closed that way), `over` (the asked thread's task ended), `expired`, `refused`, and `lost`, which no path should leave |
-
-**A question asked for a question.** When the turn that answers asks somebody else, that question is for the first one,
-and the first waits for it. The fork that asked gets one turn once everyone it asked has answered or failed, however
-many that were. So a circle resolves:
-
-```text
-Ada asks Bo ─▶ Bo asks Cy ─▶ Cy asks Ada ─▶ Ada asks Bo again
-     the last one joins Ada and Bo's open round, and Bo's fork, idle while it waits, answers it;
-     then Ada answers Cy, Cy answers Bo, and Bo answers the first
-```
-
-**Longer work.** When all that is left is work the user can see (a task, its report on the way, a follow-up), nobody has
-a turn left. The question stays `waiting`, a fork that asked gets one turn with what was said so far ("under way"), and
-the round settles. What comes back opens a round, the fork that handed it out answers there, and that answer goes to
-whoever asked. A report its fork has nothing to add to answers with its own words.
-
-- A computer that is away and a coding agent's session, which reads its mail by itself, are the same: no turn left.
-- A chat, a thread, an outside party and another computer hear only the final answer.
-- A thread that asks its own bot (`coordinator`) gets the bot's word as its turn ends, not the work that word led to.
-- What a fork says with `send_message` to whoever asked, without naming the question, while something it started still
-  runs, counts as said so far.
-
-**What an agent leaves running by itself** (a background command, a subagent) is part of the turn that left it. The
-question waits and the round stays open, while the other side may speak. When the agent begins a turn of its own about
-it, that turn is for that question; when it says nothing, it is asked once what came of it. A server left listening
-isn't such work.
-
-### What a fork reads
-
-A fork is a copy of its home, instructions, tools and history to the byte
-([append-only](../architecture/prompt-format.md#append-only)). Everything about the round comes after, from
-`chat/rounds/opening.rs`:
-
-- **Entering a round, all of it once**: what the page is, who takes part and their addresses, how to talk there, the
-  records of the last five rounds, the newest 24 messages with how many came before them, and what the turn is for.
-- **Each later turn, only what is new.**
-- **After its session was summarized or lost, all of it again**, from what is true then.
-- A message of this round is read whole, and holds the turn as strictly as it was held itself. One of an earlier round,
-  or a record, that is held further than the turn is only said to be there, and so is a topic when any conclusion of its
-  round is. A message the user quotes is read whole and holds the turn.
-
-### When a round is over
-
-A round settles when nobody has a turn left to take, on its page or for a question asked from it. Then, in one write,
-its record is kept and what its sides handed on waits for their homes ([conclusions](#conclusions)). Its forks end: the
-session leaves the agent's history where the agent can do that, and the agent stops.
-
-**Stop** on a page ends the running turn and what waits there. Its questions fail with "stopped" and whoever asked hears
-so, an answer on its way back into the round stays where it was given, and what the sides had handed on goes home. Work
-handed out there goes on, and what comes back opens a round.
-
-**Why a fork of its own each round.** A fork is a snapshot. Suppose Ada and Bo agree to ship on Friday. After they
-finish, the user tells Bo in his private chat that the deadline moved to Wednesday. Bo's old fork still knows Friday.
-When Ada asks again, a new fork of Bo's chat can use Wednesday. Ada learns about the change through Bo's answer. She
-never forks Bo's chat.
-
-```text
-             One conversation, in time order
-Round 1      Ada's fork  <---- Friday ---->  Bo's fork
-Over         Ada's home <- conclusion        conclusion -> Bo's home
-Between      nobody speaks here              the user tells Bo "Wednesday"
-Round 2      latest home -> Ada's fork       latest home -> Bo's fork
-             both read round 1's record and the newest messages
-             Ada's fork  <-- Wednesday ---   Bo's fork
-```
-
-The page stays, so the user can trace a decision back to the messages that led to it. The two sides may take different
-things away from a round. The home, the task itself and unrelated rooms go on independently. Only ordinary rooms use the
-60-turn rollover.
-
-Side sessions take no thread seat and [stop when idle](../plans/idle-and-prompt-cache.md). Keeping the exact home prefix
-can make reading it again cheaper. New messages still need processing, and a provider's cache can expire or miss: a new
-fork has no guaranteed cache hit or price.
+| Whose turn it is, when a round is over, Stop, why a fork each round | [Turns and the end of a round](conversations/rounds.md) |
+| How a question ends and who hears it, longer work, what a fork reads | [Questions](conversations/questions.md) |
+| What the next host takes up, and the upgrade | [Restart](conversations/restart.md) |
 
 ## Who talks from where
 
@@ -214,7 +119,7 @@ to make:
   own mode applies at Allow, as today.
 - **A home session writes into its own conversations.** The chat calling `send_message` to `bot:<id>` or `add_task` writes that
   first message from the chat (it is the chat's words); the user writing into a conversation writes into it. What
-  follows is between the side sessions, until the answer goes back to where it was asked from ([questions](#questions)).
+  follows is between the side sessions, until the answer goes back to where it was asked from ([questions](conversations/questions.md)).
 
 ### Sending a message
 
@@ -261,7 +166,7 @@ thread decides who answers:
 - The answer is a letter in the party's inbox with `replyTo`, from `thread:<taskId>`, or ends its MCP task. When a thread
   the party started got several messages, the newest gets the result and the earlier ones point to it. Whom to answer
   is kept on the task (`Task::asked`), or on the question a side session answers, so either outlives a
-  [host restart](#restart-and-the-handoff). Deleting the bot, or taking a thread that waits again out of the box,
+  [host restart](conversations/restart.md). Deleting the bot, or taking a thread that waits again out of the box,
   answers whatever was still owed, as cancelled. A message whose turn turns out to need a mode the thread's agent
   doesn't have (`cant_hold`, found only as the turn starts) fails by itself.
 - The side session is held to the party's rule for the thread's bot, the rule between the two apps, the thread's own
@@ -339,7 +244,7 @@ asks Scout (here, Bypass). The round of Reviewer ⇄ Scout is held to Ask from t
 every turn of it, their self-woken ones and those after a restart included, even though the rule between two bots of
 this computer is Allow; laptop's words can't reach a Bypass session through Reviewer. Their next round starts from
 Allow again, and a freer turn there is only told that the held words are there ([what a fork
-reads](#what-a-fork-reads)).
+reads](conversations/questions.md#what-a-fork-reads)).
 
 To another computer the level travels in the letter: `Letter::level` (`Envelope.level`, left out at `allow`) is the turn's carried level
 (`Ceilings::carried`, what holds a round here). The receiving computer holds the round the letter joins or opens to it
@@ -379,7 +284,7 @@ does the answer to a thread's question (`send_message` to `coordinator`): it goe
 private chat, or a thread's own session.
 
 - **When.** The host watches state, it imposes no step on the agents: a round is over when nobody has a turn left to
-  take ([when a round is over](#when-a-round-is-over)). What comes later opens the next one, which hands on its own
+  take ([when a round is over](conversations/rounds.md#when-a-round-is-over)). What comes later opens the next one, which hands on its own
   conclusions. Work holds no round, so a talk about a task and the task's report are usually two rounds, and a report
   goes home though its thread already works on its next task. When the user
   writes directly to an ended task, the answer stays in its thread. It creates no report or fallback conclusion. A new
@@ -470,32 +375,6 @@ The bitter lesson pass over what the host enforces on agents today, beyond level
 | A thread messages another bot only when it needs it | `work::BRIEF` | already a prompt rule; keep as guidance |
 | One request at a time per conversation | `chat/rounds/` | keep: it orders a session's input, it doesn't refuse |
 | The tool descriptions that state limits (`team.rs:83`, `peer.rs`' refusal, `group.rs:324`, `remote.rs:323`) | | rewritten as guidance or deleted with their limit |
-
-## Restart and the handoff
-
-The tables say how far every round was, so the next host takes them up from there (`rounds::restore`), once the bots
-run:
-
-| As the host stopped | The next one |
-| --- | --- |
-| A question that hadn't started | Asks it again, unless its recipient is gone or the user closed that way |
-| The user's words a side hadn't read | Gives that side its turn |
-| A side's turn whose agent ran on in its [shim](../architecture/agent-shim.md) | Takes it over with its agent, for an outside party's question too. One the rules now hold lower than its agent runs is cut off instead |
-| A side's turn that was cut off (without a shim, as on Windows, or after a crash took both) | Has it go on once in its session, told of the restart. It ends as "Interrupted by host restart" the second time, and when its session is gone |
-| What an agent had left running in the background | Asks it once what became of it: that may have stopped with the agent |
-| Answers whoever asked hadn't read, reports, follow-ups | Hands them on again, never twice |
-| A letter that waited for a computer that is away | Sends it again under the question's id, for a day at most |
-| A conclusion its home hadn't read | Hands it on |
-
-- No page runs before every side that was left running was taken over or let go.
-- **Nobody waits for good.** After the start, and on the watchdog's beat, `rounds::sweep` ends every question nothing is
-  left to come for, and closes rounds nobody has a turn left in. `question_ended` with `lost` counts them and should
-  stay at zero.
-- **The first start of 2.66.0** moves the pages into rounds (`store/schema/into_rounds.rs`, schema 22), in one
-  transaction. A page that was held as a whole gives each of its messages that level, a word it can't read counting as
-  Ask, and a pair's pages become one, in the order things were said. A conclusion on its way still reaches its home, and
-  one a side had ready goes home at that start. What was asked is asked again or waits for its work by the rules above;
-  otherwise it ends, and whoever asked hears so. Older messages belong to no round.
 
 ## Capsule
 

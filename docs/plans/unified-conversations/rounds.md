@@ -1,0 +1,28 @@
+---
+description: Read before you change how a page of two sides runs, for what was decided while its rounds were built and why.
+---
+# Rounds: decided while building them
+
+By the plan's [five rules](../unified-conversations.md#five-rules), with the simplest answer that is the same
+everywhere:
+
+| Question | Answer | Why |
+|---|---|---|
+| Do the user's rules make a round stricter? | No. A round's level is only what was said, reported or read in it. The rules are read again at every turn | A rule the user changes applies from the next turn, in the same round too |
+| A running turn, when a stricter message comes? | Goes on as it was held. The next turn is held further | It hasn't read that message |
+| Stricter words from an earlier round? | Only said to be there, and so is a record's topic when any of its conclusions is. What the user quotes is read whole and holds the turn | Else a freer turn would read them, or an old message would hold a new round |
+| Who hears "under way"? | Forks. A chat, a thread, an outside party or another computer that asked hears the final answer | A fork could end its own part meanwhile. The others would be woken, or sent a letter, for nothing |
+| Does a thread's question to its bot wait for the work it led to? | No, the bot's word is the answer | [Nothing waits for itself](../unified-conversations.md#4-how-results-come-back) |
+| A report its fork has nothing to add to? | Answers the question with its own words. Several reports for one question share one turn | The outcome always arrives |
+| Words to whoever asked, while something started for it still runs? | Count as "so far". Naming the question in `replyTo` answers it at once | A fork can report on the way without ending its question |
+| What an agent leaves running in the background? | Is part of its turn: the question waits and the round stays open, while the page goes on. If the agent says nothing once it ended, it is asked once | Only that session can tell what came of it |
+| What somebody else asked for? | Goes to them alone. A report or an answer goes home by itself only when nobody waits for it | One matter reaches a home one way |
+| A fork that hands something on more than once in a round? | Its home hears all of it as one conclusion, in order, at the strictest of those turns' levels. The same words again add nothing | Nothing it handed on is lost, and its home is woken once |
+| An answer below Allow to what a chat itself asked? | Its fork there reads it, and the chat hears what the fork hands on, else the answer as it came, framed at its level. That also holds when the fork's turn failed or never ran | A chat is never held, and the outcome always arrives |
+| An answer from a coding agent's session here? | Is read at the level the rules give that session, as what it asks is | One rule for every answer |
+| Why a question failed, below Allow? | This host's own reason passes. One that may quote an agent or another computer is left out | Whoever asked learns what it can act on, and no words it may not read |
+| What names a conclusion on finished work? | The newest of the reports its fork read, which also says whether that work failed. A task that stayed done because it couldn't be taken up again hasn't | It says what the task says |
+| An answer to something asked from a page the user stopped? | Stays where it was given | The user ended the talk that wanted it |
+| A turn that was cut off, when the rules changed? | Goes on under the rules as they are then | Rules are read at every turn |
+| A letter for a computer that is away? | Holds no round, is sent again by the next host, and ends after a day. An answer to another computer counts as heard once that computer has it | It has no turn to take here |
+| What if asking fails halfway? | Nothing is left: the message, its capsules, the question and the round are one write | A question without its message, or the other way round, would never end |

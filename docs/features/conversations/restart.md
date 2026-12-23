@@ -1,0 +1,28 @@
+---
+description: Read when a conversation is lost or repeated after a host restart, or before changing what 2.66.0 upgraded.
+---
+# Conversations and a host restart
+
+The tables say how far every round was, so the next host takes them up from there (`rounds::restore`), once the bots
+run:
+
+| As the host stopped | The next one |
+| --- | --- |
+| A question that hadn't started | Asks it again, unless its recipient is gone or the user closed that way |
+| The user's words a side hadn't read | Gives that side its turn |
+| A side's turn whose agent ran on in its [shim](../../architecture/agent-shim.md) | Takes it over with its agent, for an outside party's question too. One the rules now hold lower than its agent runs is cut off instead |
+| A side's turn that was cut off (without a shim, as on Windows, or after a crash took both) | Has it go on once in its session, told of the restart. It ends as "Interrupted by host restart" the second time, and when its session is gone |
+| What an agent had left running in the background | Asks it once what became of it: that may have stopped with the agent |
+| Answers whoever asked hadn't read, reports, follow-ups | Hands them on again, never twice |
+| A letter that waited for a computer that is away | Sends it again under the question's id, for a day at most |
+| A conclusion its home hadn't read | Hands it on |
+
+- No page runs before every side that was left running was taken over or let go.
+- **Nobody waits for good.** After the start, and on the watchdog's beat, `rounds::sweep` ends every question nothing is
+  left to come for, and closes rounds nobody has a turn left in. `question_ended` with `lost` counts them and should
+  stay at zero.
+- **The first start of 2.66.0** moves the pages into rounds (`store/schema/into_rounds.rs`, schema 22), in one
+  transaction. A page that was held as a whole gives each of its messages that level, a word it can't read counting as
+  Ask, and a pair's pages become one, in the order things were said. A conclusion on its way still reaches its home, and
+  one a side had ready goes home at that start. What was asked is asked again or waits for its work by the rules above;
+  otherwise it ends, and whoever asked hears so. Older messages belong to no round.

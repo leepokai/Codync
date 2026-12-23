@@ -171,7 +171,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   earlier one's late answer still reaches it as words. An answer to a task that ended is refused (`ended`). For a
   task the chat handed out and a thread an outside app started; the wait goes when its task ends or is
   set aside, and outlives a host restart, which has the question [asked again or gone on
-  with](conversations.md#restart-and-the-handoff). An app's question carries its level, and the side session's turn is
+  with](conversations/restart.md). An app's question carries its level, and the side session's turn is
   held to it; the bot's own chat never is ([permissions](../architecture/permissions.md#who-talks-to-whom)). The question
   is a message of the conversation, at the level its turn carried, in the [round](conversations.md#rounds) that is open
   there or a new one, and its
@@ -813,7 +813,7 @@ two tools of these names (the chat's are unchanged):
     ("…")"). One whose task ended or was stopped meanwhile takes it nowhere else: neither the bot's chat nor anyone
     is told. When the thread told stops, gives way or ends first, the request is cancelled, so the teller hears no
     answer comes, and the thread's side sessions stop (`work::told_over`). A host restart asks an open one again, or has
-    the side session's turn go on once ([restart](conversations.md#restart-and-the-handoff)).
+    the side session's turn go on once ([restart](conversations/restart.md)).
   - **The thread told gets what its side session hands on** once the round is over (the thread's own work holds none):
     as words in its own session (`work::conclude`, `data.concluded`, its prompt a
     `<conclusion from level>`), kept with the task, read at its next step and never stopping its turn. A thread whose
@@ -1081,7 +1081,7 @@ answers a request as a turn of its own. A run or a request an older host left ru
 first start after the update: a run becomes a box run that lost its thread (`routines::from_the_chat`, then
 `sources::settle_runs`: `interrupted`, retried or offered a retry by its routine's rules), its chat turn isn't
 resumed and its session is let go; a request goes on or ends as the [move into
-rounds](conversations.md#restart-and-the-handoff) says. Rooms keep their own path.
+rounds](conversations/restart.md) says. Rooms keep their own path.
 
 ## Memory
 

@@ -257,16 +257,13 @@ The same for a talk and for a task:
 
 Members of a group stay bots of one computer. That isn't part of this plan.
 
-## Before it starts
+## Before it merges
 
-1. The one-tool change (`send_message` for bots, threads and outside parties, branch `codync/message-bot-send-message`)
-   is merged. This plan uses its names, and takes `now` and `intent` out of `send_message` again.
-2. 2.65.0 is released. This ships as 2.66.0, and no release is cut from `dev` between the first and the last pull
-   request.
-3. The [numbers still missing](#usage) are measured on the current version.
+- 2.65.0 is released. This ships as 2.66.0, and no release is cut from `dev` between the first and the last pull request.
+- `send_message` for bots, threads and outside parties is merged. This plan takes `now` and `intent` out of it again.
 
-Work on the first pull request can start on a branch before that. It merges once all three hold. There is a mockup of
-every client, and the user adjusts the look on the built apps, so no further design round comes first.
+There is a mockup of every client, and the user adjusts the look on the built apps, so no further design round comes
+first.
 
 ## Forks, prompts and the cache
 
@@ -372,7 +369,7 @@ In [conversations](../features/conversations.md), until each part is built the p
 |---|---|
 | A conclusion wakes its home, like a report ([conclusions](../features/conversations.md#conclusions)) | The fork decides; without `now` it waits quietly |
 | What a side submitted goes home as one conclusion, once its round is over | Each goes home at once |
-| A question asked from a chat or a thread is answered there ([questions](../features/conversations.md#questions)) | The asker's fork reads it, on the page they share |
+| A question asked from a chat or a thread is answered there ([questions](../features/conversations/questions.md)) | The asker's fork reads it, on the page they share |
 | Ordinary rooms stay apart: @-mentions, 60-turn sessions, no conclusions | The same path as every page |
 | `MAX_LATE_TURNS`, `MAX_TURNS` stay ([round limits](../features/conversations.md#round-limits)) | Gone. The ten-minute wait stays |
 
@@ -407,26 +404,8 @@ is gone. Every page of two sides moved at once, a thread's, an outside party's a
 **Clients:** none. The host works out `data.request.status` and the `conversation` row from the new tables until 2
 replaces them.
 
-**Decided while building it**, by the five rules, with the simplest answer that is the same everywhere:
-
-| Question | Answer | Why |
-|---|---|---|
-| Do the user's rules make a round stricter? | No. A round's level is only what was said, reported or read in it. The rules are read again at every turn | A rule the user changes applies from the next turn, in the same round too |
-| A running turn, when a stricter message comes? | Goes on as it was held. The next turn is held further | It hasn't read that message |
-| Stricter words from an earlier round? | Only said to be there, and so is a record's topic when any of its conclusions is. What the user quotes is read whole and holds the turn | Else a freer turn would read them, or an old message would hold a new round |
-| Who hears "under way"? | Forks. A chat, a thread, an outside party or another computer that asked hears the final answer | A fork could end its own part meanwhile. The others would be woken, or sent a letter, for nothing |
-| Does a thread's question to its bot wait for the work it led to? | No, the bot's word is the answer | [Nothing waits for itself](#4-how-results-come-back) |
-| A report its fork has nothing to add to? | Answers the question with its own words. Several reports for one question share one turn | The outcome always arrives |
-| Words to whoever asked, while something started for it still runs? | Count as "so far". Naming the question in `replyTo` answers it at once | A fork can report on the way without ending its question |
-| What an agent leaves running in the background? | Is part of its turn: the question waits and the round stays open, while the page goes on. If the agent says nothing once it ended, it is asked once | Only that session can tell what came of it |
-| What somebody else asked for? | Goes to them alone. A report or an answer goes home by itself only when nobody waits for it | One matter reaches a home one way |
-| A fork that hands something on more than once in a round? | Its home hears all of it as one conclusion, in order, at the strictest of those turns' levels. The same words again add nothing | Nothing it handed on is lost, and its home is woken once |
-| An answer below Allow to what a chat itself asked? | Its fork there reads it, and the chat hears what the fork hands on, else the answer as it came, framed at its level. That also holds when the fork's turn failed or never ran | A chat is never held, and the outcome always arrives |
-| What names a conclusion on finished work? | The newest of the reports its fork read, which also says whether that work failed. A task that stayed done because it couldn't be taken up again hasn't | It says what the task says |
-| An answer to something asked from a page the user stopped? | Stays where it was given | The user ended the talk that wanted it |
-| A turn that was cut off, when the rules changed? | Goes on under the rules as they are then | Rules are read at every turn |
-| A letter for a computer that is away? | Holds no round, is sent again by the next host, and ends after a day. An answer to another computer counts as heard once that computer has it | It has no turn to take here |
-| What if asking fails halfway? | Nothing is left: the message, its capsules, the question and the round are one write | A question without its message, or the other way round, would never end |
+**Decided while building it**, by the five rules, with the simplest answer that is the same everywhere: [the list, each with
+its reason](unified-conversations/rounds.md).
 
 **Until the later parts are built:**
 
@@ -569,44 +548,8 @@ A miss changes the prompt first. After two tries the numbers go to the maintaine
 
 ## Usage
 
-**Measured** on one computer (Claude Code on a subscription, 2026-12-20 to 22), from what is already stored there: the
-`turn usage` lines of `host.log` name each fork's session, and its own model calls are the ones whose request id is in
-no other transcript. Costs are in tokens of plain input: 0.1 for what is read from the cache, 2 for what is written for
-an hour, output not counted.
-
-| | |
-|---|---|
-| Forks of a chat | 19, all within ten minutes of the chat's last turn |
-| First call read from the cache | 95% to 99% of it, about 3k tokens written |
-| Size of the chat | 82k to 371k, median 231k. The first estimate assumed 100k |
-| Calls in a fork's round | Median 3, at most 11 |
-| **A fork's whole round** | **Median 96k**, mean 133k |
-
-**A chat that has been quiet for an hour** has lost its cache. That was so for 10% of the 433 tasks that ended since
-October, and for 11 of the last three days' 52. A chat over 100k is condensed while it rests ([compact while
-idle](cold-rebase.md#compact-while-idle), on by default), to about 78k (median of 12 condensations), so by calculation a
-fork of it costs about 150k. One that wasn't condensed costs about 600k. Any turn of that chat pays this, a fork's or
-its own.
-
-**Computed, not measured**, with each turn at the 96k above (a thread's session is about as large, 237k at the end of
-the median one):
-
-| Case | Today | After |
-|---|---|---|
-| One plain task | 2 turns, 190k | 2 turns, or 1 when nothing has to be said |
-| A task with two questions and a one-sentence correction | 4 turns, 380k | 6 turns, 580k: a question's answer is read by the thread's fork first; `update_task` costs no turn of its own |
-| The same, with the correction talked through first | 4 turns, 380k | 9 turns, 860k: a talk of one exchange costs what one question to a bot does. 8 turns, 770k, when the chat's fork sends the update itself |
-| One question to a bot | 2 turns, 190k | 3 turns, 290k |
-| Three members, nobody named | 3 turns | 1 when one answers, 3 with one more and a wrap-up |
-
-**Codex forks pay for their chat once.** Of 32 in the same logs (November and December 2026), with a first call of 52k to
-199k tokens, 4 read at least 90% of it from the cache, 5 read 6% to 22%, and 23 read nothing, also when the chat had
-rested for seconds only. Later calls of the same fork are cached.
-
-**Missing until measured**, in a sandbox before the first pull request merges: a chat quiet for 70 minutes, condensed and
-not; forks of a thread; and whether the chat's own turn reads back what a cold fork wrote. `usage.py` in
-`tools/conversation-eval/` reads all of it from a host's logs. If questions cost too much, the prompt changes (more in
-the brief, fewer questions), not the path.
+What a fork costs, measured on one computer, and what each kind of talk comes to: [usage](unified-conversations/usage.md).
+If questions cost too much, the prompt changes (more in the brief, fewer questions), not the path.
 
 ## Risks
 

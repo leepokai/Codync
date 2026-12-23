@@ -132,6 +132,6 @@ every session. A [group](../features/groups-and-replies.md) has no agent of its 
 ## Conversations of two sides
 
 They run in [rounds](../features/conversations.md#rounds) (`chat/rounds/`), apart from a group's room turns: two tables
-say whose turn it is, what was asked and what became of it, so a new host goes on from there. Display copies of
-delegated instructions and reports are never read again as messages. What a side session hands its home with
-`report_conclusion` goes there once the round is over ([conclusions](../features/conversations.md#conclusions)).
+say whose turn it is and what became of each question, so a new host goes on from there. Display copies of
+delegated instructions and reports are never read as messages. What a side session hands on goes to its home once
+the round is over ([conclusions](../features/conversations.md#conclusions)).

@@ -8,7 +8,7 @@ import { fill } from './fill.ts'
 import { normalizePullRequest, type PullRequest } from './pull-request.ts'
 import { clockTime } from './clock-time.ts'
 import type { FallbackState } from './fallbacks.ts'
-import { botStatus, usedText, windowTitle, type Bot, type CompactionThreshold, type Entry, type FallbackReason } from './models.ts'
+import { botStatus, isShown, usedText, windowTitle, type Bot, type CompactionThreshold, type Entry, type FallbackReason } from './models.ts'
 import { isTold } from './threads.ts'
 import { isOpenPlan, isPlan, PLAN_OPEN_LINE, planFieldsOf, type PlanFields } from './plans.ts'
 
@@ -924,17 +924,17 @@ export function gitState(bot: { gitRepo: boolean; gitInstalled: boolean }): GitS
 }
 
 /** A thread's transcript as its panel shows it: what the host told the thread first (`told`, folded at the top), then
- * the rest in order, without the messages the user took back. What the thread `threadId` put in the bot's `chat` (a
+ * the rest in order, without what no view lists (`isShown`). What the thread `threadId` put in the bot's `chat` (a
  * file, a voice note, an artifact, a card, answered or not) joins the rest where it came. The card the thread waits on
  * (`waitingCard`, its task's `cardId` first) is the last row: the agent goes on after `request_decision`, and the card
  * the user answers belongs at the bottom, by the message box. */
 export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = '', cardId?: string | null): { told: Entry | null; rest: Entry[] } {
-  const shown = entries.filter((e) => !e.data.removed)
+  const shown = entries.filter(isShown)
   // Another thread's message, an outside app's, or the chat's or another bot's answer is never what it was told first, even where
   // the transcript starts with one.
   const told = shown.find((e) => isTold(e) && !e.data.fromThread && !e.data.mcp && !e.data.relay && !e.data.botReply) ?? null
   const own = shown.filter((e) => e !== told)
-  const shared = chat.filter((e) => e.data.thread?.id === threadId && !e.data.removed)
+  const shared = chat.filter((e) => e.data.thread?.id === threadId && isShown(e))
   const waiting = waitingCard(own, shared, cardId)
   const rest = byTime(own, shared)
   return { told, rest: waiting ? [...rest.filter((e) => e !== waiting), waiting] : rest }

@@ -12,15 +12,17 @@ import './permission-card.css'
 /** The card a bot's `request_decision` puts in the chat: its question, a numbered row per option (the suggested one
  *  marked), a last row for the user's own words, and what was picked. The bot's call returned when it asked: a press
  *  (`respondDecision`) reaches the bot as the user's next message; own words go as an ordinary message, which the
- *  computer takes as the answer. The card stays open past the bot's turn until it is answered. A thread's card
- *  says which task it comes from and has no row for own words: a message typed in the chat goes to the bot, and words
- *  are written to it in the thread. A plan thread's own cards live in that thread, where own words go to the thread;
- *  its start card (`planStart`) is answered in words by its message box. */
-export function DecisionCard({ entry, answering, respond, reply }: {
+ *  computer takes as the answer. The card stays open past the bot's turn until it is answered. An answer that waits for
+ *  the running turn to end says so here (`answerWaits`), and a press on it is in no queue: `sendNow` hands it over. A
+ *  thread's card says which task it comes from and has no row for own words: a message typed in the chat goes to the
+ *  bot, and words are written to it in the thread. A plan thread's own cards live in that thread, where own words go to
+ *  the thread; its start card (`planStart`) is answered in words by its message box. */
+export function DecisionCard({ entry, answering, respond, reply, sendNow }: {
   entry: Entry
   answering: string | null
   respond: (choice: string) => void
   reply: (text: string) => void
+  sendNow: () => void
 }) {
   const d = entry.data
   const status = d.status as DecisionStatus | undefined
@@ -64,13 +66,19 @@ export function DecisionCard({ entry, answering, respond, reply }: {
             {d.thread || d.planStart || d.ownWords === false ? null : <OwnAnswer disabled={answering !== null} reply={reply} />}
           </VStack>
         ) : (
-          <HStack gap={6}>
-            <Icon name={status === 'answered' ? 'checkmark' : 'clock'} size={10} color="var(--secondary)" />
-            <Text as="div" size="caption" weight="medium" tone="secondary" className="decision-outcome">
-              {status === 'answered' && chosen
-                ? (d.forUser ? `${chosen} · ${trNow('Answered for you')}` : chosen)
-                : d.askedAgain ? trNow('Asked again below') : trNow('No answer — the bot moved on')}
-            </Text>
+          <HStack gap={8}>
+            <VStack gap={4} grow>
+              <HStack gap={6}>
+                <Icon name={status === 'answered' ? 'checkmark' : 'clock'} size={10} color="var(--secondary)" />
+                <Text as="div" size="caption" weight="medium" tone="secondary" className="decision-outcome">
+                  {status === 'answered' && chosen
+                    ? (d.forUser ? `${chosen} · ${trNow('Answered for you')}` : chosen)
+                    : d.askedAgain ? trNow('Asked again below') : trNow('No answer — the bot moved on')}
+                </Text>
+              </HStack>
+              {d.answerWaits ? <Text as="div" size="caption" tone="tertiary">{trNow('The bot reads it once this turn ends')}</Text> : null}
+            </VStack>
+            {d.answerWaits ? <IconButton title="Send now" icon="arrow.turn.down.right" disabled={answering !== null} onClick={sendNow} /> : null}
           </HStack>
         )}
       </VStack>

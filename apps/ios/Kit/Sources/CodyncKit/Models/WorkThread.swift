@@ -132,9 +132,9 @@ private extension Entry {
 }
 
 public extension Array where Element == Entry {
-    /// A message the user took back is in neither part.
+    /// What no view lists (`Entry.isShown`) is in neither part.
     var threadTranscript: ThreadTranscript {
-        let shown = filter { $0.data.removed != true }
+        let shown = filter(\.isShown)
         // Another thread's message, an outside app's or the chat's answer is never what it was told first, even where
         // the transcript starts with one.
         let told = shown.first { $0.isToldToThread && !$0.isPassedOn }

@@ -278,8 +278,9 @@ chat's own queue: nothing here is a second copy of it.
   [agent fallback](agent-fallback.md)). A worktree that was kept is its folder again; one that was
   removed or is gone leaves the thread in its folder (`Task::folder`). The answer stays in the thread. The task keeps its result and notes for
   recall. Its saved `replyTo` is `thread` for this round, so it creates no report, even on failure or restart.
-  A new delegation from the bot (`intent: "resume"`) restores `source`. An answer to a decision or a thread's
-  question keeps the existing destination. The preceding delegation keeps its own report. A
+  A new delegation from the bot (`intent: "resume"`) restores `source`, and so does the task starting again in a new
+  thread (tried again, gave way or got a new brief). An answer to a decision or a thread's question keeps the existing
+  destination. The preceding delegation keeps its own report. A
   restart or the hourly look that cuts a reopened task's turn off, where the session can't be picked up, ends it
   `failed` (`restarted` is set as it reopens): the work was done once and isn't started again from its brief.
 - **What the thread hears.** The user's words as written, then one line saying the user wrote them in the task's
@@ -322,9 +323,9 @@ With the rest:
 
 | What happens | A message in the thread |
 | --- | --- |
-| The thread waits on a card (`needsYou`) | It answers the card, as a typed answer does in a chat ([choice cards](chat-messages.md#choice-cards)): the open `request_decision` card closes as answered in the user's words (or the option they named) and the message reaches the agent as a turn quoting the question; the agent's own question takes it as its answer when it fits, else ends (`other_message`) and the message runs after its turn. The task no longer reads `needsYou`. What the bot or an app writes to the thread leaves the card open |
+| The thread waits on a card (`needsYou`) | It answers the card, as a typed answer does in a chat ([choice cards](chat-messages.md#choice-cards)): the open `request_decision` card closes as answered in the user's words (or the option they named) and the message reaches the agent quoting the question, in the turn that runs or as the next one; the agent's own question takes it as its answer when it fits, else ends (`other_message`) and the message runs after its turn. The task no longer reads `needsYou`. What the bot or an app writes to the thread leaves the card open |
 | **Stop** on the task | The messages that waited are dropped (`cancelled`, **Not sent — stopped** in a client), as a chat's Stop drops its queue |
-| The task gives way (cut in) or gets a new brief | Its thread is closed; what waited and no turn took goes with the task as `notes`, so the session that starts it again reads it. The entries end `cancelled` |
+| The task gives way (cut in) or gets a new brief | Its thread is closed; what waited and no turn took goes with the task as `notes`, so the session that starts it again reads it, an answer with the question of its card. The entries end `cancelled` |
 | Host restart | A waiting message goes to the thread again, behind the turn it picks up. One whose task no longer works is `failed` |
 | The task's thread is on a task that followed it (`after`) | The message goes to that session and waits behind its turn; the ended task isn't reopened |
 
@@ -914,7 +915,8 @@ is the bot's (`data.author`), numbered with the chat's latest turn, and carries 
   ([choice cards](chat-messages.md#choice-cards)). The task reads `needsYou` while it is open, the alert (*needs you*)
   opens the bot's chat, and a press (`respondDecision`) goes to the thread (`work::card_actor`). The user's choice is
   recorded as their message in the chat, under the card, and reaches the thread as its next message (`from:
-  decision`, quoting the question; `work::tell_choice`): at its next step, or as a turn of its own. A message the user
+  decision`, quoting the question; `work::tell_choice`): at its next step, or, where its agent takes nothing mid-turn, once
+  its turn ends, which the card says ([how an answer arrives](chat-messages.md#choice-cards)). A message the user
   writes in the thread while the card waits answers it too, in their own words (`Actor::try_decision_message`): every
   client sends words typed on a card shown in a thread (a plan thread's **Something else** row) to that thread
   (`send` with `taskId`, the desktop's and Android's `sendToThread`, iOS `send(_:to:)`), never to the card's own
@@ -1702,7 +1704,8 @@ bot; a routine's run as a task: its source on the wire, waiting for a free threa
 turn with no turn of the bot's, `(pass)`, its progress note, the refusals of a run, stop, a deleted routine's waiting
 run, try again, never giving way, an agent that can't start, a host restart mid-run; a task added while answering
 another bot reporting to their conversation and answering the request; a
-thread's choice card answered by a press, and by the user's message in its thread but not in the chat, ended by stopping its task and not by the chat's
+thread's choice card answered by a press, and by the user's message in its thread but not in the chat, a press while the thread works joining its turn or
+waiting behind it, taken back and handed over with Send now, ended by stopping its task and not by the chat's
 Stop, its file and artifact in the chat and kept with the bot; a run that never sees the chat; a thread's `edit_memory` adding and refused a removal while the user's own turn runs in the chat; a thread
 beside another in a repository working in its worktree, an untouched one removed with its branch, a touched one
 kept and named in the report, the switch off, a project folder that is no repository and a bot's own folder (a

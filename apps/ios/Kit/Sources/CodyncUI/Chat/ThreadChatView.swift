@@ -588,7 +588,7 @@ extension ChatItem {
     /// the user's messages that wait above the composer.
     static func thread(_ transcript: ThreadTranscript, chat: [Entry], threadId: String?, cardId: String?, working: Bool) -> [ChatItem] {
         let own = transcript.hidingQueue(working: working)
-        let shown = threadId.map { own.sharing(chat.filter { $0.data.removed != true }, of: $0) } ?? own
+        let shown = threadId.map { own.sharing(chat, of: $0) } ?? own
         return build((transcript.told.map { [$0] } ?? []) + shown.withLast(own.waitingCard(chat: shown, cardId: cardId)))
     }
 

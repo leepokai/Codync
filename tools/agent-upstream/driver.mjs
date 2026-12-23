@@ -95,15 +95,15 @@ export function driver({ request, send, asked, backend, mode, home, model }) {
       }
       return bot;
     },
-    /** Answers each permission card of `botId` with its option of `kind` (allow_once, reject_once), as a user would;
-     * `done` says how many it answered. */
-    answerCards(botId, kind) {
+    /** Answers each permission card of `botId` with its option of `kind` (allow_once, reject_once), as a user would, or
+     * only the cards whose tool (the card's `tool`: server, name) `which` picks; `done` says how many it answered. */
+    answerCards(botId, kind, which = () => true) {
       let running = true;
       const answered = new Set();
       const done = (async () => {
         while (running) {
           const entries = await t.history(botId).catch(() => []);
-          for (const card of entries.filter((e) => e.kind === "permission" && e.data.status === "pending" && !answered.has(e.id))) {
+          for (const card of entries.filter((e) => e.kind === "permission" && e.data.status === "pending" && !answered.has(e.id) && which(e.data.tool))) {
             const option = card.data.options.find((o) => o.kind === kind);
             if (!option) throw new Error(`the permission card has no ${kind} option: ${JSON.stringify(card.data.options)}`);
             await api("respondPermission", { entryId: card.id, optionId: option.optionId });

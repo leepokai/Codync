@@ -661,9 +661,9 @@ data class ThreadTranscript(val told: Entry?, val rest: List<Entry>)
  *  of the user's. */
 val Entry.isToldToThread: Boolean get() = kind == "user" && (data.text("from") == "host" || data["mcp"] is JsonObject)
 
-/** [entries] without the messages taken back: the first thing the host told the thread, and the rest in order (what the host told it later stays in its place). */
+/** What the screens list of [entries] ([Entry.isShown]): the first thing the host told the thread, and the rest in order (what the host told it later stays in its place). */
 fun threadTranscript(entries: List<Entry>): ThreadTranscript {
-    val kept = entries.filterNot(Entry::isRemoved)
+    val kept = entries.filter(Entry::isShown)
     // Another thread's message, an outside app's or the chat's answer is never what it was told first, even where the
     // transcript starts with one.
     val told = kept.firstOrNull { it.isToldToThread && it.toldLine { phrase -> phrase }.isEmpty() }

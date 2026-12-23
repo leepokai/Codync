@@ -35,6 +35,7 @@ import { registerErrorReports } from './error-reports'
 import { registerRendererRecovery } from './renderer-recovery'
 import { holdPageMinimum } from './chat-minimum'
 import { reportHostInstallSlow, reportHostSetupFailure, track } from './analytics'
+import { onSecretNotKept } from './sealed-file'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
 import { FullQuit } from './full-quit'
@@ -74,6 +75,7 @@ registerRendererRecovery(host)
 host.on('setupFailed', reportHostSetupFailure)
 host.on('installSlow', reportHostInstallSlow)
 host.on('loginStartFailed', (on: boolean) => void track(host, { event: 'host_login_start_failed', on }))
+onSecretNotKept((kind, reason) => void track(host, { event: 'secret_not_kept', kind, reason }))
 const account = new AccountService()
 const updates = new Updates(host, (event) => track(host, event))
 updates.on('quitCanceled', () => quitLifecycle.cancelQuit())
@@ -178,8 +180,9 @@ function registerIPC(tray: Tray) {
   ipcMain.handle('host:snapshot', () => snapshot())
   ipcMain.on('host:install', () => void host.install())
   ipcMain.on('host:restart', () => host.restart())
-  ipcMain.on('app:openExternal', (_e, url: string) => {
-    if (isWebLink(url) || url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)
+  ipcMain.handle('app:openExternal', (_e, url: string) => {
+    if (!isWebLink(url) && !url.startsWith('x-apple.systempreferences:')) return Promise.resolve(false)
+    return shell.openExternal(url).then(() => true, () => false)
   })
   ipcMain.on('app:openSettings', (_e, url: string) => {
     if (url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)
@@ -292,7 +295,7 @@ if (yieldsToInstall()) {
     registerScreenIPC()
     registerCloud(account)
     registerCloudAccess(account)
-    registerChannels(account)
+    registerChannels(account, (event) => track(host, event))
     registerSSH(() => BrowserWindow.getAllWindows(), (event) => track(host, event))
     registerSSHConfig()
     // Calls use the microphone (realtime voice); nothing else asks for permissions.

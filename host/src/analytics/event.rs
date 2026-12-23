@@ -58,6 +58,8 @@ pub enum Event {
     SignInFailed,
     SignedIn,
     SignedOut,
+    /// The desktop app couldn't keep a secret at rest sealed (`reported::Reported`), so it signs in again after a restart.
+    SecretNotKept,
     PairingCodeCreated,
     DevicePaired,
     AccessRequestDenied,
@@ -65,6 +67,7 @@ pub enum Event {
     PhoneConnected,
     StarPromptAnswered,
     LinkOpened,
+    LinkOpenFailed,
     ScreenViewed,
     RemoteScreenPaused,
     ImagePreviewOpened,
@@ -302,6 +305,10 @@ pub enum Event {
     ApprovalUnmatched,
     DecisionAsked,
     DecisionAnswered,
+    /// The answer to a choice card waited for a turn of its own (`why`: `chat::decision::AnswerWait`).
+    DecisionAnswerWaited,
+    /// The user took back an answer the asker didn't have yet, so its card asks again.
+    DecisionReopened,
     /// A choice card stopped waiting unanswered (`reason`: `chat::decision::Expiry`).
     DecisionExpired,
     /// The user's choice was saved but its tool call had already stopped waiting.
@@ -324,6 +331,9 @@ pub enum Event {
     /// A routine waiting for its agent runs again (`via`: `signed_in`, `answered`, `user`, `installed`,
     /// `agent_changed`), after `hours`, having skipped `skipped` scheduled fires.
     RoutineSetupResumed,
+    /// The host paused a routine at start because croner can no longer read its stored cron (`error`:
+    /// `illegal_characters`, `component`, `no_occurrence`, `time_zone`, `other`).
+    RoutineScheduleUnreadable,
     /// A script workflow's run failed because its `workflow-script` child gave no reply (`reason`:
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
@@ -488,6 +498,9 @@ pub enum Event {
     /// A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (10 minutes while
     /// connected, #802): the app stopped showing it as updating. Desktop through `track`, iOS and Android themselves.
     CloudUpdateStalled,
+    /// The desktop's channel to a Codync Cloud computer gave up on its relay socket (`cause`: `silent`, nothing heard
+    /// past its heartbeat's limit; `wake`, dropped when the computer woke from sleep, #1459). Desktop through `track`.
+    RelaySocketDropped,
     /// The desktop window took in a change over 5 s after it came (`seconds`).
     WindowFellBehind,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
@@ -834,6 +847,7 @@ impl Event {
             Self::SignInFailed => "sign_in_failed",
             Self::SignedIn => "signed_in",
             Self::SignedOut => "signed_out",
+            Self::SecretNotKept => "secret_not_kept",
             Self::PairingCodeCreated => "pairing_code_created",
             Self::DevicePaired => "device_paired",
             Self::AccessRequestDenied => "access_request_denied",
@@ -841,6 +855,7 @@ impl Event {
             Self::PhoneConnected => "phone_connected",
             Self::StarPromptAnswered => "star_prompt_answered",
             Self::LinkOpened => "link_opened",
+            Self::LinkOpenFailed => "link_open_failed",
             Self::ScreenViewed => "screen_viewed",
             Self::RemoteScreenPaused => "remote_screen_paused",
             Self::ImagePreviewOpened => "image_preview_opened",
@@ -954,6 +969,8 @@ impl Event {
             Self::ApprovalUnmatched => "approval_unmatched",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
+            Self::DecisionAnswerWaited => "decision_answer_waited",
+            Self::DecisionReopened => "decision_reopened",
             Self::DecisionExpired => "decision_expired",
             Self::DecisionFailed => "decision_failed",
             Self::ElicitationReplied => "elicitation_replied",
@@ -966,6 +983,7 @@ impl Event {
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::RoutineWaitingForSetup => "routine_waiting_for_setup",
+            Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
@@ -1030,6 +1048,7 @@ impl Event {
             Self::PushTrimmed => "push_trimmed",
             Self::ChannelVersionRefused => "channel_version_refused",
             Self::CloudUpdateStalled => "cloud_update_stalled",
+            Self::RelaySocketDropped => "relay_socket_dropped",
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",

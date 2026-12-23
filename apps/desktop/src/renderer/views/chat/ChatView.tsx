@@ -34,7 +34,7 @@ import { outsideQueue, waitingMessages } from './queued-messages'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { WindowBarSlots } from '../WindowBar'
 import { DetailsPanel } from './DetailsPanel'
-import { OpenBeside, panelOpener } from './panel-opener'
+import { browserBesideMember, OpenBeside, panelOpener } from './panel-opener'
 import { panelKind } from './panel-views'
 import { isOwnTab } from '@shared/panel-layout'
 import { PanelBarButtons } from './PanelBarButtons'
@@ -112,7 +112,10 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
 
   const showDetails = panel.tabs.show
   // A thread, a plan or a conversation between bots opens beside the chat, a group's too.
-  const beside = useMemo(() => panelOpener(store, showDetails, kind.shared ? botId : null), [store, showDetails, kind.shared, botId])
+  const beside = useMemo(() => {
+    const opener = panelOpener(store, showDetails, { bot: botId, shared: kind.shared })
+    return group ? { ...opener, browser: (author: string, link: string) => browserBesideMember(store, author, link) } : opener
+  }, [store, showDetails, kind.shared, botId, group])
 
   // Which chat a conversation that takes the window belongs to: the bot's own.
   const homeChat = bot?.conversation ? bot.members.find((id) => store.bots.has(id)) : undefined
@@ -374,7 +377,7 @@ function Row({ item, chat, onReply, onRewind, openRoutine, openAgent, openArtifa
   if (item.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
   if (item.kind === 'conversation') return <div className="chat-row notice"><ConversationCapsule owner={item.entry.botId} entries={item.entries} /></div>
   const e = item.entry
-  if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.count : 1} open={() => openRoutine(e.data.routineId!)} />
+  if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.entries.length : 1} open={() => openRoutine(e.data.routineId!)} />
   if (e.kind === 'notice' && e.data.call) return <div className="chat-row notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>
 
   return <ChatRow entry={e} groupStart={item.kind === 'entry' && item.groupStart} chat={chat} onReply={onReply} onRewind={onRewind} openAgent={openAgent} openArtifact={openArtifact} />

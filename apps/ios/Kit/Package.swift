@@ -13,8 +13,8 @@ let package = Package(
         .package(url: "https://github.com/stasel/WebRTC.git", exact: "159.0.0"),
         // Terminal emulator for agent install and sign-in. Its build-tool plugin
         // (SwiftTermBuildInfoPlugin: reads its own checkout's git state and terminfo
-        // file, writes two Swift files, no network) is trusted by the command-line
-        // builds and Xcode Cloud: docs/guides/dependency-updates.md#package-plugins.
+        // file, writes two Swift files, no network) runs at the commit we reviewed only
+        // (tools/swift-plugins.json): docs/guides/dependency-updates.md#package-plugins.
         .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.99.6"),
     ],
     targets: [
@@ -41,6 +41,6 @@ let package = Package(
             resources: [.process("Resources/AgentIcons.xcassets"), .process("Resources/PullIcons.xcassets"), .copy("Resources/Announcements")]
         ),
         .testTarget(name: "CodyncKitTests", dependencies: ["CodyncKit"], resources: [.copy("Fixtures"), .process("remote-relay-vectors.json")]),
-        .testTarget(name: "CodyncUITests", dependencies: ["CodyncUI", "CodyncKit"]),
+        .testTarget(name: "CodyncUITests", dependencies: ["CodyncUI", "CodyncKit"], resources: [.process("bare-links.json")]),
     ]
 )

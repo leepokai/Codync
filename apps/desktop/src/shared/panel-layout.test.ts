@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { closed, closeView, conversationTab, DEFAULT_PANEL, isPlanTab, isThreadTab, multiTabs, multiView, opened, panelLayout, planTab, previewAddress, sharedViews, showChooser, showView, threadTab, toggleSplit, withOwnTabs, type PanelLayout } from './panel-layout.ts'
+import { closed, closeView, conversationTab, DEFAULT_PANEL, isPlanTab, isThreadTab, linkPreview, multiTabs, multiView, opened, panelLayout, planTab, previewAddress, sharedViews, showChooser, showView, threadTab, toggleSplit, withOwnTabs, type PanelLayout } from './panel-layout.ts'
 
 const one: PanelLayout = [{ tabs: ['details', 'memory', 'settings'], shown: 'memory' }]
 
@@ -103,4 +103,13 @@ test('the browser shows web pages only, and never the app in itself', () => {
   assert.equal(previewAddress('http://192.168.1.4:8080/x?y=1', own), 'http://192.168.1.4:8080/x?y=1')
   for (const refused of ['', 'file:///etc/passwd', 'javascript://x', 'codync-artifact://a/b', 'localhost:5173/index.html', 'http://localhost:5173', 'not a page'])
     assert.equal(previewAddress(refused, own), null, refused)
+})
+
+test('a reply link opens in the Browser tab only as a web page that is not the app itself', () => {
+  const own = 'http://localhost:5173'
+  assert.equal(linkPreview('https://codync.dev/robots.txt?via=bare', own), 'https://codync.dev/robots.txt?via=bare')
+  assert.equal(linkPreview('HTTP://localhost:3000', own), 'http://localhost:3000/')
+  for (const refused of ['mailto:alice@example.com', 'MAILTO:a@b.c', 'example.com', 'javascript:alert(1)', `${own}/x`]) {
+    assert.equal(linkPreview(refused, own), null, refused)
+  }
 })

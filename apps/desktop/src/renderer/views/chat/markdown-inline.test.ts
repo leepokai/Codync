@@ -1,6 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseInline, boldMarkerBesideCode } from './markdown-inline.ts'
+import { readFileSync } from 'node:fs'
+import { parseInline, boldMarkerBesideCode, type Inline } from './markdown-inline.ts'
+
+/** The cases every client's renderer checks (docs/reference/fixtures/bare-links.json). */
+const bareLinkCases = () =>
+  (JSON.parse(readFileSync(new URL('../../../../../../docs/reference/fixtures/bare-links.json', import.meta.url), 'utf8')) as {
+    cases: { text: string; links: [string, string][] }[]
+  }).cases
 
 test('bold that opens or closes on a code span is bold, with the code inside', () => {
   assert.deepEqual(parseInline('**`.env` 裡的 key 逐一判斷**'), [
@@ -43,4 +50,27 @@ test('a `**` left beside a code span is noticed, other `**` are not', () => {
 
 test('a code span in a link address leaves it text', () => {
   assert.deepEqual(parseInline('[x](https://a.dev/`b`)'), ['[x](https://a.dev/', { kind: 'code', text: 'b' }, ')'])
+})
+
+/** Every link among `pieces`, in order, as [label, url]. */
+function links(pieces: Inline[]): [string, string][] {
+  const text = (p: Inline): string => (typeof p === 'string' ? p : p.kind === 'code' ? p.text : p.children.map(text).join(''))
+  return pieces.flatMap((p): [string, string][] => (typeof p === 'string' || p.kind === 'code' ? [] : p.kind === 'link' ? [[text(p), p.url]] : links(p.children)))
+}
+
+test('bare web addresses link as every client links them', () => {
+  for (const { text, links: expected } of bareLinkCases()) assert.deepEqual(links(parseInline(text)), expected, text)
+})
+
+test('a bare address is marked bare, its sentence punctuation left as text', () => {
+  assert.deepEqual(parseInline('see https://a.dev/x.'), ['see ', { kind: 'link', url: 'https://a.dev/x', children: ['https://a.dev/x'], bare: true }, '.'])
+})
+
+test('a `_` or `*` inside a bare address stays the address, not emphasis', () => {
+  assert.deepEqual(links(parseInline('at https://a.dev/_x_/y and *b*')), [['https://a.dev/_x_/y', 'https://a.dev/_x_/y']])
+})
+
+test('an address touching a code span, or in an unparsed link address, stays text', () => {
+  assert.deepEqual(links(parseInline('[x](https://a.dev/`b`)')), [])
+  assert.deepEqual(links(parseInline('https://a.dev/`b`')), [])
 })

@@ -128,7 +128,7 @@ export class AccountService extends EventEmitter {
   /** Clerk restores the persisted session first; fresh sign-in choices wait for it. */
   private async restore() {
     if (!this.base) return
-    this.deviceToken = await readSealed(this.storePath, 'the saved account session')
+    this.deviceToken = await readSealed(this.storePath, 'session')
     // A saved session counts until Clerk turns it down, so the app isn't shown signed out (the welcome waits
     // for `ready`) while offline, behind a captive portal or while Clerk is failing: asked again every 30 seconds.
     while (this.deviceToken) {
@@ -159,7 +159,7 @@ export class AccountService extends EventEmitter {
   private async persist() {
     try {
       if (!this.deviceToken) return await fs.rm(this.storePath, { force: true })
-      await writeSealed(this.storePath, this.deviceToken)
+      await writeSealed(this.storePath, this.deviceToken, 'session')
     } catch (error) {
       console.error('account: could not save the session', error)
     }

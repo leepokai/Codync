@@ -38,6 +38,7 @@ import { PlanThreadNotice } from './PlanNotice'
 import { GroupTaskMessage } from './GroupTaskMessage'
 import { MessageFold, type Fold } from './MessageFold'
 import { groupTaskOf } from '@shared/group-task'
+import { ReplyAuthor } from './reply-author'
 
 export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
   return { emoji: QUICK_REACTIONS, chosen: entry.data.reactions ?? [], toggle: (e) => store.react(entry, e) }
@@ -118,8 +119,9 @@ function LivePermission({ entry }: { entry: Entry }) {
   return <PermissionCard entry={entry} hostName={store.hostName} answering={store.answering.get(entry.id) ?? null} respond={(o) => store.respond(entry, o)} result={result?.data} />
 }
 
-/** The user's press on a choice card, or their own words, on its way to the computer: in a thread, a message to that
- * thread (a card in its transcript carries the thread's own id, which is no bot to send to). */
+/** The user's press on a choice card, or their own words, on its way to the computer (in a thread, a message to that
+ * thread: a card in its transcript carries the thread's own id, which is no bot to send to), and the answer the agent has
+ * yet to read, handed over now. */
 function LiveDecision({ entry }: { entry: Entry }) {
   const store = useLiveStore()
   const inThread = useContext(InThread)
@@ -129,6 +131,7 @@ function LiveDecision({ entry }: { entry: Entry }) {
       answering={store.answering.get(entry.id) ?? null}
       respond={(option) => store.decide(entry, option)}
       reply={(text) => (inThread ? store.sendToThread(inThread.thread, inThread.threadId, text) : store.send(text, entry.botId))}
+      sendNow={() => store.steer(entry)}
     />
   )
 }
@@ -313,7 +316,9 @@ export function AgentBubble({ entry, reply, openArtifact, plain = false, fold }:
           reactions={reactions}
           items={(selection) => [...messageCopyItems(store, entry, selection), ...(voiceNote ? [download(voiceNote)] : []), ...rest()]}
         >
-          {fold ? <MessageFold fold={fold}>{content}</MessageFold> : content}
+          <ReplyAuthor.Provider value={entry.data.author ?? entry.botId}>
+            {fold ? <MessageFold fold={fold}>{content}</MessageFold> : content}
+          </ReplyAuthor.Provider>
         </Bubble>
         {reactions ? <MessageActions className="trailing" visible={hovering} reactions={reactions} reply={reply} copy={messageCopyItems(store, entry)} /> : null}
       </div>
@@ -446,7 +451,8 @@ function MessageActions({ visible, className, reactions, reply, rewind, copy, la
   return (
     <div
       className={`message-actions ${className} ${shown ? 'shown' : ''}`}
-      onFocus={() => setFocused(true)}
+      // Only where the keyboard put it: a clicked button keeps the focus after the pointer left the message.
+      onFocus={(event) => setFocused(event.target.matches(':focus-visible'))}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false) }}
     >
       <Action ref={smile} className="message-action" title={tr('Add reaction')} aria-label={tr('Add reaction')} onClick={() => setMenu('reactions')}>

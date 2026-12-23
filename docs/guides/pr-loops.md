@@ -88,7 +88,9 @@ A deferred workflow runs one short job, `final / decide` (`.github/workflows/fin
 
 **Decision (2026-12-23, the maintainer): a pull request into `dev` that touches the iPhone runs its unit tests before it merges.** They ran only on release pull requests and at night, so a fixed bug could come back into `dev` and show the next morning at best. `kit-dev.yml` runs `kit.yml` at the final gate, not in each round: macOS runners are few (five at once).
 
-What it costs, measured over 2026-12-16 to 12-23: 74 of 360 merged pull requests touched what the tests read, about 9 a day and 17 on the busiest. The job takes 12 to 15 minutes, after a wait for a macOS runner of 9 minutes at the median, 42 at the 90th percentile and 60 at most. Each of those pull requests also waits for `Android e2e` (32 minutes, beside it), so it merges later only when the macOS wait passes about 20 minutes.
+Its paths filter lists what the tests, SwiftLint and the plugin check read: `apps/ios/` without its Markdown, the two shared fixtures linked into the test folders, the package plugin list with its scripts, and `tools/xcodebuild.sh`. It leaves out `apps/project.yml` and the Xcode project on purpose: the Kit package's tests never read them, and every version bump changes them.
+
+What it costs, measured over 2026-12-16 to 12-23: 74 of 360 merged pull requests touched what the tests read, about 9 a day and 17 on the busiest. The job takes 12 to 15 minutes, after a wait for a macOS runner of 9 minutes at the median, 42 at the 90th percentile and 60 at most. A pull request that touches `apps/ios/` also waits for `Android e2e` (32 minutes, beside it), so it merges later only when the macOS wait passes about 20 minutes.
 
 ### The host tests at the final gate
 

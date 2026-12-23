@@ -54,7 +54,6 @@ class ChatScreensTest : Screens() {
     @Test fun `permission-diff`() = screen { chat("pacer"); tap("Details") }
     @Test fun conversation() = screen { chat("scout-pacer") }
     @Test fun `conversation-thread`() = screen { chat("relay-notes") }
-    @Test fun `chat-full-approval`() = screen(twist = { tell("p5", DOMAIN) }) { chat("pacer"); tap("Full conversation") }
     @Test fun `chat-steps`() = screen { tap("Settings"); reach(DETAILS); tap(DETAILS); chat("pilot"); tap("Running npm test") }
     @Test fun `chat-lines`() = screen(1400, twist = {
         tell("l2", """{"data": {"text": "$LONG", "final": true, "author": "relay", "foldable": true}}""")

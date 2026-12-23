@@ -93,12 +93,8 @@ on-device (its window doesn't reach the host).
 - Desktop (`views/chat/dictation.ts`, the model, tested with a stub platform; the helper,
   microphone and host wired in `dictation-platform.ts`; pieces in `dictation-pieces.ts`; menu in
   `DictationEngineMenu.tsx`): on-device speech is the speech helper, macOS only. Linux and Windows
-  show the mic too, for a provider; **On device** is hidden and old dictation selections use OpenAI. An
-  unpackaged `npm run dev` has on-device speech once the helper is built
-  (`swift build -c release --package-path apps/desktop/native/speech-macos`), with Apple's newer recognizers only
-  ([which Mac has them](on-device-speech.md)): the older one asks for Speech Recognition, and macOS stops the helper
-  then, because the dev Electron has no speech usage description. Test dictation and calls that use it in a packaged
-  build (`dist:mac:dev`).
+  show the mic too, for a provider; **On device** is hidden and old dictation selections use OpenAI. When an
+  unpackaged `npm run dev` has it: [checking on-device speech](on-device-speech/checking.md).
 - Desktop: the speech helper serves one window at a time. When another window starts it (the
   island while the chat window dictates or calls, or the other way round), `main/speech.ts` tells
   the window that lost it (`stopped`) and ignores that window's stop.
@@ -463,7 +459,7 @@ carries audio and talks to these methods:
   resume." (as Android does). Route changes (AirPods) restart the iPhone's audio engine (`AVAudioEngineConfigurationChange`);
   the desktop restarts the microphone (and moves OpenAI's track) on `devicechange`. The desktop's on-device engine
   uses the speech helper's own microphone: the helper goes on with the new one by itself and keeps the words
-  (`Microphone.mac`), and with none left the call fails (`microphone`). Not tried with real AirPods yet.
+  (`Microphone.mac`), and with none left the call fails (`microphone`).
 - On-device recognition that stops with an error mid-call starts again: the iPhone and the desktop keep the words
   before it, Android sends them. After three in a row that each failed within 2 s of listening the call fails
   (`provider`; "Speech recognition stopped working. Try again, or pick OpenAI or Gemini for voice."); words heard, or a

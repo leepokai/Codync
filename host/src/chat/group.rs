@@ -762,10 +762,10 @@ fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, hold: Option<Ho
         format!("{} (you)", me.name)
     } else {
         let away = group.conversation.as_ref().and_then(|c| c.peer.as_ref()).filter(|p| p.id == author);
-        // A thread that is a side goes by its task's title: its row has its bot's name.
+        // A thread that is a side goes by its task's title as the other side may see it: its row has its bot's name.
         let side = || {
-            let row = group.members.iter().any(|m| m == author).then(|| hub.store.bot(author).ok().flatten()).flatten();
-            row.map(|row| crate::chat::work::side_name(&hub.store, &row.config))
+            let member = group.members.iter().any(|m| m == author);
+            member.then(|| crate::chat::team::conversation::named_side(&hub.store, &group.id, author)).flatten()
         };
         away.map(|p| p.name.clone()).or_else(side).unwrap_or_else(|| hub.bot_name(author))
     };

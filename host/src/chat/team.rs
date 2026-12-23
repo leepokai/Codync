@@ -14,8 +14,8 @@ use crate::chat::work::thread_reply::{self, Asker};
 use crate::hub::Hub;
 use crate::network::Recipient;
 use crate::prompt::{Element, NoteKind, Outcome, Tag, note};
-use crate::store::rounds::{Back, Lead, Question, State, Via};
-use crate::store::{BotConfig, BotRow, INTERRUPTED, Store};
+use crate::store::rounds::{Back, Lead, Question, Reason, State, Via};
+use crate::store::{BotConfig, BotRow, Store};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::truncate;
 use codync_network::{Access, AgentKind};
@@ -56,11 +56,6 @@ const WITHHELD: &str = "It did not finish; partial work may have happened. The u
 /// (`conversation::closed_to`).
 const NO_WAY_BACK: &str = "The user's access rules don't let that thread send anything back to this one, \
     so no answer comes. Go on without it.";
-
-/// Whether `why` a request ended is the host's own fixed words, with nothing in them of the recipient's agent.
-fn is_host_word(why: &str) -> bool {
-    [rounds::RECIPIENT_GONE, rounds::CLOSED, INTERRUPTED, WITHHELD, NO_WAY_BACK].contains(&why)
-}
 
 pub const INSTRUCTIONS: &str = "Use list_bots to find the user's other Codync bots: on this computer and, when it is \
 in a network, on the user's other computers (their ids are name@computer). When you don't know who can help, search \
@@ -137,7 +132,10 @@ enum Came {
     Nothing,
     /// It isn't over: work its recipient handed out for it still runs. What it said so far.
     UnderWay(Option<String>),
+    /// It wasn't finished. Why may quote its recipient's agent, or another computer ([`Reason::quotes`]).
     Failed(String),
+    /// No answer comes: why, in this host's own words.
+    NoAnswer(String),
 }
 
 impl BotReply {
@@ -149,7 +147,8 @@ impl BotReply {
             State::Waiting => Came::UnderWay(question.under_way.as_ref().and_then(|u| u.said.clone())),
             State::Answered => Came::Answered(question.answer.clone().unwrap_or_default()),
             State::Passed => Came::Nothing,
-            State::Failed => Came::Failed(detail()),
+            State::Failed if question.reason.is_none_or(Reason::quotes) => Came::Failed(detail()),
+            State::Failed => Came::NoAnswer(detail()),
         };
         let (outcome, hold) = heard(hub, question, sender, came);
         Self {
@@ -194,13 +193,8 @@ impl BotReply {
 
     /// Whether one of this computer's own bots answered, so its own access row holds the turn that reads it. Not the
     /// host's own word that no answer comes ([`under_row`]).
-    pub fn is_from_here(&self) -> bool {
-        !self.elsewhere
-            && match &self.outcome {
-                Came::Answered(_) => true,
-                Came::Failed(why) => !is_host_word(why),
-                Came::Nothing | Came::UnderWay(_) => false,
-            }
+    pub const fn is_from_here(&self) -> bool {
+        !self.elsewhere && matches!(self.outcome, Came::Answered(_) | Came::Failed(_))
     }
 
     /// The reply's words, as a thread that asked shows them and hears them in its `<bot_reply>`
@@ -216,8 +210,8 @@ impl BotReply {
             (Came::Answered(text), _) => format!("{name} answered {asked}:\n\n{text}"),
             (Came::Nothing, _) => format!("{name} had nothing to add to {asked}."),
             (Came::UnderWay(_), _) => format!("{name} is still at work on {asked}."),
-            (Came::Failed(why), Via::ToBot) => format!("{name} couldn't finish {asked}: {why}"),
-            (Came::Failed(why), _) => format!("{name} couldn't answer {asked}: {why}"),
+            (Came::Failed(why) | Came::NoAnswer(why), Via::ToBot) => format!("{name} couldn't finish {asked}: {why}"),
+            (Came::Failed(why) | Came::NoAnswer(why), _) => format!("{name} couldn't answer {asked}: {why}"),
         }
     }
 
@@ -242,7 +236,7 @@ impl BotReply {
                     None => reply,
                 }
             }
-            Came::Failed(why) => {
+            Came::Failed(why) | Came::NoAnswer(why) => {
                 reply.attr("outcome", Outcome::Failed).data(&format!("{name} couldn't finish {asked}: {why}"))
             }
         }
@@ -251,13 +245,13 @@ impl BotReply {
 
     /// The user closed the way back to whoever asked: all they hear is that no answer comes.
     pub fn is_closed(&self) -> bool {
-        matches!(&self.outcome, Came::Failed(why) if why == NO_WAY_BACK)
+        matches!(&self.outcome, Came::NoAnswer(why) if why == NO_WAY_BACK)
     }
 
     /// What came back, without a word around it.
     pub fn original(&self) -> &str {
         match &self.outcome {
-            Came::Answered(text) | Came::UnderWay(Some(text)) | Came::Failed(text) => text,
+            Came::Answered(text) | Came::UnderWay(Some(text)) | Came::Failed(text) | Came::NoAnswer(text) => text,
             Came::Nothing => "It had nothing to add.",
             Came::UnderWay(None) => "",
         }
@@ -308,14 +302,12 @@ impl RequestStatus {
 }
 
 /// `outcome` as its sender hears it under `hold` (the conversation's, [`conversation::hold`]), and what holds that turn:
-/// an answer is held to it; that none comes is the host's own word, held to nothing, since a sender whose agent has no careful mode
-/// must hear it too. Why it failed may quote the recipient's agent, so under a hold only the host's own reasons pass.
+/// an answer is held to it; that none comes is the host's own word, held to nothing, since a sender whose agent has no
+/// careful mode must hear it too. Why it failed may quote the recipient's agent, so under a hold it is left out.
 fn under_row(outcome: Came, hold: Hold) -> (Came, Hold) {
     match outcome {
-        Came::Failed(why) if hold.access().is_ceiling() && !is_host_word(&why) => {
-            (Came::Failed(WITHHELD.into()), Hold::FREE)
-        }
-        Came::Failed(_) | Came::Nothing | Came::UnderWay(None) => (outcome, Hold::FREE),
+        Came::Failed(_) if hold.access().is_ceiling() => (Came::NoAnswer(WITHHELD.into()), Hold::FREE),
+        Came::Failed(_) | Came::NoAnswer(_) | Came::Nothing | Came::UnderWay(None) => (outcome, Hold::FREE),
         Came::Answered(_) | Came::UnderWay(Some(_)) => (outcome, hold),
     }
 }
@@ -350,7 +342,7 @@ fn heard(hub: &Hub, question: &Question, sender: &str, came: Came) -> (Came, Hol
         return under_row(came, Hold::message(Access::Ask).joined(held));
     };
     if conversation::closed_to(hub, &talk, &side) {
-        return (Came::Failed(NO_WAY_BACK.into()), Hold::FREE);
+        return (Came::NoAnswer(NO_WAY_BACK.into()), Hold::FREE);
     }
     under_row(came, conversation::hold(hub, &talk, &side).joined(held))
 }

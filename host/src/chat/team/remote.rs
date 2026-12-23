@@ -214,7 +214,7 @@ fn send_again(hub: &Arc<Hub>, question: &Question) {
         Some((to.network, node, letter))
     });
     let Some((network, node, letter)) = letter else {
-        rounds::end(hub, &question.id, &End::failed(Reason::Refused, "The bot that asked can't write there any more."));
+        rounds::end(hub, &question.id, &End::failed(Reason::Gone, "The bot that asked can't write there any more."));
         return;
     };
     let hub = hub.clone();
@@ -558,7 +558,7 @@ pub(super) fn dropped_unread(hub: &Hub, to: &Session, ids: &[String]) {
     };
     let why = "The session's inbox was full, so this letter was dropped unread.";
     for id in ids.iter().filter(|id| ours(id)) {
-        if rounds::end(hub, id, &End::failed(Reason::Refused, why)) {
+        if rounds::end(hub, id, &End::failed(Reason::Expired, why)) {
             crate::analytics::network_session(hub, SessionAction::Dropped, to.kind);
         }
     }
@@ -755,6 +755,7 @@ fn send_back(hub: &Hub, to: &Return, mut body: String, status: RequestStatus, ho
 
 #[cfg(test)]
 mod tests {
+    use super::super::{BotReply, WITHHELD};
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
 
@@ -833,6 +834,25 @@ mod tests {
         assert_eq!(state(&hub, "q1"), (State::Answered, None));
         assert!(answers(&mine, "q1", "ada").expect("a retry is delivered already"));
         assert!(answers(&mine, "q1", "bo").is_err(), "a retry naming another bot isn't confirmed");
+    }
+
+    /// The rules hold the other side: its words are read at their level, and why it failed isn't quoted. That it never
+    /// answered is this host's own word, which nothing holds back.
+    #[tokio::test]
+    async fn whoever_asked_hears_why_no_answer_comes_also_below_allow() {
+        let hub = hub();
+        let hears = |id: &str, end: &End| {
+            asks(&hub, id, Some("codex:t"), None);
+            assert!(rounds::end(&hub, id, end), "{id} waited");
+            let reply = BotReply::of(&hub, &hub.store.question(id).expect("read").expect("kept"), "ada");
+            (reply.original().to_owned(), reply.hold().access())
+        };
+        let answer = End::Answered { text: "done".into(), held: Access::Allow, shown: false };
+        assert_eq!(hears("answered", &answer), ("done".to_owned(), Access::Ask));
+        let broke = End::failed(Reason::Error, "read ~/.ssh");
+        assert_eq!(hears("broke", &broke), (WITHHELD.to_owned(), Access::Allow));
+        let unread = End::failed(Reason::Expired, NO_ANSWER);
+        assert_eq!(hears("unread", &unread), (NO_ANSWER.to_owned(), Access::Allow));
     }
 
     #[tokio::test]

@@ -331,13 +331,13 @@ pub enum Reason {
     NotStarted,
     /// A host restart cut its turn off twice.
     Restart,
-    /// The recipient, or the page, was deleted.
+    /// The recipient, the page or the way there was gone.
     Gone,
     /// The user closed messages between the two before it was asked.
     Closed,
     /// The thread asked, or the one that asked, ended.
     Over,
-    /// Nobody answered within the time it waits.
+    /// Nobody answered within the time it waits, or its letter was dropped unread.
     Expired,
     /// The other computer, or its mailbox, refused it.
     Refused,
@@ -349,6 +349,12 @@ impl Reason {
     /// Somebody ended it on purpose, rather than it going wrong.
     pub const fn cancels(self) -> bool {
         matches!(self, Self::Stopped | Self::Over)
+    }
+
+    /// Whether the words kept with it (`Question::detail`) may be the recipient's agent's or another computer's. Any
+    /// other reason comes with this host's own.
+    pub const fn quotes(self) -> bool {
+        matches!(self, Self::Error | Self::NotStarted | Self::Refused)
     }
 
     pub const fn word(self) -> &'static str {

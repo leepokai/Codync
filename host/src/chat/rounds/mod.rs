@@ -25,7 +25,6 @@ pub use ask::count_waiting;
 pub use ask::{Ask, End, ask, asked_of, end, gone, heard, task_over, unheard, waited, waits, work_over};
 pub(crate) use ask::{answer, answering, end_after, refused, took, wait_over};
 pub use opening::PAGE;
-pub(crate) use restart::{CLOSED, RECIPIENT_GONE};
 pub use restart::{restore, sweep, waited_for};
 pub use settle::{forget, stop, submit};
 #[cfg(test)]

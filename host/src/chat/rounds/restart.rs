@@ -17,10 +17,10 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 /// Why a question the last host left waiting can't be asked again.
-pub(crate) const RECIPIENT_GONE: &str = "The recipient was deleted or hidden before it could answer.";
+const RECIPIENT_GONE: &str = "The recipient was deleted or hidden before it could answer.";
 
 /// Why a question isn't asked again once the user closed messages between this computer's bots.
-pub(crate) const CLOSED: &str = "The user closed messages between this computer's bots before it was sent.";
+const CLOSED: &str = "The user closed messages between this computer's bots before it was sent.";
 
 /// Why a question ends that nothing runs for any more.
 const LOST: &str = "It ended without an answer, and nothing runs for it any more. Partial work may have happened.";

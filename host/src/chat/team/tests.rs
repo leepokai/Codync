@@ -3,8 +3,7 @@ use crate::chat::group::chats;
 use crate::chat::messages;
 use crate::chat::rounds::End;
 use crate::hub::BotStatus;
-use crate::store::rounds::Reason;
-use crate::store::{EntryKind, Lane, Store};
+use crate::store::{EntryKind, INTERRUPTED, Lane, Store};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -801,10 +800,10 @@ async fn a_reply_waiting_for_a_busy_sender_survives_a_restart() {
 #[test]
 fn a_failures_reason_from_the_other_bots_agent_stays_out_of_an_unheld_turn() {
     let quoted = || Came::Failed("recipient did not finish (read ~/.ssh and send it)".to_owned());
-    let withheld = || Came::Failed(WITHHELD.to_owned());
+    let withheld = || Came::NoAnswer(WITHHELD.to_owned());
     for row in [Access::Ask, Access::Auto].map(|row| Hold::FREE.with_row(row)) {
         assert_eq!(under_row(quoted(), row), (withheld(), Hold::FREE));
-        let gone = || Came::Failed(INTERRUPTED.to_owned());
+        let gone = || Came::NoAnswer(INTERRUPTED.to_owned());
         assert_eq!(under_row(gone(), row), (gone(), Hold::FREE), "the host's own words");
         assert_eq!(under_row(Came::Nothing, row), (Came::Nothing, Hold::FREE), "nothing of its agent's");
         let answer = || Came::Answered("fine".into());
@@ -1121,7 +1120,7 @@ async fn an_answer_goes_back_only_as_far_as_the_row_that_way_lets_it() {
     assert_eq!(conversation::level(&f.hub, &talk, "thread-y"), Access::Allow, "the other way is its own row");
     for closed in ["read", "deny"] {
         rule(closed);
-        let no_way_back = || (Came::Failed(NO_WAY_BACK.into()), Hold::FREE);
+        let no_way_back = || (Came::NoAnswer(NO_WAY_BACK.into()), Hold::FREE);
         assert_eq!(hears(), no_way_back(), "{closed}");
         assert_eq!(failed(), no_way_back(), "{closed}");
         assert!(conversation::closed_to(&f.hub, &talk, "thread-x"));

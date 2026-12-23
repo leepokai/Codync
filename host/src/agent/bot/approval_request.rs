@@ -7,7 +7,7 @@ use super::updates::permission_card;
 use codync_agent::acp::Permission;
 use codync_agent::events::{ToolCall, ToolContent};
 use codync_network::Access;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// The approval card of a request that is on no entry of the bot's own (a side agent's, `chat::side`): its data, and
 /// whether some of the request didn't fit.
@@ -37,9 +37,15 @@ pub(super) fn complete(card: &mut Value, tool: &ToolCall, running: Option<&Value
         None => (from_entry("input").filter(|input| !input.is_null()).cloned(), false),
     };
     cut |= input_cut;
-    let input = input.map(|input| without_shown(input, card["command"].as_str(), tool, &shown["diffs"]));
-    let detail = shown["output"].as_str().unwrap_or_default();
-    card["detail"] = if input.as_ref().is_some_and(|input| repeats(detail, input)) { "" } else { detail }.into();
+    let text = Text::of(shown["output"].as_str().unwrap_or_default());
+    // Older phone apps read a labeled call's `input` and any other's `detail`: what both say stays where they read it.
+    let labeled = card["tool"].is_object() && card["input"].is_object();
+    let repeated = labeled && input.as_ref().is_some_and(|input| text.repeats(input));
+    card["detail"] = if repeated { "".into() } else { text.shown() };
+    let mut input = input.map(|input| without_shown(input, card["command"].as_str(), tool, &shown["diffs"]));
+    if let Some(Value::Object(input)) = input.as_mut().filter(|_| !labeled) {
+        input.retain(|name, value| !text.says(name, value));
+    }
     card["diffs"] = shown["diffs"].take();
     // Set also with nothing more to say, so the apps don't fall back to `input`.
     card["arguments"] = match input {
@@ -71,16 +77,57 @@ fn without_shown(input: Value, command: Option<&str>, tool: &ToolCall, diffs: &V
     Value::Object(map)
 }
 
-/// Whether the request's own text only says its arguments again: as their JSON, fenced or not, or one of them.
-fn repeats(detail: &str, input: &Value) -> bool {
-    let text = detail.trim();
-    let bare = text
-        .strip_prefix("```")
-        .and_then(|rest| rest.strip_suffix("```"))
-        .and_then(|rest| rest.split_once('\n'))
-        .map_or(text, |(_, body)| body.trim());
-    serde_json::from_str::<Value>(bare).is_ok_and(|value| value.is_object())
-        || input.as_object().is_some_and(|input| input.values().any(|value| value == bare))
+/// A request's own text, beside its arguments.
+struct Text<'a> {
+    whole: &'a str,
+    /// Without the Markdown fence some agents put around it.
+    bare: &'a str,
+    /// The arguments it is the JSON of, as a card keeps them.
+    arguments: Option<Map<String, Value>>,
+}
+
+impl<'a> Text<'a> {
+    fn of(whole: &'a str) -> Self {
+        let text = whole.trim();
+        let bare = text
+            .strip_prefix("```")
+            .and_then(|rest| rest.strip_suffix("```"))
+            .and_then(|rest| rest.split_once('\n'))
+            .map_or(text, |(_, body)| body.trim());
+        let arguments = match serde_json::from_str(bare).ok().and_then(|value| tool_input::whole(&value).0) {
+            Some(Value::Object(map)) => Some(map),
+            _ => None,
+        };
+        Self { whole, bare, arguments }
+    }
+
+    /// What a card shows of it: arguments as [`tool_input`] keeps them, anything else as the agent wrote it.
+    fn shown(&self) -> Value {
+        match &self.arguments {
+            Some(map)
+                if serde_json::from_str::<Value>(self.bare).ok().as_ref().and_then(Value::as_object) != Some(map) =>
+            {
+                format!("{:#}", Value::Object(map.clone())).into()
+            }
+            _ => self.whole.into(),
+        }
+    }
+
+    /// Whether `value` is all it says.
+    fn is(&self, value: &Value) -> bool {
+        !self.bare.is_empty() && value == self.bare
+    }
+
+    /// Whether it says the argument `name`: in its JSON, or as all it says.
+    fn says(&self, name: &str, value: &Value) -> bool {
+        self.is(value) || self.arguments.as_ref().is_some_and(|map| map.get(name) == Some(value))
+    }
+
+    /// Whether it says nothing that `input` doesn't.
+    fn repeats(&self, input: &Value) -> bool {
+        input.as_object().is_some_and(|input| input.values().any(|value| self.is(value)))
+            || self.arguments.as_ref().is_some_and(|map| map.iter().all(|(name, value)| input.get(name) == Some(value)))
+    }
 }
 
 #[cfg(test)]
@@ -137,23 +184,46 @@ mod tests {
         assert_eq!(card["arguments"], json!({"input": "a sentence"}), "arguments of no name still show");
         let (card, _) = asked(&json!({"toolCallId": "t", "kind": "execute", "rawInput": {"command": "ls"}}), None);
         assert_eq!(card["arguments"], json!({}), "set with nothing more to say: the apps don't fall back to `input`");
-        let text = |text: &str| json!([{"type": "content", "content": {"type": "text", "text": text}}]);
-        let (card, _) = asked(
-            &json!({"toolCallId": "t", "kind": "execute", "content": text("Run the tests"),
-                "rawInput": {"command": "npm test", "description": "Run the tests"}}),
-            None,
-        );
-        assert_eq!((&card["detail"], &card["arguments"]), (&json!(""), &json!({"description": "Run the tests"})));
-        let (card, _) = asked(
-            &json!({"toolCallId": "t", "rawInput": {"title": "Fix"}, "content": text("```json\n{\"title\": \"Fix\"}\n```")}),
-            None,
-        );
-        assert_eq!((&card["detail"], &card["arguments"]), (&json!(""), &json!({"title": "Fix"})));
-        let (card, _) = asked(
-            &json!({"toolCallId": "t", "rawInput": {"title": "Fix"}, "content": text("Needs the network")}),
-            None,
-        );
-        assert_eq!(card["detail"], "Needs the network");
+    }
+
+    /// The `detail` and `arguments` of the card of a request with `input` that says `text`.
+    fn said(input: &Value, text: &str, labeled: bool) -> (Value, Value) {
+        let call = json!({"toolCallId": "t", "rawInput": input,
+            "content": [{"type": "content", "content": {"type": "text", "text": text}}]});
+        let permission = Permission::parse(&json!({"sessionId": "s", "toolCall": call, "options": []}));
+        let mut card = permission_card(&permission, "Do it", "/srv/app", Access::Allow);
+        if labeled {
+            card["tool"] = json!({"server": "tracker", "name": "create", "title": "Create", "icon": "mcp"});
+            card["input"] = input.clone();
+        }
+        complete(&mut card, &permission.tool, None);
+        (card["detail"].take(), card["arguments"].take())
+    }
+
+    #[test]
+    fn arguments_the_requests_own_text_says_show_once_where_older_apps_read_them() {
+        let fix = json!({"title": "Fix"});
+        let fenced = "```json\n{\"title\": \"Fix\"}\n```";
+        assert_eq!(said(&fix, fenced, false), (json!(fenced), json!({})));
+        assert_eq!(said(&fix, fenced, true), (json!(""), fix.clone()));
+        let run = json!({"command": "npm test", "description": "Run the tests"});
+        assert_eq!(said(&run, "Run the tests", false), (json!("Run the tests"), json!({})));
+        assert_eq!(said(&fix, "Needs the network", false), (json!("Needs the network"), fix));
+        let (key, text) = (json!({"apiKey": "sk-1"}), r#"{"apiKey": "sk-1"}"#);
+        assert_eq!(said(&key, text, false), (json!("{\n  \"apiKey\": \"••••\"\n}"), json!({})), "hidden there too");
+        let empty = json!({"note": ""});
+        assert_eq!(said(&empty, "", false), (json!(""), empty), "a request without a text says nothing");
+    }
+
+    #[test]
+    fn a_request_text_that_says_more_than_its_arguments_stays() {
+        let (mode, files) = (json!({"mode": "replace"}), r#"{"files": ["a.txt", "b.txt"]}"#);
+        for labeled in [true, false] {
+            assert_eq!(said(&mode, files, labeled), (json!(files), mode.clone()));
+        }
+        let more = r#"{"mode": "replace", "files": ["a.txt"]}"#;
+        assert_eq!(said(&mode, more, true), (json!(more), mode.clone()));
+        assert_eq!(said(&mode, more, false), (json!(more), json!({})), "the text says the mode too");
     }
 
     #[test]

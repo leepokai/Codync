@@ -1182,11 +1182,13 @@ another stays in that one's folder, and the bot's own folder never gets one.
 - **In the hourly look** at a box ([restart and cleanup](#restart-and-cleanup)) every kept worktree is looked over
   again the same way (`worktree::kept`, from `sweep`): one the user merged since goes, without a restart.
 - A task that gave way, got a new brief or is tried again starts again in the worktree it had. While an ended
-  task's worktree is being looked over (`Left::Settling`) the task tried again waits; the look notes kept, removed or gone
-  and runs the dispatcher again. A message to the task's thread meanwhile takes the worktree back as in use, and the look
-  re-checks under the box lock before touching disk so it either leaves the reclaimed worktree intact or claims removal
-  first so a later reopen falls back to the task's folder (and `leave_gone_folder` falls back there too if a worktree
-  disappeared on disk). If a reopened finished task still cannot start, it stays **Done** with its earlier result,
+  task's worktree is being looked over (`Left::Settling`) or removed (`Left::Removing`) the task tried again waits; the
+  look notes kept, removed or gone and runs the dispatcher again. A message to the task's thread while it is looked over
+  takes the worktree back as in use, and it stays. Before the look touches the folder it claims it under the box's lock
+  (`claim_removal`, `Removing`): from there a message moves the thread to its task's folder at once, though the old one
+  may still be on disk (`Worktree::leaves`), and an actor still running from before moves at its next turn
+  (`leave_gone_folder`, also when a worktree disappeared on disk). A host that stops halfway finishes the removal when it
+  starts (`recheck`). If a reopened finished task still cannot start, it stays **Done** with its earlier result,
   reports the failed attempt on its own in plain words naming any missing folder, and counts `work_resume_failed`; work
   that did start again and failed mid-turn is still **Failed**.
 - A thread in a worktree is told to commit and, by default, not merge, unless the project's own rules or the user

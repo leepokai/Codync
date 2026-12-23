@@ -858,6 +858,13 @@ pub fn round_started(hub: &Hub, cfg: &BotConfig) {
     }
 }
 
+/// Whether thread `cfg` works in a worktree of one of its bot's tasks that went or is on its way out, whose folder may
+/// still be there.
+pub fn leaves_worktree(hub: &Hub, cfg: &BotConfig) -> bool {
+    let Some(bot) = cfg.thread_of.as_deref().filter(|_| is_worktree(&cfg.cwd)) else { return false };
+    tasks::load(&hub.store, bot).iter().filter_map(|t| t.worktree.as_ref()).any(|w| w.leaves(&cfg.cwd))
+}
+
 /// Moves a thread whose worktree folder disappeared on disk back to its task's folder, when that folder exists.
 /// Returns the new working folder if moved.
 pub fn back_to_task_folder(hub: &Hub, cfg: &BotConfig) -> Option<String> {
@@ -1175,7 +1182,7 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
     match task.worktree.as_ref().map(|w| w.left) {
         Some(Left::Kept) => properties["kept"] = true.into(),
         Some(Left::Gone) => properties["worktreeGone"] = true.into(),
-        Some(Left::InUse | Left::Settling | Left::Removed) | None => {}
+        Some(Left::InUse | Left::Settling | Left::Removing | Left::Removed) | None => {}
     }
     if task.place == worktree::Place::NoWorktree {
         properties["worktreeFailed"] = true.into();
@@ -2180,6 +2187,21 @@ mod tests {
         assert!(words.contains("/gone/worktree") && words.contains("still done with its result"), "{words}");
         let prompt = report_prompt(&[report]);
         assert!(prompt.contains("/gone/worktree") && prompt.contains("still done with its result"), "{prompt}");
+    }
+
+    #[test]
+    fn a_reopened_task_stopped_before_it_started_does_not_read_done_later() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let owner = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let mut thread =
+            BotConfig { thread_of: Some("b1".into()), ..crate::chat::calls::context::tests::bot("t1", "Mika", "/tmp") };
+        let mut tasks = [Task { status: Status::Done, ended_at: Some(42), ..working("Ship", "t1") }];
+        thread::reopen(&hub, &owner, &mut tasks[0], &mut thread).expect("reopened");
+        // The user stops it while its agent still starts (`steer::stop_by`), then writes again.
+        tasks[0].status = Status::Stopped;
+        thread::reopen(&hub, &owner, &mut tasks[0], &mut thread).expect("reopened again");
+        let failed = Outcome::Failed(Failure::Start, "no agent".into());
+        assert_eq!(end(&mut tasks, "t1", failed).expect("ended").status, Status::Failed);
     }
 
     #[test]

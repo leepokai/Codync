@@ -58,6 +58,10 @@ pub enum Left {
     /// removed; a message to the task's thread takes it back (`InUse`). A host that stopped meanwhile looks it over
     /// again when it starts (`recheck`).
     Settling,
+    /// Looked over and on its way out: its folder may still be there for a moment, but nothing may start in it. A
+    /// message to the task's thread moves that to the task's folder, work tried again waits, and a host that stopped
+    /// meanwhile finishes it when it starts (`recheck`).
+    Removing,
     /// It has changes, or commits of its own the user hasn't merged: it stays, with its branch.
     Kept,
     /// It had no changes, and no commits the repository's own checkout doesn't have: it and its branch are gone.
@@ -70,7 +74,7 @@ pub enum Left {
 impl Left {
     /// Whether there is a worktree left to go to.
     pub(super) fn there(self) -> bool {
-        !matches!(self, Self::Removed | Self::Gone)
+        !matches!(self, Self::Removing | Self::Removed | Self::Gone)
     }
 }
 
@@ -99,6 +103,11 @@ impl Worktree {
         &self.base
     }
 
+    /// Whether a thread that works in `cwd` works in this one, and it went or is about to.
+    pub(super) fn leaves(&self, cwd: &str) -> bool {
+        !self.left.there() && self.cwd == cwd
+    }
+
     /// `work[].worktree`, while there is one to go to.
     pub fn wire(&self) -> Option<serde_json::Value> {
         self.left.there().then(|| serde_json::json!({"branch": self.branch, "path": self.path}))
@@ -108,9 +117,11 @@ impl Worktree {
     pub fn line(&self) -> crate::prompt::Element {
         let Self { branch, path, .. } = self;
         let said = match self.left {
-            Left::Removed => "It worked in a git worktree of its own, which had no changes and no commits your \
+            Left::Removing | Left::Removed => {
+                "It worked in a git worktree of its own, which had no changes and no commits your \
                               folder doesn't have, and was removed with its branch."
-                .to_owned(),
+                    .to_owned()
+            }
             Left::Gone => format!(
                 "It worked in a git worktree of its own on branch {branch}, whose folder is gone now: commits it made \
                  are still on that branch unless it was deleted, and its report says what, if anything, was merged."
@@ -479,7 +490,7 @@ pub(super) fn claim(tasks: &mut [Task], id: &str) -> Option<Worktree> {
 /// At host start: the worktrees the last process kept (the user may have merged one since), or didn't finish
 /// looking over, each with its task, taken to be looked over again as [`claim`] takes one.
 pub(super) fn recheck(tasks: &mut [Task]) -> Vec<(String, Worktree)> {
-    retake(tasks, |left| matches!(left, Left::Kept | Left::Settling))
+    retake(tasks, |left| matches!(left, Left::Kept | Left::Settling | Left::Removing))
 }
 
 /// In the hourly look at a box (`sweep`): the worktrees kept, taken to be looked over again (one being looked over
@@ -615,6 +626,22 @@ pub(super) fn over(tasks: &mut [Task], busy: impl Fn(&str) -> bool) -> Vec<(Stri
     ids.into_iter().filter_map(|id| claim(tasks, &id).map(|worktree| (id, worktree))).collect()
 }
 
+/// Takes the worktree of `bot`'s task `task`, found done with, to be removed. Under the box's lock, before its folder
+/// is touched: a task reopened before this has it back (`InUse`), so it stays, and one reopened after sees `Removing`
+/// and works in its folder.
+fn claim_removal(hub: &Hub, bot: &str, task: &str) -> bool {
+    let claimed = super::tasks::change(hub, bot, |tasks| {
+        let worktree = tasks.iter_mut().find(|i| i.id == task).and_then(|i| i.worktree.as_mut());
+        let Some(worktree) = worktree.filter(|w| w.left == Left::Settling) else { return Ok(false) };
+        worktree.left = Left::Removing;
+        Ok(true)
+    });
+    claimed.unwrap_or_else(|error| {
+        tracing::warn!(task, error = format!("{error:#}"), "couldn't claim a worktree to remove: it stays");
+        false
+    })
+}
+
 /// Looks over the claimed `worktree` of `bot`'s task `task` (it goes when untouched) and notes what became of it,
 /// then does `then`: what had to wait for where the work is. When the task just ended (`stop`:
 /// `Some(When::TaskEnd)`) and its worktree stays, what its thread left running there stops ([`super::leftovers`]);
@@ -631,25 +658,7 @@ pub(super) fn settle_then(
     let (hub, bot, task) = (hub.clone(), bot.to_owned(), task.to_owned());
     runtime.spawn(async move {
         // A host that stops here looks it over again when it starts (`recheck`).
-        let (hub_claim, bot_claim, task_claim) = (hub.clone(), bot.clone(), task.clone());
-        let left = settle_with(Some(&hub), &worktree, move || {
-            super::tasks::change(&hub_claim, &bot_claim, |tasks| {
-                let Some(w) = tasks
-                    .iter_mut()
-                    .find(|i| i.id == task_claim)
-                    .and_then(|i| i.worktree.as_mut())
-                    .filter(|w| w.left == Left::Settling)
-                else {
-                    return Ok(false);
-                };
-                // Claim removal under the box lock before touching disk: a reopen before this sets `InUse` (so we
-                // leave the folder alone), and one after sees `Removed` (so it moves the thread back to its folder).
-                w.left = Left::Removed;
-                Ok(true)
-            })
-            .unwrap_or(false)
-        })
-        .await;
+        let left = settle_with(Some(&hub), &worktree, || claim_removal(&hub, &bot, &task)).await;
         if left == Left::InUse {
             return then(&hub);
         }
@@ -659,10 +668,11 @@ pub(super) fn settle_then(
             end_leftovers(&hub, &worktree, when);
         }
         let noted = super::tasks::change(&hub, &bot, |tasks| {
-            let task = tasks.iter_mut().find(|i| i.id == task);
-            if let Some(w) =
-                task.and_then(|i| i.worktree.as_mut()).filter(|w| matches!(w.left, Left::Settling | Left::Removed))
-            {
+            let Some(task) = tasks.iter_mut().find(|i| i.id == task) else { return Ok(()) };
+            // Reopened meanwhile, it works in its folder: a removal that failed is tried again at the next host start.
+            let elsewhere = left.there() && matches!(task.status, Status::Working | Status::NeedsYou);
+            let looked_over = |w: &&mut Worktree| matches!(w.left, Left::Settling | Left::Removing);
+            if let Some(w) = task.worktree.as_mut().filter(looked_over).filter(|_| !elsewhere) {
                 w.left = left;
             }
             Ok(())
@@ -785,14 +795,18 @@ mod tests {
         assert_eq!(claim(&mut tasks, "i1").map(|w| w.left), Some(Left::Settling));
         assert!(claim(&mut tasks, "i1").is_none(), "once");
         assert_eq!(recheck(&mut tasks).len(), 1, "a look the last process didn't finish");
-        for (then, again) in [(Left::Kept, 1), (Left::Removed, 0), (Left::Gone, 0), (Left::InUse, 0)] {
+        for (then, again) in
+            [(Left::Kept, 1), (Left::Removing, 1), (Left::Removed, 0), (Left::Gone, 0), (Left::InUse, 0)]
+        {
             tasks[0].worktree.as_mut().expect("a worktree").left = then;
             assert_eq!(recheck(&mut tasks).len(), again, "{then:?}");
         }
         assert_eq!(left(&tasks), Some(Left::InUse), "one in use is left as it is");
 
         // The hourly look takes a kept one again, and leaves one being looked over to that look.
-        for (then, again) in [(Left::Settling, 0), (Left::Kept, 1), (Left::Removed, 0), (Left::Gone, 0)] {
+        for (then, again) in
+            [(Left::Settling, 0), (Left::Removing, 0), (Left::Kept, 1), (Left::Removed, 0), (Left::Gone, 0)]
+        {
             tasks[0].worktree.as_mut().expect("a worktree").left = then;
             assert_eq!((any_kept(&tasks), kept(&mut tasks).len()), (then == Left::Kept, again), "{then:?}");
         }
@@ -1123,57 +1137,102 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// A finished task whose untouched worktree is being looked over: its bot, and its thread's row.
+    struct Finished {
+        hub: Arc<Hub>,
+        owner: BotConfig,
+        thread: BotConfig,
+        task: String,
+        claimed: Worktree,
+    }
+
+    async fn finished(repo: &Path) -> Finished {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let web = repo.join("web").to_string_lossy().into_owned();
+        let (bot_id, task_id) = (task(), task());
+        let made = create(&web, &bot_id, &task_id, "Settling").await.expect("a worktree");
+        let hub = hub();
+        let owner = bot(&bot_id, "Mika", &web);
+        let thread = BotConfig { thread_of: Some(bot_id.clone()), ..bot("thread-1", "Mika", &made.cwd) };
+        hub.store.save_bot(&owner).expect("owner saved");
+        hub.store.save_bot(&thread).expect("thread saved");
+        let done: Task = serde_json::from_value(serde_json::json!({
+            "id": task_id, "title": "Settling", "brief": "x", "status": "done", "order": 1,
+            "createdAt": 0, "endedAt": 10, "result": "All green.", "thread": "thread-1", "worktree": made,
+        }))
+        .expect("a task");
+        let claimed = super::super::tasks::change(&hub, &bot_id, |all| {
+            *all = vec![done];
+            Ok(claim(all, &task_id).expect("claimed"))
+        })
+        .expect("saved");
+        assert_eq!(claimed.left, Left::Settling);
+        Finished { hub, owner, thread, task: task_id, claimed }
+    }
+
+    impl Finished {
+        /// A message to its thread reopens the task (`intent: "resume"`).
+        fn reopen(&mut self) {
+            super::super::tasks::change(&self.hub, &self.owner.id, |all| {
+                super::super::thread::reopen(&self.hub, &self.owner, &mut all[0], &mut self.thread)
+            })
+            .expect("reopened");
+        }
+
+        fn left(&self) -> Option<Left> {
+            super::super::tasks::load(&self.hub.store, &self.owner.id)[0].worktree.as_ref().map(|w| w.left)
+        }
+    }
+
     /// Reopening a finished task while its untouched worktree is being looked over (`Settling`) must not let the
     /// background `settle_then` delete that folder out from under the reopened thread.
     #[tokio::test]
     async fn a_reopened_task_keeps_its_settling_worktree_from_being_removed() {
         let Some(repo) = repo().await else { return };
-        let web = repo.join("web").to_string_lossy().into_owned();
-        let (bot_id, task_id) = (task(), task());
-        let made = create(&web, &bot_id, &task_id, "Settling").await.expect("a worktree");
-        let hub = crate::chat::calls::context::tests::hub();
-        let owner = crate::chat::calls::context::tests::bot(&bot_id, "Mika", &web);
-        let mut thread = BotConfig {
-            thread_of: Some(bot_id.clone()),
-            ..crate::chat::calls::context::tests::bot("thread-1", "Mika", &made.cwd)
-        };
-        hub.store.save_bot(&owner).expect("owner saved");
-        hub.store.save_bot(&thread).expect("thread saved");
-        let t: Task = serde_json::from_value(serde_json::json!({
-            "id": task_id, "title": "Settling", "brief": "x", "status": "done", "order": 1,
-            "createdAt": 0, "endedAt": 10, "result": "All green.", "thread": "thread-1",
-            "worktree": made,
-        }))
-        .expect("a task");
-        let mut tasks = vec![t];
-        let claimed = claim(&mut tasks, &task_id).expect("claimed as Settling");
-        assert_eq!(claimed.left, Left::Settling);
-        // Save the task in `Settling`, then reopen it (just as `intent: "resume"` does while `settle_then` runs).
-        super::super::tasks::change(&hub, &bot_id, |all| {
-            *all = tasks.clone();
-            Ok(())
-        })
-        .expect("saved");
-        super::super::tasks::change(&hub, &bot_id, |all| {
-            super::super::thread::reopen(&hub, &owner, &mut all[0], &mut thread)
-        })
-        .expect("reopened");
-        assert_eq!(thread.cwd, made.cwd, "reopen kept the worktree");
+        let mut done = finished(&repo).await;
+        done.reopen();
+        assert_eq!(done.thread.cwd, done.claimed.cwd, "reopen kept the worktree");
 
         // Now `settle_then`, which already claimed the worktree before reopen, finishes looking it over.
         let (done_tx, done_rx) = tokio::sync::oneshot::channel();
-        settle_then(&hub, &bot_id, &task_id, claimed, None, move |_| {
+        settle_then(&done.hub, &done.owner.id, &done.task, done.claimed.clone(), None, move |_| {
             let _ = done_tx.send(());
         });
         done_rx.await.expect("settle_then finished");
 
-        assert!(
-            Path::new(&thread.cwd).is_dir(),
-            "the reopened thread's worktree folder was deleted out from under it: {}",
-            thread.cwd
-        );
-        let _ = crate::git::run(&repo, &["worktree", "remove", "--force", &made.path], LIMIT).await;
-        let _ = std::fs::remove_dir_all(&made.path);
+        assert!(Path::new(&done.thread.cwd).is_dir(), "deleted out from under it: {}", done.thread.cwd);
+        assert_eq!(done.left(), Some(Left::InUse));
+        let _ = crate::git::run(&repo, &["worktree", "remove", "--force", &done.claimed.path], LIMIT).await;
+        let _ = std::fs::remove_dir_all(&done.claimed.path);
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    /// Reopened once its worktree is claimed for removal, with the folder still on disk: its thread must not start
+    /// there, since the folder goes a moment later.
+    #[tokio::test]
+    async fn a_task_reopened_while_its_worktree_is_being_removed_works_in_its_folder() {
+        let Some(repo) = repo().await else { return };
+        let mut done = finished(&repo).await;
+        let (hub, bot, task) = (done.hub.clone(), done.owner.id.clone(), done.task.clone());
+        let (claimed, before) = (done.claimed.clone(), done.thread.clone());
+        let removed = settle_with(None, &claimed, || {
+            assert!(claim_removal(&hub, &bot, &task), "nothing took it back");
+            assert!(Path::new(&claimed.cwd).is_dir(), "its folder is still there");
+            // Tried again instead, it would wait: its old folder is in the way of a new worktree.
+            let again = Task { status: Status::Waiting, ..super::super::tasks::load(&hub.store, &bot).remove(0) };
+            assert!(super::super::dispatch::held(&hub, &again), "work tried again waits for the removal");
+            done.reopen();
+            true
+        })
+        .await;
+        assert_eq!(removed, Left::Removed);
+        assert!(!Path::new(&claimed.path).exists());
+        assert_eq!(done.thread.cwd, done.owner.cwd, "it works in its task's folder");
+        let row = hub.store.bot("thread-1").expect("read").expect("its row").config;
+        assert_eq!(row.cwd, done.owner.cwd, "saved, so its actor and a restart go there too");
+        // An actor still running from before moves too, whether or not the folder went yet.
+        assert!(super::super::leaves_worktree(&hub, &before));
+        assert!(!super::super::leaves_worktree(&hub, &done.thread));
         let _ = std::fs::remove_dir_all(repo);
     }
 }

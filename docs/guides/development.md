@@ -181,7 +181,10 @@ requires them ([phones in CI](test-stack.md#phones-in-ci)). `host.yml` and `rele
 (`apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/`).
 
 CI on a pull request: the host runs `cargo nextest run` with retries (a test that passes only on a
-retry shows as FLAKY), iOS Kit retries a failing test up to twice, Android builds the minified release
+retry shows as FLAKY), iOS Kit retries a failing test up to twice (in the same process, and with Xcode
+26 the whole test bundle with it, so a test clears what its stubs keep in statics before it starts; a
+name under *Failing tests* that the result summary doesn't count passed at first and failed only when
+repeated), Android builds the minified release
 APK only after a change lands on `dev` or `main`, and the desktop installers are built only when a PR
 touches what they're made from (`src/main`, `src/preload`, `src/shared`, build config, tools,
 resources, dependencies, `apps/shared/Config`, `apps/screen-macos`, `packaging/`) or targets `main`; every desktop PR still typechecks, tests and builds. A PR into `dev` runs no macOS job: the macOS ones wait for the release PR into `main` ([macOS only on release pull requests](test-stack.md#macos-only-on-release-pull-requests)).

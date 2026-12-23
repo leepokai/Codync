@@ -1,5 +1,6 @@
-// A sandbox's two test phones, held to the same cases: their tools, stop-port.mjs and maestro-run.mjs against a stand-in
-// `xcrun`, `adb` and emulator that keep their devices in a file (so it runs on Linux too): node tools/sandbox-phones-test.mjs
+// A sandbox's two test phones, held to the same cases: their tools, stop-port.mjs, maestro-run.mjs and phone-account.mjs
+// against a stand-in `xcrun`, `adb` and emulator that keep their devices in a file (so it runs on Linux too):
+// node tools/sandbox-phones-test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -16,12 +17,16 @@ after(() => homes.forEach((home) => rmSync(home, { recursive: true })))
 /** What both stand-ins share: `devices` is the file's list ({ name, serial, on }), `log` notes a change made to one. */
 const STAND_IN = `#!${process.execPath}
 const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs')
+const { spawn, spawnSync } = require('node:child_process')
 const args = process.argv.slice(2)
 const file = process.env.HOME + '/' + KIND + '.json'
 const devices = JSON.parse(readFileSync(file, 'utf8'))
 const save = (list) => writeFileSync(file, JSON.stringify(list))
 const log = (what) => appendFileSync(process.env.HOME + '/' + KIND + '.log', what + '\\n')
 const fail = (why) => { console.error(why); process.exit(2) }
+// The app: it leaves what came of its sign-in in its data.
+// sleep-ok: how long that sign-in takes, which phone-account has to wait out.
+const openApp = (folder) => spawn('/bin/sh', ['-c', 'sleep 1; mkdir -p ' + folder + '; printf %s "$SAYS" > ' + folder + '/dev-sign-in-outcome'], { cwd: process.env.HOME, detached: true, stdio: 'ignore' }).unref()
 `
 
 const XCRUN = STAND_IN.replaceAll('KIND', "'ios'") + `
@@ -34,6 +39,8 @@ else if (command === 'create') { log('made ' + args[2]); save([...devices, { nam
 else if (command === 'bootstatus') { console.log('Monitoring boot status'); device.on = true; save(devices) }
 else if (command === 'shutdown') { if (!device.on) fail('Unable to shutdown device in current state: Shutdown'); log('stopped ' + args[2]); device.on = false; save(devices) }
 else if (command === 'delete') save(devices.filter((d) => d !== device))
+else if (command === 'get_app_container') console.log(process.env.HOME)
+else if (command === 'launch') { log('token ' + process.env.SIMCTL_CHILD_CODYNC_DEV_SIGN_IN_TICKET); openApp('tmp') }
 else fail('unexpected: ' + args.join(' '))
 `
 
@@ -53,7 +60,11 @@ if (args[0] === 'devices') {
   if (process.env.FAIL === 'kill') fail('emu kill broke')
   log('stopped ' + args[1]); device.on = false; save(devices)
 } else if (command === 'shell getprop sys.boot_completed') console.log('1')
-else fail('unexpected: ' + args.join(' '))
+else if (command.startsWith('shell run-as ')) {
+  // As on the phone, a shell of the app's own reads the rest, in the folder of its data.
+  process.exitCode = spawnSync('/bin/sh', ['-c', args.slice(5).join(' ')], { cwd: process.env.HOME, stdio: 'inherit' }).status
+} else if (command.startsWith('shell am start ')) { log('token ' + readFileSync(process.env.HOME + '/files/dev-sign-in-ticket', 'utf8')); openApp('files') }
+else if (!command.startsWith('shell am force-stop ')) fail('unexpected: ' + args.join(' '))
 `
 
 const EMULATOR = STAND_IN.replaceAll('KIND', "'android'") + `
@@ -211,6 +222,36 @@ test('a computer without simulators says so, and still stops the emulator', { sk
   sandbox(linux.home, 'a', dirname(linux.home))
   assert.equal(stop(linux).stdout, 'Stopped Android emulator codync-a\n')
 })
+
+/** Clerk, for the helper's own requests: the sandbox's account exists, and its next token is `ticket-1`. */
+const CLERK = `data:text/javascript,globalThis.fetch = async (url) => Response.json(url.endsWith('/sign_in_tokens') ? { token: 'ticket-1' } : url.includes('?') ? [{ id: 'user_1' }] : {})`
+
+for (const [kind, data] of Object.entries({ ios: 'tmp', android: 'files' })) {
+  const signIn = (says) => {
+    const mac = computer(running)
+    sandbox(mac.home, 'a', root)
+    // What an earlier sign-in left.
+    mkdirSync(join(mac.home, data))
+    writeFileSync(join(mac.home, data, 'dev-sign-in-outcome'), 'earlier@example.com')
+    const result = mac.node(['--import', CLERK, join(root, 'apps/desktop/tools/phone-account.mjs'), `--${kind}`, '--name', 'a'], { CODYNC_CLERK_SECRET_KEY: 'sk_test_x', SAYS: says })
+    return { ...result, log: mac.log(kind) }
+  }
+
+  test(`${kind}: signing the sandbox's phone in ends once its app is in the account`, { skip }, () => {
+    const { status, stdout, stderr, log } = signIn('sandbox-a+clerk_test@example.com')
+    assert.equal(status, 0, stderr)
+    assert.equal(stdout, `Signed the ${phones[kind].kind} ${a[kind].serial} into sandbox-a+clerk_test@example.com (sandbox a).\n`)
+    assert.deepEqual(log, ['token ticket-1'])
+  })
+
+  test(`${kind}: a phone whose app didn't get into the account fails with what the app says`, { skip }, () => {
+    for (const says of ["Couldn't sign in to the test account: the ticket expired", 'someone@example.com']) {
+      const { status, stdout, stderr } = signIn(says)
+      assert.deepEqual([status, stdout], [1, ''])
+      assert.ok(stderr.includes(`isn't in sandbox-a+clerk_test@example.com. Its app says: ${says}\n`), stderr)
+    }
+  })
+}
 
 test('npm run dev names a running phone and its serial, else the command that starts it', { skip }, () => {
   const mac = computer({ ios: [a.ios, { name: 'Codync off', serial: 'UDID-OFF', on: false }], android: [a.android] })

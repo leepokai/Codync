@@ -74,8 +74,8 @@ struct StoryApp {
     private func find(_ label: String, _ number: Int = 0) throws -> XCUIElement {
         let named = NSPredicate(format: "label LIKE %@ OR identifier == %@ OR placeholderValue LIKE %@", label, label, label)
         let element = app.descendants(matching: .any).matching(named).element(boundBy: number)
-        // Waiting takes a second even for what is there.
-        guard element.exists || element.waitForExistence(timeout: 10) else { throw StoryProblem("nothing is called “\(label)”") }
+        // Waiting takes a second even for what is there; a busy computer may need many.
+        guard element.exists || element.waitForExistence(timeout: 20) else { throw StoryProblem("nothing is called “\(label)”") }
         return element
     }
 

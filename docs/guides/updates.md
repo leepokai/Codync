@@ -236,7 +236,7 @@ macOS build versions follow the marketing version; the iOS build counter is inde
 
 ## Standalone hosts on Linux and macOS
 
-A host installed on its own checks for releases, waits until it is idle, replaces itself and rolls back when the new one fails. [How it does each](updates/standalone-hosts.md).
+A host installed on its own checks for releases, waits until a restart would [cut nothing off](#what-an-update-waits-for), replaces itself and rolls back when the new one fails. [How it does each](updates/standalone-hosts.md).
 
 ## Update telemetry
 

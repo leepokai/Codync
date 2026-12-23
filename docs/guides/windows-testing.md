@@ -34,11 +34,6 @@ executables compressed with modern 7z ARM64 filters, even when the installer rep
 For a manual CI check, dispatch **Release desktop** with `windows_only` enabled to build both
 Windows architectures without requiring Mac signing secrets or running Linux packaging.
 
-- [The sandbox's escape tests](windows-testing/sandbox.md#the-sandboxs-escape-tests)
-- [A sandboxed plan thread](windows-testing/sandbox.md#a-sandboxed-plan-thread)
-- [Reproducing Windows conditions on the Mac](#reproducing-windows-conditions-on-the-mac)
-- [Limits](#limits)
-
 ## Contents
 
 - [The VM](#the-vm)

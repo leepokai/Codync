@@ -109,7 +109,7 @@ A failed deploy or check fails the run and stops the Workers after it; a new ver
 
 ## Deploying from CI
 
-A push to `dev` or `main` deploys every Worker it changed; nobody deploys by hand. [The jobs, tokens and failures, and why it is built this way](environments-and-deployment/deploying-from-ci.md#deploying-from-ci).
+A push to `main` deploys every Worker it changed, a push to `dev` only `cloud/`; nobody deploys by hand. [The jobs, tokens and failures, and why it is built this way](environments-and-deployment/deploying-from-ci.md#deploying-from-ci).
 
 ## The deploy script
 

@@ -16,7 +16,7 @@ the plan; the workflow runs it first through a small agent.
 | skip | A closed or merged item, or a draft PR | none | none |
 | **lite** | A PR of at most 150 changed lines outside tests and docs (the website's code counts), 300 in all, in at most 6 files and one area, touching nothing below; every issue | One reader for code and prompt injection (an issue always had one) | The tier its own diff picks (light for a small one) |
 | **standard** | Any other PR not in full | Two lenses | At least standard |
-| **full** | A PR touching agent instructions (`.github/triagers.json` and the cloud reviewers' `REVIEW.md`, `.greptile/` and `greptile.json` included), CI, hooks, dependencies or build tooling (the paths `tools/pr-security-scan.py` flags, Gradle catalogs and wrappers, toolchain and bundler configs included), a trust boundary (device permissions, approvals, pairing, the vault, keys, tokens, accounts, logins, OAuth, credentials, crypto, signing, in any folder or file name; `cloud/`, `relay/`, the network crate), a path with characters other than letters, digits, `.`, `_`, `-` and `/`, after-code-change's full-tier paths (packaging, platform code, the wire), or more than 400 changed lines outside tests and docs or 1000 in all. No shortcut | Two lenses | At least standard (after-code-change's own plan raises the full-tier paths to full) |
+| **full** | A PR touching agent instructions (`.github/triagers.json` and the cloud reviewers' `REVIEW.md`, `.greptile/` and `greptile.json` included), CI, hooks, dependencies or build tooling (the paths `tools/pr-security-scan.py` flags, Gradle catalogs and wrappers, toolchain and bundler configs included), a trust boundary (device permissions, approvals, pairing, the vault, keys, tokens, accounts, logins, OAuth, credentials, crypto, signing, in any folder or file name; `cloud/`, `relay/`, the network crate), a path with characters other than letters, digits, `.`, `_`, `-` and `/`, after-code-change's full-tier paths (packaging, platform code, the wire), or more than 400 changed lines outside tests and docs or 1000 in all. No [shortcut](outside-pull-requests.md#merging-a-pull-request-itself) | Two lenses | At least standard (after-code-change's own plan raises the full-tier paths to full) |
 
 Why the lite savings are safe: every item still gets its security check on the exact head commit before anything
 runs, and a lite diff is small enough for one reader to read whole; it can't hold a path where the second lens
@@ -26,7 +26,7 @@ names an item's paths only when they are plain, so no text from the item reaches
 
 The batch shares what doesn't depend on an item: the plan, and one read of dev's failing CI checks (push runs of
 dev's current commit only; a later step counts a failure preexisting only when the same test fails the same way) when
-the first item reaches step 3. Mechanical steps run on cheaper models (the planner and dev's CI on Haiku, the shortcut's
+the first item reaches [step 3](../issue-pr-review.md#steps). Mechanical steps run on cheaper models (the planner and dev's CI on Haiku, the shortcut's
 merge on Sonnet); security, judgment and the proof on `dev` stay on Opus.
 
 **Small features.** A feature an issue asks for always waits for the maintainer, unless they pre-approve small ones for the batch
@@ -38,7 +38,7 @@ approach that isn't wrong then goes on like a routine bug fix, through after-cod
 
 A **routine bug fix** corrects behavior, docs or tests that are wrong, adds no behavior, follows the rules, and is
 a real contribution. An issue's goes all the way to `dev` without asking the maintainer, through after-code-change
-(step 4). This section is what the workflow's judge reads.
+([step 4](../issue-pr-review.md#steps)). This section is what the workflow's judge reads.
 
 Anything else is **excessive**; an issue asking for it waits for the maintainer (`approved: [<number>]` lets it go on), and for an outside pull request it tells them what they would be taking on: any feature; more than about 400 changed lines
 outside tests and lockfiles, or many subsystems at once; new dependencies; changes to CI, release jobs, signing,

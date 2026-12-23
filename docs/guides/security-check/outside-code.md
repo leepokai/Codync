@@ -11,7 +11,7 @@ description: Read before anything of an outside pull request is built or run, or
 
 ## Running outside code
 
-**The risk.** This check is an AI reading the diff. It can miss a well-hidden harm: a `build.rs`, an npm `postinstall`,
+**The risk.** The [security check](../security-check.md) is an AI reading the diff. It can miss a well-hidden harm: a `build.rs`, an npm `postinstall`,
 a Gradle plugin, a test, a git hook or a dependency slipped into a lockfile. Code like that runs the moment the
 branch is built or tested, as the maintainer, with everything this Mac is signed into: `~/.ssh`, `~/.claude`,
 `~/.codex`, `~/.codync` and its token, the gh token, the keychain, `.env` files. A worktree sandbox separates only

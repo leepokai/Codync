@@ -172,7 +172,7 @@ pairing codes and personal data.
 
 ## Running outside code
 
-Never on this Mac before the maintainer has read the diff and approved it: it runs in the `codync-untrusted` VM. [How, and what the maintainer approves](security-check/outside-code.md#running-outside-code).
+An outside pull request is only read: nothing of it runs anywhere of ours. Only one the maintainer named to be merged itself runs, and an issue's repro script: in the `codync-untrusted` VM, with git hooks off, and a pull request never on this Mac before the maintainer has read its diff and approved it on a card. [How, and what the maintainer approves](security-check/outside-code.md#running-outside-code).
 
 ## Build and dependency changes from outside
 

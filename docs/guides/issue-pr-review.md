@@ -35,7 +35,7 @@ maintainer). One of ours given to this workflow is proven and merged as in the f
 Each item gets a [tier](issue-pr-review/tiers-and-outcomes.md#tiers) from its diff, so a batch spends the heavy steps only where they matter.
 
 Codex (or a person) follows the same steps by hand: for an outside pull request steps 1 and 2 and then
-[our own version](issue-pr-review/outside-pull-requests.md#our-own-version), for an issue all five. Each item ends in one outcome, listed below. The workflow posts
+[our own version](issue-pr-review/outside-pull-requests.md#our-own-version), for an issue all five. Each item ends in one [outcome](issue-pr-review/tiers-and-outcomes.md#outcomes). The workflow posts
 the comment to the author itself and closes what is settled, without asking, and returns the links
 ([comments to authors](issue-pr-review/comments-to-authors.md)); on an item whose outcome the maintainer still decides it posts nothing but
 the [test key question](issue-pr-review/comments-to-authors.md#cloud-computer-providers) to a provider.
@@ -180,7 +180,7 @@ Only when the maintainer names the pull request (`mergePr: [<number>]`). Its cod
 
 ## Routine or excessive
 
-A routine bug fix goes to `dev` without asking; anything excessive, any feature included, waits for the maintainer. [Where the line is](issue-pr-review/tiers-and-outcomes.md#routine-or-excessive).
+An issue's routine bug fix goes to `dev` without asking; anything excessive waits for the maintainer, any feature included (unless they pre-approved small ones). An outside pull request is only listed, whichever it is. [Where the line is](issue-pr-review/tiers-and-outcomes.md#routine-or-excessive).
 
 ## Our own version
 
@@ -188,7 +188,7 @@ What happens to every other outside pull request: the maintainer picks from the 
 
 ## Comments to authors
 
-Agents post these themselves, in plain English and their own words, with `tools/post-comment.py`; nothing pasted from the author, and never a security hole. [What to check before posting, and cloud computer providers](issue-pr-review/comments-to-authors.md).
+Agents post these themselves, in plain English and their own words, with `tools/post-comment.py`: nothing pasted from the author, no @mention, never a security hole, and *fixed* only once it is merged into `dev`. An item whose security check failed or didn't finish gets no comment, and a listed pull request none before the maintainer has picked (but the test key question). [What to check before posting, and cloud computer providers](issue-pr-review/comments-to-authors.md).
 
 ## Outcomes
 

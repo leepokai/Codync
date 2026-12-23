@@ -1,5 +1,5 @@
 ---
-description: Read when a Cloudflare deploy fails or is skipped, before you change `cloudflare-deploy.yml` or `release-deploy.py`, or to deploy by hand.
+description: Read when a Cloudflare deploy fails or is skipped, before you change `cloudflare-deploy.yml` or `release-deploy.py`, or to see what a deploy would do.
 ---
 
 # Deploying from CI

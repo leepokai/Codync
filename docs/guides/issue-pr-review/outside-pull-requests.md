@@ -12,7 +12,7 @@ description: Read once an outside pull request is listed, to build our own versi
 ## Merging a pull request itself
 
 Only when the maintainer names the pull request (`mergePr: [<number>]`). One aimed at `main` is retargeted to `dev`. It goes
-through the same steps, with these differences:
+through the same [steps](../issue-pr-review.md#steps) as an issue, with these differences:
 
 - **Holds.** A scanner's high finding judged real, or paths that couldn't all be read (the plan's `steersAgents`: a file
   GitHub didn't list, or a plan script that didn't answer), end it as `ask` first; `approved: [<number>]` beside

@@ -283,14 +283,13 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   always gets in.
 - **Bots**: a bot's `list_bots` lists the sessions here too, and its `send_message` to a session's address leaves a
   letter under the request's id, from the bot's id, which no rename or restart changes (`remote::to_local_session`); the request
-  waits in the bot's conversation with that session. When the session answers with `replyTo` = that id, the answer ends it and comes back as the bot's
-  reply turn, as from another computer, carrying the chain's hops; only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
+  waits in the bot's conversation with that session. When the session answers with `replyTo` = that id, the answer ends it and comes back
+  as from another computer: read at the level the access rules give that session, carrying the chain's hops. Only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
   (100) drops unread ends its request as failed. A bot's id or address name wins over a session's saved address that
   happens to equal it (such a session isn't listed to bots). The
   request is checked like any other (the bot's turn, the usage brake) but holds no slot. A bot's request to a
   session on another computer goes as a letter like any other, and the session's answer comes back the same way.
-  Kept in memory: after a host restart the session's answer reaches the bot as a new request, and an answer the bot
-  hadn't taken yet (it was busy) is lost, its notice already completed.
+  The question is kept, so an answer finds it after a host restart too.
 - **Push tier** (Claude Code on macOS and Linux): the session's own `codync-host mcp network` (`mcp::push`) waits on
   `networkHook` (`push`, `waitSecs` up to 50, woken by `arrived`) and, once the session is idle (its registry's
   `status`), asks again (the session may have read its mail meanwhile) and writes the same count-only notice, marked as an automated notice and not the user's words, to the

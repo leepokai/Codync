@@ -3,10 +3,10 @@
 use super::fast_mode::Listing;
 use super::own_tool::Spelling;
 use super::tool_entry::{
-    HubNames, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
+    HubNames, STEP_TEXT, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
 };
 use super::turn::tool_open;
-use super::{Actor, Adapter, Reacted, Seg, SegKind};
+use super::{Actor, Adapter, Reacted, Seg, SegKind, approval_request};
 use crate::agent::elicitation::Declined;
 use crate::agent::project_settings;
 use crate::analytics::{Citations, CitedVia};
@@ -21,19 +21,17 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 /// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd` and held to
-/// `held`: pending, with the agent's own options (`chat::side` posts a side agent's this way too).
-pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str, held: codync_network::Access) -> Value {
+/// `held`: pending, with the agent's own options. [`approval_request::complete`] adds the rest of the request.
+pub(super) fn permission_card(permission: &Permission, title: &str, cwd: &str, held: codync_network::Access) -> Value {
     let tool = &permission.tool;
-    let mut detail = json!({"output": "", "diffs": []});
-    merge_tool_content(&mut detail, tool.content.as_deref());
     let mut card = json!({
         "title": title,
         // The call it asks for: once allowed, its tool entry holds what it returned.
         "toolCallId": tool.id,
         "toolKind": tool.kind.as_deref().unwrap_or("other"),
         "command": permission.command,
-        "detail": detail["output"],
-        "diffs": detail["diffs"],
+        "detail": "",
+        "diffs": [],
         "cwd": cwd,
         "options": permission.options.iter().map(|o| json!({"optionId": o.id, "name": o.name, "kind": o.kind})).collect::<Vec<_>>(),
         "status": "pending",
@@ -196,7 +194,7 @@ impl Actor {
                     "diffs": [],
                     "locations": call.locations.unwrap_or_default(),
                 });
-                merge_tool_content(&mut data, call.content.as_deref());
+                merge_tool_content(&mut data, call.content.as_deref(), STEP_TEXT);
                 merge_subagent(&mut data, call.parent, call.subagent);
                 self.mark_made_by(&mut data, call.made_by);
                 self.label_tool(&mut data, call.input.as_ref(), true);
@@ -301,7 +299,7 @@ impl Actor {
         if let Some(locations) = call.locations {
             e.data["locations"] = locations;
         }
-        merge_tool_content(&mut e.data, call.content.as_deref());
+        merge_tool_content(&mut e.data, call.content.as_deref(), STEP_TEXT);
         merge_subagent(&mut e.data, call.parent, call.subagent);
         self.mark_made_by(&mut e.data, call.made_by);
         self.label_tool(&mut e.data, call.input.as_ref(), true);
@@ -338,6 +336,10 @@ impl Actor {
         // A call already on screen reported its label when it started.
         let report = !self.tools.contains_key(&tool.id);
         self.label_tool(&mut data, tool.input.as_ref(), report);
+        let running = self.tools.get(&tool.id).and_then(|id| self.hub.store.entry(id)).map(|e| e.data);
+        if approval_request::complete(&mut data, tool, running.as_ref()) {
+            crate::analytics::approval_cut(&self.hub, &self.cfg.backend);
+        }
         let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
         if let Some(card) = self.show_card(&shown, data) {
             if let Some(why) = permission.unmatched {

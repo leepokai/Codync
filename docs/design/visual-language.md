@@ -2,9 +2,9 @@
 
 How every Codync screen looks, on every client: quiet, black and white, the content first and the chrome out of the
 way, in the manner of the ChatGPT desktop and iPhone apps (references in [`reference/`](reference/)). The tokens live in
-`apps/desktop/src/renderer/styles/theme.css`, CodyncKit's `Palette` / `Design/` (iPhone) and the Android `design`
-module; this page says how to use them. Placement rules (which control, which menu) are in
-[UI conventions](ui-conventions.md).
+`apps/desktop/src/renderer/styles/theme.css`, and on the phones in `Palette` (colors) and `DesignValues` (spacing,
+corners) of CodyncKit's `Design/` (iPhone) and of the Android `design` module; this page says how to use them. Placement
+rules (which control, which menu) are in [UI conventions](ui-conventions.md).
 
 ## Five rules
 
@@ -17,7 +17,7 @@ module; this page says how to use them. Placement rules (which control, which me
    ([work](../features/work.md#in-the-apps)), and what is there only until it happens, its follow-ups under **Later**
    ([follow-ups](../features/follow-ups.md)).
 3. **Three levels of type per block.** A card or row uses at most a headline, the body and a caption.
-4. **One radius scale, one spacing scale.** No value outside the tokens below; on the desktop a lint checks it
+4. **One radius scale, one spacing scale.** No value outside the tokens below; a lint checks it on every client
    ([what is checked](#what-is-checked)).
 5. **Every element has a job.** If its job can't be said in one sentence, or the same fact is already shown elsewhere
    on screen, it goes ([no unexplained elements](#review)).
@@ -33,7 +33,7 @@ module; this page says how to use them. Placement rules (which control, which me
 | A well, a text field; a hovered row or button, the chosen row of a list | `field` |
 | Pressed; a chosen control; hovered where the ground is a `field` already | `field-strong` |
 | Needs you | `warning` / `attention` (amber): the status mark only, never a fill or a whole line. The words Find matched are the one amber ground (`find-match`) |
-| Error, destructive | `danger` (red): error text and the destructive confirm button only. `danger-tint` lies behind an error in the conversation, nowhere else |
+| Error, destructive | `danger` (red): error text only. `danger-fill` is the ground of a destructive confirm button and, on the phones, of what ends a call or a turn at once: one red in both themes, on which white words read. `danger-tint` lies behind an error in the conversation, nowhere else |
 | What must not follow the theme | `white`, `black`, `shade`: paper under a QR code or a web page, a knob, a screen and what lies on a picture |
 | Identity | the bot's own color, on its avatar only; an agent's brand colors, on its logo only ([agent logos](#agent-logos)) |
 
@@ -46,16 +46,17 @@ and `tertiary` are the ink at about 70% and 50%; hairlines are the ink at 8% (`b
 the line around a text field); `field` is the ink at 5% (dark 8%) and `field-strong` at 11% (dark 15%). The primary
 button is an ink pill (`accent-fill`) with the ground's color as its text.
 
-The phones' palette (`Palette` in iOS `Theme.swift` and Android `Palette.kt`, the same values in both) is starker: light
-ground `#ffffff`, `surface` `#f4f4f4`, ink `#141414`; dark ground `#0a0a0a`, `surface` `#141414`, ink `#f2f2f2`. The
-user's bubble is `#e2e2e2` / `#363636`, an agent's bubble and cards `#f0f0f0` / `#1c1c1c`. The website's live phone draws
-the light values. `tools/phone-palette-test.mjs` checks that all three hold these values, `secondary`, `tertiary` and
-`codeBackground`.
+The phones' palette (`Palette` in iOS `Theme.swift` and Android `Palette.kt`, the same tokens and values in both) is
+starker: light ground `#ffffff`, `surface` `#f4f4f4`, ink `#141414`; dark ground `#0a0a0a`, `surface` `#141414`, ink
+`#f2f2f2`. The user's bubble is `#e2e2e2` / `#363636`, an agent's bubble and cards `#f0f0f0` / `#1c1c1c`; `field` is the
+ink at 6 % and `fieldStrong` at 12 %. Android's widgets can't read `Palette` and have the same values in `WidgetPalette`;
+the website's live phone draws the light ones. `tools/phone-palette-test.mjs` checks that every token agrees between all
+four, and that the ground, ink and bubbles are these.
 
 A bot's reply in a chat or a thread sits in a bubble on the desktop and the phones, never straight on the page, whatever
 its words hold (code, a table, a long message folded); a shared file or an artifact is a card of its own. On the phones
 the bubble is `bubbleAgent`, radius 18, 16 pt at the sides and 10 above and below (`AgentBubble` in `ChatRows.swift` /
-`ChatRows.kt`); the website's live phone pads it the same but rounds it 22. The terminal UI draws no bubbles.
+`ChatRows.kt`), and the website's live phone draws it so. The terminal UI draws no bubbles.
 
 Known limit on the phones: a code block's fill (`codeBackground`, `#f4f4f4` / `#111111`) is close to the bubble it lies
 in, about 1.04:1 light and 1.11:1 dark, so the block's edge barely shows; its text (about 17:1 in both) reads clearly.
@@ -72,6 +73,10 @@ The ramp is the platform's (macOS / iOS text styles; desktop `--text-*`, scaled 
 | Messages, answers, row titles | `body` | regular; medium only for the chosen or first answer |
 | Secondary line under a row, quoted request | `subheadline` / `callout` | regular |
 | Metadata, hints, timestamps | `caption` | regular, `tertiary` |
+| Where nothing larger fits: a widget's notes, a badge, a tab's title | `mini` (10; desktop `--badge-text`) | medium |
+
+A phone's widgets, Live Activities and the bar over a chat have a size of their own, so their words are the same styles
+at the default text size, whatever size the reader has set (iPhone `.fixedTextSize()`).
 
 - Weight and ink do the hierarchy; size steps stay small. Never bold body text for emphasis inside UI.
 - **Monospace only for literal machine text** (a command, a path, a tool name, a key), in `secondary`; when it is a
@@ -82,7 +87,7 @@ The ramp is the platform's (macOS / iOS text styles; desktop `--text-*`, scaled 
 ## Spacing
 
 Every padding, margin and gap is a step of one scale. A step is named by its value (desktop `--space-8` and
-`gap={8}`) and has a job that repeats on every client:
+`gap={8}`, the phones `Space.s8`) and has a job that repeats on every client:
 
 | Step | Its job |
 |---|---|
@@ -95,8 +100,8 @@ Every padding, margin and gap is a step of one scale. A step is named by its val
 | 14 | A desktop card's padding, the sides of a button or a field |
 | 16 | A phone card's padding, a bubble's sides, one card and the next in a list |
 | 20 | The sides of a sheet, a dialog and a phone's page |
-| 24 | One section of a page and the next |
-| 32 | The sides of a desktop page, parts of a page that stand apart |
+| 24 | One section and the next, on a desktop page or in a phone's sheet |
+| 32 | One section and the next on a phone's page, the sides of a desktop page |
 | 40 | The free side of a bubble or a card in the chat, the room above an empty page |
 
 - A number between two steps goes to the one whose job it does. A step joins the scale only for a job that repeats on
@@ -113,33 +118,38 @@ Every padding, margin and gap is a step of one scale. A step is named by its val
 
 ## Shape
 
-One scale of corners, the same on every client:
+One scale of corners, the same on every client (the phones' `Radius.s`):
 
 | Token | Radius | Used for |
 |---|---|---|
 | `radius-xs` | 6 | Badges, keys, the command capsule |
 | `radius-s` | 10 | Rows, wells, tabs, a field inside a card |
 | `radius-m` | 12 | A field on the page, a bordered list box, a list's selected row |
-| `radius-l` | 16 | A settled, folded card, a file; on the desktop bubbles, sheets, dialogs and menu rows |
-| `radius-xl` | 22 | Cards that ask; on the desktop menus and the message box |
+| `radius-l` | 16 | A card that asks nothing: a settled one, a file, a notice; on the desktop bubbles, sheets, dialogs and menu rows |
+| `radius-xl` | 22 | Cards that ask, the message box; on the desktop menus |
 | `radius-pill` | half its height | Chips and buttons |
 
-- The phones' chat bubble is 18, a corner of its own. An icon's or a logo's tile has 28 % of its size, as an app icon
-  has.
+- The phones' chat bubble is 18, a corner of its own (`Radius.bubble`). An icon's or a logo's tile has 28 % of its size,
+  as an app icon has (desktop `tileRadius`, the phones' `Radius.tile`).
 - A shape nested in another uses the smaller step: the outer corner less the padding between them (a menu's 22 and its
   rim of 6 give its rows 16).
 - Shadows only on what floats (`shadow-s` … `shadow-xl`); nothing in the page casts one.
 
 ## What is checked
 
-On the desktop a padding, margin or gap, a corner radius, a type size and a color outside the tokens above fail the lint,
-whose message names the token to use ([lint rules](../guides/clean-code.md#lint-rules), [desktop
-styles](../guides/desktop-styles.md#the-lint)). The page and the stylesheet are compared too: a step that is in one and
-not in the other fails.
+On the desktop, the iPhone and Android a padding, margin or gap, a corner radius, a type size and a color outside the
+tokens above fail the lint, whose message names the token to use: Stylelint and ESLint on the desktop ([the
+lint](../guides/desktop-styles.md#the-lint)), `tools/phone-design-values.mjs` for the phones, which `tools/repo-lint.mjs`
+runs on every pull request ([lint rules](../guides/clean-code.md#lint-rules)). Each has a `--fix` that writes a number a
+token holds as that token. This page and every client's tokens are compared too: a step that is in one and not in
+another fails.
 
 Not on a scale, so not checked: a width or height, an offset (`top`, `left`), safe areas, a 1px line, a length that is
 measured (the height of the header above, the width of the icon beside; it has a name that says what it measures), and
-what is drawn rather than laid out: icons, rings, the orb, the island and the workflow canvas.
+what is drawn rather than laid out: icons, rings, the orb, the island and the workflow canvas. Nor is what belongs to the
+system: Android draws its menus, sheets and dialogs after the iPhone's, with iOS's own colors and corners, all in the
+`design` module's `SystemLook.kt`. Any other exception stands alone with its reason (`// design-value-ok: <reason>` on a
+phone, a disable comment with ` -- reason` on the desktop).
 
 ## The card
 
@@ -189,8 +199,8 @@ not the [command capsule](#slash-commands), which is smaller and stands in text.
 ## The conclusion card
 
 What an exchange came to, under the message it ended with ([contents](../features/conversations.md#conclusion-cards)): a
-block as wide as the column, `field` fill, no line, `radius-l` with 14 of padding on the desktop and 18 with 16 on the
-phones; 10 above it, about 26 to the next message, so it belongs to the one above.
+block as wide as the column, `field` fill, no line, `radius-l` with 14 of padding on the desktop and 16 on the phones; 10
+above it, about 26 to the next message, so it belongs to the one above.
 
 - **Title**: `checkmark.circle` at 16 in `text` (`exclamationmark.triangle.fill` in `danger` when the work failed), 8 of
   space, and what it was about in `headline`, wrapping rather than cut.

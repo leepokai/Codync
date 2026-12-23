@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { argumentEnd, closing, code } from './source-text.mjs'
 
 /** What each phone is written in: where its sources and its tokens are, and how it says a length, a style and a color. */
-const PHONES = {
+export const PHONES = {
   swift: {
     files: ['apps/ios/App/**/*.swift', 'apps/ios/Kit/Sources/**/*.swift', 'apps/ios/Share/**/*.swift', 'apps/ios/Views/**/*.swift', 'apps/ios/Widgets/**/*.swift'],
     tokens: 'apps/ios/Kit/Sources/CodyncKit/Design/DesignValues.swift',

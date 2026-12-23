@@ -505,14 +505,8 @@ threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.
 
 ### Known limits
 
-- **Two capsules name no message to open at**, so they open the conversation without going to one: work the chat handed
-  out (**Handed out**, `dispatch::show_handed_out`) and a question to the bot's own chat (**Asked**, and **Asked by** in
-  the chat, `ask_chat::add_rows`), until it settles: then they open at its card. The answer's row names the question, so
-  a capsule that holds both opens there.
-- **Deleting the bot that asked, while the other bot still works on it, leaves the capsule in the other bot's chat
-  working for good.** Their conversation goes with it, and a request's state reaches its capsules through the request's
-  message, which is gone by the time the request is cancelled (`Hub::delete_bot`). Deleting the bot that was asked ends
-  its requests first (`conversation::forget_bot`), so that capsule reads **Stopped**.
+- **The capsule of work the chat handed out** (**Handed out**, `dispatch::show_handed_out`) names no message, so it opens
+  the conversation without going to one until that settles: then it opens at its card.
 
 ## Analytics
 

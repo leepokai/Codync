@@ -88,7 +88,7 @@ impl Fixture {
     }
 
     /// Request `id`'s message in its conversation, and the other side's name when it isn't a bot here.
-    pub(super) fn asked(&self, id: &str) -> (crate::store::Entry, Option<String>) {
+    pub(super) fn asked(&self, id: &str) -> (Entry, Option<String>) {
         let message = self.request(&json!({"requestId": id}));
         let conversation = self.hub.store.bot(&message.bot_id).unwrap().unwrap().config.conversation;
         (message, conversation.and_then(|c| c.peer).map(|p| p.name))
@@ -101,7 +101,7 @@ impl Fixture {
     }
 
     /// The request's message in its conversation.
-    pub(super) fn request(&self, receipt: &Value) -> crate::store::Entry {
+    pub(super) fn request(&self, receipt: &Value) -> Entry {
         self.hub.store.entry(&self.question(receipt).entry).expect("the request's message")
     }
 
@@ -110,7 +110,7 @@ impl Fixture {
     }
 
     /// The rows in the bots' chats that link to the request.
-    fn links(&self, receipt: &Value) -> Vec<crate::store::Entry> {
+    fn links(&self, receipt: &Value) -> Vec<Entry> {
         self.question(receipt).links.iter().filter_map(|id| self.hub.store.entry(id)).collect()
     }
 
@@ -680,9 +680,13 @@ async fn deleting_either_bot_closes_their_conversation() {
     f.until(|| f.prompts().len() == 1).await;
     f.message("queued message").unwrap();
     let conversation = f.conversation(&running);
+    let capsules = f.links(&running);
     f.hub.delete_bot("a").unwrap();
     assert!(f.hub.store.open_questions().unwrap().is_empty());
     assert!(f.hub.store.bot(&conversation).unwrap().unwrap().deleted);
+    let asked = capsules.iter().find(|capsule| capsule.bot_id == "b").expect("b's chat shows who asked");
+    let stands = f.hub.store.entry(&asked.id).unwrap().data["conversation"]["status"].clone();
+    assert_eq!(stands, "cancelled", "nobody works on it any more");
     f.shutdown().await;
 
     let f = Fixture::new();

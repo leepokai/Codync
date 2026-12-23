@@ -29,7 +29,7 @@ pub use restart::{restore, sweep, waited_for};
 pub use settle::{forget, stop, submit};
 #[cfg(test)]
 pub use tests::{on_users_words, put_asked, put_waiting};
-pub use turn::{Ready, ended, lost_session, own_turn, ready, rested, started, summarized, taken_over};
+pub use turn::{Ready, ended, lost_session, nth, own_turn, ready, rested, started, summarized, taken_over};
 
 use crate::LockExt;
 use crate::access::Level;
@@ -304,9 +304,12 @@ impl Rounds {
             state.running = false;
             return None;
         };
-        let token = if let Some(Left::Running(token, _)) = &due.left { *token } else { next };
-        state.speaking.push(Speaking { token, side: due.side.clone(), question: due.question.clone() });
-        Some((token, due))
+        if let Some(Left::Running(token, _)) = due.left {
+            // It speaks already ([`turn::taken_over`]).
+            return Some((token, due));
+        }
+        state.speaking.push(Speaking { token: next, side: due.side.clone(), question: due.question.clone() });
+        Some((next, due))
     }
 
     /// Turn `token` on `page` is over.

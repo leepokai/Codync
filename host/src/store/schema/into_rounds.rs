@@ -588,7 +588,11 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
 
 /// The thread that asked `request`, if one did.
 fn asker(c: &Connection, entry: &Entry, request: &Request) -> Result<Option<Asker>> {
-    let Some(run) = &request.run else { return Ok(serde_json::from_value(entry.data[FROM].clone()).ok()) };
+    let Some(run) = &request.run else {
+        let asker: Option<Asker> = serde_json::from_value(entry.data[FROM].clone()).ok();
+        // What a sibling answers is the thread's alone (`team::tell_thread`).
+        return Ok(asker.map(|asker| Asker { to_chat: asker.to_chat && !is_side_id(&request.to), ..asker }));
+    };
     let title = tasks(c, &request.from)?.iter().find(|t| t["id"] == run.as_str()).map(|t| t["title"].clone());
     let title = title.and_then(|title| title.as_str().map(str::to_owned)).unwrap_or_default();
     Ok(Some(Asker { task_id: run.clone(), title, bot_id: request.from.clone(), app: None, to_chat: true }))

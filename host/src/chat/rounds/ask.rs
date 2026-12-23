@@ -334,8 +334,7 @@ pub(super) fn tell(hub: &Hub, question: &Question) {
             let (hops, hold) = (reply.hops(), reply.hold());
             let answer = thread_reply::Answer { asked: &question.id, message, text: &words, hops, hold, here };
             let took = hub.me().is_some_and(|hub| thread_reply::answer(&hub, asker, &answer));
-            // A sibling's answer is the thread's alone: one it can't take any more goes nowhere else.
-            if took || question.via == Via::ToThread {
+            if took {
                 heard(hub, std::slice::from_ref(&question.id), &[]);
             } else {
                 to_bot(hub, &asker.bot_id, question);

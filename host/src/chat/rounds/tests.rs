@@ -118,16 +118,21 @@ impl Talk {
         self.hub.add_entry(&lane, EntryKind::Agent, self.hub.store.max_turn(page), &data).unwrap().seq
     }
 
-    /// The next turn due on `page`, as its side's fork takes it up: whose it is, how it stands, and the turn.
-    fn takes_up(&self, page: &str) -> (String, Ready, GroupTurn) {
+    /// The next turn due on `page`, on its way to its side's fork: whose it is, and the turn.
+    fn hands_over(&self, page: &str) -> (String, GroupTurn) {
         let (token, due) = self.hub.rounds.next(page).expect("a turn is due");
         let of = Turn { cut_off: due.left.is_some(), ..Turn::new(due.why, due.question, token) };
-        let (mut turn, _) = of.on(page, 0);
+        (due.side, of.on(page, 0).0)
+    }
+
+    /// The next turn due on `page`, as its side's fork takes it up: whose it is, how it stands, and the turn.
+    fn takes_up(&self, page: &str) -> (String, Ready, GroupTurn) {
+        let (side, mut turn) = self.hands_over(page);
         // Its session is there once it had a turn in this round.
-        let session = self.round(page).side(&due.side).turns > 0;
-        let stands = ready(&self.hub, &mut turn, &due.side, session).unwrap();
-        self.hub.ceilings.hold(&chats::id(page, &due.side), turn.asked.hold);
-        (due.side, stands, turn)
+        let session = self.round(page).side(&side).turns > 0;
+        let stands = ready(&self.hub, &mut turn, &side, session).unwrap();
+        self.hub.ceilings.hold(&chats::id(page, &side), turn.asked.hold);
+        (side, stands, turn)
     }
 
     /// The next turn due on `page` begins: whose it is, and the turn.
@@ -644,19 +649,19 @@ async fn a_conclusion_on_finished_work_goes_by_the_newest_report_its_fork_read()
         for n in 0..outcomes.len() {
             talk.reports("a", &talk.page, &format!("t{n}"), None);
         }
-        let (_, turn) = talk.begins(&talk.page);
+        talk.runs(&talk.page, Ok(None));
         let state = talk.round(&talk.page).side("a");
-        (state.reported.expect("it read reports"), state.owed.expect("its home waits for them").text, turn)
+        (state.reported.expect("it read reports"), state.owed.expect("its home waits for them").text)
     };
     let cases: [(&[_], _); 4] = [(&[done], false), (&[cut], true), (&[cut, done], false), (&[done, cut], true)];
     for (outcomes, failed) in cases {
         let last = outcomes.len() - 1;
-        let (reported, owed, _) = read(&outcomes.iter().map(|outcome| (*outcome, false)).collect::<Vec<_>>());
+        let (reported, owed) = read(&outcomes.iter().map(|outcome| (*outcome, false)).collect::<Vec<_>>());
         assert_eq!((reported.failed, reported.title), (failed, format!("Export {last}")), "{outcomes:?}");
         assert_eq!(owed.matches("exported").count(), outcomes.iter().filter(|o| o.is_ok()).count(), "{owed}");
     }
     // One that stayed done as its thread couldn't go on is still done, and says why.
-    let (reported, owed, _) = read(&[(Err("folder /gone does not exist"), true)]);
+    let (reported, owed) = read(&[(Err("folder /gone does not exist"), true)]);
     assert!(!reported.failed, "a failed resume of a done task does not mark the card failed");
     assert!(owed.contains("/gone") && owed.contains("still done"), "{owed}");
 }
@@ -681,6 +686,47 @@ async fn a_home_hears_its_works_report_as_it_came_unless_its_fork_hands_somethin
     let heard = talk.homes_hear();
     assert!(heard.iter().any(|told| told == "a: Built and tested."), "{heard:?}");
     assert!(!heard.iter().any(|told| told.contains("It passes.")), "{heard:?}");
+}
+
+/// A report whose fork didn't get to the end of reading it goes home by itself, beside what an earlier one left owed:
+/// each once, however that turn ended.
+#[tokio::test]
+async fn a_report_its_fork_didnt_finish_reading_comes_home_once() {
+    type Ends = fn(&Talk, &str, &GroupTurn);
+    let cases: [(&str, Ends); 5] = [
+        ("its turn fails", |talk, side, turn| talk.ends(side, turn, Err("the agent crashed"), false)),
+        ("a Stop cuts it off", |talk, side, turn| {
+            stop(&talk.hub, &talk.page);
+            talk.ends(side, turn, Err("cancelled"), false);
+        }),
+        ("a Stop comes as it ends", |talk, side, turn| {
+            stop(&talk.hub, &talk.page);
+            talk.ends(side, turn, Ok(None), false);
+        }),
+        ("its host goes, and its session with it", |talk, _, _| talk.restarts()),
+        ("a Stop cuts it off on the next host", |talk, side, _| {
+            *talk.hub.rounds.locked() = Pages { held: true, ..Pages::default() };
+            let turn = taken_over(&talk.hub, &talk.page, side).expect("its agent runs on");
+            stop(&talk.hub, &talk.page);
+            talk.ends(side, &turn, Err("cancelled"), false);
+        }),
+    ];
+    for (case, ends) in cases {
+        let talk = Talk::new();
+        let page = &talk.page;
+        talk.works("a", "first", None, Some(Ok("It builds.")));
+        talk.reports("a", page, "first", None);
+        talk.runs(page, Ok(None));
+        talk.works("a", "second", None, Some(Ok("It ships.")));
+        talk.reports("a", page, "second", None);
+        let (side, turn) = talk.begins(page);
+        ends(&talk, &side, &turn);
+        assert!(talk.settles(page), "{case}");
+        let heard = talk.homes_hear();
+        for report in ["It builds.", "It ships."] {
+            assert_eq!(heard.iter().filter(|told| told.contains(report)).count(), 1, "{case}: {report}: {heard:?}");
+        }
+    }
 }
 
 /// A thread is gone by the time a held answer to it comes: its bot's chat has no fork on their page to read it, and is
@@ -799,6 +845,44 @@ async fn stop_ends_what_waits_there_and_leaves_an_unread_answer_where_it_was_giv
     assert!(talk.settles(page));
 }
 
+/// A Stop may overtake a turn on its way to its fork: the round it was part of is gone as it would begin.
+#[tokio::test]
+async fn a_report_whose_turn_a_stop_overtook_comes_home() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    talk.works("a", "task", None, Some(Ok("It builds.")));
+    talk.reports("a", page, "task", None);
+    let (side, mut turn) = talk.hands_over(page);
+    stop(&talk.hub, page);
+    let over = ready(&talk.hub, &mut turn, &side, false).unwrap_err();
+    ended(&talk.hub, &side, &turn, &Err(over), false);
+    assert!(work::report_of(&talk.hub.store, "a", "task").is_none(), "told");
+    let heard = talk.homes_hear();
+    assert!(heard.len() == 1 && heard[0].starts_with("a: ") && heard[0].contains("It builds."), "{heard:?}");
+}
+
+/// A turn on answers reads each once: as the answer, not as the message its page has of it. Another message that says
+/// the same is somebody else's word.
+#[tokio::test]
+async fn a_turn_on_answers_leaves_out_their_messages_and_no_other_that_says_the_same() {
+    let talk = Talk::new();
+    let (ab, bc) = (&talk.page, page_of(&talk.hub, "b", "c"));
+    talk.asks("q", "a", "b", &With::default());
+    let (side, turn) = talk.begins(ab);
+    talk.asks("colour", "b", "c", &With::from(ab, Some("q")));
+    talk.ends(&side, &turn, Ok(Some("I asked Cy.")), false);
+    talk.says(ab, "a", "Blue.", Access::Allow);
+    talk.runs(&bc, Ok(Some("Blue.")));
+    let (_, prompt) = talk.runs(ab, Ok(None));
+    assert_eq!(prompt.matches("Blue.").count(), 2, "Cy's answer, and what Ada said: {prompt}");
+
+    let talk = Talk::new();
+    talk.asks("which?", "a", "b", &With { level: Some(Access::Ask), ..With::default() });
+    talk.runs(&talk.page, Ok(Some("Blue.")));
+    let (side, prompt) = talk.runs(&talk.page, Ok(None));
+    assert_eq!((side.as_str(), prompt.matches("Blue.").count()), ("a", 1), "{prompt}");
+}
+
 #[tokio::test]
 async fn a_fork_reads_the_page_as_it_enters_a_round_and_then_only_what_is_new() {
     let talk = Talk::new();
@@ -908,6 +992,85 @@ async fn the_next_host_asks_again_what_hadnt_started_and_goes_on_once_with_a_tur
     talk.runs(page, Ok(Some("Yes.")));
     assert_eq!(talk.question("waiting").state, State::Answered);
     assert!(talk.settles(page));
+}
+
+/// Analytics count a turn once, before and after a restart cut it off.
+#[tokio::test]
+async fn a_turn_a_restart_cut_off_is_the_same_turn_of_its_round() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    let nth = |turn: &GroupTurn| nth(&talk.hub, page, "b", turn.page.as_ref());
+    for question in ["first", "second"] {
+        talk.asks(question, "a", "b", &With::default());
+    }
+    let (_, _, mut first) = talk.takes_up(page);
+    assert_eq!(nth(&first), 1);
+    started(&talk.hub, &mut first, "b");
+    talk.has_session(page, "b");
+    talk.restarts();
+    let (_, _, mut again) = talk.takes_up(page);
+    assert_eq!(nth(&again), 1);
+    started(&talk.hub, &mut again, "b");
+    let (_, _, second) = talk.takes_up(page);
+    assert_eq!(nth(&second), 2);
+}
+
+/// This computer's own row closes what its bots and threads send each other, not what an outside app's thread asks or is
+/// asked.
+#[tokio::test]
+async fn the_next_host_asks_again_what_the_user_didnt_close_since() {
+    let talk = Talk::new();
+    talk.has_thread("x");
+    let task = json!({"id": "x", "title": "Fix", "brief": "b", "status": "working", "order": 1, "createdAt": 0,
+        "startedAt": 1, "thread": "x", "source": {"kind": "user"},
+        "startedBy": {"client": "x", "label": "App", "level": "allow", "from": "app:x"}});
+    talk.hub.store.kv_set("work.a", &json!([task]).to_string()).unwrap();
+    let asker = |app: Option<Value>| {
+        Back::Thread(Asker { task_id: "t".into(), title: "Fix".into(), bot_id: "a".into(), app, to_chat: false })
+    };
+    let back = |back| With { back: Some(back), ..With::default() };
+    talk.asks("a bot's", "a", "b", &With::default());
+    talk.asks("a thread's", "a", "b", &back(asker(None)));
+    talk.asks("an app's thread's", "a", "b", &back(asker(Some(json!({"label": "App"})))));
+    talk.asks("to an app's thread", "b", "x", &With { via: Some(Via::ToThread), ..back(asker(None)) });
+    let own = Back::Own { bot: "a".into(), thread: "x".into(), task: "x".into() };
+    talk.asks("an app's thread's, to its bot", "x", "a", &With { via: Some(Via::AskChat), ..back(own) });
+    crate::access::set_local(&talk.hub.store, Level::Read).unwrap();
+    talk.restarts();
+    for closed in ["a bot's", "a thread's"] {
+        assert_eq!(talk.question(closed).reason, Some(Reason::Closed), "{closed}");
+    }
+    for open in ["an app's thread's", "to an app's thread", "an app's thread's, to its bot"] {
+        assert!(talk.question(open).waits(), "{open}");
+    }
+}
+
+/// An agent the last host left in a turn speaks on from the start: what it asks and hands on before this host took up
+/// the rest is part of that turn, and its answer goes as it has one.
+#[tokio::test]
+async fn a_turn_its_agent_runs_on_with_is_its_sides_from_the_start() {
+    let runs_on = |left: bool| {
+        let talk = Talk::new();
+        talk.asks("q", "a", "b", &With::default());
+        talk.begins(&talk.page);
+        *talk.hub.rounds.locked() = Pages { held: true, ..Pages::default() };
+        let turn = taken_over(&talk.hub, &talk.page, "b").expect("its agent runs on");
+        assert_eq!(talk.hub.rounds.question_of(&chats::id(&talk.page, "b")).as_deref(), Some("q"));
+        talk.hands_on(&talk.page, "b", "Ada asked.").unwrap();
+        talk.ends("b", &turn, Ok(Some("Blue.")), left);
+        talk
+    };
+    let talk = runs_on(false);
+    assert_eq!(talk.question("q").state, State::Answered, "before the page gets to it");
+    take_up(&talk.hub).unwrap();
+    assert_eq!(talk.due(&talk.page), ["b Question"]);
+    assert!(talk.hub.rounds.next(&talk.page).is_some() && talk.settles(&talk.page), "nothing is left of it");
+    assert_eq!(talk.homes_hear(), ["b: Ada asked."]);
+
+    let talk = runs_on(true);
+    take_up(&talk.hub).unwrap();
+    assert_eq!(talk.due(&talk.page), ["b Question"], "what it still runs is this host's too: nothing was cut off");
+    assert!(talk.question("q").waits());
 }
 
 /// An agent the last host left running, or the user, may write before this one took up what that left.

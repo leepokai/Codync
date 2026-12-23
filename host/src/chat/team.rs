@@ -15,7 +15,7 @@ use crate::hub::Hub;
 use crate::network::Recipient;
 use crate::prompt::{Element, NoteKind, Outcome, Tag, note};
 use crate::store::rounds::{Back, Lead, Question, Reason, State, Via};
-use crate::store::{BotConfig, BotRow, Store};
+use crate::store::{BotConfig, BotRow, Entry, Store};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::truncate;
 use codync_network::{Access, AgentKind};
@@ -112,6 +112,8 @@ pub struct BotReply {
     /// The question's id (`store::rounds::Question`).
     id: String,
     quote: String,
+    /// Who was asked, as the page names them, and as whoever asked does.
+    from: String,
     from_name: String,
     outcome: Came,
     hops: u8,
@@ -154,6 +156,7 @@ impl BotReply {
         Self {
             id: question.id.clone(),
             quote: truncate(&quote.unwrap_or_default(), REQUEST_QUOTE_BYTES),
+            from: question.recipient.clone(),
             from_name: question.name.clone(),
             outcome,
             hops: question.hops,
@@ -169,6 +172,7 @@ impl BotReply {
         Self {
             id: "request".into(),
             quote: "restricted".into(),
+            from: "other".into(),
             from_name: "Other".into(),
             outcome: Came::Answered("answer".into()),
             hops: 0,
@@ -257,9 +261,10 @@ impl BotReply {
         }
     }
 
-    /// Whether it brings exactly the words `text`.
-    pub fn brings(&self, text: &str) -> bool {
-        matches!(&self.outcome, Came::Answered(answer) if answer == text)
+    /// Whether message `e` is the answer it brings.
+    pub fn brings(&self, e: &Entry) -> bool {
+        let answers = |text: &str| e.data["text"] == text && e.data["author"] == self.from.as_str();
+        matches!(&self.outcome, Came::Answered(text) if answers(text))
     }
 }
 
@@ -748,6 +753,8 @@ pub struct ThreadTold<'a> {
 /// answers, and that answer comes back to `from` as words, which it waits for. The question's id.
 pub fn tell_thread(hub: &Arc<Hub>, from: &BotConfig, to: &BotConfig, told: ThreadTold<'_>) -> Result<String> {
     let asker = thread_reply::asking(hub, &from.id).ok_or_else(|| anyhow!("only a working thread tells another"))?;
+    // What a sibling says is the thread's alone: one it can't take any more goes nowhere else.
+    let asker = Asker { to_chat: false, ..asker };
     // The chain's hops so far, also when they came through work, as [`hops`] counts them.
     let hops = hub.team.next_hop(&from.id)?.max(limit::hops(hub, &from.id).saturating_add(1));
     if let Err(why) = limit::rounds(hub, to, hops) {

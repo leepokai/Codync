@@ -13,7 +13,7 @@ use crate::chat::team::{self, BotReply, Hold, conclusion, conversation};
 use crate::chat::work::{self, Report};
 use crate::hub::Hub;
 use crate::prompt::{NoteKind, note};
-use crate::store::rounds::{Back, Cause, Question, Reason, Reported, Running, Said, Via};
+use crate::store::rounds::{Back, Cause, Question, Reason, Reported, Round, RoundState, Running, Said, Via};
 use crate::store::{BotConfig, EntryKind, INTERRUPTED, Lane};
 use anyhow::{Result, anyhow};
 use serde_json::json;
@@ -201,7 +201,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let page = turn.lane.chat.clone();
     let talk = conversation::get(&hub.store, &page).ok_or_else(|| anyhow!("the conversation was deleted"))?;
     let me = side_of(hub, &talk, side)?;
-    let Some(round) = hub.store.open_round(&page)? else { return Ok(Ready::Over) };
+    let round = open_round(hub, &page)?;
     let state = round.side(side);
     let of = turn.page.as_mut().ok_or_else(|| anyhow!("not a page's turn"))?;
     of.round = round.n;
@@ -255,10 +255,6 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
             let brings = reports.iter().fold(Hold::FREE, |hold, r| hold.joined(Hold::message(r.access())));
             of.reported = reports.last().map(|r| Reported { title: r.title.clone(), failed: r.failed() });
-            // Whoever asked for the work hears what came of it; else its home does, whatever its fork hands on.
-            if question.is_none() {
-                of.owed = Said::of(came(&reports), strictest(&reports), hops);
-            }
             (opening::Lead::Work { prompt: work::report_prompt(&reports), question }, hops, brings)
         }
         Why::FollowUp(id) => {
@@ -289,13 +285,19 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     Ok(Ready::Runs { afresh })
 }
 
+/// `page`'s open round, which a turn there is part of. None is left once a Stop overtook the turn: what it was to read
+/// goes home then ([`ended`]).
+fn open_round(hub: &Hub, page: &str) -> Result<Round> {
+    hub.store.open_round(page)?.ok_or_else(|| anyhow!("the round is over"))
+}
+
 /// The session the fork was to go on in is gone, so the turn starts a new one: its prompt says all of it again.
 pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
     let page = turn.lane.chat.clone();
     let talk = conversation::get(&hub.store, &page).ok_or_else(|| anyhow!("the conversation was deleted"))?;
     let of = turn.page.as_mut().filter(|of| !of.cut_off).ok_or_else(|| anyhow!(INTERRUPTED))?;
     let me = side_of(hub, &talk, side)?;
-    let round = hub.store.open_round(&page)?.ok_or_else(|| anyhow!("the round is over"))?;
+    let round = open_round(hub, &page)?;
     let state = round.side(side);
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, whole: true };
     let lead = turn.asked.lead.clone().unwrap_or_default();
@@ -362,6 +364,13 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
     }
 }
 
+/// Which of `side`'s turns in `page`'s open round `turn` is, as it begins. One that goes on after a restart is counted
+/// already, and so is one its agent began by itself ([`started`]).
+pub fn nth(hub: &Hub, page: &str, side: &str, turn: Option<&Turn>) -> u32 {
+    let before = hub.store.open_round(page).ok().flatten().map_or(0, |round| round.side(side).turns);
+    before + u32::from(!turn.is_some_and(|turn| turn.begun || turn.cut_off))
+}
+
 /// What a turn leaves of its question.
 enum Fate {
     /// Somebody still has a turn to take for it.
@@ -403,13 +412,16 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         Fate::Waits | Fate::UnderWay => None,
     });
     let said = result.as_ref().ok().and_then(Option::clone).map(|text| conclusion::outward(&text));
+    // Whoever asked for the work hears what came of it; else its home does as the round ends, whatever its fork hands on.
+    let owed = question.is_none().then(|| Said::of(came(&reports), strictest(&reports), turn.asked.hops)).flatten();
+    let mut told = result.is_ok();
     let saved = hub.change_rounds(|c| {
         c.side(page, of.round, side, |round, side| {
+            told &= question.is_some() || round.state == RoundState::Open;
             let state = round.sides.entry(side.to_owned()).or_default();
             state.turn = runs;
-            // Reports it couldn't read go home by themselves.
-            if result.is_err() && !reports.is_empty() {
-                state.owed = None;
+            if told && let Some(owed) = owed {
+                state.owed = Some(owed.after(state.owed.take()));
             }
         })?;
         // What an earlier turn left running ended during this one, whose words are the last on it.
@@ -462,13 +474,14 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
             hub.routines.drop_group_follow_up(hub, id);
         }
     }
-    if result.is_ok() {
+    if told {
         work::reported(hub, side, &reports.iter().map(|r| r.task.clone()).collect::<Vec<_>>());
     } else {
+        // It couldn't read them, or a Stop closed its round first: they go home by themselves.
         hand_home(hub, side, page, None, &reports);
-        if !of.begun && of.why == Why::Answers {
-            home_with_answers(hub, page, side, of.question.as_deref());
-        }
+    }
+    if result.is_err() && !of.begun && of.why == Why::Answers {
+        home_with_answers(hub, page, side, of.question.as_deref());
     }
     if let Some(question) = waited {
         ask::work_over(hub, &question, None);
@@ -492,6 +505,11 @@ impl Page {
     ) -> (Option<Running>, Option<String>) {
         let Some(of) = &turn.page else { return (None, None) };
         self.speaking.retain(|s| s.token != of.token);
+        // One the last host left may end before the page gets to it: nothing is due of its question then.
+        let its_own = |due: &&mut Due| matches!(due.left, Some(Left::Running(token, _)) if token == of.token);
+        if let Some(due) = self.due.iter_mut().find(its_own) {
+            due.question = None;
+        }
         if left {
             // It is part of the turn that left it, however many come while it runs.
             let mine = || Busy { question: of.question.clone(), hops: turn.asked.hops };
@@ -636,9 +654,10 @@ pub fn taken_over(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
     let why = why(&running);
     let turn = Turn { round: round.n, begun: true, ..Turn::new(why.clone(), running.question.clone(), token) };
     let (turn, ends) = turn.on(page, running.hops);
+    let on = pages.page(page);
+    on.speaking.push(Speaking { token, side: side.to_owned(), question: running.question.clone() });
     // It has the floor already: whatever else is due waits for it.
-    let due = Due { left: Some(Left::Running(token, ends)), ..Due::new(side, why, running.question) };
-    pages.page(page).due.push_front(due);
+    on.due.push_front(Due { left: Some(Left::Running(token, ends)), ..Due::new(side, why, running.question) });
     drop(pages);
     if let Some(chain) = running.follow_up {
         hub.routines.resume_follow_up(side, chain);

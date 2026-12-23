@@ -820,6 +820,29 @@ mod tests {
         }
     }
 
+    /// What a sibling answers is for the thread alone: one that can't take it any more leaves it on their page.
+    #[tokio::test]
+    async fn a_siblings_answer_its_thread_cant_take_goes_nowhere_else() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        hub.rounds.hold();
+        let _told = hub.attach_bot_for_test("thread-2");
+        hub.team.start_turn("thread-1", 0);
+        let checked = say(&hub, "thread-1", "b").expect("it works");
+        hand_over(&hub, &config(&hub, "b1"), &config(&hub, "thread-1"), "hi", &checked).expect("sent");
+        let asked = hub.store.open_questions().expect("read").pop().expect("it waits").id;
+        tasks::change(&hub, "b1", |tasks| {
+            tasks.retain(|t| t.id != "a");
+            Ok(())
+        })
+        .expect("gone");
+        let yes = crate::chat::rounds::End::Answered { text: "yes".into(), held: Access::Allow, shown: false };
+        assert!(crate::chat::rounds::end(&hub, &asked, &yes));
+        let events = hub.analytics.take_events();
+        let replied = events.iter().filter(|e| e["event"] == "run_replied");
+        assert_eq!(replied.map(|e| &e["properties"]["outcome"]).collect::<Vec<_>>(), ["nowhere"]);
+        assert!(hub.store.open_questions().expect("read").is_empty(), "nobody else is told");
+    }
+
     /// The brake on rounds counts the handoffs a thread's task came with, which its turn doesn't know of.
     #[tokio::test]
     async fn a_message_to_a_sibling_counts_the_rounds_its_task_came_with() {

@@ -9,6 +9,7 @@ use super::{Due, Left, Why, go, settle, turn};
 use crate::analytics::errors::host_error;
 use crate::chat::group::{self, chats};
 use crate::chat::team::conversation;
+use crate::chat::work;
 use crate::hub::Hub;
 use crate::store::rounds::{Back, Question, Reason, Round, Running, Via};
 use crate::store::{EntryKind, INTERRUPTED, Lane};
@@ -138,15 +139,34 @@ fn ask_again(hub: &Hub, question: &Question) {
     let row = hub.store.bot(&question.recipient).ok().flatten();
     let there = row.is_some_and(|row| !row.deleted && !row.config.hidden)
         && chats::member_of(hub, &question.page, &question.recipient);
-    let local = matches!(question.back, Back::Bot { .. } | Back::Thread(_) | Back::Own { .. });
     if !there {
         end(Reason::Gone, RECIPIENT_GONE);
-    } else if local && question.via != Via::Finished && !crate::access::local_level(&hub.store).sends() {
+    } else if is_closed(hub, question) {
         end(Reason::Closed, CLOSED);
     } else {
         let due = Due::new(&question.recipient, Why::Question, Some(question.id.clone()));
         hub.rounds.locked().page(&question.page).add(due);
     }
+}
+
+/// Whether the user closed the way `question` was sent since: this computer's own row, which holds what its bots and
+/// threads send each other. Not an outside app's thread, whichever side it is (`work::level::own_row`), nor what a bot
+/// asks about its thread's finished work.
+fn is_closed(hub: &Hub, question: &Question) -> bool {
+    let of_app = |id: &str| {
+        let row = hub.store.bot(id).ok().flatten();
+        row.is_some_and(|row| work::external::of_thread(&hub.store, &row.config).is_some())
+    };
+    let asked_by_app = match &question.back {
+        Back::Computer { .. } | Back::Mailbox { .. } => return false,
+        Back::Bot { .. } => false,
+        Back::Thread(asker) => asker.app.is_some(),
+        Back::Own { thread, .. } => of_app(thread),
+    };
+    question.via != Via::Finished
+        && !asked_by_app
+        && !of_app(&question.recipient)
+        && !crate::access::local_level(&hub.store).sends()
 }
 
 /// Ends the questions nothing is left to come for (no turn, nothing asked or handed out for them, no letter on its way)

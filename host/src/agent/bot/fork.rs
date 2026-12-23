@@ -79,10 +79,8 @@ impl Actor {
         let held = self.hub.ceilings.access(&self.cfg.id);
         let raised = held != access && crate::access::stricter(held, access) == held;
         let level = crate::access::Level::of(access).word();
-        let before =
-            self.hub.store.open_round(&conversation.id).ok().flatten().map_or(0, |r| r.side(self.side()).turns);
-        // One the agent began by itself is noted already.
-        let round = match before + u32::from(!self.on_page()) {
+        let turn = self.active_group.as_ref().and_then(|turn| turn.page.as_ref());
+        let round = match rounds::nth(&self.hub, &conversation.id, self.side(), turn) {
             0..=1 => "1",
             2 => "2",
             3 => "3",

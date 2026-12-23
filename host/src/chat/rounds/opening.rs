@@ -297,9 +297,7 @@ impl Lead<'_> {
     fn says(&self, e: &Entry) -> bool {
         match self {
             Self::Asked(question) => question.entry == e.id,
-            Self::Answers { replies, .. } => {
-                e.data["text"].as_str().is_some_and(|text| replies.iter().any(|r| r.brings(text)))
-            }
+            Self::Answers { replies, .. } => replies.iter().any(|reply| reply.brings(e)),
             Self::User | Self::Work { .. } | Self::Made(_) => false,
         }
     }

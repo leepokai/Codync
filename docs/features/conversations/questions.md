@@ -14,7 +14,7 @@ thread or somebody outside. An answer that is held never reaches a private chat
 | --- | --- |
 | `answered` | Its recipient's turn is over and nothing started for it is left: what was said last is the answer. A `send_message` that names it in `replyTo` answers it at once |
 | `passed` | The same, with nothing said |
-| `failed` | With a reason: `stopped` by the user, `error`, `notStarted`, `restart` (cut off twice), `gone` (deleted), `closed` (the user closed that way), `over` (the asked thread's task ended), `expired`, `refused`, and `lost`, which no path should leave |
+| `failed` | With a reason: `stopped` (the user did, or deleted either side), `error`, `notStarted`, `restart` (cut off twice), `gone` (deleted by the time a host starts), `closed` (the user closed that way), `over` (the asked thread's task ended), `expired`, `refused`, and `lost`, which no path should leave |
 
 **A question asked for a question.** When the turn that answers asks somebody else, that question is for the first one,
 and the first waits for it. The fork that asked gets one turn once everyone it asked has answered or failed, however

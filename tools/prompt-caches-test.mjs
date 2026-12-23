@@ -18,6 +18,20 @@ test('words match across markup, entities, quote marks and line breaks', () => {
   assert.ok(!words('The default time is 10 minutes').includes(words('default time is 5 minutes')))
 })
 
+test('punctuation makes no difference, a number and its unit do', () => {
+  const quote = words('Cache writes: 1,024 tokens or more, billed at 1.25 times (10% off).')
+  const says = (text) => words(text).includes(quote)
+  for (const text of [
+    '| Cache writes | 1024 tokens or more | billed at 1.25 times | 10% off |',
+    '<td>Cache writes</td><td>1,024 tokens \u2013 or more &mdash; billed at 1.25\u200b times</td><td>\u201c10% off\u201d</td>',
+  ]) assert.ok(says(text), text)
+  for (const text of [
+    'Cache writes: 1,024 tokens or more, billed at 12.5 times (10% off).',
+    'Cache writes: 1,024 tokens or more, billed at 1.25 times (10 off).',
+    'Cache writes: 10.24 tokens or more, billed at 1.25 times (10% off).',
+  ]) assert.ok(!says(text), text)
+})
+
 test('a page is looked for as text first, and at its own address last', () => {
   assert.deepEqual(addresses('https://maker.example/docs/caching.html'), [
     'https://maker.example/docs/caching.md', 'https://maker.example/docs/caching.md.txt', 'https://maker.example/docs/caching.html',

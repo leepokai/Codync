@@ -13,9 +13,12 @@ const FILE = join(import.meta.dirname, '..', 'host/crates/memory/src/prompt_cach
 const PRICES = 'https://models.dev/api.json'
 const TIMEOUT_MS = 40_000
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: "'", lsquo: "'", rdquo: '"', ldquo: '"' }
+const ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: "'", lsquo: "'", rdquo: '"', ldquo: '"', ndash: '-', mdash: '-', hellip: '…',
+}
 
-/** The words alone, for comparing: no markup (HTML or Markdown), entities, curly quotes or spaces. */
+/** The words and numbers alone, for comparing: no markup (HTML or Markdown), entities, spaces or punctuation, which the
+ *  forms a page comes in write differently. A number's point and its percent sign stay: 1.25 isn't 125, nor 10% 10. */
 export function words(text) {
   return text
     .replace(/<[^>]*>/g, '')
@@ -23,9 +26,7 @@ export function words(text) {
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
     .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
     .replace(/&([a-z]+);/gi, (whole, name) => ENTITIES[name.toLowerCase()] ?? whole)
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201c\u201d]/g, '"')
-    .replace(/[\s*_`\\]/g, '')
+    .replace(/(?!%|(?<=\d)\.\d)[\s\p{P}\p{Cf}`|]/gu, '')
 }
 
 /** Where a page may be had as plain text, best first, and last the page itself. */
@@ -121,7 +122,7 @@ function report(results, measured) {
     ...list("Couldn't be read (open it in a browser):", each('unread', (id, s) => `${id}: ${s.url}`)),
     ...list('New prices (read / write / output):', only((r) => r.repriced, (c, r) => `${c.id}: ${price(c.price)} -> ${price(r.price)}`)),
     ...list('Not on models.dev any more (pick another model of the maker):', only((r) => r.unpriced, (c) => `${c.id}: ${c.price.model}`)),
-    ...list('Read these for a time they may state by now:', only((r) => !settled(r.entry), (c) => `${c.id} (${c.checked}): ${c.sources.map((s) => s.url).join(' ')}`)),
+    ...list('Read these for a time they may state by now:', only((r) => !settled(r.entry), (c) => `${c.id} (${c.checked}): ${[...new Set(c.sources.map((s) => s.url))].join(' ')}`)),
     ...list('Read these for a field that says by now how long a cache lasts:', silent(results.map((r) => r.entry))),
     ...list('Measured, not on any page (measure again once its agent or its prices change):', measured.map((m) => `${m.cache} (${m.from} to ${m.to})`)),
   ].join('\n')

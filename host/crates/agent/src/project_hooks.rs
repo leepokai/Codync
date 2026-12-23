@@ -3,7 +3,7 @@
 //! environment or the settings say, so a hook that runs the project's own script finds nothing there.
 //! [`in_project`] gives the settings with each command run in the project instead, as in a session started there.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::path::Path;
 
 /// What Claude Code replaces with the starting folder in a hook that runs without a shell.
@@ -35,9 +35,9 @@ pub fn in_project(settings: &str, project: &Path) -> Option<String> {
     found.then(|| serde_json::to_string_pretty(&settings).ok())?
 }
 
-/// The `hooks` of `settings`, when it is JSON with some.
-pub fn hooks(settings: &[u8]) -> Option<Value> {
-    serde_json::from_slice::<Value>(settings).ok()?.get("hooks").cloned()
+/// The `hooks` of `settings`, none when it has none. An error when it isn't a JSON object.
+pub fn hooks(settings: &[u8]) -> serde_json::Result<Option<Value>> {
+    Ok(serde_json::from_slice::<Map<String, Value>>(settings)?.remove("hooks"))
 }
 
 /// `settings` with `hooks` in place of its own (none: without them). None when it isn't a JSON object.
@@ -175,11 +175,13 @@ mod tests {
     #[test]
     fn hooks_are_swapped_and_taken_out_beside_the_rest() {
         let settings = json!({"hooks": {"Stop": []}, "model": "opus"}).to_string();
-        assert_eq!(hooks(settings.as_bytes()), Some(json!({"Stop": []})));
+        assert_eq!(hooks(settings.as_bytes()).expect("JSON"), Some(json!({"Stop": []})));
         let without = with_hooks(settings.as_bytes(), None).expect("JSON");
         assert_eq!(serde_json::from_str::<Value>(&without).expect("JSON"), json!({"model": "opus"}));
         let with = with_hooks(without.as_bytes(), Some(json!({"Start": []}))).expect("JSON");
-        assert_eq!(hooks(with.as_bytes()), Some(json!({"Start": []})));
+        assert_eq!(hooks(with.as_bytes()).expect("JSON"), Some(json!({"Start": []})));
+        assert_eq!(hooks(without.as_bytes()).expect("JSON"), None);
+        assert!(hooks(b"[]").is_err() && hooks(b"{\"hooks\": {").is_err(), "not settings: not the same as none");
         assert_eq!(with_hooks(b"[]", None), None);
     }
 }

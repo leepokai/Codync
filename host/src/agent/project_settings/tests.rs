@@ -514,6 +514,45 @@ fn an_edited_settings_file_stays_the_users_but_its_hooks_are_codyncs_to_update_a
     assert!(files.iter().any(|f| f["path"] == ".claude/settings.json" && f["status"] == "kept"), "{files:?}");
 }
 
+#[cfg(unix)]
+#[test]
+fn an_edited_settings_file_gets_the_projects_hooks_whatever_they_become() {
+    let w = world();
+    with_hooks(&w);
+    let cfg = bot(&w, "t18-a", Some("project"));
+    let own = w.dir.join("t18-a");
+    let (at, source) = (own.join(".claude/settings.json"), w.dir.join("project/.claude/settings.json"));
+    let read = || serde_json::from_slice::<Value>(&std::fs::read(&at).unwrap()).unwrap();
+    let project_becomes = |settings: &str| {
+        std::fs::write(&source, settings).unwrap();
+        sync(&w.hub, &cfg);
+    };
+    let hooked = std::fs::read_to_string(&source).unwrap();
+    set(&w.hub, "t18-a", true, Via::Settings).unwrap();
+    let mut edited = read();
+    edited["permissions"]["allow"] = json!(["Bash(make)"]);
+    std::fs::write(&at, edited.to_string()).unwrap();
+    // Saved half-edited: its hooks stay on until the file can be read again.
+    project_becomes("{\"hooks\": {");
+    assert_eq!(read(), edited);
+    project_becomes(&hooked);
+    assert_eq!(run_hooks(&own).len(), 3);
+    // Only hooks that run no command: they stay on as they are.
+    let prompt = json!({"PreToolUse": [{"hooks": [{"type": "prompt", "prompt": "safe?"}]}]});
+    project_becomes(&json!({"hooks": prompt}).to_string());
+    assert_eq!(read(), json!({"permissions": edited["permissions"], "hooks": prompt}));
+    project_becomes(&hooked);
+    assert_eq!(run_hooks(&own).len(), 3);
+    // None at all (another branch checked out), then back.
+    project_becomes("{}");
+    assert_eq!(read(), json!({"permissions": edited["permissions"]}));
+    project_becomes(&hooked);
+    assert_eq!(read(), edited);
+    // Off: only what was edited in the bot's folder is left.
+    set(&w.hub, "t18-a", false, Via::Settings).unwrap();
+    assert_eq!(read(), json!({"permissions": edited["permissions"]}));
+}
+
 #[test]
 fn a_failed_hook_is_counted_by_whether_it_looked_in_the_bots_folder() {
     let w = world();

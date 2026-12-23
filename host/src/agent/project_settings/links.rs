@@ -11,6 +11,7 @@ use anyhow::{Context as _, Result};
 use codync_agent::project_config::{self, Found, Kind};
 use codync_agent::project_hooks;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -47,8 +48,9 @@ pub(super) struct Link {
     /// since is theirs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sum: Option<String>,
-    /// For a [`How::Hooks`]: the SHA-256 of the `hooks` it put there. While a file edited since still holds them, they
-    /// are Codync's to keep up to date and to take out; the rest is the user's.
+    /// For a [`How::Hooks`]: the SHA-256 of the `hooks` it put there, none when the project's had none left. While a
+    /// file edited since still holds them, they are Codync's to keep up to date and to take out; the rest is the
+    /// user's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hooks: Option<String>,
 }
@@ -120,17 +122,31 @@ impl Link {
         } else if self.sum.as_deref() == Some(sum.as_str()) {
             Some(At::Stale)
         } else {
-            (self.hooks.is_some() && hooks_sum(&now) == self.hooks).then_some(At::Edited(now))
+            let still = self.how == How::Hooks && hooks_sum(&now).is_ok_and(|hooks| hooks == self.hooks);
+            still.then_some(At::Edited(now))
         }
     }
 
     /// What goes at its place instead of a link: the project's settings file with its hooks run in the project. None
-    /// for a file without hooks.
+    /// for a file without hooks that run a command.
     fn with_hooks(&self) -> Option<String> {
         project_config::item_at(&self.path).filter(|item| item.hooks)?;
+        self.in_project(&std::fs::read_to_string(&self.target).ok()?)
+    }
+
+    /// `settings`, read from the target, with its hooks run in the project.
+    fn in_project(&self, settings: &str) -> Option<String> {
         // A settings file goes by its own name, so the project is what is left of the target without it.
         let project = self.target.ancestors().nth(Path::new(&self.path).components().count())?;
-        project_hooks::in_project(&std::fs::read_to_string(&self.target).ok()?, project)
+        project_hooks::in_project(settings, project)
+    }
+
+    /// The hooks an edited file should hold: the project's, those that run a command run in the project. An error
+    /// when the project's file can't be read, or isn't settings (saved half-edited).
+    fn projects_hooks(&self) -> Result<Option<Value>> {
+        let settings = std::fs::read_to_string(&self.target).context("reading the project's settings")?;
+        let settings = self.in_project(&settings).unwrap_or(settings);
+        project_hooks::hooks(settings.as_bytes()).context("the project's settings aren't JSON")
     }
 
     /// Puts the project's file at `own`'s place for it, noting how.
@@ -149,16 +165,22 @@ impl Link {
         let at = own.join(&self.path);
         make_folder(&at)?;
         write_whole(&at, text.as_bytes()).context("writing the settings with their hooks")?;
-        self.hooks = hooks_sum(text.as_bytes());
+        self.hooks = hooks_sum(text.as_bytes())?;
         Ok(())
     }
 
     /// Brings the hooks of an edited file (`now`) in step with the project's, or takes them out when it isn't
-    /// `wanted` anymore, and leaves the rest of it. Without hooks of Codync's left the file is the user's.
+    /// `wanted` anymore, and leaves the rest of it. While the project's file can't be read they stay as they are: what
+    /// they guard isn't left unguarded, and the next sync tries again.
     fn swap_hooks(&mut self, own: &Path, now: &[u8], wanted: bool) -> Result<()> {
-        let text = if wanted { self.with_hooks() } else { None };
-        let hooks = text.and_then(|text| project_hooks::hooks(text.as_bytes()));
-        if hooks == project_hooks::hooks(now) {
+        let hooks = match wanted.then(|| self.projects_hooks()).transpose() {
+            Ok(hooks) => hooks.flatten(),
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "couldn't update a project's hooks, kept the last ones");
+                return Ok(());
+            }
+        };
+        if hooks == project_hooks::hooks(now)? {
             return Ok(());
         }
         let text = project_hooks::with_hooks(now, hooks).context("the settings aren't JSON")?;
@@ -166,9 +188,9 @@ impl Link {
     }
 }
 
-/// The sum of the `hooks` a settings file holds, however the file is laid out.
-fn hooks_sum(settings: &[u8]) -> Option<String> {
-    project_hooks::hooks(settings).map(|hooks| sha256(hooks.to_string().as_bytes()))
+/// The sum of the `hooks` a settings file holds, however the file is laid out; none without any.
+fn hooks_sum(settings: &[u8]) -> serde_json::Result<Option<String>> {
+    Ok(project_hooks::hooks(settings)?.map(|hooks| sha256(hooks.to_string().as_bytes())))
 }
 
 impl Record {
@@ -356,7 +378,8 @@ pub(super) fn apply(own: &Path, project: Option<&Path>, record: &mut Record) -> 
             At::Edited(now) => {
                 old.swap_hooks(own, &now, still_wanted)
                     .with_context(|| format!("updating the hooks of {}", old.path))?;
-                if old.hooks.is_some() {
+                // Not wanted anymore, and its hooks gone: the user's.
+                if still_wanted {
                     record.links.push(old);
                 }
             }

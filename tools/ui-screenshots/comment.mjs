@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Puts what the picture comparisons found on the pull request: one comment, brought up to date on every push, and none
 // while no screen has changed (.github/workflows/ui-screenshots.yml). A platform's report comes in as `<PLATFORM>_REPORT`,
-// run.mjs's output, and the address of its page as `<PLATFORM>_PAGE`. The branch's own code made the report, so it is
-// data: names are reduced to plain words, and nothing of it is run. Needs GH_TOKEN, REPO and NUMBER, and no package.
+// run.mjs's output, and the address of its page as `<PLATFORM>_PAGE`. Both come from the job that ran the branch's own
+// code, so they are data: names are reduced to plain words, the address must be one of this repository's artifacts, and
+// nothing of it is run. Needs GH_TOKEN, REPO and NUMBER, and no package.
 import { execFileSync } from 'node:child_process'
 import { different, marked, marker, markdown, platforms } from './report.mjs'
 
@@ -14,6 +15,7 @@ const reports = Object.keys(platforms).flatMap((platform) => {
   if (!json) return []
   const report = { ...JSON.parse(json), platform, page }
   if (!/^[0-9a-f]{12}$/.test(report.digest)) throw new Error(`${platform}: the report has no digest`)
+  if (!new RegExp(`^https://github\\.com/${REPO}/actions/runs/\\d+/artifacts/\\d+$`).test(page)) throw new Error(`${platform}: the page is no artifact of ${REPO}`)
   return [report]
 })
 const comments = JSON.parse(gh(['--paginate', '--slurp', `repos/${REPO}/issues/${NUMBER}/comments?per_page=100`])).flat()

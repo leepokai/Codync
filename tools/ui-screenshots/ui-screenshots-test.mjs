@@ -122,8 +122,8 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
 
 // CI's comment: none while nothing changed, one when something did, and the same one brought up to date after.
 {
-  const env = { REPO: 'o/r', NUMBER: '7', DESKTOP_PAGE: 'https://example.com/page' }
-  const comment = (report, comments) => run('comment.mjs', [], comments ? { comments: JSON.stringify([comments]) } : {}, { ...env, DESKTOP_REPORT: report ? JSON.stringify(report) : '' })
+  const env = { REPO: 'o/r', NUMBER: '7', DESKTOP_PAGE: 'https://github.com/o/r/actions/runs/3/artifacts/4' }
+  const comment = (report, comments, more) => run('comment.mjs', [], comments ? { comments: JSON.stringify([comments]) } : {}, { ...env, ...more, DESKTOP_REPORT: report ? JSON.stringify(report) : '' })
   const written = ({ calls }) => calls.filter((call) => call.args.includes('--method')).map(({ args, input }) => [args[args.indexOf('--method') + 1], JSON.parse(input).body])
   assert.deepEqual(written(comment(same)), [])
   assert.deepEqual(written(comment(null)), [])
@@ -137,6 +137,9 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   assert.equal(again, 'PATCH')
   assert.match(now, /^<!-- ui-screenshots -->\nNo screen changed\.$/m)
   assert.notEqual(comment({ ...one.report, digest: '-->' }).status, 0)
+  const elsewhere = comment(one.report, null, { DESKTOP_PAGE: `${env.DESKTOP_PAGE}) @someone` })
+  assert.notEqual(elsewhere.status, 0)
+  assert.deepEqual(written(elsewhere), [], 'an address that is no artifact of the repository writes nothing')
 }
 
 // The reasons: every changed screen needs one, and a pattern may give many the same.

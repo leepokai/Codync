@@ -102,7 +102,7 @@ export function ScreenViewer({ store, watching }: { store: BotStore; watching: s
   return (
     <SheetPage className="screen-viewer">
       <ModalHeader icon="display" title={store.hostName} subtitle={subtitle} trailing={trailing} />
-      <div ref={stage} className="screen-viewer-stage">
+      <div ref={stage} className="screen-viewer-stage on-black">
         <video ref={video} className="screen-viewer-video" autoPlay muted playsInline hidden={!session?.video} />
         <TextArea ref={keys} className="screen-viewer-keys" aria-label={tr('Keyboard for the remote screen')} autoComplete="off" autoCorrect="off" spellCheck={false} tabIndex={-1}
           data-captures-keys={interactive && live ? '' : undefined} />

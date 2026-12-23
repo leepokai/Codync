@@ -34,10 +34,10 @@ struct UsageView: View {
                 } else {
                     // One row, not one each: a row that was on screen before edit mode keeps its place in the
                     // list under the same id, and the system then gives it no handle.
-                    VStack(alignment: .leading, spacing: 28) {
+                    VStack(alignment: .leading, spacing: Space.s24) {
                         ForEach(usage.providers) { ProviderLimits(provider: $0) }
                     }
-                    .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+                    .listRowInsets(EdgeInsets(top: Space.s14, leading: Space.s16, bottom: Space.s14, trailing: Space.s16))
                 }
             } header: {
                 heading(canArrange: !services.isEmpty, editing: editing)
@@ -65,7 +65,7 @@ struct UsageView: View {
     }
 
     private func heading(canArrange: Bool, editing: Bool) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s6) {
             ComputerBadge(model.computer, size: 20)
             Text(model.hostName)
                 .font(.subheadline.weight(.semibold))
@@ -77,7 +77,7 @@ struct UsageView: View {
                     withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { arranging = !editing }
                 }
                 // Its glyph over the switches' edge.
-                .padding(.trailing, -8)
+                .padding(.trailing, -Space.s8)
             }
         }
         .textCase(nil)
@@ -104,7 +104,7 @@ private struct ChooserRow: View {
         Toggle(isOn: Binding(get: { service.shown }, set: { shown in
             Task { await model.setUsageShown(service.id, shown: shown) }
         })) {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 Mascot(provider: service.provider)
                 Text(service.name).font(.subheadline).foregroundStyle(Palette.text).lineLimit(1)
                 if hasNoReading {
@@ -134,7 +134,7 @@ struct UsageSummary: View {
 
     var body: some View {
         let providers = model.usage.providers
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Space.s16) {
             RowLabel("Usage limits", systemImage: "chart.bar.fill", chevron: true)
             if providers.allSatisfy({ $0.tightest == nil }) {
                 Text(L10n.tr("No usage information yet."))
@@ -143,8 +143,8 @@ struct UsageSummary: View {
             }
             ForEach(providers) { provider in
                 if let window = provider.tightest {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: Space.s8) {
+                        HStack(spacing: Space.s8) {
                             Mascot(provider: provider)
                             Text(provider.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
                         }
@@ -161,8 +161,8 @@ private struct ProviderLimits: View {
     let provider: UsageProvider
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack(spacing: Space.s8) {
                 Mascot(provider: provider)
                 Text(provider.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
             }
@@ -192,8 +192,8 @@ private struct WindowLimit: View {
     let tint: Color
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s6) {
+            HStack(spacing: Space.s8) {
                 Text(L10n.tr(window.title)).foregroundStyle(Palette.text).lineLimit(1).layoutPriority(window.text == nil ? 0 : 1)
                 if let note = window.text {
                     Text(note).foregroundStyle(Palette.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)

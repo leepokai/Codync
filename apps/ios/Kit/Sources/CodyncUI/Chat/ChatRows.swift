@@ -40,7 +40,7 @@ struct ChatRow: View {
     var body: some View {
         switch entry.kind {
         case "user":
-            VStack(alignment: .trailing, spacing: 4) {
+            VStack(alignment: .trailing, spacing: Space.s4) {
                 if chat?.conversation != nil { Text(entry.date, style: .time).font(.caption).foregroundStyle(Palette.secondary) }
                 UserBubble(entry: entry, reply: reply, selectText: selectText, openQuote: openQuote, rewind: rewind)
                 ReactionsRow(entry: entry)
@@ -48,11 +48,11 @@ struct ChatRow: View {
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.reactions)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.botReactions)
-            .padding(.top, groupStart ? 12 : 4)
+            .padding(.top, groupStart ? Space.s12 : Space.s4)
         case "agent":
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Space.s4) {
                 if chat?.isGroup == true, groupStart {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Space.s8) {
                         AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, owned: chat?.hasTwoBots ?? true, openAsker: openAsker)
                         if chat?.conversation != nil { Text(entry.date, style: .time).font(.caption).foregroundStyle(Palette.secondary).fixedSize() }
                     }
@@ -60,20 +60,20 @@ struct ChatRow: View {
                 AgentBubble(entry: entry, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
                             openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
                 ReactionsRow(entry: entry)
-                    .padding(.leading, chat?.isGroup == true ? 34 : 0)
+                    .padding(.leading, chat?.isGroup == true ? AuthorLabel.face + Space.s8 : 0)
                 RoundReports(entry: entry)
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.reactions)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.botReactions)
-            .padding(.top, groupStart ? 12 : 4)
+            .padding(.top, groupStart ? Space.s12 : Space.s4)
         case "permission":
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Space.s4) {
                 if chat?.isGroup == true { AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, owned: chat?.hasTwoBots ?? true, openAsker: openAsker) }
                 PermissionCard(entry: entry, hostName: model.hostName, answering: model.answering[entry.id]) { option in
                     model.respond(entry, option: option)
                 }
             }
-            .padding(.top, 12)
+            .padding(.top, Space.s12)
         default:
             if entry.kind == "notice", entry.data.decision == true {
                 DecisionCard(entry: entry, answering: model.answering[entry.id]) { option in
@@ -84,37 +84,37 @@ struct ChatRow: View {
                 } sendNow: {
                     model.steer(entry)
                 }
-                .padding(.top, 12)
+                .padding(.top, Space.s12)
             } else if let request = entry.data.connectionRequest {
-                ConnectionRequestCard(entry: entry, request: request).padding(.top, 12)
+                ConnectionRequestCard(entry: entry, request: request).padding(.top, Space.s12)
             } else if entry.data.newSession == true {
-                SessionDivider(text: entry.data.text ?? "New session").padding(.top, 10)
+                SessionDivider(text: entry.data.text ?? "New session").padding(.top, Space.s10)
             } else if let card = entry.data.handoff {
-                HandoffCardRow(entry: entry, card: card).padding(.top, 10)
+                HandoffCardRow(entry: entry, card: card).padding(.top, Space.s10)
             } else if let change = entry.data.agentSwitch {
-                AgentSwitchRow(entry: entry, change: change).padding(.top, 10)
+                AgentSwitchRow(entry: entry, change: change).padding(.top, Space.s10)
             } else if let resend = entry.data.resend, let line = resend.line() {
-                ResendRow(entry: entry, resend: resend, line: line).padding(.top, 10)
+                ResendRow(entry: entry, resend: resend, line: line).padding(.top, Space.s10)
             } else if let line = entry.data.modelFallback?.line() {
                 Label(line, systemImage: "arrow.turn.down.right")
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 10)
+                    .padding(.top, Space.s10)
             } else if entry.data.continueChain == true {
-                ContinueChainRow(entry: entry).padding(.top, 10)
+                ContinueChainRow(entry: entry).padding(.top, Space.s10)
             } else if entry.data.projectSettings != nil {
-                ProjectSettingsOfferRow(entry: entry).padding(.top, 10)
+                ProjectSettingsOfferRow(entry: entry).padding(.top, Space.s10)
             } else if let link = entry.data.planThread, !link.id.isEmpty, let openPlanThread {
                 PlanNoticeRow(text: L10n.tr(entry.data.text ?? ""), icon: SlashCommands.plan.icon) { openPlanThread(link.id, nil) }
-                    .padding(.top, 10)
+                    .padding(.top, Space.s10)
             } else if let doc = entry.data.planDoc, let openPlanVersion {
                 PlanNoticeRow(text: L10n.tr(entry.data.text ?? ""), icon: "doc.text") { openPlanVersion(doc.version) }
-                    .padding(.top, 10)
+                    .padding(.top, Space.s10)
             } else if entry.data.call != nil, let openCall {
-                CallLineRow(entry: entry, open: openCall).padding(.top, 6)
+                CallLineRow(entry: entry, open: openCall).padding(.top, Space.s6)
             } else {
-                NoticeRow(entry: entry, openSettings: openSettings).padding(.top, 10)
+                NoticeRow(entry: entry, openSettings: openSettings).padding(.top, Space.s10)
             }
         }
     }
@@ -125,7 +125,7 @@ struct SessionDivider: View {
     let text: String
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             rule
             Text(L10n.tr(text)).font(.footnote).foregroundStyle(Palette.tertiary).fixedSize()
             rule
@@ -147,14 +147,15 @@ struct TimeSeparator: View {
             .font(.footnote)
             .foregroundStyle(Palette.tertiary)
             .frame(maxWidth: .infinity)
-            .padding(.top, 18)
-            .padding(.bottom, 6)
+            .padding(.top, Space.s16)
+            .padding(.bottom, Space.s6)
     }
 }
 
 /// Who wrote a message in a group: their avatar and name in their color. A thread (`from`) is named by its title under its
 /// bot's avatar, with its bot's name after it where `owned`: a page with two bots'.
 struct AuthorLabel: View {
+    static let face: CGFloat = 26
     let botId: String?
     /// The author's thread that wrote it, in a conversation.
     var from: ThreadSender?
@@ -164,8 +165,8 @@ struct AuthorLabel: View {
 
     var body: some View {
         let bot = botId.flatMap { model.bots[$0] } ?? from?.botId.flatMap { model.bots[$0] }
-        HStack(spacing: 8) {
-            if let bot { CharacterAvatar(bot: bot, size: 26, animated: false) }
+        HStack(spacing: Space.s8) {
+            if let bot { CharacterAvatar(bot: bot, size: Self.face, animated: false) }
             let color = bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary
             if let from, from.titleHidden != true {
                 ThreadName(from: from, owner: owned ? bot?.name : nil, color: color, open: openAsker)
@@ -223,7 +224,7 @@ struct UserBubble: View {
     @Environment(\.workThread) private var thread
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: .trailing, spacing: Space.s4) {
             if let attachments = entry.data.attachments, !attachments.isEmpty {
                 AttachmentList(attachments: attachments, botId: entry.botId, menu: menu)
             }
@@ -231,20 +232,20 @@ struct UserBubble: View {
                 status
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, 56)
+        .padding(.leading, Space.s40)
     }
 
     private var text: some View {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Space.s4) {
                 if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }) }
                 if let text = entry.data.text, !text.isEmpty {
                     let commands = SlashCommands.sent(entry, in: thread, model: model)
                     words(text, marks: SlashCommands.capsuleWords(text, commands: commands, later: entry.data.userWrote), commands: commands)
                 }
             }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.horizontal, Space.s16)
+                .padding(.vertical, Space.s10)
+                .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
                 .contextActions(reactions: thread == nil ? menu.reactions : nil) { menu.textItems() }
                 .task(id: entry.id) { reportUnresolved() }
     }
@@ -287,7 +288,7 @@ struct UserBubble: View {
         case "cancelled":
             Text(L10n.tr("Not sent — stopped")).font(.caption2).foregroundStyle(Palette.tertiary)
         case "waiting", "held":
-            HStack(spacing: 10) {
+            HStack(spacing: Space.s10) {
                 Text(L10n.tr("Waiting for the computer to come online")).foregroundStyle(Palette.tertiary)
                 Button(L10n.tr("Cancel"), systemImage: "xmark.circle") { model.cancelQueued(entry) }
                     .labelStyle(.iconOnly)
@@ -318,9 +319,9 @@ struct AgentBubble: View {
     @State private var unfolded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             // The message the bot answers (`reply_to`), above its bubble.
-            if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }).padding(.horizontal, 16) }
+            if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }).padding(.horizontal, Space.s16) }
             if entry.data.artifact == nil, entry.data.voiceNoteFile == nil, let files = entry.data.files, !files.isEmpty {
                 // Each card has the menu, its picture's copy items in Copy's place.
                 ForEach(files) { file in FileDownloadCard(entry: entry, file: file, menu: menu) }
@@ -334,9 +335,9 @@ struct AgentBubble: View {
                         GroupTaskBubble(head: lines.head, summary: lines.summary) { openGroupTask(link) }
                     } else {
                         text
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .padding(.horizontal, Space.s16)
+                            .padding(.vertical, Space.s10)
+                            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
                     }
                 }
                 .contextActions(reactions: thread == nil ? menu.reactions : nil) {
@@ -344,10 +345,10 @@ struct AgentBubble: View {
                     menu.textItems(more: entry.data.voiceNoteFile.map { [downloadItem($0)] } ?? [])
                 }
             }
-            WorkThreadLine(data: entry.data).padding(.leading, 4)
+            WorkThreadLine(data: entry.data).padding(.leading, Space.s4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.trailing, 40)
+        .padding(.trailing, Space.s40)
     }
 
     /// The message's words, a long one folded inside the bubble.
@@ -378,14 +379,14 @@ struct GroupTaskBubble: View {
 
     var body: some View {
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Space.s4) {
                 Label(head, systemImage: "checklist").foregroundStyle(Palette.text)
                 if let summary { Text(summary).foregroundStyle(Palette.secondary) }
             }
             .multilineTextAlignment(.leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, Space.s16)
+            .padding(.vertical, Space.s10)
+            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityHint(L10n.tr("Open thread"))
@@ -412,7 +413,7 @@ struct NoticeRow: View {
     @ViewBuilder private func styled(_ text: String) -> some View {
         switch entry.data.style {
         case "error":
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Space.s10) {
                 Label {
                     Text(L10n.tr(text)).font(.footnote).foregroundStyle(Palette.text).textSelection(.enabled)
                 } icon: {
@@ -426,9 +427,9 @@ struct NoticeRow: View {
                     Button(L10n.tr("Open Sandbox settings"), action: openSettings).buttonStyle(.secondary)
                 }
             }
-            .padding(12)
+            .padding(Space.s12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            .background(Palette.dangerTint, in: RoundedRectangle(cornerRadius: Radius.m))
         default:
             Text(L10n.tr(text))
                 .font(.footnote)
@@ -445,7 +446,7 @@ struct ContinueChainRow: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Space.s8) {
             Text(L10n.tr(entry.data.text ?? ""))
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
@@ -471,7 +472,7 @@ struct WorkingIndicator: View {
     private var open: Bool { details && expanded }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             if details {
                 Button {
@@ -487,22 +488,22 @@ struct WorkingIndicator: View {
             }
             if open {
                 WorkingSteps(steps: steps)
-                    .padding(.top, 12)
+                    .padding(.top, Space.s12)
                     .transition(.opacity)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Space.s16)
+        .padding(.vertical, Space.s12)
         .frame(maxWidth: open ? .infinity : nil, alignment: .leading)
         .background(Palette.bubbleAgent, in: shape)
         // Folding steps never cross the pill's edge.
         .clipShape(shape)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.trailing, 40)
+        .padding(.trailing, Space.s40)
     }
 
     private var status: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             ThinkingOrb(state: bot.needsYou ? .listening : .working, size: 16, color: bot.needsYou ? Palette.warning : Palette.secondary)
             Text(L10n.tr(bot.activity.isEmpty ? "Working…" : bot.activity))
                 .font(.subheadline)
@@ -533,7 +534,7 @@ private struct WorkingSteps: View {
     var body: some View {
         CappedHeight(max: 280) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: Space.s10) {
                     if steps.isEmpty { Text(L10n.tr("Nothing yet.")).foregroundStyle(Palette.tertiary) }
                     ForEach(Entry.nested(steps), id: \.entry.id) { StepRow(entry: $0.entry).nested($0.depth) }
                 }
@@ -565,13 +566,13 @@ struct ReactionsRow: View {
             .map { (emoji: $0.emoji, bots: $0.bots.compactMap { model.bots[$0] }) }
             .filter { !$0.bots.isEmpty }
         if !mine.isEmpty || !theirs.isEmpty {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.s4) {
                 ForEach(mine, id: \.self) { emoji in
                     Button { model.react(entry, emoji) } label: {
                         Text(emoji)
-                            .font(.system(size: 15))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
+                            .font(.subheadline)
+                            .padding(.horizontal, Space.s8)
+                            .padding(.vertical, Space.s4)
                             .background(Palette.surface, in: Capsule())
                             .contentShape(Capsule())
                     }
@@ -581,14 +582,14 @@ struct ReactionsRow: View {
                     .transition(.scale.combined(with: .opacity))
                 }
                 ForEach(theirs, id: \.emoji) { group in
-                    HStack(spacing: 4) {
-                        Text(group.emoji).font(.system(size: 15))
-                        HStack(spacing: -5) {
+                    HStack(spacing: Space.s4) {
+                        Text(group.emoji).font(.subheadline)
+                        HStack(spacing: -Space.s4) {
                             ForEach(group.bots.prefix(3)) { bot in CharacterAvatar(bot: bot, size: 16, animated: false) }
                         }
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
+                    .padding(.horizontal, Space.s8)
+                    .padding(.vertical, Space.s4)
                     .background(Palette.surface, in: Capsule())
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(group.bots.map(\.name).joined(separator: ", ")) reacted \(group.emoji)")

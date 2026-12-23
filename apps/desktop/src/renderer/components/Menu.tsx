@@ -2,6 +2,7 @@ import { Action } from './Primitives'
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { Popover as BasePopover } from '@base-ui/react/popover'
 import { Fragment, useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { tileRadius } from '../lib/design-values'
 import { useTr } from '../lib/use-language'
 import { Icon } from './Icon'
 import { claimEscape, closeRequest, SuspendWindowDrag } from './layer'
@@ -56,7 +57,7 @@ export function ReactionStrip({ pick, dismiss, size = 26 }: { pick: ReactionPick
           <Action
             key={emoji}
             className={`reaction-button ${chosen ? 'chosen' : ''}`}
-            style={{ width: size, height: size, borderRadius: size * 0.28 }}
+            style={{ width: size, height: size, borderRadius: tileRadius(size) }}
             title={chosen ? tr('Remove {emoji}').replaceAll('{emoji}', () => emoji) : tr('React {emoji}').replaceAll('{emoji}', () => emoji)}
             aria-label={chosen ? tr('Remove reaction {emoji}').replaceAll('{emoji}', () => emoji) : tr('React {emoji}').replaceAll('{emoji}', () => emoji)}
             onClick={() => {
@@ -64,7 +65,7 @@ export function ReactionStrip({ pick, dismiss, size = 26 }: { pick: ReactionPick
               pick.toggle(emoji)
             }}
           >
-            <Text size={14}>{emoji}</Text>
+            <Text size="body">{emoji}</Text>
           </Action>
         )
       })}

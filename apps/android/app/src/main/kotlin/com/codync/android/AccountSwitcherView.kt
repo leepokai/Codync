@@ -54,15 +54,15 @@ import com.kyant.shapes.RoundedRectangle
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ModalHeader("Account") { if (busy) ThinkingOrb(ThinkingOrbState.Connecting, 20.dp, modifier = Modifier.semantics { contentDescription = "Signing in" }) }
         CardForm(Modifier.weight(1f)) {
-            Row(Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent).plainButton(action = pair).padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.bubbleAgent).plainButton(action = pair).padding(Space.s16),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
                 Symbol("qrcode.viewfinder", size = 24.dp, tint = Palette.text)
                 Text("Scan a computer's code", Modifier.weight(1f), style = Type.body.medium, color = Palette.text)
                 Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
             }
             // The big picture: your face and address when signed in, both login options when not.
-            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (current != null) 10.dp else 16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = Space.s8), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (current != null) Space.s10 else Space.s16)) {
                 if (current != null) {
                     AccountAvatar(current.avatar, current.email, 76.dp)
                     Text(current.email, style = Type.subheadline.medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
@@ -103,13 +103,13 @@ import com.kyant.shapes.RoundedRectangle
 
 /** Every account on this phone as a face; tap one to switch, + to add another. */
 @Composable private fun Switcher(state: AccountContext, store: AccountStore, busy: Boolean, add: () -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.s4),
+        horizontalArrangement = Arrangement.spacedBy(Space.s14, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
         for (item in state.account.accounts) {
             val current = item.userId == state.account.userId
             Box(Modifier.clip(Capsule()).border(2.dp, if (current) Palette.accent else Color.Transparent, Capsule())
                 .plainButton(enabled = !busy && !current) { store.switchAccount(item) }
-                .semantics { contentDescription = item.email; selected = current }.padding(3.dp)) {
+                .semantics { contentDescription = item.email; selected = current }.padding(Space.s4)) {
                 AccountAvatar(item.avatar, item.email, 44.dp)
             }
         }

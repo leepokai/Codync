@@ -52,7 +52,7 @@ internal fun CardRows.projectRows(bot: Bot?, draft: BotDraft, worktreeFill: Bool
             DropdownMenu({ WorktreeMode.entries.map { MenuItem(it.title, selected = it == mode, detail = it.detail) { change(draft.copy(worktreeMode = it)) } } },
                 label = "${tr("Worktree mode")}: ${tr(mode.title)}") {
                 Row(Modifier.outline().pill(Color.Transparent), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                     Text(tr(mode.title), style = Type.body, color = Palette.text, maxLines = 1)
                     Symbol("chevron.down", size = 13.dp, tint = Palette.secondary)
                 }
@@ -66,9 +66,9 @@ internal fun CardRows.projectRows(bot: Bot?, draft: BotDraft, worktreeFill: Bool
 /** One project: its folder's name over its path, "Default" on the first, Make default on the others, and Remove. */
 @Composable private fun ProjectRow(path: String, isDefault: Boolean, git: Boolean, makeDefault: () -> Unit, remove: () -> Unit,
     actions: @Composable () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol(if (git) "arrow.triangle.branch" else "folder", size = 16.dp, tint = Palette.secondary)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(folderName(path), style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(path, style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -86,18 +86,18 @@ internal fun CardRows.projectRows(bot: Bot?, draft: BotDraft, worktreeFill: Bool
     CodyncSheet(open, { open = false }, fitted = true) {
         var name by remember { mutableStateOf("") }
         val add = { change(draft.withSharedFolder(project, name)); name = "" }
-        Column(Modifier.fillMaxWidth().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(bottom = Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
             ModalHeader("Shared folders")
-            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(horizontal = Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                 Text(tr("Linked into each new worktree, so installed packages don't have to be installed again."), style = Type.caption,
                     color = Palette.secondary)
                 draft.sharedFolders(project).forEach { folder ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                         Text(folder, Modifier.weight(1f), style = Type.body.monospaced, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         IconButton("Remove folder", "minus.circle") { change(draft.withoutSharedFolder(project, folder)) }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                     Box(Modifier.weight(1f)) {
                         FieldBox(name, { name = it }, "Folder name", style = Type.body.monospaced, capitalize = false, imeAction = ImeAction.Done,
                             actions = KeyboardActions(onDone = { add() }))
@@ -112,8 +112,8 @@ internal fun CardRows.projectRows(bot: Bot?, draft: BotDraft, worktreeFill: Bool
 /** The bot's own folder, where it always lives: shown as it is, a tap copies it. */
 @Composable private fun HomeRow(home: String) {
     val (copied, copy) = rememberCopyPath()
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr("Bot's folder"), style = Type.body)
             Text(tr("Its chat, routines and files live here."), style = Type.caption, color = Palette.secondary)
             Text(if (copied) tr("Path copied") else home, style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

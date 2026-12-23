@@ -30,7 +30,7 @@ export const RULES = [
   { area: 'tools', test: /^tools\// },
   { area: 'workers', test: /^(relay|private-relay|discord)\// },
   // Lint settings: the lint run is their check.
-  { area: 'lint', test: /(eslint\.config\.[cm]?js|\.swiftlint\.yml|detekt[^/]*\.yml|clippy\.toml)$/, inert: true },
+  { area: 'lint', test: /((eslint|stylelint)\.config\.[cm]?js|\.swiftlint\.yml|detekt[^/]*\.yml|clippy\.toml)$/, inert: true },
   // The full tier: packaging, the desktop main process, platform code and the wire every client speaks.
   { area: 'packaging', test: /^(packaging\/|apps\/project\.yml|apps\/desktop\/(electron-builder[^/]*|package(-lock)?\.json|native\/|resources\/))/, full: 'packaging', platforms: 'all', specs: 'all' },
   { area: 'desktop-main', test: /^apps\/desktop\/src\/(main|preload)\//, full: 'desktop main process', platforms: 'all', specs: 'all' },

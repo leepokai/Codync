@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
+import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
 const MAESTRO_TRANSIENT = ['Copied', "Couldn't copy image"]
@@ -110,8 +111,18 @@ export const CHECKS = [
   },
   {
     name: 'agent-brands',
-    run: (src) => brandDrift(src),
+    run: (src) => drift(src, BRAND_TABLES),
     message: "Keep the agents' brand tables the same (ids, colors, gradient stops and directions) in desktop `components/agent-brands.ts`, CodyncKit `Design/AgentBrand.swift` and Android `AgentIcon.kt`, each row written like the table's others (docs/design/visual-language.md#agent-logos).",
+  },
+  {
+    name: 'design-scale',
+    run: (src) => [...drift(src, SPACING_TABLES), ...drift(src, RADIUS_TABLES)],
+    message: "Keep the design's spacing steps and corner radii the same in the visual language's tables (Spacing, Shape) and in every client's tokens (desktop `styles/theme.css` and the type `Space` in `lib/design-values.ts`, CodyncKit `Design/DesignValues.swift`, Android `design/DesignValues.kt`). A new step needs a job that repeats on every client and that no neighbour does (docs/design/visual-language.md#spacing).",
+  },
+  {
+    name: 'design-values',
+    run: (src) => phoneDesignValues(src),
+    message: "In the phones' views a padding, margin or gap is a step of `Space`, a corner one of `Radius`, a text's size a text style and a color a token of `Palette`; `node tools/phone-design-values.mjs --fix` writes a number that a token holds as that token. Something only drawn, or a size the system sets, says so with `// design-value-ok: <reason>` on its line or the line above (docs/design/visual-language.md#what-is-checked).",
   },
   {
     name: 'prompt-format',
@@ -313,12 +324,32 @@ const BRAND_TABLES = {
     ([, id, color, stops, direction]) => ({ id, color, stops, direction: direction ? direction.split(/To(?=[A-Z])/).map(lowerFirst).join('>') : DEFAULT_DIRECTION })),
 }
 
-/** The brands a table has and another lacks, as `file: row`, once any of the tables changes. */
-const brandDrift = (src) => {
-  const files = Object.keys(BRAND_TABLES)
+/** The spacing steps and the corner radii, where the page says what each is for and where the clients name them. */
+const VISUAL_LANGUAGE = 'docs/design/visual-language.md'
+const THEME = 'apps/desktop/src/renderer/styles/theme.css'
+const section = (text, title) => text.split(/^## /m).find((part) => part.startsWith(`${title}\n`)) ?? ''
+/** What the iPhone's and Android's token files name in one group, each token written as a `row` of the tables. */
+const phoneTables = (group, row) => Object.fromEntries(Object.values(PHONES).map((phone) => [phone.tokens, (text) => phoneTokens(text, phone, group).flatMap(row)]))
+const SPACING_TABLES = {
+  [VISUAL_LANGUAGE]: (text) => [...section(text, 'Spacing').matchAll(/^\| (\d+) \|/gm)].map(([, step]) => step),
+  [THEME]: (text) => [...text.matchAll(/--space-(\d+): \1px;/g)].map(([, step]) => step),
+  'apps/desktop/src/renderer/lib/design-values.ts': (text) => (text.match(/type Space = 0 \| ([\d |]+)/)?.[1] ?? '').match(/\d+/g) ?? [],
+  // A step is named by its value; one that isn't stands in no other table.
+  ...phoneTables('Space', ({ name, value }) => (name === `Space.s${value}` ? `${value}` : `${name} ${value}`)),
+}
+const RADIUS_TABLES = {
+  [VISUAL_LANGUAGE]: (text) => [...section(text, 'Shape').matchAll(/^\| `radius-(\w+)` \| (\d+) \|/gm)].map(([, name, px]) => `${name} ${px}`),
+  [THEME]: (text) => [...text.matchAll(/--radius-(?!pill)(\w+): (\d+)px;/g)].map(([, name, px]) => `${name} ${px}`),
+  // The phones' chat bubble has a corner of its own, which is no step.
+  ...phoneTables('Radius', ({ name, value }) => (name === 'Radius.bubble' ? [] : `${name.replace('Radius.', '')} ${value}`)),
+}
+
+/** The rows a table has and another lacks, as `file: row`, once any of the tables changes. */
+const drift = (src, readers) => {
+  const files = Object.keys(readers)
   if (!src.files(files).length) return []
-  const tables = files.map((file) => new Set(BRAND_TABLES[file](src.read(file))))
-  const unread = files.filter((_, i) => !tables[i].size).map((file) => `${file}: no brand rows read`)
+  const tables = files.map((file) => new Set(readers[file](src.read(file))))
+  const unread = files.filter((_, i) => !tables[i].size).map((file) => `${file}: no rows read`)
   return unread.length ? unread : files.flatMap((file, i) => [...tables[i]].filter((row) => tables.some((other) => !other.has(row))).map((row) => `${file}: ${row}`))
 }
 

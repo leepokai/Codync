@@ -32,7 +32,7 @@ export function Conclusion({ card, unfolded = null }: { card: ConclusionCard; un
         <VStack key={part.report.home} gap={10}>
           <VStack gap={2}>
             {i === 0 ? (
-              <HStack gap={7} align="flex-start" className="round-report-title">
+              <HStack gap={8} align="flex-start" className="round-report-title">
                 <Icon name={card.failed ? 'exclamationmark.triangle.fill' : 'checkmark.circle'} size={16} color={card.failed ? 'var(--danger)' : undefined} />
                 <Text size="headline" weight="semibold">{card.topic ?? tr('Conclusion')}</Text>
               </HStack>
@@ -57,7 +57,7 @@ function ConclusionLine({ part: { report: { delivery, to, from, level }, topic, 
       {failed ? <Text size="footnote" tone="danger">{tr('Failed')}</Text> : null}
       {whose ? <Text size="footnote" tone="secondary">{topic ? `${whose} · ${topic}` : whose}</Text> : null}
       {held ? (
-        <HStack as="span" gap={3}>
+        <HStack as="span" gap={4}>
           <Icon name={held.icon} size={11} color="var(--secondary)" />
           <Text size="footnote" tone="secondary">{fill(tr('From {name}, at {level}'), { name: from!, level: tr(held.label) })}</Text>
         </HStack>

@@ -23,7 +23,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -119,11 +118,11 @@ import com.codync.android.design.*
     FullScreenWindow()
     KeyboardDismissal(keyboard) { keyboard = false }
 
-    CompositionLocalProvider(LocalDark provides true, LocalContentColor provides Color.White) {
+    CompositionLocalProvider(LocalDark provides true, LocalContentColor provides Palette.white) {
         val bar = remember { mutableIntStateOf(0) }
         val barHeight = with(LocalDensity.current) { bar.intValue.toDp() }
         val showBar = keyboard && interactive
-        GlassStage(Modifier.fillMaxSize().background(Color.Black).focusRequester(stage).focusTarget(), chrome = {
+        GlassStage(Modifier.fillMaxSize().background(Palette.black).focusRequester(stage).focusTarget(), chrome = {
             TopBar(state, session, display, agent, interactive, mode, keyboard, zoomed, close,
                 toggleKeyboard = { keyboard = !keyboard },
                 toggleMode = { mode = if (mode == TouchMode.Trackpad) TouchMode.Direct else TouchMode.Trackpad },
@@ -190,8 +189,8 @@ import com.codync.android.design.*
     toggleMode: () -> Unit, fit: () -> Unit, pick: (ScreenDisplay) -> Unit, takeOver: () -> Unit) {
     val activity = LocalActivity.current
     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-        .padding(horizontal = 12.dp).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        .padding(horizontal = Space.s12).padding(top = Space.s6), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         OverlayButton("Close", "xmark", action = close)
         AnimatedVisibility(agent != null && !interactive, Modifier.weight(1f, fill = false), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
             AgentAtScreen(agent.orEmpty())
@@ -250,9 +249,9 @@ private fun rotate(activity: android.app.Activity) {
     when (session.phase) {
         ScreenSession.Phase.Live, ScreenSession.Phase.Closed -> {
             val text = if (!screen.input) "View only. To allow control, open Codync → Settings → Computer access on the computer." else session.lastError
-            if (text != null) Text(tr(text), Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp)
-                .padding(horizontal = 16.dp).clip(RoundedCornerShape(if (screen.input) 8.dp else 12.dp)).frost(20.dp, MATERIAL)
-                .padding(if (screen.input) 8.dp else 12.dp), style = Type.caption, color = Color.White)
+            if (text != null) Text(tr(text), Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Space.s24)
+                .padding(horizontal = Space.s16).clip(RoundedCornerShape(if (screen.input) Radius.s else Radius.m)).frost(20.dp, DarkMaterial)
+                .padding(if (screen.input) Space.s8 else Space.s12), style = Type.caption, color = Palette.white)
         }
         else -> SessionNotice(session)
     }
@@ -270,10 +269,10 @@ private fun rotate(activity: android.app.Activity) {
 
 /** "{name} is using the computer", over the screen (iOS `AgentAtScreen`). */
 @Composable internal fun AgentAtScreen(name: String) {
-    Row(Modifier.clip(CircleShape).frost(20.dp, MATERIAL).padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Symbol("cursorarrow.motionlines", size = 14.dp, tint = Color.White)
-        Text(tr("{name} is using the computer").replace("{name}", name), style = Type.caption.medium, color = Color.White,
+    Row(Modifier.clip(CircleShape).frost(20.dp, DarkMaterial).padding(horizontal = Space.s10, vertical = Space.s6),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+        Symbol("cursorarrow.motionlines", size = 14.dp, tint = Palette.white)
+        Text(tr("{name} is using the computer").replace("{name}", name), style = Type.caption.medium, color = Palette.white,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -308,8 +307,8 @@ internal fun unavailableNotice(state: AppState, tr: (String) -> String = { it })
 
 /** A centered icon (or a spinner), a line and an optional retry; [compact] in a small picture (a bot's Computer tab). */
 @Composable internal fun BoxScope.Notice(icon: String?, text: String, compact: Boolean = false, retry: (() -> Unit)? = null) {
-    Column(Modifier.align(Alignment.Center).widthIn(max = 420.dp).padding(if (compact) 16.dp else 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)) {
+    Column(Modifier.align(Alignment.Center).widthIn(max = 420.dp).padding(if (compact) Space.s16 else Space.s32), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (compact) Space.s8 else Space.s12)) {
         if (icon != null) Symbol(icon, size = if (compact) 28.dp else 40.dp, tint = Palette.secondary) else Spinner(22.dp)
         Text(tr(text), style = if (compact) Type.footnote else Type.callout, color = Palette.secondary, textAlign = TextAlign.Center)
         if (retry != null) SecondaryButton(retry) { Symbol("arrow.clockwise", size = 20.dp, contentDescription = "Try again") }
@@ -325,37 +324,35 @@ internal fun unavailableNotice(state: AppState, tr: (String) -> String = { it })
 
 /** `.ultraThinMaterial` in a 36 pt circle, a white glyph on top. */
 @Composable private fun IconLabel(icon: String) {
-    Box(Modifier.size(36.dp).clip(CircleShape).frost(20.dp, MATERIAL), contentAlignment = Alignment.Center) {
-        Symbol(icon, size = 18.dp, tint = Color.White)
+    Box(Modifier.size(36.dp).clip(CircleShape).frost(20.dp, DarkMaterial), contentAlignment = Alignment.Center) {
+        Symbol(icon, size = 18.dp, tint = Palette.white)
     }
 }
 
 /** Keys the phone keyboard lacks. Modifiers arm for the next key or click. */
 @Composable private fun ModifierBar(armed: List<String>, arm: (List<String>) -> Unit, press: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.85f)).horizontalScroll(rememberScrollState())
-        .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().background(Palette.black).horizontalScroll(rememberScrollState())
+        .padding(horizontal = Space.s12, vertical = Space.s6), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         for ((name, icon) in MODIFIERS) {
             val on = name in armed
             BarKey(name, icon, on) { arm(if (on) armed - name else armed + name) }
         }
-        Box(Modifier.width(0.5.dp).height(24.dp).background(Color.White.copy(alpha = 0.3f)))
+        Box(Modifier.width(0.5.dp).height(24.dp).background(Palette.border))
         for ((name, icon) in KEYS) BarKey(name, icon, false) { press(name) }
     }
 }
 
 @Composable private fun BarKey(name: String, icon: String, on: Boolean, action: () -> Unit) {
     val (source, pressed) = rememberPress()
-    val fill by animateColorAsState(if (on) Color.White else Color.White.copy(alpha = 0.12f), Motion.hover(), label = "Key")
-    Box(Modifier.pressScale(pressed).size(40.dp, 34.dp).clip(RoundedCornerShape(8.dp)).background(fill)
+    val fill by animateColorAsState(if (on) Palette.accentFill else Palette.fieldStrong, Motion.hover(), label = "Key")
+    Box(Modifier.pressScale(pressed).size(40.dp, 34.dp).clip(RoundedCornerShape(Radius.xs)).background(fill)
         .clickable(source, null, role = Role.Button, onClick = action)
         .semantics { contentDescription = name; selected = on }, contentAlignment = Alignment.Center) {
-        Symbol(icon, size = 18.dp, tint = if (on) Color.Black else Color.White)
+        Symbol(icon, size = 18.dp, tint = if (on) Palette.onAccent else Palette.text)
     }
 }
 
-/** `.ultraThinMaterial` over the dark screen. */
-private val MATERIAL = Color.Black.copy(alpha = 0.32f)
 private val MODIFIERS = listOf("cmd" to "command", "option" to "option", "ctrl" to "control", "shift" to "shift")
 private val KEYS = listOf("escape" to "escape", "tab" to "arrow.right.to.line", "left" to "arrow.left", "up" to "arrow.up",
     "down" to "arrow.down", "right" to "arrow.right")

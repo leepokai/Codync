@@ -83,7 +83,7 @@ public struct ActivityCaption: View {
     }
 
     public var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             Text(L10n.tr(state.caption))
                 .foregroundStyle(state.captionTint)
                 .contentTransition(.interpolate)
@@ -95,7 +95,7 @@ public struct ActivityCaption: View {
                 Text(since, style: .timer).monospacedDigit().foregroundStyle(Palette.secondary)
             }
         }
-        .font(.system(size: 12))
+        .font(.caption)
         .lineLimit(1)
     }
 }
@@ -107,7 +107,7 @@ public struct ActivityProgress: View {
     public init(state: BotActivityPresentation) { self.state = state }
 
     public var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: Space.s4) {
             ForEach(0..<4, id: \.self) { index in
                 Capsule().fill(index < state.progressStep ? state.tint : state.tint.opacity(0.16))
             }
@@ -131,7 +131,7 @@ public struct ActivityReviewButton: View {
 
     private var label: some View {
         Label(L10n.tr("Review"), systemImage: "hand.raised.fill")
-            .font(.system(size: 13, weight: .semibold))
+            .font(.footnote.weight(.semibold))
             .foregroundStyle(Palette.onAccent)
             .frame(maxWidth: .infinity, minHeight: 34)
             .background(state.tint, in: Capsule())
@@ -159,14 +159,14 @@ public struct BotActivityCard<Face: View, Mark: View>: View {
     }
 
     public var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
+        VStack(spacing: Space.s12) {
+            HStack(spacing: Space.s12) {
                 face
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(1)
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
                     ActivityCaption(state: state, startedAt: startedAt)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 mark
             }
             ActivityProgress(state: state)
@@ -174,7 +174,8 @@ public struct BotActivityCard<Face: View, Mark: View>: View {
                 ActivityReviewButton(state: state, link: link).transition(.activityRow)
             }
         }
-        .padding(16)
+        .padding(Space.s16)
+        .fixedTextSize()
         .animation(Motion.activityPhase, value: state)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(name), \(state.title). \(state.caption). \(L10n.tr("Progress, step \(state.progressStep) of 4"))")
@@ -241,13 +242,14 @@ public struct ActivityIslandFooter: View {
                 // The timer alone, centered on its own: a timer Text reserves its widest width,
                 // so beside an icon (or interpolated with one) it sat off center.
                 Text(since, style: .timer)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.footnote.weight(.medium))
                     .monospacedDigit()
                     .foregroundStyle(Palette.tertiary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
             }
         }
+        .fixedTextSize()
         .transition(.activityRow)
         .animation(Motion.activityPhase, value: state)
     }
@@ -272,9 +274,9 @@ public struct BotActivityPreview: View {
         Group {
             if form == .lockScreen {
                 BotActivityCard(bot: bot, state: state, startedAt: startedAt)
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 22))
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.xl))
             } else {
-                island.environment(\.colorScheme, .dark)
+                island.environment(\.colorScheme, .dark).fixedTextSize()
             }
         }
         .accessibilityElement(children: .contain)
@@ -286,21 +288,22 @@ public struct BotActivityPreview: View {
         case .compact:
             HStack {
                 islandFace(20)
+                // design-value-ok: the camera's room, which iOS keeps free
                 Spacer(minLength: 70)
                 BotActivityIndicator(state: state)
             }
-            .padding(.horizontal, 12).frame(width: 210, height: 38)
-            .background(.black, in: Capsule())
+            .padding(.horizontal, Space.s12).frame(width: 210, height: 38)
+            .background(Palette.black, in: Capsule())
         case .minimal:
             BotActivityIndicator(state: state)
-                .frame(width: 38, height: 38).background(.black, in: Circle())
+                .frame(width: 38, height: 38).background(Palette.black, in: Circle())
         case .expanded:
-            VStack(spacing: 12) {
-                HStack(spacing: 10) {
+            VStack(spacing: Space.s12) {
+                HStack(spacing: Space.s10) {
                     islandFace(26)
-                    VStack(spacing: 2) {
-                        Text(widgetName(bot)).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                        Text(L10n.tr(state.caption)).font(.system(size: 12)).foregroundStyle(state.captionTint)
+                    VStack(spacing: Space.s2) {
+                        Text(widgetName(bot)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
+                        Text(L10n.tr(state.caption)).font(.footnote).foregroundStyle(state.captionTint)
                     }
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
@@ -308,7 +311,9 @@ public struct BotActivityPreview: View {
                 }
                 ActivityIslandFooter(state: state, startedAt: startedAt, link: nil)
             }
-            .padding(18).background(.black, in: RoundedRectangle(cornerRadius: 28))
+            .padding(Space.s16)
+            // design-value-ok: the corner iOS gives the island
+            .background(Palette.black, in: RoundedRectangle(cornerRadius: 28))
         case .lockScreen: EmptyView()
         }
     }

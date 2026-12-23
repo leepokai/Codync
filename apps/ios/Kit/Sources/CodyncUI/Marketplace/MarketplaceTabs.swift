@@ -3,23 +3,23 @@ import SwiftUI
 
 extension MarketplaceView {
     var extensionRail: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             ForEach(ExtensionSection.allCases) { item in
                 let on = section == item
                 Button {
                     withAnimation(Motion.morph) { section = item }
                 } label: {
-                    HStack(spacing: 10) {
+                    HStack(spacing: Space.s10) {
                         Image(systemName: item.icon)
                         Text(L10n.tr(item.title))
                     }
                     .font(.subheadline.weight(on ? .semibold : .regular))
                     .foregroundStyle(on ? Palette.text : Palette.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(on ? Palette.bubbleAgent : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, Space.s12)
+                    .padding(.vertical, Space.s8)
+                    .background(on ? Palette.bubbleAgent : Color.clear, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                 }
                 .buttonStyle(PressScale())
                 .accessibilityAddTraits(on ? .isSelected : [])
@@ -31,7 +31,7 @@ extension MarketplaceView {
     }
 
     @ViewBuilder var tabBody: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s12) {
             switch section {
             case .agents: agentsTab
             case .logins: loginsTab
@@ -55,7 +55,7 @@ extension MarketplaceView {
             Text(query.isEmpty ? L10n.tr("No agents yet.") : L10n.tr("No agents match “{query}”.").replacingOccurrences(of: "{query}", with: query))
                 .foregroundStyle(Palette.secondary)
         } else {
-            LazyVGrid(columns: agentColumns, spacing: 10) {
+            LazyVGrid(columns: agentColumns, spacing: Space.s10) {
                 ForEach(agents) { b in agentCard(b) }
             }
         }
@@ -142,8 +142,8 @@ extension MarketplaceView {
     /// Two tiles across on a phone. One flexible column stretches each icon into a full-width card.
     private var agentColumns: [GridItem] {
         sizeClass == .compact
-            ? [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-            : [GridItem(.adaptive(minimum: 160), spacing: 10)]
+            ? [GridItem(.flexible(), spacing: Space.s10), GridItem(.flexible(), spacing: Space.s10)]
+            : [GridItem(.adaptive(minimum: 160), spacing: Space.s10)]
     }
 }
 

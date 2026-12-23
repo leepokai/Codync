@@ -27,6 +27,10 @@ object Type {
     val footnote = style(13f, 18f)
     val caption = style(12f, 16f)
     val caption2 = style(11f, 13f)
+    /** A code compared between two devices. */
+    val display = style(48f, 58f)
+    /** The smallest words: a widget's notes, a badge, a tab's title, the line under a title in the bar. */
+    val mini = style(10f, 12f)
 
     /** `Font.system(size:weight:)`. */
     fun system(size: Float, weight: FontWeight = FontWeight.Normal) = style(size, size * 1.2f, weight)

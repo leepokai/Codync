@@ -61,7 +61,7 @@ function FeatureStory({ feature }: { feature: Feature }) {
           ) : null}
         </div>
       ) : null}
-      <HStack gap={7}>
+      <HStack gap={8}>
         <Text as="h3" size="title2" weight="semibold" tone="text">{tr(feature.title)}</Text>
         {feature.beta ? <BetaTag /> : null}
       </HStack>

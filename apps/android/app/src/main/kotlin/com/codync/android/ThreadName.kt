@@ -26,7 +26,7 @@ import com.codync.android.design.*
     Row((if (bot == null) Modifier else Modifier.plainButton { go() }).clearAndSetSemantics {
         contentDescription = listOfNotNull(title, small).joinToString(", ")
         if (bot != null) onClick(hint) { go(); true }
-    }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Text(title, Modifier.weight(1f, fill = false), style = Type.subheadline.medium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (small != null) Text(small, style = Type.caption, color = Palette.tertiary, maxLines = 1)
         if (bot != null) Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)

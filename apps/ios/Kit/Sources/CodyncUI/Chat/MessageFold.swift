@@ -9,7 +9,7 @@ struct MessageFold<Content: View>: View {
     @Environment(\.rowWillToggle) private var rowWillToggle
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             // Laid out whole, then cut: a height cap alone makes each paragraph give way to one truncated line.
             content
                 .fixedSize(horizontal: false, vertical: true)
@@ -20,12 +20,12 @@ struct MessageFold<Content: View>: View {
                 rowWillToggle()
                 Motion.animate { expanded.toggle() }
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: Space.s4) {
                     Text(expanded ? L10n.tr("Show less") : L10n.tr("Show more")).font(.caption.weight(.medium))
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .semibold))
                 }
                 .foregroundStyle(Palette.secondary)
-                .padding(.vertical, 4)
+                .padding(.vertical, Space.s4)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -37,7 +37,7 @@ struct MessageFold<Content: View>: View {
 
     /// Opaque down to the middle, then clear at the bottom edge while folded; opaque throughout once unfolded.
     private var fade: some View {
-        LinearGradient(stops: [.init(color: .black, location: 0.5), .init(color: expanded ? .black : .clear, location: 1)],
+        LinearGradient(stops: [.init(color: Palette.black, location: 0.5), .init(color: expanded ? Palette.black : .clear, location: 1)],
                        startPoint: .top, endPoint: .bottom)
     }
 }

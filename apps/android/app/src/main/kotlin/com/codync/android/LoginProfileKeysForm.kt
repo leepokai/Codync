@@ -69,11 +69,11 @@ import kotlinx.coroutines.launch
             else IconButton("Save", "checkmark", enabled = toSave.isNotEmpty()) { run { store.setLoginProfileKeys(profile.id, vars = toSave); back() } }
         }
         CardForm(Modifier.weight(1f)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
                 CardSection {
                     for ((index, key) in rows.withIndex()) row {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
                                 if (!key.named) PlainInput(key.name, { name -> edit(index) { it.copy(name = name) } }, "Variable name")
                                 NotedInput(key.value, { value -> edit(index) { it.copy(value = value) } }, if (key.saved) "Saved (type to replace)" else "Value",
                                     key.name.takeIf { key.named }, secret = true)
@@ -87,7 +87,7 @@ import kotlinx.coroutines.launch
                     row { LinkButton("Add variable", enabled = !busy) { rows = rows + KeyRow() } }
                     row { LinkButton("Import from login shell", enabled = !busy) { run { shell = store.loginShellVariables() } } }
                 }
-                Text(tr("Values are kept on $host only and never shown again."), Modifier.padding(horizontal = 4.dp), style = Type.caption, color = Palette.tertiary)
+                Text(tr("Values are kept on $host only and never shown again."), Modifier.padding(horizontal = Space.s4), style = Type.caption, color = Palette.tertiary)
             }
             AnimatedVisibility(shell != null, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
                 exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
@@ -98,7 +98,7 @@ import kotlinx.coroutines.launch
                     for (name in shell.orEmpty()) row {
                         val on = name in ticked
                         Row(Modifier.fillMaxWidth().semantics { selected = on }.plainButton(role = Role.Checkbox) { ticked = if (on) ticked - name else ticked + name },
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
                             Text(name, Modifier.weight(1f), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (on) Symbol("checkmark", size = 13.dp, tint = Palette.text)
                         }

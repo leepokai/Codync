@@ -64,8 +64,8 @@ import kotlinx.coroutines.launch
     val steps = provider.setup.steps
     CardSection {
         if (steps.isNotEmpty()) row {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                for ((index, step) in steps.withIndex()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
+                for ((index, step) in steps.withIndex()) Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                     Text("${index + 1}.", Modifier.alignByBaseline(), style = Type.body.monospacedDigit, color = Palette.tertiary)
                     Text(tr(step), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
                 }
@@ -88,7 +88,7 @@ import kotlinx.coroutines.launch
 @Composable private fun KeyRow(provider: CloudProvider, busy: Boolean, canRemove: Boolean, error: String?, store: AccountStore, saved: () -> Unit) {
     var replacing by remember { mutableStateOf(false) }
     val credential = provider.credential
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         if (credential != null && !replacing) {
             SavedKey(credential, busy, canRemove, replace = { replacing = true }) { store.removeCloudKey(provider.provider) }
             credential.problem?.let { Text(tr(it), style = Type.footnote, color = Palette.danger) }
@@ -102,9 +102,9 @@ import kotlinx.coroutines.launch
 }
 
 @Composable private fun SavedKey(credential: CloudCredential, busy: Boolean, canRemove: Boolean, replace: () -> Unit, remove: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol("key.fill", size = 18.dp, tint = if (credential.problem == null) Palette.secondary else Palette.danger)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr("API key"), style = Type.body, color = Palette.text, maxLines = 1)
             Text(credential.hint, style = Type.caption.monospaced, color = Palette.tertiary, maxLines = 1)
         }
@@ -122,7 +122,7 @@ import kotlinx.coroutines.launch
     var key by remember { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val label = keyTitle(provider.name)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Box(Modifier.weight(1f)) {
             PlainInput(key, { key = it }, provider.keyPrompt, secret = true, enabled = !busy, label = label)
         }
@@ -137,7 +137,7 @@ import kotlinx.coroutines.launch
 
 /** The provider's own free plan: what it includes, and its page. */
 @Composable private fun OfferRow(provider: String, offer: CloudProviderOffer) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         Text(tr(offer.detail), style = Type.footnote, color = Palette.secondary)
         WebLink(offer.label, offer.url, Type.footnote) { Analytics.capture(AnalyticsEvent.CloudOfferOpened(provider)) }
     }
@@ -156,8 +156,8 @@ import kotlinx.coroutines.launch
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp)).background(Palette.bubbleUser).padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.m)).background(Palette.bubbleUser).padding(start = Space.s12, end = Space.s6, top = Space.s8, bottom = Space.s8),
+        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
             SelectionContainer { Text(text, style = Type.caption.monospaced, color = Palette.text, softWrap = false) }
         }

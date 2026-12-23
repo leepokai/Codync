@@ -6,6 +6,7 @@ import { Sheet, usePresence } from '../../components/Overlay'
 import { Icon } from '../../components/Icon'
 import { HStack, IconSlot, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { tileRadius } from '../../lib/design-values'
 import { useTr } from '../../lib/use-language'
 import { EXTENSION_SECTIONS, errorText, type ExtensionSection } from './market-models'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
@@ -173,10 +174,9 @@ function serviceDomain(website: string | null | undefined, name: string, registr
  *  service's own domain when it's known (a login's site), even github.com. */
 export function ServiceLogo({ website, site, name, registryName, size = 46 }: { website?: string | null; site?: string | null; name: string; registryName?: string | null; size?: number }) {
   const domain = site ?? serviceDomain(website, name, registryName)
-  const radius = size * 0.26
   return (
-    <div className="market-logo service-logo" style={{ width: size, height: size, borderRadius: radius }}>
-      <Text size={size * 0.4} weight="semibold" tone="text" className="service-logo-initial">{name.slice(0, 1).toUpperCase() || '?'}</Text>
+    <div className="market-logo service-logo" style={{ width: size, height: size, borderRadius: tileRadius(size) }}>
+      <Text style={{ fontSize: size * 0.4 }} weight="semibold" tone="text" className="service-logo-initial">{name.slice(0, 1).toUpperCase() || '?'}</Text>
       {domain ? (
         <RemoteImage
           src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`}
@@ -192,8 +192,8 @@ export function ServiceLogo({ website, site, name, registryName, size = 46 }: { 
 export function AppLogo({ url, name, size = 46 }: { url?: string | null; name: string; size?: number }) {
   const [loaded, setLoaded] = useState(false)
   return (
-    <div aria-hidden className="market-logo" style={{ width: size, height: size, borderRadius: size * 0.28 }}>
-      {!loaded ? <Text size={size * 0.4} weight="semibold" tone="secondary">{name.slice(0, 1).toUpperCase()}</Text> : null}
+    <div aria-hidden className="market-logo" style={{ width: size, height: size, borderRadius: tileRadius(size) }}>
+      {!loaded ? <Text style={{ fontSize: size * 0.4 }} weight="semibold" tone="secondary">{name.slice(0, 1).toUpperCase()}</Text> : null}
       {url ? (
         <img
           src={url}

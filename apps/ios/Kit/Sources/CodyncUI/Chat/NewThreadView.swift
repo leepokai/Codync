@@ -82,7 +82,7 @@ public struct NewThreadView: View {
 
     private var page: some View {
         intro
-            .padding(.horizontal, 24)
+            .padding(.horizontal, Space.s24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background)
             .safeAreaInset(edge: .bottom, spacing: 0) { footer }
@@ -117,7 +117,7 @@ public struct NewThreadView: View {
     /// Who it's with and "New thread with …", as the desktop's intro.
     @ViewBuilder private var intro: some View {
         let name = bot?.bot.name ?? (with == nil ? plain?.backendName(login.backend) : nil)
-        VStack(spacing: 14) {
+        VStack(spacing: Space.s14) {
             if let bot {
                 BotAvatar(bot: bot.bot, size: 72, animated: false)
             } else if with == nil, let plain {
@@ -147,8 +147,8 @@ public struct NewThreadView: View {
                         .font(.caption)
                         .foregroundStyle(Palette.danger)
                         .textSelection(.enabled)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 8)
+                        .padding(.horizontal, Space.s24)
+                        .padding(.bottom, Space.s8)
                 }
             }
         }
@@ -158,7 +158,7 @@ public struct NewThreadView: View {
     /// is too narrow for them, opening at who it's with (as Android's and the desktop's).
     private var controls: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.s4) {
                 withMenu
                 if let box = target {
                     folderMenu(box)

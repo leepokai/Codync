@@ -113,23 +113,23 @@ private const val NEWEST = 6
         PanelTop(state, store, backend, Login(backend, loginProfile), seats, pickSeat, seatNote, loadingFirst = models.loading && catalog == null,
             searching = searching) { searching = !searching; if (!searching) query = "" }
         AnimatedVisibility(searching, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-            SearchField(query, { query = it }, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), prompt = "Search or enter a model ID",
+            SearchField(query, { query = it }, Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s8), prompt = "Search or enter a model ID",
                 autoFocus = true)
         }
         // Pull down: the computer reads the list from the agent again; the indicator stays until it has.
         PullToRefresh(models::refresh, Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.s8, end = Space.s8, bottom = Space.s8),
+                verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 items(shown, key = { it.id.orEmpty() }) { choice ->
                     val id = choice.id.orEmpty()
                     Column {
-                        headings[choice.id]?.let { ProviderHeading(it, Modifier.padding(horizontal = 12.dp)) }
+                        headings[choice.id]?.let { ProviderHeading(it, Modifier.padding(horizontal = Space.s12)) }
                         ModelRow(choice.name, catalog?.models?.firstOrNull { it.id == id }?.description, on = id == value) { pick(id) }
                     }
                 }
                 if (older.isNotEmpty()) item {
                     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { showsOlder = !showsOlder }
-                        .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        .padding(horizontal = Space.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                         Text(if (showsOlder) tr("Fewer models") else tr("More models (%d)").format(older.size), style = Type.subheadline,
                             color = Palette.secondary)
                         Symbol(if (showsOlder) "chevron.up" else "chevron.down", size = 10.dp, tint = Palette.secondary)
@@ -137,22 +137,22 @@ private const val NEWEST = 6
                 }
                 if (custom != null) item {
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { pick(custom); query = "" }
-                        .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        .padding(horizontal = Space.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                         Symbol("plus", size = 12.dp, tint = Palette.secondary)
                         Text(custom, Modifier.weight(1f, fill = false), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.weight(1f))
                         Text(tr("Model ID"), style = Type.caption, color = Palette.tertiary)
                     }
                 }
-                if (empty != null) item { Text(tr(empty), Modifier.padding(12.dp), style = Type.caption, color = Palette.tertiary) }
+                if (empty != null) item { Text(tr(empty), Modifier.padding(Space.s12), style = Type.caption, color = Palette.tertiary) }
             }
         }
         // While searching, the list gets the room the keyboard leaves.
         if (!searching) SettingsCard(catalog, models.modeCatalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
             fast == true, bot?.fastModeRefusal, compaction, readOnly,
             locked)
-        if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = Space.s20, end = Space.s20, bottom = Space.s12),
+            verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             for ((text, tone) in notes) Text(text, style = Type.caption, color = tone)
         }
     }
@@ -164,8 +164,8 @@ private const val NEWEST = 6
     seatNote: (Login) -> String?, loadingFirst: Boolean, searching: Boolean, toggleSearch: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     val addsLogin = agentBackends(state).firstOrNull { it.id == backend && it.loginProfiles != null }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s16, bottom = Space.s8), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         // The chip takes what the row has left and ellipsizes, so a long name ("Claude Code (not installed) · …") never
         // squeezes Search out of the row.
         Box(Modifier.weight(1f)) { DropdownMenu({
@@ -188,11 +188,11 @@ private const val NEWEST = 6
 
 /** A model: its [name] and what it's for ([about]), checked and filled when it's the one in use ([on]). */
 @Composable private fun ModelRow(name: String, about: String?, on: Boolean, pick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedRectangle(14.dp))
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedRectangle(Radius.m))
         .background(if (on) Palette.bubbleAgent else Color.Transparent).clickable(role = Role.Button, onClick = pick)
-        .semantics { this.selected = on }.padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        .semantics { this.selected = on }.padding(horizontal = Space.s12, vertical = Space.s10),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!about.isNullOrEmpty()) Text(about, style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -212,8 +212,8 @@ private const val NEWEST = 6
     val settings: List<ModelOption> = catalog.settings(model)
     val error = catalog.selected(model)?.optionsError
     if (settings.isEmpty() && error == null && setMode == null && compaction == null && setFast == null && !readOnly) return
-    Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp).fillMaxWidth().clip(RoundedRectangle(20.dp)).background(Palette.surface)
-        .padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(start = Space.s12, end = Space.s12, bottom = Space.s10).fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface)
+        .padding(Space.s14), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
         for (option in settings) {
             if (option.isReasoning) {
                 ReasoningSlider(option, options[option.id]) { level ->
@@ -227,7 +227,7 @@ private const val NEWEST = 6
         error?.let { Text(it, style = Type.caption, color = Palette.warning) }
         if (setFast != null && locked != null) {
             Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Symbol("bolt", size = 14.dp, tint = Palette.secondary)
                 Text(tr("Fast mode"), Modifier.weight(1f), style = Type.subheadline, color = Palette.secondary)
                 Text(tr(if (fast) "Fast" else "Standard"), style = Type.subheadline, color = Palette.secondary)

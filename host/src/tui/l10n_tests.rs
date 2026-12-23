@@ -250,11 +250,15 @@ fn host_schedule_sentences_match_their_catalog_templates() {
 /// The iPhone's menus cut what they say after three lines: about 80 columns under a row, and 70 over a list, where the
 /// font is larger.
 #[test]
-fn what_is_said_of_an_idle_chats_cache_is_translated_and_fits_the_iphones_menus() {
+fn what_the_compaction_menu_says_is_translated_and_fits_on_the_iphone() {
+    use crate::tui::view::{THRESHOLD_HELP, WARMING_HELP};
     let (reasons, costs) = crate::agent::idle_compaction::tests::everything_said();
+    let under_a_row = reasons.iter().map(String::as_str).chain([THRESHOLD_HELP, WARMING_HELP]).map(|s| (s, 80));
+    let over_a_list = costs.iter().map(|s| (s.as_str(), 70));
+    let sentences: Vec<_> = under_a_row.chain(over_a_list).collect();
     for language in ["en", "zh-Hans", "zh-Hant", "ja", "ko", "fr", "de", "es", "pt-BR", "ru", "it"] {
         let before = set_language(language);
-        for (english, room) in reasons.iter().map(|s| (s, 80)).chain(costs.iter().map(|s| (s, 70))) {
+        for &(english, room) in &sentences {
             let said = tr(english);
             assert!(language == "en" || matches!(said, Cow::Owned(_)), "{language}: no translation of \"{english}\"");
             let columns = said.width();

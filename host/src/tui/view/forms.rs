@@ -58,6 +58,14 @@ fn agent_switch_value(s: Option<AgentSwitch>) -> String {
     }
 }
 
+/// What *Summarize long chats*' choices do, as every client says it.
+pub(in crate::tui) const THRESHOLD_HELP: &str =
+    "Auto leaves it to the agent once the chat fills up. The others do it sooner.";
+
+/// What *Keep the cache warm* takes, as every client says it.
+pub(in crate::tui) const WARMING_HELP: &str =
+    "Recommended off. Keeping it warm takes extra requests, which use your plan.";
+
 /// What Compact while idle runs, under it: the agent's own command ("On · Codync runs Claude Code's own /compact"), a
 /// new session with a summary where it has none, Off, or that the user's agent settings decide it.
 fn idle_detail(s: Option<AgentSwitch>, via: Option<&str>, agent: &str) -> String {
@@ -213,9 +221,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             tr("Shows once the agent reports how full the chat is").into_owned()
         }
         Field::Compaction(scope) => {
-            let about = tr(
-                "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.",
-            );
+            let about = tr(THRESHOLD_HELP);
             // The threads' on another agent than the chat's take the three choices alone.
             let sizes = match f.sizes(scope) {
                 Some(s) => format!("{} {}K–{}K", tr("Or type a size in K:"), s.min / 1000, s.max / 1000),
@@ -230,9 +236,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             idle_detail(f.idle_compaction, f.idle_compaction_via.as_deref(), &saved)
         }
         Field::Idle(part) => super::idle::help(f.idle_choices()?, part, f.sizes(Scope::Chat)),
-        Field::CacheWarming => {
-            tr("Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.").into_owned()
-        }
+        Field::CacheWarming => tr(WARMING_HELP).into_owned(),
         Field::ThreadWorktrees => {
             tr("Threads that work at once in this repository each get their own branch.").into_owned()
         }

@@ -88,7 +88,7 @@ const SWITCHES = [
  *  Off; *Keep the cache warm* what it does. */
 export function switchDetail(s: CacheSwitch, tr: (text: string) => string): string {
   if (s.fromAgent) return tr(FROM_AGENT)
-  if (!s.via) return tr('Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.')
+  if (!s.via) return tr('Recommended off. Keeping it warm takes extra requests, which use your plan.')
   if (s.on !== true) return tr('Off')
   if (s.via.command === null) return tr('On · a new session with a summary')
   return fill(tr("On · Codync runs {agent}'s own {command}"), { agent: s.via.agent, command: s.via.command })
@@ -112,7 +112,7 @@ function switchRows(switches: CacheSwitches, sizes: CompactionSizes | null, cust
  *  runs, On or Off, or the agent's; its time and size while it is on). */
 export function compactionTooltip(choice: string, hasThreshold: boolean, switches: CacheSwitches, tr: (text: string) => string): string {
   const lines = [`${tr('Summarize long chats')}: ${choice}`]
-  if (hasThreshold) lines.push(tr('Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.'))
+  if (hasThreshold) lines.push(tr('Auto leaves it to the agent once the chat fills up. The others do it sooner.'))
   for (const { key, title } of SWITCHES) {
     const s = switches[key]
     if (!s) continue

@@ -131,7 +131,7 @@ struct CompactionPicker: View {
     }
 
     /// What the choices do.
-    private static let explanation = "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner."
+    private static let explanation = "Auto leaves it to the agent once the chat fills up. The others do it sooner."
 
     /// What the choices do; nothing where there are none (only the cache switches).
     private var hint: String { selection == nil ? "" : L10n.tr(Self.explanation) }

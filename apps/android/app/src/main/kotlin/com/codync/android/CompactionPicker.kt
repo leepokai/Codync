@@ -85,7 +85,7 @@ internal fun compactionControl(draft: BotDraft, bot: Bot?, agent: String, change
 }
 
 /** What the choices do. */
-private const val EXPLANATION = "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner."
+private const val EXPLANATION = "Auto leaves it to the agent once the chat fills up. The others do it sooner."
 
 /** A [CompactionText] in the app's language. */
 @Composable private fun shown(text: CompactionText): String = when {

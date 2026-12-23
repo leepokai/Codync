@@ -339,7 +339,7 @@ raises and still finds the project untouched, with the plan saved. Host e2e test
 (`host/tests/work_e2e.rs`) starts one with it on, its home outside the temporary folders, where a plan thread's write
 is refused and its plan saved. The `plan`, `turn` and `mcp` scenarios pass for Claude Code on macOS (Seatbelt) and
 Ubuntu 24.04 (Landlock, the Lima VM; 2026-12-14); Windows was checked by hand in the VM (below; [Windows
-testing](../guides/windows-testing.md#a-sandboxed-plan-thread)). Bubblewrap runs in CI's escape tests only: no local VM
+testing](../guides/windows-testing/sandbox.md#a-sandboxed-plan-thread)). Bubblewrap runs in CI's escape tests only: no local VM
 has a bubblewrap that AppArmor lets run.
 
 **Left for later**: Unix sockets

@@ -354,9 +354,7 @@ impl Bot {
         let s = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
         Some(Self {
             id: v["id"].as_str()?.to_owned(),
-            name: v["conversation"]["topic"]
-                .as_str()
-                .map_or_else(|| s("name"), |topic| format!("{topic} · {}", s("name"))),
+            name: s("name"),
             counterparts: v["conversation"]["counterparts"]
                 .as_object()
                 .into_iter()

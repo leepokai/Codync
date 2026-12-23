@@ -261,6 +261,12 @@ async fn a_devin_subagents_steps_end_with_it() {
     }
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     host.wait_for(&bot, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    common::eventually("the turn's end closes every step still open", Duration::from_secs(20), async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        let mut steps = history["entries"].as_array().unwrap().iter().filter(|e| e["kind"] == "tool");
+        steps.all(|e| e["data"]["status"] == "completed" || e["data"]["status"] == "failed")
+    })
+    .await;
 }
 
 #[tokio::test]

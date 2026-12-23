@@ -1,51 +1,6 @@
 import CodyncKit
 import SwiftUI
 
-/// "Full conversation": everything the agent did — narration, thinking, tool
-/// calls with output and diffs, plans — grouped by turn.
-public struct TraceView: View {
-    let botId: String
-
-    public init(botId: String) { self.botId = botId }
-    @Environment(BotStore.self) private var model
-
-    public var body: some View {
-        let all = model.chat(botId)
-        let turns = Dictionary(grouping: all, by: \.turn)
-            .sorted { $0.key < $1.key }
-        // The running turn's thoughts start unfolded.
-        let running = Entry.runningTurn(all, working: model.bots[botId]?.isWorking(in: botId) == true)
-        VStack(spacing: 0) {
-            ModalHeader("Full conversation")
-            ScrollView {
-            LazyVStack(alignment: .leading, spacing: 22) {
-                if turns.isEmpty {
-                    Text(L10n.tr("Nothing yet.")).foregroundStyle(Palette.tertiary)
-                }
-                ForEach(turns, id: \.key) { turn, entries in
-                    VStack(alignment: .leading, spacing: 8) {
-                        // A plain one-line turn header (CardSection's own title wraps).
-                        Text(entries.first { $0.kind == "user" }?.data.text ?? L10n.tr("Turn {turn}").replacingOccurrences(of: "{turn}", with: String(turn)))
-                            .lineLimit(1)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Palette.text)
-                            .padding(.leading, 4)
-                        CardSection {
-                            ForEach(Entry.nested(entries), id: \.entry.id) { TraceRow(entry: $0.entry, unfolded: turn == running).nested($0.depth) }
-                        }
-                    }
-                }
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .defaultScrollAnchor(.bottom)
-        }
-        .background(Palette.background)
-        .tracked(.screenViewed(.trace))
-    }
-}
-
 extension View {
     /// A step a subagent took, indented under the call that launched it. ponytail: one indent for any depth; Claude's
     /// subagents launch none of their own.
@@ -54,25 +9,18 @@ extension View {
     }
 }
 
-struct TraceRow: View {
+/// One step of the running turn, under the working indicator: thinking (unfolded, so its reasoning reads as it comes
+/// in), narration, a tool call or a plan (`Entry.isWorkingStep`).
+struct StepRow: View {
     let entry: Entry
-    @State private var expanded: Bool
-
-    /// The running turn's thoughts start unfolded, so its reasoning reads as it comes in.
-    init(entry: Entry, unfolded: Bool) {
-        self.entry = entry
-        _expanded = State(initialValue: unfolded)
-    }
+    @State private var expanded = true
 
     var body: some View {
         let d = entry.data
         switch entry.kind {
-        case "user":
-            Label { Text(d.text ?? "").foregroundStyle(Palette.text) } icon: { Image(systemName: "person.fill").foregroundStyle(Palette.secondary) }
-                .font(.subheadline)
         case "agent":
             VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.tr(d.final == true ? "Reply" : "Said")).font(.caption2.bold()).foregroundStyle(Palette.tertiary)
+                Text(L10n.tr("Said")).font(.caption2.bold()).foregroundStyle(Palette.tertiary)
                 MarkdownText(d.text ?? "")
             }
         case "thought":
@@ -98,17 +46,14 @@ struct TraceRow: View {
                     .font(.footnote)
                 }
             }
-        case "permission":
-            Label(Request.networkTitle(d) ?? ToolLabels.title(d) ?? d.title ?? "Approval", systemImage: "hand.raised")
-                .font(.subheadline)
-                .foregroundStyle(Palette.secondary)
         default:
-            Text(L10n.tr(d.text ?? "")).font(.footnote).foregroundStyle(Palette.tertiary)
+            EmptyView()
         }
     }
 }
 
-struct ToolRow: View {
+/// A tool call: its kind's symbol, title and outcome; parameters, diffs and output unfold.
+private struct ToolRow: View {
     let data: EntryData
     @State private var expanded = false
 

@@ -1,10 +1,10 @@
-//! Moving through panes, turns and messages, and answering permission cards.
+//! Moving through panes and messages, and answering permission cards.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
-use super::{After, App, Entry, Exchange, Focus, Item, Msg, TraceMode, Width, copy, group};
-use crate::analytics::reported::Reported;
+use super::{After, App, Entry, Focus, Item, Lead, Msg, Width, copy, group};
+use crate::analytics::reported::{ConversationFrom, Reported};
 
 impl App {
     /// `bot`'s chat on screen with the keys, at its newest message, `pick` picked (an entry's id).
@@ -26,23 +26,57 @@ impl App {
         self.came_from = from;
     }
 
-    /// The conversation a capsule leads to, at the message it is about where that is loaded.
-    pub(in crate::tui) fn open_exchange(&mut self, to: &Exchange) {
-        self.open_conversation(&to.conversation);
-        if self.selected.as_ref() == Some(&to.conversation)
-            && let Some(anchor) = &to.anchor
-            && self.lane(&to.conversation).iter().any(|e| &e.id == anchor)
-        {
-            self.pick = Some(anchor.clone());
+    /// `↵` on a capsule of the chat on screen, or a click on it; `entry`: one of its run.
+    pub(in crate::tui) fn open_capsule(&mut self, entry: &str) {
+        let Some(bot) = self.selected.clone() else { return };
+        let lead = group(&self.chat(&bot), super::super::routine_runs::shown()).iter().find_map(|item| match item {
+            Item::Conversation(run) if run.iter().any(|e| e.id == entry) => Lead::of(run),
+            _ => None,
+        });
+        if let Some(lead) = lead {
+            self.follow(lead);
         }
     }
 
-    /// Where the capsule that holds the row `row` of `bot`'s chat leads.
-    fn exchange_at(&self, bot: &str, row: &str) -> Option<Exchange> {
-        group(&self.chat(bot), super::super::routine_runs::shown()).iter().find_map(|item| match item {
-            Item::Conversation(run) if run.iter().any(|e| e.id == row) => Exchange::of(run),
-            _ => None,
-        })
+    /// Whether the conversation `lead` leads to is here to open.
+    pub(in crate::tui) fn leads_away(&self, lead: &Lead) -> bool {
+        lead.conversation.as_ref().is_some_and(|id| self.bots.contains_key(id))
+    }
+
+    /// Opens the conversation a capsule leads to, at the message it names. With none to open, what it settled on shows
+    /// under the capsule, or folds again.
+    pub(in crate::tui) fn follow(&mut self, lead: Lead) {
+        let found = self.leads_away(&lead);
+        if !found && (!lead.concluded || self.open_cards.remove(&lead.entry)) {
+            return;
+        }
+        self.track(Reported::ConversationOpened { from: ConversationFrom::Row, found, concluded: lead.concluded });
+        if let Some(id) = lead.conversation.clone().filter(|_| found) {
+            self.open_conversation(&id);
+            self.led_to = Some(lead);
+            self.reveal_led_to();
+        } else {
+            self.open_cards.insert(lead.entry);
+        }
+    }
+
+    /// Picks the message the capsule just opened leads to, what it settled on whole, once the older messages it may be
+    /// among are loaded.
+    pub(super) fn reveal_led_to(&mut self) {
+        let Some(lead) = self.led_to.take() else { return };
+        let (Some(chat), Some(anchor)) = (&lead.conversation, &lead.anchor) else { return };
+        if self.selected.as_ref() != Some(chat) {
+            return;
+        }
+        if self.lane(chat).iter().any(|e| &e.id == anchor) {
+            if lead.concluded {
+                self.open_cards.insert(anchor.clone());
+            }
+            self.pick = lead.anchor;
+        } else if !self.history_complete(chat) {
+            self.led_to = Some(lead);
+            self.load_history();
+        }
     }
 
     /// Back to the chat the conversation on screen was opened from, if it was.
@@ -98,9 +132,6 @@ impl App {
             self.typing = true;
             self.chat_page = true;
             self.focus = Focus::Chat;
-            if self.trace == TraceMode::Full {
-                self.trace = TraceMode::Off;
-            }
         }
     }
 
@@ -109,57 +140,13 @@ impl App {
             Focus::Roster => self.move_bot(d),
             Focus::Chat if self.width == Width::Narrow && !self.chat_page => self.move_bot(d),
             Focus::Chat => self.scroll_chat(-d),
-            Focus::Trace => self.scroll_trace(d),
         }
     }
 
-    pub(super) fn scroll_focused(&mut self, up: isize) {
-        if self.focus == Focus::Trace {
-            self.scroll_trace(-up);
-        } else {
-            self.scroll_chat(up);
-        }
-    }
-
-    fn panes(&self) -> Vec<Focus> {
-        let mut p = vec![];
+    /// The roster or the chat takes the keys; a narrow window shows one at a time.
+    pub(super) fn focus_pane(&mut self, pane: Focus) {
         if self.width != Width::Narrow {
-            p.push(Focus::Roster);
-        }
-        if self.trace != TraceMode::Full {
-            p.push(Focus::Chat);
-        }
-        if self.trace != TraceMode::Off {
-            p.push(Focus::Trace);
-        }
-        p
-    }
-
-    pub(super) fn cycle_focus(&mut self, back: bool) {
-        let p = self.panes();
-        let i = p.iter().position(|f| *f == self.focus).unwrap_or(0);
-        let n = p.len();
-        self.focus = p[if back { (i + n - 1) % n } else { (i + 1) % n }];
-    }
-
-    pub(super) fn focus_side(&mut self, d: isize) {
-        let p = self.panes();
-        let i = p.iter().position(|f| *f == self.focus).unwrap_or(0);
-        let j = i.saturating_add_signed(d).min(p.len() - 1);
-        self.focus = p[j];
-    }
-
-    pub(super) fn step_turn(&mut self, d: isize) {
-        let Some(id) = self.selected.clone() else { return };
-        let turns = self.lane_turns(&id);
-        let Some(&latest) = turns.last() else { return };
-        let at = self.trace_turn.and_then(|t| turns.iter().position(|x| *x == t)).unwrap_or(turns.len() - 1);
-        let next = turns[at.saturating_add_signed(d).min(turns.len() - 1)];
-        self.trace_turn = if next == latest { None } else { Some(next) };
-        self.trace_scroll = 0;
-        if self.trace == TraceMode::Off {
-            self.trace =
-                if matches!(self.width, Width::Narrow | Width::Mid) { TraceMode::Full } else { TraceMode::Pane };
+            self.focus = pane;
         }
     }
 
@@ -245,6 +232,28 @@ impl App {
         self.pick = Some(picks[i].0.clone());
     }
 
+    /// Whether a row that folds shows all it has: its text, and the conclusions on it.
+    pub(in crate::tui) fn shows_all(&self, e: &Entry) -> bool {
+        (!e.folds_text() || self.unfolded.contains(&e.id)) && (!e.folds_card() || self.open_cards.contains(&e.id))
+    }
+
+    /// `o` on a row of `bot`'s chat: what is still folded shows, else it folds again.
+    fn toggle_text(&mut self, bot: &str, e: Entry) {
+        // On screen from its start, however long it is now.
+        self.pick_drawn = None;
+        if self.shows_all(&e) {
+            self.unfolded.remove(&e.id);
+            self.open_cards.remove(&e.id);
+            return;
+        }
+        // A call's own messages, which the loaded chat may not reach back to.
+        if let Some(call) = e.call().filter(|c| e.kind == super::Kind::Notice && !self.call_entries.contains_key(*c)) {
+            self.fetch_call(bot, call);
+        }
+        self.open_cards.insert(e.id.clone());
+        self.unfolded.insert(e.id);
+    }
+
     /// Keys while a message is picked. Returns whether the key was used.
     pub(super) fn pick_key(&mut self, k: KeyEvent) -> bool {
         let Some(id) = self.selected.clone() else { return false };
@@ -268,13 +277,15 @@ impl App {
                     self.open_sandbox(&id, &e);
                 }
             }
-            KeyCode::Enter if picked.as_ref().and_then(Entry::conversation).is_some() => {
-                if let Some(to) = picked.as_ref().and_then(|e| self.exchange_at(&id, &e.id)) {
-                    self.open_exchange(&to);
+            KeyCode::Enter if picked.as_ref().is_some_and(Entry::capsule) => {
+                if let Some(e) = picked {
+                    self.open_capsule(&e.id);
                 }
             }
-            // `o`: the thread that asked (`↵` replies, as on any message).
-            KeyCode::Char('o') if picked.as_ref().and_then(Entry::asking_thread).is_some() => {
+            // `o`: the thread that asked (`↵` replies, as on any message); `O` too, where `o` unfolds the message.
+            KeyCode::Char(key @ ('o' | 'O'))
+                if picked.as_ref().is_some_and(|e| e.asking_thread().is_some() && (key == 'O' || !e.unfolds())) =>
+            {
                 if let Some((bot, task)) = picked.as_ref().and_then(Entry::asking_thread) {
                     self.open_thread_ask(bot, task);
                 }
@@ -293,16 +304,8 @@ impl App {
                 }
             }
             KeyCode::Char('o') if picked.as_ref().is_some_and(Entry::unfolds) => {
-                if let Some(e) = picked
-                    && !self.unfolded.remove(&e.id)
-                {
-                    // A call's own messages, which the loaded chat may not reach back to.
-                    if let Some(call) =
-                        e.call().filter(|c| e.kind == super::Kind::Notice && !self.call_entries.contains_key(*c))
-                    {
-                        self.fetch_call(&id, call);
-                    }
-                    self.unfolded.insert(e.id);
+                if let Some(e) = picked {
+                    self.toggle_text(&id, e);
                 }
             }
             KeyCode::Char('e') if picked.as_ref().is_some_and(|e| e.data["handoff"]["status"] == "draft") => {
@@ -448,6 +451,129 @@ mod tests {
         assert!(matches!(app.overlays.last(), Some(super::super::Overlay::Thread(s)) if s.task == "p"));
     }
 
+    /// Egan's chat with the capsule of a conversation that settled, and the conversation's page `c` with the message
+    /// whose card has what it settled on; `c`'s older messages aren't loaded unless `loaded`.
+    fn settled(app: &mut super::App, loaded: bool) {
+        for (id, more) in [
+            ("a", json!({"name": "Egan"})),
+            ("c", json!({"name": "Egan ⇄ Owen", "kind": "group", "members": ["a"], "conversation": {}})),
+        ] {
+            let mut bot = more;
+            bot["id"] = id.into();
+            app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
+        }
+        let entry = |bot: &str, id: &str, seq: i64, kind: &str, data: serde_json::Value| {
+            let entry = json!({"id": id, "botId": bot, "seq": seq, "kind": kind, "turn": seq, "data": data});
+            Msg::Event(json!({"type": "entry", "entry": entry}))
+        };
+        app.on_msg(entry(
+            "a",
+            "asked",
+            1,
+            "notice",
+            json!({"text": "Messaged Owen", "conversationAnchor": "c-1",
+            "conversation": {"id": "c", "name": "Owen", "status": "completed"}}),
+        ));
+        app.on_msg(entry(
+            "a",
+            "settled",
+            2,
+            "notice",
+            json!({"text": "Settled with Owen: Yes.",
+            "conversationAnchor": "c-2", "conclusion": {"conversation": "c", "from": "Owen", "text": "Yes."}}),
+        ));
+        let long = json!({"text": "Yes.", "final": true, "author": "b", "foldable": true,
+            "reports": [{"home": "a", "to": "Egan", "text": "Yes.", "through": 2, "foldable": true}]});
+        if loaded {
+            app.on_msg(entry("c", "c-1", 1, "agent", json!({"text": "Ready?", "final": true, "author": "a"})));
+            app.on_msg(entry("c", "c-2", 2, "agent", long));
+        }
+        app.on_msg(entry("c", "c-9", 9, "agent", json!({"text": "Bye.", "final": true, "author": "a"})));
+        app.show_chat("a", None);
+    }
+
+    #[tokio::test]
+    async fn a_settled_capsule_opens_at_its_conclusion_with_that_card_whole() {
+        let mut app = test_app();
+        settled(&mut app, true);
+        app.step_pick(-1);
+        assert_eq!(app.pick.as_deref(), Some("asked"), "one capsule for its whole run");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let opened = |app: &super::App| {
+            let folded = (app.open_cards.contains("c-2"), app.unfolded.contains("c-2"));
+            (app.selected.clone(), app.pick.clone(), folded)
+        };
+        let there = (Some("c".to_owned()), Some("c-2".to_owned()), (true, false));
+        assert_eq!(opened(&app), there, "where it settled, not where it began");
+
+        // `o` shows the message above it too, then folds both.
+        app.on_key(KeyEvent::from(KeyCode::Char('o')));
+        assert_eq!(opened(&app).2, (true, true));
+        app.on_key(KeyEvent::from(KeyCode::Char('o')));
+        assert_eq!(opened(&app).2, (false, false));
+    }
+
+    #[tokio::test]
+    async fn a_conclusion_among_older_messages_is_picked_once_they_load() {
+        let mut app = test_app();
+        settled(&mut app, false);
+        app.open_capsule("asked");
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), None));
+        assert!(app.history_busy.contains("c"), "it asks for them");
+        let older = json!({"id": "c-2", "botId": "c", "seq": 2, "kind": "agent", "turn": 2, "data": {"text": "Yes.",
+            "final": true}});
+        app.on_msg(Msg::Reply(super::After::History("c".into()), Ok(json!({"entries": [older]}))));
+        assert_eq!(app.pick.as_deref(), Some("c-2"));
+        assert!(app.open_cards.contains("c-2") && app.led_to.is_none());
+
+        // Gone elsewhere before they came: that chat stays as it is.
+        let mut app = test_app();
+        settled(&mut app, false);
+        app.open_capsule("asked");
+        app.show_chat("a", None);
+        app.on_msg(Msg::Reply(super::After::History("c".into()), Ok(json!({"entries": []}))));
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("a"), None));
+    }
+
+    #[tokio::test]
+    async fn with_no_conversation_to_open_a_conclusion_opens_in_place_and_folds_again() {
+        let mut app = test_app();
+        settled(&mut app, true);
+        app.bots.remove("c");
+        app.step_pick(-1);
+        for shown in [true, false, true] {
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            assert_eq!(app.selected.as_deref(), Some("a"), "still here");
+            assert_eq!(app.open_cards.contains("asked"), shown);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_long_message_a_thread_wrote_unfolds_with_o_and_opens_the_thread_with_a_capital() {
+        let mut app = test_app();
+        settled(&mut app, true);
+        let work = json!([{"id": "t", "title": "Fix login", "status": "working", "thread": "thread-t"}]);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "Egan", "work": work}})));
+        let said = |id: &str, seq: i64, foldable: bool| {
+            json!({"type": "entry", "entry": {"id": id, "botId": "c", "seq": seq, "kind": "agent", "turn": seq, "data": {
+                "text": "Yes.", "final": true, "foldable": foldable,
+                "fromThread": {"taskId": "t", "botId": "a", "title": "Fix login"}}}})
+        };
+        app.on_msg(Msg::Event(said("long", 20, true)));
+        app.on_msg(Msg::Event(said("short", 21, false)));
+        let thread =
+            |app: &super::App| matches!(app.overlays.last(), Some(super::super::Overlay::Thread(s)) if s.task == "t");
+        app.show_chat("c", Some("long".into()));
+        app.on_key(KeyEvent::from(KeyCode::Char('o')));
+        assert!(app.unfolded.contains("long") && !thread(&app));
+        app.on_key(KeyEvent::from(KeyCode::Char('O')));
+        assert!(thread(&app));
+        app.overlays.clear();
+        app.show_chat("c", Some("short".into()));
+        app.on_key(KeyEvent::from(KeyCode::Char('o')));
+        assert!(thread(&app), "nothing to unfold: the same key as before");
+    }
+
     #[tokio::test]
     async fn a_chats_capsule_opens_at_the_first_message_its_rows_name_by_key_and_by_click() {
         let mut app = test_app();
@@ -475,17 +601,20 @@ mod tests {
         app.on_key(KeyEvent::from(KeyCode::Enter));
         assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("report")));
 
+        // A click on it as drawn does the same as the key.
         app.show_chat("a", None);
+        app.open_cards.clear();
         let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("terminal");
         terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the chat");
-        let capsule = app.hits.clicks.iter().find(|(_, hit)| matches!(hit, Click::Conversation(_))).expect("it").0;
+        let capsule = app.hits.clicks.iter().find(|(_, hit)| matches!(hit, Click::Capsule(_))).expect("it").0;
         app.on_mouse(MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: capsule.x,
             row: capsule.y,
             modifiers: KeyModifiers::NONE,
         });
-        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("report")), "a click too");
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("report")));
+        assert!(app.open_cards.contains("report"), "with its card whole");
     }
 
     #[tokio::test]

@@ -237,24 +237,6 @@ internal fun AppState.authorName(id: String?, fallback: String? = null): String 
     }
 }
 
-@Composable private fun RoundReports(entry: Entry) {
-    (entry.data["reports"] as? JsonArray)?.forEach { item ->
-        val report = item as? JsonObject ?: return@forEach
-        val target = report.text("to") ?: return@forEach
-        val body = report.text("text") ?: return@forEach
-        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(Palette.field, RoundedRectangle(18.dp)).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Symbol("checkmark.circle", size = 16.dp, tint = Palette.text)
-                Text(if (report.text("delivery") == "history") "${tr("Conclusion")} · $target · ${tr("History only")}" else "${tr("Conclusion")} → $target", Modifier.weight(1f, fill = false), style = Type.subheadline.medium, color = Palette.text)
-                ConversationLevel.of(report.text("level"))?.let { ConversationLevelMark(it) }
-            }
-            if (body.trim() == entry.text.trim()) Text("↑ ${tr("Same as the message above")}", style = Type.footnote, color = Palette.secondary)
-            else SelectionContainer { Text(body, style = Type.body, color = Palette.text) }
-        }
-    }
-}
-
 internal val Entry.reactions: List<String> get() = (data["reactions"] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty()
 
 internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.jsonArray?.map { WireJson.decodeFromJsonElement<Attachment>(it) }.orEmpty()
@@ -681,7 +663,7 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
     }
     Column(Modifier.padding(top = 12.dp).heightIn(max = 280.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (steps.isEmpty()) Text(tr("Nothing yet."), style = Type.body, color = Palette.tertiary)
-        for ((entry, depth) in nestedSteps(steps)) key(entry.id) { Box(Modifier.nested(depth)) { TraceRow(entry, unfolded = true) } }
+        for ((entry, depth) in nestedSteps(steps)) key(entry.id) { Box(Modifier.nested(depth)) { StepRow(entry) } }
     }
 }
 

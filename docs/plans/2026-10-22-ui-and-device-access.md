@@ -8,7 +8,7 @@ list unless the user explicitly cancels an earlier request.
 ## 1. Thinking bubble and inline preview — completed
 
 - [x] Smooth Electron thinking bubble entrance and exit, including its occupied space.
-- [x] Make the disclosure arrow show simple thinking text inline instead of Full conversation.
+- [x] Make the disclosure arrow show simple thinking text inline.
 - [x] Preserve Starting agent, activity labels, waiting states and elapsed time.
 - [x] Preserve existing iOS message insertion/removal and scrolling animations.
 - [x] Fix iOS preview collapse overlapping the status bubble: opacity transition and clipping.

@@ -138,7 +138,8 @@ only as it stops, so the next host takes the agent over however this one ended:
   its turn the old way if it is marked. A prompt going out clears the row first and writes it back with the prompt's id
   once sent. A Stop unmarks the turn and deletes the row before the cancel goes out, so a stopped turn never comes back
   after a crash.
-- When the agent goes (stopped, restarted, exited) the row is deleted.
+- When the agent goes (stopped, restarted, exited) the row is deleted; as the host stops, before the agent's conversation
+  hears that the turn failed (`Actor::shut_down`), since a row there says that the next host goes on with that turn.
 - A host update reads it too: it waits only for a turn, or a thread whose task waits between turns, with no row, which
   the restart would cut off ([what an update waits for](../guides/updates.md#what-an-update-waits-for)).
 
@@ -162,7 +163,8 @@ start too. A plan thread idle while its task still works (on a background subage
 turn to resume: its task ends as cut off by the restart (`work::pick_up`), as any thread's whose agent stopped.
 
 - **Local conversation turns** (`agent/bot/side_turn.rs`): a local `send_message` to `bot:<id>` request or reply keeps its delivery,
-  conversation, hops, read position, start and hold in the actor row only. A host starts these side actors by id,
+  conversation, hops, read position, start, hold and the reply's words in the actor row only. A stopping host that leaves
+  a reply's turn running hands that reply to nobody else: the turn's end does. A host starts these side actors by id,
   then `team::restart` restores the requests they took and skips replies they already read. Only then can a side
   replay agent output. Its rule and floor must still give it the same hold. Otherwise the agent stops before
   the request fails or an undelivered reply goes back to the queue. No ordinary chat resume prompt goes to a side.

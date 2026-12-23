@@ -161,6 +161,6 @@ export const manualBehind = (src) => {
   if (!docs.length) return []
   return [
     ...docs.map(({ file, sections, manual }) => `${file}${inSections(sections)}: read ${manual.map(manualFile).join(', ')}`),
-    ...(src.description === undefined ? [] : ['and the description has no line "Manual: N/A: <why>" with a reason on it (N/A or one word is none)']),
+    ...(src.description === undefined ? [] : ['and the description has no line "Manual: N/A: <why>" with a reason on it (N/A, one word or the <why> as it stands is none)']),
   ]
 }

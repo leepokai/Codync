@@ -104,6 +104,7 @@ private struct ConversationCollection: UIViewRepresentable {
         /// snapshot snaps the pull back.
         private var pulled: CGFloat = 0
         private var refreshing = false
+        private lazy var stutter = ScrollStutterWatch { [weak self] in self?.parent?.rows.last?.isStatus == true }
 
         func makeView() -> ConversationCollectionView {
             let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(80))
@@ -254,6 +255,7 @@ private struct ConversationCollection: UIViewRepresentable {
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             view.beginDragging()
+            stutter.begin(scrollView)
             lastOffset = scrollView.contentOffset.y
         }
 

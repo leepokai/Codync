@@ -335,3 +335,19 @@ import Testing
     let event = AnalyticsEvent.signInFailed(.apple, reason: .error, cause: .refused)
     #expect(String(decoding: try encoder.encode(event.properties), as: UTF8.self) == #"{"cause":"refused","provider":"apple","reason":"error"}"#)
 }
+
+@Test func onlyAScrollLateMoreThanTheEyeForgivesCountsAsAStutter() throws {
+    typealias Stutter = AnalyticsEvent.ScrollStutter
+    #expect(Stutter(late: 0.5, of: 0.9) == nil, "too short to say")
+    #expect(Stutter(late: 0.01, of: 2) == nil)
+    #expect(Stutter(late: 0.04, of: 2) == .over10)
+    #expect(Stutter(late: 0.2, of: 2) == .over50)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    let stuttered = AnalyticsEvent.chatScrollStuttered(.over10, working: true)
+    #expect(stuttered.name == "chat_scroll_stuttered")
+    #expect(String(decoding: try encoder.encode(stuttered.properties), as: UTF8.self) == #"{"late":"over_10","working":true}"#)
+    let moved = AnalyticsEvent.chatPictureMoved(.unknown)
+    #expect(moved.name == "chat_picture_moved")
+    #expect(String(decoding: try encoder.encode(moved.properties), as: UTF8.self) == #"{"size":"unknown"}"#)
+}

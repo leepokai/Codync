@@ -227,4 +227,15 @@ class AnalyticsTest {
         assertEquals(null, AnalyticsEvent.RosterReadSlow.of(null, 3_000))
         assertEquals(null, AnalyticsEvent.RosterReadSlow.of(IOException("The event subscription ended."), 30_000))
     }
+
+    @Test fun `only a scroll late more than the eye forgives counts as a stutter`() {
+        val second = 1_000_000_000L
+        assertEquals(null, ScrollStutter.of(second / 2, second - 1))
+        assertEquals(null, ScrollStutter.of(second / 100, 2 * second))
+        assertEquals(ScrollStutter.Over10, ScrollStutter.of(second / 25, 2 * second))
+        assertEquals(ScrollStutter.Over50, ScrollStutter.of(second / 5, 2 * second))
+        assertEquals(0, ScrollStutter.late(second / 60))
+        assertEquals("""{"late":"over_10","working":true}""", JsonObject(AnalyticsEvent.ChatScrollStuttered(ScrollStutter.Over10, true).properties).toString())
+        assertEquals("""{"size":"unknown"}""", JsonObject(AnalyticsEvent.ChatPictureMoved(wrong = false).properties).toString())
+    }
 }

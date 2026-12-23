@@ -56,21 +56,6 @@
 .permission-card-title {
   overflow-wrap: anywhere;
 }
-/* The approval card, in the choice card's form: the question, where it runs with Details, the request, the answers. */
-/* The request, quoted in a well under the question, as the choice card's question is never boxed. */
-.approval-card .permission-card-title.selectable {
-  margin-top: var(--space-4);
-  padding: var(--space-8) var(--space-10);
-  line-height: 1.45;
-  border-radius: var(--radius-s);
-  background: var(--field);
-}
-.approval-card-meta {
-  min-width: 0;
-}
-.approval-card .permission-card-title {
-  overflow-wrap: anywhere;
-}
 /* A request's arguments: name and value per row, the names in one column. */
 .param-rows {
   display: grid;
@@ -89,20 +74,6 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.approval-card-details {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-6));
-  padding: var(--space-4) var(--space-6);
-  border-radius: var(--radius-xs);
-  transition: background-color var(--hover);
-}
-.approval-card-details:hover {
-  background: var(--field);
-}
-.approval-card-details:focus:not(:focus-visible),
 .request-line:focus:not(:focus-visible) {
   outline: none;
 }
@@ -167,30 +138,37 @@ button.decision-option:hover:not(:disabled),
   font-size: var(--text-body);
 }
 
-.code-box {
-  background: var(--code-background);
+/* A request or an output, whole: past its height it scrolls, and a line under it says so (no scroll bars show). */
+.whole-box {
+  min-width: 0;
+  background: var(--field);
   border-radius: var(--radius-s);
-  overflow: auto;
-  max-height: 240px;
 }
-.code-box.diff-box {
-  max-height: 260px;
+.whole-box-scroll {
+  max-height: 320px;
+  padding: var(--space-8) var(--space-10);
+  overflow-y: auto;
+  border-radius: inherit;
+}
+.whole-box-more {
+  padding: var(--space-6) var(--space-10);
 }
 .code-box-text {
   margin: 0;
-  padding: var(--space-8);
   font-family: var(--mono);
-  font-size: var(--md-code);
+  font-size: var(--text-caption);
+  line-height: 1.45;
   color: var(--text);
-  width: max-content;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .diff-header {
   font-family: var(--mono);
   font-size: var(--text-caption);
   color: var(--secondary);
 }
-.diff-line {
-  white-space: pre;
+.diff-path {
+  overflow-wrap: anywhere;
 }
 
 /* Under a message a thread put in the chat (ThreadLine): which task it comes from. */

@@ -22,6 +22,9 @@ class ToolLabelsTest {
         assertEquals(listOf("title" to "Fix login", "draft" to "true", "labels" to "[\"a\",\"b\"]", "token" to "••••"), d.toolParams)
         assertNull(data("""{"input":{}}""").toolParams)
         assertNull(data("{}").toolParams)
+        // An approval card's whole arguments, and none when its command says it all.
+        assertEquals(listOf("body" to "all of it"), data("""{"input":{"body":"cut…"},"arguments":{"body":"all of it"}}""").toolParams)
+        assertNull(data("""{"input":{"command":"ls"},"arguments":{}}""").toolParams)
     }
 
     @Test fun symbolsFollowTheAppsFeatures() {

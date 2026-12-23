@@ -427,19 +427,14 @@ mod tests {
 
     #[test]
     fn a_deleted_bots_ended_runs_have_nothing_left_to_report() {
+        use super::super::report::tests::untold;
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let routines = Routines::default();
         let routine = super::super::tests::routine();
         let other = Routine { id: "other".into(), bot_id: "other".into(), ..routine.clone() };
-        let ended = |routine: &Routine| {
-            let mut run = new_run(routine, Value::Null, None);
-            run.status = Status::Failed;
-            run.report_pending = true;
-            run
-        };
         routines
             .change(&store, |s| {
-                s.runs.extend([ended(&routine), ended(&other), new_run(&routine, Value::Null, None)]);
+                s.runs.extend([untold(&routine), untold(&other), new_run(&routine, Value::Null, None)]);
                 s.routines.extend([routine, other]);
                 Ok(())
             })

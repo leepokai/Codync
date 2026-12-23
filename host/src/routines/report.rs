@@ -63,9 +63,8 @@ impl Routines {
         for run in pending {
             let Err(error) = self.report(hub, &run) else { continue };
             if !self.failing.locked().contains(&run.id) {
-                let cause = crate::analytics::errors::cause(&error);
                 tracing::error!(run = run.id, error = format!("{error:#}"), "couldn't report a run yet; trying again");
-                capture_failure(hub, cause);
+                capture_failure(hub, crate::analytics::errors::cause(&error));
             }
             failing.insert(run.id);
         }
@@ -74,7 +73,7 @@ impl Routines {
 
     /// The notice's stable ID deduplicates a crash after `SQLite` inserted it but before the run is settled.
     fn report(&self, hub: &Hub, run: &Run) -> Result<()> {
-        let Some(bot) = hub.store.bot(&run.bot_id)?.filter(|b| !b.deleted) else {
+        let Some(bot) = hub.store.bot(&run.bot_id)?.filter(|b| !b.deleted).map(|b| b.config) else {
             self.settle_run(&hub.store, &run.id)?;
             left_for_a_deleted_chat(hub);
             return Ok(());
@@ -92,8 +91,7 @@ impl Routines {
         };
         self.settle_run(&hub.store, &run.id)?;
         if let Some((text, kind)) = alert {
-            let bot = &bot.config;
-            crate::remote::push::notify(hub, bot, None, &bot.name, &text, kind, AlertSource::Routine, None);
+            crate::remote::push::notify(hub, &bot, None, &bot.name, &text, kind, AlertSource::Routine, None);
         }
         Ok(())
     }
@@ -120,11 +118,19 @@ fn capture_failure(hub: &Hub, error: &'static str) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::{Routine, new_run, tests::routine};
     use super::*;
     use crate::chat::calls::context::tests::bot;
     use crate::remote::identity::Identity;
+
+    /// A run of `routine` that failed, its outcome still to be told.
+    pub(in crate::routines) fn untold(routine: &Routine) -> Run {
+        let mut run = new_run(routine, json!(null), None);
+        run.status = Status::Failed;
+        run.report_pending = true;
+        run
+    }
 
     /// A hub with the bots `ids`, each owed the notice of a failed run named after it, and a second connection to its
     /// database.
@@ -138,11 +144,8 @@ mod tests {
             hub.store.save_bot(&bot(id, id, "/tmp")).unwrap();
         }
         let runs = ids.iter().map(|id| {
-            let mut run = new_run(&Routine { bot_id: (*id).into(), ..routine() }, json!(null), None);
-            run.id = (*id).into();
-            run.status = Status::Failed;
-            run.report_pending = true;
-            run
+            let run = untold(&Routine { bot_id: (*id).into(), ..routine() });
+            Run { id: (*id).into(), ..run }
         });
         hub.routines.state.locked().runs.extend(runs);
         (hub, db)
@@ -167,9 +170,7 @@ mod tests {
     fn a_run_of_a_deleted_or_missing_chat_is_settled_and_the_next_one_told() {
         let (hub, _db) = owing(&["deleted", "live"]);
         hub.store.delete_bot("deleted").unwrap();
-        let mut purged = hub.routines.state.locked().runs[0].clone();
-        purged.id = "purged".into();
-        purged.bot_id = "purged".into();
+        let purged = Run { id: "purged".into(), ..untold(&Routine { bot_id: "purged".into(), ..routine() }) };
         hub.routines.state.locked().runs.insert(0, purged);
 
         hub.routines.publish(&hub);

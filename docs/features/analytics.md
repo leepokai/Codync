@@ -233,7 +233,7 @@ that only needs the user to sign in or install the agent reports `needs_setup` a
 older hosts still report it as `failed` with `error` `sign_in`/`not_installed`. Error
 tracking's own issue alerts (new, reopened, spiking) need a Slack or Discord destination.
 
-Errors traced to a root cause are written up in [investigations](../README.md#investigations);
+Errors traced to a root cause are written up in [investigations](../investigations/README.md);
 ways to record more detail are proposed in [error tracking detail](../plans/error-tracking-detail.md).
 
 ## Metrics

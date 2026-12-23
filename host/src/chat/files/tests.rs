@@ -53,7 +53,7 @@ fn a_shared_picture_carries_its_size_and_another_file_none() {
     // As an older host stored it.
     let old: SharedFile =
         serde_json::from_value(serde_json::json!({"id": "f", "name": "a.png", "size": 1, "sha256": ""})).unwrap();
-    assert_eq!(old.pixels, None);
+    assert!(serde_json::to_value(&old).unwrap().get("width").is_none());
 }
 
 #[test]

@@ -71,6 +71,9 @@ const closing = (text, open) => {
  * `stdin`, the body of its heredoc, and `piped`, the command before its `|`.
  */
 export const parse = (text, syntax) => {
+  const checkExpansion = (i) => {
+    if (syntax && text.startsWith('${(f)', i)) syntax.zsh = true
+  }
   const commands = []
   let words = []
   let word = null
@@ -109,7 +112,7 @@ export const parse = (text, syntax) => {
   let i = 0
   while (i < text.length) {
     const c = text[i]
-    if (syntax && text.startsWith('${(f)', i)) syntax.zsh = true
+    if (c === '$') checkExpansion(i)
     if (c === '\\') {
       // Before a newline it only continues the line.
       if (text[i + 1] !== '\n') add(text[i + 1] ?? '')
@@ -125,7 +128,7 @@ export const parse = (text, syntax) => {
       add('')
       i++
       while (i < text.length && text[i] !== '"') {
-        if (syntax && text.startsWith('${(f)', i)) syntax.zsh = true
+        if (text[i] === '$') checkExpansion(i)
         if (text[i] === '\\' && i + 1 < text.length) {
           add(text[i + 1])
           i += 2
@@ -516,6 +519,7 @@ export const holdsTooLong = (command, { background = false, timeout } = {}) => {
 }
 
 const desktopStop = (command) => {
+  if (!/codync/i.test(command)) return null
   for (const { name, args } of programs(command)) {
     if (name !== 'pkill' && name !== 'killall' && !(name === 'pgrep' && /\bkill\b/.test(command))) continue
     for (const arg of args) {

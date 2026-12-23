@@ -4,12 +4,13 @@
 Env: REPO, NUMBER, HEAD (the reviewed commit), REVIEWER (the account and model that reviewed), RESULT
 ({"findings": [{path, line, severity, trigger, body}]}), FIRST ("true" when no earlier review of this pull request was
 posted), UNUSABLE (why no account could review, when none could), GH_TOKEN.
-The first review posts each P1 and pre-existing bug as a review thread (tools/pr-gate.py holds the merge until it is
+The first review posts each P1, P2 and pre-existing bug as a review thread (tools/pr-gate.py holds the merge until it is
 answered): on its line, else on its file, else on the change's first file; and at most NITS nits, listed in the review
 that marks HEAD as reviewed (where the next run starts from), which holds no merge. A later review posts P1s only: each
-push's review adding new nits kept a pull request from ever settling.
+push's review adding new findings below that kept a pull request from ever settling.
 """
 
+import collections
 import json
 import os
 import re
@@ -20,12 +21,14 @@ THREAD = "<!-- claude-review -->"
 REVIEWED = "<!-- claude-review sha={} -->"
 # The pull request is public: an answer that carries something shaped like a credential is never posted.
 SECRET = re.compile(r"sk-ant-|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_")
-# The severities, worst first.
-RANK = ("P1", "pre_existing", "nit")
-# The badge of each severity posted as a thread, in the form tools/pr-gate.py reads off a thread's first bytes: P1 must
-# end `Fixed in <sha>` or `False positive:`; a pre-existing bug (not this change's) needs a reply and a resolved thread.
+# The badge of each severity posted as a thread, worst first (REVIEW.md says what each means), in the form
+# tools/pr-gate.py reads off a thread's first bytes: P1 must end `Fixed in <sha>` or `False positive:`; a P2 needs a
+# reply, the fix or why not, and a resolved thread. So does a pre-existing bug, which has the P2 badge too: its label
+# tells a reader that it isn't this change's.
 BADGE = "**<sub><sub>![{0} Badge](https://img.shields.io/badge/{0}-{1}?style=flat)</sub></sub>**  "
-SEVERITY = {"P1": ("P1", "orange", ""), "pre_existing": ("P2", "yellow", "Pre-existing, not caused by this change. ")}
+SEVERITY = {"P1": ("P1", "orange", ""), "P2": ("P2", "yellow", ""),
+            "pre_existing": ("P2", "yellow", "Pre-existing, not caused by this change. ")}
+RANK = (*SEVERITY, "nit")
 NITS = 3
 
 
@@ -67,6 +70,10 @@ def summary(findings, head, reviewer, found, first):
     left = (found or 0) - len(findings)
     out = (f"{REVIEWED.format(head)}\nClaude ({reviewer or 'unknown account'}) reviewed `{head[:8]}`: "
            f"{len(threads)} finding(s) in threads")
+    if threads:
+        # By severity: a P2 and a pre-existing bug have the same badge.
+        counts = collections.Counter(f["severity"].replace("_", "-") for f in threads)
+        out += f" ({', '.join(f'{n} {severity}' for severity, n in counts.items())})"
     if nits:
         out += f", {len(nits)} nit(s) below"
     if left > 0:

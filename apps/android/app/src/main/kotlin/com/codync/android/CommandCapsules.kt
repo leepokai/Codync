@@ -121,6 +121,7 @@ internal data class CommandMark(val range: IntRange, val command: SlashCommand)
 private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scrolled: Int, fill: Color) {
     val first = result.getLineForOffset(range.first)
     val last = result.getLineForOffset(range.last)
+    // design-value-ok: keeps the fills of two lines apart, inside the line's own height
     val inset = 1.dp.toPx()
     for (line in first..last) {
         val left = if (line == first) result.getBoundingBox(range.first).left else result.getLineLeft(line)

@@ -36,7 +36,7 @@ import com.kyant.shapes.RoundedRectangle
         if (notice.step == "install" && backend == null) null else notice to backend.takeIf { notice.step != "node" }
     }
     if (shown.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         for ((notice, backend) in shown) key(notice.term) {
             SetupNoticeRow(notice, backend, state.hostName, {
                 store.dismissSetupNotice(notice.term)
@@ -58,13 +58,13 @@ import com.kyant.shapes.RoundedRectangle
         else -> "The installer on {computer} is asking something."
     }
     val failed = notice.state == AgentSetup.State.Failed
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent.copy(alpha = 0.45f))
-        .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(32.dp).clip(RoundedRectangle(9.dp)).background(Palette.bubbleAgent).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface)
+        .padding(start = Space.s12, end = Space.s6, top = Space.s10, bottom = Space.s10), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Box(Modifier.size(32.dp).clip(RoundedRectangle(Radius.tile(32.dp))).background(Palette.bubbleAgent).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
             if (backend != null) AgentIcon(backend.registry ?: backend.id, 18.dp) else Symbol("shippingbox", size = 18.dp, tint = Palette.secondary)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(title).replace("{name}", backend?.name ?: "Node.js"), style = Type.subheadline.semibold, color = Palette.text)
             Text(tr(detail).replace("{computer}", computer), style = Type.caption, color = Palette.secondary)
         }
@@ -72,7 +72,7 @@ import com.kyant.shapes.RoundedRectangle
         if (failed) NotificationDotView(NotificationDot.Failed)
         if (notice.state != AgentSetup.State.Done) {
             Text(tr(if (failed) "Details" else "Answer"), Modifier.clip(Capsule()).background(if (failed) Palette.bubbleAgent else Palette.accentFill)
-                .plainButton(action = open).padding(horizontal = 14.dp, vertical = 7.dp),
+                .plainButton(action = open).padding(horizontal = Space.s14, vertical = Space.s8),
                 style = Type.subheadline.semibold, color = if (failed) Palette.text else Palette.onAccent)
         }
         IconButton("Dismiss", "xmark", action = dismiss)

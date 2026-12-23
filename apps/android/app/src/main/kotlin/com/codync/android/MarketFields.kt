@@ -18,7 +18,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
 import com.codync.android.design.*
 
 /**
@@ -47,7 +46,7 @@ import com.codync.android.design.*
 
 /** A small caption over a field (iOS `CredentialFieldRow`). */
 @Composable internal fun FieldRow(title: String, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Text(tr(title), style = Type.caption, color = Palette.secondary)
         content()
     }
@@ -55,7 +54,7 @@ import com.codync.android.design.*
 
 /** A field with its note under it, the iOS setup forms' row. */
 @Composable internal fun NotedInput(text: String, onChange: (String) -> Unit, prompt: String, note: String?, secret: Boolean = false) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         PlainInput(text, onChange, prompt, secret = secret)
         if (note != null) Text(tr(note), style = Type.caption, color = Palette.secondary)
     }

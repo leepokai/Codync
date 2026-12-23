@@ -28,6 +28,8 @@ object Palette {
     val tertiary: Color @Composable @ReadOnlyComposable get() = pair(0x767676, 0x929292)
     /** The `field` fill step (docs/design/visual-language.md): a tint of the ink for wells, badges and tracks, so it shows on a card and on the page alike. */
     val field: Color @Composable @ReadOnlyComposable get() = text.copy(alpha = .06f)
+    /** The `field-strong` step: pressed, a chosen control, a field on a field. */
+    val fieldStrong: Color @Composable @ReadOnlyComposable get() = text.copy(alpha = .12f)
     /** Ink used for fills (primary buttons, the send button, the unread dot). */
     val accentFill: Color @Composable @ReadOnlyComposable get() = pair(0x000000, 0xFFFFFF)
     /** Ink readable as text and tint on the background. */
@@ -35,12 +37,19 @@ object Palette {
     val onAccent: Color @Composable @ReadOnlyComposable get() = pair(0xFFFFFF, 0x000000)
     val accentDim: Color @Composable @ReadOnlyComposable get() = pair(0xD9D9D9, 0x333333)
     val danger: Color @Composable @ReadOnlyComposable get() = pair(0xC23A2B, 0xF0A7A7)
+    /** The ground of a destructive button and of what ends something at once (a call, a turn): a red that keeps its white words readable in both themes. */
+    val dangerFill: Color get() = hex(0xC23A2B)
+    val onDanger: Color get() = hex(0xFFFFFF)
+    /** Behind an error in the conversation. */
+    val dangerTint: Color @Composable @ReadOnlyComposable get() = danger.copy(alpha = .12f)
     val warning: Color get() = hex(0xF0A030)
     val onWarning: Color get() = hex(0x000000)
     /** The failed dot and a thread's failed mark: a soft coral red that sits with the amber, not [danger]. */
     val dotFailed: Color @Composable @ReadOnlyComposable get() = pair(0xC4503E, 0xE07A66)
     /** A bot that needs you, in widgets and task cards: readable amber in both modes. */
     val attention: Color @Composable @ReadOnlyComposable get() = pair(0x936000, 0xECAF52)
+    /** Behind the message a search opened. */
+    val findMatch: Color @Composable @ReadOnlyComposable get() = attention.copy(alpha = .18f)
     val codeBackground: Color @Composable @ReadOnlyComposable get() = pair(0xF4F4F4, 0x111111)
     val added: Color @Composable @ReadOnlyComposable get() = pair(0x2E7D32, 0x8FD18B)
     val removed: Color @Composable @ReadOnlyComposable get() = pair(0xC62828, 0xF0A7A7)
@@ -48,4 +57,11 @@ object Palette {
     val pullOpen: Color @Composable @ReadOnlyComposable get() = pair(0x1F883D, 0x3FB950)
     val pullMerged: Color @Composable @ReadOnlyComposable get() = pair(0x8250DF, 0xA371F7)
     val pullClosed: Color @Composable @ReadOnlyComposable get() = pair(0xCF222E, 0xF85149)
+    /** What must not follow the theme: paper, a knob, a screen and what lies on a picture; in a mask, what shows. */
+    val white: Color get() = hex(0xFFFFFF)
+    val black: Color get() = hex(0x000000)
+    /** The dark disc or tag on a picture, whose words are white. */
+    val shade: Color get() = black.copy(alpha = .6f)
+    /** The dim behind a dialog. */
+    val scrim: Color get() = black.copy(alpha = .35f)
 }

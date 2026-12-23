@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { drawnFrom } from './changed.mjs'
 import { compare } from './compare.mjs'
 import { pair } from './pair.mjs'
 import { PNG } from './png.mjs'
@@ -96,7 +97,7 @@ const args = process.argv.slice(2), line = args.join(' '), dir = process.env.GH_
 const input = args.includes('--input') ? readFileSync(0, 'utf8') : undefined
 appendFileSync(dir + '/calls.jsonl', JSON.stringify({ args, input }) + '\\n')
 const answer = (name, otherwise) => process.stdout.write(existsSync(dir + '/' + name) ? readFileSync(dir + '/' + name, 'utf8') : otherwise)
-if (args[0] === 'pr' && args[1] === 'view') answer('head', 'a'.repeat(40))
+if (args[0] === 'pr' && args[1] === 'view') answer('head', JSON.stringify({ headRefOid: 'a'.repeat(40) }))
 else if (args[0] === 'pr' && args[1] === 'comment' && args.includes('--attach') && process.env.NO_UPLOAD) process.exit(1)
 else if (args[0] === 'pr' && args[1] === 'comment') answer('url', 'https://github.com/o/r/pull/7#issuecomment-9')
 else if (args[0] === 'run' && args[1] === 'download') cpSync(dir + '/' + args[args.indexOf('--name') + 1], args[args.indexOf('--dir') + 1], { recursive: true })
@@ -140,6 +141,13 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   const elsewhere = comment(one.report, null, { DESKTOP_PAGE: `${env.DESKTOP_PAGE}) @someone` })
   assert.notEqual(elsewhere.status, 0)
   assert.deepEqual(written(elsewhere), [], 'an address that is no artifact of the repository writes nothing')
+
+  // A platform CI leaves to a Mac is asked for by what it is to be drawn from, also when no other screen changed.
+  const [[, asked]] = written(comment(one.report, null, { IOS_ASKED: '0123456789ab' }))
+  assert.equal(asked.split('\n')[0], `<!-- ui-screenshots desktop:${one.report.digest} ios:0123456789ab -->`)
+  assert.match(asked, /### iPhone screens: drawn on a Mac/)
+  assert.match(written(comment(same, null, { IOS_ASKED: '0123456789ab' }))[0][1], /^<!-- ui-screenshots ios:0123456789ab -->\n### Desktop screens: none changed, 1 the same\n/)
+  assert.notEqual(comment(same, null, { IOS_ASKED: '@someone' }).status, 0)
 }
 
 // The reasons: every changed screen needs one, and a pattern may give many the same.
@@ -181,7 +189,22 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
 
   assert.match(run('post.mjs', ['7'], { ...answers, runs: runs('in_progress') }).stderr, /still being taken/)
   assert.match(run('post.mjs', ['7']).stdout, /No screen changed/)
-  assert.match(run('post.mjs', ['7', '--from', one.out]).stdout, /2 screens changed/)
+
+  // A report made here answers by what it was drawn from, also when no screen changed, and only while the head has the same.
+  const head = execFileSync('git', ['-C', import.meta.dirname, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const commits = { before: head, from: drawnFrom(await import('./desktop.mjs'), head) }
+  const made = (after, more = commits) => compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(400, 400, after) }, { commits: more }).out
+  const here = (...args) => run('post.mjs', ['7', '--from', ...args], { head: JSON.stringify({ headRefOid: head, baseRefOid: head }) })
+  assert.match(here(made([[1, 1]])).stdout, /1 screens changed/)
+  assert.match(here(made([[1, 1]], { from: null })).stderr, /was drawn from other files than the pull request's/)
+  assert.match(here(made([], { ...commits, before: '4b825dc642cb6eb9a060e54bf8d69288fbee4904' })).stderr, /another base/)
+  for (const [out, args, says] of [[made([[1, 1]]), ['--meant', '*: new sides'], /new sides[^]*Desktop screens: 1 changed, 0 the same/], [made([]), [], /No screen changed[^]*Desktop screens: none changed, 1 the same/]]) {
+    const { calls } = here(out, ...args)
+    const call = calls.find(({ args }) => args[0] === 'pr' && args[1] === 'comment').args
+    const text = readFileSync(call[call.indexOf('--body-file') + 1], 'utf8')
+    assert.equal(text.split('\n')[0], `<!-- ui-screenshots-explained desktop:${commits.from} -->`)
+    assert.match(text, says)
+  }
 
   // A report a fork's code wrote names a file of this computer: nothing of it is read, let alone uploaded.
   const forged = folder()
@@ -191,9 +214,9 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   assert.match(taken.stderr, /names a picture 'light\/\.\.\/\.\.\/\.\.\/secret'/)
   assert.ok(!taken.calls.some(({ args }) => args[1] === 'comment'))
   write(join(forged, 'out/report.json'), JSON.stringify({ ...one.report, platform: '../outside' }))
-  assert.match(run('post.mjs', ['7', '--from', join(forged, 'out')]).stderr, /unknown platform/)
+  assert.match(run('post.mjs', ['7'], { ...answers, 'ui-screenshots-desktop': { dir: join(forged, 'out') } }).stderr, /unknown platform/)
   write(join(forged, 'out/report.json'), JSON.stringify({ ...one.report, dir: one.out }))
-  assert.match(run('post.mjs', ['7', '--from', join(forged, 'out')]).stderr, /ENOENT/)
+  assert.match(run('post.mjs', ['7'], { ...answers, 'ui-screenshots-desktop': { dir: join(forged, 'out') } }).stderr, /ENOENT/)
   const artifact = { ...answers, 'ui-screenshots-desktop': { dir: join(forged, 'out') } }
   for (const [extra, error] of [
     [{ digest: '000000000000 --> injected' }, /invalid digest/],
@@ -215,7 +238,7 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@invalid', ...args], { encoding: 'utf8' }).trim()
   git('init', '--quiet')
   const tools = join(repo, 'tools/ui-screenshots')
-  for (const file of ['compare.mjs', 'png.mjs', 'report.mjs', 'run.mjs', 'package.json', 'package-lock.json', '.gitignore', 'node_modules']) cpSync(join(import.meta.dirname, file), join(tools, file), { recursive: true })
+  for (const file of ['changed.mjs', 'compare.mjs', 'png.mjs', 'report.mjs', 'run.mjs', 'package.json', 'package-lock.json', '.gitignore', 'node_modules']) cpSync(join(import.meta.dirname, file), join(tools, file), { recursive: true })
   // A platform whose one screen is the file app/screen, and which notes where it drew.
   write(join(tools, 'desktop.mjs'), `
 import { execFileSync } from 'node:child_process'
@@ -235,6 +258,7 @@ export function take(root, out, head) {
   writeFileSync(out + '/light/screen.png', PNG.sync.write(png))
 }
 `)
+  for (const phone of ['android', 'ios']) write(join(tools, `${phone}.mjs`), `export const sources = ['app', '${phone}']\nexport const except = ['app/screen', '**/*.test']`)
   const commit = (text) => {
     write(join(repo, 'app/screen'), text)
     git('add', '.')
@@ -250,6 +274,24 @@ export function take(root, out, head) {
     return { status, stdout, stderr, taken: existsSync(taken) ? readFileSync(taken, 'utf8').trim().split('\n') : [], report: existsSync(output) ? JSON.parse(readFileSync(output, 'utf8').slice('report='.length)) : null }
   }
   const first = commit('one')
+  // What CI starts a job for: the platforms a changed file can show on, one not in git yet included.
+  const changed = (base) => {
+    const output = join(scratch, 'platforms')
+    rmSync(output, { force: true })
+    const { status, stdout, stderr } = spawnSync(process.execPath, [join(tools, 'changed.mjs'), '--base', base], { encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: output } })
+    assert.equal(status, 0, stderr)
+    assert.equal(readFileSync(output, 'utf8'), `platforms=${stdout}`)
+    return JSON.parse(stdout)
+  }
+  assert.deepEqual(changed(first), [])
+  write(join(repo, 'ios/deep/unit.test'), 'x')
+  write(join(repo, 'android/Screen.kt'), 'x')
+  assert.deepEqual(changed(first), ['android'])
+  write(join(repo, 'app/screen'), 'two')
+  assert.deepEqual(changed(first), ['desktop', 'android'])
+  rmSync(join(repo, 'android'), { recursive: true })
+  write(join(repo, 'app/screen'), 'one')
+
   write(join(repo, 'app/unit.test'), 'x')
   write(join(repo, 'docs'), 'x')
   assert.deepEqual(take(first), { status: 0, stdout: 'Desktop screens: nothing changed that a picture can show\n', stderr: '', taken: [], report: null })
@@ -271,7 +313,13 @@ export function take(root, out, head) {
   assert.ok(!existsSync(page), 'a change taken back leaves no report of it')
 
   const second = commit('two')
+  const settled = take(first)
+  assert.deepEqual(settled.taken, ['after'])
+  assert.match(settled.report.from, /^[0-9a-f]{12}$/)
+  const again = take(first)
+  assert.deepEqual([again.taken, again.report.digest, again.report.from], [[], settled.report.digest, settled.report.from], 'a committed change is drawn once')
   write(join(repo, 'app/screen'), 'later')
+  assert.equal(take(first).report.from, null, 'uncommitted changes are of no commit')
   const beside = take(second, { MEANWHILE: '1' })
   assert.equal(beside.status, 0, beside.stderr)
   assert.deepEqual(beside.report.changed.map(({ name }) => name), ['light/screen'], 'two runs draw the same base at once')
@@ -290,6 +338,7 @@ export function take(root, out, head) {
 {
   const head = folder()
   write(join(head, 'apps/desktop/package-lock.json'), JSON.stringify({ packages: { 'node_modules/playwright-core': { version: '1.66.0' } } }))
+  assert.equal((await import('./desktop.mjs')).drawnBy(head), 'playwright-core 1.66.0')
   write(join(head, 'apps/desktop/node_modules/playwright-core/package.json'), JSON.stringify({ version: '1.64.1' }))
   assert.equal((await import('./desktop.mjs')).drawnBy(head), 'playwright-core 1.64.1')
 }

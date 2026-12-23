@@ -92,7 +92,7 @@ struct BotDetailsView: View {
                     identity(bot).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { identityHeight = $0 }
                 }
                 Section {
-                    page.padding(.top, 12)
+                    page.padding(.top, Space.s12)
                         .environment(\.cardStyle, .outlined)
                         .environment(\.noteLines, 2)
                 } header: {
@@ -108,8 +108,8 @@ struct BotDetailsView: View {
                     }
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 24)
+            .padding(.horizontal, Space.s20)
+            .padding(.bottom, Space.s24)
         }
         .scrollPosition($scroll)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > identityHeight } action: {
@@ -139,12 +139,12 @@ struct BotDetailsView: View {
 
     /// The pages' tabs (and the memory page's own), pinned under the corner buttons while the page scrolls.
     private var tabs: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Space.s6) {
             TabChoice(selection: $tab, options: [(.details, "Details"), (.computer, "Computer")]
                 + (model.hasLibrary ? [(.library, "Library")] : []) + [(.memory, "Memory"), (.settings, "Settings")])
             if tab == .memory { MemoryTabs(botId: botId, memory: memory, section: $memorySection) }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Space.s8)
         .frame(maxWidth: .infinity)
         .background(Palette.background)
     }
@@ -161,14 +161,14 @@ struct BotDetailsView: View {
 
     /// The bot's avatar and name, and what runs it.
     private func identity(_ bot: Bot) -> some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Space.s4) {
             LeadAgentAvatar(bot: bot)
-                .padding(.bottom, 10)
+                .padding(.bottom, Space.s10)
             Text(bot.name)
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(Palette.text)
                 .multilineTextAlignment(.center)
-            HStack(spacing: 5) {
+            HStack(spacing: Space.s6) {
                 AgentIcon(registry: model.agentRegistry(bot.backend), size: 13)
                 Text(bot.model.map { "\(model.backendName(bot.backend)) · \($0)" } ?? model.backendName(bot.backend))
             }
@@ -176,7 +176,7 @@ struct BotDetailsView: View {
             .foregroundStyle(Palette.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 64)
+        .padding(.top, Space.s40)
     }
 
     @ViewBuilder private var page: some View {

@@ -58,7 +58,7 @@ import com.kyant.shapes.Capsule
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ModalHeader({
             Symbol("codync.network", size = 24.dp, tint = Palette.text)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Space.s8))
             Text(tr("Network"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         })
         CardForm {
@@ -102,14 +102,14 @@ import com.kyant.shapes.Capsule
 @Composable private fun NetworkSessionRow(session: NetworkSession) {
     val detail = listOfNotNull(session.title?.let { session.address }, session.stateTitle?.let { tr(it) }, session.tierTitle?.let { tr(it) })
         .joinToString(" · ")
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         // No state, no dot: unknown isn't offline.
         val dot = session.dotTitle?.let { tr(it) }
-        Box(Modifier.padding(horizontal = 2.dp).size(8.dp).clip(Capsule())
+        Box(Modifier.padding(horizontal = Space.s2).size(8.dp).clip(Capsule())
             .then(if (session.state == null) Modifier else Modifier.background(if (session.runs) Palette.added else Palette.tertiary))
             .then(if (dot == null) Modifier else Modifier.semantics { contentDescription = dot }))
         AgentIcon(session.registry, 18.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(session.title ?: session.address, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (detail.isNotEmpty()) Text(detail, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -137,8 +137,8 @@ import com.kyant.shapes.Capsule
  * to an app says that too, beside a bot of the same name. */
 @Composable private fun AccessRuleRow(text: String, level: String, note: String? = null, detail: String? = null, marksApp: Boolean = false) {
     val app = tr("App")
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(buildAnnotatedString {
                 append(text)
                 if (marksApp) withStyle(Type.caption.toSpanStyle().copy(color = Palette.tertiary)) { append(" $app") }
@@ -158,11 +158,11 @@ import com.kyant.shapes.Capsule
 /** One computer: its name and role, whether it answers, and the bots it offers. */
 @Composable private fun NetworkComputerRow(computer: NetworkComputer) {
     val bots = computer.agents.joinToString(", ") { it.name }.ifEmpty { tr("No bots") }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.padding(horizontal = 2.dp).size(8.dp).clip(Capsule())
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Box(Modifier.padding(horizontal = Space.s2).size(8.dp).clip(Capsule())
             .background(if (computer.me || computer.online) Palette.added else Palette.tertiary))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 Text(computer.name, Modifier.weight(1f, fill = false), style = Type.body.semibold, color = Palette.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(tr(computer.roleTitle), style = Type.caption, color = Palette.secondary)

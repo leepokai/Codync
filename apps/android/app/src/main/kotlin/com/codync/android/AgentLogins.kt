@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentBackend
 import com.codync.android.core.LinkState
 import com.codync.android.design.*
@@ -60,7 +59,7 @@ private sealed interface LoginProfileStep {
             catch (failure: Exception) { error = failure.message ?: "Couldn't check this agent." }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s12)) {
         LoginProfiles(backend, host, store, OwnLogin(status, checking, ::check), { step = LoginProfileStep.SignIn(it) },
             { step = LoginProfileStep.Keys(it.id) }, null, {}, title = backend.name, footer = null) {
             // The default login signs in where the agent is set up.

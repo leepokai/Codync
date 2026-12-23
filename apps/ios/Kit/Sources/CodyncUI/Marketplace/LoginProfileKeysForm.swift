@@ -63,8 +63,8 @@ struct LoginProfileKeysForm: View {
         CardForm {
             CardSection(footer: L10n.fill(L10n.tr("Values are kept on {name} only and never shown again."), ["name": model.hostName])) {
                 ForEach($rows) { $row in
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: Space.s12) {
+                        VStack(alignment: .leading, spacing: Space.s4) {
                             if row.saved {
                                 Text(row.name).font(.caption).foregroundStyle(Palette.secondary).textSelection(.enabled)
                             } else {
@@ -89,9 +89,9 @@ struct LoginProfileKeysForm: View {
                 CardSection(footer: L10n.fill(L10n.tr("Pick the variables this login profile should use. Their values are copied now and kept on {name}."), ["name": model.hostName])) {
                     ForEach(shell, id: \.self) { name in
                         Button { picked.formSymmetricDifference([name]) } label: {
-                            HStack(spacing: 10) {
+                            HStack(spacing: Space.s10) {
                                 Text(name).foregroundStyle(Palette.text).lineLimit(1)
-                                Spacer(minLength: 8)
+                                Spacer(minLength: Space.s8)
                                 Image(systemName: "checkmark")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(Palette.text)

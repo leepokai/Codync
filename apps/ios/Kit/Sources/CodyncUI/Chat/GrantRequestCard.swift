@@ -16,8 +16,8 @@ struct GrantRequestCard: View {
     private var decline: PermissionOption? { data.options?.first { $0.kind == "reject_once" } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s10) {
+            VStack(alignment: .leading, spacing: Space.s6) {
                 Text(verbatim: data.title ?? "").font(.headline).foregroundStyle(Palette.text)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail = Request.detail(data.detail) {
@@ -25,16 +25,16 @@ struct GrantRequestCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            VStack(spacing: 2) {
+            VStack(spacing: Space.s2) {
                 if let allow { row(1, "Allow", option: allow) { confirming = true } }
                 if let decline { row(2, "Decline", option: decline) { respond(decline.optionId) } }
             }
-            .padding(.horizontal, -8)
+            .padding(.horizontal, -Space.s8)
         }
-        .padding(16)
+        .padding(Space.s16)
         .frame(maxWidth: 420, alignment: .leading)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .padding(.trailing, 40)
+        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+        .padding(.trailing, Space.s40)
         .confirmation("Let another computer's bot use this computer?", isPresented: $confirming, message: data.title) {
             [DialogAction("Allow") { if let allow { respond(allow.optionId) } }]
         }
@@ -42,7 +42,7 @@ struct GrantRequestCard: View {
 
     private func row(_ number: Int, _ title: String, option: PermissionOption, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: Space.s10) {
                 RowNumber {
                     if answering == option.optionId { Spinner(size: 12) } else { Text(verbatim: "\(number)") }
                 }

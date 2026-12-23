@@ -96,23 +96,23 @@ private sealed interface DetailsPage {
                 openArtifact = openArtifact, openThread = { threads = openPlanLink(bot, it, threads, it) }, back = back)
             DetailsPage.Root -> Column(Modifier.fillMaxSize().background(Palette.background)) {
                 // The corner buttons have a bar of their own, so the page scrolls under the pinned tabs, never under them.
-                Row(Modifier.fillMaxWidth().padding(top = 14.dp, end = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                Row(Modifier.fillMaxWidth().padding(top = Space.s14, end = Space.s14, bottom = Space.s8), horizontalArrangement = Arrangement.spacedBy(Space.s8, Alignment.End)) {
                     // The bot as it's saved, as on the iPhone.
                     CornerButton("Create template", "square.and.arrow.up") { template = saved }
                     CornerButton("Close details", "xmark", dismiss)
                 }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = Space.s24)) {
                     item("identity") { Identity(bot, state) }
                     stickyHeader("tabs") {
-                        Column(Modifier.fillMaxWidth().background(Palette.background).padding(horizontal = 20.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(Modifier.fillMaxWidth().background(Palette.background).padding(horizontal = Space.s20, vertical = Space.s8),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s6)) {
                             TabChoice(tab, tabs.map { it to it.title }, { tab = it })
                             if (tab == DetailsTab.Memory) MemoryTabs(bot.id, memory, state)
                         }
                     }
                     item("page") {
                         CompositionLocalProvider(LocalCardStyle provides CardStyle.Outlined) {
-                            Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp)) {
+                            Box(Modifier.fillMaxWidth().padding(start = Space.s20, end = Space.s20, top = Space.s12)) {
                                 when (tab) {
                                     DetailsTab.Details -> {
                                         WorkTimeline(bot, state, store, routineId, openCard, openSettings = { tab = DetailsTab.Settings },
@@ -136,15 +136,15 @@ private sealed interface DetailsPage {
 
 /** The bot's avatar and name, and what runs it. */
 @Composable private fun Identity(bot: Bot, state: AppState) {
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.padding(bottom = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = Space.s20, end = Space.s20, top = Space.s6, bottom = Space.s10), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        Box(Modifier.padding(bottom = Space.s10)) {
             BotAvatar(bot, state.bots, 72.dp)
             if (bot.lead) Box(Modifier.align(Alignment.BottomEnd).size(28.dp), contentAlignment = Alignment.Center) {
                 LeadAgentBadge(28.dp, interactive = true)
             }
         }
         Text(bot.name, style = Type.title3.semibold, color = Palette.text, textAlign = TextAlign.Center)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             AgentIcon(agentRegistry(state, bot.backend), 13.dp)
             Text(backendName(state, bot.backend) + bot.model?.let { " · $it" }.orEmpty(), style = Type.footnote, color = Palette.secondary)
         }

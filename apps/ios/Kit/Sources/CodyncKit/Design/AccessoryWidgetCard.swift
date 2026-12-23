@@ -42,35 +42,36 @@ public struct AccessoryWidgetCard: View {
                     Gauge(value: min(100, max(0, top.window.percent)), in: 0...100) {
                         Text(top.name.prefix(2))
                     } currentValueLabel: {
-                        Text(L10n.tr("\(Int(top.window.percent.rounded()))")).font(.system(size: 18, weight: .semibold))
+                        Text(L10n.tr("\(Int(top.window.percent.rounded()))")).font(.title3.weight(.semibold))
                     }
                     .gaugeStyle(.accessoryCircularCapacity)
                     .accessibilityLabel(headline)
                 } else {
                     VStack(spacing: 0) {
-                        Text(kind == .bots ? "\(count)" : "—").font(.system(size: 24, weight: .semibold, design: .rounded))
+                        Text(kind == .bots ? "\(count)" : "—").font(.system(.title2, design: .rounded, weight: .semibold))
                         Text(kind == .bots ? (needs > 0 ? "need you" : working > 0 ? "working" : "bots") : "usage")
-                            .font(.system(size: 9))
+                            .font(.mini)
                     }
                 }
             case .rectangular:
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(headline).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    Text(headline).font(.caption.weight(.semibold)).lineLimit(1)
                     if paired, kind == .bots {
                         ForEach(bots.sorted { rank($0) < rank($1) }.prefix(2)) { bot in
                             Text("\(widgetName(bot)) · \(L10n.tr(bot.needsYouOutside ? "Needs you" : bot.isBusyOutside ? "Working" : "Ready"))")
-                                .font(.system(size: 10)).lineLimit(1)
+                                .font(.mini).lineLimit(1)
                         }
                     } else if paired, let top {
-                        Text(L10n.tr(top.window.title)).font(.system(size: 10)).lineLimit(1)
+                        Text(L10n.tr(top.window.title)).font(.mini).lineLimit(1)
                         if let reset = top.window.resetsShort() {
-                            Text(L10n.resetLine(reset)).font(.system(size: 9)).lineLimit(1)
+                            Text(L10n.resetLine(reset)).font(.mini).lineLimit(1)
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .fixedTextSize()
         .accessibilityElement(children: .combine)
     }
 

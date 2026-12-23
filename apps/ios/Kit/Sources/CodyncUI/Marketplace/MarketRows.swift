@@ -6,7 +6,7 @@ struct ItemGrid<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 10)], spacing: 4) { content }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: Space.s10)], spacing: Space.s4) { content }
     }
 }
 
@@ -29,13 +29,13 @@ struct AgentCard: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 12) {
+            VStack(spacing: Space.s12) {
                 AgentIcon(registry: backend.registry ?? backend.id, size: 34)
                     .frame(width: 64, height: 64)
-                    .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                VStack(spacing: 2) {
+                    .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.tile(64), style: .continuous))
+                VStack(spacing: Space.s2) {
                     Text(backend.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
-                    HStack(spacing: 5) {
+                    HStack(spacing: Space.s6) {
                         if install?.state == .running {
                             ThinkingOrb(size: 11, color: Palette.secondary).accessibilityHidden(true)
                         } else if install?.state == .needsInput {
@@ -49,10 +49,10 @@ struct AgentCard: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 18)
-            .padding(.horizontal, 10)
-            .background(Palette.bubbleAgent.opacity(hovering ? 0.8 : 0.45), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.vertical, Space.s16)
+            .padding(.horizontal, Space.s10)
+            .background(hovering ? Palette.bubbleAgent : Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         }
         .buttonStyle(PressScale())
         .onHover { h in withAnimation(Motion.hover) { hovering = h } }
@@ -75,13 +75,13 @@ struct MarketRow<Icon: View>: View {
     private var rowAction: (() -> Void)? { open ?? (added || busy ? nil : add) }
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Space.s14) {
             icon.frame(width: 46, height: 46)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr(title)).font(.body.weight(.medium)).foregroundStyle(Palette.text).lineLimit(1)
                 Text(L10n.tr(subtitle)).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(1)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if busy {
                 ThinkingOrb(size: 18, color: Palette.secondary).frame(width: 60)
             } else if added {
@@ -96,15 +96,15 @@ struct MarketRow<Icon: View>: View {
                     .buttonStyle(.plain)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.text)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, Space.s16)
+                    .padding(.vertical, Space.s8)
                     .background(Palette.bubbleAgent, in: Capsule())
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(hovering && rowAction != nil ? Palette.bubbleAgent.opacity(0.6) : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, Space.s12)
+        .padding(.vertical, Space.s10)
+        .background(hovering && rowAction != nil ? Palette.field : .clear, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .onTapGesture { rowAction?() }
         .accessibilityAddTraits(rowAction == nil ? [] : .isButton)
         .onHover { h in withAnimation(Motion.hover) { hovering = h } }
@@ -116,7 +116,7 @@ struct SkeletonGrid: View {
     @State private var dim = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             Text(L10n.tr("Loading…")).font(.footnote).foregroundStyle(Palette.secondary)
             rows
         }
@@ -127,17 +127,17 @@ struct SkeletonGrid: View {
     private var rows: some View {
         ItemGrid {
             ForEach(0..<4, id: \.self) { _ in
-                HStack(spacing: 14) {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).frame(width: 46, height: 46)
-                    VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: Space.s14) {
+                    RoundedRectangle(cornerRadius: Radius.tile(46), style: .continuous).frame(width: 46, height: 46)
+                    VStack(alignment: .leading, spacing: Space.s8) {
                         Capsule().frame(width: 120, height: 12)
                         Capsule().frame(width: 190, height: 10)
                     }
                     Spacer()
                 }
                 .foregroundStyle(Palette.bubbleAgent)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+                .padding(.horizontal, Space.s12)
+                .padding(.vertical, Space.s10)
             }
         }
         .opacity(dim ? 0.5 : 1)
@@ -173,7 +173,7 @@ struct ServiceLogo: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Radius.tile(size), style: .continuous)
         ZStack {
             shape.fill(Palette.bubbleAgent)
             Text(name.first.map { String($0).uppercased() } ?? "?")
@@ -183,7 +183,7 @@ struct ServiceLogo: View {
                 AsyncImage(url: faviconURL) { phase in
                     if let image = phase.image {
                         ZStack {
-                            shape.fill(.white)
+                            shape.fill(Palette.white)
                             image.resizable().interpolation(.high).scaledToFit().padding(size * 0.2)
                         }
                     }
@@ -199,7 +199,7 @@ struct TileIcon: View {
     let systemName: String
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
+        RoundedRectangle(cornerRadius: Radius.tile(46), style: .continuous)
             .fill(Palette.bubbleAgent)
             .overlay(Image(systemName: systemName).font(.system(size: 18, weight: .medium)).foregroundStyle(Palette.text))
     }
@@ -207,7 +207,7 @@ struct TileIcon: View {
 
 struct SkillGlyph: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
+        RoundedRectangle(cornerRadius: Radius.tile(46), style: .continuous)
             .fill(Palette.bubbleAgent)
             .overlay(Image(systemName: "book.pages").foregroundStyle(Palette.text))
     }

@@ -4,7 +4,7 @@
 .field-box {
   display: block;
   width: 100%;
-  padding: 8px 10px;
+  padding: var(--space-8) var(--space-10);
   background: var(--background);
   border-radius: var(--radius-m);
   color: var(--text);
@@ -33,8 +33,8 @@ textarea.field-box {
 .bot-form-content {
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  padding: 14px;
+  gap: var(--space-24);
+  padding: var(--space-14);
   font-size: var(--text-callout);
 }
 .bot-editor-body {
@@ -58,18 +58,18 @@ textarea.field-box {
 /* The step the bot is on: the chosen-chip capsule. */
 .fallback-chip {
   flex: none;
-  padding: 2px 8px;
+  padding: var(--space-2) var(--space-8);
   border-radius: var(--radius-pill);
   background: var(--chip-on);
   box-shadow: var(--chip-shadow);
   white-space: nowrap;
-  margin-top: 6px;
+  margin-top: var(--space-6);
 }
 .fallback-menu {
   flex: none;
   width: 28px;
   height: 28px;
-  margin-top: 2px;
+  margin-top: var(--space-2);
   border-radius: var(--radius-s);
 }
 /* A fallback's number and menu (and its chip, above) line up with its picker's summary line (32px); its rest line under the picker. */
@@ -81,7 +81,7 @@ textarea.field-box {
   align-self: center;
 }
 .fallback-rest {
-  padding-left: 20px;
+  padding-left: var(--space-20);
 }
 /* A row dragged to another place (with two or more): grabbed anywhere but its controls, lifted while held. */
 .fallback-row {
@@ -101,22 +101,22 @@ textarea.field-box {
 }
 
 .avatar-button {
-  padding: 12px;
+  padding: var(--space-12);
   background: var(--bubble-agent);
   border-radius: var(--radius-xl);
   display: flex;
 }
 .avatar-button.small {
-  padding: 5px;
+  padding: var(--space-4);
   border-radius: var(--radius-s);
 }
 .avatar-picker-panel {
-  padding: 14px;
+  padding: var(--space-14);
   width: min(380px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-16);
 }
 /* Five shapes and six colors to a row, like the new bot sheet. */
 .avatar-picker {
@@ -125,7 +125,7 @@ textarea.field-box {
 
 /* A selectable avatar shape or color, ringed when chosen. */
 .swatch {
-  padding: 4px;
+  padding: var(--space-4);
   border-radius: 50%;
   flex: none;
   display: flex;
@@ -139,7 +139,7 @@ textarea.field-box {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 10px;
+  gap: var(--space-10);
 }
 .swatch-color {
   display: block;
@@ -156,13 +156,13 @@ textarea.field-box {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 24px 20px;
+  padding: var(--space-4) var(--space-24) var(--space-20);
 }
 .create-name.field-box {
   background: var(--field);
   text-align: center;
   font-size: var(--text-title3);
-  padding: 10px 12px;
+  padding: var(--space-10) var(--space-12);
 }
 .create-members {
   width: 100%;
@@ -171,16 +171,16 @@ textarea.field-box {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   width: 68px;
-  padding: 2px 0;
+  padding: var(--space-2) 0;
   transition: transform var(--press);
 }
 .create-member-name {
   max-width: 100%;
 }
 .create-footer {
-  padding: 12px 20px 20px;
+  padding: var(--space-12) var(--space-20) var(--space-20);
 }
 /* A long computer name (a cloud computer's) shortens; Cancel and Create stay whole. */
 .create-footer .choice-picker {
@@ -197,7 +197,7 @@ textarea.field-box {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 20px 8px;
+  padding: var(--space-4) var(--space-20) var(--space-8);
 }
 
 /* Folder levels slide in from the side they were opened toward. */
@@ -226,7 +226,7 @@ textarea.field-box {
 .bot-template-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 4px 20px 20px;
+  padding: var(--space-4) var(--space-20) var(--space-20);
 }
 .bot-template-code {
   flex: 0 1 auto;
@@ -237,7 +237,7 @@ textarea.field-box {
 }
 .bot-template-code pre {
   margin: 0;
-  padding: 16px;
+  padding: var(--space-16);
   font-family: var(--mono);
   font-size: var(--text-callout);
   font-weight: 400;
@@ -247,9 +247,9 @@ textarea.field-box {
 .bot-template-copy {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   min-height: calc(30px * var(--scale));
-  padding: 0 14px;
+  padding: 0 var(--space-14);
   border-radius: var(--radius-pill);
   background: var(--accent-fill);
   color: var(--on-accent);
@@ -266,14 +266,14 @@ textarea.field-box {
 .group-form {
   display: flex;
   flex-direction: column;
-  gap: 28px;
-  padding: 8px 20px 24px;
+  gap: var(--space-24);
+  padding: var(--space-8) var(--space-20) var(--space-24);
 }
 .group-identity {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
 }
 .group-name,
 .group-about {
@@ -286,7 +286,7 @@ textarea.field-box {
 .group-name {
   font-size: var(--text-title);
   font-weight: 600;
-  margin-top: 6px;
+  margin-top: var(--space-6);
 }
 .group-about {
   font-size: var(--text-body);
@@ -298,11 +298,11 @@ textarea.field-box {
   color: var(--tertiary);
 }
 .group-search {
-  margin: 6px 0;
+  margin: var(--space-6) 0;
   background: var(--surface);
 }
 .group-note {
-  padding: 10px 0 0;
+  padding: var(--space-10) 0 0;
 }
 .group-delete {
   align-self: flex-start;
@@ -314,16 +314,16 @@ textarea.field-box {
   font-size: var(--text-body);
   font-weight: 600;
   color: var(--secondary);
-  padding-bottom: 4px;
+  padding-bottom: var(--space-4);
 }
 .member-row {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-14);
   width: calc(100% + 16px);
   min-height: 48px;
-  margin: 0 -8px;
-  padding: 4px 8px;
+  margin: 0 calc(-1 * var(--space-8));
+  padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-m);
   text-align: left;
   transition: background-color var(--hover), transform var(--press);
@@ -352,7 +352,7 @@ button.member-row:hover {
 .member-open {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-14);
   flex: 1;
   min-width: 0;
   min-height: 40px;
@@ -367,17 +367,17 @@ button.member-row:hover {
   opacity: 1;
 }
 .workspace-pill {
-  gap: 6px;
+  gap: var(--space-6);
   color: var(--text);
 }
 /* A project's shared folders sheet: lined up with its title. */
 .shared-folders-body {
-  padding: 4px 20px 20px;
+  padding: var(--space-4) var(--space-20) var(--space-20);
 }
 
 /* Project agent settings: a group's files sit under its title. */
 .project-file-row {
-  padding-left: 12px;
+  padding-left: var(--space-12);
 }
 /* Threads at once: the number typed in under the Unlimited / Specific number choice. */
 .threads-input {

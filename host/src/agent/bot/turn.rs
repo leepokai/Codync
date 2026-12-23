@@ -417,6 +417,7 @@ impl Actor {
         let sent = SystemTime::now();
         self.network.turn_began();
         let answer = acp.session(&sid).prompt(prompt).await?;
+        work::round_started(&self.hub, &self.cfg);
         self.prompt_id = Some(answer.id());
         self.prompt_sent = Some(sent);
         self.keep_row().await;
@@ -480,11 +481,15 @@ impl Actor {
         picked_up
     }
 
-    /// A thread whose folder went (a worktree it removed, as the project's rules asked) works where its row says now
+    /// A thread whose folder went (a worktree it removed, as the project's rules asked), or is going, works where its row says now
     /// (`work::thread::back_to_folder`): its agent starts again there, resuming its session where the agent can
     /// (`work::went_on` tells a new one what came before).
     async fn leave_gone_folder(&mut self) {
-        if !self.cfg.is_thread() || tokio::fs::metadata(&self.cfg.cwd).await.is_ok_and(|meta| meta.is_dir()) {
+        if !self.cfg.is_thread() {
+            return;
+        }
+        let there = tokio::fs::metadata(&self.cfg.cwd).await.is_ok_and(|meta| meta.is_dir());
+        if there && !work::leaves_worktree(&self.hub, &self.cfg) {
             return;
         }
         let row = match self.hub.store.bot(&self.cfg.id) {
@@ -494,7 +499,13 @@ impl Actor {
                 return;
             }
         };
-        let Some(cwd) = row.map(|row| row.config.cwd).filter(|cwd| *cwd != self.cfg.cwd) else { return };
+        let cwd = row.map(|row| row.config.cwd).filter(|cwd| *cwd != self.cfg.cwd);
+        let cwd = match cwd {
+            Some(cwd) => Some(cwd),
+            None if work::is_worktree(&self.cfg.cwd) => work::back_to_task_folder(&self.hub, &self.cfg),
+            None => None,
+        };
+        let Some(cwd) = cwd else { return };
         self.work_in(&cwd);
         self.kill_agent().await;
     }

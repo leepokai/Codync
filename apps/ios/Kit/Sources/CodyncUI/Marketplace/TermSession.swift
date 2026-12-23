@@ -208,6 +208,7 @@ final class TerminalBridge: NSObject, TerminalViewDelegate {
     func make() -> TerminalView {
         let view = TerminalView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
         view.terminalDelegate = self
+        // design-value-ok: the terminal counts its columns in this size, whatever the reader's text size
         view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         view.nativeBackgroundColor = UIColor(background)
         view.nativeForegroundColor = UIColor(Palette.text)

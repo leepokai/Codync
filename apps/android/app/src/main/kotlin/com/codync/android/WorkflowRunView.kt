@@ -62,10 +62,10 @@ import kotlinx.coroutines.launch
         catch (failure: Exception) { error = failure.message }
     }
     WorkflowScreen("Latest results", back) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
             error?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
             for (run in runs) {
-                Column(Modifier.fillMaxWidth().plainButton { open(run.id) }.padding(vertical = 8.dp)) {
+                Column(Modifier.fillMaxWidth().plainButton { open(run.id) }.padding(vertical = Space.s8)) {
                     Text(tr("Run {number}").replace("{number}", run.number.toString()), style = Type.body.semibold, color = Palette.text)
                     Text(workflowRunLine(run.status, run.startedAt, run.endedAt), style = Type.footnote, color = Palette.secondary)
                 }
@@ -95,7 +95,7 @@ import kotlinx.coroutines.launch
     }
     val shown = run
     WorkflowScreen(tr("Run {number}").replace("{number}", (shown?.number ?: 0).toString()), back) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary)
             else {
@@ -138,7 +138,7 @@ import kotlinx.coroutines.launch
     }
     val shown = step
     WorkflowScreen(shown?.let { stepTitle(it) } ?: "", back) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) { if (error == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary) }
             else RunStep(shown, stepTitle(shown), outputOpen, inputOpen, busy, onToggle = { outputOpen = !outputOpen },
@@ -163,8 +163,8 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
 
 @Composable private fun RunOverview(run: WorkflowRunDetail) {
     val finished = run.steps.count { it.status in setOf("done", "failed", "stopped", "skipped") }
-    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).background(Palette.surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).padding(Space.s14), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
             Text(workflowRunLine(run.status, run.startedAt, run.endedAt), Modifier.weight(1f), style = Type.subheadline, color = Palette.secondary)
             RunMark(run.status)
         }
@@ -176,17 +176,17 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
     onToggleInput: () -> Unit, onDecide: (Boolean) -> Unit) {
     val live = step.status == "running" || step.status == "stopping"
     val ink = runInk(step.status)
-    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).background(if (live) Palette.bubbleUser else Palette.surface).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Palette.background), contentAlignment = Alignment.Center) {
+    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(if (live) Palette.bubbleUser else Palette.surface).padding(Space.s14),
+        verticalArrangement = Arrangement.spacedBy(Space.s10)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
+            Box(Modifier.size(32.dp).clip(RoundedCornerShape(Radius.tile(32.dp))).background(Palette.background), contentAlignment = Alignment.Center) {
                 Symbol(stepSymbol(NodeKind.fromWire(step.kind)), size = 16.dp, tint = Palette.text)
             }
             Text(title, Modifier.weight(1f), style = Type.body.medium, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             RunPill(step.status, ink)
         }
         step.error?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
-        if (step.status == "approval") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (step.status == "approval") Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             PrimaryButton("Approve", enabled = !busy) { onDecide(true) }
             SecondaryButton("Reject", enabled = !busy) { onDecide(false) }
         }
@@ -221,8 +221,8 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
         "approval" -> "exclamationmark.circle.fill"
         else -> null
     }
-    Row(Modifier.clip(Capsule()).background(ink.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.clip(Capsule()).background(ink.copy(alpha = 0.14f)).padding(horizontal = Space.s8, vertical = Space.s4),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         if (mark != null) Symbol(mark, size = 12.dp, tint = ink)
         Text(tr(stepStatusLabel(status)), style = Type.footnote.medium, color = ink, maxLines = 1)
     }
@@ -235,14 +235,14 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
 }
 
 @Composable private fun Disclosure(title: String, open: Boolean, action: () -> Unit) {
-    Row(Modifier.fillMaxWidth().plainButton(action = action), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().plainButton(action = action), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Text(title, Modifier.weight(1f), style = Type.callout, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Symbol("chevron.right", modifier = Modifier.rotate(if (open) 90f else 0f), size = 12.dp, tint = Palette.tertiary)
     }
 }
 
 @Composable private fun Quote(text: String) {
-    Text(text, Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp)).background(Palette.background).padding(12.dp), style = Type.callout, color = Palette.text)
+    Text(text, Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.m)).background(Palette.background).padding(Space.s12), style = Type.callout, color = Palette.text)
 }
 
 @Composable private fun runInk(status: String): Color = when (status) {

@@ -1,6 +1,7 @@
 import AuthenticationServices
 import ClerkKit
 import CodyncKit
+import CodyncUI
 import Foundation
 import Observation
 
@@ -35,7 +36,13 @@ final class AccountSession {
     }
     var supportsMultipleAccounts: Bool { clerk?.environment?.authConfig.singleSessionMode == false }
 
-    var isConfigured: Bool { clerk != nil }
+    var isConfigured: Bool {
+        #if DEBUG
+        // Its pictures show the app as it ships, with accounts.
+        if UIStory.current != nil { return true }
+        #endif
+        return clerk != nil
+    }
     /// Clerk restores the persisted Keychain session during configuration. Don't offer a fresh sign-in
     /// until that restore has completed, or an update can briefly look like a signed-out install.
     var isReady: Bool { clerk?.isLoaded ?? true }

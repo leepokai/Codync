@@ -2,12 +2,12 @@
   font-size: var(--text-body);
   font-weight: 500;
   min-height: calc(32px * var(--scale));
-  padding: 0 14px;
+  padding: 0 var(--space-14);
   border-radius: var(--radius-pill);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-6);
   transition: transform var(--press), opacity var(--press);
 }
 .styled-button.primary {
@@ -24,7 +24,7 @@
 }
 .styled-button.link {
   min-height: 0;
-  padding: 2px 0;
+  padding: var(--space-2) 0;
   border-radius: 0;
   font-size: inherit;
   font-weight: 600;
@@ -73,7 +73,7 @@
 .switch {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
   width: 100%;
 }
 .switch:disabled {
@@ -102,7 +102,7 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--white);
   transition: transform var(--hover), background-color var(--hover);
 }
 .switch-knob[data-checked] {
@@ -113,10 +113,10 @@
 .choice-picker {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   font-size: var(--text-callout);
   color: var(--text);
-  padding: 5px 9px;
+  padding: var(--space-6) var(--space-10);
   border-radius: var(--radius-s);
   max-width: 100%;
 }
@@ -137,8 +137,8 @@
 .segmented {
   position: relative;
   display: flex;
-  gap: 2px;
-  padding: 3px;
+  gap: var(--space-2);
+  padding: var(--space-2);
   background: var(--bubble-user);
   border-radius: var(--radius-pill);
 }
@@ -162,7 +162,7 @@
   font-size: var(--text-callout);
   font-weight: 500;
   color: var(--secondary);
-  padding: 5px 14px;
+  padding: var(--space-6) var(--space-14);
   white-space: nowrap;
   transition: color var(--hover);
 }
@@ -190,11 +190,11 @@
   flex-shrink: 0;
   justify-content: safe center;
   overflow-x: auto;
-  gap: 2px;
+  gap: var(--space-2);
 }
 .tab-choice-option {
   height: calc(24px * var(--scale));
-  padding: 0 calc(10px * var(--scale));
+  padding: 0 calc(var(--space-10) * var(--scale));
   border-radius: var(--radius-pill);
   font-size: var(--text-body);
   color: var(--secondary);
@@ -214,7 +214,7 @@
   font-size: var(--text-callout);
   font-weight: 500;
   color: var(--secondary);
-  padding: 5px 10px;
+  padding: var(--space-6) var(--space-10);
   border-radius: var(--radius-pill);
   white-space: nowrap;
   transition: background-color var(--hover), color var(--hover), transform var(--press);
@@ -234,7 +234,7 @@
 .choice-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   width: 100%;
 }
 .choice-row-label {
@@ -261,28 +261,28 @@
 .card-form-content {
   display: flex;
   flex-direction: column;
-  gap: 28px;
-  padding: 14px;
+  gap: var(--space-24);
+  padding: var(--space-14);
   font-size: var(--text-callout);
 }
 
 .card-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-10);
   width: 100%;
 }
 .card-section-title {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-left: 2px;
+  gap: var(--space-8);
+  padding-left: var(--space-2);
 }
 /* A section that folds (`fold`): its title is the toggle, the chevron turns, the rows close up under it. */
 .card-section-fold {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
 }
 .card-section-chevron {
   transition: transform var(--layout);
@@ -299,14 +299,14 @@
 .card-section.folded .card-section-body {
   grid-template-rows: 0fr;
   opacity: 0;
-  margin-top: -10px; /* the section's gap */
+  margin-top: calc(-1 * var(--space-10)); /* the section's gap */
 }
 .card-section-inner {
   min-height: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-10);
 }
 .card-section-rows {
   background: var(--surface);
@@ -318,7 +318,7 @@
 .card-row {
   /* 28 pt of content plus the row's own padding. */
   min-height: 52px;
-  padding: 12px 16px;
+  padding: var(--space-12) var(--space-16);
   display: flex;
   align-items: center;
 }
@@ -330,7 +330,7 @@
   font-size: var(--text-caption);
   color: var(--secondary);
   line-height: 1.4;
-  padding: 0 2px;
+  padding: 0 var(--space-2);
 }
 
 /* Where scrolling content meets chrome (a header, the composer, a list's end) it fades out into the fill behind,
@@ -348,14 +348,16 @@
   --edge-dir: to bottom;
   --edge-solid: 30%;
   pointer-events: none;
+  /* stylelint-disable codync/design-values -- the ground itself fading out, not a color of its own */
   background: linear-gradient(var(--edge-dir), var(--edge-fill, var(--background)) var(--edge-solid),
       color-mix(in srgb, var(--edge-fill, var(--background)) 70%, transparent)),
     linear-gradient(var(--edge-dir), var(--background) var(--edge-solid), transparent);
+  /* stylelint-enable codync/design-values */
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   /* Alpha falls along a smoothstep, flat at both ends, so the fade has no visible start or end (a linear ramp, or a
      curve that drops at once, shows a band where the fill ends). */
-  --scrim: linear-gradient(var(--edge-dir),
+  --edge-mask: linear-gradient(var(--edge-dir),
     #000 var(--edge-solid),
     rgb(0 0 0 / 0.972) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.1),
     rgb(0 0 0 / 0.896) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.2),
@@ -367,8 +369,8 @@
     rgb(0 0 0 / 0.104) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.8),
     rgb(0 0 0 / 0.028) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.9),
     transparent);
-  -webkit-mask-image: var(--scrim);
-  mask-image: var(--scrim);
+  -webkit-mask-image: var(--edge-mask);
+  mask-image: var(--edge-mask);
 }
 .scroll-edge.bottom,
 .scroll-edges::after {
@@ -428,7 +430,7 @@
   }
 }
 .hairline.inset {
-  margin: 0 16px;
+  margin: 0 var(--space-16);
 }
 
 .value-row {
@@ -473,9 +475,9 @@
 .search-field {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   height: 32px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border: 1px solid var(--stroke-strong);
   border-radius: var(--radius-s);
   font-size: var(--text-body);
@@ -505,7 +507,7 @@
 }
 
 .search-field:focus-within {
-  border-color: rgba(var(--text-rgb), 0.5);
+  border-color: var(--focus);
 }
 /* The clear button gets a 24 pt target around its small glyph. */
 .search-clear {
@@ -513,16 +515,16 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  margin: -6px -6px -6px 0;
+  margin: calc(-1 * var(--space-6)) calc(-1 * var(--space-6)) calc(-1 * var(--space-6)) 0;
   color: var(--tertiary);
 }
 
 .tab-strip { display: contents; }
-.disclosure { display: flex; flex-direction: column; gap: 8px; }
+.disclosure { display: flex; flex-direction: column; gap: var(--space-8); }
 .disclosure-label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   width: 100%;
 }
 .disclosure-chevron {
@@ -555,7 +557,7 @@
 .pill {
   display: inline-flex;
   align-items: center;
-  padding: 5px 9px;
+  padding: var(--space-6) var(--space-10);
   border-radius: var(--radius-s);
 }
 .pill.outlined {
@@ -577,7 +579,7 @@
 
 /* A feature still in beta: a quiet tag beside its title. */
 .beta-tag {
-  padding: 1px 7px;
+  padding: var(--space-2) var(--space-6);
   border-radius: var(--radius-pill);
   background: var(--field);
   color: var(--secondary);
@@ -586,9 +588,9 @@
 .link-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: -12px -16px;
-  padding: 12px 16px;
+  gap: var(--space-8);
+  margin: calc(-1 * var(--space-12)) calc(-1 * var(--space-16));
+  padding: var(--space-12) var(--space-16);
   min-height: 52px;
   text-align: left;
 }

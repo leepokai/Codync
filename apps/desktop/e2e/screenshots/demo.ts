@@ -60,6 +60,8 @@ export async function visit(page: Page, start?: 'welcome' | 'access' | 'no-host'
     }
     return document.fonts.ready
   })
+  // A step starts on a full window, whichever computer answered first.
+  await settled(page)
 }
 
 /** What picking an item of the menu bar sends the window. */

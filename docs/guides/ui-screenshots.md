@@ -44,6 +44,7 @@ The same code gives the same pixels, so a difference always comes from the chang
 - Motion is reduced, and every CSS animation is taken out except those scrolling drives: text on a layer an animation left behind is drawn slightly differently.
 - An icon has a file name of its own for each size it is drawn at. Chromium scales an icon from the closest size it has already decoded, so its pixels would depend on what was on screen before.
 - The browser draws a tile whole instead of patching what changed, on one thread, without subpixel text, and in sRGB.
+- A screen's steps start once the window, and a page opened from the rail, is full (`visit`, `rail`): a click on a page that still fills can miss, or scroll to where things no longer are.
 - A picture is taken once everything due within a second has happened (the page's timers are run ahead), nothing has moved for five frames and two shots in a row are the same.
 
 A screen that differs with no change behind it is a fault of the suite: find what moves and hold it still. To check them all, add a space to a comment in a stylesheet and run with `--base HEAD`: it must say `none changed` (on a clean checkout nothing is drawn).

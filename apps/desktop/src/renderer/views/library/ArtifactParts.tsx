@@ -1,5 +1,5 @@
 import { TextInput } from '../../components/Primitives'
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { artifactCardURL, artifactViewerURL, bottomInsetMessage, type Artifact } from '@shared/artifacts'
 import type { MenuItem } from '../../components/Menu'
 import type { BotStore } from '../../store/bot-store'
@@ -20,11 +20,11 @@ export function useCoveredPage(): [CoveredPage, (height: number) => void] {
   const frame = useRef<HTMLIFrameElement>(null)
   const height = useRef(0)
   // To any origin: a count of pixels, for whatever page the frame holds.
-  const tell = useCallback(() => frame.current?.contentWindow?.postMessage(bottomInsetMessage(height.current), '*'), [])
-  const cover = useCallback((next: number) => {
+  const tell = () => frame.current?.contentWindow?.postMessage(bottomInsetMessage(height.current), '*')
+  const cover = (next: number) => {
     height.current = next
     tell()
-  }, [tell])
+  }
   return [{ frame, height, tell }, cover]
 }
 

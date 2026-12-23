@@ -54,6 +54,8 @@ export interface ThreadBox {
 /** The box over an artifact, which folds away into a button (`ArtifactMessage`). */
 export interface ArtifactBox {
   artifact: Artifact
+  /** What the button is called too. */
+  placeholder: string
   /** The field takes the focus: the user opened the box, a draft left in it didn't. */
   focus: boolean
   /** Asked to fold away. `folded` is the answer, once words still being dictated are in the draft: they'd go with the box. */
@@ -128,7 +130,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const placeholder = thread
     ? thread.placeholder
     : about
-    ? tr('Message about “{title}”').replace('{title}', about.artifact.title)
+    ? about.placeholder
     : reply
     ? tr('Reply…')
     : bot && isGroup(bot)

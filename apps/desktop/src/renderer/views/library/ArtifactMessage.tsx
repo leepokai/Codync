@@ -64,7 +64,7 @@ export function ArtifactMessage({ botId, artifact, box }: { botId: string; artif
     <div className={shown ? 'artifact-message open' : 'artifact-message'}>
       {mounted ? (
         <div className="artifact-message-box" inert={!box.open}>
-          <Composer botId={botId} about={{ artifact, focus: box.open && box.by !== 'draft', folding: box.folding, fold: box.fold, folded: box.folded, sent: box.sent }} />
+          <Composer botId={botId} about={{ artifact, placeholder: label, focus: box.open && box.by !== 'draft', folding: box.folding, fold: box.fold, folded: box.folded, sent: box.sent }} />
         </div>
       ) : null}
       <Action ref={button} className="artifact-message-button" title={label} aria-label={label} inert={box.open} onClick={() => box.unfold('button')}>

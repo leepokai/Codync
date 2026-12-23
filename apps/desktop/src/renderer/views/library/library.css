@@ -104,13 +104,15 @@
 }
 .artifact-message {
   --box-width: min(480px, 100cqw - 2 * var(--space-14));
+  /* As tall as the box's corners are round, so opening only changes the size. */
+  --folded: calc(2 * var(--radius-xl));
   --tertiary: var(--secondary);
   position: relative;
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
-  width: 44px;
-  height: 44px;
+  width: var(--folded);
+  height: var(--folded);
   margin: var(--space-8) var(--space-14) var(--space-14) auto;
   border-radius: var(--radius-xl);
   background: var(--glass);
@@ -142,8 +144,8 @@
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 44px;
-  height: 44px;
+  width: var(--folded);
+  height: var(--folded);
   display: grid;
   place-items: center;
   border-radius: var(--radius-xl);
@@ -157,13 +159,11 @@
 .artifact-message-box {
   flex: none;
   width: var(--box-width);
+  transition: opacity var(--morph);
 }
 .artifact-message:not(.open) > .artifact-message-box,
 .artifact-message.open > .artifact-message-button {
   opacity: 0;
-}
-.artifact-message-box {
-  transition: opacity var(--morph);
 }
 .artifact-message .composer {
   padding: 0;

@@ -34,19 +34,20 @@ def lines(path):
 
 
 def claude(folder_has):
-    """{session: its own calls} of the sessions whose folder's name `folder_has` accepts: a call that several files hold
-    belongs to the oldest one (a fork is newer than what it copied)."""
-    seen, sessions = set(), {}
-    paths = [p for p in glob.glob(os.path.expanduser("~/.claude/projects/*/*.jsonl"))
-             if folder_has(os.path.basename(os.path.dirname(p)))]
-    for path in sorted(paths, key=lambda p: os.stat(p).st_birthtime if hasattr(os.stat(p), "st_birthtime") else 0):
-        calls = []
+    """{session: its own calls} of the sessions whose folder's name `folder_has` accepts. A call that a fork copied from
+    its parent names the session that made it (`requestSessionId`)."""
+    sessions = {}
+    for path in glob.glob(os.path.expanduser("~/.claude/projects/*/*.jsonl")):
+        if not folder_has(os.path.basename(os.path.dirname(path))):
+            continue
+        session = os.path.basename(path).removesuffix(".jsonl")
+        calls, seen = [], set()
         for record in lines(path):
             message = record.get("message") if isinstance(record, dict) else None
             if not isinstance(message, dict) or message.get("role") != "assistant" or "usage" not in message:
                 continue
             key = message.get("id") or record.get("uuid")
-            if key in seen:
+            if key in seen or record.get("requestSessionId", session) != session:
                 continue
             seen.add(key)
             u = message["usage"]
@@ -55,7 +56,7 @@ def claude(folder_has):
             hour = (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0
             if total:
                 calls.append(Call(stamp(record["timestamp"]), total, read, write, hour, message.get("model", "")))
-        sessions[os.path.basename(path).removesuffix(".jsonl")] = calls
+        sessions[session] = calls
     return sessions
 
 

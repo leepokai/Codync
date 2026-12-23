@@ -384,6 +384,10 @@ pub enum Reported {
     },
     /// The desktop's Codync Cloud computer stayed behind its `minHost` for the whole wait for its update (#802).
     CloudUpdateStalled,
+    /// The desktop's channel to a Codync Cloud computer gave up on its relay socket (#1459).
+    RelaySocketDropped {
+        cause: RelaySocketDrop,
+    },
     /// A change waited over 5 s for the desktop window to take it in (once per run): the window can't keep up, or hung.
     /// Bots writing faster than it drew left it answering nothing until 2.64.0. A connection's catch-up and a sleep
     /// don't count from 2.65.0, which adds `catch_up`: the change came in while a catch-up was still being taken in.
@@ -1231,6 +1235,17 @@ pub enum VersionNeeds {
     Other,
 }
 
+/// Why the desktop gave up on a relay socket: `silent`, nothing heard past its heartbeat's limit; `wake`, dropped when
+/// the computer woke from sleep, in case it was half-open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelaySocketDrop {
+    Silent,
+    Wake,
+    #[serde(other)]
+    Other,
+}
+
 /// What the apps do with a dev server on their own (the host's methods report the rest).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1588,6 +1603,8 @@ mod tests {
                 Event::ChannelVersionRefused,
             ),
             (json!({"event": "cloud_update_stalled", "app": "desktop"}), Event::CloudUpdateStalled),
+            (json!({"event": "relay_socket_dropped", "app": "desktop", "cause": "silent"}), Event::RelaySocketDropped),
+            (json!({"event": "relay_socket_dropped", "app": "desktop", "cause": "wake"}), Event::RelaySocketDropped),
             (json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12}), Event::WindowFellBehind),
             (
                 json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12, "catch_up": false}),

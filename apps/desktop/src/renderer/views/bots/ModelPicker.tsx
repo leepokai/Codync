@@ -13,7 +13,7 @@ import { OpenExtensions } from '../NavRail'
 import { EffortTrack } from './EffortTrack'
 import { effortLevel, effortSelection, findChoices, modelChoices, type ModelOption } from '@shared/agent-models'
 import type { ModelPick } from '@shared/models'
-import { CompactionMenu, CustomSizeDialog, compactionShown, type Compaction } from './CompactionMenu'
+import { CompactionMenu, CustomValueDialog, compactionShown, type Compaction, type Typing } from './CompactionMenu'
 import type { AgentModelsState } from './agent-models'
 import type { Seat } from './seats'
 import './model-picker.css'
@@ -80,8 +80,8 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const openExtensions = useContext(OpenExtensions)
   const [open, setOpen] = useState(startOpen)
   const [query, setQuery] = useState('')
-  /** The footer's Custom size, while its dialog is open. */
-  const [typing, setTyping] = useState<string | null>(null)
+  /** A value of the footer's compaction menu, while its dialog is open. */
+  const [typing, setTyping] = useState<Typing | null>(null)
   const anchor = useRef<HTMLButtonElement>(null)
   const { value, selected, options, modelOptions } = modelChoices(models.catalog, model.id, tr)
   const chosen = (o: ModelOption) => model.options[o.id] ?? o.default ?? o.values[0]?.id
@@ -278,7 +278,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             ) : null}
             {compaction ? (
               <CompactionMenu {...compaction} className="model-picker-footer-menu model-picker-compaction"
-                onCustom={(text) => { close(); setTyping(text) }}>
+                onCustom={(value) => { close(); setTyping(value) }}>
                 {(value) => <FooterChip icon="arrow.down.right.and.arrow.up.left" label={value} />}
               </CompactionMenu>
             ) : null}
@@ -294,9 +294,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
         ) : null}
       </AnchoredPanel>
       {/* Outside the panel, which closes first: a dialog would sit under it. */}
-      {compaction?.sizes ? (
-        <CustomSizeDialog text={typing} sizes={compaction.sizes} onText={setTyping} onClose={() => setTyping(null)} onSave={compaction.pick} />
-      ) : null}
+      {compaction ? <CustomValueDialog typing={typing} compaction={compaction} onText={setTyping} onClose={() => setTyping(null)} /> : null}
     </>
   )
 }

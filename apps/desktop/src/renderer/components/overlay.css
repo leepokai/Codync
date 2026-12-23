@@ -280,6 +280,8 @@ html.overlay-open * {
   overflow-y: auto;
 }
 .menu-divider {
+  /* A menu longer than its room scrolls; without this its lines would shrink to nothing first. */
+  flex: none;
   height: 1px;
   background: var(--border);
   margin: var(--space-4) var(--space-8);

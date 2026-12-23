@@ -30,6 +30,11 @@ fn state(store: &Store, cfg: &BotConfig) -> Option<(bool, bool)> {
     }
 }
 
+/// Whether the bot's agent keeps its cache warm by itself, or may: also where nothing says it doesn't (Droid).
+pub fn pings(store: &Store, cfg: &BotConfig) -> bool {
+    warming::control(&cfg.backend).is_some() && state(store, cfg).is_none_or(|(on, _)| on)
+}
+
 /// The bot's `cacheWarming` and `cacheWarmingFrom` (`agent` where the agent's own config decides, else null): both
 /// null where the agent sends no pings.
 pub fn wire(store: &Store, cfg: &BotConfig) -> (Value, Value) {
@@ -111,6 +116,10 @@ mod tests {
         assert_eq!(wire(&store, &bot("pi", true)), (json!(true), Value::Null));
         assert_eq!(wire(&store, &bot("hermes", false)), (json!(true), json!("agent")), "it keeps its own");
         assert_eq!(wire(&store, &bot("droid", false)), (Value::Null, json!("agent")), "unknown until read");
+        assert!(!pings(&store, &bot("claude", true)) && !pings(&store, &bot("pi", false)));
+        for warmed in [bot("pi", true), bot("hermes", false), bot("droid", false)] {
+            assert!(pings(&store, &warmed), "{}: its cache may outlast its provider's time", warmed.backend);
+        }
     }
 
     #[test]

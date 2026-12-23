@@ -10,12 +10,23 @@ import type { WorkStatus, WorkTask } from '@shared/work'
 const CWD = '/Users/demo/code/pace'
 
 export type SeedBot = Pick<Bot, 'id' | 'name' | 'description' | 'avatarColor' | 'avatarShape' | 'backend' | 'model'> &
-  Partial<Pick<Bot, 'kind' | 'members' | 'conversation' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings' | 'compaction' | 'idleCompaction' | 'idleCompactionVia' | 'cacheWarming' | 'fallbacks' | 'startedAt'>>
+  Partial<Pick<Bot, 'kind' | 'members' | 'conversation' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings' | 'compaction' | 'compactionTokens' | 'idleCompaction' | 'idleCompactionVia' | 'idleCompactionAdvice' | 'cacheWarming' | 'fallbacks' | 'startedAt'>>
+
+// What the host says of Compact while idle's time and size for a bot on a Claude plan.
+const CLAUDE_IDLE: Bot['idleCompactionAdvice'] = {
+  time: { text: '55 minutes', reason: "Claude Code reports that this chat's cache lasts 1 hour.", past: [{ minutes: 60, note: 'The cache is gone by then, so the summary costs more.' }] },
+  size: {
+    tokens: 100_000, reason: 'From this size on, a summary costs less than reading the chat again.',
+    under: 'Below 100K, a summary costs more than it saves.',
+  },
+  minutes: { min: 5, max: 1440, presets: [30, 60, 120, 240, 480] },
+}
 
 const bots: SeedBot[] = [
   { id: 'pacer', name: 'Pacer', description: 'Owns the pace math', avatarColor: 'orange', avatarShape: 'squircle', backend: 'claude', model: 'opus', mode: 'default', status: 'needsYou', activity: 'Needs approval: Edit src/pace.js', unread: 1,
     // Summarize long chats: Auto, with Compact while idle on through Claude Code's own /compact.
-    compaction: 'off', idleCompaction: true, idleCompactionVia: '/compact' },
+    compaction: 'off', compactionTokens: { min: 50_000, max: 960_000, step: 10_000, presets: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => n * 100_000) },
+    idleCompaction: true, idleCompactionVia: '/compact', idleCompactionAdvice: CLAUDE_IDLE },
   { id: 'scout', name: 'Scout', description: 'Finds things in the repo and builds them', avatarColor: 'green', avatarShape: 'cloud', backend: 'codex', model: null, unread: 1 },
   {
     id: 'reviewer', name: 'Reviewer', description: 'Reviews every change before it ships', avatarColor: 'violet', avatarShape: 'blob', backend: 'claude', model: 'sonnet', unread: 1,

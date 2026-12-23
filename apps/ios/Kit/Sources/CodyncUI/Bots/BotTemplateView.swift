@@ -21,6 +21,9 @@ struct BotTemplateView: View {
         template.offeredToNetwork = nil
         template.reachableByAssistants = nil
         template.loginProfile = nil
+        // The recommended time and size are what a bot has without them.
+        if template.idleCompactionAfter == .recommended { template.idleCompactionAfter = nil }
+        if template.idleCompactionSize == .recommended { template.idleCompactionSize = nil }
         self.template = template
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]

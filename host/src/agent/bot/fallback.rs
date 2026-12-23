@@ -15,15 +15,17 @@ pub(crate) use handoff::{owe_move, owe_switch};
 pub(super) use park::resume_step;
 pub(crate) use park::{kept_step, leave_fallback, lost_step, on_fallback};
 
+use super::background_work::background_work;
 use super::held::Held;
 use super::{Actor, Done, NoticeStyle};
 use crate::LockExt;
 use crate::agent::fallback::carry::Change;
 use crate::agent::fallback::{self, Reason, carry, rest};
 use crate::agent::login_profiles::Login;
-use crate::analytics::Carried;
+use crate::analytics::{Carried, Retired};
 use crate::prompt::{self, NoteKind};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
+use codync_agent::acp;
 use codync_agent::models_chain::Family;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -93,6 +95,11 @@ pub(super) struct Relay {
     signed_out: Vec<Login>,
     /// The next `start_turn` is this turn again, on the next agent.
     retrying: bool,
+    /// This turn's agent was already started again for it (`retry_refused_as_busy`): never twice.
+    restarted: bool,
+    /// The session that agent has to reopen: without it the message fails, where any other session that can't be
+    /// reopened gives way to a new one.
+    pub(super) must_reopen: Option<String>,
     /// The agents that failed this turn, in order: why, and what each had done.
     failed: Vec<carry::Failed>,
     /// Why the agent just left stopped and when it comes back, for the chat line.
@@ -238,6 +245,8 @@ impl Actor {
             self.relay.signed_out.clear();
             self.relay.stopped = None;
             self.relay.held = None;
+            self.relay.restarted = false;
+            self.relay.must_reopen = None;
         }
         self.relay.new_attempt();
         self.relay.line = None;
@@ -729,6 +738,41 @@ impl Actor {
                 }
             }
         }
+    }
+
+    /// The agent refused the turn's message as busy right after a turn that was stopped: it lost track of that one
+    /// (docs/upstream-agents/kimi-code.md), and would refuse every message until it starts again. It read nothing of
+    /// this one, so the same turn goes out once more, to a new process in the same session. Not where that ends work
+    /// it runs or a turn it began by itself, which may be what keeps it busy, or a chat it can't reopen. Whether the
+    /// turn is handled.
+    pub(super) async fn retry_refused_as_busy(
+        &mut self,
+        error: &anyhow::Error,
+        done_tx: &mpsc::UnboundedSender<Done>,
+    ) -> bool {
+        if !acp::refused_as_busy(error) || self.stop_requested || self.routine_timed_out || self.relay.restarted {
+            return false;
+        }
+        let (Some(attempt), Some(conn)) = (self.relay.attempt.clone(), &self.conn) else { return false };
+        if !conn.stopped_last
+            || conn.sessions.reopen().is_none()
+            || self.runs_in_background()
+            || background_work(&conn.acp).await
+        {
+            return false;
+        }
+        tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "the agent refused a message as busy; starting it again");
+        self.relay.must_reopen.clone_from(&self.turn_session);
+        self.close_attempt(true);
+        self.retire(Retired::PromptRefused).await;
+        self.relay.retrying = true;
+        self.relay.restarted = true;
+        match self.start_turn(attempt.lane, &attempt.entries, &attempt.text, false, done_tx).await {
+            Ok(()) if attempt.entries.is_empty() => self.turn_text = self.room_words(),
+            Ok(()) => {}
+            Err(error) => self.start_error(error, done_tx).await,
+        }
+        true
     }
 
     /// The agent the turn just failed on (`login`) rests for `reason` (until its usage resets, from the error's own

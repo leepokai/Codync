@@ -478,6 +478,44 @@ async fn an_agent_back_in_a_new_session_hears_the_conversation_unless_the_user_s
     assert!(!last.contains("<handoff>") && !last.contains("Fix the login tests"), "{last}");
 }
 
+/// An agent started again because it refused the message as busy, then out of usage: the next agent takes the message,
+/// in a new session told the conversation when it can't reopen its own.
+#[tokio::test]
+async fn an_agent_started_again_that_runs_out_hands_over_to_one_whose_session_is_gone() {
+    let host = Host::start().await;
+    let bot =
+        json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let fallbacks = json!([{"backend": "codex", "command": agent("standin")}]);
+    host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
+    let folder = host.workspace(&bot);
+    // The fallback answers once, so it has a session to go back to.
+    std::fs::write(folder.join("primary.limit"), "").unwrap();
+    host.reply(&bot, "Fix the login tests").await;
+    std::fs::remove_file(folder.join("primary.limit")).unwrap();
+    host.call("switchBack", json!({"botId": bot})).await;
+    host.reply(&bot, "Thanks").await;
+
+    std::fs::write(folder.join("primary.stuck"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "Stop this one"})).await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !last_prompt(&host, &bot, "primary").contains("Stop this one") {
+        assert!(Instant::now() < deadline, "the agent never got the message");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    host.call("stop", json!({"botId": bot})).await;
+    wait_for(&host, &bot, "stop", |e| e["data"]["stopReason"] == "cancelled").await;
+    std::fs::remove_file(folder.join("primary.stuck")).unwrap();
+
+    std::fs::write(folder.join("primary.limit"), "").unwrap();
+    std::fs::write(folder.join("standin.noload"), "").unwrap();
+    host.reply(&bot, "And the signup tests").await;
+    let last = last_prompt(&host, &bot, "standin");
+    assert!(last.contains("And the signup tests") && last.contains("Fix the login tests"), "{last}");
+    let new = host.log(&bot, "standin.jsonl").iter().filter(|r| r["method"] == "session/new").count();
+    assert_eq!(new, 2, "its old session is gone, so a new one took the message");
+}
+
 #[tokio::test]
 async fn a_recap_for_an_agent_whose_window_is_known_reaches_back_to_the_users_earlier_words() {
     let host = Host::start().await;

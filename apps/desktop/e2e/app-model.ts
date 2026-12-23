@@ -152,7 +152,7 @@ export async function standIn(page: Page, on: boolean) {
 
 /** Answers the app's "Move this computer to your account?" prompt: Keep it there (`on`), or forgets that answer. */
 async function keepOut(page: Page, on: boolean) {
-  await exposeApp(page)
+  await exposeConnectedApp(page)
   await page.evaluate((on) => {
     const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
     if (!app?.local) throw new Error('No app model with a local computer.')

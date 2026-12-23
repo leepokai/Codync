@@ -14,6 +14,7 @@ mod fallbacks;
 mod forms;
 mod goto;
 mod help;
+mod idle;
 mod kofi;
 mod lead_agent;
 mod mcp_access;
@@ -48,6 +49,8 @@ pub(super) use fallbacks::{rest_note, step_item, step_label};
 #[cfg(test)]
 pub(in crate::tui) use fallbacks::{rest_phrase, using_phrase};
 pub(super) use forms::compaction_label;
+#[cfg(test)]
+pub(in crate::tui) use forms::{THRESHOLD_HELP, WARMING_HELP};
 pub(super) use lead_agent::lead_agent_scroll_max;
 pub(super) use overlay::{field_line, input_line};
 pub(super) use style::{spin, theme};

@@ -413,6 +413,14 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     if fields.iter().any(|f| f == "threadMode") && was != is {
                         p.insert("threadTurbo".into(), is.into());
                     }
+                    // *Compact while idle*'s time (minutes) and size (tokens): the user's own, or the recommended again.
+                    let own = |picked: Option<u64>| picked.map_or_else(|| "recommended".into(), Value::from);
+                    if after.idle_compaction_after != row.config.idle_compaction_after {
+                        p.insert("idleCompactionAfter".into(), own(after.idle_compaction_after.map(u64::from)));
+                    }
+                    if after.idle_compaction_size != row.config.idle_compaction_size {
+                        p.insert("idleCompactionSize".into(), own(after.idle_compaction_size));
+                    }
                 }
                 // Which kind of threshold the user picked, never its size.
                 if fields.iter().any(|f| f == "compaction") {

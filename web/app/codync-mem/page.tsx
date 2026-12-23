@@ -52,7 +52,9 @@ const modules: [name: string, does: string][] = [
   ["opening", "The memory a session opens with, rendered for its instructions."],
   ["dream", "A job for the user's own model, and the rules that audit its answer."],
   ["evidence", "What counts as the user's own words: not pasted, quoted or forwarded text."],
-  ["compaction", "When to summarize a conversation ahead of time, the loop guard and the handoff."],
+  ["compaction", "When to summarize a conversation, ahead of time or while it is idle, the loop guard and the handoff."],
+  ["cache_ttl", "How long a conversation's prompt cache lasts, from what its turns say."],
+  ["prompt_caches", "What each model provider's cache does and costs, with a source and a date for every entry."],
   ["store", "Tombstones of what the user had a bot forget."],
   ["tokens", "The estimate the caps count in: one per CJK character, one per four others."],
 ];

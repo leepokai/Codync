@@ -346,14 +346,12 @@ impl Actor {
         if self.session_fresh {
             tokio::time::sleep(Duration::from_millis(400)).await;
         }
-        // Requests that came in before this turn: a permission gets the answer it would have had a moment ago. Of the
-        // chatter, what is about the agent (its commands, options) counts.
+        // What came in before this turn: a permission gets the answer it would have had a moment ago, and of the chatter
+        // counts what does with no turn running.
         while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
             match inc {
                 Incoming::Request(request) => self.answer_outside_turn(request).await,
-                Incoming::Update(update) => {
-                    self.on_session_wide(&update).await;
-                }
+                Incoming::Update(update) => self.on_update_at_rest(update).await,
                 _ => {}
             }
         }
@@ -565,6 +563,7 @@ impl Actor {
         self.joined_failure = None;
         self.seg = Seg::None;
         self.tools.clear();
+        self.first_call = None;
         self.subagents.clear();
         self.plan_entry = None;
         self.last_text = None;

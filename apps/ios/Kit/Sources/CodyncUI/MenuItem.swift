@@ -90,18 +90,21 @@ private struct ContextActions: ViewModifier {
                 }
                 .controlGroupStyle(.palette)
             }
-            MenuRows(rows: latest.holding(items()), latest: latest).equatable()
+            let _ = latest.hold(items())
+            MenuRows(latest: latest)
         }
     }
 }
 
 /// The rows of a menu as of its last update, so a row that didn't update still runs its newest action.
-@MainActor final class LatestMenuRows {
-    private var rows: [MenuItem] = []
+@MainActor @Observable final class LatestMenuRows {
+    /// The rows on the menu: replaced only by ones that show something else.
+    private(set) var shown: [MenuItem] = []
+    @ObservationIgnored private var rows: [MenuItem] = []
 
-    func holding(_ rows: [MenuItem]) -> [MenuItem] {
+    func hold(_ rows: [MenuItem]) {
         self.rows = rows
-        return rows
+        if rows != shown { shown = rows }
     }
 
     /// A press can outrun an update that moved the rows: a place that now shows something else runs what was pressed,
@@ -115,23 +118,21 @@ private struct ContextActions: ViewModifier {
     }
 }
 
-/// A menu's rows. SwiftUI rebuilds an open system menu when its content updates, and a press during that rebuild is lost,
-/// so they update only when what they show changed: not because the screen behind them did.
+/// A menu's rows. SwiftUI rebuilds an open system menu when its content updates: the menu goes back to its top, and a
+/// press during that rebuild is lost. So they update only when what they show changed (`LatestMenuRows.shown`), not
+/// because the screen behind them did: they hold nothing that differs from one render to the next. `.equatable()`
+/// wouldn't do, as SwiftUI doesn't compare the first time a view renders again.
 private struct MenuRows: View {
-    let rows: [MenuItem]
     let latest: LatestMenuRows
 
     var body: some View {
+        let rows = latest.shown
         ForEach(rows.indices, id: \.self) { index in
             let item = rows[index]
             if item.divider { Divider() }
             systemMenuRow(item, row: index, latest: latest)
         }
     }
-}
-
-extension MenuRows: @MainActor Equatable {
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.rows == rhs.rows }
 }
 
 /// A `MenuItem` inside a system `Menu` or `contextMenu`; a submenu opens its rows in a system
@@ -194,7 +195,8 @@ public struct DropdownMenu<Label: View>: View {
     public var body: some View {
         // The system menu: it anchors correctly inside sheets and scroll views, where an overlay can't.
         Menu {
-            MenuRows(rows: latest.holding(items()), latest: latest).equatable()
+            let _ = latest.hold(items())
+            MenuRows(latest: latest)
         } label: { label }
             .buttonStyle(.plain)
             .menuIndicator(.hidden)

@@ -135,7 +135,7 @@ async function runAgent(backend, mode, scenarios, server, real) {
   };
   let env;
   const send = (args, done) => execFile(hostBin, ["send", "--port", port, ...args], { env }, (_, stdout) => done(stdout));
-  const t = driver({ request, send, asked, backend, mode, home, model: real?.model });
+  const t = driver({ request, send, asked, backend, mode, home, url: mock.url, model: real?.model });
   // The host's output so far, for a scenario that reads what the host logged.
   t.log = () => log;
   const startHost = async (extra = {}) => {

@@ -66,6 +66,7 @@ mod turn;
 mod updates;
 
 pub(crate) use approval_request::card as approval_card;
+pub(crate) use cache_ttl::{KnownCache, known_cache};
 pub use cmd::{Cmd, Refresh, StartedBy};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
@@ -197,6 +198,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
+        first_call: None,
         subagents: HashMap::new(),
         detached_before: None,
         agent_turn: None,
@@ -332,6 +334,9 @@ pub(crate) struct Conn {
     /// The agent reports compactions (`compaction_update`); until it does, a fall in usage stands in for them.
     #[handoff(derived = "learned again from its next `compaction_update`")]
     reports_compaction: bool,
+    /// When it began a compaction of the chat by itself, with no turn running (`Actor::agent_compacts`).
+    #[handoff(derived = "its own report, whose end a taken-over agent reports too")]
+    own_compaction: Option<Instant>,
     /// The pages its web searches found, which a message it sends cites by id.
     #[handoff(derived = "not handed over: a page found before it leaves its citation out, a later one is linked")]
     sources: codync_agent::native::codex::citations::Sources,
@@ -599,6 +604,9 @@ struct Actor {
     seg: Seg,
     #[handoff(durable)]
     tools: HashMap<String, String>,
+    /// The running turn's first model call, from an agent that tells each.
+    #[handoff(derived = "not handed over: without it, a turn taken over shows nothing of its cache")]
+    first_call: Option<codync_agent::events::ModelCall>,
     /// The subagents whose start or end the agent said this turn, by their own id (`subagents`).
     #[handoff(
         derived = "not handed over: a call's entry names its subagent, so an end heard after the restart ends it"
@@ -1266,6 +1274,7 @@ for line in sys.stdin:
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
+            first_call: None,
             subagents: std::collections::HashMap::new(),
             detached_before: None,
             agent_turn: None,

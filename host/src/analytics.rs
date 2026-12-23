@@ -62,7 +62,7 @@ pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, si
 pub use skills::agent_skill_unlisted;
 pub use turbo::{TurboLaunch, TurboRefusal, TurboWork, turbo_launch};
 pub use turns::{
-    Carried, CompactionFailure, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait, ProjectWithheld, Rebase,
+    Carried, CompactionFailure, IdleBy, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait, ProjectWithheld, Rebase,
     RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, SessionKind, SessionStart,
     Steer, StepKind, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_build_installed,
     agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned,

@@ -86,6 +86,11 @@ data class Bot(
     /** What Compact while idle runs: the agent's own compact command (`/compact`), or null where it has none and Codync
      *  starts a new session with a summary. */
     val idleCompactionVia: String? = null,
+    /** The user's own time (minutes) and size (tokens) for Compact while idle; null: the recommended ones. */
+    val idleCompactionAfter: Int? = null,
+    val idleCompactionSize: Long? = null,
+    /** What to show beside them; null where the bot has no such switch, or from a host without them: no rows to show. */
+    val idleCompactionAdvice: IdleAdvice? = null,
     /** Keep the cache warm: the agent's own keep-warm pings, only for an agent that sends them; null while
      *  [cacheWarmingFrom] is `agent` when unknown. */
     val cacheWarming: Boolean? = null,

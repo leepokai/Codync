@@ -11,9 +11,9 @@ What it did, the lines a change adds and removes, and how it ended, only when th
 
 - **What it did** is the tool's [title](../chat-messages.md#tool-calls), else the card's `summary`, which the host writes when it asks (`host/src/agent/bot/request_summary.rs`). A card from before `summary` keeps its title.
   - `phrase`: a sentence from the files a change touches (**Edit notes.md**), or the page or file it reads.
-  - `note`: the agent's own words for the call (Claude Code's `description`, Antigravity's `toolSummary`).
+  - `note`: the agent's own words for the call (Claude Code's `description` of a command, Antigravity's `toolSummary`). Any other tool's `description` is what it is asked to write, so it stays an argument.
   - `code`: the command, shortened.
-- **Failed**: when the call it allowed fails, the host adds `failed` and the end of its output (`error`) to the card.
+- **Failed**: when the call it allowed fails, the host adds `failed` and the end of its whole output (`error`), which the step itself may have cut, to the card.
 
 It has no fill: its mark, what it did in `secondary` (a command in the mono face), a change's line counts, then the ending: failed in `danger`, denied in `text`, any other in `tertiary`. Its words give way first, never the ending or the chevron. These lines and the conversation capsules between them share the left edge and one even step.
 

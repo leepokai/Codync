@@ -5,8 +5,9 @@
 use serde::Serialize;
 use serde_json::Value;
 
-/// Where agents put their own words for a call, among its arguments: Antigravity, Claude Code.
-const NOTES: [&str; 2] = ["toolSummary", "description"];
+/// Where agents put their own words for a call, among its arguments: Antigravity on every call, Claude Code on a command.
+/// Any other tool's `description` is what it is asked to write, not words about it.
+const NOTES: [(&str, Option<&str>); 2] = [("toolSummary", None), ("description", Some("execute"))];
 /// The most of a line, in characters.
 const LONGEST: usize = 200;
 /// The most of a failed call's output its card keeps, in bytes: its end, where the error is.
@@ -57,8 +58,10 @@ fn file(card: &Value) -> Option<Summary> {
 fn note(card: &mut Value) -> Option<Summary> {
     let said = |part: &str, key: &str| card[part][key].as_str().map(str::trim).filter(|words| !words.is_empty());
     // Words the request's own text repeats are in `detail` and the step's `input` alone.
-    let (key, words) =
-        NOTES.into_iter().find_map(|key| Some((key, said("arguments", key).or_else(|| said("input", key))?)))?;
+    let (key, words) = NOTES
+        .into_iter()
+        .filter(|(_, kind)| kind.is_none_or(|kind| card["toolKind"] == kind))
+        .find_map(|(key, _)| Some((key, said("arguments", key).or_else(|| said("input", key))?)))?;
     let words = words.to_owned();
     // A text that says something else keeps its place, and the words theirs.
     if card["detail"].as_str().is_none_or(|text| text.trim().is_empty())
@@ -135,21 +138,24 @@ fn one_line(text: &str) -> String {
     }
 }
 
-/// What the card of a call that failed gains: that it did, and the end of what the call returned.
-pub(super) fn failed(card: &mut Value, call: &Value) {
-    card["failed"] = true.into();
-    let output = call["output"].as_str().unwrap_or_default().trim();
-    if output.is_empty() {
-        return;
-    }
+/// The end of what a call returned, where the error is.
+pub(super) fn end(output: &str) -> String {
+    let output = output.trim();
     let from = output.ceil_char_boundary(output.len().saturating_sub(ERROR));
     let end = &output[from..];
-    card["error"] = if from == 0 {
-        end.into()
-    } else {
-        // From the start of a line, when there is one to start from.
-        format!("…\n{}", end.split_once('\n').map_or(end, |(_, rest)| rest)).into()
-    };
+    if from == 0 {
+        return end.to_owned();
+    }
+    // From the start of a line, when there is one to start from.
+    format!("…\n{}", end.split_once('\n').map_or(end, |(_, rest)| rest))
+}
+
+/// What the card of a call that failed gains: that it did, and the [`end`] of what the call returned.
+pub(super) fn failed(card: &mut Value, end: &str) {
+    card["failed"] = true.into();
+    if !end.is_empty() {
+        card["error"] = end.into();
+    }
 }
 
 #[cfg(test)]
@@ -164,7 +170,7 @@ mod tests {
 
     #[test]
     fn the_agents_own_words_say_what_a_command_did_and_leave_the_arguments() {
-        for key in NOTES {
+        for (key, _) in NOTES {
             let mut card = json!({"toolKind": "execute", "command": "python3 x.py", "arguments": {key: "Restart the\n watch", "timeout": 5}});
             write(&mut card);
             assert_eq!(card["summary"], json!({"kind": "note", "text": "Restart the watch"}), "{key}");
@@ -223,6 +229,16 @@ mod tests {
     }
 
     #[test]
+    fn what_another_tool_is_asked_to_write_stays_an_argument() {
+        let arguments = json!({"title": "Relay times out", "description": "Every night at two"});
+        let mut card = json!({"title": "create_issue", "toolKind": "other", "arguments": arguments});
+        write(&mut card);
+        assert_eq!((&card["summary"], &card["arguments"]), (&Value::Null, &arguments));
+        let said = json!({"toolKind": "other", "arguments": {"toolSummary": "File the issue"}});
+        assert_eq!(summary(said), json!({"kind": "note", "text": "File the issue"}));
+    }
+
+    #[test]
     fn a_labeled_call_and_a_bare_request_keep_their_title() {
         let labeled =
             json!({"tool": {"title": "Tracker · Create issue"}, "arguments": {"description": "Relay test times out"}});
@@ -233,16 +249,16 @@ mod tests {
     #[test]
     fn a_failed_calls_card_keeps_the_end_of_its_output() {
         let mut card = json!({"status": "answered"});
-        failed(&mut card, &json!({"output": "Exit code 1\nconnection refused\n"}));
+        failed(&mut card, &end("Exit code 1\nconnection refused\n"));
         assert_eq!((&card["failed"], &card["error"]), (&json!(true), &json!("Exit code 1\nconnection refused")));
-        failed(&mut card, &json!({"output": format!("{}the error", "a line\n".repeat(1000))}));
+        failed(&mut card, &end(&format!("{}the error", "a line\n".repeat(1000))));
         let error = card["error"].as_str().expect("an error");
         assert!(
             error.starts_with("…\na line\n") && error.ends_with("the error") && error.len() < ERROR + 10,
             "{error}"
         );
         let mut silent = json!({});
-        failed(&mut silent, &json!({"output": ""}));
+        failed(&mut silent, &end(""));
         assert_eq!(silent, json!({"failed": true}));
     }
 }

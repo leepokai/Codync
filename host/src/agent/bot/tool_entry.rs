@@ -31,27 +31,27 @@ fn cut_lines(text: &str, max: usize) -> Option<String> {
     })
 }
 
+/// All a call returned as text.
+pub(super) fn output(content: &[ToolContent]) -> String {
+    let texts = content.iter().filter_map(|item| match item {
+        ToolContent::Text(text) if !text.is_empty() => Some(text.as_str()),
+        _ => None,
+    });
+    texts.collect::<Vec<_>>().join("\n")
+}
+
 /// Folds a tool call's content, when the update carries it, into `{output, diffs}` on an entry's data, each text up to
 /// `max` bytes. Whether one didn't fit.
 pub(super) fn merge_tool_content(data: &mut Value, content: Option<&[ToolContent]>, max: usize) -> bool {
     let Some(items) = content else { return false };
-    let mut out = String::new();
+    let out = output(items);
     let mut diffs = vec![];
     let mut cut = false;
     for item in items {
-        match item {
-            ToolContent::Diff { path, old_text, new_text } => {
-                let (diff, diff_cut) = diff_summary(path, old_text, new_text, max);
-                cut |= diff_cut;
-                diffs.push(diff);
-            }
-            ToolContent::Text(t) if !t.is_empty() => {
-                if !out.is_empty() {
-                    out.push('\n');
-                }
-                out.push_str(t);
-            }
-            _ => {}
+        if let ToolContent::Diff { path, old_text, new_text } = item {
+            let (diff, diff_cut) = diff_summary(path, old_text, new_text, max);
+            cut |= diff_cut;
+            diffs.push(diff);
         }
     }
     if !out.is_empty() {

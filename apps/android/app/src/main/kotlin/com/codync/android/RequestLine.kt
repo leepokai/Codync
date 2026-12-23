@@ -220,6 +220,7 @@ private fun runMark(entries: List<Entry>): JsonObject? {
     val d = entry.data
     val rowWillToggle = LocalRowWillToggle.current
     var more by remember(entry.id) { mutableStateOf(false) }
+    val turn by animateFloatAsState(if (more) 90f else 0f, Motion.layout(), label = "details chevron")
     val thread = (d["thread"] as? JsonObject)?.text("title")?.takeIf(String::isNotEmpty)
     val place = thread ?: d.text("cwd")?.trimEnd('/')?.substringAfterLast('/')
     val words = listOfNotNull(requestEnding(d, translator()), RelativeTime.clock(entry.createdAt), d.remoteComputer ?: hostName, place)
@@ -229,10 +230,12 @@ private fun runMark(entries: List<Entry>): JsonObject? {
         if (details) Row(Modifier.plainButton { rowWillToggle(); more = !more }, verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(tr("Details"), style = Type.caption.medium, color = Palette.secondary)
-            Symbol("chevron.right", Modifier.rotate(if (more) 90f else 0f), size = 9.dp, tint = Palette.secondary)
+            Symbol("chevron.right", Modifier.rotate(turn), size = 9.dp, tint = Palette.secondary)
         }
     }
-    if (more) RequestArguments(d)
+    Unfolding(more) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) { RequestArguments(d) }
+    }
 }
 
 /** Answered requests with nothing between them, as one line (iOS `RequestRun`): how many ran and how many ended

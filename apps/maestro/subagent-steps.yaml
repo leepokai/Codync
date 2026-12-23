@@ -1,6 +1,7 @@
-# A subagent's steps on the phones: in Full conversation each subagent's calls sit indented under the call that launched
-# it, which reads its kind, tokens and time ("general-purpose · 42.3k tokens · 6 s"), or "in background". The phone must
-# already be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
+# A subagent's steps on the phones: with Show thinking details on, a tap on the working line unfolds the turn's steps,
+# where each subagent's calls sit indented under the call that launched it, which reads its kind, tokens and time
+# ("general-purpose · 42.3k tokens · 6 s"), or "in background". The phone must already be paired with the host (a
+# worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
 #   node tools/maestro-run.mjs --flows subagent-steps.yaml
 # maestro-run: -e SUBAGENT_AGENT="$PWD/host/tests/fixtures/subagent_agent.py"
 appId: com.pokai.Codync.ios.dev
@@ -14,12 +15,17 @@ onFlowComplete:
 ---
 - runScript: subagent-steps.js
 - runFlow: subflows/bot-list.yaml
+- runFlow: subflows/thinking-details.yaml
 - tapOn: "${output.bot.name}.*"
+- runScript:
+    file: subagent-steps.js
+    env:
+      SEND: "true"
+# The stand-in agent starts and works within 7 to 40 s on a busy CI runner, then holds its turn for two minutes.
 - extendedWaitUntil:
-    visible: "Both subagents are done."
-    timeout: 30000
-- waitForAnimationToEnd
-- tapOn: "Full conversation"
+    visible: "Count files.*"
+    timeout: 60000
+- tapOn: "Count files.*"
 - extendedWaitUntil:
     visible: "general-purpose · 42.3k tokens · 6 s"
     timeout: 10000
@@ -27,3 +33,14 @@ onFlowComplete:
 - assertVisible: "ls -la"
 - assertVisible: "pwd"
 - takeScreenshot: subagent-steps-${maestro.platform}
+# The steps leave with the turn.
+- runScript:
+    file: subagent-steps.js
+    env:
+      STOP: "true"
+- extendedWaitUntil:
+    notVisible: "ls -la"
+    timeout: 20000
+# Off again, the default this phone keeps.
+- runFlow: subflows/bot-list.yaml
+- runFlow: subflows/thinking-details.yaml

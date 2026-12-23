@@ -29,6 +29,7 @@ pub mod own_sandbox;
 pub mod pi;
 pub mod process;
 pub mod project_config;
+pub mod project_hooks;
 pub mod project_mcp;
 pub mod proxy;
 pub mod real_agents;

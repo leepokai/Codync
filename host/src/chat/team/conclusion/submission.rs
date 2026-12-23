@@ -1,5 +1,5 @@
 //! Private drafts belong to one active side turn. Only settlement may publish a card.
-use super::{Hub, MAX_BYTES, chats, conversation, covered};
+use super::{Hub, MAX_BYTES, chats, conversation};
 use crate::LockExt;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,6 @@ pub struct Submission {
 #[derive(Serialize, Deserialize)]
 struct Draft {
     started: i64,
-    boundary: i64,
     submission: Submission,
 }
 
@@ -63,25 +62,24 @@ fn record(hub: &Hub, side: &str, args: &Value) -> Result<Value> {
         "no active conversation turn"
     );
     let started = rt.started_at.ok_or_else(|| anyhow::anyhow!("turn has ended"))?;
-    let boundary = covered(&hub.store, group)?;
     let key = key(side);
     if let Some(previous) = hub.store.kv_get_json::<Draft>(&key)
         && previous.started == started
     {
-        ensure!(previous.boundary == boundary && previous.submission == submission, "already submitted");
+        ensure!(previous.submission == submission, "already submitted");
     } else {
-        hub.store.kv_set_json(&key, &Draft { started, boundary, submission })?;
+        hub.store.kv_set_json(&key, &Draft { started, submission })?;
     }
     Ok(json!({"submitted":true}))
 }
 
+/// What the turn that just ended submitted. A query the thread answered meanwhile ends the exchange, never this turn's
+/// own words.
 pub fn finish(hub: &Hub, side: &str) -> Option<Submission> {
     let _guard = hub.unsettled.locked();
-    let group = chats::group_id(side)?;
     let draft = hub.store.kv_get_json::<Draft>(&key(side))?;
     let rt = hub.runtime(side);
-    (rt.started_at == Some(draft.started) && rt.turn_ended() && covered(&hub.store, group).ok() == Some(draft.boundary))
-        .then_some(draft.submission)
+    (rt.started_at == Some(draft.started) && rt.turn_ended()).then_some(draft.submission)
 }
 
 #[cfg(test)]
@@ -120,7 +118,9 @@ mod tests {
         }
         assert!(submit(&hub, &side, &json!({"text":"changed"})).is_err());
         assert!(super::super::take(&hub, "a").is_none());
-        assert_eq!(covered(&hub.store, &talk.id).unwrap(), 0);
+        assert_eq!(super::super::covered(&hub.store, &talk.id).unwrap(), 0);
+        // A query the thread answers meanwhile ends the exchange: this turn's words stay its own.
+        hub.store.kv_set(&super::super::boundary_key(&talk.id), "9").unwrap();
         hub.mark_turn_ended(&side);
         assert!(submit(&hub, &side, &args).is_err());
         let draft = finish(&hub, &side).unwrap();

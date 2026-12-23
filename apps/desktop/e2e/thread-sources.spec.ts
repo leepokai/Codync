@@ -99,8 +99,8 @@ test("a question from a delegated thread leaves a row in the bot's chat that ope
     await expect(row).toHaveCount(0)
     await expect(page.locator('.transcript')).not.toContainText('Only here')
     await api(page, 'send', { botId, text: `ADD Keep redirect ${stamp}|CHATQ:Keep redirect?;` })
-    await expect(row).toContainText('Handed out')
     await expect(row).toContainText(`Keep redirect ${stamp}`)
+    await expect(row).toContainText('Done')
     await expect(row.getByRole('img', { name: 'Working' })).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('asked.png') })
     await row.click()
@@ -113,7 +113,7 @@ test("a question from a delegated thread leaves a row in the bot's chat that ope
     await expect(talk).not.toContainText('A deleted bot')
     await page.screenshot({ path: test.info().outputPath('named.png') })
     await asker.click()
-    const incoming = page.getByRole('button', { name: `From ${name} Allow`, exact: true })
+    const incoming = page.getByRole('button', { name: `From ${name}`, exact: true })
     await expect(incoming).toBeVisible()
     await incoming.click()
     await expect(page.locator('.details-panel .side-chat .transcript:visible')).toContainText('Keep redirect?')
@@ -133,9 +133,11 @@ test("a thread that asks another bot is named over its question in the bots' con
     bots.push(await bypassBot(page, asker), await bypassBot(page, reviewer))
     const title = `Fix login ${stamp}`
     const taskId = await openThread(page, bots[0]!, title)
+    // A message sent while its first turn runs would join that turn.
+    await expect(page.locator('.transcript')).toContainText('same session')
     await api(page, 'send', { botId: bots[0], taskId, text: `BOTQ:${bots[1]} is the redirect safe?;`, clientNonce: `n${stamp}` })
-    const asked = page.locator('.conversation-capsule', { hasText: 'Messaged' })
-    await expect(asked).toContainText(reviewer)
+    const asked = page.locator('.conversation-capsule', { hasText: reviewer })
+    await expect(asked).toBeVisible()
     await asked.click()
     const thread = page.locator('.author-label', { hasText: asker }).locator('button.asking-thread')
     await expect(thread).toContainText(`From thread ${title}`)
@@ -144,7 +146,7 @@ test("a thread that asks another bot is named over its question in the bots' con
     // From the other bot's chat too, where the thread isn't beside it.
     await openPage(page, 'Bots')
     await page.locator('.roster-row', { hasText: reviewer }).click()
-    await page.locator('.transcript .conversation-capsule', { hasText: 'From' }).click()
+    await page.locator('.transcript .conversation-capsule', { hasText: title }).click()
     await thread.last().click()
     await expect(page.locator('.message.user', { hasText: title })).toBeVisible()
     // Its answer came as that conversation's capsule too, not as a quote.

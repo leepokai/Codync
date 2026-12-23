@@ -31,7 +31,7 @@ class BotConversationTest {
         assertNull(says(link("completed"), talk = talk(waiting = 1)).state)
         assertTrue(says(link("failed"), link("completed")).failed)
         assertEquals("Failed", says(link("cancelled")).state)
-        assertEquals(ConversationLevel.Auto, says(link("completed"), talk = talk()).level)
+        assertEquals(HeldLevel.Auto, says(link("completed"), talk = talk()).level)
         val mine = says(link("completed", ""","lead":"asked","incoming":false"""))
         assertEquals(listOf("Asked", "Answered"), listOf(mine.lead, mine.state))
         // An old bot-to-bot record is a plain notice.
@@ -51,12 +51,50 @@ class BotConversationTest {
         assertEquals(Triple("Handed out", false, null), Triple(stands.lead, stands.failed, stands.state))
         val settled = notice("""{"conclusion":{"conversation":"c","from":"Dex","text":"Fine.","level":"ask"}}""")
         val done = says(handed, settled, talk = talk())
-        assertEquals(Triple("Settled", ConversationLevel.Ask, "Fine."), Triple(done.state, done.level, done.conclusion?.text))
+        assertEquals(Triple("Done", HeldLevel.Ask, "Fine."), Triple(done.state, done.level, done.conclusion?.text))
         assertTrue(listOf(handed).joinedBy(settled))
         assertFalse(listOf(handed, settled).joinedBy(handed))
         val alone = notice("""{"conclusion":{"conversation":"","from":"Dex","text":"Fine.","level":"allow"}}""")
         assertNotNull(alone.conversationId)
         assertFalse(listOf(alone).joinedBy(alone))
+    }
+
+    @Test fun `settled it says what it was about in place of its leading words`() {
+        val settled = notice("""{"conclusion":{"conversation":"c","from":"Dex","topic":"Friday launch","text":"Fine.","level":"ask"}}""")
+        val done = says(link("completed"), settled, talk = talk())
+        assertEquals(Triple(null, "Friday launch", "Settled"), Triple(done.lead, done.topic, done.state))
+        assertEquals("still going on, as before", "Messaged", says(link("sent"), settled).lead)
+        // Handed out work is named by its task, and says how that ended.
+        val work = says(link("completed", ""","lead":"handedOut""""), settled)
+        assertEquals(Triple(null, null, "Done"), Triple(work.lead, work.topic, work.state))
+        val alone = notice("""{"conclusion":{"conversation":"","from":"Backups","topic":null,"text":"It stopped.","level":"allow","failed":true}}""")
+        assertEquals(listOf("Failed", null), listOf(says(alone).state, says(alone).conclusion?.topic))
+    }
+
+    @Test fun `a capsule opens its page at what it settled on`() {
+        val assigned = notice("""{"conversationAnchor":"assignment","conversation":{"id":"c","name":"Dex","status":"completed"}}""")
+        fun settled(anchor: String) = notice("""{"conversationAnchor":$anchor,"conclusion":{"conversation":"c","from":"Dex","text":"Fine.","level":"allow"}}""")
+        assertEquals("assignment", says(assigned).anchor)
+        assertEquals("no card there", "assignment", says(assigned, settled("null")).anchor)
+        assertEquals("answer", says(assigned, settled("\"answer\"")).anchor)
+    }
+
+    @Test fun `both sides of one exchange share a card which says again only what differs`() {
+        val message = notice("""{"text":"Fine.","reports":[
+            {"home":"a","to":"Ada","from":"Bo","topic":"Backups","level":"allow","text":" Fine. ","through":4,"foldable":true},
+            {"home":"b","to":"Bo","delivery":"history","topic":"Backups","level":"allow","text":"Mine.","through":4},
+            {"home":"a","to":"Ada","from":"Bo","topic":null,"level":"ask","text":"Later.","through":9,"failed":true},
+            {"home":"b","to":"Bo","topic":"Schedule","level":"ask","text":"Mine.","through":9}]}""")
+        val (first, second) = message.conclusionCards
+        assertEquals(listOf(4L to "Backups", 9L to "Schedule"), message.conclusionCards.map { it.through to it.topic })
+        assertEquals("Allow is never written out", listOf(true to null, false to null), first.parts.map { it.same to it.level })
+        assertEquals(listOf(null, null), first.parts.map { it.topic })
+        assertEquals(listOf(true to false, false to true), first.parts.map { it.report.foldable to it.report.historyOnly })
+        assertEquals(listOf(false, true), listOf(first.failed, second.failed))
+        assertEquals("held on both sides, each says so", listOf(HeldLevel.Ask, HeldLevel.Ask), second.parts.map { it.level })
+        assertTrue(notice("""{"text":"Fine.","reports":null}""").conclusionCards.isEmpty())
+        val inPlace = Conclusion("", "Bo", "Fine.", "ask", to = "Ada", topic = "Schedule").card(failed = true)
+        assertEquals(listOf("Schedule", true, "Ada", HeldLevel.Ask), listOf(inPlace.topic, inPlace.failed, inPlace.parts[0].report.to, inPlace.parts[0].level))
     }
 
     @Test fun `a capsule shows the mark of the side it names`() {

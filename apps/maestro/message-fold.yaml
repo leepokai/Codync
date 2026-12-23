@@ -35,6 +35,11 @@ onFlowComplete:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: mf-unfolded
+# Unfolded it is read from its start, so Show less is further down, under the message box.
+- swipe:
+    start: 50%, 70%
+    end: 50%, 20%
+- waitForAnimationToEnd
 - tapOn: "Show less"
 - extendedWaitUntil:
     visible: "Show more"

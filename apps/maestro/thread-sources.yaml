@@ -18,10 +18,10 @@ onFlowComplete:
 - runFlow: subflows/bot-list.yaml
 - tapOn: "${output.bot.name}.*"
 - extendedWaitUntil:
-    visible: ".*Handed out.*Keep it ${output.run}.*"
+    visible: ".*Keep it ${output.run}.*Done.*"
     timeout: 30000
 - takeScreenshot: thread-sources-chat
-- tapOn: ".*Handed out.*Keep it ${output.run}.*"
+- tapOn: ".*Keep it ${output.run}.*Done.*"
 # Their conversation: the question is the thread's, whose name leads on to it.
 - extendedWaitUntil:
     visible: ".*From thread Keep it ${output.run}.*"
@@ -29,7 +29,7 @@ onFlowComplete:
 - takeScreenshot: thread-sources-conversation
 - tapOn: ".*From thread Keep it ${output.run}.*"
 - extendedWaitUntil:
-    visible: ".*From,? ${output.bot.name},? Allow.*"
+    visible: ".*From,? ${output.bot.name}.*"
     timeout: 20000
 - runScript:
     file: thread-sources.js
@@ -55,10 +55,7 @@ onFlowComplete:
     timeout: 90000
 - assertNotVisible: "Always.*"
 - takeScreenshot: thread-sources-held
-# The card's, not the level on the capsule above.
-- tapOn:
-    text: "Allow"
-    below: ".*Held to Ask for this turn.*"
+- tapOn: "Allow"
 # The decided card's line still says "Allow": the turn's answer is what shows it went through.
 - extendedWaitUntil:
     visible: ".*same session; approved.*"

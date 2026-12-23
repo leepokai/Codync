@@ -126,7 +126,7 @@ Codync/
 | Screen bridge and built-in MCP tools | `host/src/screen/`, `mcp.rs` |
 | Swift transport and cloud API | `apps/ios/Kit/Sources/CodyncKit/Client/` |
 | Account aggregation / one host mirror | `apps/ios/Kit/Sources/CodyncUI/Store/AccountStore.swift` / `BotStore.swift` (+ `BotStore+Connection`, `+Sync`, `+Sending`, `+Actions`, `+Plugins`, `+Cache`, `+Shortcuts`); `BackgroundWrite.swift` (the mirror cache and Live Activity icons written off the main thread, in order, with background time) |
-| iPhone chat, replies, composer and trace | `apps/ios/Kit/Sources/CodyncUI/Chat/` |
+| iPhone chat, replies, composer and working steps | `apps/ios/Kit/Sources/CodyncUI/Chat/` |
 | Reusable iPhone UI chrome | `apps/ios/Kit/Sources/CodyncUI/Chrome.swift`, `Controls.swift`, `MenuItem.swift` (system menus: `MenuItem`, `.contextActions`, `DropdownMenu`), `SystemDialogs.swift` (system dialogs: `.confirmation`, `.notice`), `Dialog.swift` (`.textPrompt`), `Platform.swift` |
 | iOS navigation, pairing, account, settings, computer management | `apps/ios/Views/RootView.swift`, `BotListView.swift`, `ThreadsTab.swift`, `ChooseComputerView.swift`, `PairingView.swift`, `AccountSwitcherView.swift`, `SettingsView.swift`, `ComputersView.swift`, `ComputerConnectionRows.swift` |
 | Apple account sessions / public environment config | `apps/ios/App/AccountSession.swift`, `apps/shared/Config/` |
@@ -204,7 +204,7 @@ One thing has one word: on screen, in the user manual, in what a bot is told, in
 | lane | Destination of a turn: a bot's own chat or a group's | |
 | session | What the agent remembers right now of a chat or a thread: its ACP context. Each chat and thread has one at a time and keeps going when it gets a new one ([when](../features/context-and-memory.md#transcript-context-and-memory)); its transcript stays. A group has none. Codex's own word for a session is thread | conversation, thread |
 | steps | What a bot thinks and which tools it calls inside one turn | thinking details |
-| trace | Full chat, steps included (on screen: Full conversation) | transcript for the same thing |
+| trace | In code only: what a chat keeps but doesn't show as messages (steps, what a turn wrote but didn't send, a `(pass)`) | transcript for the same thing |
 | details | The panel beside a chat: details, library, memory, settings | |
 | library | A chat's artifacts and shared files | |
 | working folder | The folder a bot works in. A **project** is one the user picked; an **own folder** is the one Codync gives a bot without a project | workspace |

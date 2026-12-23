@@ -166,7 +166,7 @@ recall any task of the box.
   written to and tried again), takes a seat under `maxThreads` and runs on the member's agent and settings, in its
   default project unless `folder` names another. It records the chat it came from (`Task::chat`: `Own`, or
   `Group({id, name})`, apart from `Source`, which decides steering); the wire's `work[].group` comes from it, and the
-  apps show it under the thread's title ("From group Crew"; terminal: in the thread's heading). It
+  apps show it after the thread's status ("From group Crew"; terminal: in the thread's heading). It
   starts as soon as a seat is free: it doesn't wait for the room turn or for the member's own chat,
   and the group's Stop doesn't drop it. Refused outside a room turn of the member's chat in that group
   (`add_task works only while you answer in this group chat`), and like any `add_task` past 20 waiting tasks, with a

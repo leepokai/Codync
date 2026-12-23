@@ -797,6 +797,51 @@ const ownTurn = {
   },
 };
 
+// What the model is told of the wait only by the summary the scripted model gives of it.
+const WAIT_SUMMARY = "UPSTREAM-WAIT-SUMMARY: a command runs in the background";
+// A long chat, whose provider keeps it in its cache for an hour.
+const LONG_CHAT = { input_tokens: 12, output_tokens: 3, cache_creation_input_tokens: 150_000, cache_creation: { ephemeral_1h_input_tokens: 150_000 } };
+
+/** A long chat left for an hour while a command of its still runs is compacted beside it: Claude Code goes on and so
+ * does the command, the message its user comes back with is answered from the summary, and so is the command's end
+ * (`agent/bot/in_place.rs`, a section of claude-code.md). */
+const compactBeside = {
+  name: "compact-beside",
+  agents: ["claude"],
+  model: (request, { mark, after }) => {
+    if (/detailed summary of the conversation/iu.test(textOf(request.messages.findLast((m) => m.role === "user")?.content))) {
+      return { content: `<summary>${WAIT_SUMMARY}</summary>` };
+    }
+    const told = says(request, WAIT_SUMMARY) ? "from the summary" : "with no summary";
+    if (after.some((m) => m.role === "user" && textOf(m.content).includes("task-notification"))) return { content: `woken ${told}` };
+    if (mark.endsWith("-BACK")) return { content: `answered ${told}` };
+    if (toolResult(after)) return { content: "started", usage: LONG_CHAT };
+    // sleep-ok: the command under test: it runs until the scenario lets it end.
+    return { ...shellCall(request, "until [ -e end ]; do sleep 0.2; done; echo background-done", { run_in_background: true }), usage: LONG_CHAT };
+  },
+  async run(t, mark) {
+    // The host leaves a session alone for a minute after its last turn before it compacts beside its work: here a second.
+    await t.restartHost({ CODYNC_OWN_TURN_WAIT_SECS: "1" });
+    try {
+      const bot = await t.bot({ mode: "bypassPermissions" });
+      completed(await t.send(bot.id, `${mark}: run a command in the background`).done);
+      await t.idle(bot.id);
+      t.leftAlone(bot.id, 60);
+      const answer = await t.send(bot.id, `${mark}-BACK: how far is it?`).done;
+      const entries = await t.history(bot.id);
+      completed(answer, entries);
+      const compactions = entries.filter((e) => e.kind === "notice" && e.data.compaction).length;
+      if (compactions !== 1) throw new Error(`${compactions} compactions before the message`);
+      if (answer.reply !== "answered from the summary") throw new Error(`the message was ${answer.reply}`);
+      writeFileSync(path.join(bot.cwd, "end"), "");
+      await showsOwnTurn(t, bot.id, "woken from the summary");
+      return "compacted while the command ran on, whose end woke the compacted session";
+    } finally {
+      await t.restartHost();
+    }
+  },
+};
+
 /** The session in a `ListAgents` answer that started last, as `<name> [<id>]`: each row reads `<name> [<id>]  ·  …  ·
  * started <n>s ago`, and two sessions can have one name, which Claude Code then refuses (an id alone is no name). */
 function newestPeer(listing) {
@@ -1119,6 +1164,7 @@ export const SCENARIOS = [
   compaction,
   background,
   ownTurn,
+  compactBeside,
   peer,
   commands,
   citations,

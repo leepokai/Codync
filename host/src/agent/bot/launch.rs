@@ -368,6 +368,7 @@ impl Conn {
             loaded: HashMap::new(),
             spent: false,
             idle_held: false,
+            stopped_last: false,
             started: Instant::now(),
             opening: false,
             fast_options: HashMap::new(),

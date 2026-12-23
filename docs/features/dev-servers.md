@@ -126,6 +126,9 @@ white, and color comes from the bots.
 - **Title:** the desktop's title pill shows `Builder :5173` in quiet text; the phones' subtitle shows `Connected · :5173`;
   the terminal's header shows it on the right. With more running it's `:5173 +2`; with no port, the server's name; none
   running, `Starting` or `Failed to start`; stopped, nothing. Opening the bot's details is what the title already does.
+- **A long name in the title** ends in "…" where it has no room. On the desktop the server's gives way first, down to 74
+  points, then the bot's, and each has all of it in its tooltip. The terminal gives the bot's name at most a third of the
+  header and the server's what is left. The phones cut the server's on the subtitle's line, under the bot's name.
 - **Details:** a **Dev servers** section on the Details tab, after Routines, shown only when the bot has servers. A row is one line:
   name and port (or `Running`, `Starting`, `Stopped`, `Failed to start`). A server on many ports keeps at least 80 pt of
   name and cuts its ports (in the middle on the phones, at the end on the desktop), so the row never widens the page. A click opens it in the browser, or with no port
@@ -162,7 +165,8 @@ happens.
 crashed host's leftover process, an agent stopped after a routine's run (Windows can't tell that fixture from one with
 a server, see `background_work`) and a process list that can't be read. `apps/desktop/e2e/dev-servers.spec.ts` and
 `apps/maestro/dev-servers.yaml` walk the clients; `apps/maestro/details-width.yaml` and the spec's many-ports case check
-that a server on nine ports leaves the row on one line.
+that a server on nine ports leaves the row on one line. `apps/desktop/e2e/title-bar.spec.ts` and a test in
+`host/src/tui/view/chat.rs` check that a long name in the title lies over nothing beside it.
 
 ## Later
 

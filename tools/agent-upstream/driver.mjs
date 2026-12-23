@@ -17,7 +17,8 @@ export const STOP_LIMIT_SECONDS = 8;
 /** Throws unless the turn `answer` ended as it should, saying the notices of `entries`. */
 export function completed(answer, entries = []) {
   if (answer.status === "completed") return;
-  const notices = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? JSON.stringify(e.data));
+  // `send --json` has the turn's own notices, which say why it failed where the caller read no entries.
+  const notices = entries.length ? entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? JSON.stringify(e.data)) : (answer.notices ?? []);
   throw new Error(`the turn ended ${answer.status} (${answer.stopReason}): ${answer.reply || answer.error || ""} ${notices.join(" / ")}`);
 }
 

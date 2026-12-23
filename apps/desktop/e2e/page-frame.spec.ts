@@ -18,7 +18,7 @@ type Entry = { kind: string; data: { conversation?: { id: string }; author?: str
 async function inBothThemes(page: Page, target: Locator, name: string, check: () => Promise<void>) {
   const dir = process.env.PAGE_FRAME_SHOTS
   // CI's macOS runners have Reduce transparency on, which leaves the header's blur out. Both features go in one call:
-  // each call replaces the one before, so `page.emulateMedia` would bring the runner's setting back.
+  // a session's call replaces the one before. They end with the session.
   const cdp = await page.context().newCDPSession(page)
   try {
     for (const scheme of ['light', 'dark']) {
@@ -30,7 +30,6 @@ async function inBothThemes(page: Page, target: Locator, name: string, check: ()
       if (dir) await shoot(target, join(dir, `${name}-${scheme}.png`))
     }
   } finally {
-    await cdp.send('Emulation.setEmulatedMedia', { features: [] })
     await cdp.detach()
   }
 }

@@ -60,7 +60,9 @@ Before any test, both Android jobs run `tools/ci-android-no-error-dialog.sh`: on
 
 `ios-e2e.yml` builds the iOS Dev app (`ios-app`, its bundle tarred, artifact `ios-e2e-app`) and the macOS debug host (`ios-host`, `ios-e2e-host`) once, side by side, and five `iPhone simulator · i of 5` jobs (job `iphone`) each download both, boot a simulator and run `tools/ci-e2e-flows.sh` on [their share](ci-jobs.md#phone-shards-that-end-together), the same runner, results and job summary as Android's shards.
 
-The whole suite on one simulator ran past its 280-minute limit on 2026-12-12 (the app froze more the longer it ran, and every failed flow ran twice). In December 2026 each of five shards has about 39 minutes of flows, 5 of setup and 8 of Maestro starting. Only the one with `remote-screen.yaml` installs ffmpeg (3 to 6 minutes).
+The whole suite on one simulator ran past its 280-minute limit on 2026-12-12 (the app froze more the longer it ran, and every failed flow ran twice). In December 2026 each of five shards has about 39 minutes of flows, 9 of setup and 8 of Maestro starting.
+
+**Every shard installs ffmpeg, though only `remote-screen.yaml` needs it.** A simulator booted for the first time keeps the Mac busy for 6 to 7 minutes more. After a pause of over 4 minutes Maestro's driver came up in 1 to 3; after 3 to 4 it often took 5 and once never came up; with no pause it took 3.5 minutes on one shard and ran into its ten-minute limit on another (15 shards of three nights, and 2026-12-23). Waiting for an idle CPU doesn't work: that Mac never has one.
 
 A shard's flows have a 105-minute step limit inside its 2-hour job (90 cut off a slow runner's retry run), so a cut-off shard still writes its summary and uploads its report (`ios-e2e-shard-<shard>`); whenever Maestro's driver stops answering, `tools/ci-ios-hang-samples.sh` samples the app for 5 seconds into `~/.maestro/tests/hangs/`, uploaded with the report, so a "main thread busy for 30.0s" failure comes with the app's stacks; `iphone-reconnect` runs the [reconnect test](host-tests.md#the-iphone-reconnect-test); `kit.yml` runs the Kit's Swift tests.
 

@@ -147,9 +147,10 @@ jobs:
           tar -C "$RUNNER_TEMP/app" -xf "$RUNNER_TEMP/ios-app.tar"
           xcrun simctl install "$DEVICE" "$(find "$RUNNER_TEMP/app" -maxdepth 1 -name '*.app' | head -1)"
       # What the stand-in screen helper needs (remote-screen.yaml): ffmpeg, and werift from apps/desktop's packages
-      # (no install scripts: Electron's download isn't needed). Only in the shard with that flow: 3 to 6 minutes.
+      # (no install scripts: Electron's download isn't needed). In every shard, though one runs that flow: the 3 to 6
+      # minutes are the ones a simulator booted for the first time needs before Maestro's driver comes up
+      # (docs/guides/test-stack/phones-in-ci.md#iphone-in-ci).
       - name: Install the stand-ins' tools
-        if: contains(matrix.args, 'remote-screen.yaml')
         run: |
           command -v ffmpeg > /dev/null || brew install ffmpeg
           npm ci --prefix apps/desktop --ignore-scripts --no-audit --no-fund

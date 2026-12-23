@@ -98,11 +98,12 @@ async fn relayed(host: &Host, bot: &str) -> Vec<String> {
     texts.filter(|t| t.starts_with("Relayed:")).collect()
 }
 
-/// What the chat relayed of its threads, a report each, oldest first. Reports that wait together are one turn of the
-/// chat, which says them in one message: count these, never the messages.
+/// What the chat relayed of its threads, a report each, oldest first. One message can hold several: reports that wait
+/// together are one turn of the chat (`Relayed: A | B`), and a thread's later one joins its earlier one's message
+/// (`Relayed: A`, then `Relayed: B`). Count these, never the messages.
 async fn reports(host: &Host, bot: &str) -> Vec<String> {
     let said = relayed(host, bot).await;
-    let each = said.iter().flat_map(|t| t.trim_start_matches("Relayed: ").split(" | "));
+    let each = said.iter().flat_map(|t| t.split("Relayed: ")).flat_map(|t| t.split(" | ")).map(str::trim);
     each.filter(|report| !report.is_empty()).map(str::to_owned).collect()
 }
 

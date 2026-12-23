@@ -37,10 +37,12 @@ compaction may have dropped it or its instructions are rendered anew (`context::
 
 A publish in the bot's own chat, or in a routine run (whose lane is that chat, in the chat or in a task), also posts
 an artifact card there, and one from the bot's chat in a group posts it in that room, signed by the bot (`author`): a final `agent` entry with `{text: "Artifact: <title>", final: true, artifact: {id, title,
-updatedAt}}`. Older apps show the text. In a request from another bot the artifact is saved and in the bot's Library,
-but no card is posted (`card` in the answer says so), and the bot mentions it in its reply. The same goes for a card
-the bot's actor doesn't take within 10 s: the call takes it back, so it is never posted later, and the answer still
-names the saved artifact ([sent, not streamed](chat-messages.md#messages-are-sent-not-streamed)). Wherever its card went, the
+updatedAt}}`. Older apps show the text. Another bot's request is answered in the two bots' conversation, a room too, so
+its card goes there. Published in a workflow step, with no turn running or while the turn is being stopped, an artifact
+is saved and in the bot's Library, but no card is posted: `card` in the answer says so, and asks the bot to mention it
+in its reply. The same goes for a card the bot's actor doesn't take within 10 s: the call takes it back, so it is never
+posted later, and the answer still names the saved artifact
+([sent, not streamed](chat-messages.md#messages-are-sent-not-streamed)). Wherever its card went, the
 artifact is the bot's: in the bot's Library, its `entryId` its newest card (in the bot's chat or a group's). A quiet
 update refreshes the artifact's existing card from any chat and answers `quiet: true`, with no such hint.
 

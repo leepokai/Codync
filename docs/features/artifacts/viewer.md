@@ -4,10 +4,10 @@ description: Read when you change the view an artifact opens in, such as its hea
 # The artifact viewer
 
 The artifact full size in a web view of its own: scripts on, no access to the app, storage of its own. A tapped web or
-mail link opens in the system browser, and other schemes go nowhere; the artifact sending itself or a new window
-elsewhere without a tap goes nowhere. The desktop app checks the tap in its main process: a click or Return/Space in the
-window within a second, after the viewer loaded, opens one link; a touchscreen tap in the artifact never reaches the
-main process, so it opens nothing.
+mail link (on the phones a `tel` one too) opens in the system's app for it, and other schemes go nowhere; the artifact
+sending itself or a new window elsewhere without a tap goes nowhere. The desktop app checks the tap in its main process:
+a click or Return/Space in the window within a second, after the viewer loaded, opens one link; a touchscreen tap in the
+artifact never reaches the main process, so it opens nothing.
 
 The page fills the viewer to its edges, on its own background: [how it keeps clear](page-script.md) of what lies over it.
 Loading shows the shared spinner; a failure shows "Couldn't open the artifact" with the error. When the bot publishes the
@@ -22,11 +22,15 @@ glass button); Android draws them as glass buttons at the same corners. The page
 there as it scrolls (the chat's soft scroll edge: the iPhone's system bar, Android's `ScrollEdge` in a `GlassStage`, the
 desktop's `.scroll-edge`).
 
+**Limit (iPhone).** The title is the app's ink on nothing but the bar's blur, so over a page of the opposite shade (a
+black one in the light app, a white one in the dark) it is nearly invisible, at rest and scrolled. The desktop's title
+lies on a pill of its own; Android's, on a wash of the app's ground, is unverified over such a page.
+
 ## Message button and box
 
-A round glass button in the right corner (`text.bubble`, "Message about “<title>”"), so the page has the screen to
-itself. It grows into a message box with the keyboard up (`ArtifactMessage` on each client), up to 480 px wide in the
-corner on the desktop.
+A round glass button in the bottom right corner (`text.bubble`, "Message about “<title>”"), so the page has the screen
+to itself. It grows into a message box with the keyboard up (`ArtifactMessage` on each client), up to 480 px wide in
+the corner on the desktop.
 
 - Its messages are replies to the artifact's card (`entryId`), sent to its bot, in the chat the viewer was opened from,
   also when the card is in another chat of the bot's (its own or a group's, `replies::artifact_card_for`). An artifact
@@ -43,7 +47,8 @@ corner on the desktop.
 
 The viewer takes focus when it opens, so `Tab` reaches its close key and the message button, `Return` opens the box, and
 `Escape` folds an open box, then closes the artifact back to the chat. The title being renamed and an open menu keep
-`Escape` for themselves: there it only cancels that. The voice input shortcut's double tap opens the box to dictate.
+`Escape` for themselves: there it only cancels that. A double tap of the
+[voice input shortcut](../voice-call.md#voice-input-shortcut) opens the box and dictates into it.
 
 Left open, the artifact is there again when its conversation (a bot's chat, a thread on the Threads page) comes back,
 with the panel beside it, at once and without taking the focus, until it is closed or the app quits

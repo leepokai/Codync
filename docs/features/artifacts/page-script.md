@@ -20,6 +20,11 @@ One script does it in every app, run in the page before the page's own code and 
 Android (`ArtifactViewerInset.kt`) put it after the page's doctype and any comments before it; the iPhone adds it as a
 user script (`ArtifactPage.swift`).
 
+The page gets the height with the script as it loads (the desktop passes it in the frame's address, `covered`), then by
+message: as it changes, and again as the page comes (`didCommit`, `onPageCommitVisible`, the desktop frame's `load`),
+since what was said before went to the page it replaces. The phones don't wait for all of the page to load, which a slow
+picture holds up for seconds.
+
 It pads the root at both ends. It moves what the page pins to its window, or places from it with no positioned ancestor
 (`position: absolute`, such as a full-page `main` at `inset: 0`), and measures `vh` and a percentage of the window's
 height by what shows between the two. A bar sticky inside its own scrolling box, or fixed inside a box that holds it (a
@@ -38,7 +43,8 @@ button `#last` at its end that must stay clear, and is run once in each engine: 
 
 - WebKit is told of the bar only (`obscuredContentInsets`), which starts the page below it. The bottom is left to the
   script: WebKit gives a page no taps where it knows it covered, and beside the button the page shows.
-- WebKit takes the bar off an `lvh` but never off a `vh`, so the script measures by `lvh`, the same as `vh` in Chromium.
+- WebKit takes the bar off an `lvh`, once told of it as a viewport inset too (`setMinimumViewportInset`), but never off
+  a `vh`, so the script measures by `lvh`, the same as `vh` in Chromium.
 - The viewer's web view says it has no safe area: a page's `env(safe-area-inset-bottom)` would clear the Home indicator a
   second time.
 - The room for a keyboard that a field of the page's own brings up is the scroll view's, not the page's

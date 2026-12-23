@@ -12,7 +12,8 @@ export const GUIDE = 'docs/guides/user-docs.md'
 const SOURCES = 'Pages and their sources'
 const LEFT_OUT = 'Feature pages the manual leaves out'
 const FEATURES = 'docs/features/'
-const manualFile = (page) => `web/content/docs/${page}.mdx`
+const MANUAL = 'web/content/docs'
+const manualFile = (page) => `${MANUAL}/${page}.mdx`
 /** Sections of a watched page that are for contributors, by their heading. */
 const FOR_CONTRIBUTORS = /^(contents|code|wire|data model|how it is built|validation)$|\b(analytics|telemetry|tests?|testing|verification)\b/i
 
@@ -29,14 +30,14 @@ const tableUnder = (text, title) => {
 /** The docs pages a cell links; `section` is the heading's anchor when the link names one. */
 const docsIn = (cell) => linksOf(cell).map(([, target]) => {
   const [path, section] = target.split('#')
-  return { file: posix.normalize(posix.join(posix.dirname(GUIDE), path)), section }
+  return { file: posix.join(posix.dirname(GUIDE), path), section }
 })
 
 /**
  * What the guide's tables say: `manual`, each manual page with the docs whose changes it follows (the *Docs* column),
  * and `leftOut`, the feature pages users needn't read about, with why. `undefined` when a table is gone.
  */
-export const manualMap = (guide) => {
+const mapOf = (guide) => {
   const [sources, leftOut] = [tableUnder(guide, SOURCES), tableUnder(guide, LEFT_OUT)]
   if (!sources?.length || !leftOut) return undefined
   return {
@@ -67,26 +68,29 @@ const saysWhy = (text) => {
 const featureProblem = (map, file) => {
   const rows = followers(map, file)
   const whole = rows.some(({ section }) => !section)
-  if (whole === !isLeftOut(map, file)) return []
+  if (whole !== isLeftOut(map, file)) return []
   if (whole) return [`${file}: in both tables`]
-  return [rows.length ? `${file}: only ${rows.map(({ section }) => `#${section}`).join(', ')} is in "${SOURCES}": say in "${LEFT_OUT}" why users needn't read about the rest` : `${file}: in neither table`]
+  if (!rows.length) return [`${file}: in neither table`]
+  const sections = rows.map(({ section }) => `#${section}`).join(', ')
+  return [`${file}: only ${sections} is in "${SOURCES}": say in "${LEFT_OUT}" why users needn't read about the rest`]
 }
 
 /** repo-lint's `manual-map`: a manual page or a feature page the tables miss, and what they name that is gone (a link's
  * target is docs-links' to check). */
-export const manualTable = (src) => {
-  if (!src.exists(GUIDE) || !src.files([GUIDE, FEATURES, posix.dirname(manualFile('*'))]).length) return []
-  const map = manualMap(src.read(GUIDE))
+export const manualMap = (src) => {
+  if (!src.exists(GUIDE) || !src.files([GUIDE, FEATURES, MANUAL]).length) return []
+  const map = mapOf(src.read(GUIDE))
   if (!map) return [`${GUIDE}: the table under "${SOURCES}" or "${LEFT_OUT}" is gone`]
   const rows = map.manual.map(({ page }) => page)
-  const pages = src.tree([manualFile('*')]).map((file) => posix.basename(file, '.mdx'))
   const files = src.tree(['**'])
+  const pages = files.filter((file) => posix.dirname(file) === MANUAL && file.endsWith('.mdx')).map((file) => posix.basename(file, '.mdx'))
+  const features = files.filter((file) => file.startsWith(FEATURES) && file.endsWith('.md') && file !== `${FEATURES}README.md`)
   const isGone = (path) => !files.some((file) => file === path || file.startsWith(`${path.replace(/\/$/, '')}/`))
   return [
     ...pages.filter((page) => !rows.includes(page)).map((page) => `${manualFile(page)}: no row in "${SOURCES}"`),
     ...rows.filter((page) => !pages.includes(page)).map((page) => `${GUIDE}: \`${page}\` has a row, but there is no ${manualFile(page)}`),
     ...rows.filter((page, i) => rows.indexOf(page) !== i).map((page) => `${GUIDE}: \`${page}\` has two rows`),
-    ...src.tree([`${FEATURES}**/*.md`]).filter((file) => file !== `${FEATURES}README.md`).flatMap((file) => featureProblem(map, file)),
+    ...features.flatMap((file) => featureProblem(map, file)),
     ...map.leftOut.filter(({ file, why }) => !file || !saysWhy(why)).map(({ page }) => `${GUIDE}: the row "${page}" of "${LEFT_OUT}" needs a link to the page and a reason`),
     ...map.manual.flatMap(({ page, cells }) => [...cells.matchAll(/`([\w.-]+(?:\/[\w.-]+)+\/?)`/g)]
       .filter(([, path]) => isGone(path)).map(([, path]) => `${GUIDE}: \`${page}\` names ${path}, which is gone`)),
@@ -100,21 +104,20 @@ export const manualTable = (src) => {
 const sentencesOf = (text) => {
   const body = withoutFrontmatter(text)
   const headings = new Map(headingsOf(body).map((h) => [h.number, h]))
-  const [found, over] = [[], []]
+  const found = []
+  let over = []
   let block = []
   const close = () => {
     const line = block.join(' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__/g, '').replace(/^(?:[-*]|\d+\.)\s+/, '').replace(/\s+/g, ' ').trim()
     block = []
-    for (const sentence of line.split(/(?<=[.!?:;。])\s+(?=[\p{Lu}\p{Lo}\p{N}`"“(*])/u)) if (sentence) found.push({ sentence, headings: over.filter(Boolean) })
+    for (const sentence of line.split(/(?<=[.!?:;。])\s+(?=[\p{Lu}\p{Lo}\p{N}`"“(*])/u)) if (sentence) found.push({ sentence, headings: over })
   }
   for (const [number, line] of proseLines(body)) {
     const heading = headings.get(number)
     // A list item, a table row, a heading and an empty line each end what stood before them.
     if (heading || !line.trim() || /^\s*(?:[-*]\s|\d+\.\s|\|)/.test(line)) close()
-    if (heading) {
-      over.length = heading.level - 1
-      over[heading.level - 1] = heading
-    } else if (line.trim()) block.push(line.trim())
+    if (heading) over = [...over.filter(({ level }) => level < heading.level), heading]
+    else if (line.trim()) block.push(line.trim())
   }
   close()
   return found
@@ -125,11 +128,12 @@ const sentencesOf = (text) => {
  * follow it. Text that moved to another docs page says what it said before, except out of a plan, which describes what
  * isn't there yet. `was`: the map before the change, for a page it deletes.
  */
-export const changedDocs = (src, map, was = map) => {
+const changedDocs = (src, map, was) => {
   const pages = src.base.paths().filter((file) => file.startsWith('docs/') && file.endsWith('.md'))
     .map((file) => ({ file, before: sentencesOf(src.base.before(file) ?? ''), now: src.exists(file) ? sentencesOf(src.read(file)) : [] }))
-  const said = (when, of) => new Set(of.flatMap((page) => page[when].map(({ sentence }) => sentence)))
-  const [before, now] = [said('before', pages.filter(({ file }) => !file.startsWith('docs/plans/'))), said('now', pages)]
+  const textsOf = (sentences) => new Set(sentences.map(({ sentence }) => sentence))
+  const before = textsOf(pages.filter(({ file }) => !file.startsWith('docs/plans/')).flatMap((page) => page.before))
+  const now = textsOf(pages.flatMap((page) => page.now))
   return pages.flatMap((page) => {
     const rows = followers(src.exists(page.file) ? map : was, page.file)
     const changed = [...page.now.filter(({ sentence }) => !before.has(sentence)), ...page.before.filter(({ sentence }) => !now.has(sentence))]
@@ -148,9 +152,9 @@ const inSections = (titles) => (titles.length ? ` (${titles.slice(0, 4).join(', 
 /** repo-lint's `manual-behind`: the docs pages a pull request changes while every manual page that follows them stays as it
  * was, unless the description's `Manual: N/A: <why>` line says why. */
 export const manualBehind = (src) => {
-  const map = src.base && src.exists(GUIDE) ? manualMap(src.read(GUIDE)) : undefined
+  const map = src.base && src.exists(GUIDE) ? mapOf(src.read(GUIDE)) : undefined
   if (!map || saysWhy(waiver(src.description, 'Manual') ?? '')) return []
-  const docs = changedDocs(src, map, manualMap(src.base.read(GUIDE) ?? ''))
+  const docs = changedDocs(src, map, mapOf(src.base.read(GUIDE) ?? '') ?? map)
   // One of them changed: whoever wrote it had the manual open for this change.
   if (!docs.length || docs.some(({ manual }) => manual.some((page) => src.base.changed(manualFile(page))))) return []
   return [

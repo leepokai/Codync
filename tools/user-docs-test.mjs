@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { CHECKS, holds, lint } from './repo-lint.mjs'
-import { manualBehind, manualTable } from './user-docs.mjs'
+import { GUIDE, manualBehind, manualMap } from './user-docs.mjs'
 
 // A git hook runs this with GIT_DIR and friends pointing at the real repository, where the commits below would land.
 for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name]
@@ -19,7 +19,6 @@ const check = (ok, what) => {
 }
 
 const head = '---\ndescription: Read when a test fails.\n---\n'
-const GUIDE = 'docs/guides/user-docs.md'
 const row = (page, docs, also = '—') => `| \`${page}\` | What it covers | ${docs} | ${also} |\n`
 const chats = row('chats', '[chats](../features/chats.md), [threads](../features/work.md#threads)', '`host/src/chat.rs`')
 const work = row('work', '[work](../features/work.md)')
@@ -43,11 +42,10 @@ const FILES = {
 const source = (now, description) => {
   const files = Object.fromEntries(Object.entries({ ...FILES, ...now }).filter(([, text]) => text !== null))
   const changed = (file) => file in now
-  const globs = { '**': /./, 'docs/features/**/*.md': /^docs\/features\/.+\.md$/, 'web/content/docs/*.mdx': /^web\/content\/docs\/[^/]+\.mdx$/ }
   return {
     description,
     files: (paths) => paths,
-    tree: ([glob]) => Object.keys(files).filter((file) => globs[glob].test(file)),
+    tree: () => Object.keys(files),
     exists: (file) => file in files,
     read: (file) => files[file],
     base: { paths: () => Object.keys(now), changed, before: (file) => (changed(file) ? FILES[file] : undefined), read: (file) => FILES[file] },
@@ -55,7 +53,7 @@ const source = (now, description) => {
 }
 
 // The tables: each page of the manual and of docs/features stands in them, and what they name exists.
-const map = (now = {}) => manualTable(source(now)).join('\n')
+const map = (now = {}) => manualMap(source(now)).join('\n')
 check(!map(), `whole tables pass: ${map()}`)
 for (const [what, text, problem] of [
   ['a manual page without a row', guide(chats), 'web/content/docs/work.mdx: no row'],

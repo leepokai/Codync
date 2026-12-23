@@ -11,7 +11,7 @@ import { docsLinks, docsPages, LINE_LIMIT, LONG_PAGES, TOKEN_LIMIT } from './doc
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
-import { GUIDE as MANUAL_GUIDE, manualBehind, manualTable } from './user-docs.mjs'
+import { GUIDE as MANUAL_GUIDE, manualBehind, manualMap } from './user-docs.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
 const MAESTRO_TRANSIENT = ['Copied', "Couldn't copy image"]
@@ -40,7 +40,7 @@ export const CHECKS = [
   },
   {
     name: 'manual-map',
-    run: (src) => manualTable(src),
+    run: (src) => manualMap(src),
     message: `Keep the tables of ${MANUAL_GUIDE} whole: every page of the user manual has a row, and every page of docs/features/ stands in the *Docs* column of the manual page that tells users the same, or in the table of what the manual leaves out with the reason users needn't read about it (${MANUAL_GUIDE}#pages-and-their-sources).`,
   },
   {

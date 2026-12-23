@@ -48,7 +48,7 @@ import com.codync.android.core.AgentModels
             Spacer(Modifier.weight(1f))
         }
         if (readOnly) ReadOnlyPermissions()
-        else if (setMode != null) ModeMenu(mode, catalog, setMode)
+        else if (setMode != null) ModeMenu(mode, catalog, setMode = setMode)
     }
 }
 

@@ -389,6 +389,14 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class FallbackReordered(val via: ReorderVia) : AnalyticsEvent("fallback_reordered") {
         override val properties get() = mapOf("via" to via.json)
     }
+    /** A fallback was removed at the bottom of its model panel (iOS `fallbackRemoved`); [left]: how many the list still has. */
+    data class FallbackRemoved(val left: Int) : AnalyticsEvent("fallback_removed") {
+        override val properties get() = mapOf("left" to JsonPrimitive(left))
+    }
+    /** An agent's row in a bot's settings was tapped, which opens its model panel (iOS `agentPanelOpened`): which agent it was. */
+    data class AgentPanelOpened(val place: AgentPanelPlace) : AnalyticsEvent("agent_panel_opened") {
+        override val properties get() = mapOf("place" to place.json)
+    }
     /** A row of a task that needs the user was opened (iOS `needsYouOpened`): its thread, or the chat at its card,
      *  found or not. */
     data class NeedsYouOpened(val target: NeedsYouTarget) : AnalyticsEvent("needs_you_opened") {
@@ -418,6 +426,10 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 
 /** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
+/** Whose agent `agent_panel_opened` is for: the bot's own, one of its fallbacks, its threads' (or one of theirs), or dreaming's. */
+internal enum class AgentPanelPlace(override val wire: String) : CatalogValue {
+    Agent("agent"), Fallback("fallback"), Threads("threads"), ThreadFallback("thread_fallback"), Dreaming("dreaming")
+}
 /** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply"), Question("question") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }

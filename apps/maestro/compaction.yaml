@@ -24,7 +24,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "ok"
     timeout: 20000
-# One place: bot settings have no Summarize long chats row (it's in the agent picker's panel row, as in the chat's).
+# One place: bot settings have no Summarize long chats row (it's in the agent row's panel, as in the chat's).
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"
 - assertNotVisible: "Summarize long chats.*"

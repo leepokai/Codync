@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -94,6 +95,8 @@ class MenuItem(
     val detail: String? = null,
     /** Picking it leaves the menu open, for choices made several at a time (iOS `.menuActionDismissBehavior(.disabled)`). */
     val keepsOpen: Boolean = false,
+    /** Shown where [icon] would be: an agent's logo, in its own colors. */
+    val logo: (@Composable () -> Unit)? = null,
     val action: () -> Unit = {},
 ) {
     /** [title] as the row shows it: through [translate], unless [verbatim]. */
@@ -290,7 +293,8 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
             else -> item.icon
         }
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            if (leading != null) Symbol(leading, size = 21.dp, tint = ink)
+            if (item.logo != null) Box(Modifier.alpha(if (item.enabled) 1f else 0.3f)) { item.logo.invoke() }
+            else if (leading != null) Symbol(leading, size = 21.dp, tint = ink)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(item.shownTitle(translator()), style = if (bold) Type.body.semibold else Type.body, color = ink)

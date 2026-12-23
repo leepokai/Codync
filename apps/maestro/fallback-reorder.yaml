@@ -1,7 +1,7 @@
 # Fallback rows move by touch and hold (docs/features/agent-fallback.md): a hold that doesn't move lets go without
-# tapping the trash under it, a swipe over the rows scrolls and moves nothing, and a tap on a trash removes that step. Maestro's swipe moves at once, so it
-# can't hold and then drag: that part is checked with XCUITest's press(forDuration:thenDragTo:) on the iPhone. Needs a
-# phone signed in and paired with the host, as fallback-edit.yaml says:
+# opening the row under it, a swipe over the rows scrolls and moves nothing, and Remove fallback in a row's panel removes
+# that step. Maestro's swipe moves at once, so it can't hold and then drag: that part is checked with XCUITest's
+# press(forDuration:thenDragTo:) on the iPhone. Needs a phone signed in and paired with the host, as fallback-edit.yaml says:
 #   node tools/maestro-run.mjs --flows fallback-reorder.yaml --phones ios
 appId: com.pokai.Codync.ios.dev
 tags:
@@ -20,10 +20,10 @@ onFlowComplete:
 - tapOn: "Settings"
 - scrollUntilVisible:
     element: ".*Touch and hold to reorder\\."
-# Held on the third row's trash without moving: nothing is removed when the finger lifts.
-- longPressOn:
-    text: "Remove"
-    index: 2
+# Held on the third row without moving: its panel doesn't open when the finger lifts.
+- longPressOn: "Factory Droid.*"
+- waitForAnimationToEnd
+- assertNotVisible: "Remove fallback"
 - runScript:
     file: fallback-reorder.js
     env:
@@ -36,16 +36,16 @@ onFlowComplete:
     file: fallback-reorder.js
     env:
       ORDER: gemini,grok,droid,codex,qwen
-# A tap on the first row's trash removes that step and keeps the others in order. The first row is brought to the
-# middle first: on Android a row scrolled up under the sheet's tabs is left out of the screen's tree (so "Remove" 0 was
-# the second row's) and a tap there lands on the tabs.
+# The first row's panel ends on Remove fallback, which removes that step and keeps the others in order.
 - scrollUntilVisible:
     element: "Gemini CLI.*"
     direction: UP
     centerElement: true
-- tapOn:
-    text: "Remove"
-    index: 0
+- tapOn: "Gemini CLI.*"
+- tapOn: "Remove fallback"
+- extendedWaitUntil:
+    notVisible: "Gemini CLI.*"
+    timeout: 10000
 - runScript:
     file: fallback-reorder.js
     env:

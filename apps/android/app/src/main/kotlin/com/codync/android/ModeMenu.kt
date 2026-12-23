@@ -22,14 +22,15 @@ import com.codync.android.core.AgentModels
 import com.codync.android.core.ModeChoice
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
+import com.kyant.shapes.RoundedRectangle
 
 /**
  * The bot's permissions, at the bottom right of the model panel's settings (iOS `ModeMenu`, the desktop's `ModelPicker`
  * `approval`): the [mode] it works in, from its agent's [catalog] ([ModeChoice]; null while the list loads), each with what
  * it does (its description, in the menu). Picking one sends it to [setMode]; an unlisted one (what the bot runs in, which
- * the list lacks) changes nothing.
+ * the list lacks) changes nothing. [outlined]: in a settings row, the outlined value of a card's menus.
  */
-@Composable internal fun ModeMenu(mode: String?, catalog: AgentModels?, setMode: (String) -> Unit) {
+@Composable internal fun ModeMenu(mode: String?, catalog: AgentModels?, outlined: Boolean = false, setMode: (String) -> Unit) {
     val (choices, selected) = ModeChoice.choices(mode, catalog)
     val label = selected.shownLabel()
     DropdownMenu({
@@ -37,9 +38,9 @@ import com.kyant.shapes.Capsule
             MenuItem(choice.label, icon = choice.icon, selected = choice.id == selected.id, verbatim = !choice.codync,
                 detail = choice.note) { if (choice.listed && choice.id != mode) setMode(choice.id) }
         }
-    }, Modifier.semantics { testTagsAsResourceId = true }.testTag("permissions-menu").clip(Capsule()).semantics { stateDescription = label },
+    }, Modifier.semantics { testTagsAsResourceId = true }.testTag("permissions-menu").clip(if (outlined) RoundedRectangle(Radius.s) else Capsule()).semantics { stateDescription = label },
         label = tr("Permissions")) {
-        PanelChip(selected.icon, label)
+        if (outlined) MenuValueLabel(label, icon = selected.icon) else PanelChip(selected.icon, label)
     }
 }
 

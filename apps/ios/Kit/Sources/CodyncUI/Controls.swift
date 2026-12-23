@@ -454,3 +454,23 @@ extension View {
     }
 }
 
+/// The value of a settings row whose menu isn't a plain choice (`ChoicePicker`), in the same outlined pill: `value` as it is.
+struct MenuValueLabel: View {
+    let value: String
+    var icon: String?
+
+    init(_ value: String, icon: String? = nil) {
+        self.value = value
+        self.icon = icon
+    }
+
+    var body: some View {
+        HStack(spacing: Space.s6) {
+            if let icon { Image(systemName: icon).font(.footnote) }
+            Text(verbatim: value).lineLimit(1)
+            Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
+        }
+        .foregroundStyle(Palette.text)
+        .outlinedPill()
+    }
+}

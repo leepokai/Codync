@@ -15,7 +15,7 @@ import com.codync.android.design.Space
 import com.codync.android.design.Type
 import com.codync.android.design.tr
 
-/** A setting in a settings card (the model panel's, the bot's model picker): its [label], then its [value] at the end. */
+/** A setting in a settings card (the model panel's): its [label], then its [value] at the end. */
 @Composable internal fun SettingLine(label: String, value: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Text(tr(label), Modifier.weight(1f), style = Type.subheadline, color = Palette.secondary)

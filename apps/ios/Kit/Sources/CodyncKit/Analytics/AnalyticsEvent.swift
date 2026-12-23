@@ -146,6 +146,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case routineRunsShown(on: Bool)
     /// A bot's fallbacks (or its threads') were put in another order in its settings form: dragged, or with VoiceOver.
     case fallbackReordered(via: ReorderVia)
+    /// A fallback was removed at the bottom of its model panel; `left`: how many the list still has.
+    case fallbackRemoved(left: Int)
+    /// An agent's row in a bot's settings was tapped, which opens its model panel: which agent it was.
+    case agentPanelOpened(AgentPanelPlace)
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     case needsYouOpened(NeedsYouTarget)
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat.
@@ -179,6 +183,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum Notifications: String, Sendable { case allowed, denied, notAsked = "not_asked" }
     public enum OnboardingStep: String, Sendable { case welcome, choose, install, scan, cloud }
     public enum ReorderVia: String, Sendable { case drag, accessibility }
+    /// Whose agent: the bot's own, one of its fallbacks, its threads' (or one of theirs), or dreaming's.
+    public enum AgentPanelPlace: String, Sendable { case agent, fallback, threads, threadFallback = "thread_fallback", dreaming }
     public enum OnboardingVia: String, Sendable { case paired, account, cloud, skipped }
     public enum SignInProvider: String, Sendable { case apple, google, github }
     public enum SignInFailure: String, Sendable { case cancelled, verification, error }
@@ -540,6 +546,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .routineNoticeOpened: "routine_notice_opened"
         case .routineRunsShown: "routine_runs_shown"
         case .fallbackReordered: "fallback_reordered"
+        case .fallbackRemoved: "fallback_removed"
+        case .agentPanelOpened: "agent_panel_opened"
         case .needsYouOpened: "needs_you_opened"
         case .outsideThreadOpened: "outside_thread_opened"
         case .planLinkOpened: "plan_link_opened"
@@ -583,6 +591,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .routineNoticeOpened(count): return ["count": .int(count)]
         case let .routineRunsShown(on): return ["on": .bool(on)]
         case let .fallbackReordered(via): return ["via": .string(via.rawValue)]
+        case let .fallbackRemoved(left): return ["left": .int(left)]
+        case let .agentPanelOpened(place): return ["place": .string(place.rawValue)]
         case let .planLinkOpened(to, stacked): return ["to": .string(to.rawValue), "stacked": .bool(stacked)]
         case let .addToAccountFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .imagePreviewAction(action, from, outcome):

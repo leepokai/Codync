@@ -2,11 +2,11 @@ package com.codync.android
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.codync.android.core.*
+import com.codync.android.design.CardSection
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -18,24 +18,28 @@ class AgentSettingsScreenTest {
     private val online = AppState(previewComputer, loading = false,
         actualConnection = LinkState.Ready(HostRoute.Direct))
 
-    @Composable private fun Picker(state: AppState, backend: String, selected: String?, choose: (String?) -> Unit, load: suspend (String) -> AgentModels) =
-        AgentModelPicker(state, { id, _, _, _ -> load(id) }, backend, selected, emptyMap(), false, null, { id, _ -> choose(id) }, {})
+    private val store = previewStore()
+
+    /** The model panel on [backend], its lists read by [load]. */
+    @Composable private fun Panel(state: AppState, backend: String, selected: String?, loginProfile: String? = null, taken: Set<String> = emptySet(),
+        remove: (() -> Unit)? = null, refreshed: suspend () -> Unit = {}, load: ModelLoad, choose: (String?) -> Unit = {}) =
+        ModelPanel(state, store, backend, loginProfile, selected, emptyMap(), { id, _ -> choose(id) }, fast = null, setFast = null, bot = null,
+            seats = listOf(LoginSeat(Login(backend, loginProfile), backend)), pickSeat = {}, load = load, taken = taken, remove = remove, refreshed = refreshed)
+
+    private fun listing(load: suspend (String) -> AgentModels): ModelLoad = { id, _, _, _ -> load(id) }
 
     private fun showing(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
     @Test fun hostModelsRetainAnUnknownOverrideAndFoldTheRecommendedDefault() {
         var selected by mutableStateOf<String?>("old-model")
-        compose.setContent { Hosted { Picker(online, "agent", selected, { selected = it }) {
+        compose.setContent { Hosted { Panel(online, "agent", selected, load = listing {
             AgentModels(listOf(AgentModel("auto", "Default (recommended)"), AgentModel("host-model", "Host model", "From this agent")))
-        } } }
-        // The picker is one summary row ("agent · model") that unfolds into the model list.
-        compose.onNodeWithText("agent · old-model").assertIsDisplayed().performClick()
+        }) { selected = it } } }
         compose.waitUntil { showing("Host model") }
+        compose.onNodeWithText("old-model").assertIsDisplayed()
         compose.onAllNodesWithText("Default (recommended)").assertCountEquals(1)
         compose.onNodeWithText("Default (recommended)").performClick()
         assertNull(selected)
-        compose.onNodeWithText("Default").performClick()
-        compose.onNodeWithContentDescription("Refresh model list").assertIsDisplayed()
         compose.onNodeWithText("Host model").performClick()
         assertEquals("host-model", selected)
     }
@@ -43,17 +47,13 @@ class AgentSettingsScreenTest {
     @Test fun aLateCancelledModelDiscoveryCannotReplaceAnotherAgentsCatalog() {
         var backend by mutableStateOf("old")
         val started = AtomicBoolean(false); val returned = AtomicBoolean(false)
-        compose.setContent { Hosted { Column {
-            TextButton(onClick = { backend = "new" }) { Text("Switch agent") }
-            Picker(online, backend, null, {}) { id ->
-                // sleep-ok: the fake backend answers slowly, which is the product timing under test.
-                if (id == "old") withContext(NonCancellable) { started.set(true); delay(600); returned.set(true) }
-                AgentModels(listOf(AgentModel(id, "$id advertised model")))
-            }
-        } } }
+        compose.setContent { Hosted { Panel(online, backend, null, load = listing { id ->
+            // sleep-ok: the fake backend answers slowly, which is the product timing under test.
+            if (id == "old") withContext(NonCancellable) { started.set(true); delay(600); returned.set(true) }
+            AgentModels(listOf(AgentModel(id, "$id advertised model")))
+        }) } }
         compose.waitUntil { started.get() }
-        compose.onNodeWithText("Switch agent").performClick()
-        compose.onNodeWithText("new · Default").performClick()
+        compose.runOnUiThread { backend = "new" }
         compose.waitUntil { showing("new advertised model") }
         compose.waitUntil(3_000) { returned.get() }
         compose.waitForIdle()
@@ -61,81 +61,126 @@ class AgentSettingsScreenTest {
         compose.onNodeWithText("old advertised model").assertDoesNotExist()
     }
 
-    @Test fun aBotsTurboModesStayOutOfTheSharedModelList() {
-        val asked = mutableListOf<String?>()
-        val state = AppState(previewComputer, loading = false, actualConnection = LinkState.Ready(HostRoute.Direct),
-            modelLists = mapOf(modelListKey("agent", null) to AgentModels(listOf(AgentModel("gpt", "Shared model")),
-                modes = listOf(AgentMode("auto", "Auto")))))
-        compose.setContent { Hosted {
-            AgentModelPicker(state, { _, _, _, botId ->
-                asked += botId
-                AgentModels(listOf(AgentModel("scoped", "Scoped model")), modes = listOf(AgentMode("bypassPermissions", "Turbo")))
-            }, "agent", null, emptyMap(), false, null, { _, _ -> }, {}, mode = "bypassPermissions", setMode = {}, botId = "b1")
-        } }
-        compose.waitUntil { showing("agent · Default · Turbo") }
-        assertEquals(listOf("b1"), asked)
-        assertEquals(listOf("gpt"), state.modelLists[modelListKey("agent", null)]?.models?.map { it.id })
-        compose.onNodeWithText("agent · Default · Turbo").performClick()
-        compose.onNodeWithText("Scoped model").assertDoesNotExist()
-        compose.onNodeWithText("Shared model").assertIsDisplayed()
+    /** Permissions as a settings row draws them, from [botId]'s own list, beside the models the row names. */
+    @Composable private fun Permissions(state: AppState, mode: String, loginProfile: String? = null, botId: String? = null, load: ModelLoad) = Column {
+        val models = rememberModelCatalog(state, load, "agent", loginProfile, botId)
+        Text(models.catalog?.models.orEmpty().joinToString { it.name })
+        ModeMenu(mode, models.modeCatalog, outlined = true) {}
     }
 
-    @Test fun anotherLoginProfileListsItsOwnModels() {
-        var profile by mutableStateOf<String?>(null)
-        compose.setContent { Hosted { Column {
-            TextButton(onClick = { profile = "pro-7" }) { Text("Switch login") }
-            AgentModelPicker(online, { id, login, _, _ -> AgentModels(listOf(AgentModel("$id-${login ?: "main"}", "${login ?: "main"} login model"))) },
-                "agent", null, emptyMap(), false, null, { _, _ -> }, {}, loginProfile = profile)
+    @Test fun aBotsTurboModesStayOutOfTheSharedModelList() {
+        val asked = mutableListOf<String?>()
+        val state = online.copy(modelLists = mapOf(modelListKey("agent", null) to AgentModels(listOf(AgentModel("gpt", "Shared model")),
+            modes = listOf(AgentMode("auto", "Auto")))))
+        compose.setContent { Hosted { Permissions(state, "bypassPermissions", botId = "b1") { _, _, _, botId ->
+            asked += botId
+            AgentModels(listOf(AgentModel("scoped", "Scoped model")), modes = listOf(AgentMode("bypassPermissions", "Turbo")))
         } } }
-        compose.onNodeWithText("agent · Default").performClick()
-        compose.waitUntil { showing("main login model") }
-        compose.onNodeWithText("Switch login").performClick()
-        compose.waitUntil { showing("pro-7 login model") }
-        compose.onNodeWithText("main login model").assertDoesNotExist()
+        compose.waitUntil { showing("Turbo") }
+        assertEquals(listOf("b1"), asked)
+        compose.onNodeWithText("Shared model").assertIsDisplayed()
     }
 
     @Test fun anotherLoginProfileListsItsOwnPermissionsModes() {
         var profile by mutableStateOf<String?>(null)
         val asked = mutableListOf<String?>()
-        compose.setContent { Hosted { Column {
-            TextButton(onClick = { profile = "pro-7" }) { Text("Switch login") }
-            AgentModelPicker(online, { _, login, _, _ -> asked += login
-                AgentModels(emptyList(), modes = listOf(AgentMode("plan", "${login ?: "main"} plan"))) },
-                "agent", null, emptyMap(), false, null, { _, _ -> }, {}, loginProfile = profile, mode = "plan", setMode = {})
+        compose.setContent { Hosted { Permissions(online, "plan", loginProfile = profile) { _, login, _, _ ->
+            asked += login
+            AgentModels(emptyList(), modes = listOf(AgentMode("plan", "${login ?: "main"} plan")))
         } } }
-        compose.waitUntil { showing("agent · Default · main plan") }
-        compose.onNodeWithText("Switch login").performClick()
-        compose.waitUntil { showing("agent · Default · pro-7 plan") }
+        compose.waitUntil { showing("main plan") }
+        compose.runOnUiThread { profile = "pro-7" }
+        compose.waitUntil { showing("pro-7 plan") }
         assertEquals(listOf(null, "pro-7"), asked.distinct())
     }
 
-    @Test fun retryModelListAlsoFillsThePermissionsModes() {
-        val failing = AtomicBoolean(true)
-        val load: ModelLoad = { _, _, _, _ ->
-            if (failing.get()) throw java.io.IOException("Agent not ready")
-            AgentModels(emptyList(), modes = listOf(AgentMode("auto", "Auto"), AgentMode("plan", "Plan")))
-        }
-        compose.setContent { Hosted {
-            AgentModelPicker(online, load, "agent", null, emptyMap(), false, null, { _, _ -> }, {}, mode = "plan", setMode = {})
-        } }
-        // Until the list loads, the permissions show the bot's mode by its id.
-        compose.onNodeWithText("agent · Default · plan").performClick()
-        compose.waitUntil { compose.onAllNodesWithContentDescription("Retry model list").fetchSemanticsNodes().isNotEmpty() }
-        failing.set(false)
-        compose.onNodeWithContentDescription("Retry model list").performClick()
-        compose.waitUntil { showing("agent · Default · Plan") }
+    @Test fun anotherLoginProfileListsItsOwnModels() {
+        var profile by mutableStateOf<String?>(null)
+        compose.setContent { Hosted { Panel(online, "agent", null, loginProfile = profile,
+            load = { id, login, _, _ -> AgentModels(listOf(AgentModel("$id-${login ?: "main"}", "${login ?: "main"} login model"))) }) } }
+        compose.waitUntil { showing("main login model") }
+        compose.runOnUiThread { profile = "pro-7" }
+        compose.waitUntil { showing("pro-7 login model") }
+        compose.onNodeWithText("main login model").assertDoesNotExist()
     }
 
     @Test fun anOfflineModelOverrideRemainsEditableWithoutInventingAProviderList() {
         var selected by mutableStateOf<String?>("my-model")
-        compose.setContent { Hosted { Picker(online.copy(actualConnection = LinkState.Connecting), "agent", selected, { selected = it }) {
+        compose.setContent { Hosted { Panel(online.copy(actualConnection = LinkState.Connecting), "agent", selected, load = listing {
             fail("Offline must not query models"); AgentModels(emptyList())
-        } } }
-        compose.onNodeWithText("agent · my-model").performClick()
+        }) { selected = it } } }
+        compose.onNodeWithText("my-model").assertIsDisplayed()
         compose.onNodeWithText("Connect to this computer to load its models. You can still enter a model ID.").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Retry model list").assertIsDisplayed()
-        compose.onNode(hasSetTextAction() and hasText("my-model")).performTextReplacement("saved-model")
+        compose.onNodeWithContentDescription("Search models").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("saved-model")
+        compose.onNodeWithText("Model ID").performClick()
         assertEquals("saved-model", selected)
+    }
+
+    @Test fun aModelAnotherStepRunsCantBePickedAndTheFallbackIsRemovedAtTheBottom() {
+        var selected by mutableStateOf<String?>("small")
+        var removed = 0
+        compose.setContent { Hosted { Panel(online, "agent", selected, taken = setOf("", "big"), remove = { removed++ }, load = listing {
+            AgentModels(listOf(AgentModel("big", "Big"), AgentModel("small", "Small"), AgentModel("tiny", "Tiny")))
+        }) { selected = it } } }
+        compose.waitUntil { showing("Big") }
+        compose.onAllNodesWithText("Already in this list").assertCountEquals(2)
+        compose.onNodeWithText("Big").performClick()
+        assertEquals("small", selected)
+        compose.onNodeWithText("Tiny").performClick()
+        assertEquals("tiny", selected)
+        compose.onNodeWithText("Remove fallback").performClick()
+        assertEquals(1, removed)
+    }
+
+    /** The settings' rows of an agent set to run in [mode], whose lists the computer gives through [store]'s state. */
+    private fun rows(state: AppState, step: Fallback, bot: Bot? = null, fallbacks: List<Fallback>? = null, mode: String? = "plan") = compose.setContent {
+        Hosted {
+            val modes = rememberModelCatalog(state, store::agentModels, step.backend, step.loginProfile, bot?.id)
+            CardSection { agentSettingsRows(state, store, step, {}, bot, {}, AgentPanelPlace.Agent, RunControls(false, {}, mode, {}, modes, null), fallbacks = fallbacks) }
+        }
+    }
+
+    @Test fun pullingTheModelPanelAsksAgainForPermissionsThatFailedToLoad() {
+        var asked = 0
+        compose.setContent { Hosted { Column {
+            val modes = rememberModelCatalog(online, { _, _, _, _ ->
+                if (++asked == 1) throw java.io.IOException("lost")
+                AgentModels(emptyList(), modes = listOf(AgentMode("bypassPermissions", "Turbo")))
+            }, "agent", null, "b1")
+            ModeMenu("bypassPermissions", modes.modeCatalog, outlined = true) {}
+            Panel(online, "agent", null, refreshed = modes::askAgain, load = listing { AgentModels(listOf(AgentModel("gpt", "Shared model"))) })
+        } } }
+        compose.waitUntil { asked == 1 && showing("Shared model") }
+        compose.onNodeWithText("Turbo").assertDoesNotExist()
+        compose.onNodeWithText("Shared model").performTouchInput { swipeDown(startY = centerY, endY = centerY + 1200f, durationMillis = 600) }
+        compose.waitUntil(5_000) { showing("Turbo") }
+        assertEquals(2, asked)
+    }
+
+    @Test fun anAgentsRowNamesItsModelAndEffortAndItsPermissionsAreARowOfTheirOwn() {
+        val effort = ModelOption("effort", "Effort", kind = "reasoning", values = listOf(ModelOptionValue("low", "Low"), ModelOptionValue("high", "High")), default = "low")
+        val state = online.copy(modelLists = mapOf(modelListKey("agent", null) to AgentModels(listOf(AgentModel("big", "Big model", options = listOf(effort))),
+            modes = listOf(AgentMode("plan", "Plan")))))
+        rows(state, Fallback("agent", model = "big", modelOptions = mapOf("effort" to "high")))
+        compose.onNodeWithContentDescription("Custom agent · Big model · High").assertIsDisplayed()
+        compose.onNodeWithText("Permissions").assertIsDisplayed()
+        compose.onNodeWithText("Plan").assertIsDisplayed()
+    }
+
+    @Test fun onAFallbackTheOwnAgentSaysWhyInShortAndNamesTheStepOnlyWhenNoRowIsInUse() {
+        val step = Fallback("codex", model = "gpt")
+        val bot = Bot("b", "Bot", backend = "claude", agentStep = AgentStep(1, "codex", "gpt"),
+            resting = listOf(Resting("claude", System.currentTimeMillis() + 3_600_000, "signedOut")))
+        var listed by mutableStateOf(listOf(step))
+        compose.setContent { Hosted { CardSection {
+            agentSettingsRows(online, store, Fallback("claude"), {}, bot, {}, AgentPanelPlace.Agent, fallbacks = listed)
+        } } }
+        compose.onNodeWithText("Signed out").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Using Codex while Claude Code is signed out").assertIsDisplayed()
+        compose.onNodeWithText("Switch back").assertIsDisplayed()
+        compose.runOnUiThread { listed = emptyList() }
+        compose.onNodeWithText("Signed out · Using Codex").assertIsDisplayed()
     }
 
     @Test fun hostFolderBrowsingFiltersLocallyDrillsInAndSelectsTheAuthoritativeDirectory() {

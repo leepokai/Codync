@@ -98,11 +98,11 @@ private fun edgeScrim(solid: Float, top: Boolean): Brush {
 }
 
 /**
- * A scroll view whose rows blur and wash into [ground] under either edge while there is more past it (the
- * desktop's `.scroll-edges`). [ground] is what it sits on: the page, or a card's fill.
+ * A scroll view whose rows blur and wash into the page under either edge while there is more past it (the
+ * desktop's `.scroll-edges`).
  */
-@Composable fun ScrollEdges(state: ScrollableState, modifier: Modifier = Modifier, ground: Color = Palette.background,
-    list: @Composable () -> Unit) {
+@Composable fun ScrollEdges(state: ScrollableState, modifier: Modifier = Modifier, list: @Composable () -> Unit) {
+    val ground = Palette.background
     GlassStage(modifier, ground = ground, chrome = {
         val top by animateFloatAsState(if (state.canScrollBackward) 1f else 0f, Motion.fade(), label = "Top edge")
         val bottom by animateFloatAsState(if (state.canScrollForward) 1f else 0f, Motion.fade(), label = "Bottom edge")

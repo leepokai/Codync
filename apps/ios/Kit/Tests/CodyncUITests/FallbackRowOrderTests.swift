@@ -18,7 +18,7 @@ private let (a, b, c) = (UUID(), UUID(), UUID())
     #expect(next?.steps == ["codex", "opus", "sonnet"])
 }
 
-/// Another device's save took a step away before the rows caught up: the trash on the old last row does nothing
+/// Another device's save took a step away before the rows caught up: removing the old last row does nothing
 /// instead of removing past the end of the steps.
 @Test func removingDoesNothingOnceTheStepsChangedElsewhere() {
     let order = FallbackRowOrder(ids: [a, b, c], steps: ["opus", "sonnet"])

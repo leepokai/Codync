@@ -55,7 +55,7 @@ if (typeof CLEANUP !== 'undefined') {
     // the iPhone their filled name fields still answer to "Variable name" too.
     const usual = (agent.loginKeys || []).length
     const [nameIndex, valueIndex] = [onIphone ? usual : 0, usual]
-    output.profiles = { name, work, home, renamed, keyName, nameIndex, valueIndex, ownLabel, bot: bot.id, account: account.id, agent: agent.id }
+    output.profiles = { name, work, home, renamed, keyName, nameIndex, valueIndex, ownLabel, bot: bot.id, account: account.id, agent: agent.id, agentName: agent.name }
   } else {
     output.profiles = null
   }

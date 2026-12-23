@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -17,9 +16,9 @@ import kotlinx.coroutines.CancellationException
 internal typealias ModelLoad = suspend (String, String?, Boolean, String?) -> AgentModels
 
 /**
- * One agent login's model list as its computer's host has it, for the model pickers (iOS `AgentModelCatalog`): the list
+ * One agent login's model list as its computer's host has it, for the model panel and the rows that open it (iOS `AgentModelCatalog`): the list
  * the computer gave last ([kept], from `AppState.modelLists`, which the host's `models` events keep current) shows at
- * once, and is asked for again when the link comes back. [retry] (the refresh) asks the computer to read it from the
+ * once, and is asked for again when the link comes back. [refresh] (pull to refresh) asks the computer to read it from the
  * agent again. A [botId] asks for one saved bot's permission modes (Antigravity's Turbo), which the computer only
  * offers where that bot is eligible. A reply with host-provided Turbo stays in this catalog and does not replace
  * [AppState.modelLists]; an older host's shared reply can still be kept there.
@@ -55,24 +54,20 @@ internal class ModelCatalog(private val kept: State<AgentModels?>) {
         private set
     var failure by mutableStateOf<String?>(null)
         private set
-    /** Bumped to read the list from the agent again. */
-    var retry by mutableIntStateOf(0)
-    /** The refreshes [load] has seen. */
-    private var asked = 0
 
     /** What [load] read last, for [refresh]. */
     private var last: (suspend (Boolean) -> Unit)? = null
 
-    /** [asks]: the refreshes asked for so far; one more than last time reads the agent again. */
-    suspend fun load(load: ModelLoad, backend: String, loginProfile: String?, botId: String? = null, online: Boolean = true, asks: Int = 0, computerId: String? = null) {
-        val refresh = asks != asked
-        asked = asks
+    suspend fun load(load: ModelLoad, backend: String, loginProfile: String?, botId: String? = null, online: Boolean = true, computerId: String? = null) {
         last = { read(load, backend, loginProfile, botId, online, it, computerId) }
-        read(load, backend, loginProfile, botId, online, refresh, computerId)
+        read(load, backend, loginProfile, botId, online, false, computerId)
     }
 
     /** Has the computer read the list from the agent again, returning once it has (pull to refresh). */
     suspend fun refresh() { last?.invoke(true) }
+
+    /** Asks the computer for the list it has once more, after another catalog's [refresh] or an answer that failed. */
+    suspend fun askAgain() { last?.invoke(false) }
 
     private suspend fun read(load: ModelLoad, backend: String, loginProfile: String?, botId: String?, online: Boolean, refresh: Boolean, computerId: String?) {
         val nextScope = Scope(computerId, backend, loginProfile, botId)
@@ -108,7 +103,7 @@ internal class ModelCatalog(private val kept: State<AgentModels?>) {
 }
 
 /**
- * [backend]'s models for [loginProfile] on [state]'s computer, loaded again when the link comes back or on `retry`.
+ * [backend]'s models for [loginProfile] on [state]'s computer, loaded again when the link comes back.
  * A [botId] asks for that one bot's permission modes; its answer is kept in this catalog, not the app's shared lists.
  */
 @Composable internal fun rememberModelCatalog(state: AppState, load: ModelLoad, backend: String, loginProfile: String?, botId: String? = null): ModelCatalog {
@@ -116,6 +111,6 @@ internal class ModelCatalog(private val kept: State<AgentModels?>) {
     val kept = rememberUpdatedState(state.modelLists[modelListKey(backend, loginProfile)])
     // The list belongs to the computer, the agent and its login profile; a bot's own permission modes are not shared.
     val models = remember(state.computer.id, backend, loginProfile, botId) { ModelCatalog(kept) }
-    LaunchedEffect(state.computer.id, backend, loginProfile, botId, online, models.retry) { models.load(load, backend, loginProfile, botId, online, models.retry, state.computer.id) }
+    LaunchedEffect(state.computer.id, backend, loginProfile, botId, online) { models.load(load, backend, loginProfile, botId, online, state.computer.id) }
     return models
 }

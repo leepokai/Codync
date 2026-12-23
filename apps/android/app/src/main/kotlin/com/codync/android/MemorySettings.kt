@@ -82,11 +82,9 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
         }
     }
     if (fixed != null) {
-        row {
-            AgentStepRow("Dreaming's agent", state, store, fixed, bot, { fix(it) }) { login ->
-                fix(if (login.backend == fixed.backend) fixed.copy(loginProfile = login.loginProfile) else picked(login))
-            }
-        }
+        agentSettingsRows(state, store, fixed, fix, bot, chooseAgent = { login ->
+            fix(if (login.backend == fixed.backend) fixed.copy(loginProfile = login.loginProfile) else picked(login))
+        }, place = AgentPanelPlace.Dreaming)
     } else {
         row {
             val catalog = rememberModelCatalog(state, store::agentModels, bot.backend, bot.loginProfile).catalog

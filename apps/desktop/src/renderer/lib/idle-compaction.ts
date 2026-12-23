@@ -35,6 +35,9 @@ export function parseTypedMinutes(text: string, { min, max }: IdleAdvice['minute
 const timeNote = (advice: IdleAdvice, minutes: number) => advice.time.past.findLast((p) => minutes >= p.minutes)?.note ?? null
 const sizeNote = ({ size }: IdleAdvice, tokens: number) => (tokens < size.tokens ? size.under : null)
 
+/** A reason whose date stays on one line: Chromium breaks a line after a hyphen between digits. */
+const unbroken = (reason: string) => reason.replace(/(?<=\d)-(?=\d)/g, '\u2011')
+
 const recommended = (value: string, tr: Tr) => fill(tr('Recommended · {value}'), { value })
 const withNote = (value: string, note: string | null, tr: Tr) => (note ? `${value} · ${tr(note)}` : value)
 const recommendedTime = (advice: IdleAdvice, tr: Tr) => recommended(tr(advice.time.text), tr)
@@ -70,7 +73,7 @@ export function idleRows(choice: IdleChoice, sizes: CompactionSizes | null, cust
     {
       title: 'Idle time', detail: idleTimeText(choice, tr),
       submenu: [
-        { title: recommendedTime(advice, tr), verbatim: true, detail: advice.time.reason, selected: after === null, action: () => set({ idleCompactionAfter: null }) },
+        { title: recommendedTime(advice, tr), verbatim: true, detail: unbroken(advice.time.reason), selected: after === null, action: () => set({ idleCompactionAfter: null }) },
         ...time,
         { title: 'Custom time…', divider: true, selected: after !== null && !times.includes(after), action: () => custom('idleTime') },
       ],

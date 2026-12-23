@@ -27,11 +27,12 @@ test('a typed time is held to what the host takes', () => {
   assert.deepEqual(['45', ' 45.4 ', '1', '9999', '0', '-5', 'an hour', ''].map((t) => parseTypedMinutes(t, advice.minutes)), [45, 45, 5, 1440, null, null, null, null])
 })
 
-test('the recommended ones say their number, and why', () => {
+test('the recommended ones say their number, and why, its date with hyphens no line breaks at', () => {
   assert.deepEqual([idleTimeText(choice(), same), idleSizeText(choice(), same)], ['Recommended · 25 minutes', 'Recommended · 100K'])
   const [time, size] = submenus(choice())
   assert.deepEqual([time[0], size[0]].map((m) => [m.title, m.detail, m.selected]), [
-    ['Recommended · 25 minutes', advice.time.reason, true], ['Recommended · 100K', advice.size.reason, true],
+    ['Recommended · 25 minutes', "OpenAI's docs say the cache lasts at least 30 minutes, checked on 2026\u201112\u201122.", true],
+    ['Recommended · 100K', advice.size.reason, true],
   ])
 })
 

@@ -311,7 +311,8 @@ test('under Compact while idle its time and size are the recommended ones with t
     await time.click()
     const recommended = menuRow(page, /^Recommended/)
     await expect(recommended).toHaveAttribute('aria-checked', 'true')
-    await expect(recommended).toContainText(advice.time.reason)
+    // Its date never breaks over two lines.
+    await expect(recommended).toContainText(advice.time.reason.replaceAll('-', '\u2011'))
     // A time past the cache says what it costs before it is picked, and in the menu after.
     const late = 'The cache is gone by then, so the summary costs more.'
     await expect(page.locator('.menu-heading', { hasText: late })).toBeVisible()

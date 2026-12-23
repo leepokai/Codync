@@ -187,8 +187,9 @@ impl Room {
         .expect(what);
     }
 
+    /// `bot`'s agent has a prompt, written down whole.
     fn asked(&self, bot: &str) -> bool {
-        self.dir.join(bot).join("prompts.jsonl").exists()
+        std::fs::read_to_string(self.dir.join(bot).join("prompts.jsonl")).is_ok_and(|log| log.ends_with('\n'))
     }
 
     async fn settle(&self) {

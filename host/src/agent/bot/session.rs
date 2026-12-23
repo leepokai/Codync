@@ -8,24 +8,31 @@ use super::launch::{
 use super::model_refused;
 use super::modes::{add_turbo_flag, turbo_launched};
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work, opened_servers};
-use crate::agent::own_memory;
+use crate::agent::{own_memory, project_settings};
 use crate::analytics::{self, ProjectWithheld, Retired};
 use crate::chat::work::SetupTimedOut;
 use crate::chat::{context, memory};
 use crate::store::{BotConfig, EntryKind, Lane, run_session_key};
 use anyhow::Result;
-use codync_agent::acp::{self, Incoming};
+use codync_agent::acp::{self, Capabilities, Incoming};
 use codync_agent::events::{Event, Task, TaskChange, Update};
 use codync_agent::mcp_names::{self, Renamed};
 use codync_agent::registry::Candidate;
 use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// A bot's projects outside its session's folder ([`Actor::project_folders`]).
-struct ProjectFolders {
-    found: Vec<std::path::PathBuf>,
-    /// Some project isn't a folder on this computer (moved or deleted).
-    missing: bool,
+/// Why a session on `agent` isn't given `project`, when it isn't; `on`: the user has the bot use its agent settings.
+fn withheld(project: &Path, on: bool, agent: &Capabilities) -> Option<ProjectWithheld> {
+    if !project.is_dir() {
+        Some(ProjectWithheld::Missing)
+    } else if !agent.additional_directories {
+        Some(ProjectWithheld::Unsupported)
+    } else if !on && agent.takes_config_from(project) {
+        Some(ProjectWithheld::SettingsOff)
+    } else {
+        None
+    }
 }
 
 /// Whether a session works in its bot's own folder: the bot's chat and its chats in groups and conversations, not a
@@ -101,7 +108,9 @@ impl Actor {
 
     /// What every session request carries: the folder and MCP servers, and for an agent that takes folders besides
     /// its own, the memory folders and the bot's projects (an agent that holds to its workspace, like Antigravity,
-    /// refuses to read a project's files otherwise, though the bot is told to read them by path).
+    /// refuses to read a project's files otherwise, though the bot is told to read them by path). They are for their
+    /// files: a project's agent settings reach the chat only while the user has them on (`project_settings`), so an
+    /// agent that would take them from the folder itself isn't given it until then.
     fn session_params(&self, servers: &Value, session: Option<&str>) -> Value {
         let mut params = json!({"cwd": self.cfg.cwd, "mcpServers": servers});
         if let Some(sid) = session {
@@ -110,39 +119,42 @@ impl Actor {
         if self.cfg.plain {
             return params;
         }
-        let projects = self.project_folders();
-        if self.conn.as_ref().is_some_and(|c| c.sessions.additional_directories) {
-            let mut folders =
-                if memory::on(&self.base) { memory::files::folders(&self.cfg.as_owner()) } else { Vec::new() };
-            folders.extend(projects.found);
-            if !folders.is_empty() {
-                params["additionalDirectories"] = json!(folders);
-            }
-        } else if !projects.found.is_empty() {
-            analytics::project_folder_withheld(&self.hub, &self.cfg.backend, ProjectWithheld::Unsupported);
+        let Some(agent) = self.conn.as_ref().map(|c| &c.sessions) else { return params };
+        let mut folders = Vec::new();
+        if agent.additional_directories && memory::on(&self.base) {
+            folders = memory::files::folders(&self.cfg.as_owner());
+            // A data folder inside a repository (a home folder kept in git) has that one's agent settings above it.
+            folders.retain(|folder| !agent.takes_config_from(folder));
         }
-        if projects.missing {
-            analytics::project_folder_withheld(&self.hub, &self.cfg.backend, ProjectWithheld::Missing);
+        folders.extend(self.project_folders(agent));
+        if !folders.is_empty() {
+            params["additionalDirectories"] = json!(folders);
         }
         params
     }
 
-    /// The bot's projects but the session's own folder, for a session in the bot's own folder (its chat, and its
-    /// chats in groups and conversations with other bots): those that are folders on this computer, and whether any
-    /// isn't. A task's thread already works in its project or a worktree of it and gets none, so an agent that lets
-    /// it edit these folders (Claude's `--add-dir`) never hands a worktree thread the main checkout.
-    fn project_folders(&self) -> ProjectFolders {
+    /// The bot's projects but the session's own folder, for a session on `agent` in the bot's own folder (its chat, and
+    /// its chats in groups and conversations with other bots), without any it isn't given ([`withheld`]), counted once
+    /// for each reason. A task's thread already works in its project or a worktree of it and gets none, so an agent that
+    /// edits in these folders as in its own never has a worktree thread change the main checkout.
+    fn project_folders(&self, agent: &Capabilities) -> Vec<PathBuf> {
+        let (mut given, mut counted) = (Vec::new(), Vec::new());
         if !in_own_folder(&self.cfg) {
-            return ProjectFolders { found: Vec::new(), missing: false };
+            return given;
         }
-        let projects = if self.cfg.is_thread() {
-            self.hub.store.bot(self.cfg.owner()).ok().flatten().map(|b| b.config.projects).unwrap_or_default()
-        } else {
-            self.cfg.projects.clone()
-        };
-        let (found, missing): (Vec<_>, Vec<_>) =
-            projects.into_iter().filter(|p| *p != self.cfg.cwd).map(std::path::PathBuf::from).partition(|p| p.is_dir());
-        ProjectFolders { found, missing: !missing.is_empty() }
+        let (bot, _) = self.home();
+        let on = project_settings::linked(&bot);
+        for project in bot.projects.iter().filter(|p| **p != self.cfg.cwd) {
+            match withheld(Path::new(project), on == Some(project), agent) {
+                None => given.push(project.into()),
+                Some(why) if counted.contains(&why) => {}
+                Some(why) => {
+                    analytics::project_folder_withheld(&self.hub, &self.cfg.backend, why);
+                    counted.push(why);
+                }
+            }
+        }
+        given
     }
 
     /// What the turn's session calls Codync's MCP servers that it knows by another name.
@@ -153,7 +165,7 @@ impl Actor {
     }
 
     /// A folder saved for the bot's agent (`setAgentEnv`) as `key`, such as where its own config is (`CODEX_HOME`).
-    fn saved_env(&self, key: &str) -> Option<std::path::PathBuf> {
+    fn saved_env(&self, key: &str) -> Option<PathBuf> {
         let saved = crate::agent::auth::saved_value(&self.hub.store, &self.cfg.backend, key).unwrap_or_else(|e| {
             tracing::warn!(error = format!("{e:#}"), "couldn't read the agent's saved environment");
             None
@@ -292,7 +304,7 @@ impl Actor {
     /// A thread or group chat gets its home session's (`Actor::home`), the folder left to the bot's chat to match.
     async fn add_project_servers(&self, servers: &mut Value, sync: bool) {
         let (cfg, _) = self.home();
-        if !crate::agent::project_settings::applies(&cfg) {
+        if !project_settings::applies(&cfg) {
             return;
         }
         let (hub, sync) = (self.hub.clone(), sync && !self.cfg.is_thread());
@@ -301,9 +313,9 @@ impl Actor {
         let port = self.hub.port;
         let project = tokio::task::spawn_blocking(move || {
             if sync {
-                crate::agent::project_settings::sync(&hub, &cfg);
+                project_settings::sync(&hub, &cfg);
             }
-            crate::agent::project_settings::session_servers(&hub.store, &cfg, &codync, &exe, port)
+            project_settings::session_servers(&hub.store, &cfg, &codync, &exe, port)
         })
         .await;
         match (project, servers.as_array_mut()) {
@@ -414,7 +426,7 @@ impl Actor {
         }
         if self.cfg.plan {
             let (backend, at) = (&self.cfg.backend, crate::chat::work::plan::At::Turn);
-            let folder = std::path::Path::new(&self.cfg.cwd);
+            let folder = Path::new(&self.cfg.cwd);
             crate::chat::work::plan::available(&self.hub, backend, self.cfg.login_profile.as_deref(), folder, at)?;
         }
         let mut servers = self.mcp_servers()?;
@@ -890,6 +902,26 @@ mod tests {
         assert!(in_own_folder(&cfg("groupchat-g1.b1", Some("b1"))), "its chat in a group or conversation");
         assert!(!in_own_folder(&cfg("thread-t1", Some("b1"))), "a task's thread");
         assert!(!in_own_folder(&cfg("groupchat-g1.thread-t1", Some("b1"))), "a thread's side in a conversation");
+    }
+
+    /// Each reason a project isn't given, one at a time; Claude Code gets it whatever the answer, for its files alone.
+    #[test]
+    fn a_project_is_withheld_for_one_reason() {
+        let agent = |name: &str| {
+            let takes = json!({"sessionCapabilities": {"additionalDirectories": {}}});
+            Capabilities::from_initialize(&json!({"agentInfo": {"name": name}, "agentCapabilities": takes}))
+        };
+        let (taking, claude) = (agent("another"), agent(codync_agent::native::claude::agent::NAME));
+        let project = std::env::temp_dir().join(format!("codync-withheld-{}", uuid::Uuid::new_v4()));
+        assert_eq!(withheld(&project, true, &taking), Some(ProjectWithheld::Missing));
+        std::fs::create_dir(&project).expect("the project");
+        assert_eq!(withheld(&project, true, &Capabilities::default()), Some(ProjectWithheld::Unsupported));
+        assert_eq!(withheld(&project, false, &taking), None, "no agent settings to take");
+        std::fs::write(project.join("AGENTS.md"), "x").expect("agent settings");
+        assert_eq!(withheld(&project, false, &taking), Some(ProjectWithheld::SettingsOff));
+        assert_eq!(withheld(&project, true, &taking), None);
+        assert_eq!(withheld(&project, false, &claude), None);
+        std::fs::remove_dir_all(project).expect("cleanup");
     }
 
     #[test]

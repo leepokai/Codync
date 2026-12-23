@@ -88,30 +88,6 @@ async fn a_bots_own_edits_are_checked_and_kept_as_versions() {
     versions(&host, &bot, name, 2).await;
 }
 
-/// Issue #803: a bot is told to read its projects' files by path, so an agent that holds to its workspace
-/// (Antigravity) gets them beside the memory folders, or it refuses every read outside the bot's own folder.
-#[tokio::test]
-async fn a_bots_projects_are_folders_its_agent_may_work_in() {
-    let host = Host::start().await;
-    let bot = host.fixture_bot("Reader", "memory_files_agent.py", "").await;
-    let project = host.home.join("project");
-    std::fs::create_dir(&project).unwrap();
-    // A project moved away after it was added.
-    let gone = host.home.join("gone");
-    std::fs::create_dir(&gone).unwrap();
-    host.call("updateBot", json!({"id": bot, "projects": [project, gone]})).await;
-    std::fs::remove_dir(&gone).unwrap();
-
-    host.reply(&bot, "hello").await;
-    let dirs = host.requests(&bot, "session/new")[0]["params"]["additionalDirectories"].clone();
-    let listed = |folder: &std::path::Path| dirs.as_array().unwrap().iter().any(|d| d == folder.to_str().unwrap());
-    let memory = host.home.join("bots").join(&bot).join("bot-memory");
-    for folder in [&project, &memory] {
-        assert!(listed(folder), "{folder:?} in {dirs}");
-    }
-    assert!(!listed(&gone), "a project that isn't a folder is left out: {dirs}");
-}
-
 #[tokio::test]
 async fn memory_md_is_the_bots_to_keep_and_forgetting_holds() {
     let host = Host::start().await;

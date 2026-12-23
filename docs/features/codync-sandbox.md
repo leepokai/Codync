@@ -26,8 +26,8 @@ Sources of truth: [plan threads](../plans/plan-threads.md) (read-only enforcemen
 ## Layers
 
 ```
-clients        plan unavailable / side unavailable with the host's reason (the Bot Sandbox field is planned)
-host           Profile {Off, PlanReadOnly, SideReadOnly, AppThread} + agent footprint + Codync lock/hide lists → Policy
+clients        the bot's Sandbox section; plan unavailable / side unavailable with the host's reason
+host           Profile {Off, PlanReadOnly, SideReadOnly, AppThread, Bot} + agent footprint + Codync lock/hide lists → Policy
 codync-agent   per-agent footprint: state folders it writes, settings/hooks to lock, how to turn its sandbox off
 codync-sandbox Policy → kernel rules at spawn (Seatbelt / bubblewrap / Landlock / MXC); probe(); no agent or Codync knowledge
 ```
@@ -417,8 +417,9 @@ on; while the agent's own does, it isn't, since that one doesn't hold apps' thre
 
 **On the wire**: `sandbox` on a bot is the computed view (`inEffect`, `own`, `unavailable`, `appsUnavailable`, `folders`
 with their `kind` and `refused`, `network`, `domains`, `localPorts`, `networkUnavailable`), null for a group and for the box of threads without a bot, absent from older hosts
-(the section isn't shown). `botSandbox` reads it fresh when the section opens, since the agent's settings change without
-the host. `hello.sandbox` says what this computer holds (`support`, `gaps`, `reason`).
+(the section isn't shown). `botSandbox` reads it fresh when the section opens, and on iPhone, Android and desktop
+again when the bot's agent, login or mode changes or the computer is back online, since the agent's settings change
+without the host. `hello.sandbox` says what this computer holds (`support`, `gaps`, `reason`).
 
 **Per platform**:
 

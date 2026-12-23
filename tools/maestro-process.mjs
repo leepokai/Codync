@@ -36,8 +36,11 @@ const environment = (home) => ({
   MAESTRO_CLI_NO_ANALYTICS: '1', MAESTRO_DISABLE_UPDATE_CHECK: 'true', MDEV_CI: 'codync',
 })
 
-/** What Maestro says when its driver never came up on the phone, which is before any flow: the iPhone's, then Android's. */
-const NEVER_UP = /iOS driver not ready in time|Android driver did not start up in time|instrumentation could not be initialized/
+/**
+ * What Maestro says when it never got to the phone, which is before any flow: the iPhone's driver, then Android's, then an
+ * Android phone it didn't find, since another one began to boot or shut down just then (maestro-phones.mjs, `reach`).
+ */
+const NEVER_UP = /iOS driver not ready in time|Android driver did not start up in time|instrumentation could not be initialized|is not connected|No Android device found with id/
 
 /**
  * Runs `maestro <args>` to its end, its lines starting with `mark`; resolves to whether everything `passed` and whether

@@ -85,6 +85,9 @@ export function outcomes(files, report, passed) {
   return named.map(({ flow }) => ({ flow, ok: false, unreported: true }))
 }
 
+/** How often Maestro may start before its driver counts as gone: a phone nobody reached yet isn't a flow that failed. */
+const STARTS = 3
+
 const shown = (args) => `maestro ${args.map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`
 
 /**
@@ -94,7 +97,7 @@ const shown = (args) => `maestro ${args.map((a) => (a.startsWith('HOST_TOKEN=') 
 async function maestroOn({ phone, lane, mark }, files, envArgs, { sandbox, bin, signal }) {
   signal.throwIfAborted()
   mustStillRun(phone)
-  const { device, options } = await reach(phone, lane)
+  const { device, options } = await reach(phone, lane, signal)
   await endLeftover(device)
   await answerLinks(phone)
   const output = outputFolder(sandbox, phone)
@@ -122,8 +125,8 @@ async function drive(seat, files, envArgs, options) {
     let ended = await maestroOn(seat, files, envArgs, options)
     // No flow ran, so that was none of their tries. The phone isn't booted again for it: a simulator that had only just
     // booted is what kept the driver from coming up (CI, 2026-12-22).
-    if (!ended.up) {
-      console.log(`\n${seat.mark}== Maestro's driver never came up: starting it once more`)
+    for (let start = 2; !ended.up && start <= STARTS; start += 1) {
+      console.log(`\n${seat.mark}== Maestro's driver never came up: starting it again (${start} of ${STARTS})`)
       ended = await maestroOn(seat, files, envArgs, options)
     }
     const { passed, report } = ended

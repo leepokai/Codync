@@ -89,7 +89,7 @@ const { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } = 
 const args = process.argv.slice(2)
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
 const home = process.env.MAESTRO_OPTS.match(/-Duser.home="(.*)"/)[1]
-const run = { device: option('--device'), port: option('--port') ?? option('--driver-host-port'), output: option('--debug-output'), home, homeThere: existsSync(home),
+const run = { device: option('--device'), host: option('--host'), port: option('--port') ?? option('--driver-host-port'), output: option('--debug-output'), home, homeThere: existsSync(home),
   key: existsSync(home + '/.android/adbkey'), flows: args.filter((a) => a.endsWith('.yaml')).map((a) => a.split('/').at(-1).replace('.yaml', '')), hostPort: args.find((a) => a.startsWith('HOST_PORT='))?.slice(10) }
 const note = (event) => appendFileSync(process.env.HOME + '/runs.jsonl', JSON.stringify({ event, at: Date.now(), ...run }) + '\\n')
 // sleep-ok: the stand-in takes this long to do its work.
@@ -105,7 +105,7 @@ const work = setInterval(() => {
   const times = existsSync(down) ? Number(readFileSync(down, 'utf8')) : 0
   if (times) {
     writeFileSync(down, String(times - 1))
-    console.error('iOS driver not ready in time, consider increasing timeout')
+    console.error(run.device.startsWith('emulator-') ? 'Device ' + run.device + ' was requested, but it is not connected.' : 'iOS driver not ready in time, consider increasing timeout')
     return later('never up', 1, 0)
   }
   // One of two phones side by side takes the file; the other finds none.
@@ -180,8 +180,8 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     const [ios, android] = mac.runs().sort((x, y) => x.device.localeCompare(y.device))
     assert.equal(ios.device, mac.ios[0].serial)
     assert.equal(ios.port % 100, 0)
-    // Straight to the emulator, whatever else adb lists.
-    assert.deepEqual([android.device, android.port], ['localhost:5555', '5555'])
+    // With its host, Maestro takes no other phone when it doesn't find this one.
+    assert.deepEqual([android.device, android.host, android.port], ['emulator-5554', 'localhost', undefined])
     assert.notEqual(ios.output, android.output)
     assert.equal(dirname(ios.output), join(mac.home, '.maestro/tests'))
     assert.notEqual(ios.home, android.home)
@@ -233,11 +233,11 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     await mac.started(3)
     child.kill('SIGKILL')
     assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios'])), leftOn(mac.ios[0].serial))
-    assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'android'])), leftOn('localhost:5555'))
+    assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'android'])), leftOn('emulator-5554'))
     mac.letGo()
     await Promise.all([ended, passes(beside)])
     const of = (device) => mac.notes().filter((n) => n.device === device).map((n) => n.event)
-    assert.deepEqual([of(mac.ios[0].serial), of('localhost:5555'), of(mac.ios[1].serial)], [['start', 'stopped', 'start', 'end'], ['start', 'stopped', 'start', 'end'], ['start', 'end']])
+    assert.deepEqual([of(mac.ios[0].serial), of('emulator-5554'), of(mac.ios[1].serial)], [['start', 'stopped', 'start', 'end'], ['start', 'stopped', 'start', 'end'], ['start', 'end']])
   })
 
   test('the driver session of a Maestro that was killed itself ends with all it started, and the other phone keeps its own', async () => {
@@ -309,18 +309,41 @@ else console.log('up')
       [{ flow: 'history.yaml', ok: false, attempt: 1 }, { flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'history.yaml', ok: true, attempt: 2 }])
   })
 
-  test('a driver that never came up is started once more, which is no try of the flows', async () => {
+  test('Maestro starts on an Android once adb reaches every phone it lists', async () => {
+    const mac = lab(['a', 'b'])
+    const state = (of) => writeFileSync(join(mac.home, 'android.json'), JSON.stringify(mac.android.map((phone, i) => (i ? { ...phone, state: of } : phone))))
+    // The other emulator boots.
+    state('offline')
+    const run = mac.run([...FLOW, '--name', 'a', '--phones', 'android'])
+    await says(run, /== Maestro run 1\/1/)
+    assert.deepEqual(mac.notes(), [])
+    state('device')
+    await passes(run)
+    // It never gets there: the run ends when its time is up, with Maestro not started.
+    state('unauthorized')
+    await failsWith(mac.run([...FLOW, '--name', 'a', '--phones', 'android', '--minutes', '0.05']).ended, 'Stopped: its 0.05 minutes are up.')
+    assert.equal(mac.runs().length, 1)
+  })
+
+  test("an Android Maestro didn't find is looked for again, which is no try of the flows", async () => {
+    const mac = lab(['a'])
+    writeFileSync(join(mac.home, 'down'), '2')
+    await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'android']))
+    assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'never up', 'start', 'never up', 'start', 'end'])
+  })
+
+  test('a driver that never came up is started again, which is no try of the flows', async () => {
     const mac = lab(['a'])
     const results = join(mac.home, 'results.jsonl')
     const run = () => mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--results', results])
     writeFileSync(join(mac.home, 'down'), '1')
     await passes(run())
-    // Not a second time in a row: then the simulator is booted again, for the run after.
-    writeFileSync(join(mac.home, 'down'), '2')
+    // Not a third time in a row: then the simulator is booted again, for the run after.
+    writeFileSync(join(mac.home, 'down'), '3')
     await failsWith(run().ended, '1 Maestro run(s) failed.')
-    assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'never up', 'start', 'end', 'start', 'never up', 'start', 'never up'])
+    assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'never up', 'start', 'end', ...Array(3).fill(['start', 'never up']).flat()])
     const id = mac.ios[0].serial
-    assert.deepEqual(mac.log('ios'), [...Array(4).fill(linksAnswered(id)), `stopped ${id}`])
+    assert.deepEqual(mac.log('ios'), [...Array(5).fill(linksAnswered(id)), `stopped ${id}`])
     assert.deepEqual(jsonLines(results), [{ flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'new-session.yaml', ok: false, unreported: true, attempt: 1 }])
   })
 

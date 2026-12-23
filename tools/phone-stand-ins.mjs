@@ -56,7 +56,7 @@ const device = devices.find((d) => d.serial === args[1] && d.on)
 const stopped = !devices.find((d) => d.name === 'codync-a')?.on
 if (args[0] === 'devices') {
   if (process.env.FAIL === 'poll' && stopped) fail('adb devices broke')
-  console.log(['List of devices attached', ...devices.filter((d) => d.on).map((d) => d.serial + '\\tdevice')].join('\\n'))
+  console.log(['List of devices attached', ...devices.filter((d) => d.on).map((d) => d.serial + '\\t' + (d.state ?? 'device'))].join('\\n'))
 } else if (command === 'emu avd name') {
   const swapped = process.env.SWAP && device.name === 'codync-a' && existsSync(asked)
   if (device.name === 'codync-a') writeFileSync(asked, '')

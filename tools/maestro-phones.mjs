@@ -4,7 +4,9 @@
 import { execFile } from 'node:child_process'
 import { connect } from 'node:net'
 import { promisify } from 'node:util'
+import { adbPath } from './android-emulator.mjs'
 import { phones as kinds, runningSerial } from './sandbox-phones.mjs'
+import { until } from './until.mjs'
 
 /** The iPhone app the flows drive (`appId` in their headers). */
 const IOS_APP = 'com.pokai.Codync.ios.dev'
@@ -42,6 +44,25 @@ const inUse = (port) => new Promise((resolve) => {
   socket.once('error', () => resolve(false))
 })
 
+/** How long an Android phone may stay out of adb's reach: a cold boot on a busy computer takes minutes. */
+const ADB_REACH = 300_000
+
+/**
+ * Waits until the adb server reaches every Android phone it lists. Maestro asks each of them before it starts on its own,
+ * and finds none at all while one is `offline` (an emulator that boots or shuts down) or `unauthorized`.
+ */
+async function adbReachesAll(signal) {
+  let silent = []
+  await until(async () => {
+    signal?.throwIfAborted()
+    const { stdout } = await run(adbPath(), ['devices'], { encoding: 'utf8' })
+    silent = stdout.split('\n').slice(1).filter((line) => /\t(?!device$)/.test(line.trim())).map((line) => line.trim().replace('\t', ' '))
+    return !silent.length
+  }, { timeout: ADB_REACH, every: 500 }).catch((error) => {
+    throw silent.length && !signal?.aborted ? new Error(`adb doesn't reach ${silent.join(', ')}, and Maestro finds no phone at all until it does: stop or unplug that one.`) : error
+  })
+}
+
 /**
  * What points Maestro at this phone alone: its `--device` and the options with it. `lane` is a number no other run's
  * phone has.
@@ -49,20 +70,19 @@ const inUse = (port) => new Promise((resolve) => {
  * iPhone: the simulators share the Mac's network, so each driver gets a port of its own. A driver still there from a
  * killed run is passed over: Maestro would take it for its own and drive that other simulator.
  *
- * Android: straight to the emulator's adb port (its console's plus one), not through the adb server. Maestro lists every
- * phone there first, and while any emulator boots or shuts down that list comes back empty ("Device … was requested, but
- * it is not connected"); one that changed its serial meanwhile, it would replace with whichever phone it finds first.
+ * Android: through the adb server, once that reaches every phone it lists. The emulator's own adb port would pass that
+ * list over, but the emulator drops a connection there in the middle of a large file, and Maestro reads the whole app off
+ * the phone each time it opens it (2026-12-23). With `--host`, a phone that isn't listed ends Maestro at once; without it,
+ * Maestro takes whichever phone it finds first.
  */
-export async function reach({ kind, id }, lane) {
+export async function reach({ kind, id }, lane, signal) {
   if (kind === 'ios') {
     let port = DRIVER_PORT + lane
     while (await inUse(port)) port += 100
     return { device: id, options: ['--driver-host-port', String(port)] }
   }
-  const console = id.match(/^emulator-(\d+)$/)?.[1]
-  if (!console) return { device: id, options: [] }
-  const port = String(Number(console) + 1)
-  return { device: `localhost:${port}`, options: ['--host', 'localhost', '--port', port] }
+  await adbReachesAll(signal)
+  return { device: id, options: ['--host', 'localhost'] }
 }
 
 /**

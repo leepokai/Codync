@@ -203,6 +203,6 @@ function DreamFailureRow({ failure }: { failure: DreamFailure }) {
     </HStack>
     <span className="memory-muted">{tr('Tried {count} times in a row. It tries again later; until then nothing new is remembered.')
       .replaceAll('{count}', () => String(failure.failures))}</span>
-    <small className="memory-muted">{failure.error}</small>
+    <small className="memory-muted">{tr(failure.error)}</small>
   </div>
 }

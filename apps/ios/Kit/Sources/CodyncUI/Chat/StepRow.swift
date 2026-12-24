@@ -99,12 +99,12 @@ private struct ToolRow: View {
     }
 
     private var label: some View {
-        let title = ToolLabels.title(data) ?? data.title ?? "Tool"
+        let title = ToolLabels.title(data) ?? data.title ?? L10n.tr("Tool")
         return HStack(spacing: Space.s8) {
             ToolMark(data: data, fallback: icon, size: 14).frame(width: 18)
             VStack(alignment: .leading, spacing: Space.s2) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.s6) {
-                    Text(title == "Tool" ? L10n.tr("Tool") : title).font(.subheadline).foregroundStyle(Palette.text).lineLimit(2)
+                    Text(title).font(.subheadline).foregroundStyle(Palette.text).lineLimit(2)
                     // A remote tool's call names the other computer it ran on.
                     if let computer = data.remoteComputer {
                         Text(verbatim: computer).font(.subheadline).foregroundStyle(Palette.tertiary).lineLimit(1)

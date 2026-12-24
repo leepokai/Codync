@@ -39,9 +39,9 @@ struct ComputerSection: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits([.isHeader, .isButton])
         .accessibilityLabel([store.hostName, L10n.tr(store.statusText), shownDot.map { L10n.tr($0.label) }].compactMap(\.self).joined(separator: ", "))
-        .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
-        .accessibilityHint("Double-tap to fold or expand. Touch and hold, then drag to reorder on this device.")
-        .accessibilityAction(named: collapsed ? "Expand" : "Collapse", toggle)
+        .accessibilityValue(L10n.tr(collapsed ? "Collapsed" : "Expanded"))
+        .accessibilityHint(L10n.tr("Double-tap to fold or expand. Touch and hold, then drag to reorder on this device."))
+        .accessibilityAction(named: L10n.tr(collapsed ? "Expand" : "Collapse"), toggle)
         .accessibilityAction(.default) { toggle() }
         .accessibilityActions {
             Button(L10n.tr("Move up")) { move(store.computer.id, -1) }

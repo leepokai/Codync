@@ -122,13 +122,13 @@ internal fun subagentLine(d: JsonObject, tr: (String) -> String): String? {
     val output = d.text("output").orEmpty()
     val params = d.toolParams
     val labeled = d.toolLabel?.let { tr(it.title) }
-    val title = labeled ?: d.text("title") ?: "Tool"
+    val title = labeled ?: d.text("title") ?: tr("Tool")
     val label: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) { ToolMark(d, 15.dp, icon) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-                    Text(if (labeled == null && title == "Tool") tr("Tool") else title, Modifier.weight(1f, fill = false), style = Type.subheadline,
+                    Text(title, Modifier.weight(1f, fill = false), style = Type.subheadline,
                         color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     RemoteComputerTag(d, Type.subheadline)
                 }

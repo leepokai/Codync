@@ -18,6 +18,7 @@ public struct Artifact: Codable, Hashable, Sendable, Identifiable {
 
     /// How a message about the artifact quotes its card until the computer's own quote arrives.
     public var replyQuote: ReplyQuote? {
+        // interface-text-ok: the computer words it so, and its quote takes the place of this one
         entryId.map { ReplyQuote(id: $0, author: botId, text: "Artifact: \(title)", artifact: id) }
     }
 }

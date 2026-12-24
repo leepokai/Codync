@@ -60,6 +60,6 @@ struct WorkflowsTab: View {
         } label: {
             Image(systemName: "line.3.horizontal.decrease")
         }
-        .accessibilityLabel("Computer: \(store.hostName)")
+        .accessibilityLabel(L10n.fill(L10n.tr("Computer: {name}"), ["name": store.hostName]))
     }
 }

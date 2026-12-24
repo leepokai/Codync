@@ -48,7 +48,7 @@ private data class Removal(val id: String, val name: String, val skill: Boolean)
         catch (failure: Exception) { error = failure.message ?: "That didn't go through." }
     }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
-        ScreenHeader({ BackButton(back) }, { Text("Connectors & skills", style = Type.body.semibold, color = Palette.text) })
+        ScreenHeader({ BackButton(back) }, { Text(tr("Connectors & skills"), style = Type.body.semibold, color = Palette.text) })
         CardForm(Modifier.weight(1f)) {
             if (connectors.isEmpty() && skills.isEmpty()) MarketEmpty("shippingbox", "Nothing installed", "Connectors and skills you add show up here.")
             if (connectors.isNotEmpty()) CardSection("Connectors") {

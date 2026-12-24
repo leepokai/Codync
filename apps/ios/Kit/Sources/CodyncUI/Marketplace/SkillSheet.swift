@@ -45,7 +45,7 @@ struct SkillSheet: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Palette.secondary)
                         .frame(width: 32)
-                        .accessibilityLabel("Added")
+                        .accessibilityLabel(L10n.tr("Added"))
                 } else if adding {
                     Spinner()
                 } else {

@@ -37,7 +37,7 @@ enum StoryCamera {
                     do {
                         try await answer(request, folder: folder, reopen: reopen)
                     } catch {
-                        UIStory.report("No picture: \(error)")
+                        UIStory.report("No picture: \(error)") // interface-text-ok: the screenshot script reads it
                     }
                     notify_post("com.pokai.Codync.story.done")
                 }

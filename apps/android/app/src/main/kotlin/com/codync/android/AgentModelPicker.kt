@@ -85,16 +85,16 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
     val value = catalog.listValue(selection)
     val selectedModel = catalog.selected(selection)
     val modelOptions = catalog.settings(selection)
-    val modelChoices = (catalog ?: AgentModels(emptyList())).options(selection)
+    val modelChoices = (catalog ?: AgentModels(emptyList())).options(selection, translator())
     val agentName = agents.firstOrNull { it.login == current }?.name ?: backend
-    val modelName = if (value.isEmpty()) "Default" else modelChoices.firstOrNull { it.id == value }?.label ?: value
+    val modelName = if (value.isEmpty()) tr("Default") else modelChoices.firstOrNull { it.id == value }?.label ?: value
     // The effort names the level in use, as its row does.
     val levels = modelOptions.mapNotNull { option ->
         if (option.isReasoning) option.values.getOrNull(option.restingLevel(options[option.id]))?.name
         else option.values.firstOrNull { it.id == (options[option.id] ?: option.default) }?.name
-    }
+    }.map { tr(it) }
     val permissions = setMode?.let { ModeChoice.choices(mode, models.modeCatalog).second.shownLabel() }
-    val summary = (listOf(agentName, modelName) + levels + listOfNotNull("Fast".takeIf { fastMode }, permissions)).joinToString(" · ")
+    val summary = (listOf(agentName, modelName) + levels + listOfNotNull(tr("Fast").takeIf { fastMode }, permissions)).joinToString(" · ")
     val unfold = tr(if (stage == PickerStage.Closed) "Collapsed" else "Expanded")
     Column(Modifier.fillMaxWidth().animateContentSize(Motion.layoutSize), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Row(Modifier.fillMaxWidth().clickable { open(if (stage == PickerStage.Closed) PickerStage.Models else PickerStage.Closed) }
@@ -143,7 +143,7 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
                             if (choice.on) Symbol("checkmark", size = 12.dp, tint = Palette.text)
                         }
                     }
-                    if (choices.isEmpty()) Text("No results", style = Type.caption, color = Palette.secondary)
+                    if (choices.isEmpty()) Text(tr("No results"), style = Type.caption, color = Palette.secondary)
                     if (stage == PickerStage.Agents && addsLogin != null) Row(Modifier.fillMaxWidth().clickable { adding = true }
                         .padding(horizontal = Space.s6, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Add login profile…"), Modifier.weight(1f), style = Type.body, color = Palette.secondary)
@@ -170,9 +170,9 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
                     }
                 } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(option.name, Modifier.weight(1f), style = Type.caption, color = Palette.secondary)
-                    val fallback = option.values.firstOrNull { it.id == option.default }?.name
-                    LinkButton("Default" + (fallback?.let { " · $it" } ?: "") + if (options[option.id] == null) " ✓" else "",
+                    Text(tr(option.name), Modifier.weight(1f), style = Type.caption, color = Palette.secondary)
+                    val fallback = option.values.firstOrNull { it.id == option.default }?.let { tr(it.name) }
+                    LinkButton(tr("Default") + (fallback?.let { " · $it" } ?: "") + if (options[option.id] == null) " ✓" else "",
                         style = Type.caption) { choose(selection, options - option.id) }
                 }
                 if (option.values.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -181,11 +181,11 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
                 }
             }
             }
-            selectedModel?.optionsError?.let { Text(it, style = Type.caption, color = Palette.warning) }
-            models.failure?.let { Text(it, style = Type.caption, color = Palette.warning) }
-            if (setFast != null && catalog.showsFast(backend, fastMode, bot)) SwitchRow("Fast mode", bot?.fastModeRefusal.orEmpty(), fastMode, setFast)
+            selectedModel?.optionsError?.let { Text(tr(it), style = Type.caption, color = Palette.warning) }
+            models.failure?.let { Text(tr(it), style = Type.caption, color = Palette.warning) }
+            if (setFast != null && catalog.showsFast(backend, fastMode, bot)) SwitchRow("Fast mode", bot?.fastModeRefusal(translator()).orEmpty(), fastMode, setFast)
             PanelMenus(compaction, mode, models.modeCatalog, setMode)
-            if (setFast != null) Text("Changing the model starts a new agent session. Chat history is kept.", style = Type.caption, color = Palette.secondary)
+            if (setFast != null) Text(tr("Changing the model starts a new agent session. Chat history is kept."), style = Type.caption, color = Palette.secondary)
         }
     }
     if (store != null && addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store, opensLogins = true, startLogin = loginProfile.orEmpty()) }

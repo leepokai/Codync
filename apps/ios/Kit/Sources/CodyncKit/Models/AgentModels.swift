@@ -135,7 +135,7 @@ public extension AgentModels {
     /// the effort level it runs at. Before the list comes, the model's id.
     static func chipText(_ catalog: AgentModels?, model: String?, options: [String: String], default: String) -> String {
         let name = model.map { catalog?.chipName($0) ?? $0 } ?? `default`
-        return [name, effortName(catalog, model: model, options: options)].compactMap(\.self).joined(separator: " · ")
+        return [name, effortName(catalog, model: model, options: options).map { L10n.tr($0) }].compactMap(\.self).joined(separator: " · ")
     }
 
     /// `model` as a picker's list has it: "" for Default (unset, or the agent's own default).

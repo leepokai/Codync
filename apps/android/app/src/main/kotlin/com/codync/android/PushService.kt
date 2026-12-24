@@ -202,7 +202,7 @@ class PushService : FirebaseMessagingService() {
                     return
                 }
                 if (computer.notificationLevel == NotificationLevel.Off || PushDelivery.foreground || data["silent"] == "1") return
-                var alert = PushAlert(title = context.getString(R.string.app_name), body = "A bot has an update.")
+                var alert = PushAlert(title = context.getString(R.string.app_name), body = context.translated("A bot has an update."))
                 try {
                     if (local.hasIdentity()) {
                         val sealed = requireNotNull(data["sealed"]).takeIf { it.length <= 8192 } ?: return
@@ -231,8 +231,8 @@ internal object NotificationDisplay {
     private const val ALERT_ID = 1
     fun channels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(ALERTS, "Bot updates", NotificationManager.IMPORTANCE_HIGH))
-        manager.createNotificationChannel(NotificationChannel(TASKS, "Delegated tasks", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(ALERTS, context.translated("Bot updates"), NotificationManager.IMPORTANCE_HIGH))
+        manager.createNotificationChannel(NotificationChannel(TASKS, context.translated("Delegated tasks"), NotificationManager.IMPORTANCE_LOW))
     }
     private fun open(context: Context, scope: String, computer: String, bot: String, workflowId: String? = null, runId: String? = null,
         stepId: String? = null, threadId: String? = null): Intent {
@@ -254,7 +254,7 @@ internal object NotificationDisplay {
         val intent = open(context, scope, computer, bot, workflowId, runId, stepId, threadId).apply { alertKind?.let { putExtra(ALERT_KIND, it) } }
         val pending = PendingIntent.getActivity(context, if (alertKind != null) 1 else 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val generic = NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(context.getString(R.string.app_name)).setContentText("A bot has an update.").build()
+            .setContentTitle(context.getString(R.string.app_name)).setContentText(context.translated("A bot has an update.")).build()
         return NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_notification).setContentIntent(pending)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(generic).setGroup("$scope/$computer")
     }
@@ -281,8 +281,8 @@ internal object NotificationDisplay {
      */
     fun task(context: Context, scope: String, computer: String, watch: TaskWatch) {
         channels(context)
-        val text = when (watch.status) { "working" -> watch.activity.ifEmpty { "Working…" }; "needsYou" -> watch.activity.ifEmpty { "Needs approval" }
-            "failed" -> "Could not finish"; else -> "Done" }
+        val text = context.translated(when (watch.status) { "working" -> watch.activity.ifEmpty { "Working…" }; "needsYou" -> watch.activity.ifEmpty { "Needs approval" }
+            "failed" -> "Failed"; else -> "Done" })
         val tag = "$scope/$computer/${watch.botId}"
         val manager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 36) {
@@ -317,10 +317,11 @@ internal object NotificationDisplay {
             .setOngoing(!watch.finished).setOnlyAlertOnce(true).setAutoCancel(watch.finished).setCategory(Notification.CATEGORY_PROGRESS)
             .setWhen(watch.startedAt).setShowWhen(true).setUsesChronometer(!watch.finished)
             .setTimeoutAfter(if (watch.finished) 60_000 else maxOf(1, watch.deadline - System.currentTimeMillis()))
-            .apply { if (needs) addAction(Notification.Action.Builder(null, "Review", open).build()) }
+            .apply { if (needs) addAction(Notification.Action.Builder(null, context.translated("Review"), open).build()) }
         // Promotion (the Lock Screen Live update and the status bar chip) arrived in Android 16 QPR1.
         if (LiveUpdates.supported) notification.setRequestPromotedOngoing(!watch.finished)
-            .setShortCriticalText(when (watch.status) { "needsYou" -> "Needs you"; "failed" -> "Failed"; "idle" -> "Done"; else -> null })
+            .setShortCriticalText(when (watch.status) { "needsYou" -> context.translated("Needs you"); "failed" -> context.translated("Failed")
+                "idle" -> context.translated("Done"); else -> null })
         return notification.build()
     }
 

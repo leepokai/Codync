@@ -84,6 +84,7 @@ export type MenuKind = 'menu' | 'actions'
 function Row({ item, kind, trigger, onClick }: { item: MenuItem; kind: MenuKind; trigger: boolean; onClick?: () => void }) {
   const tr = useTr()
   const title = item.verbatim ? item.title : tr(item.title)
+  const detail = item.detail && tr(item.detail)
   const Part = trigger ? BaseMenu.SubmenuTrigger : BaseMenu.Item
   const shared = {
     disabled: item.disabled,
@@ -97,7 +98,7 @@ function Row({ item, kind, trigger, onClick }: { item: MenuItem; kind: MenuKind;
       <Part className={`panel-row${item.destructive ? ' destructive' : ''}`} {...shared}>
         <IconSlot width={20}><Icon name={item.icon ?? 'circle'} size={14} /></IconSlot>
         <Text size="callout" truncate grow>{title}</Text>
-        {item.detail ? <Text size="body" tone="secondary">{item.detail}</Text> : null}
+        {detail ? <Text size="body" tone="secondary">{detail}</Text> : null}
         {item.submenu ? <Icon name="chevron.right" size={11} color="var(--secondary)" /> : null}
       </Part>
     )
@@ -114,9 +115,9 @@ function Row({ item, kind, trigger, onClick }: { item: MenuItem; kind: MenuKind;
           {item.leading ?? (item.icon ? <Icon name={item.icon} size={12} /> : null)}
         </span>
       ) : null}
-      <span className={`menu-title${item.detail ? ' with-detail' : ''}${item.detailBeside ? ' beside' : ''}`}>
+      <span className={`menu-title${detail ? ' with-detail' : ''}${item.detailBeside ? ' beside' : ''}`}>
         <span>{title}</span>
-        {item.detail && <span className="menu-detail">{tr(item.detail)}</span>}
+        {detail && <span className="menu-detail">{detail}</span>}
       </span>
       {item.submenu ? (
         <Icon name="chevron.right" size={10} weight="semibold" color="var(--secondary)" />

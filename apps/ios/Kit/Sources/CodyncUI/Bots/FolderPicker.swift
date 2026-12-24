@@ -65,7 +65,7 @@ struct FolderPicker: View {
             Section {
                 if computers.isEmpty {
                     LabeledContent {
-                        Text(L10n.tr(online ? "Connected" : "Disconnected"))
+                        Text(L10n.tr(online ? "Connected" : "Not connected"))
                     } label: {
                         Label(model.hello?.name ?? L10n.tr("Computer"), systemImage: "desktopcomputer").lineLimit(1)
                     }
@@ -241,7 +241,7 @@ struct NoteRow: View {
 struct ErrorRow: View {
     let text: String
     init(_ text: String) { self.text = text }
-    var body: some View { Text(text).foregroundStyle(Palette.danger) }
+    var body: some View { Text(L10n.tr(text)).foregroundStyle(Palette.danger) }
 }
 
 extension View {

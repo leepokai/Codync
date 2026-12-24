@@ -221,7 +221,7 @@ test('a computer that turns the channel handshake down shows which side to updat
     [{ version: null, minApp: null }, { kind: 'updateHost', version: null, minimum: MIN_HOST }],
   ] as const
   for (const [refusal, mismatch] of cases) {
-    const store = sync({ call: async () => { throw new HostError(426, 'Update Codync to keep using this computer.', null, refusal) }, stream: () => () => {} })
+    const store = sync({ call: async () => { throw new HostError(426, 'Update Codync to connect to this computer.', null, refusal) }, stream: () => () => {} })
     store.start()
     await new Promise((r) => setImmediate(r))
     assert.deepEqual(store.mismatch, mismatch)

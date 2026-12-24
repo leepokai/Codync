@@ -61,7 +61,7 @@ export function InstalledConnectorSheet({ connector, onRemove, startReconnect = 
         <ToolsSection details={details} loading={page.loading} />
         {errorLine ? (
           <CardSection title="Last error">
-            <Text size="callout" tone="secondary" className="connector-error">{errorLine}</Text>
+            <Text size="callout" tone="secondary" className="connector-error">{tr(errorLine)}</Text>
           </CardSection>
         ) : null}
       </CardForm>

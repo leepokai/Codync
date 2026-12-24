@@ -184,7 +184,7 @@ internal fun serviceDomain(website: String?, name: String, registryName: String?
     val uri = LocalUriHandler.current
     var failed by remember { mutableStateOf(false) }
     val label = tr(title)
-    Text(if (failed) "$label (couldn't open the browser)" else label,
+    Text(if (failed) tr("Couldn't open the link.") else label,
         Modifier.plainButton {
             failed = runCatching { uri.openUri(url) }.isFailure
             if (!failed) opened()

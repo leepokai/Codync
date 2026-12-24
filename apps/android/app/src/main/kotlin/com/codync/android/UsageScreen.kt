@@ -53,7 +53,7 @@ import kotlinx.serialization.json.JsonObject
     LaunchedEffect(online) { if (online) refresh(false) }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(leading = { IconButton("Close", "xmark", action = dismiss) },
-            title = { Text("Usage", style = Type.body.semibold, color = Palette.text) }, trailing = { trailing() })
+            title = { Text(tr("Usage"), style = Type.body.semibold, color = Palette.text) }, trailing = { trailing() })
         if (state == null) {
             EmptyState("chart.bar", "No computer yet", Modifier.fillMaxWidth().padding(top = Space.s40), "Usage shows up once a computer is connected.")
             return@Column

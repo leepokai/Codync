@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.design.CharacterAvatar
 import com.codync.android.design.Palette
 import com.codync.android.design.reduceMotion
+import com.codync.android.design.tr
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -67,7 +68,8 @@ import kotlin.math.sin
     LaunchedEffect(Unit) { shown.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 158f)) }
     val bob by rememberInfiniteTransition(label = "Bob").animateFloat(0f, 1f,
         infiniteRepeatable(tween((2 * PI / 2.4 * 1000).toInt(), easing = LinearEasing), RepeatMode.Restart), label = "Phase")
-    Box(Modifier.fillMaxSize().background(Palette.background).semantics { contentDescription = "Connecting" }, contentAlignment = Alignment.Center) {
+    val label = tr("Connecting")
+    Box(Modifier.fillMaxSize().background(Palette.background).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Box(Modifier.graphicsLayer {
             scaleX = shown.value; scaleY = shown.value; alpha = opacity.value
             translationY = if (still) 0f else sin(bob * 2 * PI).toFloat() * 4.dp.toPx()

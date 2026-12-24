@@ -318,7 +318,7 @@ extension Bot {
         id = try c.decode(String.self, forKey: .id)
         kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "agent"
         members = try c.decodeIfPresent([String].self, forKey: .members) ?? []
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Bot"
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Bot" // interface-text-ok: kept as its name
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
         avatarColor = try c.decodeIfPresent(String.self, forKey: .avatarColor) ?? "blue"
         avatarShape = try c.decodeIfPresent(String.self, forKey: .avatarShape) ?? "blob"

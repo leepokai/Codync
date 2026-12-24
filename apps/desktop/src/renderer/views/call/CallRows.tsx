@@ -56,7 +56,7 @@ export function CallConversationView({ botId, lineId }: { botId: string; lineId:
       <ScrollPage className="bot-conversation-scroll" ref={scroller}>
         <VStack className="bot-conversation-rows">
           {line ? <CallHeader botId={botId} line={line} /> : null}
-          {error ? <Text as="div" size="footnote" tone="danger" className="call-note">{error}</Text> : null}
+          {error ? <Text as="div" size="footnote" tone="danger" className="call-note">{tr(error)}</Text> : null}
           {fetched === null && !error && call ? <div className="call-note" aria-label={tr('Loading the call')}><Spinner /></div> : null}
           {!error && fetched !== null && messages.length === 0 ? <Text as="div" size="footnote" tone="tertiary" className="call-note">{tr('Nothing was said on this call.')}</Text> : null}
           {messages.map((m, i) => (

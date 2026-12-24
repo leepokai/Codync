@@ -228,7 +228,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
 }
 
 /** What a where line says: its folder or branch, or "Own folder" in the user's language. */
-@Composable internal fun whereText(where: WhereLine) = if (where.kind == WhereKind.Own) tr(where.text) else where.text
+@Composable internal fun whereText(where: WhereLine) = if (where.verbatim) where.text else tr(where.text)
 
 /** How long a thread has had a task (iOS `WorkElapsed`): counting while it works, fixed once it ended. */
 @Composable internal fun WorkElapsed(task: WorkTask) {

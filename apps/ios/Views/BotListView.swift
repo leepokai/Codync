@@ -359,7 +359,7 @@ struct BotListView: View {
                 GroupEditorView(group: target.group).environment(store)
             }
         }
-        .confirmation("Delete \(confirmDelete?.bot.name ?? "bot")?",
+        .confirmation(L10n.fill(L10n.tr("Delete {name}?"), ["name": confirmDelete?.bot.name ?? ""]),
                       isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
                       message: confirmDelete?.bot.isGroup == true ? "Its bots and their own chats stay." : "Files it changed on your computer stay as they are.") {
             let item = confirmDelete
@@ -549,7 +549,7 @@ struct BotListView: View {
         .contentShape([.dragPreview, .contextMenuPreview], card)
         .padding(.horizontal, -Space.s8)
         .itemProvider { lift(line) }
-        .accessibilityLabel(accounts.computers.count > 1 ? "\(name), on \(store.hostName)" : name)
+        .accessibilityLabel(spokenName(name, on: store))
         // The dot, said (Android's `NotificationDot` description).
         .accessibilityValue(bot.dot.map { L10n.tr($0.label) } ?? "")
         .accessibilityActions {
@@ -576,6 +576,12 @@ struct BotListView: View {
         }
     }
 
+    /// What VoiceOver calls a row: its bot, and with several computers which one it's on.
+    private func spokenName(_ name: String, on store: BotStore) -> String {
+        guard accounts.computers.count > 1 else { return name }
+        return L10n.fill(L10n.tr("{bot} on {computer}"), ["bot": name, "computer": store.hostName])
+    }
+
     /// A hidden bot's row: dimmed, opens its chat like any; touch and hold shows it in the list again. It doesn't move.
     private func hiddenRow(_ item: RosterItem, store: BotStore) -> some View {
         let bot = item.bot
@@ -585,7 +591,7 @@ struct BotListView: View {
                 .opacity(0.5)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(accounts.computers.count > 1 ? "\(bot.name), on \(store.hostName)" : bot.name)
+        .accessibilityLabel(spokenName(bot.name, on: store))
         .contextActions {
             // Never the lead (it can't be hidden), so Delete is always offered.
             [

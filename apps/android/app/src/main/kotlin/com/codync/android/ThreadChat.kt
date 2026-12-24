@@ -209,7 +209,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                 // Dropped, the task is gone from the box: nothing is left to show here.
                 if (action == WorkAction.Drop) back()
             }, switchBack = task.fallback?.let { fallback ->
-                StatusAction(fill("Switch back to {agent}", "agent" to backendName(state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
+                StatusAction(fill(tr("Switch back to {agent}"), "agent" to backendName(state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
             }, home = state.home) {
             clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it))
         }

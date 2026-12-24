@@ -311,15 +311,16 @@ internal fun unavailableNotice(state: AppState, tr: (String) -> String = { it })
         verticalArrangement = Arrangement.spacedBy(if (compact) Space.s8 else Space.s12)) {
         if (icon != null) Symbol(icon, size = if (compact) 28.dp else 40.dp, tint = Palette.secondary) else Spinner(22.dp)
         Text(tr(text), style = if (compact) Type.footnote else Type.callout, color = Palette.secondary, textAlign = TextAlign.Center)
-        if (retry != null) SecondaryButton(retry) { Symbol("arrow.clockwise", size = 20.dp, contentDescription = "Try again") }
+        if (retry != null) SecondaryButton(retry) { Symbol("arrow.clockwise", size = 20.dp, contentDescription = tr("Try again")) }
     }
 }
 
 @Composable private fun OverlayButton(label: String, icon: String, enabled: Boolean = true, action: () -> Unit) {
     val (source, pressed) = rememberPress()
+    val said = tr(label)
     Box(Modifier.pressScale(pressed).graphicsLayer { alpha = if (enabled) 1f else 0.4f }
         .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action)
-        .semantics { contentDescription = label }) { IconLabel(icon) }
+        .semantics { contentDescription = said }) { IconLabel(icon) }
 }
 
 /** `.ultraThinMaterial` in a 36 pt circle, a white glyph on top. */
@@ -339,7 +340,7 @@ internal fun unavailableNotice(state: AppState, tr: (String) -> String = { it })
             BarKey(name, icon, on) { arm(if (on) armed - name else armed + name) }
         }
         Box(Modifier.width(0.5.dp).height(24.dp).background(Palette.border))
-        for ((name, icon) in KEYS) BarKey(name, icon, false) { press(name) }
+        for ((name, icon) in KEYS) BarKey(ARROWS[name]?.let { tr(it) } ?: name, icon, false) { press(name) }
     }
 }
 
@@ -348,7 +349,7 @@ internal fun unavailableNotice(state: AppState, tr: (String) -> String = { it })
     val fill by animateColorAsState(if (on) Palette.accentFill else Palette.fieldStrong, Motion.hover(), label = "Key")
     Box(Modifier.pressScale(pressed).size(40.dp, 34.dp).clip(RoundedCornerShape(Radius.xs)).background(fill)
         .clickable(source, null, role = Role.Button, onClick = action)
-        .semantics { contentDescription = name; selected = on }, contentAlignment = Alignment.Center) {
+        .semantics { contentDescription = name; selected = on }, contentAlignment = Alignment.Center) { // interface-text-ok: what the key says
         Symbol(icon, size = 18.dp, tint = if (on) Palette.onAccent else Palette.text)
     }
 }
@@ -356,3 +357,5 @@ internal fun unavailableNotice(state: AppState, tr: (String) -> String = { it })
 private val MODIFIERS = listOf("cmd" to "command", "option" to "option", "ctrl" to "control", "shift" to "shift")
 private val KEYS = listOf("escape" to "escape", "tab" to "arrow.right.to.line", "left" to "arrow.left", "up" to "arrow.up",
     "down" to "arrow.down", "right" to "arrow.right")
+/** The keys that say nothing, for a screen reader. */
+private val ARROWS = mapOf("left" to "Left arrow", "up" to "Up arrow", "down" to "Down arrow", "right" to "Right arrow")

@@ -114,9 +114,9 @@ import com.kyant.shapes.RoundedRectangle
 @Composable private fun AttachmentRow(file: Attachment, botId: String, state: AppState, store: AppStore, openImage: () -> Unit) {
     if (file.isImage) LibraryRow(Modifier.plainButton(action = openImage), {
         AttachmentImage(file, botId, 144, state, store, Modifier.size(36.dp).clip(RoundedRectangle(Radius.s)), ContentScale.Crop)
-    }) { NameAndDetail(file.name, formatBytes(file.size)) }
+    }) { NameAndDetail(file.name, tr(formatBytes(file.size))) }
     else LibraryRow(Modifier.semantics(mergeDescendants = true) {}, { Symbol(AttachmentIcon.symbol(file.name), size = 22.dp, tint = Palette.secondary) }) {
-        NameAndDetail(file.name, formatBytes(file.size))
+        NameAndDetail(file.name, tr(formatBytes(file.size)))
     }
 }
 

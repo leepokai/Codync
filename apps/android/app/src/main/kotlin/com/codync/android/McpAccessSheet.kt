@@ -32,7 +32,7 @@ import com.codync.android.design.*
                     // A first read that failed says why here; a later failure keeps the list and shows as the store's error.
                     apps == null -> row {
                         val error = state.error
-                        if (error != null) Text(error, style = Type.subheadline, color = Palette.danger)
+                        if (error != null) Text(tr(error), style = Type.subheadline, color = Palette.danger)
                         else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Spinner() }
                     }
                     apps.isEmpty() -> row { Text(tr("No apps yet. They're added on the computer."), style = Type.subheadline, color = Palette.secondary) }

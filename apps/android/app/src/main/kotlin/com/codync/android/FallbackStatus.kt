@@ -56,11 +56,12 @@ internal class StatusAction(val title: String, val run: () -> Unit)
 @Composable internal fun loginNamer(state: AppState): (Login, own: Boolean) -> String {
     val unnamed = tr("New login profile")
     val default = tr("Default login profile")
+    val agent = backendNamer(state)
     return { login, own ->
         val backend = agentBackends(state).firstOrNull { it.id == login.backend }
         val loginProfile = login.loginProfile?.let { id -> backend?.loginProfiles?.firstOrNull { it.id == id }?.name ?: unnamed }
             ?: if (own) backend?.defaultLoginProfile?.name ?: default else null
-        backendName(state, login.backend) + if (loginProfile != null) " ($loginProfile)" else ""
+        agent(login.backend) + if (loginProfile != null) " ($loginProfile)" else ""
     }
 }
 

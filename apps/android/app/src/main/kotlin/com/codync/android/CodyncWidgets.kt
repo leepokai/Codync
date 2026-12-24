@@ -29,7 +29,6 @@ import com.codync.android.design.Palette
 import com.codync.android.design.Radius
 import com.codync.android.design.Space
 import com.codync.android.design.Type
-import com.codync.android.design.translate
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -67,6 +66,7 @@ import com.codync.android.core.UsageWindow
 import com.codync.android.core.WidgetBot
 import com.codync.android.core.WidgetFeed
 import com.codync.android.core.WidgetKind
+import com.codync.android.core.fill
 import com.codync.android.core.teamSlots
 import com.codync.android.core.usageLimits
 import com.codync.android.design.characterAvatarBitmap
@@ -99,7 +99,7 @@ abstract class CodyncWidget(private val kind: WidgetKind, private val fixed: Str
         }
     }
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        provideContent { WidgetCard(sampleFeed(), kind, fixed ?: "claude", emptyList(), sample = true) }
+        provideContent { WidgetCard(sampleFeed(context::translated), kind, fixed ?: "claude", emptyList(), sample = true) }
     }
 
     private companion object {
@@ -122,7 +122,7 @@ private fun style(type: AppTextStyle, color: Ink, weight: FontWeight = FontWeigh
         .then(if (sample) GlanceModifier else GlanceModifier.clickable(actionStartActivity(open))).padding(Space.s14)) {
         when {
             kind == WidgetKind.Usage -> UsageCard(context, feed, wide = layout != ProviderLayout.Small, sample)
-            feed.computerId == null && !sample -> Empty("Codync", "Connect a computer in Codync.")
+            feed.computerId == null && !sample -> Empty("Codync", "Open Codync to pair with your computer.")
             kind == WidgetKind.Provider -> {
                 val provider = feed.usage.providers.firstOrNull { it.id == providerId }
                 if (provider == null) Empty(providerName(providerId), "No usage yet. Open Codync to refresh.")
@@ -140,7 +140,7 @@ private fun providerName(id: String) = when (id) { "claude" -> "Claude Code"; "c
     Column(GlanceModifier.fillMaxSize()) {
         Text(title, style = style(Type.footnote, WidgetPalette.text, FontWeight.Medium), maxLines = 1)
         Spacer(GlanceModifier.defaultWeight())
-        Text(message, style = style(Type.caption, WidgetPalette.secondary), maxLines = 3)
+        Text(phrase(message), style = style(Type.caption, WidgetPalette.secondary), maxLines = 3)
     }
 }
 
@@ -260,26 +260,18 @@ private fun dark(context: Context) = context.resources.configuration.uiMode and 
     }
 }
 
-@Composable private fun phrase(text: String): String {
-    val context = LocalContext.current
-    val language = AppLanguageStore.get(context).resolved(context.resources.configuration.locales[0].toLanguageTag())
-    val table = AppLanguageStore.phrases(context, language)
-    return translate(text, language, language.usesChinese(false), table)
-}
+@Composable private fun phrase(text: String): String = LocalContext.current.translated(text)
 
 @Composable private fun resetSpoken(raw: String): String {
     val context = LocalContext.current
-    val language = AppLanguageStore.get(context).resolved(context.resources.configuration.locales[0].toLanguageTag())
-    val table = AppLanguageStore.phrases(context, language)
-    val systemChinese = language.usesChinese(false)
-    return spokenReset(raw, language.usesChinese(systemChinese)) { translate(it, language, systemChinese, table) }
+    return spokenReset(raw, context.appLanguage().usesChinese(false), context::translated)
 }
 
 /** Fine, separated ticks (iOS `UsageTicks`), as a bitmap: widgets can't draw. */
 @Composable private fun Ticks(context: Context, percent: Double, tint: Int, height: Dp) {
     val red = WidgetPalette.danger.getColor(context).toArgb()
     val bitmap = remember(percent, tint, red) { ticks(percent, tint, red) }
-    Image(ImageProvider(bitmap), "${percent.roundToInt()} percent used", GlanceModifier.fillMaxWidth().height(height), contentScale = ContentScale.FillBounds)
+    Image(ImageProvider(bitmap), fill(phrase("{percent}% used"), "percent" to "${percent.roundToInt()}"), GlanceModifier.fillMaxWidth().height(height), contentScale = ContentScale.FillBounds)
 }
 
 private fun ticks(percent: Double, tint: Int, red: Int): Bitmap {
@@ -326,7 +318,7 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
     val label = if (needs > 0) (if (needs == 1) "Needs you" else "Need you") else if (working > 0) "Working" else if (bots.isEmpty()) "No bots yet" else "All quiet"
     Column(GlanceModifier.fillMaxSize()) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Bots", GlanceModifier.defaultWeight(), style = style(Type.footnote, WidgetPalette.text, FontWeight.Medium))
+            Text(phrase("Bots"), GlanceModifier.defaultWeight(), style = style(Type.footnote, WidgetPalette.text, FontWeight.Medium))
             Image(ImageProvider(requireNotNull(com.codync.android.design.symbolRes("bubble.left.and.bubble.right"))), null, GlanceModifier.size(15.dp), colorFilter = ColorFilter.tint(WidgetPalette.secondary))
         }
         Spacer(GlanceModifier.height(Space.s10))
@@ -334,7 +326,7 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
             ProviderLayout.Large -> {
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     Summary(count, label, needs > 0, GlanceModifier.defaultWeight())
-                    Text("${bots.size} total · $working working", style = style(Type.caption2, WidgetPalette.secondary))
+                    Text(fill(phrase("{total} total · {count} working"), "total" to "${bots.size}", "count" to "$working"), style = style(Type.caption2, WidgetPalette.secondary))
                 }
                 Spacer(GlanceModifier.height(Space.s10))
                 Box(GlanceModifier.fillMaxWidth().height(1.dp).background(WidgetPalette.border)) {}
@@ -354,7 +346,7 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     for (bot in bots.take(3)) Face(context, bot.avatarShape, bot.avatarColor, 23.dp, customIcon = bot.customIcon)
                     Spacer(GlanceModifier.defaultWeight())
-                    if (working > 0 && needs > 0) Text("$working working", style = style(Type.mini, WidgetPalette.secondary))
+                    if (working > 0 && needs > 0) Text(fill(phrase("{count} working"), "count" to "$working"), style = style(Type.mini, WidgetPalette.secondary))
                 }
             }
         }
@@ -364,7 +356,7 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
 @Composable private fun Summary(count: Int, label: String, needs: Boolean, modifier: GlanceModifier) {
     Column(modifier) {
         Text("$count", style = style(Type.largeTitle, if (needs) WidgetPalette.attention else WidgetPalette.text, FontWeight.Medium))
-        Text(label, style = style(Type.caption, WidgetPalette.secondary, FontWeight.Medium), maxLines = 1)
+        Text(phrase(label), style = style(Type.caption, WidgetPalette.secondary, FontWeight.Medium), maxLines = 1)
     }
 }
 
@@ -377,10 +369,10 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
                 Face(context, bot.avatarShape, bot.avatarColor, 24.dp, customIcon = bot.customIcon)
                 Spacer(GlanceModifier.width(Space.s8))
                 Text(bot.name, GlanceModifier.defaultWeight(), style = style(Type.caption2, WidgetPalette.text, FontWeight.Medium), maxLines = 1)
-                Text(word, style = style(Type.mini, tint, if (bot.status == "needsYou") FontWeight.Medium else FontWeight.Normal), maxLines = 1)
+                Text(phrase(word), style = style(Type.mini, tint, if (bot.status == "needsYou") FontWeight.Medium else FontWeight.Normal), maxLines = 1)
             }
         }
-        if (bots.isEmpty()) Text("Create your first bot in Codync.", style = style(Type.caption, WidgetPalette.secondary))
+        if (bots.isEmpty()) Text(phrase("Create your first bot in Codync."), style = style(Type.caption, WidgetPalette.secondary))
     }
 }
 
@@ -417,7 +409,7 @@ internal fun widgetIntent(context: Context, feed: WidgetFeed, bot: WidgetBot? = 
 }
 
 /** The launcher's picker preview: the State tab's sample data. */
-internal fun sampleFeed(): WidgetFeed = WidgetFeed(computerId = "sample", computerName = "Sample computer", bots = WidgetPreview.bots,
+internal fun sampleFeed(translate: (String) -> String): WidgetFeed = WidgetFeed(computerId = "sample", bots = WidgetPreview.bots(translate),
     botsAt = System.currentTimeMillis(), usage = WidgetPreview.usage, usageAt = System.currentTimeMillis())
 
 class ProviderWidgetReceiver : CodyncWidgetReceiver() { override val glanceAppWidget = ProviderWidget() }

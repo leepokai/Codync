@@ -119,7 +119,7 @@ class ScreenSession(private val store: AppStore, display: ScreenDisplay?) {
                     return@launch
                 }
                 close()
-                phase = Phase.Failed(error.message ?: "Couldn't connect to the remote screen.")
+                phase = Phase.Failed(error.message ?: "Couldn't connect to the remote screen. Check the computer's connection and try again.")
             }
         }
     }
@@ -284,7 +284,7 @@ class ScreenSession(private val store: AppStore, display: ScreenDisplay?) {
             delay(delayMillis)
             while (isActive && phase == Phase.Reconnecting) {
                 if (recoveryAttempts >= 3) {
-                    val message = lastError ?: "Couldn't reconnect to the remote screen."
+                    val message = lastError ?: "Couldn't connect to the remote screen. Check the computer's connection and try again."
                     close()
                     phase = Phase.Failed(message)
                     return@launch
@@ -295,7 +295,7 @@ class ScreenSession(private val store: AppStore, display: ScreenDisplay?) {
                 catch (error: Exception) {
                     if (phase != Phase.Reconnecting) return@launch
                     close()
-                    phase = Phase.Failed(error.message ?: "Couldn't reach the computer.")
+                    phase = Phase.Failed(error.message ?: "Can't reach your computer. Is it on and connected to the internet?")
                     return@launch
                 }
                 try {
@@ -313,7 +313,7 @@ class ScreenSession(private val store: AppStore, display: ScreenDisplay?) {
                     // required update ends recovery early, and the last attempt fails at once, as on the iPhone.
                     if ((error is HostError && error.isTerminal) || recoveryAttempts >= 3) {
                         close()
-                        phase = Phase.Failed(lastError ?: "Couldn't reconnect to the remote screen.")
+                        phase = Phase.Failed(lastError ?: "Couldn't connect to the remote screen. Check the computer's connection and try again.")
                         return@launch
                     }
                 }

@@ -42,7 +42,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
   const candidates = store.roster.filter((b) => !isGroup(b) && !members.includes(b.id) && (!q || b.name.toLowerCase().includes(q)))
   const canSave = members.length > 0 && !saving
   // "Alice, Bob" when no name is typed.
-  const defaultName = picked.length ? picked.map((b) => b.name).join(', ') : 'Name'
+  const defaultName = picked.length ? picked.map((b) => b.name).join(', ') : tr('Name')
   const current = store.bots.get(group.id)
 
   const toggle = (id: string) => {
@@ -111,7 +111,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
             <Text as="div" size="caption" tone="tertiary" className="group-note">{tr(`Everyone answers in turn unless you @mention someone.`)}</Text>
           </VStack>
           {current ? <GroupLimitsSection limits={limits} saved={current} set={(key, limit) => setLimits((l) => ({ ...l, [key]: limit }))} /> : null}
-          {error ? <Text size="footnote" tone="danger" className="fade-in">{error}</Text> : null}
+          {error ? <Text size="footnote" tone="danger" className="fade-in">{tr(error)}</Text> : null}
           {current ? (
             <Action className="press group-delete" onClick={() => setConfirmDelete(current)}>
               {tr('Delete group chat')}

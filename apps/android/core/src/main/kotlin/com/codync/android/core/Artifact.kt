@@ -30,6 +30,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 }
 
 /** How a message about artifact `artifactId` quotes its card (`entryId`) until the computer's own quote arrives. */
+// interface-text-ok: the computer words it so, and its quote takes the place of this one
 fun artifactQuote(entryId: String, botId: String, artifactId: String, title: String) = ReplyQuote(entryId, botId, "Artifact: $title", artifactId)
 
 /** The draft of the message box under an artifact, apart from its chat's (deleting the bot drops both). */

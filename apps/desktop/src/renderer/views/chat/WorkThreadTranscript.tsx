@@ -50,9 +50,10 @@ export function useThreadEntries(thread: ThreadRef, task: WorkTask) {
 
 /** A thread that couldn't be read, and a button to read it again. */
 export function ThreadReadFailed({ error, retry }: { error: string | null; retry: () => void }) {
+  const tr = useTr()
   return (
     <VStack gap={10} align="center" className="work-thread-note">
-      <Text size="footnote" tone="danger">{error}</Text>
+      <Text size="footnote" tone="danger">{tr(error ?? '')}</Text>
       <Button kind="secondary" onClick={retry}>Try again</Button>
     </VStack>
   )

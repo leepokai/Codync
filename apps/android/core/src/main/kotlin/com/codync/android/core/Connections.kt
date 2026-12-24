@@ -145,7 +145,8 @@ class AppConnectionSession(parent: CoroutineScope, private val transport: AppCon
         mutableState.update { it.copy(status = response.status, connectionId = response.id) }
         return when (response.status) {
             "active" -> { mutableState.update { it.copy(connected = true, error = null) }; true }
-            "failed", "expired" -> { mutableState.update { it.copy(error = "Sign-in ${response.status}. Close and try again.") }; true }
+            "failed" -> { mutableState.update { it.copy(error = "Sign-in failed. Close and try again.") }; true }
+            "expired" -> { mutableState.update { it.copy(error = "Sign-in expired. Close and try again.") }; true }
             else -> false // Unknown statuses retain their actual value and never imply success.
         }
     }

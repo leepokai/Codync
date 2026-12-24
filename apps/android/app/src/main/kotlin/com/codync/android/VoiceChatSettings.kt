@@ -182,15 +182,15 @@ import kotlinx.coroutines.launch
                 if (hasKey) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                     Symbol("key.fill", size = 18.dp, tint = Palette.secondary)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                        Text("Key saved", style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Stays on $host", style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("Key saved"), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(fill(tr("Stays on {name}"), "name" to host), style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (busy) Spinner() else IconButton("Test key", "checkmark.seal", action = ::test)
                 } else if (saved == false) Row(horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                     Symbol("key", Modifier.padding(top = Space.s2), size = 18.dp, tint = Palette.tertiary)
                     Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                        Text("No ${provider.title} key on $host", style = Type.body, color = Palette.text)
-                        Text("Add it in Codync on that computer: Computers & devices, then Voice chat.", style = Type.caption, color = Palette.secondary)
+                        Text(fill(tr("No {name} key on {other}"), "name" to provider.title, "other" to host), style = Type.body, color = Palette.text)
+                        Text(tr("Add it in Codync on that computer: Computers & devices, then Voice chat."), style = Type.caption, color = Palette.secondary)
                     }
                 }
                 result?.let { (ok, text) ->

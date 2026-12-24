@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import com.codync.android.core.Bot
 import com.codync.android.core.GroupDraft
+import com.codync.android.core.fill
 import com.codync.android.design.*
 
 /**
@@ -71,32 +72,35 @@ import com.codync.android.design.*
                     style = Type.subheadline.copy(textAlign = TextAlign.Center, color = Palette.secondary), maxLines = 4)
             }
             Column(Modifier.fillMaxWidth().animateContentSize(Motion.layoutSize)) {
-                Text("Members", Modifier.padding(bottom = Space.s4), style = Type.subheadline.semibold, color = Palette.secondary)
+                Text(tr("Members"), Modifier.padding(bottom = Space.s4), style = Type.subheadline.semibold, color = Palette.secondary)
                 for (bot in picked) MemberRow(bot, state.bots) { IconButton("Remove ${bot.name}", "xmark") { toggle(bot.id) } }
                 if (adding) {
                     Box(Modifier.padding(vertical = Space.s6)) {
                         FieldBox(query, { query = it }, "Search bots", fill = Palette.surface, imeAction = ImeAction.Done,
                             actions = KeyboardActions(onDone = { candidates.firstOrNull()?.let { toggle(it.id) } }))
                     }
-                    for (bot in candidates) Box(Modifier.plainButton { toggle(bot.id) }.semantics(mergeDescendants = true) { contentDescription = "Add ${bot.name}" }) {
-                        MemberRow(bot, state.bots, dimmed = true) { Symbol("plus.circle", size = 20.dp, tint = Palette.secondary) }
+                    for (bot in candidates) {
+                        val label = fill(tr("Add {name}"), "name" to bot.name)
+                        Box(Modifier.plainButton { toggle(bot.id) }.semantics(mergeDescendants = true) { contentDescription = label }) {
+                            MemberRow(bot, state.bots, dimmed = true) { Symbol("plus.circle", size = 20.dp, tint = Palette.secondary) }
+                        }
                     }
                 } else if (candidates.isNotEmpty()) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).plainButton { adding = true },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s14)) {
                     Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { Symbol("plus", size = 18.dp, tint = Palette.secondary) }
-                    Text("Add Member", style = Type.body, color = Palette.secondary)
+                    Text(tr("Add Member"), style = Type.body, color = Palette.secondary)
                 }
-                Text("Everyone answers in turn unless you @mention someone.", Modifier.padding(top = Space.s10), style = Type.caption, color = Palette.tertiary)
+                Text(tr("Everyone answers in turn unless you @mention someone."), Modifier.padding(top = Space.s10), style = Type.caption, color = Palette.tertiary)
             }
             GroupLimits(draft.limits) { draft = draft.copy(limits = it) }
             AnimatedVisibility(state.error != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-                Text(state.error.orEmpty(), style = Type.footnote, color = Palette.danger)
+                Text(tr(state.error.orEmpty()), style = Type.footnote, color = Palette.danger)
             }
             LinkButton("Delete group chat", color = Palette.danger) { confirmDelete = true }
         }
     }
     val group = state.bots.firstOrNull { it.id == draft.id }
-    ConfirmationDialog("Delete ${group?.name ?: "group chat"}?", confirmDelete, { confirmDelete = false }, "Its bots and their own chats stay.") {
+    ConfirmationDialog(fill(tr("Delete {name}?"), "name" to group?.name.orEmpty()), confirmDelete, { confirmDelete = false }, "Its bots and their own chats stay.") {
         listOf(DialogAction("Delete group chat", destructive = true) { group?.let { store.deleteBot(it) { dismiss() } } })
     }
 }

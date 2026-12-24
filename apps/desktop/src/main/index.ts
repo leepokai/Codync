@@ -3,7 +3,7 @@ import { registerAppearance } from './appearance'
 import { execFileSync } from 'node:child_process'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, type FileFilter, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import type { HostSnapshot, TraySummary, WindowCommand } from '../shared/ipc'
 import { chatWindowMinHeight, chatWindowMinWidth } from '../shared/chat-layout'
 import { devPort, HostController } from './host-controller'
@@ -82,8 +82,8 @@ const account = new AccountService()
 const updates = new Updates(host, (event) => track(host, event))
 updates.on('quitCanceled', () => quitLifecycle.cancelQuit())
 /** The menu bar or tray's labels, in the app's language once the tray is up. */
-let menuText = (text: string) => text
-const fullQuit = new FullQuit({ host, confirm: () => confirmQuit(menuText), track: (event) => track(host, event), quit: () => app.quit() })
+let tr = (text: string) => text
+const fullQuit = new FullQuit({ host, confirm: () => confirmQuit(tr), track: (event) => track(host, event), quit: () => app.quit() })
 const requestQuit = () => void fullQuit.request()
 let chat: BrowserWindow | null = null
 let pairing: BrowserWindow | null = null
@@ -144,7 +144,7 @@ function openPairing() {
     height: 420,
     useContentSize: true,
     resizable: false,
-    title: 'Pair phone',
+    title: tr('Pair phone'),
     show: false,
     backgroundColor: background(),
     webPreferences: webPreferences(join(__dirname, '../preload/index.js')),
@@ -165,7 +165,7 @@ function registerIPC(tray: Tray) {
   ipcMain.on('app:hostPort', (e) => (e.returnValue = identity.port))
   ipcMain.on('app:name', (e) => (e.returnValue = app.getName()))
   ipcMain.on('app:scheme', (e) => (e.returnValue = identity.scheme))
-  registerFileSaves()
+  registerFileSaves((text) => tr(text))
   registerArtifacts()
   registerPreviews()
   registerRemoteKeyboard()
@@ -197,11 +197,11 @@ function registerIPC(tray: Tray) {
     return result.canceled ? [] : readFiles(result.filePaths)
   })
   ipcMain.handle('app:pickExport', async (e) => {
-    const result = await openDialog(e, { defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: BOT_EXPORT })
+    const result = await openDialog(e, { defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: botExport() })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
   ipcMain.handle('app:saveExport', async (e) => {
-    const result = await saveDialog(e, { defaultPath: join(app.getPath('downloads'), `codync-export-${new Date().toISOString().slice(0, 10)}.zip`), filters: BOT_EXPORT })
+    const result = await saveDialog(e, { defaultPath: join(app.getPath('downloads'), `codync-export-${new Date().toISOString().slice(0, 10)}.zip`), filters: botExport() })
     return result.canceled ? null : (result.filePath ?? null)
   })
   ipcMain.handle('app:clipboardFiles', () => readClipboardFiles())
@@ -257,7 +257,7 @@ function saveDialog(e: IpcMainInvokeEvent, options: SaveDialogOptions) {
 }
 
 /** The files Import bots… reads and Export… writes. */
-const BOT_EXPORT = [{ name: 'Bot export', extensions: ['zip'] }]
+const botExport = (): FileFilter[] => [{ name: tr('Bot export'), extensions: ['zip'] }]
 
 if (yieldsToInstall()) {
   app.exit(0)
@@ -286,7 +286,7 @@ if (yieldsToInstall()) {
     updateLoginItem()
     const island = new Island({ url: rendererURL('island'), preload: join(__dirname, '../preload/index.js'), send, openApp: openChat, track: (event) => track(host, event), changed: () => tray.hostChanged() })
     const tray = new Tray({ openChat, openPairing, send, host, updates, island, quit: requestQuit })
-    menuText = (text) => tray.tr(text)
+    tr = (text) => tray.tr(text)
     updates.on('change', () => tray.hostChanged())
     updates.on('upToDate', () => send({ kind: 'upToDate' }))
     watchWakes()

@@ -644,7 +644,7 @@ extension ChatView {
                 Spinner(size: 14)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Space.s14)
-                    .accessibilityLabel("Loading earlier messages")
+                    .accessibilityLabel(L10n.tr("Loading earlier messages"))
                     // A chat shorter than the screen never scrolls, so showing the row is the trigger; while it stays
                     // in sight (a page of rows the chat hides, such as routines' run lines) it keeps paging.
                     .onAppear { earlierInSight = true; showEarlier() }

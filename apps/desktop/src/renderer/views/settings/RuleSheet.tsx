@@ -68,7 +68,7 @@ export function RuleSheet({ store, net }: { store: BotStore; net: Network }) {
     <VStack className="network-sheet">
       <ModalHeader
         icon="list.bullet"
-        title="Add rule"
+        title={tr('Add rule')}
         subtitle={net.name}
         trailing={busy ? <Spinner /> : <IconButton title="Add rule" icon="checkmark" onClick={() => void save()} />}
       />
@@ -97,7 +97,7 @@ export function RuleSheet({ store, net }: { store: BotStore; net: Network }) {
           <Switch on={first} onChange={setFirst}>Put it first</Switch>
         </CardSection>
         <Reveal show={problem !== null}>
-          <Text size="caption" tone="danger">{problem}</Text>
+          <Text size="caption" tone="danger">{problem && tr(problem)}</Text>
         </Reveal>
       </VStack>
     </VStack>

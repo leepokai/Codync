@@ -1,0 +1,31 @@
+---
+description: Read when you change what a chat's rows on a phone show or cost as they scroll, such as pictures or selectable text.
+---
+# Smooth scrolling in a chat
+
+What keeps a phone's chat still and quick while the reader scrolls it.
+
+## Pictures keep their place
+
+A picture's row has its final height before the picture is there, so rows don't jump as pictures arrive. The size comes from
+the first of these that has it:
+
+1. **The message**: its `width` and `height`, which the host reads from a PNG, JPEG or WebP (`host/src/chat/pixels.rs`).
+2. **The phone**: the file it already holds, or the picture as it was drawn before.
+
+A picture shown lately is kept in memory, so its row has it at once when it scrolls back (`ChatPictures.swift`,
+`ChatPictures.kt`).
+
+**Known limit**: a GIF, a HEIC, and a picture sent before a host that says sizes have neither the first time a chat shows
+them. That once the row still grows, counted as `chat_picture_moved`.
+
+## Text in a row isn't selectable in place
+
+On the iPhone `.textSelection` roughly doubled what a long row cost as it scrolled into view, so no row has it:
+
+- A message's long-press menu has Select Text, which opens its whole text ([replying to a part](../groups-and-replies.md)).
+- A row's words that are no message (a failure, a conclusion, what a thread was told) get Copy and Select Text from
+  `.copyActions`.
+- The one exception is `CodeBox`: the command of a permission card, and what a tool answered in an opened step.
+
+A chat that keeps drawing late as it scrolls is counted as `chat_scroll_stuttered`.

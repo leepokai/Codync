@@ -928,26 +928,28 @@ fn told(f: &Fixture, id: &str) -> Vec<Value> {
 }
 
 /// A thread's question answered by a turn that read stricter words of the same round: the answer goes back at their
-/// level, not at the question's own.
+/// level, not at the question's own. One answered before they came goes back as it was asked.
 #[tokio::test]
 async fn an_answer_to_a_threads_question_carries_what_its_turn_read() {
+    use crate::chat::work::ask_chat;
     let f = Fixture::new();
     f.careful("a");
     working_threads(&f, &[("thread-u", None)]);
     let talk = conversation::handed(&f.hub, "a", "thread-u", "thread-u").unwrap();
-    let lane = Lane::main(&talk.id);
-    f.hub.change_rounds(|c| c.join(&talk.id, "thread-u", &Levels::default())).unwrap();
+    ask_chat::ask(&f.hub, "thread-u", &json!({"question": "BLOCK which one?"})).await.unwrap();
+    f.until(|| f.prompts_of("a").iter().any(|p| p.contains("BLOCK which one?"))).await;
     let held = json!({"text": "from outside", "final": true, "author": "thread-u", "level": "ask"});
-    f.hub.add_entry(&lane, EntryKind::Agent, 1, &held).unwrap();
-    crate::chat::work::ask_chat::ask(&f.hub, "thread-u", &json!({"question": "which one?"})).await.unwrap();
-    f.until(|| !told(&f, "thread-u").is_empty()).await;
-    let answer = told(&f, "thread-u").remove(0);
-    assert_eq!(answer["text"], "reply: group", "{answer}");
-    assert_eq!(answer["level"], "ask", "{answer}");
-    // The thread shows where it was said; said there once, by the side that answered.
-    assert_eq!(answer["conversation"]["id"], talk.id.as_str(), "{answer}");
+    f.hub.add_entry(&Lane::main(&talk.id), EntryKind::Agent, 1, &held).unwrap();
+    ask_chat::ask(&f.hub, "thread-u", &json!({"question": "and which tag?"})).await.unwrap();
+    f.release("a");
+    f.until(|| told(&f, "thread-u").len() == 2).await;
+    let answers = told(&f, "thread-u");
+    let levels: Vec<_> = answers.iter().map(|answer| &answer["level"]).collect();
+    assert_eq!(levels, [&Value::Null, &json!("ask")], "{answers:?}");
+    // The thread shows where each was said; said there once, by the side that answered.
+    assert!(answers.iter().all(|a| a["text"] == "reply: group" && a["conversation"]["id"] == talk.id), "{answers:?}");
     let said = f.hub.store.history(&talk.id, i64::MAX, 50).unwrap();
-    assert_eq!(said.iter().filter(|e| e.data["text"] == "reply: group").count(), 1, "{said:?}");
+    assert_eq!(said.iter().filter(|e| e.data["text"] == "reply: group").count(), 2, "{said:?}");
     f.shutdown().await;
 }
 
@@ -1401,11 +1403,15 @@ async fn held_words_hold_the_round_they_are_read_in() {
         let data = json!({"text": text, "final": true, "author": author, "level": "ask"});
         f.hub.add_entry(&lane, EntryKind::Agent, f.hub.store.max_turn(&page), &data).unwrap().id
     };
-    // The level b's answer to `text` was written at, and what it read.
-    let answered = async |text: &str, quote: Option<&str>| {
+    let writes = async |text: &str, quote: Option<&str>| {
         let params = json!({"botId": page, "text": text, "replyTo": quote});
         crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "send", params).await.unwrap();
+    };
+    // The level b's answer to `text` was written at, and what it read.
+    let answered = async |text: &str, quote: Option<&str>| {
+        writes(text, quote).await;
         if text == "@b BLOCK go on" {
+            f.release("a");
             f.submit(&page, "b").await;
             f.release("b");
         }
@@ -1418,7 +1424,10 @@ async fn held_words_hold_the_round_they_are_read_in() {
         let prompt = f.prompts_of("b").into_iter().rfind(|p| p.contains(text)).unwrap();
         (answer().unwrap().data["level"].clone(), prompt)
     };
-    f.hub.change_rounds(|c| c.join(&page, "a", &Levels::default())).unwrap();
+    // Said in a round that goes on: a's turn runs, and ends with nothing more to say.
+    f.script("a", &json!([{"when": "@a HOLD on", "hold": true}]));
+    writes("@a HOLD on", None).await;
+    f.until(|| f.prompts_of("a").iter().any(|p| p.contains("@a HOLD on"))).await;
     held("a", "HELD WORDS");
     let (level, prompt) = answered("@b BLOCK go on", None).await;
     assert!(prompt.contains("HELD WORDS"), "read whole: {prompt}");

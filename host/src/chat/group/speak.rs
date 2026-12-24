@@ -193,7 +193,8 @@ fn hand_home(hub: &Hub, bot: &str, group: &str, reports: Vec<Report>) {
     }
 }
 
-/// The group's line with how `report`'s task ended, from `bot`.
+/// The group's line with how `report`'s task ended, from `bot`, held as the report is. In a conversation the task may
+/// also repeat what others had said to `bot`'s session, which handed it out.
 fn ended_line(hub: &Hub, bot: &str, group: &str, report: &Report) {
     if report.stayed_done {
         return;
@@ -203,7 +204,12 @@ fn ended_line(hub: &Hub, bot: &str, group: &str, report: &Report) {
         Ok(text) => (super::work::Line::Done, text),
         Err(why) => (super::work::Line::Failed, why),
     };
-    super::work::ended(hub, bot, &from, &report.task, &report.title, line, Some((words, report.access())));
+    let mut held = report.access();
+    if team::conversation::get(&hub.store, group).is_some() {
+        let side = super::chats::id(group, bot);
+        held = team::conversation::with_others(&hub.store, &side, team::Hold::message(held)).others;
+    }
+    super::work::ended(hub, bot, &from, &report.task, &report.title, line, Some((words, held)));
 }
 
 fn captured(hub: &Hub, why: &str, outcome: Outcome, fell_back: bool, asked: usize) {

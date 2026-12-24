@@ -1490,11 +1490,13 @@ async fn a_turn_that_reads_held_words_in_its_conversation_is_held_as_they_are() 
     f.shutdown().await;
 }
 
-/// How a task started in a conversation ended is held there as its report is: the turn that reads the host's line on it
-/// is held as strictly. That of a report nothing holds leaves the turn free.
+/// How a task started in a conversation ended is held there as its report is, and as what others had said to the
+/// session that handed it out: the turn that reads the host's line on it is held as strictly, and free where neither
+/// holds it.
 #[tokio::test]
 async fn a_turn_that_reads_how_a_task_ended_is_held_as_its_report_is() {
-    for level in [Some(access::Level::Ask), None] {
+    let ask = Some(access::Level::Ask);
+    for (level, earlier) in [(ask, None), (None, ask), (None, None)] {
         let f = Fixture::new();
         f.careful("b");
         let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
@@ -1504,6 +1506,7 @@ async fn a_turn_that_reads_how_a_task_ended_is_held_as_its_report_is() {
         let report =
             json!({"task": "t1", "title": "Ship it", "outcome": {"Ok": "found it"}, "hops": 0, "level": level});
         let from = crate::chat::work::FromGroup { id: talk.id.clone(), name: talk.name.clone() };
+        others_said(&f, &talk.id, "a", earlier);
         crate::chat::group::speak::report(&f.hub, "a", &from, serde_json::from_value(report).unwrap());
         let said = || f.hub.store.messages_after(&Lane::main(&talk.id), 0, 9).unwrap();
         f.until(|| said().iter().any(|e| e.data["text"] == "Finished: Ship it\n\nfound it")).await;
@@ -1512,10 +1515,18 @@ async fn a_turn_that_reads_how_a_task_ended_is_held_as_its_report_is() {
         crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "send", params).await.unwrap();
         f.until(|| f.prompts_of("b").iter().any(|p| p.contains("found it"))).await;
         let held = f.hub.ceilings.held(&crate::chat::group::chats::id(&talk.id, "b"));
-        assert_eq!(held.access(), level.map_or(Access::Allow, access::Level::ceiling));
+        assert_eq!(held.access(), level.or(earlier).map_or(Access::Allow, access::Level::ceiling));
         std::fs::write(f.dir.join("b/release"), "").unwrap();
         f.until(|| said().last().is_some_and(|e| e.data["author"] == "b" && e.data["final"] == true)).await;
         f.shutdown().await;
+    }
+}
+
+/// Others than its other side said something at `level` to `bot`'s session in conversation `talk`, in an earlier turn.
+fn others_said(f: &Fixture, talk: &str, bot: &str, level: Option<access::Level>) {
+    if let Some(level) = level {
+        let key = conversation::others_key(&crate::chat::group::chats::id(talk, bot));
+        f.hub.store.kv_set(&key, level.word()).unwrap();
     }
 }
 
@@ -1561,10 +1572,11 @@ async fn why_a_request_failed_is_told_only_where_nothing_held_the_turn_that_fail
     }
 }
 
-/// The same goes for why the work b handed out to answer it failed, by the level of that work's report.
+/// The same goes for why the work b handed out to answer it failed, by the level of that work's report and of what
+/// others had said to b there in an earlier turn.
 #[tokio::test]
 async fn why_a_request_failed_is_told_only_where_nothing_held_the_work_that_failed() {
-    for level in [Some(access::Level::Ask), None] {
+    for (level, earlier) in [(Some(access::Level::Ask), None), (None, Some(access::Level::Auto)), (None, None)] {
         let f = Fixture::new();
         let receipt = f.message("BLOCK work").unwrap();
         f.until(|| f.prompts().len() == 1).await;
@@ -1578,9 +1590,10 @@ async fn why_a_request_failed_is_told_only_where_nothing_held_the_work_that_fail
         assert_eq!(f.status_of(&receipt), "sent", "its work is still to answer it");
 
         f.hub.store.kv_set("work.b", "[]").unwrap();
+        others_said(&f, &talk.id, "b", earlier);
         let held = level.map_or(Access::Allow, access::Level::ceiling);
         conversation::work_over(&f.hub, "b", &talk.id, &Err("SECRET broke it".to_owned()), held);
-        hears_why(&f, &receipt, "SECRET broke it", level).await;
+        hears_why(&f, &receipt, "SECRET broke it", level.or(earlier)).await;
         f.shutdown().await;
     }
 }

@@ -583,13 +583,12 @@ impl MessageLifetime {
 
 /// `outcome` as its sender hears it under `hold` (the conversation's, [`conversation::hold`]), and what holds that turn:
 /// an answer is held to it; that none comes is the host's own word, held to nothing, since a sender whose agent has no
-/// careful mode must hear it too. Why it failed may quote the recipient's agent and what that had read, so under a hold
-/// only the host's own reasons pass.
+/// careful mode must hear it too. Why it failed may quote the recipient's agent and what that had read, also in an
+/// earlier turn ([`Hold::others`]), so under a hold only the host's own reasons pass.
 fn under_row(outcome: std::result::Result<String, String>, hold: Hold) -> (std::result::Result<String, String>, Hold) {
+    let held = access::stricter(hold.access(), hold.others).is_ceiling();
     match outcome {
-        Err(why) if hold.access().is_ceiling() && !restart::is_host_word(&why) => {
-            (Err(restart::WITHHELD.into()), Hold::FREE)
-        }
+        Err(why) if held && !restart::is_host_word(&why) => (Err(restart::WITHHELD.into()), Hold::FREE),
         Err(why) => (Err(why), Hold::FREE),
         answer => (answer, hold),
     }

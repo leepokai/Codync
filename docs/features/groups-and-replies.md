@@ -180,7 +180,8 @@ recall any task of the box.
   turn said nothing (a pass, a failure, past the room's wait), the report went to the member's own chat, or the task was
   stopped, or removed while it waited. It has `status` `done`, `failed` or `stopped`, the report's first line (at most
   200 characters) as `summary`, and the `text` "Finished: <title>", "Couldn't finish: <title>" or "Stopped: <title>"
-  plus that line (`group::work::Line`), held as the report is. Skipped once the group is gone or the member left it.
+  plus that line (`group::work::Line`), held as the report is, in a conversation also as what others had told the bot
+  there. Skipped once the group is gone or the member left it.
 - Task lines start no room turn, and their words never @-mention anyone into one (`group::work_line`), but members
   read them as room lines; they move no member's read position in the room (`Store::last_spoke`). The apps word the
   lines in the user's language from `status` and `title` and open the member's task thread on a click or tap, its

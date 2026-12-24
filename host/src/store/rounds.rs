@@ -348,7 +348,7 @@ pub struct Question {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub under_way: Option<UnderWay>,
     /// The answer, whole, until whoever asked read it, and what holds it beside the question's own words: what others
-    /// had said to whoever gave it ([`Levels::besides`]).
+    /// had said to whoever gave it ([`Levels::besides`]). Of one that failed, that holds its `detail` the same way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
     #[serde(default)]
@@ -565,10 +565,21 @@ impl Question {
         place(from.map(|from| from.page.as_str()), &self.back, &self.asker)
     }
 
-    /// What others than whoever asked had said on the way to what came of it so far.
+    /// What others than whoever asked had said on the way to what came of it so far. Of one that failed, whoever asked
+    /// reads nothing they said ([`Self::why`]).
     pub fn others(&self) -> Levels {
-        let so_far = || self.under_way.as_ref().map(|so_far| so_far.held.clone()).unwrap_or_default();
-        if self.waits() { so_far() } else { self.held.clone() }
+        match self.state {
+            State::Waiting => self.under_way.as_ref().map(|so_far| so_far.held.clone()).unwrap_or_default(),
+            State::Answered | State::Passed => self.held.clone(),
+            State::Failed => Levels::default(),
+        }
+    }
+
+    /// Why it failed, for whoever is held to nothing as they hear it: None where that may repeat what others had said
+    /// under a ceiling.
+    pub fn why(&self) -> Option<&str> {
+        let held = self.held.strictest().is_ceiling();
+        (!held).then(|| self.detail.as_deref().unwrap_or_default())
     }
 
     /// The level what came of it so far is read at.

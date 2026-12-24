@@ -245,22 +245,22 @@ pub(super) fn brings(question: &Question, reply: &BotReply, page: &str) -> Level
 pub enum End {
     /// `shown`: its page says the words already. `held`: what holds them beside the question's own words
     /// ([`Question::held`]).
-    Answered {
-        text: String,
-        held: Levels,
-        shown: bool,
-    },
+    Answered { text: String, held: Levels, shown: bool },
     /// Its recipient had nothing to add.
     Passed,
-    Failed {
-        why: String,
-        reason: Reason,
-    },
+    /// `held`: what holds the words others said on the way, which `why` may repeat.
+    Failed { why: String, reason: Reason, held: Levels },
 }
 
 impl End {
+    /// For `why`, which repeats nothing others said.
     pub fn failed(reason: Reason, why: impl std::fmt::Display) -> Self {
-        Self::Failed { why: why.to_string(), reason }
+        Self::Failed { why: why.to_string(), reason, held: Levels::default() }
+    }
+
+    /// Its recipient, or work handed out for it, didn't finish, for `why`, which may repeat what `held` holds.
+    pub(super) fn unfinished(why: &str, held: Levels) -> Self {
+        Self::Failed { why: team::no_reply::did_not_finish(why).to_string(), reason: Reason::Error, held }
     }
 
     /// Somebody ended `question` on purpose: what that leaves of it.
@@ -282,18 +282,13 @@ impl End {
         last.map_or(Self::Passed, |(text, held)| Self::Answered { text, held, shown: true })
     }
 
-    /// What work handed out for a question answers it with, no turn having said anything of it: its report's words, held
-    /// as `held` says, or why it didn't finish.
+    /// What work handed out for a question answers it with, no turn having said anything of it: its report's words, or
+    /// why it didn't finish, held as `held` says.
     pub(super) fn of_work(outcome: &std::result::Result<String, String>, held: Levels) -> Self {
         match outcome {
             Ok(text) => Self::Answered { text: text.clone(), held, shown: false },
-            Err(why) => Self::unfinished(why),
+            Err(why) => Self::unfinished(why, held),
         }
-    }
-
-    /// Work handed out for a question didn't finish, for `why`.
-    fn unfinished(why: &str) -> Self {
-        Self::failed(Reason::Error, team::no_reply::did_not_finish(why))
     }
 
     /// What the page shows of it on `question`: the recipient's words, or why there are none.
@@ -325,15 +320,16 @@ pub(super) fn finish(
             question.held = held.clone();
         }
         End::Passed => question.state = State::Passed,
-        End::Failed { why, reason } => {
+        End::Failed { why, reason, held } => {
             question.state = State::Failed;
             question.reason = Some(*reason);
             question.detail = Some(why.clone());
+            question.held = held.clone();
         }
     }
     if let Some((kind, data)) = line {
         c.add(&Lane::main(&question.page), *kind, c.max_turn(&question.page)?, data)?;
-        says(c, question, &question.held)?;
+        says(c, question, &question.others())?;
     }
     c.save(question)
 }
@@ -858,7 +854,8 @@ pub fn work_over(hub: &Hub, id: &str, stopped: Option<&str>) {
         Coming::Turn => {}
         Coming::Work => left_to_wait(hub, question),
         Coming::Nothing => {
-            end(hub, id, &stopped.map_or_else(|| End::said_last(question), End::unfinished));
+            let stopped = stopped.map(|why| End::unfinished(why, Levels::default()));
+            end(hub, id, &stopped.unwrap_or_else(|| End::said_last(question)));
         }
     }
 }

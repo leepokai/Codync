@@ -1451,6 +1451,47 @@ async fn held_words_hold_the_round_they_are_read_in() {
     f.shutdown().await;
 }
 
+/// a hears that b couldn't finish request `receipt`: `why` where nothing held what failed, else (`held`) only that the
+/// user sees it, as the conversation shows it either way. a's agent has no mode that asks, so whatever held its turn
+/// would keep it from hearing either.
+async fn hears_why(f: &Fixture, receipt: &Value, why: &str, held: bool) {
+    let told = |p: &String| p.contains("b couldn't finish your send_message request");
+    f.until(|| f.idle("a") && f.prompts_of("a").iter().any(told)).await;
+    let heard = f.prompts_of("a").into_iter().find(told).unwrap();
+    assert_eq!((heard.contains(why), heard.contains(WITHHELD)), (!held, held), "{heard}");
+    let shown = &f.request(receipt).data["request"]["detail"];
+    assert!(f.ended(receipt, "failed") && shown.as_str().is_some_and(|shown| shown.contains(why)), "{shown}");
+}
+
+/// Why a request failed may repeat words that held the turn that was to answer: its sender hears it only where nothing
+/// did, also from the next host, where it was too busy to hear it before.
+#[tokio::test]
+async fn why_a_request_failed_is_told_only_where_nothing_held_the_turn_that_failed() {
+    for (held, restarts) in [(true, false), (false, false), (true, true), (false, true)] {
+        let f = Fixture::new();
+        f.careful("b");
+        if restarts {
+            f.send_to("a", "BLOCK user work").await;
+            f.until(|| f.prompts_of("a").len() == 1).await;
+        }
+        let receipt = f.message("BLOCK FAIL").unwrap();
+        f.until(|| f.prompts().len() == 1).await;
+        if held {
+            f.holds(&f.conversation(&receipt), Access::Ask);
+        }
+        f.release("b");
+        f.until(|| f.ended(&receipt, "failed")).await;
+        let f = if restarts {
+            assert_eq!(f.unheard().len(), 1, "it waits for a's turn");
+            f.restart().await
+        } else {
+            f
+        };
+        hears_why(&f, &receipt, "turn did not complete", held).await;
+        f.shutdown().await;
+    }
+}
+
 /// This computer's own row holds each turn of a conversation, never what that turn says: the next turn that reads it
 /// carries nothing on.
 #[tokio::test]

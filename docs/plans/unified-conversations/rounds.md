@@ -30,7 +30,7 @@ everywhere:
 | A fork that hands something on more than once in a round? | Its home hears all of it as one conclusion, in order, at the strictest of those turns' levels. The same words again add nothing | Nothing it handed on is lost, and its home is woken once |
 | An answer below Allow to what a chat itself asked? | Its fork there reads it, and the chat hears what the fork hands on, else the answer as it came, framed at its level. That also holds when the fork's turn failed or never ran | A chat is never held, and the outcome always arrives |
 | An answer from a coding agent's session here? | Is read at the level the rules give that session, as what it asks is | One rule for every answer |
-| Why a question failed, below Allow? | This host's own reason passes. One that may quote an agent or another computer is left out | Whoever asked learns what it can act on, and no words it may not read |
+| Why a question failed, below Allow? | This host's own reason passes. One that may quote an agent or another computer is left out, also where only what others said on the way is held | Whoever asked learns what it can act on, and no words it may not read |
 | What names a conclusion on finished work? | The newest of the reports its fork read, which also says whether that work failed. A task that stayed done because it couldn't be taken up again hasn't | It says what the task says |
 | An answer to something asked from a page the user stopped? | Stays where it was given, and nothing asked there later waits for it | The user ended the talk that wanted it |
 | A turn that was cut off, when the rules changed? | Goes on under the rules as they are then | Rules are read at every turn |

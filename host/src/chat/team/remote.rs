@@ -356,7 +356,9 @@ fn replied(hub: &Hub, id: &str, m: &Message) -> Result<bool> {
             let why = format!("{} was stopped before finishing. Partial work may have happened.", question.name);
             End::failed(Reason::Stopped, why)
         }
-        Some(RequestStatus::Failed) => End::failed(Reason::Error, &m.body),
+        Some(RequestStatus::Failed) => {
+            End::Failed { why: m.body.clone(), reason: Reason::Error, held: Levels::of_others(m.level) }
+        }
         // An answer, also from an agent that isn't a Codync bot (it sends no `meta`), at the level others' words in it
         // have there. For one that names none nothing is guessed: what a bot writes to such an agent by itself brings
         // others' held words only to who can be held to them (`conversation::carried_to`). What the rules let that
@@ -846,11 +848,19 @@ fn note(hub: &Hub, network: &str, target: &BotConfig, m: &Message) {
 /// once that computer has the letter.
 pub(in crate::chat) fn answered(hub: &Hub, question: &Question) {
     let Some(back) = Return::of(&question.back) else { return };
-    let (status, words) = super::told_outside(question);
-    let id = Some(question.id.clone());
-    match status {
-        RequestStatus::Failed => failed_back(hub, &back, format!("Couldn't finish: {words}"), question.hops, id),
-        _ => send_back(hub, &back, words, status, question.held.strictest(), question.hops, id),
+    let (status, words, level) = in_a_letter(question);
+    send_back(hub, &back, words, status, level, question.hops, Some(question.id.clone()));
+}
+
+/// How `question` ended, in words for a letter, and the level they carry there. Why it failed carries none: whoever
+/// asked hears so whatever it can be held to.
+fn in_a_letter(question: &Question) -> (RequestStatus, String, Access) {
+    match super::told_outside(question) {
+        (status @ RequestStatus::Failed, _) => {
+            let why = question.why().map(|why| format!("Couldn't finish: {why}"));
+            (status, why.unwrap_or_else(|| super::WITHHELD_ELSEWHERE.to_owned()), Access::Allow)
+        }
+        (status, words) => (status, words, question.held.strictest()),
     }
 }
 
@@ -953,7 +963,7 @@ fn kept_back(hub: &Hub, to: &Return, why: &str, hops: u8, question: Option<Strin
 
 #[cfg(test)]
 mod tests {
-    use super::super::{BotReply, WITHHELD};
+    use super::super::{BotReply, WITHHELD, WITHHELD_ELSEWHERE};
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
     use codync_network::Connector;
@@ -976,6 +986,22 @@ mod tests {
         question.asked_at -= ms;
         question.letter.as_mut().expect("a letter carries it").until -= ms;
         hub.change_rounds(|c| c.save(&question)).expect("saved");
+    }
+
+    /// What came of the question `id` to Rev, as `body` says, whose words are held to `level`.
+    fn came(id: &str, status: RequestStatus, body: &str, level: Access) -> Message {
+        Message {
+            id: format!("re-{id}"),
+            from: "rev@laptop".parse().expect("an address"),
+            to: "ada".into(),
+            body: body.into(),
+            wake: true,
+            reply_to: Some(id.into()),
+            hops: 1,
+            meta: Some(json!({"codync": status})),
+            access: Access::Auto,
+            level,
+        }
     }
 
     fn state(hub: &Hub, id: &str) -> (State, Option<Reason>) {
@@ -1060,19 +1086,7 @@ mod tests {
     async fn what_came_of_a_question_is_taken_once_however_often_it_is_sent() {
         let hub = hub();
         let comes = |id: &str, status: RequestStatus, body: &str| {
-            let letter = Message {
-                id: format!("re-{id}"),
-                from: "rev@laptop".parse().expect("an address"),
-                to: "ada".into(),
-                body: body.into(),
-                wake: true,
-                reply_to: Some(id.into()),
-                hops: 1,
-                meta: Some(json!({"codync": status})),
-                access: Access::Auto,
-                level: Access::Allow,
-            };
-            replied(&hub, id, &letter).expect("read")
+            replied(&hub, id, &came(id, status, body, Access::Allow)).expect("read")
         };
         let said = [
             ("answered", RequestStatus::Completed, "done", (State::Answered, None)),
@@ -1088,6 +1102,25 @@ mod tests {
         let given_up = asks(&hub, "given up", None);
         rounds::stop(&hub, &given_up.page);
         assert!(!comes("given up", RequestStatus::Failed, "Couldn't finish"), "its chat hears that as a note");
+    }
+
+    /// Why it failed may repeat what others said there: from another computer or to it, it is told only where nothing
+    /// holds that.
+    #[tokio::test]
+    async fn why_it_failed_is_told_between_computers_only_where_nothing_holds_it() {
+        let hub = hub();
+        let levels = [
+            (Access::Allow, Some("Tests fail."), "Couldn't finish: Tests fail."),
+            (Access::Ask, None, WITHHELD_ELSEWHERE),
+        ];
+        for (level, comes, goes) in levels {
+            let id = format!("{level:?}");
+            asks(&hub, &id, None);
+            assert!(replied(&hub, &id, &came(&id, RequestStatus::Failed, "Tests fail.", level)).expect("read"));
+            let question = hub.store.question(&id).expect("read").expect("kept");
+            assert_eq!(question.why(), comes, "{id}");
+            assert_eq!(in_a_letter(&question), (RequestStatus::Failed, goes.to_owned(), Access::Allow), "{id}");
+        }
     }
 
     /// The rules hold the other side: its words are read at their level, and why it failed isn't quoted. That it never

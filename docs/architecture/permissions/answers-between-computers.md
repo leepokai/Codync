@@ -38,6 +38,12 @@ doesn't carry already (`opening::Past`): then it is only told that they are ther
 doesn't go with every later answer there. What a turn does read of them, and what a message of its round quotes, holds
 the rest of the round, by whose words they were then.
 
+**Why a question failed** may repeat the same words: an error can quote what an agent had read. Whoever hears why is
+held to nothing by it, so it is told only where nothing holds the words others said on the way (`Question::why`). Else
+a bot or thread here, and an agent on another computer, hears that no answer comes, and the user finds the reason in the
+conversation on the computer that was asked. That letter carries no level, so a computer from before 2.65.0 takes it
+too.
+
 ## What the letters say
 
 - **A question** goes at the level of the turn that asked (`Letter::level`). Where that holds anything, it names where it

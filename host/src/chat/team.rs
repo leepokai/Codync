@@ -49,8 +49,11 @@ const STOPPED: &str = "Stopped by the user before finishing. Partial work may ha
 const NOTHING_TO_ADD: &str = "The other side had nothing to add.";
 
 /// Why a request failed, where the reason itself may quote the recipient's agent and this computer's own row limits what
-/// its bots say to each other ([`under_row`]).
+/// its bots say to each other ([`under_row`]), or may repeat what somebody else said that is held ([`Question::why`]).
 const WITHHELD: &str = "It did not finish; partial work may have happened. The user sees why in the conversation.";
+/// [`WITHHELD`] as an agent on another computer hears it: only the conversation here says why.
+const WITHHELD_ELSEWHERE: &str =
+    "It did not finish; partial work may have happened. The user sees why in the conversation on that computer.";
 
 /// What a thread that told another hears instead of its answer, where the user closed the way back between them
 /// (`conversation::closed_to`).
@@ -146,13 +149,14 @@ enum Came {
 impl BotReply {
     /// What `question` came to, for `sender`, who asked it: the bot, or the bot whose thread did.
     pub fn of(hub: &Hub, question: &Question, sender: &str) -> Self {
-        let detail = || question.detail.clone().unwrap_or_default();
         let came = match question.state {
             State::Waiting => Came::UnderWay(question.under_way.as_ref().and_then(|u| u.said.clone())),
             State::Answered => Came::Answered(question.answer.clone().unwrap_or_default()),
             State::Passed => Came::Nothing,
-            State::Failed if question.reason.is_none_or(Reason::quotes) => Came::Failed(detail()),
-            State::Failed => Came::NoAnswer(detail()),
+            State::Failed => match question.why() {
+                Some(why) if question.reason.is_none_or(Reason::quotes) => Came::Failed(why.to_owned()),
+                why => Came::NoAnswer(why.unwrap_or(WITHHELD).to_owned()),
+            },
         };
         let asked = asking_side(hub, question, sender);
         let own_row = asked.as_ref().is_some_and(|(talk, _)| conversation::is_under_own_row(hub, talk));

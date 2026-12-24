@@ -2,6 +2,7 @@
 //! holds nothing where it came from and an agent that nothing can hold hears only its own (`asks_on`).
 
 use super::*;
+use crate::chat::team::BotReply;
 
 /// [`With`], in words held to Ask that were said where it is asked from.
 fn held(from: With<'_>) -> With<'_> {
@@ -129,6 +130,45 @@ async fn a_report_no_turn_could_read_answers_held_as_it_was() {
     talk.ends(&side, &turn, Err("its agent isn't installed"), false);
     let q = talk.question("q");
     assert_eq!((q.answer.as_deref(), q.others()), (Some("Built: 42."), Levels::of_others(Access::Ask)));
+}
+
+/// Why a question failed may repeat what others had said to whoever was to answer it, or what its work had read. Ada,
+/// whom nothing holds, hears it only where that isn't held either; the user sees it on the page.
+#[tokio::test]
+async fn why_a_question_failed_is_told_only_where_nothing_it_may_repeat_is_held() {
+    type Fails = fn(&Talk, Access);
+    let turn: Fails = |talk, level| {
+        let ad = page_of(&talk.hub, "a", "d");
+        talk.asks("first", "d", "a", &With::default());
+        talk.begins(&ad);
+        talk.asks("another", "a", "b", &With { level: Some(level), ..With::from(&ad, Some("first")) });
+        talk.runs(&talk.page, Err("no such file: SECRET"));
+    };
+    let work: Fails = |talk, level| {
+        let (side, turn) = talk.begins(&talk.page);
+        talk.works("b", "task", Some("q"), None);
+        talk.ends(&side, &turn, Ok(Some("It takes a build.")), false);
+        talk.works("b", "task", Some("q"), Some(Err("no such file: SECRET")));
+        if level.is_ceiling() {
+            talk.holds_report("b");
+        }
+        talk.reports("b", &talk.page, "task");
+        talk.runs(&talk.page, Ok(None));
+    };
+    for (what, fails) in [("its turn", turn), ("its work", work)] {
+        for level in [Access::Ask, Access::Allow] {
+            let talk = Talk::new();
+            talk.asks("q", "a", "b", &With::default());
+            fails(&talk, level);
+            let q = talk.question("q");
+            assert_eq!((q.state, q.held.strictest()), (State::Failed, level), "{what}");
+            assert!(q.detail.as_ref().is_some_and(|why| why.contains("SECRET")), "{what}: for the user");
+            let heard = BotReply::of(&talk.hub, &q, "a");
+            let told = heard.original();
+            assert_eq!(told.contains("SECRET"), !level.is_ceiling(), "{what}: {told}");
+            assert_eq!((heard.hold().access(), q.level()), (Access::Allow, Access::Allow), "{what}: {told}");
+        }
+    }
 }
 
 /// How a task ended stands on its page held as its report is: it holds the round it is said in. Later, only a turn that

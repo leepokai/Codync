@@ -625,7 +625,7 @@ struct Outcome<'a> {
     /// The reports it was to read.
     reports: &'a [Report],
     begun: bool,
-    /// What others than whoever asked had said on the way to it ([`Question::held`]).
+    /// What others than whoever asked had said on the way to it ([`Question::held`]): an error may repeat it too.
     held: Levels,
 }
 
@@ -661,7 +661,7 @@ impl Outcome<'_> {
         if why == INTERRUPTED {
             End::failed(Reason::Restart, INTERRUPTED)
         } else if self.begun {
-            End::failed(Reason::Error, team::no_reply::did_not_finish(&why))
+            End::unfinished(&why, self.held.clone())
         } else {
             End::failed(Reason::NotStarted, team::no_reply::not_started(why))
         }

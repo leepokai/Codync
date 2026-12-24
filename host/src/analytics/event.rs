@@ -346,6 +346,9 @@ pub enum Event {
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
+    /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
+    /// step failed).
+    WorkflowStepMismatched,
     /// A run of a canvas ended with no step but its trigger (`source`: `workflows::model::RunSource`).
     WorkflowRunEmpty,
     /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
@@ -745,6 +748,9 @@ pub enum Event {
     MessageCopied,
     /// A row of a desktop text field's right-click menu was picked (#846).
     TextMenuUsed,
+    SpellingDictionaryDownload,
+    /// The message box over an artifact opened out of its button on the desktop, or folded back into it.
+    ArtifactBoxToggled,
     /// The desktop's details panel was split into two panes or joined, and took the conversation's place or gave
     /// it back; a page was opened in its Browser tab.
     PanelSplit,
@@ -1012,6 +1018,7 @@ impl Event {
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
+            Self::WorkflowStepMismatched => "workflow_step_mismatched",
             Self::WorkflowRunEmpty => "workflow_run_empty",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
@@ -1191,6 +1198,8 @@ impl Event {
             Self::IslandCompositionReset => "island_composition_reset",
             Self::MessageCopied => "message_copied",
             Self::TextMenuUsed => "text_menu_used",
+            Self::SpellingDictionaryDownload => "spelling_dictionary_download",
+            Self::ArtifactBoxToggled => "artifact_box_toggled",
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",
             Self::PreviewOpened => "preview_opened",

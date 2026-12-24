@@ -250,7 +250,8 @@ impl Host {
         lead
     }
 
-    /// Sends `text` and waits for the bot's reply.
+    /// Sends `text` and waits for the bot's reply, and for its turn to be over: the reply shows a little before the
+    /// turn's end is saved, and a host stopped in between resumes the turn.
     pub async fn reply(&self, bot: &str, text: &str) {
         let finals = |history: &Value| {
             history["entries"]
@@ -266,7 +267,7 @@ impl Host {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let history = self.call("history", json!({"botId": bot})).await;
-            if finals(&history) > before {
+            if finals(&history) > before && super::bot(&self.snapshot().await, bot)["status"] != "working" {
                 return;
             }
             assert!(Instant::now() < deadline, "{bot} didn't answer {text:?}: {history}");

@@ -504,6 +504,25 @@ async fn an_agents_own_turn_out_of_usage_moves_its_thread_to_the_fallback() {
     assert!(text.contains("<codync_note kind=\"report_due\">"), "{text}");
 }
 
+/// The chat's turn for a thread's report moves to the bot's next agent at a usage limit, with the report.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_report_the_chats_agent_is_out_of_usage_for_reaches_the_fallback() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    let fallbacks = json!([{"backend": "codex", "command": relay_agent("standin")}]);
+    host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
+    host.reply(&bot, "ADD Slow|HOLD:slow").await;
+    task(&host, &bot, "Slow", "working").await;
+    flag(&host, &bot, "chat-limit");
+    release(&host, &bot, "slow");
+    entry(&host, &bot, "the fallback's reply", |e| e["data"]["text"] == "standin answered").await;
+    let log = host.log(&bot, "standin.jsonl");
+    let prompt = log.iter().rfind(|r| r["method"] == "session/prompt").expect("the fallback got a prompt");
+    let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");
+    assert!(text.contains("Report Slow: briefed"), "{text}");
+}
+
 /// A turn the agent begins by itself that fails out of usage, with no other agent to move to, waits for the reset as a
 /// message's turn does: its task goes on then, told to finish instead of failed (#1314).
 #[cfg(unix)]

@@ -26,4 +26,8 @@ after the summary, in a turn Claude Code begins about 20 ms after the `result`. 
 that turn, whose words come first: the adapter tells of such a turn at its `result`, which comes before the prompt's
 echo. Claude Code tells the compacted session of the commands and workflows still running, not of a subagent: the
 summary has to ([compacted beside its work](../../features/context-and-memory/compact-beside-work.md)). An `interrupt`
-ends its background workflows and subagents besides what it stops; shell commands go on (2.1.354).
+ends its background workflows and subagents besides what it stops; shell commands go on (2.1.354). With the Agent SDK's
+`perTaskStopAffordance: true` in `initialize` (SDK 0.3.246) it ends the turn alone and they go on, tried 2026-12-24.
+Codync doesn't send it: the option is for a client with a Stop for each piece of work, and it holds for every Stop of the
+session. Ending the pieces with `stop_task` after an ordinary Stop isn't the same: Claude Code then begins a turn of its
+own about them.

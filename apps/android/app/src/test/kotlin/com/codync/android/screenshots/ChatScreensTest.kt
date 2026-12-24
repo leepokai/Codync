@@ -71,8 +71,8 @@ class ChatScreensTest : Screens() {
     }) { chat("ship") }
     @Test fun `chat-find`() = screen { chat("relay"); tap("Find in conversation"); type("notes", into = "Find in conversation") }
     @Test fun `composer-menu`() = screen { chat("relay"); tap("Add files") }
-    @Test fun `composer-camera`() = camera("photo")
-    @Test fun `composer-camera-off`() = camera("denied")
+    @Test fun `composer-camera`() = camera("photo") { chat("relay"); tap("Add files"); tap("Camera") }
+    @Test fun `composer-camera-off`() = camera("denied") { chat("relay"); tap("Add files"); tap("Camera") }
     @Test fun `composer-files`() = screen { chat("relay"); tap("Add files"); tap("Files"); pick(FilesApp.file("pace-notes.md")) }
     @Test fun `chat-command-menu`() = screen { chat("relay"); type("/") }
     @Test fun `chat-mention-menu`() = screen { chat("ship"); type("@") }
@@ -108,6 +108,14 @@ class ChatScreensTest : Screens() {
     }) { chat("quill"); reach("Calendar"); tap("Connect") }
     @Test fun `artifact-failed`() = screen(twist = { refuse("readArtifact", "This artifact was deleted.") }) { chat("atlas"); open("Weekly pace report") }
     @Test fun artifact() = screen { chat("atlas"); open("Weekly pace report") }
+    @Test fun `artifact-message`() = screen { chat("atlas"); open("Weekly pace report"); tap(ABOUT) }
+    @Test fun `artifact-message-files`() = camera("photo") {
+        chat("atlas"); open("Weekly pace report"); tap(ABOUT)
+        // Back leaves the camera, not the box.
+        tap("Add files"); tap("Camera"); back()
+        keyboard()
+        tap("Add files"); tap("Files"); pick(FilesApp.file("pace-notes.md"))
+    }
     @Test fun `call-conversation`() = screen { chat("quill"); open("Voice call · 01:36") }
     @Test fun `chat-call`() = screen {
         chat("relay")
@@ -125,10 +133,10 @@ class ChatScreensTest : Screens() {
         rows.forEach { tap(it) }
     }
 
-    /** The composer's camera with [answer], which the phone gives in debug builds, instead of a real camera's picture. */
-    private fun camera(answer: String) = try {
+    /** What [open] leads to, with [answer] from the composer's camera, which the phone gives in debug builds, instead of a real camera's picture. */
+    private fun camera(answer: String, open: StoryApp.() -> Unit) = try {
         CameraStandIn.launch(answer)
-        screen { chat("relay"); tap("Add files"); tap("Camera") }
+        screen(open = open)
     } finally {
         CameraStandIn.launch("")
     }
@@ -147,6 +155,7 @@ class ChatScreensTest : Screens() {
         /** The hash of the story's sound, which is "A made-up file.". */
         const val TALK = "d15b77813537336a8c7169a1fda22cb41fa9e8dbba34e383c69e9beae351ac15"
         const val DETAILS = "Show thinking details"
+        const val ABOUT = "Message about “Weekly pace report”"
         const val LONG = "Added weeklyTotals to group run distance and time by ISO week.\\n\\nReviewer found no blockers. An invalid-date guard is being added in Ship room.\\n\\nThe notes name the New Year week fix second, since fewer runners meet it.\\n\\nNothing is tagged yet: that waits for the staging build, which Pilot is deploying now."
         const val GRANT = """{"data": {"title": "lead on laptop asks to use this computer: files, shell", "actionKind": "remoteGrant", "status": "pending",
             "author": "pacer", "detail": "Files: it can read and change files in the folders you shared.\nShell: it can run commands here.",

@@ -140,6 +140,10 @@ try {
     check(names().includes('tracing-error-format'), `flags ${shorthand}`)
   }
   rmSync(join(repo, 'host/src/c.rs'))
+  // The brand tables agree on the gradient's direction, written each platform's way.
+  write(brands.desktop[0], brands.desktop[1]('bottom'))
+  check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
+  write(brands.desktop[0], brands.desktop[1]('top right'))
   // An agent started past the bot's fallback chain; restarting a bot's own isn't one.
   write('host/src/d.rs', 'self.restart_agent().await;\n')
   check(!names().includes('agent-outside-fallback'), 'leaves restart_agent alone')
@@ -148,10 +152,6 @@ try {
     check(names().includes('agent-outside-fallback'), `flags ${start}`)
   }
   rmSync(join(repo, 'host/src/d.rs'))
-  // The brand tables agree on the gradient's direction, written each platform's way.
-  write(brands.desktop[0], brands.desktop[1]('bottom'))
-  check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
-  write(brands.desktop[0], brands.desktop[1]('top right'))
   // The page's spacing steps and corner radii are every client's tokens.
   for (const [[path, text], from, to] of [[scale.page, '| 8 |', '| 9 |'], [scale.theme, '--space-8: 8px', '--space-8: 9px'], [scale.type, '| 8', '| 8 | 12'], [scale.theme, '--radius-s: 10px', '--radius-s: 9px'],
     [scale.swift, 's8: CGFloat = 8', 's8: CGFloat = 9'], [scale.swift, ' s: CGFloat = 10', ' s: CGFloat = 9'], [scale.kotlin, 's8 = 8.dp', 's9 = 9.dp'], [scale.kotlin, 's = 10.dp', 's = 9.dp']]) {

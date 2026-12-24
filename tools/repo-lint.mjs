@@ -57,6 +57,12 @@ export const CHECKS = [
     message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (host/AGENTS.md, Rust; docs/guides/logging.md).',
   },
   {
+    name: 'screen-linux-crates-stand-alone',
+    pattern: '^[^#]*workspace[[:space:]]*=[[:space:]]*true',
+    paths: ['host/crates/computer/Cargo.toml', 'host/crates/screen-protocol/Cargo.toml'],
+    message: 'Write it out in this manifest: apps/screen-linux builds on this crate, and Dependabot reads it there without the workspace above, so one inherited setting stops every update of apps/screen-linux (docs/guides/dependency-updates.md).',
+  },
+  {
     name: 'agent-outside-fallback',
     // `start_agent(`, not `restart_agent(`.
     pattern: String.raw`(^|[^A-Za-z_])start_agent\(|Acp::spawn(_shimmed)?\(`,
@@ -65,12 +71,6 @@ export const CHECKS = [
     paths: ['host/src/*.rs', ':(exclude)host/src/agent/bot/session.rs', ':(exclude)host/src/chat/oneshot.rs', ':(exclude)host/src/agent/bot/launch.rs',
       ':(exclude)host/src/agent/auth/agent.rs', ':(exclude)host/src/agent/auth/proxied.rs', ':(exclude)host/src/agent/bot/mod.rs', ':(exclude)host/src/agent/bot/updates.rs'],
     message: 'Run the agent on the bot\'s fallback chain, never by starting it here: a turn of a bot, a thread or a side session through its actor (`Cmd`), a one-shot job through `chat::oneshot::one_shot` with `fallback::jobs::Jobs`. A new exception needs a reason on docs/features/agent-fallback/every-place.md.',
-  },
-  {
-    name: 'screen-linux-crates-stand-alone',
-    pattern: '^[^#]*workspace[[:space:]]*=[[:space:]]*true',
-    paths: ['host/crates/computer/Cargo.toml', 'host/crates/screen-protocol/Cargo.toml'],
-    message: 'Write it out in this manifest: apps/screen-linux builds on this crate, and Dependabot reads it there without the workspace above, so one inherited setting stops every update of apps/screen-linux (docs/guides/dependency-updates.md).',
   },
   {
     name: 'maestro-transient-text',

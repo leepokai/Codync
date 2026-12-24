@@ -130,6 +130,51 @@ fn skill(name: &str) -> Value {
     json!({"name": name, "description": name, "path": format!("/skills/{name}/SKILL.md"), "scope": "user", "enabled": true})
 }
 
+#[tokio::test]
+async fn host_fork_preserves_the_connector_timeout_under_its_codex_name() {
+    let host = common::host::Host::start().await;
+    let lead = host.fixture_bot("lead", "team_agent.py", "").await;
+    for name in ["ops", "plain"] {
+        host.call("installConnector", json!({"name": name, "command": common::python()})).await;
+    }
+    host.call("setConnectorTimeout", json!({"id":"ops", "toolTimeoutSec":600})).await;
+    let command = common::fixture_command("team_agent.py", "--fork --codex");
+    let bot = json!({"name":"reviewer", "backend":"custom", "command":command, "connectors":["ops","plain"]});
+    let created = host.call("createBot", bot).await;
+    let reviewer = created["bot"]["id"].as_str().unwrap();
+    let config = host.workspace(reviewer).join(".codex");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("config.toml"), "[mcp_servers.ops]\ncommand = 'owned-by-codex'\n").unwrap();
+
+    // A warm home session gives the conversation its saved server list through source_servers.
+    host.reply(reviewer, "open the home session").await;
+    host.reply(&lead, &format!("DELEGATE_REPORT {reviewer}")).await;
+    let fork = || host.log(reviewer, "sessions.jsonl").into_iter().find(|r| r["method"] == "session/fork");
+    common::eventually("the reviewer forked", Duration::from_secs(20), async || fork().is_some()).await;
+    let params = &fork().unwrap()["params"];
+    assert_eq!(params["sessionId"], "session");
+    let servers = params["mcpServers"].as_array().unwrap();
+    let ops = servers.iter().find(|s| s["name"] == "codync-ops").expect("renamed connector");
+    assert_eq!(ops["_meta"]["dev.codync/toolTimeoutSec"], 600);
+    assert!(servers.iter().any(|s| s["name"] == "plain"));
+    assert!(
+        servers
+            .iter()
+            .filter(|s| s["name"] != "codync-ops")
+            .all(|s| s["_meta"].get("dev.codync/toolTimeoutSec").is_none())
+    );
+
+    // Replay the exact Host request through the native adapter and inspect what its app-server received.
+    let mut adapter = Adapter::start(None);
+    let response = adapter.call("session/fork", params);
+    assert!(response["result"]["sessionId"].is_string(), "{response}");
+    let requests = host.requests(reviewer, "thread/fork");
+    let config = &requests[0]["params"]["config"];
+    assert_eq!(config["mcp_servers.codync-ops"]["tool_timeout_sec"], 600);
+    assert!(config.get("mcp_servers.ops").is_none());
+    assert!(config["mcp_servers.plain"].get("tool_timeout_sec").is_none());
+}
+
 #[test]
 fn codexs_skills_are_commands_and_one_that_opens_a_message_reaches_codex_as_its_skill() {
     let mut adapter = Adapter::start(Some(&json!([skill("tidy"), skill("tools:lint")])));

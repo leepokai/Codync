@@ -14,6 +14,7 @@ fn connector(command: &str, args: &[&str]) -> Connector {
         env: BTreeMap::from([("TOKEN".into(), "secret".into())]),
         url: None,
         headers: BTreeMap::new(),
+        tool_timeout_sec: None,
         oauth: None,
         auth_revision: String::new(),
     }

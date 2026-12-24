@@ -68,7 +68,7 @@ for raw in sys.stdin:
         end_turn()
         continue
     log({"method": method, "params": params})
-    if method == "thread/start":
+    if method in ("thread/start", "thread/fork"):
         write({"id": rid, "result": {"thread": {"id": "t1", "turns": []}, "model": "gpt", "approvalPolicy": "on-request"}})
     elif method == "skills/list":
         listed = skills()

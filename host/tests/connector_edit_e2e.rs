@@ -59,8 +59,10 @@ async fn an_edited_key_restarts_an_agent_that_cant_reopen_with_a_recap_on_the_ne
     }
     let url = stateful_server().await;
     let host = Host::start().await;
-    let connector = json!({"name": "Keyed", "url": url, "headers": {"X-Key": "old-key"}});
+    let connector = json!({"name": "Keyed", "url": url, "headers": {"X-Key": "old-key"}, "toolTimeoutSec": 600});
     let connector = host.call("installConnector", connector).await["connector"]["id"].as_str().unwrap().to_owned();
+    let target = host.call("connectorTarget", json!({"id": connector})).await;
+    assert_eq!(target["toolTimeoutSec"], 600, "the remote proxy sees the budget");
     let command = common::fixture_command("connector_agent.py", "");
     let bot =
         json!({"name": "Keys", "backend": "custom", "command": command, "connectors": [connector], "notify": false});
@@ -68,6 +70,10 @@ async fn an_edited_key_restarts_an_agent_that_cant_reopen_with_a_recap_on_the_ne
 
     host.reply(&bot, "Which key do you use?").await;
     assert_eq!(last_reply(&host, &bot).await, "connector said old-key");
+    let sessions = host.requests(&bot, "session/new");
+    let servers = sessions[0]["params"]["mcpServers"].as_array().unwrap();
+    assert!(servers.iter().any(|s| s["name"] == connector));
+    assert!(servers.iter().all(|s| s["_meta"].get("dev.codync/toolTimeoutSec").is_none()));
 
     // The running proxy can't carry the new key to a server that needs its session: the agent starts again.
     let checked = json!({"id": connector, "fields": {"X-Key": "new-key"}});
@@ -79,4 +85,32 @@ async fn an_edited_key_restarts_an_agent_that_cant_reopen_with_a_recap_on_the_ne
     let last = prompts.last().unwrap();
     assert!(last.contains("<handoff>") && last.contains("Which key do you use?"), "told the chat so far: {last}");
     assert!(last.contains("connector said old-key") && last.contains("And now?"), "{last}");
+}
+
+#[tokio::test]
+async fn connector_budgets_survive_restart_and_an_invalid_import_saves_nothing() {
+    let mut host = Host::start().await;
+    let own = host.call("installConnector", json!({"name": "Own", "command": "unused", "toolTimeoutSec": 1})).await;
+    assert_eq!(own["connector"]["toolTimeoutSec"], 1);
+    let config = json!({"mcpServers": {
+        "custom": {"command": "unused", "toolTimeoutSec": 900},
+        "default": {"command": "unused", "toolTimeoutSec": null, "tool_timeout_sec": 600},
+    }});
+    let added = host.call("importConnectors", json!({"config": config.to_string()})).await;
+    assert_eq!(added["items"][0]["toolTimeoutSec"], 900);
+    assert_eq!(added["items"][1].get("toolTimeoutSec"), Some(&Value::Null));
+    let before = host.call("connectors", json!({})).await;
+    let invalid = json!({"mcpServers": {
+        "a-valid": {"command": "unused", "toolTimeoutSec": 600},
+        "z-invalid": {"command": "unused", "toolTimeoutSec": "900"},
+    }});
+    let error = host.refused("importConnectors", json!({"config": invalid.to_string()})).await;
+    assert!(error.contains("toolTimeoutSec"), "{error}");
+    assert_eq!(host.call("connectors", json!({})).await, before);
+
+    let edit = host.call("setConnectorTimeout", json!({"id": own["connector"]["id"], "toolTimeoutSec": 600})).await;
+    assert_eq!(edit["connector"]["toolTimeoutSec"], 600);
+    let before_restart = host.call("connectors", json!({})).await;
+    host.restart(|_| {}).await;
+    assert_eq!(host.call("connectors", json!({})).await, before_restart);
 }

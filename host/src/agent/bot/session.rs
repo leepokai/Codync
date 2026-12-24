@@ -17,6 +17,7 @@ use anyhow::Result;
 use codync_agent::acp::{self, Capabilities, Incoming};
 use codync_agent::events::{Event, Task, TaskChange, Update};
 use codync_agent::mcp_names::{self, Renamed};
+use codync_agent::mcp_timeout;
 use codync_agent::registry::Candidate;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -44,6 +45,13 @@ fn in_own_folder(cfg: &BotConfig) -> bool {
 /// Seconds pi waits for a tool call (60 by default): past the host's own limit for any of them (`mcp::call`, the
 /// longest a team change waiting for its approval).
 const PI_CALL_TIMEOUT: u64 = crate::chat::own_action::APPROVAL_TIMEOUT.as_secs() + 60;
+
+#[derive(Default)]
+pub(super) struct SessionServers {
+    servers: Vec<Value>,
+    /// The positions of emitted connectors with a budget. Built-ins and project servers only append to the list.
+    connector_timeouts: Vec<(String, u64)>,
+}
 
 impl Actor {
     /// Renames the servers `agent`'s own config already names (`codync_agent::mcp_names`).
@@ -175,55 +183,53 @@ impl Actor {
 
     /// ACP connectors, team collaboration, and optional team management and computer control.
     /// A thread or group chat gets its home session's (`Actor::home`).
-    pub(super) fn mcp_servers(&self) -> Result<Value> {
+    pub(super) fn mcp_servers(&self) -> Result<SessionServers> {
         let (cfg, source) = self.home();
-        let cfg = &cfg;
         // An agent on its own (`BotConfig::plain`) has its own tools only, and a thread building a workflow its tools.
         if cfg.plain && cfg.workflow.is_none() {
-            return Ok(json!([]));
+            return Ok(SessionServers::default());
         }
         let Ok(exe) = std::env::current_exe() else {
             tracing::warn!("can't locate codync-host for MCP servers");
-            return Ok(json!([]));
+            return Ok(SessionServers::default());
         };
         let port = self.hub.port;
+        let mut session = SessionServers::default();
         if cfg.plain {
-            return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &cfg.id], port)]));
+            session.servers.push(crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &cfg.id], port));
+            return Ok(session);
         }
-        // A plan thread and an outside app's thread list these too, as their chat does: in the sandbox they answer with
-        // their listing alone (`sandbox::listed_only`), and the token there calls only what its grant allows
-        // (`sandbox::Grant::allows`).
+        // Plans and outside app threads list connectors, while sandbox filtering below limits what can run.
         let all = if cfg.connectors.is_empty() { Vec::new() } else { crate::market::connectors(&self.hub.store)? };
-        let mut servers: Vec<Value> = all
+        for c in all
             .iter()
             .filter(|c| cfg.connectors.contains(&c.id))
             .filter(|c| !crate::market::unavailable::left_out(&self.hub, &cfg.id, c))
-            .filter_map(|c| c.acp(&exe, port, &cfg.id))
-            .collect();
+        {
+            if let Some(server) = c.acp(&exe, port, &cfg.id) {
+                if let Some(seconds) = c.tool_timeout_sec {
+                    session.connector_timeouts.push((c.id.clone(), seconds));
+                }
+                session.servers.push(server);
+            }
+        }
         let composio = crate::market::composio::enabled_for(&self.hub.store, &cfg.connectors)?;
         // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::thread_reply`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
         // is its own chat's: both (there `send_message` to a bot is refused in a room, `work::acting_as`); a thread's
         // side session the thread's.
         let bots_own = !cfg.is_thread() || !source.own();
-        // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
-        // the tools and dreaming are: a fallback agent without that switch changes nothing.
         let memory = || memory::on(&self.base);
-        // Mounted while this computer has another to work on, never by a grant: grants change mid-session, a session's
-        // servers don't (`remote_work::computers::any`).
         let remote = crate::remote_work::computers::any(&self.hub);
-        let gets = |name: &str| gets_server(name, cfg, bots_own, composio, memory) && (name != "remote" || remote);
+        let gets = |name: &str| gets_server(name, &cfg, bots_own, composio, memory) && (name != "remote" || remote);
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
-            // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
-            // and what it writes is its own turn's.
             let mut args = vec![crate::mcp::subcommand(name), "--bot", &cfg.id];
-            // The lead bot's `chat` server lists `open_plan`.
             if name == "chat" && cfg.lead && !cfg.is_thread() {
                 args.push("--lead");
             }
-            servers.push(crate::mcp::acp_server(name, &exe, &args, port));
+            session.servers.push(crate::mcp::acp_server(name, &exe, &args, port));
         }
-        Ok(Value::Array(servers))
+        Ok(session)
     }
 
     /// The connectors this chat's sessions list: its home session's (`Actor::home`), in the sandbox too, where they
@@ -281,13 +287,14 @@ impl Actor {
     /// server that waits for the rebase. A session with no record says nothing.
     pub(super) async fn servers_changed(&self, sid: &str) -> bool {
         let Some(opened) = opened_servers::load(&self.hub.store, &self.cfg.id, sid) else { return false };
-        let mut servers = match self.mcp_servers() {
-            Ok(servers) => servers,
+        let servers = match self.mcp_servers() {
+            Ok(servers) => servers.servers,
             Err(error) => {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't list the bot's servers");
                 return false;
             }
         };
+        let mut servers = Value::Array(servers);
         self.add_project_servers(&mut servers, false).await;
         let exe = opened_servers::own_exe();
         opened_servers::of(&servers, &exe) != opened
@@ -432,14 +439,13 @@ impl Actor {
             let folder = Path::new(&self.cfg.cwd);
             crate::chat::work::plan::available(&self.hub, backend, self.cfg.login_profile.as_deref(), folder, at)?;
         }
-        let mut servers = self.mcp_servers()?;
+        let SessionServers { servers: initial_servers, connector_timeouts } = self.mcp_servers()?;
+        let mut servers = Value::Array(initial_servers);
         let opens = !self.session_for(slot).is_some_and(|sid| self.holds(&sid));
         self.add_project_servers(&mut servers, opens).await;
         // A reopen while the session's cache holds sends the servers it opened with; a restart it is due for (its
         // tools changed: `restart_before_turn`) sends them as they are now.
         let exe = opened_servers::own_exe();
-        // A server it opened with that is gone now (a connector paused or turned off) changes its tool list anyway:
-        // the cache can't hold, so it opens with the current set, which its record then becomes.
         let kept = if stale {
             None
         } else {
@@ -449,7 +455,7 @@ impl Actor {
             opened_servers::keep(&mut servers, opened, &exe);
         }
         let mut sent = opened_servers::of(&servers, &exe);
-        let as_now = servers.clone();
+        let mut as_now = servers.clone();
         self.sandbox_servers(sandbox, &mut servers);
         // pi gets its servers when it starts (`codync_agent::pi`), so they take pi's names before that.
         let pi = self.cfg.backend == "pi";
@@ -513,6 +519,16 @@ impl Actor {
         }
         self.note_agents_own_size().await;
         if self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Codex) {
+            // The handshake tells us which adapter is running. Attach each budget to its original server entry.
+            for (name, seconds) in connector_timeouts {
+                for current in [&mut servers, &mut as_now] {
+                    if let Some(server) =
+                        current.as_array_mut().and_then(|list| list.iter_mut().find(|server| server["name"] == name))
+                    {
+                        server["_meta"][mcp_timeout::META_KEY] = seconds.into();
+                    }
+                }
+            }
             renamed = self.avoid_clashes(mcp_names::Agent::Codex, &mut servers).await;
         }
         // An agent on its own gets no system prompt of Codync's, and `compose` adds no first-message one.

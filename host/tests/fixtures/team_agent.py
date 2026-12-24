@@ -419,16 +419,19 @@ for line in sys.stdin:
     if method == "initialize":
         caps = {"loadSession": True}
         # `--no-claude`: an agent that isn't Claude Code, whose sessions keep their own tools.
-        if "--no-claude" not in sys.argv:
+        if "--no-claude" not in sys.argv and "--codex" not in sys.argv:
             caps["_meta"] = {"claudeCode": {}}
         # `--fork`: it can copy a session (`session/fork`).
         if "--fork" in sys.argv:
             caps["sessionCapabilities"] = {"fork": {}}
+        result = {"agentCapabilities": caps}
+        if "--codex" in sys.argv:
+            result["agentInfo"] = {"name": "codync-codex", "version": "0"}
         # `--steer`: it takes a message into its running turn (`_session/steering`); `--steer=refuse` answers with an
         # error, `--steer=next` that the message needs a turn of its own.
-        steers = any(a.startswith("--steer") for a in sys.argv)
-        send({"id": request["id"], "result": {
-            "agentCapabilities": caps, **({"_meta": {"steering": {"supported": True}}} if steers else {})}})
+        if any(a.startswith("--steer") for a in sys.argv):
+            result["_meta"] = {"steering": {"supported": True}}
+        send({"id": request["id"], "result": result})
     elif method in ("session/new", "session/load", "session/fork"):
         if method == "session/fork" and request["params"]["sessionId"] == "session":
             home = pathlib.Path("home.jsonl")

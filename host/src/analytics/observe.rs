@@ -11,12 +11,13 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 /// Methods that stand for one event with one fixed property.
-const FIXED: [(&str, Event, &str, &str); 16] = [
+const FIXED: [(&str, Event, &str, &str); 17] = [
     ("editHandoff", Event::HandoffAnswered, "action", "edit"),
     ("keepConversation", Event::HandoffAnswered, "action", "keep"),
     ("credentialSaveLogin", Event::CredentialSaved, "kind", "login"),
     ("credentialSetOnePassword", Event::CredentialSaved, "kind", "onepassword"),
     ("credentialUpdateConnector", Event::CredentialSaved, "kind", "connector"),
+    ("setConnectorTimeout", Event::ConnectorUpdated, "kind", "tool_timeout"),
     ("setComposioKey", Event::CredentialSaved, "kind", "composio"),
     ("setVoiceKey", Event::CredentialSaved, "kind", "voice"),
     ("setAgentEnv", Event::CredentialSaved, "kind", "agent_env"),

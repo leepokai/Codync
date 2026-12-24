@@ -152,7 +152,7 @@ async fn how_a_task_ended_is_held_on_its_page_as_its_report_is() {
 
         talk.asks("q", "a", "b", &With { level: Some(level), ..With::default() });
         let (_, turn) = talk.begins(page);
-        let shown = [turn.prompt.contains("Built: 42."), turn.prompt.contains(crate::chat::group::WITHHELD)];
+        let shown = [turn.prompt.contains("Built: 42."), turn.prompt.contains(group::WITHHELD)];
         assert_eq!(shown, [reads, !reads], "{held} {level:?}: {}", turn.prompt);
     }
 }

@@ -196,18 +196,18 @@ with tempfile.TemporaryDirectory() as tmp:
             "REPO": "o/r", "NUMBER": "7", "BASE": "origin/dev", **extra})
         return dict(line.split("=", 1) for line in out.read_text().splitlines())
 
-    def had(action, *bodies, by="github-actions[bot]"):
-        return ran(turn, ACTION=action, REVIEWS=json.dumps([{"user": {"login": by}, "body": b} for b in bodies])).get("had") == "true"
+    def had(new_push, *bodies, by="github-actions[bot]"):
+        return ran(turn, NEW_PUSH=str(new_push).lower(), REVIEWS=json.dumps([{"user": {"login": by}, "body": b} for b in bodies])).get("had") == "true"
 
     mark = whole(RESULT=found)[0]["reviews"][0]
     missed = whole("failure")[0]["reviews"][0]
     # Once: no push, reopening or draft marked ready is reviewed after the first review, whatever else was said before it.
-    for action in ("opened", "synchronize", "reopened", "ready_for_review"):
-        assert not had(action) and had(action, mark) and had(action, missed, mark) and had(action, mark, "", "words"), action
+    for new_push in (True, False):
+        assert not had(new_push) and had(new_push, mark) and had(new_push, missed, mark) and had(new_push, mark, "", "words")
         # Someone else's words, or a review that only quotes the mark, count for nothing.
-        assert not had(action, mark, by="someone") and not had(action, f"> {mark}", f"see: {missed}"), action
+        assert not had(new_push, mark, by="someone") and not had(new_push, f"> {mark}", f"see: {missed}")
         # A review that couldn't be made is the local reviewer's: a push doesn't try again, running it again or reopening does.
-        assert had(action, missed) == (action == "synchronize"), action
+        assert had(new_push, missed) == new_push
 
     def git(*args):
         return subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
@@ -230,6 +230,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ran(diff, TIER="standard") == {"due": "true"}
     text = (repo / ".claude-review/diff.patch").read_text()
     assert "one.rs" in text and "two.rs" in text and "a.txt" not in text
+assert "NEW_PUSH: ${{ github.event.action == 'synchronize' && github.run_attempt == 1 }}\n" in workflow
 # Nothing of a reviewed pull request is checked out or read, and no event of the final run starts this workflow.
 assert "types: [opened, synchronize, reopened, ready_for_review]\n" in workflow and "ready-to-merge" not in workflow
 assert workflow.count("if: steps.turn.outputs.had != 'true'\n") == 2 and workflow.count("steps.diff.outputs.due\n") == 3

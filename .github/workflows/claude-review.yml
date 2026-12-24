@@ -104,13 +104,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.pull_request.number }}
-          ACTION: ${{ github.event.action }}
+          NEW_PUSH: ${{ github.event.action == 'synchronize' && github.run_attempt == 1 }}
         run: |
           set -euo pipefail
           # The first words tools/claude-review.py posts: REVIEWED and UNREVIEWED.
           said=$(gh api "repos/$REPO/pulls/$NUMBER/reviews" --paginate \
             --jq '.[] | select(.user.login == "github-actions[bot]") | .body | capture("^(?<said><!-- claude-review sha=|Claude did not review)").said')
-          if grep -q '^<!--' <<< "$said" || { [ "$ACTION" = synchronize ] && [ -n "$said" ]; }; then
+          if grep -q '^<!--' <<< "$said" || { [ "$NEW_PUSH" = true ] && [ -n "$said" ]; }; then
             echo "This pull request had its Claude review (docs/guides/pr-loops.md)." >> "$GITHUB_STEP_SUMMARY"
             echo "had=true" >> "$GITHUB_OUTPUT"
           fi

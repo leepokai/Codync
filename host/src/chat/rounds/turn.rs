@@ -120,7 +120,7 @@ fn hand_over(hub: &Arc<Hub>, page: &str, token: u64, due: &Due, cut_off: bool) -
     let side = side_of(hub, &talk, &due.side)?;
     let (chat, ..) = chats::sync(hub, page, &side)?;
     let turn = Turn { cut_off, ..Turn::new(due.why.clone(), due.question.clone(), token) };
-    let (turn, ends) = turn.on(page, 0);
+    let (turn, ends) = turn.on(page, due.hops);
     hub.send_cmd(&chat, Cmd::Group(Box::new(turn)))?;
     Ok(ends)
 }
@@ -212,8 +212,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let whole = afresh || !session;
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, whole };
     // Asked in an earlier round maybe, its question's words hold this one too.
-    let mut brings =
-        question.filter(|q| q.place() != page).map_or_else(Levels::default, |q| Levels::from(&q.place(), q.asked));
+    let mut brings = question.filter(|q| q.place() != page).map(|q| q.asked.clone()).unwrap_or_default();
     let (lead, hops, hold) = match &of.why {
         Cause::User => (opening::Lead::User, 0, Hold::FREE),
         Cause::Question => {
@@ -263,9 +262,8 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             if of.question.is_some() && question.is_none() {
                 return Ok(Ready::Over);
             }
-            let hops = question.map_or(0, |question| question.hops);
-            let prompt = note(NoteKind::ReportDue, opening::RESTED);
-            (opening::Lead::Work { prompt, question }, hops, Hold::FREE)
+            let hops = question.map_or(0, |question| question.hops).max(turn.asked.hops);
+            (opening::Lead::Work { prompt: opening::rested(), question }, hops, Hold::FREE)
         }
     };
     let row = if of.own_row { conversation::own_row(hub) } else { Access::Allow };
@@ -337,8 +335,8 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
             state.read = state.read.max(shown);
             state.opened = true;
             state.turn = Some(running);
-            if let Some(owed) = owed {
-                state.owed = Some(owed.after(state.owed.take()));
+            if let Some((answers, said)) = owed {
+                state.owe(round.n, &answers, said);
             }
             if reported.is_some() {
                 state.reported = reported;
@@ -429,7 +427,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
             told &= question.is_some() || round.state == RoundState::Open;
             state.turn = runs;
             if told && let Some(owed) = owed {
-                state.owed = Some(owed.after(state.owed.take()));
+                state.owe(round.n, &[], owed);
             }
         })?;
         // What an earlier turn left running ended during this one, whose words are the last on it.
@@ -518,7 +516,7 @@ impl Page {
         let Some(busy) = self.busy.remove(side) else { return (None, None) };
         if result.is_err() {
             // Nobody said what came of it.
-            self.add(Due::new(side, Cause::Background, busy.question));
+            self.add(Due::rested(side, busy));
             return (None, None);
         }
         (None, busy.question.filter(|question| of.question.as_ref() != Some(question)))
@@ -539,7 +537,11 @@ pub fn own_turn(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
         let handles = Some(conversation::handled(hub, &talk, side, &round.levels));
         state.speaking.push(Speaking { token, side: side.to_owned(), question: question.clone(), handles });
         let turn = Turn { round: round.n, ..Turn::new(Cause::Background, question, token) };
-        GroupTurn { shown: round.side(side).read, ..turn.on(page, hops).0 }
+        let mut turn = turn.on(page, hops).0;
+        turn.shown = round.side(side).read;
+        // Its agent needs no prompt for it; another that takes it over does.
+        turn.asked.lead = Some(opening::rested());
+        turn
     };
     started(hub, &mut turn, side);
     Some(turn)
@@ -554,16 +556,18 @@ pub fn rested(hub: &Hub, page: &str, side: &str) {
     let mut pages = hub.rounds.locked();
     let Some(state) = pages.all.get_mut(page) else { return };
     if let Some(busy) = state.busy.remove(side) {
-        state.add(Due::new(side, Cause::Background, busy.question));
+        state.add(Due::rested(side, busy));
         go(hub, &mut pages, page);
     }
 }
 
 /// What the home asked itself, or its fork asked on for it, of `read` with `replies`, which it hears whether its fork
-/// hands it on or not: what its thread said of finished work as it came, another answer with what it answers.
-fn asked_at_home(read: &[Question], replies: &[BotReply], hops: u8) -> Option<Said> {
-    let (mut answers, mut level) = (Vec::new(), Access::Allow);
+/// hands it on or not: what its thread said of finished work as it came, another answer with what it answers. Before
+/// that, which questions of `read` ended.
+fn asked_at_home(read: &[Question], replies: &[BotReply], hops: u8) -> Option<(Vec<String>, Said)> {
+    let (mut ended, mut answers, mut level) = (Vec::new(), Vec::new(), Access::Allow);
     for (question, reply) in read.iter().zip(replies).filter(|(question, _)| !question.waits()) {
+        ended.push(question.id.clone());
         if question.via == Via::Finished {
             answers.push(reply.original().to_owned());
         } else if question.for_home != ForHome::No {
@@ -573,7 +577,7 @@ fn asked_at_home(read: &[Question], replies: &[BotReply], hops: u8) -> Option<Sa
         }
         level = stricter(level, question.level());
     }
-    Said::of(answers.join("\n\n"), level, hops)
+    Some((ended, Said::of(answers.join("\n\n"), level, hops)?))
 }
 
 /// What `reports` say, as they came: of a task that couldn't start again, that its earlier result stands.
@@ -603,7 +607,8 @@ struct Outcome<'a> {
     read: &'a [String],
     reports: &'a [Report],
     begun: bool,
-    held: Access,
+    /// What others than whoever asked had said on the way to it ([`Question::held`]).
+    held: Levels,
 }
 
 impl Outcome<'_> {
@@ -623,8 +628,12 @@ impl Outcome<'_> {
             Coming::Work | Coming::Nothing => {}
         }
         Fate::Over(match (text, original) {
-            (Some(text), _) => End::Answered { text, held: self.held, shown: true },
-            (None, Some(outcome)) => End::of_work(&outcome, self.held),
+            (Some(text), _) => End::Answered { text, held: self.held.clone(), shown: true },
+            // Its round has the reports' level only once the turn that read them began.
+            (None, Some(outcome)) => {
+                let reports = Levels::of_others(strictest(self.reports));
+                End::of_work(&outcome, self.held.clone().with(&reports))
+            }
             (None, None) => End::said_last(question),
         })
     }

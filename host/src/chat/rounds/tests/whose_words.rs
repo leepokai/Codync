@@ -1,0 +1,84 @@
+//! A round notes whose words hold it, however these come in: what goes on from there carries them apart, so an answer
+//! holds nothing where it came from and an agent that nothing can hold hears only its own (`asks_on`).
+
+use super::*;
+
+/// [`With`], in words held to Ask that were said where it is asked from.
+fn held(from: With<'_>) -> With<'_> {
+    With { level: Some(Access::Ask), ..from }
+}
+
+/// Rev's answer repeats what others had told Rev, in a round that Cy's words hold as strictly already.
+#[tokio::test]
+async fn what_an_answer_brings_is_noted_also_where_the_round_is_held_as_strictly() {
+    let talk = Talk::new();
+    let ac = page_of(&talk.hub, "a", "c");
+    talk.asks("first", "c", "a", &held(With::default()));
+    talk.begins(&ac);
+    let page = talk.writes("size", "a", &held(With::from(&ac, Some("first")))).page;
+    assert_eq!(talk.round(&page).levels, Levels::from(&ac, Access::Ask));
+    let others = Levels::of_others(Access::Ask);
+    assert!(end(&talk.hub, "size", &End::Answered { text: "Big.".into(), held: others.clone(), shown: false }));
+    assert_eq!(talk.round(&page).levels.besides(&ac), others);
+}
+
+/// The user quotes what Ada's fork on Cy's page had asked Bo in an earlier round. Dee's words hold this one as strictly.
+#[tokio::test]
+async fn a_message_quoted_from_an_earlier_round_is_still_whoever_said_it() {
+    let talk = Talk::new();
+    let (ab, ac, ad) = (&talk.page, page_of(&talk.hub, "a", "c"), page_of(&talk.hub, "a", "d"));
+    for (id, from, page) in [("first", "c", &ac), ("second", "d", &ad)] {
+        talk.asks(id, from, "a", &held(With::default()));
+        talk.begins(page);
+    }
+    let old = talk.asks("OLD QUESTION", "a", "b", &held(With::from(&ac, Some("first")))).entry;
+    talk.runs(ab, Ok(Some("Yes.")));
+    assert!(talk.settles(ab));
+
+    talk.asks("another", "a", "b", &held(With::from(&ad, Some("second"))));
+    let row = conversation::get(&talk.hub.store, ab).unwrap();
+    let quote = crate::chat::replies::quote(&talk.hub.store, ab, &old, None).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Bo and this?", "replyTo": quote})).unwrap();
+    let (_, turn) = talk.begins(ab);
+    assert!(turn.prompt.contains("OLD QUESTION"), "{}", turn.prompt);
+    assert_eq!(talk.round(ab).levels, Levels::from(&ac, Access::Ask).with(&Levels::from(&ad, Access::Ask)));
+}
+
+/// This computer's own row holds a turn on the words of its own bots, and goes no further than that turn. What it reads
+/// of an earlier round does: Ada's fork on Cy's page had asked Bo in held words.
+#[tokio::test]
+async fn words_of_an_earlier_round_go_with_what_a_turn_under_the_own_row_sends_on() {
+    let talk = Talk::new();
+    let (ab, ac) = (&talk.page, page_of(&talk.hub, "a", "c"));
+    talk.asks("first", "c", "a", &held(With::default()));
+    talk.begins(&ac);
+    talk.asks("OLD QUESTION", "a", "b", &held(With::from(&ac, Some("first"))));
+    talk.runs(ab, Ok(Some("Yes.")));
+    assert!(talk.settles(ab));
+
+    crate::access::set_local(&talk.hub.store, Level::Ask).unwrap();
+    talk.asks("colour", "a", "b", &With::default());
+    talk.runs(ab, Ok(Some("Blue.")));
+    let (side, turn) = talk.begins(ab);
+    assert!(side == "a" && turn.prompt.contains("OLD QUESTION"), "{side}: {}", turn.prompt);
+    assert_eq!((turn.asked.hold.row, turn.asked.hold.without_row()), (Access::Ask, Access::Ask));
+    assert_eq!(talk.round(ab).levels, Levels::from(&ac, Access::Ask));
+}
+
+/// A report answers by itself where the turn that was to read it couldn't start.
+#[tokio::test]
+async fn a_report_no_turn_could_read_answers_held_as_it_was() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    talk.asks("q", "a", "b", &With::default());
+    let (side, turn) = talk.begins(page);
+    talk.works("b", "task", Some("q"), None);
+    talk.ends(&side, &turn, Ok(Some("It takes a build.")), false);
+    talk.works("b", "task", Some("q"), Some(Ok("Built: 42.")));
+    talk.holds_report("b");
+    talk.reports("b", page, "task", Some("q"));
+    let (side, _, turn) = talk.takes_up(page);
+    talk.ends(&side, &turn, Err("its agent isn't installed"), false);
+    let q = talk.question("q");
+    assert_eq!((q.answer.as_deref(), q.others()), (Some("Built: 42."), Levels::of_others(Access::Ask)));
+}

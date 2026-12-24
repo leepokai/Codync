@@ -22,8 +22,8 @@ next side speaks, and the long turn goes on beside it.
 
 A round settles when nobody has a turn left to take, on its page or for a question asked from it. Then, in one write,
 its record is kept and what its sides handed on waits for their homes ([conclusions](../conversations.md#conclusions)).
-What a home is owed and its fork asked on about stays with the page [until that is
-answered](../../architecture/permissions/agents-nothing-can-hold.md#when-the-chat-hears-of-it).
+An answer a home is owed and its fork asked on about stays with the page [until that is
+answered](../../architecture/permissions/agents-nothing-can-hold.md#when-the-chat-hears-of-it); what else it is owed goes.
 Its forks end: the session leaves the agent's history where the agent can do that, and the agent stops.
 
 **Stop** on a page ends the running turn and what waits there. Its questions fail with "stopped" and whoever asked hears

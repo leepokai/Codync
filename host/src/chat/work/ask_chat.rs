@@ -20,7 +20,7 @@ use crate::chat::team::Hold;
 use crate::chat::team::conversation::{self, Side};
 use crate::hub::Hub;
 use crate::store::BotConfig;
-use crate::store::rounds::{Back, Lead, Question, State, Via};
+use crate::store::rounds::{Back, Lead, Levels, Question, State, Via};
 use anyhow::Result;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -115,7 +115,7 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
         place: None,
         serves: None,
         hops: task.hops,
-        level: hold.without_row(),
+        levels: Levels::of_others(hold.without_row()),
         waiter: Some(thread.to_owned()),
         letter: None,
         cap: None,
@@ -315,7 +315,7 @@ mod tests {
     }
 
     fn answer(text: &str) -> End {
-        End::Answered { text: text.into(), held: Access::Allow, shown: false }
+        End::Answered { text: text.into(), held: Levels::default(), shown: false }
     }
 
     fn told_by(hub: &Hub, task: &str) -> Vec<String> {

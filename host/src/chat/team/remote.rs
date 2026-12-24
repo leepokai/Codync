@@ -17,7 +17,7 @@ use crate::chat::work::thread_reply;
 use crate::hub::Hub;
 use crate::network::sessions::{Mail, Session};
 use crate::network::{Recipient, Slot, Target};
-use crate::store::rounds::{Back, ForHome, Lead, Letter as Carrier, Question, Reason, State, ToSession, Via};
+use crate::store::rounds::{Back, ForHome, Lead, Letter as Carrier, Levels, Question, Reason, State, ToSession, Via};
 use crate::store::{BotConfig, EntryKind, Lane, PeerRule, now_ms};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::truncate;
@@ -357,7 +357,10 @@ fn replied(hub: &Hub, id: &str, m: &Message) -> Result<bool> {
         // have there. One that names none was told none from here either: words held to a level go only to who can be held
         // to it, or said them (`conversation::carried_to`). What the rules let that computer do holds whoever reads it, as
         // they are then (`team::heard`).
-        _ => End::Answered { text: truncate(&m.body, MAX_MESSAGE_BYTES), held: m.level, shown: false },
+        _ => {
+            let held = Levels::of_others(m.level);
+            End::Answered { text: truncate(&m.body, MAX_MESSAGE_BYTES), held, shown: false }
+        }
     };
     if rounds::end_after(hub, id, &end, m.hops) {
         return Ok(true);
@@ -438,8 +441,8 @@ struct Asked<'a> {
     to: Side<'a>,
     text: &'a str,
     hops: u8,
-    /// The level the asking turn was held to, which holds the round it joins.
-    level: Access,
+    /// What it carries of the words the asking turn handled, which holds the round it joins; its letter says how far.
+    levels: Levels,
     /// The name its letter is signed with, and the session here it goes to.
     signed: &'a str,
     session: Option<ToSession>,
@@ -450,12 +453,13 @@ struct Asked<'a> {
 /// Asks it on `source`'s page with that agent, for `turn`'s running turn. Before the letter goes: an answer can come
 /// before the send returns.
 fn open(hub: &Hub, source: &BotConfig, turn: &str, asked: Asked<'_>) -> Result<Question> {
-    let Asked { id, to, text, hops, level, signed, session, a_bot } = asked;
+    let Asked { id, to, text, hops, levels, signed, session, a_bot } = asked;
     let page = conversation::between(hub, source, to)?;
     let asker = thread_reply::asking(hub, turn);
     // An answer that comes from any other agent still goes to the thread.
     let waits = asker.is_some() && a_bot;
-    let letter = Carrier { signed: signed.to_owned(), session, until: now_ms() + ANSWER_WAIT_MS, level };
+    let (until, level) = (now_ms() + ANSWER_WAIT_MS, levels.strictest());
+    let letter = Carrier { signed: signed.to_owned(), session, until, level };
     let (place, serves) = super::asked_from(hub, turn);
     let ask = Ask {
         id,
@@ -470,7 +474,7 @@ fn open(hub: &Hub, source: &BotConfig, turn: &str, asked: Asked<'_>) -> Result<Q
         place: place.as_deref(),
         serves,
         hops,
-        level,
+        levels,
         waiter: waits.then(|| turn.to_owned()),
         letter: Some(letter),
         cap: None,
@@ -520,23 +524,27 @@ pub(super) async fn message(
     // The level this turn is held to travels with the letter: the other computer holds its fork to the stricter of it
     // and its own rule for this bot (docs/features/conversations.md#sending-on-from-a-held-side-session). An agent there
     // that is no bot can't be held, so that computer refuses it what carries one: anybody's held words but its own.
-    let (hops, level) = if a_bot {
-        (super::hops(hub, source, turn, None)?, hub.ceilings.carried(turn))
+    let (hops, levels) = if a_bot {
+        (super::hops(hub, source, turn, None)?, conversation::carries(hub, turn))
     } else {
-        (hops_to_agent(hub, source, turn)?, conversation::carried_to(hub, turn, &rule))
+        (hops_to_agent(hub, source, turn)?, Levels::of_others(conversation::carried_to(hub, turn, &rule)))
     };
+    let level = levels.strictest();
     let letter = Letter::new(from.clone(), to.address.clone(), message).hops(hops);
     let (id, address, computer) = (letter.id.clone(), hub.network.address_text(to), letter.to.computer.clone());
     let peer = peer_name(hub, &to.network, &letter.to);
     expire(hub);
     let to_peer = Side::Peer { id: &address, name: &peer, rule: &rule };
-    let asked = Asked { id: &id, to: to_peer, text: message, hops, level, signed: &from, session: None, a_bot };
+    let asked = Asked { id: &id, to: to_peer, text: message, hops, levels, signed: &from, session: None, a_bot };
     let question = open(hub, source, turn, asked)?;
     let held = hub.ceilings.carried(turn);
     let said = match hand_over(hub, &to.network, &node, carries(letter, &question)).await {
         Ok(Sent::Delivered) => format!("Queued on {computer}."),
         Ok(Sent::Queued) => format!("{computer} is away; it gets this when it's back (within a day)."),
         Err(error) => {
+            if !a_bot && level.is_ceiling() && error.is::<Refused>() {
+                count_held(hub, source, "elsewhere", "refused");
+            }
             rounds::refused(hub, &id, &error);
             return Err(error);
         }
@@ -594,8 +602,8 @@ pub(super) fn to_mailbox(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &Se
     let peer = Side::Peer { id: &to.address, name: &to.address, rule: &rule };
     // Either failure is the store refusing a write: one category, `ask_failed`.
     let failed = || crate::analytics::network_session(hub, SessionAction::AskFailed, to.kind);
-    let level = Access::Allow;
-    let asked = Asked { id: &id, to: peer, text: message, hops, level, signed: &from, session, a_bot: false };
+    let levels = Levels::default();
+    let asked = Asked { id: &id, to: peer, text: message, hops, levels, signed: &from, session, a_bot: false };
     let question = open(hub, source, turn, asked).inspect_err(|_| failed())?;
     if let Err(error) = super::mailbox::post(hub, to, Mail::new(Some(&id), &from, message, None)) {
         failed();
@@ -646,7 +654,7 @@ pub(super) fn session_replied(hub: &Hub, session: &Session, reply_to: &str, to: 
     // Still there, hidden or not: a hidden bot still runs and takes its replies.
     let there = hub.store.bot(asker)?.is_some_and(|row| !row.deleted);
     // It was told no words held to a level but its own ([`to_mailbox`]), so it repeats no others'.
-    let answer = End::Answered { text: truncate(body, MAX_MESSAGE_BYTES), held: Access::Allow, shown: false };
+    let answer = End::Answered { text: truncate(body, MAX_MESSAGE_BYTES), held: Levels::default(), shown: false };
     if there && rounds::end(hub, reply_to, &answer) {
         crate::analytics::network_session(hub, SessionAction::Answered, session.kind);
         return Ok(true);
@@ -799,7 +807,7 @@ fn requested(hub: &Arc<Hub>, network: &str, target: &BotConfig, m: &Message, bac
         place: None,
         serves: None,
         hops: m.hops,
-        level: stricter(m.level, others),
+        levels: Levels::of_others(stricter(m.level, others)),
         waiter: None,
         letter: None,
         cap: None,
@@ -838,7 +846,7 @@ pub(in crate::chat) fn answered(hub: &Hub, question: &Question) {
     let id = Some(question.id.clone());
     match status {
         RequestStatus::Failed => failed_back(hub, &back, format!("Couldn't finish: {words}"), question.hops, id),
-        _ => send_back(hub, &back, words, status, question.held, question.hops, id),
+        _ => send_back(hub, &back, words, status, question.held.strictest(), question.hops, id),
     }
 }
 
@@ -953,8 +961,8 @@ mod tests {
         let rule = computer_rule("n", &"rev@laptop".parse().expect("an address"), None);
         let to = Side::Peer { id: "rev@laptop", name: "Rev", rule: &rule };
         let session = session.map(|key| ToSession { key: key.into(), kind: AgentKind::Codex });
-        let level = Access::Allow;
-        let asked = Asked { id, to, text: "look", hops: 1, level, signed: "ada", session, a_bot: true };
+        let levels = Levels::default();
+        let asked = Asked { id, to, text: "look", hops: 1, levels, signed: "ada", session, a_bot: true };
         open(hub, &ada, "ada", asked).expect("asked");
         hub.store.question(id).expect("read").expect("kept")
     }
@@ -1089,7 +1097,7 @@ mod tests {
             let reply = BotReply::of(&hub, &hub.store.question(id).expect("read").expect("kept"), "ada");
             (reply.original().to_owned(), reply.hold().access())
         };
-        let answer = End::Answered { text: "done".into(), held: Access::Allow, shown: false };
+        let answer = End::Answered { text: "done".into(), held: Levels::default(), shown: false };
         assert_eq!(hears("answered", &answer), ("done".to_owned(), Access::Ask));
         let broke = End::failed(Reason::Error, "read ~/.ssh");
         assert_eq!(hears("broke", &broke), (WITHHELD.to_owned(), Access::Allow));

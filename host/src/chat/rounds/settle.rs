@@ -70,7 +70,7 @@ struct Closed {
 }
 
 /// Writes that `round` is over: its record, with what its sides handed on, and what waits for their homes, in one write
-/// with `also`. `open`: the questions that may still bring a home more ([`ForHome::AskedOn`]). Under the pages' lock.
+/// with `also`. `open`: the questions whose answers may still bring a home more. Under the pages' lock.
 fn close(
     hub: &Hub,
     mut round: Round,
@@ -79,21 +79,12 @@ fn close(
     also: impl FnOnce(&mut Change<'_>) -> Result<()>,
 ) -> Option<Closed> {
     let talk = conversation::get(&hub.store, &round.page)?;
-    let from_here = |q: &&Question| q.from.as_ref().is_some_and(|from| from.page == round.page);
-    let asked_on = open.iter().filter(from_here).filter(|q| q.waits() && q.for_home == ForHome::AskedOn);
-    let asked_on: Vec<&str> = asked_on.filter_map(|q| q.back.bot()).collect();
     let mut sides: Vec<_> = round.sides.iter_mut().collect();
     // Its card has them, and its topic comes, in the order the page names its sides in, not in that of their ids.
     sides.sort_by_key(|(side, _)| talk.members.iter().position(|member| member == *side));
     let mut handed: Vec<Handed> = Vec::new();
     for (side, state) in sides {
-        // One matter reaches a home at once: an answer its fork asked on about waits for what comes of that, unless the
-        // fork handed something on.
-        let waits = state.said.is_empty() && state.owes_answer() && asked_on.contains(&side.as_str());
-        if !waits {
-            handed.extend(conclusion::handed(hub, &talk, side, state, round.n));
-            state.owed = None;
-        }
+        handed.extend(conclusion::handed(hub, &talk, side, state, round.n, open));
     }
     round.state = how;
     round.topic = handed.iter().find_map(|h| h.conclusion.topic.clone());

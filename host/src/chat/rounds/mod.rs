@@ -101,6 +101,8 @@ struct Due {
     why: Cause,
     /// The question it is part of answering.
     question: Option<String>,
+    /// How far into its chain it is, where nothing it reads says so ([`Busy::hops`]).
+    hops: u8,
     /// It began before the host restarted, and how it goes on.
     left: Option<Left>,
 }
@@ -117,7 +119,12 @@ enum Left {
 
 impl Due {
     fn new(side: &str, why: Cause, question: Option<String>) -> Self {
-        Self { side: side.to_owned(), why, question, left: None }
+        Self { side: side.to_owned(), why, question, hops: 0, left: None }
+    }
+
+    /// `side`'s agent is asked what came of what it left running.
+    fn rested(side: &str, busy: Busy) -> Self {
+        Self { hops: busy.hops, ..Self::new(side, Cause::Background, busy.question) }
     }
 }
 
@@ -126,7 +133,7 @@ struct Speaking {
     token: u64,
     side: String,
     question: Option<String>,
-    /// The levels of the words it handles, by where they came from ([`conversation::handled`]), once its prompt is made.
+    /// The levels of the words it handles, by whose they are ([`conversation::handled`]), once its prompt is made.
     handles: Option<Levels>,
 }
 
@@ -142,8 +149,8 @@ pub struct Turn {
     round: i64,
     /// The questions whose answers it reads.
     reads: Vec<String>,
-    /// What its home is owed of them if it hands on nothing.
-    owed: Option<Said>,
+    /// What its home is owed of them if it hands on nothing, and which of them ended.
+    owed: Option<(Vec<String>, Said)>,
     /// The newest of the reports it reads.
     reported: Option<Reported>,
     /// What it reads there beside what its round has, which holds the rest of that round.
@@ -183,6 +190,12 @@ impl Page {
         self.due.iter().any(|due| of(due.question.as_ref()))
             || self.speaking.iter().any(|s| of(s.question.as_ref()))
             || self.busy.values().any(|busy| of(busy.question.as_ref()))
+    }
+
+    /// `side`'s running turn: its next one may wait with its actor already, its prompt not made yet.
+    fn speaks(&self, side: &str) -> Option<&Speaking> {
+        let mut turns = self.speaking.iter().filter(|s| s.side == side);
+        turns.clone().find(|s| s.handles.is_some()).or_else(|| turns.next())
     }
 
     /// Nobody has a turn there.
@@ -275,15 +288,14 @@ impl Rounds {
     /// (work, a follow-up, another question) is for it.
     pub fn question_of(&self, chat: &str) -> Option<String> {
         let (page, side) = chats::place(chat)?;
-        self.locked().all.get(page)?.speaking.iter().find(|s| s.side == side)?.question.clone()
+        self.locked().all.get(page)?.speaks(side)?.question.clone()
     }
 
-    /// The levels of the words the running turn of `chat`, a side's chat for a page, handles, by where they came from.
-    /// None for any other turn.
+    /// The levels of the words the running turn of `chat`, a side's chat for a page, handles, by whose they are. None for
+    /// any other turn.
     pub fn handled(&self, chat: &str) -> Option<Levels> {
         let (page, side) = chats::place(chat)?;
-        // The side's next turn may wait with its actor already, its prompt not made yet.
-        self.locked().all.get(page)?.speaking.iter().filter(|s| s.side == side).find_map(|s| s.handles.clone())
+        self.locked().all.get(page)?.speaks(side)?.handles.clone()
     }
 
     /// The prompt of turn `token` on `page` is made: words at `levels` are what it handles then.

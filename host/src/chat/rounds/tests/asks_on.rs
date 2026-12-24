@@ -48,7 +48,7 @@ impl Talk {
 
     /// Whoever has question `id` answers it.
     fn answered(&self, id: &str, text: &str) {
-        assert!(end(&self.hub, id, &End::Answered { text: text.into(), held: Access::Allow, shown: false }));
+        assert!(end(&self.hub, id, &End::Answered { text: text.into(), held: Levels::default(), shown: false }));
     }
 
     /// Ada's fork on Cy's page passes held words of his on to Bo, on `self.page`.
@@ -77,7 +77,7 @@ async fn a_fork_may_go_back_to_the_agent_whose_words_alone_hold_it() {
         let (side, turn) = talk.begins(ab);
         assert!(turn.asked.hold.access().is_ceiling(), "{to}: its answer is held");
         let again = talk.fork_sends(ab, &side, &to, "Which one?").await.unwrap();
-        assert_eq!(talk.question(&again).asked, Access::Allow, "{to}: nothing of anybody else's goes with it");
+        assert_eq!(talk.question(&again).asked, Levels::default(), "{to}: nothing of anybody else's goes with it");
         let refused = talk.fork_sends(ab, &side, &other, "Which one?").await.unwrap_err().to_string();
         assert!(refused.contains("words that aren't codex-2's own"), "{refused}");
         talk.passes_held_words_on();
@@ -116,13 +116,12 @@ async fn whatever_else_holds_a_fork_stays_with_it() {
         }),
         ("a bot's answer with held words of others", false, |talk, page| {
             talk.asks("size", "a", "b", &With::from(page, None));
-            assert!(end(&talk.hub, "size", &End::Answered { text: "3 m.".into(), held: Access::Auto, shown: false }));
+            let held = Levels::of_others(Access::Auto);
+            assert!(end(&talk.hub, "size", &End::Answered { text: "3 m.".into(), held, shown: false }));
         }),
         ("a report on work that read held words", false, |talk, page| {
             talk.works("a", "task", None, Some(Ok("It builds.")));
-            let mut tasks: Vec<Value> = talk.hub.store.kv_get_json("work.a").unwrap();
-            tasks[0]["report"]["level"] = "ask".into();
-            talk.hub.store.kv_set_json("work.a", &tasks).unwrap();
+            talk.holds_report("a");
             talk.reports("a", page, "task", None);
         }),
         ("an agent elsewhere that answers", false, |talk, page| {
@@ -141,6 +140,33 @@ async fn whatever_else_holds_a_fork_stays_with_it() {
         talk.ends(&side, &turn, Ok(None), false);
         let (side, _) = talk.begins(&page);
         assert_eq!(talk.fork_sends(&page, &side, &to, "Which one?").await.is_ok(), goes, "{case}");
+    }
+}
+
+/// Ada's fork on her page with a session asks Bo about what that said. He may go back to the session himself, and not
+/// once another agent's words are among those she passed on.
+#[tokio::test]
+async fn words_a_fork_passes_on_are_still_whoever_said_them() {
+    for others in [false, true] {
+        let talk = Talk::new();
+        // Whoever is asked by the tool has to be there.
+        let _bo = talk.hub.attach_bot_for_test("b");
+        let to = session(&talk.hub, "codex-1").address;
+        let asked = talk.sends("a", "a", 0, &to, "Is it fixed?").await.unwrap();
+        let page = talk.question(&asked).page;
+        talk.answered(&asked, "One is missing.");
+        let (side, turn) = talk.begins(&page);
+        if others {
+            talk.writes("size", "a", &With::from(&page, None));
+            talk.ends(&side, &turn, Ok(None), false);
+            talk.answered("size", "3 m.");
+            talk.begins(&page);
+        }
+        talk.fork_sends(&page, "a", "b", "Do you know which?").await.unwrap();
+        let (side, turn) = talk.begins(&talk.page);
+        assert_eq!((side.as_str(), turn.asked.hold.access()), ("b", Access::Ask), "others: {others}");
+        let sent = talk.fork_sends(&talk.page, "b", &to, "Which one?").await;
+        assert_eq!(sent.is_ok(), !others, "others: {others}: {sent:?}");
     }
 }
 
@@ -174,7 +200,8 @@ async fn an_agent_that_stands_in_handles_all_it_reads() {
     assert!(talk.fork_sends(ab, &side, &to, "And since when?").await.is_err());
     started(&talk.hub, &mut turn, &side);
     let round = talk.round(ab);
-    assert_eq!((round.levels.besides(&page), round.side("b").turns), (Access::Ask, 2), "it is still the same turn");
+    let others = round.levels.besides(&page).strictest();
+    assert_eq!((others, round.side("b").turns), (Access::Ask, 2), "it is still the same turn");
 }
 
 /// A letter to an agent elsewhere that is no bot says how far others' words hold it, which that computer refuses for it.
@@ -348,6 +375,36 @@ async fn what_a_fork_hands_on_waits_for_nothing_it_asked_on_about() {
     let heard = talk.homes_hear();
     assert!(heard.len() == 2 && heard.iter().any(|told| told.contains("The first.")), "{heard:?}");
     assert!(heard.iter().all(|told| !told.contains("One is missing.")), "its fork said that already: {heard:?}");
+}
+
+/// Ada's chat asked two things. Its fork asks on about the first answer, which waits for what comes of that; the second
+/// goes home as the round it came in ends.
+#[tokio::test]
+async fn an_answer_its_fork_asks_nothing_on_about_goes_home_whatever_else_waits() {
+    let talk = Talk::new();
+    let to = session(&talk.hub, "codex-1").address;
+    let first = talk.sends("a", "a", 0, &to, "Is it fixed?").await.unwrap();
+    let second = talk.sends("a", "a", 0, &to, "Since when?").await.unwrap();
+    let page = talk.question(&first).page;
+    talk.answered(&first, "One is missing.");
+    let (side, turn) = talk.begins(&page);
+    let on = talk.fork_sends(&page, &side, &to, "Which one?").await.unwrap();
+    talk.ends(&side, &turn, Ok(None), false);
+    assert!(talk.settles(&page) && talk.homes_hear().is_empty());
+
+    talk.answered(&second, "Since May.");
+    talk.runs(&page, Ok(None));
+    assert!(talk.settles(&page));
+    let heard = talk.homes_hear();
+    assert!(heard.len() == 1 && heard[0].contains("Since May.") && !heard[0].contains("One is"), "{heard:?}");
+
+    talk.answered(&on, "The first.");
+    talk.runs(&page, Ok(None));
+    assert!(talk.settles(&page));
+    let heard = talk.homes_hear();
+    let both = |told: &&String| told.contains("One is missing.") && told.contains("The first.");
+    assert!(heard.len() == 2 && heard.iter().filter(both).count() == 1, "{heard:?}");
+    assert_eq!(heard.iter().filter(|told| told.contains("Since May.")).count(), 1, "once: {heard:?}");
 }
 
 /// A report goes home as the round it was read in ends, whatever its fork asked then.

@@ -10,7 +10,7 @@ use crate::chat::group::{self, HISTORY_LINES, LINE_CHARS, MESSAGE_IDS, PASS, REA
 use crate::chat::team::{self, BotReply, Hold, conversation};
 use crate::chat::work;
 use crate::hub::Hub;
-use crate::prompt::{Element, NoteKind, Tag};
+use crate::prompt::{Element, NoteKind, Tag, note};
 use crate::store::rounds::{Cause, Concluded, Levels, Question, Reason, Round, SideState, State};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::Result;
@@ -51,8 +51,12 @@ goes on meanwhile, and nothing said here changes its task. From here you only an
 When your thread should know something of this, hand it that with report_conclusion.";
 
 /// What a fork is asked once what its agent left running there ended, when it says nothing of that by itself.
-pub(super) const RESTED: &str = "What you ran in the background here has ended, or was stopped with your agent. Check \
-what it left and finish what you ran it for. Everyone here reads only your final message: say in full what came of it.";
+const RESTED: &str = "What you ran in the background here has ended, or was stopped with your agent. Check what it left \
+and finish what you ran it for. Everyone here reads only your final message: say in full what came of it.";
+
+pub(super) fn rested() -> String {
+    note(NoteKind::ReportDue, RESTED)
+}
 
 /// What a turn is for, and what it says of it.
 pub(super) enum Lead<'a> {
@@ -108,38 +112,45 @@ struct Past {
     /// Where the question the turn is on was asked from, and what its answer carries of others' words already: one that
     /// would add to that isn't read either, or whatever others once said on a page would go with each later answer.
     asked_from: Option<String>,
-    carries: Access,
+    carries: Levels,
     /// What was read of it, which holds this round from now on.
     read: Levels,
 }
 
 impl Past {
-    /// Whether the turn reads words held to `level`, of a round held by `levels`.
-    fn reads(&mut self, level: Access, levels: &Levels) -> bool {
-        if !level.is_ceiling() {
-            return true;
-        }
-        let levels = levels.read_at(self.hold.access());
-        let adds = |place: &String| stricter(self.carries, levels.besides(place)) != self.carries;
-        let reads = self.hold.reads(level) && !self.asked_from.as_ref().is_some_and(adds);
+    /// Whether the turn reads words held as `words` says.
+    fn reads(&mut self, words: &Levels) -> bool {
+        let adds = |place: &String| self.carries.clone().with(&words.besides(place)) != self.carries;
+        let reads = self.hold.reads(words.strictest()) && !self.asked_from.as_ref().is_some_and(adds);
         if reads {
-            self.read.join(&levels);
+            self.read.join(words);
         }
         reads
     }
 
     /// What holds the reading of message `e`, and of the one it quotes. `rounds`: the ones before this, oldest first.
     fn hold_of(&mut self, hub: &Hub, rounds: &[Round], e: &Entry) -> Hold {
-        let quoted = e.data["replyTo"]["id"].as_str().and_then(|id| hub.store.entry(id));
-        let all = std::iter::once(e).chain(quoted.as_ref()).all(|e| {
-            let level = group::held_at(e);
-            match rounds.iter().rev().find(|round| round.since < e.seq) {
-                Some(round) => self.reads(level, &round.levels),
-                None => self.reads(level, &Levels::of_others(level)),
-            }
-        });
+        let all = std::iter::once(e).chain(quoted(hub, e).as_ref()).all(|e| self.reads(&held_by(rounds, e)));
         if all { self.hold } else { Hold::FREE }
     }
+}
+
+/// The message that `e` quotes.
+fn quoted(hub: &Hub, e: &Entry) -> Option<Entry> {
+    hub.store.entry(e.data["replyTo"]["id"].as_str()?)
+}
+
+/// What holds words said at `level` in `round`, by whose they are: what held that round, no further than the words were
+/// themselves. Of a round nothing is kept of (none), or held further than theirs was, they are nobody's in particular.
+fn held_in(round: Option<&Round>, level: Access) -> Levels {
+    let levels = round.map(|round| round.levels.read_at(level)).unwrap_or_default();
+    if levels.strictest() == level { levels } else { levels.with(&Levels::of_others(level)) }
+}
+
+/// [`held_in`], of message `e`, said before the round that is open. `rounds`: the page's before that one, oldest first.
+fn held_by(rounds: &[Round], e: &Entry) -> Levels {
+    let of = rounds.iter().rev().find(|round| round.page == e.bot_id && round.since < e.seq);
+    held_in(of, group::held_at(e))
 }
 
 /// The prompt of a turn of `told`'s side for `lead`, held to `hold` and by what it `brings` before the messages it reads
@@ -165,19 +176,28 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
         reads && !lead.says(e)
     });
     let acts_as = conversation::threads_act_as(hub, talk, &me.id);
-    // The round is held by all that was said in it; one said when the rules held its side further holds it as that.
-    let raised = group::raised(hub, lines.iter().filter(|e| e.seq > round.since)).access();
-    let mut levels = round.levels.clone();
-    levels.join(&brings);
+    let rounds = hub.store.rounds_over(&talk.id, HISTORY_LINES)?;
+    // What was said in this round is read whole, with what it quotes, and all of that holds the turn.
+    let is_new = |e: &Entry| e.bot_id == talk.id && e.seq > round.since;
+    let mut raised = Access::Allow;
+    for e in lines.iter().filter(|e| is_new(e)) {
+        raised = stricter(raised, group::held_at(e));
+        match quoted(hub, e) {
+            Some(of) if is_new(&of) => raised = stricter(raised, group::held_at(&of)),
+            Some(of) => brings.join(&held_by(&rounds, &of)),
+            None => {}
+        }
+    }
+    let mut levels = round.levels.clone().with(&brings);
+    // The round has whose words hold what was said in it; one said when the rules held its side further is held to that.
     if raised > stricter(levels.strictest(), acts_as) {
         brings.join(&Levels::of_others(raised));
         levels.join(&brings);
     }
     let hold = hold.joined(Hold::message(stricter(brings.strictest(), raised)));
     let asked_from = question.map(Question::place);
-    let carries = asked_from.as_ref().map_or(Access::Allow, |place| stricter(levels.besides(place), acts_as));
-    let mut past = Past { hold, asked_from, carries, read: Levels::default() };
-    let rounds = hub.store.rounds_over(&talk.id, HISTORY_LINES)?;
+    let carries = asked_from.as_ref().map(|place| levels.besides(place).with(&Levels::of_others(acts_as)));
+    let mut past = Past { hold, asked_from, carries: carries.unwrap_or_default(), read: Levels::default() };
 
     let lead = lead.words(hub, talk, me, hold);
     let name = work::side_name(&hub.store, me);
@@ -213,6 +233,9 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
     });
     group::count_withheld(hub, withheld);
     brings.join(&past.read);
+    // What it read of earlier rounds goes with what it sends on, also where this computer's own row alone, which doesn't,
+    // held it as strictly.
+    let hold = hold.joined(Hold::message(past.read.strictest()));
     out.push(room.to_string());
     out.push(lead.clone());
     out.push(format!("It's your turn, {name}."));
@@ -296,10 +319,10 @@ fn records(
     let mut withheld = 0;
     for round in rounds {
         // Whoever handed something on named it.
-        let named = |c: &Concluded| past.reads(c.level, &round.levels) && open_to_me(&c.by);
+        let named = |c: &Concluded| past.reads(&held_in(Some(round), c.level)) && open_to_me(&c.by);
         let topic = round.topic.as_ref().filter(|_| round.conclusions.iter().all(named));
         let mut read = |words: &str, level: Access| {
-            if past.reads(level, &round.levels) {
+            if past.reads(&held_in(Some(round), level)) {
                 words.to_owned()
             } else {
                 withheld += 1;

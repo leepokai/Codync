@@ -57,5 +57,5 @@ A fork is a copy of its home, instructions, tools and history to the byte
   or a record, that is held further than the turn is only said to be there, and so is a topic when any conclusion of its
   round is. A message the user quotes is read whole and holds the turn.
 - The same where the turn is held as strictly but its answer would carry [others' words](../../architecture/permissions/answers-between-computers.md)
-  with it: whatever one asker's question once brought to a page would else go with every later answer there. Whoever
-  asked then reads them again when it asks again.
+  with it that it doesn't carry already: whatever one asker's question once brought to a page would else go with every
+  later answer there. Whoever asked then reads them again when it asks again.

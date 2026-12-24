@@ -126,7 +126,7 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   words (`group::covers`), which wait for a turn held as strictly. A [conversation](../features/conversations.md)'s side
   session reads every word of its [round](../features/conversations.md#rounds): each turn of it is held to the level the
   rules give the other side, read again at each turn (`conversation::level`, `Actor::side_hold`), and to the strictest
-  level on what that turn reads or quotes there (`group::raised`), the user's own turn too, or the round was held to
+  level on what it reads or quotes there (`group::held_at`), the user's own turn too, or the round was held to
   before (`Round::level`). Of earlier rounds it reads
   [what its hold covers](../features/conversations/questions.md#what-a-fork-reads). This computer's own row holds each
   of its turns again, elsewhere from the first in a round that reads something under it (`SideState::own_row`), so what a
@@ -164,7 +164,7 @@ Every way another party's words reach a turn, and what holds the turn for them:
 | Messages in a thread, batched or after a restart | `data.level` on each | `entries_hold` → `turn_carried` |
 | A message steered into a running turn | `data.level` | `join_hold`; a stricter one waits for a turn of its own |
 | Reports, and answers to a question | the turn that gave a report; [its question's and what others had said](permissions/answers-between-computers.md) for an answer; the rules now | `turn_carried`, one level a batch; on a page `rounds::ready` |
-| A round's lines, and what they quote | the level on each, the round's so far, the rules now | `rounds::ready` (`group::raised`) → `active_group`; `side_hold` |
+| A round's lines, and what they quote | the level on each, the round's so far, the rules now | `rounds::ready` (`group::held_at`) → `active_group`; `side_hold` |
 | The same lines read again by a new session (a lost session, a fallback agent) | as above | `settle_session` |
 | A group's lines | the level on each | not read when stricter (`group::covers`) |
 | A turn resumed or taken over by the next host | `Inflight::hold`, stopped and resumed instead when its row is lower now (`row_lowered`); a conversation's turn: its round's level, the rules now | `turn_carried`, held by `begin_task_source`; `restore_side` |

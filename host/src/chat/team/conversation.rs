@@ -67,23 +67,28 @@ pub(super) fn is_under_own_row(hub: &Hub, conversation: &BotConfig) -> bool {
     conversation.conversation.as_ref().is_some_and(|c| c.peer.is_none()) && !own_work(hub, conversation)
 }
 
-/// The levels of the words `bot`'s fork in `conversation` handles in a round held by `round`, by where they came from:
-/// the rules hold what is said on that page itself, as they are now.
+/// The levels of the words `bot`'s fork in `conversation` handles in a round held by `round`, by whose they are: the
+/// rules hold what is said on that page itself, as they are now.
 pub fn handled(hub: &Hub, conversation: &BotConfig, bot: &str, round: &Levels) -> Levels {
     let mut levels = round.clone();
     levels.join(&Levels::from(&conversation.id, rules(hub, conversation, bot).without_row()));
     levels
 }
 
-/// The level a message from `turn`'s running turn carries to `agent`, which nothing can hold to one: that of the words
-/// the turn handles that aren't `agent`'s own, all it handled there and not only what it reads now
-/// (docs/architecture/permissions/agents-nothing-can-hold.md). Whose words they are is only told apart in a
-/// fork's turn on a page ([`crate::chat::rounds::Rounds::handled`]).
-pub fn carried_to(hub: &Hub, turn: &str, agent: &PeerRule) -> Access {
+/// What a message from `turn`'s running turn carries: the words that turn handles, all it handled there and not only what
+/// it reads now, by whose they are. That is only told apart in a fork's turn on a page
+/// ([`crate::chat::rounds::Rounds::handled`]): whatever else holds the turn is nobody's in particular.
+pub fn carries(hub: &Hub, turn: &str) -> Levels {
     let carried = hub.ceilings.carried(turn);
-    let Some(handled) = hub.rounds.handled(turn).filter(|_| carried.is_ceiling()) else { return carried };
+    let handled = hub.rounds.handled(turn).unwrap_or_default().read_at(carried);
+    if handled.strictest() == carried { handled } else { handled.with(&Levels::of_others(carried)) }
+}
+
+/// The level a message from `turn`'s running turn carries to `agent`, which nothing can hold to one: that of the words in
+/// it that aren't `agent`'s own (docs/architecture/permissions/agents-nothing-can-hold.md).
+pub fn carried_to(hub: &Hub, turn: &str, agent: &PeerRule) -> Access {
     let its_own = |place: &str| get(&hub.store, place).is_some_and(|page| is_with(&hub.store, &page, agent));
-    carried.min(handled.others_than(its_own))
+    carries(hub, turn).others_than(its_own)
 }
 
 /// Whether `agent` is the other side of `conversation`, whatever address it had when it last wrote or was written to
@@ -796,7 +801,7 @@ mod tests {
                 place: None,
                 serves: None,
                 hops: 0,
-                level: Access::Allow,
+                levels: Levels::default(),
                 waiter: Some("thread-1".into()),
                 letter: None,
                 cap: None,
@@ -812,7 +817,7 @@ mod tests {
             );
             data["conversation"].clone()
         };
-        let replied = End::Answered { text: "this one".into(), shown: false, held: Access::Allow };
+        let replied = End::Answered { text: "this one".into(), shown: false, held: Levels::default() };
         let bots = answered(Side::Bot(&bo), &replied);
         assert_eq!((&bots["name"], &bots["status"], bots.get("app")), (&json!("Bo"), &json!("completed"), None));
         let siblings = answered(Side::Bot(&sibling), &End::failed(Reason::Stopped, "Recipient stopped."));

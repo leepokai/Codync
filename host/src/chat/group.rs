@@ -401,13 +401,6 @@ pub fn refresh(hub: &Hub, turn: &mut GroupTurn, me: &str) -> Result<()> {
     Ok(())
 }
 
-/// How every message in `lines`, which a page's side is about to read whole, and those they quote hold the turn that
-/// reads them: as each one was held itself.
-pub(super) fn raised<'a>(hub: &Hub, lines: impl Iterator<Item = &'a Entry> + Clone) -> Hold {
-    let quotes = lines.clone().filter_map(|e| hub.store.entry(e.data["replyTo"]["id"].as_str()?));
-    lines.map(held_at).chain(quotes.map(|e| held_at(&e))).fold(Hold::FREE, |h, at| h.joined(Hold::message(at)))
-}
-
 /// The messages in `lane` a turn of `me`'s shows: those since it last spoke; a `fresh` session, which knows nothing of
 /// the room yet, reads the recent ones, said by it or not.
 fn unread(hub: &Hub, lane: &Lane, me: &str, fresh: bool) -> Result<Vec<Entry>> {

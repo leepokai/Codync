@@ -10,15 +10,19 @@ computer holds those others to. Part of [permissions](../permissions.md#message-
 ## What an answer carries
 
 What others than whoever asked had said in its [round](../../features/conversations.md#rounds) by then. A round keeps
-the levels of what was said and read in it apart by where each came from (`Round::levels`, `store/rounds/levels.rs`):
+the levels of what was said and read in it apart by whose words they are (`Round::levels`, `store/rounds/levels.rs`):
 
-- **What was asked there**, by where it was asked from (`Question::place`): a page, a bot's chat, a thread's task, or what
+- **What an outside party said**, by its page (as the rules hold that party).
+- **What was asked from no page**, by where it was asked from (`rounds::place`): a bot's chat, a thread's task, or what
   another computer calls such a place. All that one bot asks another shares one page, so a chat and a thread of one bot
   are told apart here.
-- **An answer's own words**, by the page they were given on.
-- **All else** (what others had said on the way to an answer, a report) together.
+- **All else** together, as nobody's in particular: a report, or what an answer from another computer says others had told
+  its writer.
 
-All of it holds each turn of the round (`Levels::strictest`). An answer goes back at the rest of what came from where its
+Words keep whose they are wherever they go: what a fork asks on another page, and what it answers, brings the levels of
+its round along under the same names (`Question::asked`, `Question::held`).
+
+All of it holds each turn of the round (`Levels::strictest`). An answer goes back at all of it but what came from where its
 question was asked (`Levels::besides`, kept as `Question::held`), since whoever asked said that itself. They are kept
 apart also at the same level: by default two computers hold each other at *Auto*, and comparing levels wouldn't tell
 whose words hold an answer. One nobody else had a part in carries none, however strict the two computers are with each
@@ -29,8 +33,9 @@ as it is then (`team::heard`); here on one computer the question's own level cou
 
 **Over several rounds.** An answer to something asked in an earlier round brings along what held that one
 (`Change::came_back`). Held words of an earlier round are read by a turn held as strictly, unless its answer would carry
-them to somebody new (`opening::Past`): then it is only told that they are there. So what others once said on a page doesn't
-go with every later answer there.
+somebody's words that it doesn't carry already (`opening::Past`): then it is only told that they are there. So what others
+once said on a page doesn't go with every later answer there. What a turn does read of them, and what a message of its
+round quotes, holds the rest of the round, by whose words they were then.
 
 ## What the letters say
 

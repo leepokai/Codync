@@ -26,7 +26,7 @@ use crate::network::addresses::{Addresses, session_holder};
 use crate::network::sessions::{Caller, Live, Mail, Session};
 use crate::remote::cloud::{self, CloudStatus};
 use crate::store::BotConfig;
-use crate::store::rounds::{Back, Lead, Via};
+use crate::store::rounds::{Back, Lead, Levels, Via};
 use anyhow::{Result, anyhow, bail};
 use codync_network::{Access, AgentKind};
 pub(crate) use renamed::is_old_name;
@@ -648,7 +648,7 @@ fn ask(hub: &Arc<Hub>, inbox: &Inbox, party: Side<'_>, words: Words<'_>) -> Resu
         place: None,
         serves: None,
         hops: 1,
-        level,
+        levels: Levels::of_others(level),
         waiter: None,
         letter: None,
         cap: None,

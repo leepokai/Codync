@@ -250,7 +250,7 @@ To another computer the level travels in the letter: `Letter::level` (`Envelope.
 (`Ceilings::carried`, what holds a round here). The receiving computer holds the round the letter joins or opens to it
 (`Message::level`, `remote::requested`), so its side session is held to the stricter of its rule for the sender now and
 that level; `deny` read off a letter counts as `ask`. Nothing can hold a coding agent's session or a cloud assistant,
-here or there: none of anybody's held words go to one [but its
+here or there: what a side writes to one by itself carries nobody's held words [but its
 own](../architecture/permissions/agents-nothing-can-hold.md). A letter that carries a level goes as its own request, `deliverHeld`, which a host
 from before codync-network 0.6 can't read: it never takes such a letter unheld, and the letter waits in the outbox as
 for a computer that is away until that host updates (a day at most). An answer doesn't wait: its asker there hears why

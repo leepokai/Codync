@@ -12,7 +12,7 @@ use crate::chat::group::chats;
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag};
-use crate::store::rounds::{Change, SideState, Via};
+use crate::store::rounds::{Change, Question, SideState, Via};
 use crate::store::{BotConfig, EntryKind, Lane, Store};
 use codync_agent::acp::truncate;
 use codync_network::Access;
@@ -141,10 +141,17 @@ pub(in crate::chat) struct Handed {
     round: i64,
 }
 
-/// What `side` of `talk` takes home as round `n` ends: all its fork handed on, else what its home is owed; none when
-/// there is neither.
-pub(in crate::chat) fn handed(hub: &Hub, talk: &BotConfig, side: &str, state: &SideState, n: i64) -> Option<Handed> {
-    let said = state.for_home()?;
+/// What `side` of `talk`, which stands at `state`, takes home as round `n` ends, with the questions that are `open` then
+/// ([`SideState::goes_home`]).
+pub(in crate::chat) fn handed(
+    hub: &Hub,
+    talk: &BotConfig,
+    side: &str,
+    state: &mut SideState,
+    n: i64,
+    open: &[Question],
+) -> Option<Handed> {
+    let said = state.goes_home(n, open)?;
     let level = crate::access::stricter(conversation::level(hub, talk, side), said.level);
     let cfg = hub.store.bot(side).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
     let asked = hub.store.questions_of(&talk.id, n).unwrap_or_default();
@@ -444,7 +451,7 @@ pub fn restore(hub: &Hub) {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
-    use crate::store::rounds::{Reported, Said};
+    use crate::store::rounds::{Owed, Reported, Said};
 
     /// `text` of `from`'s, held to `level`, on its way home from conversation `c`.
     fn concluded(from: &str, text: &str, level: Access) -> Conclusion {
@@ -636,8 +643,8 @@ mod tests {
                 ..Said::of(words.clone(), Access::Allow, 0).expect("words")
             };
             let reported = Some(Reported { title: "Export".into(), failed });
-            let state = SideState { said: vec![said], reported, ..SideState::default() };
-            let handed = handed(&hub, &talk, "a", &state, 1).expect("its fork's");
+            let mut state = SideState { said: vec![said], reported, ..SideState::default() };
+            let handed = handed(&hub, &talk, "a", &mut state, 1, &[]).expect("its fork's");
             hub.change_rounds(|c| handed.keep(c)).expect("kept");
             handed.go_home(&hub);
 
@@ -666,19 +673,21 @@ mod tests {
         let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b)).expect("made");
         let last = hub.add_entry(&Lane::main(&talk.id), EntryKind::User, 1, &json!({"text": "hi"})).expect("said");
         let said = |text: &str, level| Said::of(text.into(), level, 2).expect("words");
+        let owed = Owed { said: said("the report", Access::Allow), round: 1, asked_on: vec![] };
         let state = SideState {
             said: vec![said("it builds", Access::Allow), said("ship it", Access::Auto)],
-            owed: Some(said("the report", Access::Allow)),
+            owed: vec![owed],
             ..SideState::default()
         };
-        let own = handed(&hub, &talk, "a", &state, 1).expect("its fork's");
+        let own = handed(&hub, &talk, "a", &mut state.clone(), 1, &[]).expect("its fork's");
         assert!(own.by_fork);
         assert_eq!((own.conclusion.text.as_str(), own.conclusion.level), ("it builds\n\nship it", Access::Auto));
         assert_eq!((own.conclusion.from.as_str(), own.conclusion.hops), ("Bo", 2));
-        let owed = SideState { said: Vec::new(), ..state };
-        let owed = handed(&hub, &talk, "b", &owed, 1).expect("the report");
+        let mut owed = SideState { said: Vec::new(), ..state };
+        let owed = handed(&hub, &talk, "b", &mut owed, 1, &[]).expect("the report");
         assert!(!owed.by_fork);
-        assert!(handed(&hub, &talk, "a", &SideState::default(), 1).is_none(), "its fork may hand on nothing");
+        let nothing = handed(&hub, &talk, "a", &mut SideState::default(), 1, &[]);
+        assert!(nothing.is_none(), "its fork may hand on nothing");
 
         hub.change_rounds(|c| {
             own.keep(c)?;

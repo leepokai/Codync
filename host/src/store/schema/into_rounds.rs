@@ -16,7 +16,7 @@ use super::super::rounds::{
     Running, Said, SideState, State, UnderWay, Via,
 };
 use super::super::{Entry, EntryKind, INTERRUPTED, Lane, group_chat_member, is_side_id, next_rev, now_ms};
-use crate::access::{Level, holding, stricter};
+use crate::access::{Level, stricter};
 use crate::chat::team::conclusion::{Conclusion, outward};
 use crate::chat::team::{RequestStatus, query_prompt};
 use crate::chat::uploads;
@@ -369,9 +369,9 @@ fn speaking(c: &Connection, page: &str, members: &[String]) -> Result<BTreeMap<S
     Ok(sides)
 }
 
-/// Where `member` stands in its page's round: what it had handed on when the page wasn't quiet yet, and in the turn it
-/// is still in (`turn`). None when there is neither.
-fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>) -> Result<Option<SideState>> {
+/// Where `member` stands in its page's round `n`: what it had handed on when the page wasn't quiet yet, and in the turn
+/// it is still in (`turn`). None when there is neither.
+fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>, n: i64) -> Result<Option<SideState>> {
     let fork = fork_of(&page.id, member);
     let word = |of: &Value| of.as_str().map(str::to_owned);
     let said = |text: &Value, topic: &Value, held, hops| {
@@ -390,7 +390,7 @@ fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>) -> R
         if ready["text"][1] == true {
             side.said.extend(words);
         } else if let Some(words) = words {
-            side.owed = Some(words.after(side.owed.take()));
+            side.owe(n, &[], words);
         }
         if let Some(title) = word(&ready["title"]) {
             side.reported = Some(Reported { title, failed: ready["failed"] == true });
@@ -410,7 +410,7 @@ fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>) -> R
                     && let Some(answer) =
                         turn.fallback.clone().and_then(|text| Said::of(text, turn.read.ceiling(), turn.hops))
                 {
-                    side.owed = Some(answer.after(side.owed.take()));
+                    side.owe(n, &[], answer);
                 }
                 (Cause::Answers, None)
             }
@@ -442,7 +442,8 @@ fn go_on(tx: &Transaction<'_>, page: &Page) -> Result<Vec<String>> {
         nobody_waits(&mut c, page, entry, request)?;
     }
     let speaking = speaking(tx, &page.id, &page.members)?;
-    let mut sides = sides(tx, page, &speaking)?;
+    let n = c.newest_round(&page.id)?.map_or(1, |record| record.n + 1);
+    let mut sides = sides(tx, page, &speaking, n)?;
     if asked.is_empty() && sides.is_empty() {
         return Ok(vec![]);
     }
@@ -517,11 +518,16 @@ fn record_waiting(c: &mut Change<'_>, tx: &Transaction<'_>, page: &Page, last: i
     })
 }
 
-/// Where each side of `page` that is still in a turn, or had handed something on, stands in its round.
-fn sides(c: &Connection, page: &Page, speaking: &BTreeMap<String, Speaking>) -> Result<BTreeMap<String, SideState>> {
+/// Where each side of `page` that is still in a turn, or had handed something on, stands in its round `n`.
+fn sides(
+    c: &Connection,
+    page: &Page,
+    speaking: &BTreeMap<String, Speaking>,
+    n: i64,
+) -> Result<BTreeMap<String, SideState>> {
     let mut sides = BTreeMap::new();
     for member in &page.members {
-        if let Some(side) = side(c, page, member, speaking.get(member))? {
+        if let Some(side) = side(c, page, member, speaking.get(member), n)? {
             sides.insert(member.clone(), side);
         }
     }
@@ -628,11 +634,11 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         links: request.links.clone(),
         waiter: asker.as_ref().map(|asker| waiting_thread(c, asker)).transpose()?.flatten(),
         back: asker.map_or_else(|| Back::Bot { bot: request.from.clone() }, Back::Thread),
-        asked: holding(level(entry.data[FIELD].as_str())),
+        asked: Levels::of_others(level(entry.data[FIELD].as_str())),
         begun: request.status != RequestStatus::Queued,
         under_way: None,
         answer: answer.map(|text| outward(&text)),
-        held: request.held.map_or(Access::Allow, holding),
+        held: request.held.map(Levels::of_others).unwrap_or_default(),
         heard: false,
         letter: None,
         asked_at: entry.created_at,
@@ -719,6 +725,7 @@ mod tests {
     use super::*;
     use crate::LockExt;
     use crate::store::Store;
+    use crate::store::rounds::Owed;
     use std::path::{Path, PathBuf};
 
     /// Two bots' page, and the one a held talk opened beside it.
@@ -1015,7 +1022,8 @@ mod tests {
         assert_eq!(fresh.lead, Some(lead), "asked again as it was");
 
         let told = question("told");
-        assert_eq!((told.state, told.answer.as_deref(), told.held), (State::Answered, Some("Green."), Access::Ask));
+        let held = Levels::of_others(Access::Ask);
+        assert_eq!((told.state, told.answer.as_deref(), told.held), (State::Answered, Some("Green."), held));
         assert!(!told.heard && store.kv_get("reply.relaying.told").is_none());
         assert!(question("reads").heard, "the turn it was in runs on");
 
@@ -1046,7 +1054,7 @@ mod tests {
         db.keep(&format!("conversation.ready.{}", fork_of(PAGE, "a")), &ready("Green.", true, &green));
         let store = db.opened();
         let round = store.open_round(PAGE).expect("read").expect("open");
-        assert!(round.side("b").said.is_empty() && round.side("b").owed.is_none());
+        assert!(round.side("b").said.is_empty() && round.side("b").owed.is_empty());
         let side = round.side("a");
         assert_eq!(side.said, [Said { topic: Some("Build".into()), ..words("Green.", Access::Auto, 3) }]);
         assert_eq!(side.reported, Some(Reported { title: "Export".into(), failed: true }), "the report it read");
@@ -1066,7 +1074,10 @@ mod tests {
         let round = store.open_round(PAGE).expect("read").expect("open");
         assert_eq!(round.side("a").said, [words("Green.", Access::Allow, 1), words("Blue.", Access::Auto, 1)]);
         let side = round.side("b");
-        assert_eq!(side.owed, Some(words("Built: 42.\n\nBo replied: 7.", Access::Auto, 1)));
+        assert_eq!(
+            side.owed,
+            [words("Built: 42.", Access::Allow, 1), words("Bo replied: 7.", Access::Auto, 1)].map(owed)
+        );
         assert_eq!(side.reported.map(|report| report.title).as_deref(), Some("Build"));
         assert_eq!(store.kv_prefix("conversation.ready."), [""; 0]);
     }
@@ -1087,7 +1098,7 @@ mod tests {
         assert_eq!((turn.why, turn.question.as_deref()), (Cause::Question, Some("asks")));
         let asks = store.question("asks").expect("read").expect("asked");
         assert!(asks.waits());
-        assert_eq!(asks.asked, Access::Auto, "its answer is read no freer than it was asked");
+        assert_eq!(asks.level(), Access::Auto, "its answer is read no freer than it was asked");
         let rows = store.history(HELD, i64::MAX, 20).expect("read");
         let levels: Vec<_> = rows.iter().map(|e| (e.id.as_str(), e.data[FIELD].as_str())).collect();
         assert_eq!(levels, [("free", None), ("asks", Some("auto"))], "each held as it was");
@@ -1113,6 +1124,11 @@ mod tests {
         Said::of(text.into(), level, hops).expect("words")
     }
 
+    /// `said` as a page's first round owes it a home.
+    fn owed(said: Said) -> Owed {
+        Owed { said, round: 1, asked_on: vec![] }
+    }
+
     /// What a side handed on in the turn it is still in goes home with the round, behind what it had ready before.
     #[test]
     fn a_draft_of_the_turn_that_runs_on_is_kept_behind_what_was_ready() {
@@ -1135,9 +1151,9 @@ mod tests {
     /// another page asked is that page's.
     #[test]
     fn a_chat_is_owed_the_answer_its_side_was_reading() {
-        for (more, owed) in [
-            (json!({"relaying": true}), Some(words("Bo replied: Green.", Access::Auto, 2))),
-            (json!({"relaying": true, "origin": PAGE}), None),
+        for (more, hears) in [
+            (json!({"relaying": true}), vec![owed(words("Bo replied: Green.", Access::Auto, 2))]),
+            (json!({"relaying": true, "origin": PAGE}), vec![]),
         ] {
             let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
             db.say("q", PAGE, ("agent", 1), &asked("q", "completed", &more));
@@ -1146,7 +1162,7 @@ mod tests {
             let row = "INSERT INTO durable(kind, key, version, value) VALUES('actor', ?1, 6, ?2)";
             db.run(row, [fork_of(PAGE, "a"), json!({ "side": side }).to_string()]);
             let store = db.opened();
-            assert_eq!(store.open_round(PAGE).expect("read").expect("open").side("a").owed, owed);
+            assert_eq!(store.open_round(PAGE).expect("read").expect("open").side("a").owed, hears);
         }
     }
 

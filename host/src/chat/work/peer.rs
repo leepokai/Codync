@@ -484,6 +484,7 @@ mod tests {
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::team::control::access::Scope;
     use crate::chat::team::control::clients;
+    use crate::store::rounds::Levels;
     use crate::store::{EntryKind, Lane, Limit, LimitKey};
 
     /// `b1` with three threads at work, one task done, one waiting, a thread the user started, one an app started at
@@ -834,7 +835,7 @@ mod tests {
             Ok(())
         })
         .expect("gone");
-        let yes = crate::chat::rounds::End::Answered { text: "yes".into(), held: Access::Allow, shown: false };
+        let yes = crate::chat::rounds::End::Answered { text: "yes".into(), held: Levels::default(), shown: false };
         assert!(crate::chat::rounds::end(&hub, &asked, &yes));
         let events = hub.analytics.take_events();
         let replied = events.iter().filter(|e| e["event"] == "run_replied");

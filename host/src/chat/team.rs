@@ -361,8 +361,7 @@ fn heard(hub: &Hub, question: &Question, asked: Option<(BotConfig, String)>, cam
         None => Hold::message(Access::Ask),
     };
     let (came, hold) = under_row(came, rules.joined(Hold::message(question.level())));
-    let mut levels = Levels::from(&question.page, rules.without_row());
-    levels.join(&Levels::of_others(question.others()));
+    let levels = Levels::from(&question.page, rules.without_row()).with(&question.others());
     (came, hold, levels.read_at(hold.without_row()))
 }
 
@@ -581,18 +580,18 @@ fn asked_from(hub: &Hub, turn: &str) -> (Option<String>, Option<String>) {
     (conversation::at(hub, turn).map(|page| page.id), hub.rounds.question_of(turn))
 }
 
-/// The level a request from `turn`'s running turn, on `source` or a thread of its (one `by` started), carries to
-/// `target`, which holds the round it joins: what that turn carries, and what holds an app's thread whatever the app's
-/// rules become (`work::level::kept_limit`), since the page reads those again at each turn. And this computer's own row
-/// for it. Refused where the app's rules, or for this computer's own its row (`access::local_level`), don't let it
-/// message that bot, or its agent can't be held to the level its fork would run at.
+/// What a request from `turn`'s running turn, on `source` or a thread of its (one `by` started), carries to `target`,
+/// which holds the round it joins: what that turn carries ([`conversation::carries`]), and what holds an app's thread
+/// whatever the app's rules become (`work::level::kept_limit`), since the page reads those again at each turn. And this
+/// computer's own row for it. Refused where the app's rules, or for this computer's own its row (`access::local_level`),
+/// don't let it message that bot, or its agent can't be held to the level its fork would run at.
 fn request_level(
     hub: &Hub,
     source: &BotConfig,
     turn: &str,
     target: &BotConfig,
     by: Option<&StartedBy>,
-) -> Result<(Access, Access)> {
+) -> Result<(Levels, Access)> {
     let row = msg_level::own_row(hub, &[by]);
     if !row.sends() {
         bail!(
@@ -608,13 +607,14 @@ fn request_level(
         bail!("this computer's access rules don't let this thread's app message {}", target.name);
     }
     let kept = by.map_or(access::Level::Allow, |by| msg_level::kept_limit(hub, source, by, turn));
-    let level = access::stricter(kept.ceiling(), hub.ceilings.carried(turn));
+    let levels = conversation::carries(hub, turn).with(&Levels::of_others(kept.ceiling()));
+    let level = levels.strictest();
     let held = access::stricter(access::stricter(level, row.ceiling()), domain.access());
     if !hub.ceilings.can_hold(&hub.store, target, held) {
         refused(access::Level::of(level), "cant_hold");
         bail!("{}'s agent has no mode careful enough to handle this request: nothing was sent", target.name);
     }
-    Ok((level, row.ceiling()))
+    Ok((levels, row.ceiling()))
 }
 
 /// Sends `source`'s `message` to this computer's bot `to`, as a request in their conversation.
@@ -636,7 +636,8 @@ fn ask_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &s
     let target = recipient_bot(hub, to)?;
     // An outside app's thread asks in the app's own conversation with that bot: its words stay out of the two bots'.
     let app = by.as_ref().map(|by| assistant::party(hub, by)).transpose()?;
-    let (level, row) = request_level(hub, source, turn, &target, by.as_ref())?;
+    let (levels, row) = request_level(hub, source, turn, &target, by.as_ref())?;
+    let level = access::Level::of(levels.strictest());
     // A reply held by the row is read by the sender's fork, on the same agent.
     if asker.is_none() && !hub.ceilings.can_hold(&hub.store, source, row) {
         bail!(
@@ -682,12 +683,12 @@ fn ask_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &s
             place: place.as_deref(),
             serves,
             hops: hops(hub, source, turn, Some(&target))?,
-            level,
+            levels,
             letter: None,
             cap: cap(source),
         },
     )?;
-    msg_level::record_cross_domain(hub, by.as_ref(), None, msg_level::VIA_BOT, access::Level::of(level), "sent");
+    msg_level::record_cross_domain(hub, by.as_ref(), None, msg_level::VIA_BOT, level, "sent");
     Ok(json!({
         "requestId": id, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. The reply comes back to you as a new turn where you asked: don't wait or poll for it.",
@@ -728,7 +729,7 @@ pub(crate) fn query_thread(hub: &Arc<Hub>, caller: &str, target: &BotConfig, tex
             place: Some(place.as_deref().unwrap_or(&page.id)),
             serves,
             hops: hops(hub, &owner, caller, None)?,
-            level: Access::Allow,
+            levels: Levels::default(),
             waiter: None,
             letter: None,
             cap: cap(&owner),
@@ -777,7 +778,7 @@ pub fn tell_thread(hub: &Arc<Hub>, from: &BotConfig, to: &BotConfig, told: Threa
             place: None,
             serves: None,
             hops,
-            level: told.level,
+            levels: Levels::of_others(told.level),
             waiter: Some(from.id.clone()),
             letter: None,
             cap: None,

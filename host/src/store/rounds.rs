@@ -106,11 +106,11 @@ pub struct SideState {
     /// What it handed its home, each time it did: the home hears all of it once the round is over.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub said: Vec<Said>,
-    /// What its home is owed if it hands on nothing: a report's own words, or the answer to what the home asked and to
-    /// what its fork asked on for it ([`ForHome`]). Not what somebody else asked for, which goes to them. In a round that
-    /// is over: what waits for such an answer still, which the next round takes along.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub owed: Option<Said>,
+    /// What its home is owed if it hands on nothing: reports' own words, and the answers to what the home asked and to
+    /// what its fork asked on for it ([`ForHome`]), by the turn that read them. Not what somebody else asked for, which
+    /// goes to them. In a round that is over: what waits for such an answer still, which the next round takes along.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub owed: Vec<Owed>,
     /// The newest report it read there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reported: Option<Reported>,
@@ -124,16 +124,53 @@ pub struct SideState {
 }
 
 impl SideState {
-    /// What its home hears of the round: all its fork handed on, else what the home is owed.
-    pub fn for_home(&self) -> Option<Said> {
-        let said = self.said.iter().cloned().fold(None, |before, next| Some(next.after(before)));
-        said.or_else(|| self.owed.clone())
+    /// What its home hears as round `n` ends, and is owed nothing of from then on: what earlier rounds left it owed, and
+    /// all its fork handed on in this one, which stands for what this one owes it, else that. What waits for the answer
+    /// to one of the questions that are `open` stays, unless the fork's own words stand for it.
+    pub fn goes_home(&mut self, n: i64, open: &[Question]) -> Option<Said> {
+        let by_fork = !self.said.is_empty();
+        let waits = |owed: &Owed| owed.asked_on.iter().any(|id| open.iter().any(|q| q.id == *id));
+        let goes: Vec<Owed> = self.owed.extract_if(.., |owed| by_fork && owed.round == n || !waits(owed)).collect();
+        let owed = goes.into_iter().filter(|owed| !(by_fork && owed.round == n)).map(|owed| owed.said);
+        owed.chain(self.said.iter().cloned()).fold(None, |before, next| Some(next.after(before)))
     }
 
-    /// Whether its home is owed an answer, which may wait for what its fork asks on about it. A report never waits.
-    pub fn owes_answer(&self) -> bool {
-        self.owed.is_some() && self.reported.is_none()
+    /// Whether its home is owed an answer read in round `n`, which waits for what its fork asks on about it
+    /// ([`Self::asks_on`]). A report never waits.
+    pub fn owes_answer(&self, n: i64) -> bool {
+        self.reported.is_none() && self.owed.iter().any(|owed| owed.round == n)
     }
+
+    /// Its home is owed `said`, which a turn in round `n` read as the answers to `questions`, with what waited for these.
+    pub fn owe(&mut self, n: i64, questions: &[String], said: Said) {
+        let mut owed = Owed { said, round: n, asked_on: Vec::new() };
+        let mut before = None;
+        for waited in self.owed.extract_if(.., |owed| owed.asked_on.iter().any(|id| questions.contains(id))) {
+            owed.asked_on.extend(waited.asked_on.into_iter().filter(|id| !questions.contains(id)));
+            before = Some(waited.said.after(before));
+        }
+        owed.said = owed.said.after(before);
+        self.owed.push(owed);
+    }
+
+    /// Its fork asked `question` on about the last answer it read for its home in round `n`.
+    pub fn asks_on(&mut self, n: i64, question: &str) {
+        if let Some(owed) = self.owed.iter_mut().rev().find(|owed| owed.round == n) {
+            owed.asked_on.push(question.to_owned());
+        }
+    }
+}
+
+/// What a side's home is owed of one turn of its fork.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Owed {
+    pub said: Said,
+    /// The round it was read in.
+    pub round: i64,
+    /// What its fork asked on about it: the home hears both at once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked_on: Vec<String>,
 }
 
 /// A report as a side read it: what its home hears goes by that task's name, and says when it didn't finish.
@@ -269,9 +306,9 @@ pub struct Question {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead: Option<Lead>,
     pub back: Back,
-    /// The level its words carry: whatever becomes of it is read at that at least.
+    /// What its words carry, by whose they are: whatever becomes of it is read at that at least.
     #[serde(default)]
-    pub asked: Access,
+    pub asked: Levels,
     /// The chain's handoffs so far.
     pub hops: u8,
     /// Its capsules, in its sides' chats and threads.
@@ -291,7 +328,7 @@ pub struct Question {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
     #[serde(default)]
-    pub held: Access,
+    pub held: Levels,
     /// Whoever asked heard how it ended, or won't: the user stopped the talk it was asked in.
     #[serde(default)]
     pub heard: bool,
@@ -452,14 +489,14 @@ pub struct UnderWay {
     /// What its recipient said last, and what holds that beside the question's own words ([`Question::held`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
-    pub held: Access,
+    pub held: Levels,
     /// Whoever asked knows that it is under way.
     pub told: bool,
 }
 
 impl UnderWay {
-    /// Its recipient said `text`, which others' words hold to `held`.
-    pub fn say(&mut self, text: String, held: Access) {
+    /// Its recipient said `text`, which others' words hold as `held` says.
+    pub fn say(&mut self, text: String, held: Levels) {
         (self.said, self.held) = (Some(text), held);
     }
 }
@@ -505,13 +542,14 @@ impl Question {
     }
 
     /// What others than whoever asked had said on the way to what came of it so far.
-    pub fn others(&self) -> Access {
-        if self.waits() { self.under_way.as_ref().map_or(Access::Allow, |so_far| so_far.held) } else { self.held }
+    pub fn others(&self) -> Levels {
+        let so_far = || self.under_way.as_ref().map(|so_far| so_far.held.clone()).unwrap_or_default();
+        if self.waits() { so_far() } else { self.held.clone() }
     }
 
     /// The level what came of it so far is read at.
     pub fn level(&self) -> Access {
-        stricter(self.asked, self.others())
+        stricter(self.asked.strictest(), self.others().strictest())
     }
 
     /// Whether its answer is on its way back to the page it was asked from.
@@ -572,14 +610,14 @@ impl Round {
 
     /// Its sides whose homes are owed something still, with just that.
     fn owing(&self) -> BTreeMap<String, SideState> {
-        let owing = self.sides.iter().filter(|(_, state)| state.owed.is_some());
+        let owing = self.sides.iter().filter(|(_, state)| !state.owed.is_empty());
         let just = |state: &SideState| SideState { owed: state.owed.clone(), ..SideState::default() };
         owing.map(|(side, state)| (side.clone(), just(state))).collect()
     }
 
     /// Whether a home is owed something of it still.
     pub fn owes(&self) -> bool {
-        self.sides.values().any(|state| state.owed.is_some())
+        self.sides.values().any(|state| !state.owed.is_empty())
     }
 }
 
@@ -741,14 +779,14 @@ impl Change<'_> {
     }
 
     /// Something asked in round `n` of `round`'s page came back into `round`, with what held that round where it is
-    /// over: it was asked, and may be answered, in the words said there. `asked`: the level it was asked at, for a round
+    /// over: it was asked, and may be answered, in the words said there. `asked`: what its own words carried, for a round
     /// nothing is kept of.
-    pub fn came_back(&mut self, round: Round, n: i64, asked: Access) -> Result<Round> {
+    pub fn came_back(&mut self, round: Round, n: i64, asked: &Levels) -> Result<Round> {
         if n == round.n {
             return Ok(round);
         }
-        let held = self::round(self.tx, &round.page, n)?.map_or_else(|| Levels::of_others(asked), |then| then.levels);
-        self.hold(round, &held)
+        let then = self::round(self.tx, &round.page, n)?.map(|then| then.levels);
+        self.hold(round, then.as_ref().unwrap_or(asked))
     }
 
     pub fn save_round(&mut self, round: &Round) -> Result<()> {
@@ -914,14 +952,14 @@ mod tests {
                 via: Via::ToBot,
                 lead: None,
                 back: Back::Bot { bot: "asker".to_owned() },
-                asked: Access::Allow,
+                asked: Levels::default(),
                 hops: 1,
                 links: vec![],
                 waiter: None,
                 begun: false,
                 under_way: None,
                 answer: None,
-                held: Access::Allow,
+                held: Levels::default(),
                 heard: false,
                 letter: None,
                 asked_at: 0,
@@ -1031,5 +1069,29 @@ mod tests {
         store.db.locked().execute(broken, []).unwrap();
         let ids: Vec<String> = store.open_questions().unwrap().into_iter().map(|q| q.id).collect();
         assert_eq!(ids, ["good"]);
+    }
+
+    /// What a fork asked on about waits for the answer to that, and nothing else does. The fork's own words stand for all
+    /// it read in their round.
+    #[test]
+    fn a_home_is_owed_a_matter_until_all_of_it_is_there() {
+        let said = |text: &str| Said::of(text.into(), Access::Allow, 1).unwrap();
+        let hears = |side: &mut SideState, n, open: &[&str]| {
+            let open: Vec<_> = open.iter().map(|id| asked(id, "p", 1, "e", vec![])).collect();
+            side.goes_home(n, &open).map(|said| said.text)
+        };
+        let mut side = SideState::default();
+        side.owe(1, &["colour".into()], said("Red."));
+        side.asks_on(1, "which red");
+        side.owe(1, &["size".into()], said("Big."));
+        assert_eq!(hears(&mut side, 1, &["which red"]).as_deref(), Some("Big."));
+        side.said = vec![said("Ship it.")];
+        assert_eq!(hears(&mut side.clone(), 2, &["which red"]).as_deref(), Some("Ship it."));
+        assert_eq!(hears(&mut side.clone(), 2, &[]).as_deref(), Some("Red.\n\nShip it."), "no more of it comes");
+        side.owe(2, &["which red".into()], said("Crimson."));
+        assert_eq!(hears(&mut side.clone(), 2, &[]).as_deref(), Some("Ship it."), "its fork had read all of it");
+        side.said.clear();
+        assert_eq!(hears(&mut side, 2, &[]).as_deref(), Some("Red.\n\nCrimson."));
+        assert_eq!(hears(&mut side, 3, &[]), None, "once");
     }
 }

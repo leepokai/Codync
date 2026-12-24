@@ -1354,7 +1354,7 @@ async fn a_limit_an_app_set_holds_what_its_thread_asks_whatever_its_rule_is_now(
         f.hub.store.kv_set(access::KV, &rows.to_string()).unwrap();
         let by = StartedBy { limit, ..by.clone() };
         let (found, _) = request_level(&f.hub, &bot("a"), "thread-t", &bot("b"), Some(&by)).unwrap();
-        assert_eq!(found, level, "rule {rule}, limit {limit:?}");
+        assert_eq!(found, Levels::of_others(level), "rule {rule}, limit {limit:?}");
     }
     f.shutdown().await;
 }

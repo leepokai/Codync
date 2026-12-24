@@ -685,7 +685,7 @@ impl Actor {
                     let (lane, prompt, kind) = (turn.lane.clone(), turn.prompt.clone(), turn.asked.kind);
                     let carries = matches!(kind, TurnKind::Report | TurnKind::Exchange).then_some(turn.asked.hops);
                     let resumed = turn.page.as_ref().is_some_and(rounds::Turn::is_cut_off);
-                    // What it brings (a reply from a stricter side) or reads there (`group::raised`) holds the turn.
+                    // What it brings (a reply from a stricter side) or reads there (`group::held_at`) holds the turn.
                     self.active_group = Some(*turn);
                     self.hold_turn();
                     self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" });

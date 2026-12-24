@@ -69,10 +69,12 @@ impl Actor {
                 let _ = reply.send(self.recall(&entry_id, ask));
             }
             Cmd::Group(turn) => {
-                // The room asks again: this turn answers for any still waiting there. A page's turns are each for
-                // something of their own (`chat::rounds`).
-                if turn.page.is_none() {
-                    self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane == turn.lane));
+                // The room asks again: this turn, which shows all of it, answers for one still waiting there. Any other
+                // is for something of its own: a report, a follow-up, a mention, or what a page's turn is for
+                // (`chat::rounds`).
+                let room = |turn: &GroupTurn| turn.page.is_none() && turn.asked.kind == TurnKind::Room;
+                if room(&turn) {
+                    self.queue.retain(|q| !matches!(q, Queued::Group(g) if room(g) && g.lane == turn.lane));
                 }
                 self.enqueue(Queued::Group(turn), done_tx).await;
             }

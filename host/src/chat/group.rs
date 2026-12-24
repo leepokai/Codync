@@ -105,7 +105,7 @@ pub struct GroupTurn {
     pub prompt: String,
     /// The newest message `prompt` shows (its `seq`): a reaction goes on what the member saw.
     pub shown: i64,
-    /// The room turn that asked; a member skips it once a newer one started (see [`Rooms::current`]).
+    /// The room turn that asked: a member skips it once the user wrote there again or pressed Stop ([`Rooms::current`]).
     pub epoch: u64,
     /// The group chat's session is new: the prompt shows the room's recent lines, not only those since it spoke.
     pub fresh: bool,

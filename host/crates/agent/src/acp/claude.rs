@@ -108,9 +108,15 @@ pub fn own_turns_meta() -> Value {
     json!({"codync": {"ownTurns": true}})
 }
 
-/// Whether an `initialize` answer says the agent reports its background work ([`background_tasks_meta`]).
-pub(super) fn reports_tasks(init: &Value) -> bool {
-    init["_meta"]["jetbrains"]["air"]["capabilities"].as_array().is_some_and(|c| c.iter().any(|c| c == "asyncTasks"))
+/// Whether an `initialize` answer says the agent reports its background work, or a client's `clientCapabilities` ask
+/// it to ([`background_tasks_meta`], the same in both).
+pub(crate) fn reports_tasks(says: &Value) -> bool {
+    says["_meta"]["jetbrains"]["air"]["capabilities"].as_array().is_some_and(|c| c.iter().any(|c| c == "asyncTasks"))
+}
+
+/// Whether a client's `clientCapabilities` ask for [`own_turns_meta`].
+pub(crate) fn asks_own_turns(capabilities: &Value) -> bool {
+    capabilities["_meta"]["codync"]["ownTurns"] == true
 }
 
 #[cfg(test)]

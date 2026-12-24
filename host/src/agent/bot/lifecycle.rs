@@ -44,7 +44,7 @@ fn fixed_idle() -> Duration {
     test_idle().unwrap_or(IDLE)
 }
 
-fn check_every() -> Duration {
+pub(super) fn check_every() -> Duration {
     test_idle().map_or(CHECK_EVERY, |_| Duration::from_secs(1))
 }
 
@@ -285,7 +285,9 @@ impl Actor {
         let idle = (reason == Retired::Idle).then(|| self.idle_stop());
         let waited = idle.map(|stop| stop.after.as_secs() / 60);
         tracing::info!(bot = %self.cfg.id, ?reason, idle_minutes = ?waited, "stopping the agent");
-        crate::analytics::agent_retired(&self.hub, &self.cfg.backend, reason, idle);
+        // A server it left running keeps it (`release_idle`): any that ends with it here is a bug.
+        let servers = if idle.is_some() { self.hub.dev_servers.agent_serving_commands(&self.cfg.id).await } else { 0 };
+        crate::analytics::agent_retired(&self.hub, &self.cfg.backend, reason, idle.map(|stop| (stop, servers)));
         self.kill_agent().await;
     }
 

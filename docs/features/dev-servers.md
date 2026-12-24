@@ -159,8 +159,9 @@ program name (its harness's `bins` and its command's first word, unless that's a
 socket are one server (a pre-fork server), whose Stop ends them all. A Stop reads the agent's tree again and ends only what
 is still in it, since a pid from the last scan can be reused; when the tree can't be read it fails and the row stays. These
 show with `managed: false`, marked as stopping with the bot, and offer only open, copy and stop: they can't leave the
-agent's tree. `background_work` still keeps their agent running. The `dev_server_detected` event measures how often this
-happens.
+agent's tree. They still keep their agent running: `background_work` sees them, or on Windows, for one Codex left, [its
+adapter reports it](../architecture/native-adapters.md#commands-codex-leaves-running). The `dev_server_detected` event
+measures how often this happens; an idle stop that ended one all the same shows as `agent_retired` with `servers`.
 
 ## Tests
 

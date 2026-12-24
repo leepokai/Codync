@@ -500,14 +500,15 @@ its task: its last message is a progress line ("started the review, waiting for 
 ending the thread would stop its agent and what runs inside it (#634). The task prompt already says not to; the host
 also checks, as a fact, never from the message's wording (`Actor::left_running`, `agent/bot/background_work.rs`):
 
-- what the agent itself [reports running in the background](#background-work-its-agent-reports) (Claude's adapter):
-  then nothing else is checked, since the agent says when that work ends;
+- what the agent itself [reports running in the background](#background-work-its-agent-reports) (Claude's adapter,
+  [Codex's on Windows](../architecture/native-adapters.md#commands-codex-leaves-running)): then nothing else is checked,
+  since the agent says when that work ends;
 - otherwise, a process the agent runs detached, in a session of its own (`background_work`), that wasn't there when the task's
   round began (`Actor::detached_before`, noted as its first turn starts and kept while the task goes on with what a
   turn left running), where nothing listens: a server left listening is meant to stay and shows among the bot's
   [dev servers](dev-servers.md). A session that only runs Codync's MCP servers, behind a helper process the agent
   started them with (Freehand), is the agent's own and doesn't count (`wraps_codyncs_server`). Unsure counts as
-  nothing, so no task waits on a guess; Windows can't tell (no sessions there), so it never waits on a process.
+  nothing, so no task waits on a guess; Windows can't tell (no sessions there).
 
 Either way the task stays working (`Outcome::Waiting`, `work::finished`) in the [`background` phase](#phases-and-whose-move-it-is):
 its last message is kept as progress (`Task::progress`), no report goes out, and the agent and its session stay as
@@ -1676,7 +1677,7 @@ report turn may hang.
 - A turn that ended with a message of the user's still waiting reports nothing of its own: its last message stays
   in the transcript, and the report is the last turn's.
 - No subagent rows. A workflow shows its name and its latest activity, not its phases and agents.
-- Background work an agent reports needs Claude's adapter (`async_task_*`); other agents' background work is only
+- Background work an agent reports needs Claude's adapter (`async_task_*`), or Codex's on Windows; other agents' is only
   what [background work left running](#background-work-left-running) sees. OpenCode's background subagents run inside
   its engine (`opencode serve`), which that check counts as the agent's own (#515), so a task never waits on them:
   only the prompts (`task_prompt`, `request_prompt`) ask the thread to wait for them, and a result it tries to send
@@ -1694,7 +1695,7 @@ report turn may hang.
   detached into a session of its own (a server from its shell) isn't reached and keeps running; one left listening
   shows among the bot's [dev servers](dev-servers.md). Only some of that holds its task when the turn ends
   ([background work left running](#background-work-left-running)): a background shell a harness keeps in its own
-  session, another adapter's in-process background work, and on Windows any process aren't seen, so a held turn,
+  session, another adapter's in-process background work, and on Windows any other process aren't seen, so a held turn,
   or one a waiting message took first, that ends again while it runs is done, not failed. A detached
   process meant to stay that doesn't listen (a watcher, a daemon) holds its task once, then fails it.
 - A thread ends as soon as its task does when nothing waits to follow it, so `after` is for work that is still

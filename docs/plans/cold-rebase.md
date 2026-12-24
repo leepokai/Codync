@@ -135,8 +135,9 @@ The existing hold set, and a compaction of the agent's own:
   `restart_when_free` already does; a large context is then
   [compacted beside it](../features/context-and-memory/compact-beside-work.md)). On Windows, which has no sessions, the job's processes are judged by what they
   are: the process Codync started and the agent its `cmd.exe` runs never count, anything else that starts nothing
-  does (a dev server, alive or orphaned), so the rebase never stops a user's dev server (#1343). An agent behind a
-  launcher of its own (`cmd` → `node` → `codex.exe`) whose MCP servers have all gone still counts as busy and waits
+  does (a dev server, alive or orphaned), so the rebase never stops a user's dev server (#1343). What Codex runs under
+  Codync's adapter, that [reports](../architecture/native-adapters.md#commands-codex-leaves-running). An agent behind a
+  launcher of its own (an npm shim) whose MCP servers have all gone still counts as busy and waits
   until it starts again;
 - none of the bot's threads working (`work` tasks in `working` or `needsYou`). Their sessions
   are their own; a rebuilt chat would describe them anew while they still report into the old picture.

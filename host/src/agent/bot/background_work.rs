@@ -289,7 +289,8 @@ impl Actor {
             return;
         }
         let since = self.hub.runtime(&self.cfg.id).background.iter().find(|t| t.id == DETACHED).map(|t| t.started_at);
-        let Some(since) = since.filter(|_| self.detached_checked.elapsed() >= DETACHED_EVERY) else { return };
+        let every = DETACHED_EVERY.min(super::lifecycle::check_every());
+        let Some(since) = since.filter(|_| self.detached_checked.elapsed() >= every) else { return };
         self.detached_checked = Instant::now();
         let gave_up = now_ms() - since >= DETACHED_MAX;
         if gave_up {
@@ -309,7 +310,8 @@ impl Actor {
     }
 }
 
-/// How often what a thread left running detached is looked for: a process listing each time.
+/// How often what a thread left running detached is looked for: a process listing each time. As often as an idle agent
+/// is looked at where a test has that sooner.
 const DETACHED_EVERY: Duration = Duration::from_secs(15);
 /// How long a thread's task waits on what its turn left running detached before it is asked for its report anyway.
 const DETACHED_MAX: i64 = 4 * 60 * 60 * 1000;
@@ -342,6 +344,8 @@ pub(super) async fn background_work(acp: &Acp) -> bool {
 /// program name, and whatever those servers start; `leader`: the process Codync started, [`started_it`]). Anything
 /// else that starts nothing further counts: a dev server from its shell tool, but also an MCP server from the user's
 /// own config, a shell the agent keeps open, and an agent behind a launcher (an npm shim) once its servers have gone.
+/// What Claude Code and Codex start runs under the host's own program too, their adapter, and is told from those
+/// servers by the adapter alone, which reports it (`background_tasks`): only what lost its parent counts here.
 // ponytail: those last three keep their agent as before; tell them from a dev server by the agent's config if it
 // matters.
 #[cfg(any(windows, test))]
@@ -714,6 +718,19 @@ mod tests {
         let mut connector = agent.clone();
         connector.extend([process(10, 5, "cmd.exe"), process(11, 10, "node.exe")]);
         assert!(!runs_something_else(&connector, own, leader));
+
+        // Codex behind Codync's adapter, which reports what Codex runs: only what lost its parent counts here.
+        let mut adapted = vec![
+            process(1, 900, "cmd.exe"),
+            process(2, 1, "codync-host.exe"),
+            process(3, 2, "codex.exe"),
+            process(4, 3, "codync-host.exe"),
+            process(5, 3, "pwsh.exe"),
+            process(6, 5, "node.exe"),
+        ];
+        assert!(!runs_something_else(&adapted, own, leader));
+        adapted.push(process(7, 777, "node.exe"));
+        assert!(runs_something_else(&adapted, own, leader));
 
         // Pid links that loop (a reused pid) end the walk.
         let looped = [process(1, 2, "a.exe"), process(2, 1, "b.exe"), process(3, 1, "c.exe")];

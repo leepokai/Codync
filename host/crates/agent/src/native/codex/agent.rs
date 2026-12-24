@@ -2,11 +2,13 @@
 //! ([`Session`]), and this answers the client's ACP requests by session id.
 
 use super::session::{Session, Start};
+use crate::acp::claude::{asks_own_turns, background_tasks_meta, reports_tasks};
 use crate::native::serve::{self, Agent, Client, INVALID_PARAMS, RpcError};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Mutex;
 
 /// The name it answers `initialize` with.
@@ -16,11 +18,20 @@ pub const NAME: &str = "codync-codex";
 pub struct CodexAgent {
     bin: PathBuf,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
+    /// Whether a client that asks hears which commands Codex's turns leave running: on Windows alone, where it can't
+    /// tell by itself. Elsewhere each runs in a session of its own, which the client finds.
+    can_tell: bool,
+    /// The client asked, in `initialize`.
+    tells: AtomicBool,
 }
 
 impl CodexAgent {
     pub fn new(bin: PathBuf) -> Arc<Self> {
-        Arc::new(Self { bin, sessions: Mutex::default() })
+        Self::telling(bin, cfg!(windows))
+    }
+
+    fn telling(bin: PathBuf, can_tell: bool) -> Arc<Self> {
+        Arc::new(Self { bin, sessions: Mutex::default(), can_tell, tells: AtomicBool::new(false) })
     }
 
     /// Ends every session's process, once the client has gone away.
@@ -52,7 +63,8 @@ impl CodexAgent {
         {
             old.stop().await;
         }
-        let session = Session::start(client, &self.bin, start, params, history).await?;
+        let tells = self.tells.load(Ordering::Acquire);
+        let session = Session::start(client, &self.bin, start, params, history, tells).await?;
         let fields = session.fields().await;
         // Another open of the same thread that finished first loses its process.
         if let Some(raced) = self.sessions.lock().await.insert(session.id.clone(), session) {
@@ -64,8 +76,11 @@ impl CodexAgent {
     async fn answer(&self, client: Arc<Client>, method: &str, params: Value) -> Result<Value, RpcError> {
         match method {
             "initialize" => {
+                let asked = &params["clientCapabilities"];
+                let tells = self.can_tell && (reports_tasks(asked) || asks_own_turns(asked));
+                self.tells.store(tells, Ordering::Release);
                 tokio::spawn(report_login(client, self.bin.clone()));
-                Ok(initialize())
+                Ok(initialize(tells && reports_tasks(asked)))
             }
             "session/new" => self.open(client, Start::New, &params, false).await,
             "session/load" => self.open(client, Start::Resume(session_id(&params)?), &params, true).await,
@@ -87,7 +102,7 @@ impl CodexAgent {
                     if params["cwd"].is_null() {
                         params["cwd"] = std::env::temp_dir().to_string_lossy().into_owned().into();
                     }
-                    Session::start(client, &self.bin, Start::Resume(id), &params, false).await?
+                    Session::start(client, &self.bin, Start::Resume(id), &params, false, false).await?
                 };
                 let archived = session.archive().await;
                 session.stop().await;
@@ -145,9 +160,10 @@ fn session_id(params: &Value) -> Result<&str, RpcError> {
 }
 
 /// What the adapter offers: sessions that load (with their history), resume, fork, close and delete; images;
-/// `_session/steering`; and its login, reported on `_auth/status_update`.
-fn initialize() -> Value {
-    json!({
+/// `_session/steering`; its login, reported on `_auth/status_update`; and the commands its turns leave running
+/// (`async_task_*`, as Claude Code's adapter reports them), when the client asked for them (`tasks`).
+fn initialize(tasks: bool) -> Value {
+    let mut answer = json!({
         "protocolVersion": 1,
         "agentCapabilities": {
             "loadSession": true,
@@ -159,7 +175,11 @@ fn initialize() -> Value {
         "agentInfo": {"name": NAME, "title": "Codex", "version": env!("CARGO_PKG_VERSION")},
         "authMethods": [],
         "_meta": {"steering": {"supported": true}},
-    })
+    });
+    if tasks {
+        answer["_meta"]["jetbrains"] = background_tasks_meta()["jetbrains"].take();
+    }
+    answer
 }
 
 /// Sends how Codex is signed in as `_auth/status_update`; nothing when it can't tell.
@@ -171,11 +191,138 @@ async fn report_login(client: Arc<Client>, bin: PathBuf) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::acp::claude::own_turns_meta;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, duplex};
+
+    /// What drives the adapter, on a stand-in for Codex whose shell keeps its commands running (`codex_shell.py`), in
+    /// a folder of its own.
+    struct Host {
+        to: DuplexStream,
+        from: Lines<BufReader<DuplexStream>>,
+        folder: PathBuf,
+        /// What the adapter said it can do.
+        offers: Value,
+        /// The updates since the last answer.
+        updates: Vec<Value>,
+    }
+
+    impl Drop for Host {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    impl Host {
+        /// A session of an adapter that `can_tell`, asked for what `asks` says.
+        async fn open(can_tell: bool, asks: Value) -> Self {
+            let folder = std::env::temp_dir().join(format!("codync-codex-shell-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&folder).unwrap();
+            let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex_shell.py");
+            let agent = CodexAgent::telling(crate::shell::python_bin(&script, &folder), can_tell);
+            let ((to, input), (output, from)) = (duplex(1 << 16), duplex(1 << 16));
+            tokio::spawn(serve::serve(agent, input, output));
+            let from = BufReader::new(from).lines();
+            let mut host = Self { to, from, folder, offers: Value::Null, updates: Vec::new() };
+            host.offers = host.call("initialize", json!({"clientCapabilities": {"_meta": asks}})).await;
+            host.call("session/new", json!({"cwd": host.folder, "mcpServers": []})).await;
+            host
+        }
+
+        async fn write(&mut self, message: Value) {
+            self.to.write_all(format!("{message}\n").as_bytes()).await.unwrap();
+        }
+
+        /// The next line that is `wanted`, keeping the updates before it.
+        async fn until(&mut self, wanted: impl Fn(&Value) -> bool) -> Value {
+            loop {
+                let line = self.from.next_line().await.unwrap().expect("the adapter still speaks");
+                let line: Value = serde_json::from_str(&line).unwrap();
+                if line["method"] == "session/update" {
+                    self.updates.push(line["params"]["update"].clone());
+                }
+                if wanted(&line) {
+                    return line;
+                }
+            }
+        }
+
+        async fn call(&mut self, method: &str, params: Value) -> Value {
+            self.write(json!({"id": method, "method": method, "params": params})).await;
+            self.until(|line| line["id"] == method).await["result"].take()
+        }
+
+        async fn prompt(&mut self, text: &str) -> Value {
+            self.call("session/prompt", saying(text)).await
+        }
+
+        /// What the client heard of background tasks since it last asked, each as its id and what became of it.
+        fn told(&mut self) -> Vec<String> {
+            let updates = std::mem::take(&mut self.updates);
+            let of_task = |update: &Value| {
+                let id = update["asyncTaskId"].as_str()?;
+                Some(format!("{id} {}", update["state"].as_str().unwrap_or("runs")))
+            };
+            updates.iter().filter_map(of_task).collect()
+        }
+
+        /// What it hears by the end of a turn that does what `text` says.
+        async fn turn(&mut self, text: &str) -> Vec<String> {
+            self.prompt(text).await;
+            self.told()
+        }
+    }
+
+    /// What `session/prompt` takes to say `text`.
+    fn saying(text: &str) -> Value {
+        json!({"sessionId": "t1", "prompt": [{"type": "text", "text": text}]})
+    }
 
     #[test]
     fn codync_reads_it_as_codex_with_steering_fork_and_delete() {
-        let caps = crate::acp::Capabilities::from_initialize(&initialize());
+        let caps = crate::acp::Capabilities::from_initialize(&initialize(false));
         assert_eq!(caps.adapter, crate::acp::Adapter::Codex);
         assert!(caps.steering && caps.fork && caps.delete && caps.load && caps.resume && caps.close);
+        assert!(!caps.tasks);
+    }
+
+    #[tokio::test]
+    async fn a_client_that_asks_hears_which_commands_a_turn_leaves_running() {
+        for (asks, waits) in [(background_tasks_meta(), true), (own_turns_meta(), false)] {
+            let mut host = Host::open(true, asks).await;
+            let caps = crate::acp::Capabilities::from_initialize(&host.offers);
+            assert_eq!(caps.tasks, waits, "a thread's task waits on them, a chat doesn't");
+            assert_eq!(host.turn("start build\nstart server\nfinish build").await, ["server runs"]);
+            assert_eq!(host.turn("start watch").await, ["watch runs"], "each is told once");
+            assert_eq!(host.turn("finish server").await, ["server completed"]);
+            assert_eq!(host.turn("quit").await, ["watch lost"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn stopping_a_turn_ends_the_commands_it_started_alone() {
+        let mut host = Host::open(true, own_turns_meta()).await;
+        host.turn("start server").await;
+        host.write(json!({"id": "stopped", "method": "session/prompt", "params": saying("start build\nhang")})).await;
+        host.until(|line| line["params"]["update"]["toolCallId"] == "build").await;
+        host.write(json!({"method": "session/cancel", "params": {"sessionId": "t1"}})).await;
+        let answer = host.until(|line| line["id"] == "stopped").await;
+        assert_eq!(answer["result"]["stopReason"], "cancelled");
+        // Updates come in order: with this turn's answer, all of the stopped one's have come too.
+        host.prompt("finish server").await;
+        let ended = |update: &Value| update["toolCallId"] == "build" && update["status"] == "failed";
+        assert!(host.updates.iter().any(ended), "the stopped turn's command ended");
+        assert_eq!(host.told(), ["server completed"], "nothing of it runs on, and an earlier turn's command did");
+    }
+
+    #[tokio::test]
+    async fn a_client_that_cant_be_told_hears_nothing_and_its_turns_end_as_before() {
+        for (can_tell, asks, codex) in
+            [(false, background_tasks_meta(), ""), (true, json!({}), ""), (true, background_tasks_meta(), "forget\n")]
+        {
+            let mut host = Host::open(can_tell, asks).await;
+            let answer = host.prompt(&format!("{codex}start server")).await;
+            assert_eq!(answer["stopReason"], "end_turn");
+            assert_eq!(host.told(), [] as [String; 0]);
+        }
     }
 }

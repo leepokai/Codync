@@ -1,6 +1,8 @@
 // What a scenario drives one agent's host with (`t` in scenarios.mjs): bots, messages sent and stopped, permission
 // cards answered, and the transcript and bot state read back.
 
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { textOf } from "./model.mjs";
 
 // sleep-ok: the interval of the deadline polls below and in check.mjs, and the one window `stop-queued` checks nothing runs in.
@@ -15,13 +17,15 @@ export const STOP_LIMIT_SECONDS = 8;
 /** Throws unless the turn `answer` ended as it should, saying the notices of `entries`. */
 export function completed(answer, entries = []) {
   if (answer.status === "completed") return;
-  const notices = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? JSON.stringify(e.data));
+  // `send --json` has the turn's own notices, which say why it failed where the caller read no entries.
+  const notices = entries.length ? entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? JSON.stringify(e.data)) : (answer.notices ?? []);
   throw new Error(`the turn ended ${answer.status} (${answer.stopReason}): ${answer.reply || answer.error || ""} ${notices.join(" / ")}`);
 }
 
 /** The tools for `backend`'s host: `request` calls it (path, fetch init), `send` runs `codync-host send` on it (args,
- * callback), `asked` holds the mark, model and text (`raw`) of every request the mock, on `url`, saw. */
-export function driver({ request, send, asked, backend, mode, home, url, model }) {
+ * callback), `asked` holds the mark, model and text (`raw`) of every request the mock, on `url`, saw, and `data` is the
+ * host's own folder. */
+export function driver({ request, send, asked, backend, mode, home, data, url, model }) {
   const api = async (method, body = {}) => {
     const response = await request(`/api/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const text = await response.text();
@@ -131,6 +135,19 @@ export function driver({ request, send, asked, backend, mode, home, url, model }
       if (seconds > STOP_LIMIT_SECONDS) throw new Error(`the stopped turn took ${seconds.toFixed(1)} s to end (the host's kill, not the agent)`);
       await t.idle(botId);
       return `stopped in ${seconds.toFixed(1)} s`;
+    },
+    /** The bot's chat as if its user had left it `minutes` ago, which *Compact while idle* goes by: moved back in the
+     * record the running host keeps in its store. */
+    leftAlone(botId, minutes) {
+      const store = new DatabaseSync(path.join(data, "codync.db"), { timeout: 10_000 });
+      try {
+        const { changes } = store
+          .prepare("UPDATE kv SET v = json_set(v, '$.lastTurn', CAST(? AS INTEGER)) WHERE k LIKE ?")
+          .run(Date.now() - minutes * 60_000, `compaction.${botId}.%`);
+        if (!changes) throw new Error("the host keeps no record of the chat's conversation");
+      } finally {
+        store.close();
+      }
     },
     /** The next turn after a stop gets its answer. */
     async nextTurn(botId) {

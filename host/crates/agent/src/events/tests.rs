@@ -71,13 +71,23 @@ fn usage_carries_claudes_rate_limit() {
 #[test]
 fn a_compaction_says_when_it_is_done_and_its_summary() {
     let going = event(json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "in_progress"}));
-    assert_eq!(going, Event::Compaction(Compaction { id: "c1".into(), done: false, summary: None }));
+    assert_eq!(
+        going,
+        Event::Compaction(Compaction { id: "c1".into(), state: CompactionState::Running, summary: None })
+    );
     let done = event(json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed",
         "summary": [{"type": "text", "text": "the gist"}]}));
-    assert_eq!(done, Event::Compaction(Compaction { id: "c1".into(), done: true, summary: Some("the gist".into()) }));
+    assert_eq!(
+        done,
+        Event::Compaction(Compaction {
+            id: "c1".into(),
+            state: CompactionState::Done,
+            summary: Some("the gist".into())
+        })
+    );
     let blank = event(json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed",
         "summary": {"type": "text", "text": " "}}));
-    assert_eq!(blank, Event::Compaction(Compaction { id: "c1".into(), done: true, summary: None }));
+    assert_eq!(blank, Event::Compaction(Compaction { id: "c1".into(), state: CompactionState::Done, summary: None }));
 }
 
 #[test]

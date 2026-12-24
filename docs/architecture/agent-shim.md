@@ -182,7 +182,8 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
 - **An idle agent** (no turn runs) is left the same way, in the bot's own session, when nothing waits on this process:
   no group turn or workflow step, network rule's ceiling over the work it goes on with
   (`ceiling`: the ceiling lives in memory, so the next host would answer its requests under the bot's own mode),
-  compaction, steer, turn of the agent's own, unanswered stop (`cancel`), session still opening (`opening`), and no
+  compaction (one [beside its work](../features/context-and-memory/compact-beside-work.md) goes on), steer, turn of the
+  agent's own, unanswered stop (`cancel`), session still opening (`opening`), and no
   restart it is due for (`restart_before_turn` / `restart_after_turn`, or a spent session). Its record has no prompt or turn. A thread's idle agent is
   left whenever its task still works (`work::works_on`), else `no_task`: whatever it still runs in the background
   (reported in `runtime.background`, a command beside a server it left listening too, or detached), or nothing, its
@@ -190,8 +191,8 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   task (`waits_on_background`, which lets a server alone end it) doesn't decide this: on 2026-12-03 a thread whose list
   held a command beside a dev server after its workflow dropped off it stopped with the host there, and its task failed
   as cut off. The next host starts that thread's actor for it (`work::pick_up`), and no other idle thread.
-- The record carries what the agent reported running in the background (`runtime.background`), so the next host shows
-  it and a thread's task still waits on it.
+- The record carries what the agent reported running in the background (`runtime.background`), so the next host keeps
+  the agent for it, and a thread shows it and its task still waits on it.
 - It also carries the session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast
   mode option (`Kept::modes`, `mode_set`, `fast_option`): the agent lists them only as a session opens, and a taken-over
   session isn't opened again. `bot_mode` names the bot's mode `mode_set` was true of: the next host counts it as set

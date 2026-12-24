@@ -261,8 +261,10 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
 }
 
 /// Whether an agent is asked to report the work it runs apart from its turn ([`Event::Task`](codync_agent::events::Event::Task)).
-/// A thread's is: its task waits on that work, and the user follows it there. A bot's own chat hears only of the turns
-/// its agent begins by itself (after such work, or a message from another of the user's sessions), to show them.
+/// A thread's is: its task waits on that work, and the user follows it there. A bot's own chat asks for the turns its
+/// agent begins by itself (after such work, or a message from another of the user's sessions), to show them, and hears
+/// of the work itself with them where the adapter tells it apart from those turns (Codync's own for Claude Code), so
+/// that the host never stops an agent under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Background {
     Reported,
@@ -366,6 +368,7 @@ impl Conn {
             loaded: HashMap::new(),
             spent: false,
             idle_held: false,
+            stopped_last: false,
             started: Instant::now(),
             opening: false,
             fast_options: HashMap::new(),

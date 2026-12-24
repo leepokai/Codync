@@ -85,9 +85,9 @@ body = run([forged])[-1][1]["body"]
 assert "<!--" not in body.split("\n", 1)[1] and body.startswith(review.REVIEWED.format(head))
 
 
-def whole(action, job="success", refuse=(), **env):
+def whole(action, job="success", refuse=(), gone=False, **env):
     """One run of the post job on a fake API: (what the reviews say, the statuses set, the threads posted, the label's
-    removals), and whether the job failed. `refuse`: the kinds of call that fail."""
+    removals), and whether the job failed. `refuse`: the kinds of call that fail, `gone`: the label is off already."""
     calls = {"reviews": [], "statuses": [], "comments": [], "labels": []}
 
     def api(url, *flags, body=None):
@@ -98,6 +98,8 @@ def whole(action, job="success", refuse=(), **env):
         if kind == "labels":
             assert flags == ("-X", "DELETE") and url == "repos/o/r/issues/7/labels/ready-to-merge"
             calls[kind].append(url)
+            if gone:
+                raise subprocess.CalledProcessError(1, "gh", stderr="gh: Label does not exist (HTTP 404)")
         elif body is None:
             return [{"filename": "first.rs"}] if "/files" in url else []
         elif kind == "statuses":
@@ -126,7 +128,13 @@ assert not failed and len(calls["comments"]) == 1 and mark in calls["reviews"][0
 for due, statuses in (("later", ["pending"]), ("", [])):
     calls, failed = whole("synchronize", DUE=due, LABELED="true")
     assert not failed and calls["statuses"] == statuses and not calls["reviews"] and len(calls["labels"]) == 1, due
-    assert not whole("synchronize", DUE=due, LABELED="true", refuse=("labels",))[1] and not whole("synchronize", DUE=due)[0]["labels"]
+    calls, failed = whole("synchronize", DUE=due, LABELED="true", gone=True)
+    assert not failed and calls["statuses"] == statuses and len(calls["labels"]) == 1, due
+    assert not whole("synchronize", DUE=due)[0]["labels"]
+    # A label GitHub doesn't take off is tried again, then the job fails: left on, no new `labeled` event could come. The
+    # status is still set.
+    calls, failed = whole("synchronize", DUE=due, LABELED="true", refuse=("labels",))
+    assert failed and calls["statuses"] == statuses and len(calls["labels"]) == 3, due
 # The final run ends green whatever happened, and takes no label off: a P1 holds the merge by its thread.
 calls, failed = whole("labeled", DUE="now", RESULT=found, FIRST="false", LABELED="true")
 assert not failed and len(calls["comments"]) == 1 and calls["statuses"] == ["success"] and not calls["labels"]

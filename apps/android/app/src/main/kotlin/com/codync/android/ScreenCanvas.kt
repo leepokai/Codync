@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -42,6 +41,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.codync.android.core.*
+import com.codync.android.design.Palette
+import com.codync.android.design.Space
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -93,7 +94,7 @@ import kotlin.math.hypot
     var handledReset by remember { mutableIntStateOf(resetToken) }
     LaunchedEffect(resetToken) { if (resetToken != handledReset) { handledReset = resetToken; control.resetZoom() } }
 
-    Box(modifier.fillMaxSize().background(Color.Black).clipToBounds()
+    Box(modifier.fillMaxSize().background(Palette.black).clipToBounds()
         .onSizeChanged { control.setViewSize(ScreenSize(it.width / density.toDouble(), it.height / density.toDouble())) }) {
         ScreenVideo(session, frame, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().pointerInput(control) {
@@ -108,7 +109,7 @@ import kotlin.math.hypot
                 onComposingChanged = { composing = it }
                 post { requestFocus() }
             }
-        }, if (composing) Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(min = 80.dp).heightIn(min = 40.dp)
+        }, if (composing) Modifier.align(Alignment.BottomCenter).padding(Space.s16).widthIn(min = 80.dp).heightIn(min = 40.dp)
             else Modifier.align(Alignment.TopStart).size(1.dp)) { field ->
             field.showsSoftKeyboard = keyboard
         }

@@ -11,6 +11,8 @@ import { registerFileSaves } from './file-saves'
 import { keepArtifactsInFrame, registerArtifacts, registerContentSchemes } from './artifacts'
 import { registerPreviews } from './previews'
 import { registerRemoteKeyboard } from './remote-keyboard'
+import { keepSpellingDictionary } from './spelling'
+import { offerTextMenu, registerTextMenu } from './text-menu'
 import { registerHostProxy } from './host-proxy'
 import { watchWakes } from './stream-stamp'
 import { readClipboardFiles, readFiles } from './files'
@@ -35,6 +37,7 @@ import { registerErrorReports } from './error-reports'
 import { registerRendererRecovery } from './renderer-recovery'
 import { holdPageMinimum } from './chat-minimum'
 import { reportHostInstallSlow, reportHostSetupFailure, track } from './analytics'
+import { onSecretNotKept } from './sealed-file'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
 import { FullQuit } from './full-quit'
@@ -74,6 +77,7 @@ registerRendererRecovery(host)
 host.on('setupFailed', reportHostSetupFailure)
 host.on('installSlow', reportHostInstallSlow)
 host.on('loginStartFailed', (on: boolean) => void track(host, { event: 'host_login_start_failed', on }))
+onSecretNotKept((kind, reason) => void track(host, { event: 'secret_not_kept', kind, reason }))
 const account = new AccountService()
 const updates = new Updates(host, (event) => track(host, event))
 updates.on('quitCanceled', () => quitLifecycle.cancelQuit())
@@ -124,6 +128,7 @@ function openChat(backgroundLaunch = false) {
   chat.on('closed', () => (chat = null))
   watchAttention(chat)
   keepArtifactsInFrame(chat.webContents)
+  offerTextMenu(chat.webContents)
   void chat.loadURL(rendererURL('chat'))
   return chat
 }
@@ -164,6 +169,7 @@ function registerIPC(tray: Tray) {
   registerArtifacts()
   registerPreviews()
   registerRemoteKeyboard()
+  registerTextMenu()
   ipcMain.on('app:version', (e) => (e.returnValue = app.getVersion()))
   ipcMain.on('app:computerName', (e) => (e.returnValue = computerName()))
   ipcMain.on('app:openedAtLogin', (e) => (e.returnValue = openedAtLogin()))
@@ -178,8 +184,9 @@ function registerIPC(tray: Tray) {
   ipcMain.handle('host:snapshot', () => snapshot())
   ipcMain.on('host:install', () => void host.install())
   ipcMain.on('host:restart', () => host.restart())
-  ipcMain.on('app:openExternal', (_e, url: string) => {
-    if (isWebLink(url) || url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)
+  ipcMain.handle('app:openExternal', (_e, url: string) => {
+    if (!isWebLink(url) && !url.startsWith('x-apple.systempreferences:')) return Promise.resolve(false)
+    return shell.openExternal(url).then(() => true, () => false)
   })
   ipcMain.on('app:openSettings', (_e, url: string) => {
     if (url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)
@@ -270,6 +277,7 @@ if (yieldsToInstall()) {
     // A menu bar app: it keeps running with no window.
   })
   void app.whenReady().then(() => {
+    keepSpellingDictionary(session.defaultSession, (event) => track(host, event))
     registerAppearance()
     // Packaged builds take the icon from the bundle (resources/AppIcon.icon); a development run
     // would otherwise show Electron's.
@@ -292,7 +300,7 @@ if (yieldsToInstall()) {
     registerScreenIPC()
     registerCloud(account)
     registerCloudAccess(account)
-    registerChannels(account)
+    registerChannels(account, (event) => track(host, event))
     registerSSH(() => BrowserWindow.getAllWindows(), (event) => track(host, event))
     registerSSHConfig()
     // Calls use the microphone (realtime voice); nothing else asks for permissions.

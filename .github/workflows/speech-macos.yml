@@ -1,0 +1,91 @@
+name: macOS speech helper
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+# Release pull requests only, as every macOS job (docs/guides/test-stack.md).
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/speech-apple/**"
+      - "apps/desktop/native/speech-macos/**"
+      - "apps/desktop/tools/native-speech.mjs"
+      - ".github/workflows/speech-macos.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    timeout-minutes: 25
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test what the iPhone and the Mac share
+        run: swift test --package-path apps/speech-apple
+
+      - name: Test the helper
+        run: swift test --package-path apps/desktop/native/speech-macos
+
+      - name: Build the helper as the app ships it
+        run: node apps/desktop/tools/native-speech.mjs
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codync-speech
+          path: apps/desktop/build/native/codync-speech
+          retention-days: 1
+
+  # One binary for every Mac: it must also start where there is no SpeechAnalyzer, and use the older recognizer there.
+  before-macos-26:
+    needs: build
+    timeout-minutes: 10
+    runs-on: macos-15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: codync-speech
+
+      - name: List the older recognizer's languages
+        run: |
+          chmod +x codync-speech
+          ./codync-speech --languages wuu-CN < /dev/null > languages.json
+          cat languages.json
+          jq --exit-status '.picked == "wuu-CN" and (.ids | contains(["en-US", "zh-TW"]))' languages.json
+
+      # As an app that says why it asks: macOS stops anything else that wants Speech Recognition. The runner has US English on
+      # it, so Apple's servers aren't needed.
+      - name: Hear a sentence with it
+        timeout-minutes: 5
+        run: |
+          mkdir -p Check.app/Contents/MacOS
+          cp codync-speech Check.app/Contents/MacOS
+          cat > Check.app/Contents/Info.plist <<PLIST
+          <plist version="1.0"><dict>
+            <key>CFBundleIdentifier</key><string>com.pokai.Codync.speech-check</string>
+            <key>CFBundleExecutable</key><string>codync-speech</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>NSSpeechRecognitionUsageDescription</key><string>Checks the older recognizer.</string>
+          </dict></plist>
+          PLIST
+          codesign --force --sign - Check.app
+          sudo sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "
+            INSERT INTO access (service, client, client_type, auth_value, auth_reason, auth_version)
+            VALUES ('kTCCServiceSpeechRecognition', 'com.pokai.Codync.speech-check', 0, 2, 4, 1)"
+          defaults write com.apple.assistant.support "Dictation Enabled" -bool true
+
+          say --voice Samantha --output-file said.wav --data-format LEI16@22050 "Please run the tests again, and tell me what failed."
+          # Its input stays open, or it ends as when the app quits.
+          mkfifo input
+          exec 3<> input
+          open -n --stdin input --stdout heard.txt --env "CODYNC_SPEECH_AUDIO=$PWD/said.wav" Check.app --args --locale en-US
+          for _ in {1..60}; do grep -q "what fail" heard.txt && break; sleep 1; done
+          killall codync-speech || true
+          while pgrep -q codync-speech; do sleep 1; done
+          grep -v '"level"' heard.txt
+          jq --exit-status --slurp 'map(select(.type == "said")) | last.text | test("again.* tell me what failed"; "i")' heard.txt

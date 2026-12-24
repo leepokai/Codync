@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -45,14 +45,13 @@ internal val JsonObject.isGrantRequest: Boolean get() = text("actionKind") == GR
     val allow = options.firstOrNull { it.text("kind") == "allow_once" }?.text("optionId")
     val decline = options.firstOrNull { it.text("kind") == "reject_once" }?.text("optionId")
     fun answer(id: String) { chosen = id; respond(id) }
-    Column(Modifier.padding(end = 40.dp).widthIn(max = 420.dp).clip(RoundedRectangle(22.dp)).background(Palette.bubbleAgent)
-        .padding(vertical = 16.dp, horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.askingCard().padding(vertical = Space.s16, horizontal = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         // The rows run 8dp wider than the words, so their numbers line up under them, as on the choice card.
-        Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(horizontal = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             Text(d.text("title").orEmpty(), style = Type.headline, color = Palette.text)
             d.text("detail")?.trim()?.takeIf(String::isNotEmpty)?.let { Text(it, style = Type.subheadline, color = Palette.secondary) }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             if (allow != null) GrantOption(1, "Allow", allow, answering, chosen) { confirming = true }
             if (decline != null) GrantOption(2, "Decline", decline, answering, chosen) { answer(decline) }
         }
@@ -66,12 +65,12 @@ internal val JsonObject.isGrantRequest: Boolean get() = text("actionKind") == GR
 @Composable private fun GrantOption(number: Int, title: String, id: String, answering: Boolean, chosen: String?, action: () -> Unit) {
     val (source, pressed) = rememberPress()
     val waiting = answering && chosen != null
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(12.dp))
-        .background(Palette.text.copy(alpha = if (pressed) 0.08f else 0f))
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(Radius.m))
+        .background(if (pressed) Palette.fieldStrong else Color.Transparent)
         .clickable(source, null, enabled = !answering, role = Role.Button, onClick = action)
         .graphicsLayer { alpha = if (!waiting || chosen == id) 1f else 0.4f }
-        .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        .padding(horizontal = Space.s8, vertical = Space.s4),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         RowNumber {
             if (answering && chosen == id) Spinner(12.dp)
             else Text("$number", style = Type.caption.semibold.copy(fontFeatureSettings = "tnum"), color = Palette.secondary)

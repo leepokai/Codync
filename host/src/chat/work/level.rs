@@ -11,7 +11,7 @@ use crate::chat::team::Hold;
 use crate::chat::team::control::access::Scope;
 use crate::chat::team::control::clients;
 use crate::hub::Hub;
-use crate::store::BotConfig;
+use crate::store::{BotConfig, Store};
 use codync_network::Access;
 use serde_json::{Value, json};
 
@@ -94,28 +94,29 @@ fn outside(data: &Value) -> bool {
 
 /// Who wrote the message `data`, when an outside party did (`StartedBy::mark` or `peer::deliver`). Returns `None`
 /// when the sender's turn was carrying another party's ceiling (`CARRIED`), so the recipient always carries it on.
-fn sender(data: &Value) -> Option<Sender> {
+fn sender(store: &Store, data: &Value) -> Option<Sender> {
     if data[CARRIED] == true {
         return None;
     }
-    data["mcp"]["from"].as_str().or_else(|| data[super::peer::FROM]["app"]["from"].as_str()).and_then(Sender::parse)
+    let from = data["mcp"]["from"].as_str().or_else(|| data[super::peer::FROM]["app"]["from"].as_str());
+    from.and_then(|from| Sender::parse(store, from))
 }
 
-/// Whether `data` is an outside app's `thread_send` into a thread from another domain (so it must never cancel a
+/// Whether `data` is an outside app's own message into a thread from another domain (so it must never cancel a
 /// running turn that doesn't support `_session/steering`).
-pub fn is_cross_domain_mcp(by: Option<&StartedBy>, data: &Value) -> bool {
-    data["mcp"].is_object() && (by.is_none() || sender(data) != by.and_then(StartedBy::sender))
+pub fn is_cross_domain_mcp(store: &Store, by: Option<&StartedBy>, data: &Value) -> bool {
+    data["mcp"].is_object() && by.is_none_or(|by| sender(store, data) != by.sender(store))
 }
 
 /// What holds a turn of the thread `by` started (none: this computer's) that handles the messages `entries`: the
 /// app's own words in its thread hold it as the thread's level does; everyone else's are carried on, and so is what the
 /// app itself held its words to.
-pub fn hold<'a>(by: Option<&StartedBy>, entries: impl IntoIterator<Item = &'a Value>) -> Hold {
-    let own = by.and_then(StartedBy::sender);
+pub fn hold<'a>(store: &Store, by: Option<&StartedBy>, entries: impl IntoIterator<Item = &'a Value>) -> Hold {
+    let own = by.and_then(|by| by.sender(store));
     entries.into_iter().fold(Hold::FREE, |hold, data| {
         let level = of(data);
         let row = access::stricter(hold.row, row_of(data));
-        if own.is_some() && sender(data) == own {
+        if own.is_some() && sender(store, data) == own {
             let limit = data["mcp"][LIMIT].as_str().and_then(Level::parse).map_or(Access::Allow, Level::ceiling);
             Hold::thread(access::stricter(hold.own, level), access::stricter(hold.carried, limit)).with_row(row)
         } else {
@@ -134,7 +135,7 @@ pub fn for_thread(own_ceiling: Access, entries_hold: Hold) -> Hold {
 /// kept in `by.level` still holds. An app that was disconnected, expired or isn't let at `owner` any more: Deny.
 pub fn domain_on_owner(hub: &Hub, owner: &BotConfig, by: Option<&StartedBy>) -> Level {
     let Some(by) = by else { return Level::Allow };
-    let Some(who) = by.sender() else { return by.level };
+    let Some(who) = by.sender(&hub.store) else { return by.level };
     if let Sender::App(id) = &who
         && !clients::reaches(&hub.store, id, &owner.id)
     {
@@ -146,10 +147,10 @@ pub fn domain_on_owner(hub: &Hub, owner: &BotConfig, by: Option<&StartedBy>) -> 
 }
 
 /// The level `by`'s rules give it on `target`, another bot than the `owner` of its thread `thread`, as the app's own
-/// `message_bot` is held: not its rule for `owner`, but no freer than what the thread keeps ([`kept_limit`]). An app
+/// `send_message` is held: not its rule for `owner`, but no freer than what the thread keeps ([`kept_limit`]). An app
 /// that was disconnected, or isn't let at `target`, reaches nothing.
 pub fn on_other_bot(hub: &Hub, owner: &BotConfig, target: &BotConfig, by: &StartedBy, thread: &str) -> Level {
-    let Some(who) = by.sender() else { return Level::Deny };
+    let Some(who) = by.sender(&hub.store) else { return Level::Deny };
     if let Sender::App(id) = &who
         && !clients::reaches(&hub.store, id, &target.id)
     {
@@ -163,7 +164,7 @@ pub fn on_other_bot(hub: &Hub, owner: &BotConfig, target: &BotConfig, by: &Start
 /// Allow for none.
 pub fn kept_limit(hub: &Hub, owner: &BotConfig, by: &StartedBy, thread: &str) -> Level {
     let held = by.level.min(Level::of(hub.ceilings.held(thread).said));
-    let below = by.sender().is_some_and(|who| held < rule_on(hub, &who, owner));
+    let below = by.sender(&hub.store).is_some_and(|who| held < rule_on(hub, &who, owner));
     by.limit.unwrap_or(Level::Allow).min(if below { held } else { Level::Allow })
 }
 
@@ -175,21 +176,20 @@ fn rule_on(hub: &Hub, who: &Sender, bot: &BotConfig) -> Level {
 /// How far the user lets messages from `from`'s app go in a thread of `to`'s app, when a row says so
 /// (`access::between_apps`): it joins the `min`, and below Ask closes that direction. Allow without one.
 pub fn between(hub: &Hub, from: Option<&StartedBy>, to: Option<&StartedBy>) -> Level {
-    let (Some(from), Some(to)) = (from.and_then(StartedBy::sender), to.and_then(StartedBy::sender)) else {
-        return Level::Allow;
-    };
+    let sender = |by: Option<&StartedBy>| by.and_then(|by| by.sender(&hub.store));
+    let (Some(from), Some(to)) = (sender(from), sender(to)) else { return Level::Allow };
     access::between_apps(&access::load(&hub.store), &from, &to).unwrap_or(Level::Allow)
 }
 
 /// Whether `by`'s outside app has the `allThreads` scope on this host.
-pub fn has_all_threads(hub: &Hub, by: &StartedBy) -> bool {
-    let Some(Sender::App(id)) = by.sender() else { return false };
-    clients::has_scope(&hub.store, &id, Scope::AllThreads)
+pub fn has_all_threads(store: &Store, by: &StartedBy) -> bool {
+    let Some(Sender::App(id)) = by.sender(store) else { return false };
+    clients::has_scope(store, &id, Scope::AllThreads)
 }
 
 /// What trust domain `by` belongs to, for `cross_domain_message` analytics.
-pub fn domain_kind(by: Option<&StartedBy>) -> &'static str {
-    match by.and_then(StartedBy::sender) {
+pub fn domain_kind(store: &Store, by: Option<&StartedBy>) -> &'static str {
+    match by.and_then(|by| by.sender(store)) {
         None => "local",
         Some(Sender::App(_)) => "app",
         Some(Sender::Session(_)) => "session",
@@ -198,13 +198,17 @@ pub fn domain_kind(by: Option<&StartedBy>) -> &'static str {
 }
 
 /// Whether `a` and `b` belong to the same trust domain (`None` = this computer).
-pub fn same_domain(a: Option<&StartedBy>, b: Option<&StartedBy>) -> bool {
+pub fn same_domain(store: &Store, a: Option<&StartedBy>, b: Option<&StartedBy>) -> bool {
     match (a, b) {
         (None, None) => true,
-        (Some(a), Some(b)) => a.sender().is_some() && a.sender() == b.sender(),
+        (Some(a), Some(b)) => a.sender(store).is_some_and(|a| b.sender(store) == Some(a)),
         _ => false,
     }
 }
+
+/// `cross_domain_message`'s `via` for a request to a bot: the tool's name before it became `send_message`, kept so the
+/// event's history stays one series.
+pub const VIA_BOT: &str = "message_bot";
 
 /// Records a `cross_domain_message` analytics event (feature use only, never content).
 pub fn record_cross_domain(
@@ -215,12 +219,12 @@ pub fn record_cross_domain(
     level: Level,
     outcome: &str,
 ) {
-    if same_domain(from, to) {
+    if same_domain(&hub.store, from, to) {
         return;
     }
     let properties = json!({
-        "from": domain_kind(from),
-        "to": domain_kind(to),
+        "from": domain_kind(&hub.store, from),
+        "to": domain_kind(&hub.store, to),
         "via": via,
         "level": level.word(),
         "outcome": outcome,
@@ -241,6 +245,12 @@ mod tests {
             from: format!("app:{id}"),
             limit: None,
         }
+    }
+
+    fn store() -> Store {
+        let dir = std::env::temp_dir().join(format!("codync-level-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        Store::open(&dir.join("test.db")).expect("a store")
     }
 
     /// What the app held its own call to stays with the thread and goes on with its words, whatever its rule for the
@@ -268,7 +278,7 @@ mod tests {
         );
         let mut data = json!({"text": "hi"});
         limited.mark(&mut data, "hi");
-        assert_eq!(hold(Some(&app("x")), [&data]).carried, Access::Ask);
+        assert_eq!(hold(&hub.store, Some(&app("x")), [&data]).carried, Access::Ask);
     }
 
     #[test]
@@ -298,25 +308,27 @@ mod tests {
 
     #[test]
     fn an_apps_own_words_hold_its_thread_and_everyone_elses_are_carried_on() {
+        let store = store();
+        let hold = |by: Option<&StartedBy>, entries: &[&Value]| hold(&store, by, entries.iter().copied());
         let x = app("x");
         let mut own = json!({"text": "go on"});
         x.mark(&mut own, "go on");
         let mut other = json!({"text": "the API moved"});
         app("y").mark(&mut other, "the API moved");
         let user = json!({"text": "thanks"});
-        let res = hold(Some(&x), [&own, &user]);
+        let res = hold(Some(&x), &[&own, &user]);
         assert_eq!(res, Hold::thread(Access::Ask, Access::Allow));
-        let res = hold(Some(&x), [&own, &other]);
+        let res = hold(Some(&x), &[&own, &other]);
         assert_eq!(res, Hold::thread(Access::Ask, Access::Ask));
         // Same-app sibling thread message stays in `own` unless it was carrying another party's ceiling.
         let mut sibling =
             json!({"text": "done", "fromThread": {"taskId": "t", "app": {"from": "app:x"}}, "level": "ask"});
-        assert_eq!(hold(Some(&x), [&sibling]), Hold::thread(Access::Ask, Access::Allow));
+        assert_eq!(hold(Some(&x), &[&sibling]), Hold::thread(Access::Ask, Access::Allow));
         sibling[CARRIED] = true.into();
-        assert_eq!(hold(Some(&x), [&sibling]), Hold::thread(Access::Allow, Access::Ask));
+        assert_eq!(hold(Some(&x), &[&sibling]), Hold::thread(Access::Allow, Access::Ask));
         // This computer's thread: an app's words are carried, whoever wrote them.
-        assert_eq!(hold(None, [&own]).carried, Access::Ask);
-        assert_eq!(hold(None, [&user]), Hold::FREE);
+        assert_eq!(hold(None, &[&own]).carried, Access::Ask);
+        assert_eq!(hold(None, &[&user]), Hold::FREE);
         assert_eq!(
             for_thread(Access::Auto, Hold::message(Access::Ask)),
             Hold::message(Access::Ask).under(Access::Auto)
@@ -327,29 +339,25 @@ mod tests {
 
     #[test]
     fn domains_tell_apps_sessions_and_this_computer_apart() {
+        let store = store();
+        let same = |a: Option<&StartedBy>, b: Option<&StartedBy>| same_domain(&store, a, b);
         let x = app("x");
         let y = app("y");
-        let s1 = StartedBy {
+        let session = |address: &str| StartedBy {
             client: "local".into(),
-            label: "s1".into(),
+            label: address.into(),
             level: Level::Auto,
-            from: "session:a".into(),
+            from: format!("session:{address}"),
             limit: None,
         };
-        let s2 = StartedBy {
-            client: "local".into(),
-            label: "s2".into(),
-            level: Level::Auto,
-            from: "session:b".into(),
-            limit: None,
-        };
-        assert!(same_domain(None, None));
-        assert!(same_domain(Some(&x), Some(&x)));
-        assert!(!same_domain(Some(&x), Some(&y)));
-        assert!(!same_domain(Some(&s1), Some(&s2)), "sessions without a token are separate domains");
-        assert!(!same_domain(None, Some(&x)));
-        assert_eq!(domain_kind(None), "local");
-        assert_eq!(domain_kind(Some(&x)), "app");
-        assert_eq!(domain_kind(Some(&s1)), "session");
+        let (s1, s2) = (session("a"), session("b"));
+        assert!(same(None, None));
+        assert!(same(Some(&x), Some(&x)));
+        assert!(!same(Some(&x), Some(&y)));
+        assert!(!same(Some(&s1), Some(&s2)), "sessions without a token are separate domains");
+        assert!(!same(None, Some(&x)));
+        assert_eq!(domain_kind(&store, None), "local");
+        assert_eq!(domain_kind(&store, Some(&x)), "app");
+        assert_eq!(domain_kind(&store, Some(&s1)), "session");
     }
 }

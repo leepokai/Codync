@@ -1,8 +1,20 @@
+---
+description: Read before you change how threads of one bot talk to each other, or when you ask why they get an overlap notice and not a lock.
+---
+
 # Thread communication: when to talk, and through what
 
 Design decision (2026-12): how threads of one bot avoid breaking each other's work. The feature itself:
 [threads talking to each other](../features/work.md#threads-talking-to-each-other) and the
 [overlap notice](../features/work.md#overlap-notice).
+
+## Contents
+
+- [What we do](#what-we-do)
+- [Why](#why)
+- [Why `tell_thread`, not Claude Code's or Codex's own messaging](#why-tell_thread-not-claude-codes-or-codexs-own-messaging)
+- [Why thread-to-thread delivery doesn't go through codync-network](#why-thread-to-thread-delivery-doesnt-go-through-codync-network)
+- [Where it is in the code](#where-it-is-in-the-code)
 
 ## What we do
 
@@ -49,8 +61,9 @@ Not built, on purpose: file locks, periodic syncs, broadcasting progress, a mode
   recommendations, 554 (over 70%) rated useful by the people who got them (self-rated).
   <https://arxiv.org/abs/2101.06542>
 - **Coordination costs.** Kim et al. (Google Research, DeepMind, MIT; 260 configurations, six benchmarks, one of them
-  SWE-bench Verified): token overhead against one agent was +58% (independent) to +515% (hybrid), tasks one agent
-  already solves above 45% got worse with more agents, and errors were amplified up to 17.2x without a coordinator.
+  SWE-bench Verified): token overhead against one agent was +58% (independent) to +515% (hybrid), and tasks one agent
+  already solves above 45% got worse with more agents. Without a coordinator, wrong steps in the traces were amplified
+  up to 17.2x, errors in the results only 1.1x to 1.3x. More: [agent collaboration research](agent-collaboration-research.md).
   <https://arxiv.org/abs/2512.08296>
 - **Tools that did the same thing.** Claude Code's agent teams (experimental, off by default) have teammates message
   each other and tell you to give each teammate its own files; they use "significantly more tokens"

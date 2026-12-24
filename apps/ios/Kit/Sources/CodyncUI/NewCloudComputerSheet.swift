@@ -109,12 +109,12 @@ public struct NewCloudComputerSheet: View {
                 footer: "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward."
             ) {
                 ForEach(machines) { machine in
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: Space.s8) {
+                        VStack(alignment: .leading, spacing: Space.s2) {
                             Text(verbatim: machine.name).foregroundStyle(Palette.text).lineLimit(1)
                             Text(L10n.tr(machine.state.label)).font(.caption).foregroundStyle(Palette.secondary)
                         }
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Space.s8)
                         if store.working == .importing(machine.providerId) {
                             Spinner()
                         } else {
@@ -130,11 +130,11 @@ public struct NewCloudComputerSheet: View {
 
     /// A later step's title, after the way back to the providers (off while a key saves or the computer is made).
     private func backTitle(_ title: String) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             BackButton { go(.provider) }
                 .disabled(store.working != nil)
                 // Its glyph near the sheet's edge, as the close button's is on the other side.
-                .padding(.leading, -12)
+                .padding(.leading, -Space.s12)
             Text(verbatim: title)
         }
     }
@@ -143,17 +143,17 @@ public struct NewCloudComputerSheet: View {
 
     /// Its logo on a tile, its name and detail, and a chevron; a `⋯` on one with a key it takes.
     private func row(_ provider: CloudProvider) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             Button { go(provider.isReady ? .name(provider.provider) : .key(provider.provider)) } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: Space.s12) {
                     ProviderIcon(provider.provider)
                         .frame(width: 36, height: 36)
-                        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
+                        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+                    VStack(alignment: .leading, spacing: Space.s2) {
                         Text(verbatim: provider.name).foregroundStyle(Palette.text).lineLimit(1)
                         detail(provider).font(.caption).fixedSize(horizontal: false, vertical: true)
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.s8)
                 }
                 .contentShape(Rectangle())
             }
@@ -175,7 +175,7 @@ public struct NewCloudComputerSheet: View {
                 .accessibilityIdentifier("cloudProviderKey.\(provider.provider)")
                 .disabled(store.working != nil)
                 // A 44 pt target in the row.
-                .padding(.vertical, -6)
+                .padding(.vertical, -Space.s6)
             }
             Image(systemName: "chevron.right")
                 .font(.footnote.weight(.semibold))

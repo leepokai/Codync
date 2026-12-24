@@ -70,6 +70,10 @@ fn next_rev(c: &Connection) -> Result<i64> {
     )?)
 }
 
+/// Sets a kv row's number, unless it holds a higher one already.
+const ADVANCE: &str =
+    "INSERT INTO kv(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(v AS INTEGER) < ?2";
+
 impl Store {
     /// Durable control state must distinguish a missing key from a failed read.
     pub fn kv_read(&self, k: &str) -> Result<Option<String>> {
@@ -85,6 +89,36 @@ impl Store {
         let c = self.db.locked();
         c.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
         Ok(())
+    }
+
+    /// Moves the number under `k` up to `to`, never back.
+    pub(crate) fn kv_advance(&self, k: &str, to: i64) -> Result<()> {
+        self.db.locked().execute(ADVANCE, params![k, to])?;
+        Ok(())
+    }
+
+    /// Publish a side's conclusion and advance the exchange boundary together (`None`: the exchange goes on). Concurrent
+    /// ends of the same exchange may each publish their own conclusion, but each side publishes at most once.
+    pub(crate) fn save_conclusion(
+        &self,
+        settled: &str,
+        newest: i64,
+        boundary: Option<&str>,
+        entries: &[(String, serde_json::Value)],
+        delete: &[String],
+        set: &[(String, String)],
+    ) -> Result<Option<Vec<Entry>>> {
+        let mut db = self.db.locked();
+        let tx = db.transaction()?;
+        if tx.execute(ADVANCE, params![settled, newest])? == 0 {
+            return Ok(None);
+        }
+        let updated = Self::write_entries_kv(&tx, entries, delete, set, &[])?;
+        if let Some(boundary) = boundary {
+            tx.execute(ADVANCE, params![boundary, newest])?;
+        }
+        tx.commit()?;
+        Ok(Some(updated))
     }
 
     /// Sets `k` to `new` only while it still holds `old`; answers whether it did.

@@ -5,7 +5,7 @@
 //! settings to the byte (docs/architecture/prompt-format.md#append-only). A conversation's side session runs every turn
 //! at the level its conversation reads from the rules ([`Actor::side_hold`]).
 use super::Actor;
-use crate::analytics::{self, SessionKind, SessionStart};
+use crate::analytics::{self, Knows, SessionKind, SessionStart};
 use crate::chat::context;
 use crate::chat::group::chats;
 use crate::chat::team::{Hold, conversation};
@@ -80,7 +80,8 @@ impl Actor {
         let level = crate::access::Level::of(access).word();
         let round = chats::round(&self.hub.store, &self.cfg.id);
         let kind = conversation::kind(&self.hub, &conversation);
-        let properties = serde_json::json!({"kind": kind, "level": level, "round": round, "by": by, "raised": raised});
+        let fresh = self.active_group.as_ref().is_some_and(|turn| turn.fresh);
+        let properties = serde_json::json!({"kind": kind, "level": level, "round": round, "by": by, "raised": raised, "fresh": fresh});
         analytics::capture(
             &self.hub,
             analytics::Event::ConversationTurn,
@@ -109,33 +110,36 @@ impl Actor {
 
     /// How this chat's new session starts, and the session to fork when it is a fork: a group chat's copies its home
     /// session (the bot's own chat, or the thread's), a thread's the bot's own chat (docs/features/work.md#how-a-threads-session-begins).
+    /// One that can't fork starts new and is told that chat instead (`owe_home`).
     /// `None` for a chat that always starts new.
     pub(super) fn conversation_start(&mut self) -> Option<(SessionKind, SessionStart, Option<String>)> {
         let failed = std::mem::take(&mut self.fork_failed);
         let kind = self.fork_kind()?;
         let home = self.hub.store.bot(&self.fork_home()).ok().flatten();
-        let start = if failed {
-            SessionStart::Failed
-        } else if kind == SessionKind::Thread && home.as_ref().is_some_and(|row| !same_agent(&row.config, &self.cfg)) {
-            SessionStart::OtherAgent
-        } else if self.step() != Some(0) || !self.conn.as_ref().is_some_and(|c| c.sessions.fork) {
-            SessionStart::Unsupported
-        } else if let Some(source) = home.and_then(|row| row.session_id) {
-            return Some((kind, SessionStart::Fork, Some(source)));
-        } else {
-            SessionStart::NoSource
+        let start = match home.and_then(|row| Some((row.config, row.session_id?))) {
+            _ if failed => SessionStart::Failed,
+            None => SessionStart::NoSource,
+            Some((home, _)) if !self.runs_as(&home) => SessionStart::OtherAgent,
+            Some(_) if !self.conn.as_ref().is_some_and(|c| c.sessions.fork) => SessionStart::Unsupported,
+            Some((_, source)) => return Some((kind, SessionStart::Fork, Some(source))),
         };
         Some((kind, start, None))
     }
 
-    /// The chat's session `sid` opened as `start`.
-    pub(super) fn conversation_started(&self, sid: &str, kind: SessionKind, start: SessionStart) {
-        if start == SessionStart::Fork
-            && let Err(error) = self.hub.store.kv_set(&key(&self.cfg.id), sid)
-        {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't note a forked session");
-        }
-        analytics::session_started(&self.hub, &self.cfg.backend, kind, start);
+    /// The chat's session `sid` opened as `start`: one that isn't a fork is owed what its home's chat holds.
+    pub(super) fn conversation_started(&mut self, sid: &str, kind: SessionKind, start: SessionStart) {
+        let knows = if start == SessionStart::Fork {
+            if let Err(error) = self.hub.store.kv_set(&key(&self.cfg.id), sid) {
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't note a forked session");
+            }
+            self.owe_no_home();
+            Knows::Copy
+        } else if self.owe_home() {
+            Knows::Handover
+        } else {
+            Knows::Nothing
+        };
+        analytics::session_started(&self.hub, &self.cfg.backend, kind, start, knows);
     }
 
     /// Session `sid` was compacted: where a fork now is goes with its next prompt again ([`Self::fork_note_due`]), kept
@@ -169,10 +173,4 @@ impl Actor {
         };
         Some(note.to_string())
     }
-}
-
-/// Whether a thread of `bot` set up as `thread` runs the agent its chat runs: the same agent, model and login, which a
-/// fork of the chat's session needs (thread settings can pick others).
-fn same_agent(bot: &BotConfig, thread: &BotConfig) -> bool {
-    bot.backend == thread.backend && bot.model == thread.model && bot.login_profile == thread.login_profile
 }

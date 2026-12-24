@@ -1,23 +1,12 @@
 # Conversations
 
 Every exchange between two sessions is a **conversation**: two bots, a bot and its thread, two threads, or an outside
-party and a bot or thread. **Built** in 2.65.0. Points the owner decided are marked **decided**; the tables that set
+party and a bot or thread. **Built** in 2.65.0. The tables that set
 *today* beside a *proposal* keep what each rule replaced. The details live in [permissions](../architecture/permissions.md)
 (who may tell whom what), [conversation runtime](../architecture/conversation-runtime.md#bots-threads-and-work),
 [work](work.md), [groups and replies](groups-and-replies.md#two-bots-conversations),
 [codync-network](codync-network.md), [usage limits](usage-limits.md#usage-brakes) and
 [prompt format](../architecture/prompt-format.md#append-only).
-
-The owner's words (2026-12-18):
-
-- 「bot to bot 和 thread to bot 還有 thread to thread 的溝通應該要有個共同的名詞共同的實作才對，因為她不單單是一個 fork 的 session，而是兩個不同的
-  session 在互相交互溝通」
-- 「我應該統一成這個對話裡面的某個 agent 會基於 access level 一直保留某個 permission」, 「統一有個 capsule 顯示」
-- 「雖然我現在還是期望盡可能減少溝通，但是我覺得可以用 prompt 來約束，而不是強約束」
-- 「thread fork 出來在 conversation 的部分」才受限; 「bot to bot thread to thread 的結論 summary 要回傳到原本的主聊天的部分」
-- 「我的 bot 主動自己開的 thread 還有 thread 回覆 bot 部分應該也可以這樣使用這個模式達成架構的統一性吧」
-- 「非必要不要做 backward capability」
-- 「我不要給 agent 施加過強的限制……要遵守 a bitter lesson 的教條，隨著 model 能力的提升，過份的人類規則反而形成阻礙」
 
 ## Summary
 
@@ -38,7 +27,8 @@ The owner's words (2026-12-18):
 - **The private chat is never held** (decided, hard rule): nothing makes a turn of a bot's chat run below its mode.
 - **Guidance, not rules, for agents** (decided): round limits go; what remains for agents is prompt guidance. The only
   hard limits left are security boundaries (levels, the private chat) and the user's own opt-in brakes in Limits.
-- **One capsule on every client** (decided), with the held level drawn for Allow, Auto and Ask alike.
+- **One capsule on every client** (decided). What is held to Auto or Ask says so; Allow, the normal level, is never
+  written out (decided 2026-12-22, in place of drawing all three).
 
 ## Names
 
@@ -88,15 +78,12 @@ thread rows                      a thread whose task came from a conversation is
 ## Who talks from where
 
 **Decided**: every side talks from a side session of its own, apart from its home session, and it is always a **fork**
-of the home session, whatever level the other side is at. The drafts started a fresh session below Allow, so a
-less-trusted party never got the home's context; the owner reversed that on 2026-12-18 (「我覺得不需要處理把私聊內容傳給
-不受限制的一方這種事情，就是保持原有的 fork 就好，而且這樣應該也比較能夠 prompt cache hit」), for three reasons:
+of the home session, whatever level the other side is at. This design replaced fresh sessions below Allow on 2026-12-18 for three reasons:
 
-- the owner's call: keeping the private chat's context from a held party isn't worth a second kind of side session;
+- simplicity: keeping the private chat's context from a held party isn't worth a second kind of side session;
 - the bitter lesson: a held side session still runs at its level, and what it shares of the chat is the agent's
   judgement, guided by its prompt, not a fence the host builds;
-- the prompt cache: a fork shares the home session's prefix, so its first turn reads it from the cache instead of
-  paying for a cold session.
+- the prompt cache: a fork shares the home session's prefix, which may let the provider reuse cached input.
 
 **Accepted trade-off**: a side session held to Ask may tell the other party what is in the private chat (or the
 thread). A user who wants a computer or an app kept from it lowers or denies that party's rule. Two cases have no fork
@@ -105,42 +92,117 @@ to make:
 - **A thread born of a conversation is its side session.** `add_task` opens the (bot, new thread) conversation; the
   brief is its first message; the new thread has no earlier session to fork, so the thread itself is the side. Its
   own mode applies at Allow, as today.
-- **A home session writes into its own conversations.** The chat calling `message_bot` or `add_task` writes that
+- **A home session writes into its own conversations.** The chat calling `send_message` to `bot:<id>` or `add_task` writes that
   first message from the chat (it is the chat's words); the user writing into a conversation writes into it. What
   follows is between the side sessions.
 
-So every tool that moves words between a bot and its threads becomes a message of their conversation:
+### Sending a message
 
-| Today | Becomes |
+The built-in tool is `chat.send_message`. The host resolves the sender from its authenticated session and uses
+the current turn, room, owner and access rules. The caller must supply both `to` and `text`. It cannot supply a
+sender, permission level or return address. The built-in team server provides discovery through `list_bots`.
+An outside party (an app, a coding agent's session, a cloud assistant) calls the same tool through the public MCP
+interface, with only `bot:` and `thread:` recipients ([below](#an-outside-party-and-a-thread)). Network mail keeps its
+own contract.
+
+| Recipient | Route |
 | --- | --- |
-| `add_task` (brief, a new thread) | opens the (bot, thread) conversation; the brief is its first message; the thread is the receiving side |
-| the thread's report (`Cmd::TaskReport`) | the thread's last message in that conversation; the bot's side session reads it; the conversation settles and the conclusion goes to the chat |
-| `tell_thread` from the chat | the chat writes into that conversation, `now` for urgent words ([below](#tell_thread-and-steer_task)) |
-| `steer_task` (first, now, replace, stop) | stays: it schedules the task, it says nothing in the conversation ([below](#tell_thread-and-steer_task)) |
-| `tell_thread` between threads | a message of the (thread, thread) conversation; the receiver's side session is forked from it |
-| `ask_chat` (a thread asks its bot) | a message of the (bot, thread) conversation; the bot's side session, forked from the chat, answers |
-| `answer_thread` | goes: the bot's side session answers by replying |
-| `message_bot` | opens or continues the (bot, bot) or (thread, bot) conversation, as today |
-| `take_news`, the `thread_reply` fallback | conclusions |
-| `recall_task`, `work_status` | unchanged (they read state, they move no words) |
+| `user` | Post in the originating chat, room or ordinary work thread. An optional `quote` names a message there. No fallback to the bot's chat. |
+| `coordinator` | Ask from delegated work or an eligible external task. A bot side session answers. A user-initiated thread turn stays local. |
+| `bot:<id>` | Use a visible address from `list_bots`, including remote addresses. Groups use mentions. An external task can reach only its permitted local bots. |
+| `thread:<taskId>` | Pass words to managed work, or ask a working sibling through its own side session. A sibling cannot schedule or resume work. |
 
-### `tell_thread` and `steer_task`
+A thread side session can answer only its own open request. `replyTo` identifies that request. The host checks
+the recipient, current conversation and open request together. Without the ID only a unique open request to
+that peer is inferred. A wrong or expired ID fails without starting another exchange. A successful queued
+receipt means the host accepted the message. The answer or failure arrives asynchronously.
 
-**Decided** (「steer task 應該要保留吧，因為排到最前面還有立即開始這些和 tell thread 是不同維度的問題」): two tools, two
-jobs.
+### An outside party and a thread
 
-- **`tell_thread` is the conversation's content**: the chat's or a thread's words, a message of their conversation. It
-  keeps `now` for urgent words (a working thread reads them at its next step). Its `reply` flag goes: in a
-  conversation every message can be answered, so asking is writing a question. Parameters: `thread`, `text`, `now`.
-- **`steer_task` is the task's schedule**, unchanged in what it does: `first` (a waiting task to the front), `now` (a
-  waiting task starts now, `insteadOf` choosing which working task gives way), `replace` (a new brief: the task starts
-  over in a new (bot, thread) conversation whose first message is the new brief), `stop` (the task stops, the
-  conversation settles and its conclusion goes home). It writes nothing into the conversation itself.
+`send_message` from outside to `thread:<taskId>` is a message of the one conversation between that party and that
+thread (`control/threads/send.rs`). A task id is a random UUID, so it names the thread without its bot. Who started the
+thread decides who answers:
 
-Cost: a side session is an actor and an agent process while it works. Side sessions stop when idle like every chat
-([idle stop](../plans/idle-and-prompt-cache.md)), aren't counted against the bot's seats (as today's group chats at work), and
-roll over after 60 turns (`chats::MAX_TURNS`). A fork starts from the home session's context, so its first turn reads
-the shared prefix from the prompt cache.
+| The thread | Who answers | `now` | `intent: "resume"` |
+| --- | --- | --- | --- |
+| One the party started (`thread_launch`) | The thread itself: it was born of this conversation, so it is its side. The words go into its work, and what it ends with answers every message sent into it | read at its next step | an ended one works again; without it, refused with that hint |
+| Any other it may see | A side session, a fork of the thread, as for another thread's message. The thread's own work goes on, and the conclusion goes home to it | refused | refused: only the user or whoever started it restarts it |
+
+- **Each party is its own** (decided 2026-12-22): a coding agent's session is a party, so a thread another session
+  started answers from its side session too, though both count as "a session on this computer" for `thread_list` and
+  `thread_steer`. It stays the same party, in the same conversation, once `set_name` gave it another address
+  (`access::Sender::parse`).
+- A side session answers only for a thread that works now. A waiting, ended or stopped one, and a plan thread, refuse,
+  as between threads. An ended thread's result is in `thread_read`.
+- An ended thread whose session went on with a task that followed it (`add_task`'s `after`) takes no message,
+  interrupt or choice from the party that started it until that one ends too: that work is someone else's
+  (`threads::not_followed`).
+- The answer is a letter in the party's inbox with `replyTo`, from `thread:<taskId>`, or ends its MCP task. When a thread
+  the party started got several messages, the newest gets the result and the earlier ones point to it. Whom to answer
+  is kept on the task (`Task::asked`), so it outlives a host restart; a side session's running answer doesn't, as a
+  bot's doesn't. Deleting the bot, or taking a thread that waits again out of the box, answers whatever was still owed,
+  as cancelled. A message whose turn turns out to need a mode the thread's agent doesn't have (`cant_hold`, found only
+  as the turn starts) fails by itself.
+- The side session is held to the party's rule for the thread's bot, the rule between the two apps, the thread's own
+  ceiling and the call's `accessLimit` (the conversation's floor).
+- `thread_launch` opens the conversation, with its message as the first. The thread shows a capsule that leads there and
+  follows its task; what the party writes into it stays shown in the thread as a quote.
+
+### Task delivery and scheduling
+
+`add_task` starts delegated work and `steer_task` still controls order, starting, replacement and stopping.
+`send_message({to:"thread:t1", text:"Check the new tests", now:true})` asks a running task to read the
+message at its next step. Waiting work keeps its place. See [work](work.md#tools-on-the-chat-mcp-server).
+
+For done or failed work, `send_message({to:"thread:t1", text:"What did CI report?"})` asks a fork of the saved
+thread session. The task keeps its status and result, even with all seats occupied. The question and answer
+belong to the conversation. The answering fork's conclusion B is kept with the protected history only. It
+never gets a pending delivery key, even if the task is active again by settlement or the host restarts.
+The asking side reads the answer and its conclusion A is the single delivery to the coordinator. The raw
+answer does not also start a home turn. An explicit `intent:"resume"` requests a new delegated round with
+the usual ownership, capacity and usage checks. A stopped task still needs new work.
+
+When the user writes directly in a thread, that turn has its own task context and replies only there. It
+cannot contact the coordinator or generate a report to it. Queued direct words start a separate turn after
+the delegation has reported. A decision answer or a steer within the current turn preserves its destination.
+
+### One history, a new fork after settlement
+
+A Conversation records what happened between the same two participants over time. Its timeline keeps the questions,
+replies and corrections in order. A conclusion records what one side took away from one exchange. The two sides
+work asynchronously and can reach different conclusions. Each local side that has something to hand back sends it
+to its own home, where the next exchange can build on it. Keeping the same Conversation lets the user trace a
+decision back to the messages that led to it, even after a later decision supersedes it.
+
+A fork is a snapshot. Suppose Ada and Bo agree to ship on Friday. After they finish, the user tells Bo in his
+private chat that the deadline moved to Wednesday. Bo's old fork still knows Friday. When Ada asks again, a new
+fork of Bo's chat can use Wednesday. Ada learns about the change through Bo's answer. She never forks Bo's chat.
+
+```text
+                 One Conversation, in time order
+First exchange   Ada side  <---- Friday ---->  Bo side
+Settled          Ada home <- conclusion        conclusion -> Bo home
+Between          no side starts                user tells Bo "Wednesday"
+Next exchange    latest Ada home -> Ada side   latest Bo home -> Bo side
+                 Ada side  <-- Wednesday ---   Bo side
+```
+
+- Within an exchange, keep the side session across questions, replies and work. A pending request, a running
+  turn, outstanding work or a card waiting for the user keeps the exchange open; a task's report ends it though its
+  thread works on. A private submission cannot close the exchange. Host [settlement](#conclusions) advances the
+  boundary even when neither side submitted.
+- The host saves the covered sequence with the pending conclusion. Each side remembers separately which boundary
+  it has crossed. Reading a conclusion, restarting the host or receiving a duplicate completion cannot consume
+  the other side's next fork. Several exchanges while a side is silent require just one refresh when it returns.
+- When a side next takes a turn, it reads recent permitted lines after the boundary and opens from its own
+  latest available home. The normal [fork and fallback rules](../architecture/prompt-format.md#append-only)
+  apply. Earlier lines remain on the timeline. Replaying them could carry an old restriction into the new exchange.
+  The host checks current rules and the levels of messages it shows, including earlier words explicitly quoted. The home, the task itself
+  and unrelated rooms continue independently. Only ordinary rooms use the 60-turn rollover.
+
+Side sessions take no thread seat and [stop when idle](../plans/idle-and-prompt-cache.md). Preserving the exact
+home prefix can reduce the cost of reading it again. New messages still need processing, and a provider's cache
+can expire or miss. A new fork has no guaranteed cache hit or price.
 
 ## Permission rules
 
@@ -168,22 +230,22 @@ mark, `conversation::limited` (which read levels off messages to choose fork or 
 | app Cursor ⇄ Reviewer, Cursor's row is Auto | Reviewer's | Auto |
 | Cursor's thread ⇄ thread "Fix login" | "Fix login"'s side session | Auto; "Fix login" itself stays Bypass |
 | Pacer ⇄ its thread "Fix login" | Pacer's side session; "Fix login" itself | this computer's row (Allow) |
-| a coding agent's session ⇄ Reviewer | Reviewer's | the session's row |
+| a coding agent's session, or a cloud assistant ⇄ Reviewer | Reviewer's | the session's row, or the assistant's |
 
 Each computer holds its own sides to its own rule for the other: in Lead (laptop) ⇄ Reviewer (desk), the laptop holds
 Lead's side session to its rule for desk; desk holds Reviewer's to its rule for laptop.
 
 ### When the rules change
 
-**Decided** (「看看怎麼提升兼容到我的新模式」): the level is read at each turn, so raising or lowering a rule applies from
+**Decided**: the level is read at each turn, so raising or lowering a rule applies from
 each open side session's next turn. No Start over, nothing stored to bring in step. Known and accepted: a side session
 raised from Ask to Allow keeps what it was told under Ask in its context and may act on it in its next, freer turn;
 lower a rule rather than raise it when unsure of a computer.
 
 ### Sending on from a held side session
 
-**Built** (bitter lesson): a held side session may `message_bot` and message threads like any session; the block on
-`message_bot` / `ask_chat` / `answer_thread` for words from elsewhere (`MESSAGING_UNDER_CEILING`) goes. The safety comes
+**Built** (bitter lesson): a held side session may `send_message` to `bot:<id>` and message threads like any session; the block on
+`send_message` to `bot:<id>` / `send_message` to `coordinator` / `answer_thread` for words from elsewhere (`MESSAGING_UNDER_CEILING`) goes. The safety comes
 from the level travelling with the words instead: the conversation it opens stores the sender's held level as its
 `floor`, and every turn of the receiving side is held to `stricter(rule now, floor)`. Example: Reviewer's side
 session, held to Ask by laptop, asks Scout (here, Bypass). The new Reviewer ⇄ Scout conversation gets floor Ask, so
@@ -194,16 +256,15 @@ bots' own (Reviewer ⇄ Scout opened from Reviewer's chat has none), so the floo
 A host before 2.65.0 kept the level on each request instead; the first start after the update makes the strictest one
 its conversation's floor (`store::schema`, schema 19), and the two bots' next direct message opens a new one.
 
-To another computer the level travels in the letter (the wire was this plan's own pick, the owner
-decided only that it travels): `Letter::level` (`Envelope.level`, left out at `allow`) is the turn's carried level
+To another computer the level travels in the letter: `Letter::level` (`Envelope.level`, left out at `allow`) is the turn's carried level
 (`Ceilings::carried`, what floors a conversation here). The receiving computer opens its conversation at that floor
 (`Message::level`, `remote::requested`), so its side session is held to `stricter(its rule for the sender now,
 floor)`; `deny` read off a letter counts as `ask`, and a letter carrying a level to a coding agent's session there is
-refused like one under a ceiling. A held turn's `message_bot` to a session or a cloud assistant on this computer is
+refused like one under a ceiling. A held turn's `send_message` to `bot:<id>` to a session or a cloud assistant on this computer is
 refused too: neither can be held. A letter that carries a level goes as its own request, `deliverHeld`, which a host
 from before codync-network 0.6 can't read: it never takes such a letter unheld, and the letter waits in the outbox as
-for a computer that is away until that host updates (a day at most). That is the one concession to older peers, and
-it is a refusal, not compatibility code.
+for a computer that is away until that host updates (a day at most). An answer doesn't wait: its asker there hears why
+it can't come. Both are refusals, not compatibility code.
 
 ### The private chat is never held
 
@@ -223,36 +284,62 @@ composer there says so under the box ("You type at Ask here") with a link to the
 
 A message in the conversation may itself be held further than the conversation is: its writer's turn had read a third
 party's words under Ask. It keeps that level, and the turn that reads or quotes it, the user's own included, is held to
-it and reads every word. An answer by `replyTo` carries the level of the turn that gave it, a thread's included, and so
-does the answer to a thread's question (`ask_chat`): it goes back as that turn ends, however long the turn took.
+it and reads every word. An answer by `replyTo` carries the level of the turn that gave it, a thread's included ([to
+another computer](../architecture/permissions/answers-between-computers.md) only others' words'), and so does the answer to a thread's question (`send_message` to `coordinator`): it goes back as that turn ends, however long the turn took.
 
 ## Conclusions
 
-**Decided** (「結論 summary 要回傳到原本的主聊天的部分」): when a conversation settles, each side of this computer hands
+**Decided**: when a conversation settles, each side of this computer hands
 its home session a conclusion: a bot's private chat, or a thread's own session.
 
 - **When it settles.** The host watches state, it imposes no step on the agents: a conversation settles when no
   request in it is open, no side session's turn runs and no card waits. A later message reopens it; it settles again
-  and hands on a new conclusion. A thread's task ending (its last message, today's report) settles the (bot, thread)
-  conversation.
-- **Who writes it.** Each side session, for its own home, in its settling turn: the side-session prompt asks it to end
-  with what its home needs to know (results, decisions, what's still open), in its own words. No schema; how long and
-  what goes in is the agent's call. If the turn ends without one, the host uses its last message.
+  and hands on a new conclusion. A delegated task's report settles the (bot, thread) conversation, though the thread may
+  already work on its next task. [What the bot's side submits](conversations/conclusion-while-thread-works.md) goes home without waiting for it. When the user writes directly
+  to an ended task, the answer stays in its thread. It creates no report or fallback conclusion. A new
+  `send_message` with `intent:"resume"` from the bot delegates again.
+- **Who writes it.** A side calls `report_conclusion` with private `text` and an optional short public `topic`.
+  All chat sessions share the tool list. The host accepts calls only from a running side belonging to this
+  conversation. It chooses the home from that identity. An identical retry is harmless. A changed retry,
+  a closed turn or an arbitrary recipient is refused. Submitting does not send a message, start a turn or
+  declare settlement. The host retains the completed side while it waits for its peer and uses its turn's
+  level or the current level, whichever is stricter.
+- **Nothing submitted is lost.** What a side submitted waits in the store until its home has it. When the side gets
+  another turn first (its thread asks again, or reports), both go home as one conclusion, in the order they were
+  submitted and at the stricter level. When no turn will take it along (its thread was stopped, an outside app started
+  that thread, which reports nothing there, or the host restarted), it goes home by itself. It goes once: the row it
+  waits in goes in the transaction that queues it for its home. The limits:
+  - A turn that fails or is stopped takes what it submitted with it.
+  - An answer below Allow that a side session was reading as the host went down comes home when that turn ends on the
+    next host, or by itself when the host stopped without leaving it the turn: no shim, or an answer from another
+    computer, whose turn never outlives its host. It isn't sent again after a crash in those two cases (Windows has no
+    shim), nor when the next host can't go on with the turn left to it: only the conversation shows it then.
+  - A side's turn on such an answer that fails after more than ten minutes, when its room no longer waits for it
+    (`group::MEMBER_TIMEOUT`), brings nothing home.
+- **Missing submission.** Keep ordinary messages as messages. A successful report turn or finished-task
+  query can still return the original task report or answer to the coordinator once, at its source level,
+  without inventing a private card. So does the answer to what a bot's own chat asked another bot below Allow, which a
+  side session reads: the chat gets it as it came, as at Allow. Do not run another turn to get a summary. Direct
+  thread input stays local.
 - **What its home gets.** At Allow: the conclusion **wakes** the home session, a turn of its own, as a task's report
   wakes the chat today (`Cmd::TaskReport`): an idle coordinator that handed out a task hears it finished and goes on
-  with the next step without the user. A working home reads it at its next step (as `tell_thread` words arrive today).
+  with the next step without the user. A working home reads it at its next step (as `send_message` to `thread:<taskId>` words arrive today).
   Below Allow the same, framed as the other party's ([below](#below-allow-framed-not-held)).
+  The chat's turn on a conclusion alerts as a report when it carries one of the bot's own work, else as the bot going
+  on by itself, which is silent at the Important [level](../design/push-and-live-activity.md#levels). So the bot's word
+  on another bot's answer below Allow doesn't alert there; at Allow, where the chat reads the answer itself, it does.
 
 ### Below Allow: framed, not held
 
-**Decided** (「對保持不限制，我自己想要盡可能減少人類規則」, the bitter lesson): a conclusion from a side session below
+**Decided**: a conclusion from a side session below
 Allow goes home like any other, to a private chat and a thread alike. It wakes its home, which reads it at its own
 mode. What it gets, and nothing more:
 
 1. **Framed as the other party's**: `<conclusion from="Lead on laptop" level="ask">…</conclusion>` (built by
    `host/src/prompt`), so the home knows whose words it reads and at what level they were said.
-2. **Shown to the user** in the chat or thread, as the capsule's settled line with the conclusion under it, so what
-   crossed is visible (a display, not a gate).
+2. **Shown to the user**: the capsule in the chat or thread settles, and opens at the conclusion's
+   [card](#conclusion-cards), which says whose words they are and their level, so what crossed can be read (a display,
+   not a gate).
 
 **Accepted trade-off**: the framing is information for the agent, not a boundary. A home session in Bypass can act on
 what a less-trusted party slipped into a conclusion; the levels still hold everywhere that party talks (its side
@@ -278,7 +365,7 @@ in Limits, adjustable (the project's rule for brakes). Every limit that bounds r
 | Limit | Where | Today | Proposal |
 | --- | --- | --- | --- |
 | `botRounds` | `team.rs:730` | brake in Limits, off, 8 when on, local chains only | **rename `conversationRounds`**, still off by default: one brake for the rounds of a chain across every conversation, other computers included; the receiving bot's setting applies to chains reaching it |
-| `guard::MAX_HOPS` = 8 | `crates/network/src/guard.rs:12`, checked by both computers | **hard-coded, not a setting** (`usage-limits.md` § Not brakes) | **delete**; `conversationRounds` covers it as an opt-in brake. No compatibility code: an older peer keeps refusing past 8 until it updates (「非必要不要做 backward capability」) |
+| `guard::MAX_HOPS` = 8 | `crates/network/src/guard.rs:12`, checked by both computers | **hard-coded, not a setting** (`usage-limits.md` § Not brakes) | **delete**; `conversationRounds` covers it as an opt-in brake. No compatibility code: an older peer keeps refusing past 8 until it updates |
 | `threadMessages` | `peer.rs:232` | brake in Limits, off, 20 when on | **delete**; thread ⇄ thread is a conversation, so `conversationRounds` covers it |
 | `groupRounds`, `groupReplies` | `group.rs:276-301` | group's Limits, off | keep: rooms the user made, not conversations (a conversation runs one room round, `group.rs:281`) |
 | Usage brake (`pauseNearLimit`) | `team/limit.rs` | Limits, off, 90 % | keep: usage, not rounds |
@@ -286,7 +373,7 @@ in Limits, adjustable (the project's rule for brakes). Every limit that bounds r
 | Session wake-ups | `network/sessions.rs:33` | Network page, off | keep: protects someone's coding agent session |
 | Burst 5, refill 2 min, repeat window | `guard.rs` | hard-coded | keep: a security boundary between computers (flooding from outside), not a rule on the user's own agents |
 | `MAX_LATE_TURNS`, `MEMBER_TIMEOUT` | rooms | hard-coded | keep: room mechanics |
-| `chats::MAX_TURNS` = 60 | `group/chats.rs:19` | hard-coded | keep: session rollover, never a refusal |
+| `chats::MAX_TURNS` = 60 | `group/chats.rs:19` | hard-coded | ordinary rooms only, between turns |
 | `assistant::MAX_RUNNING` 16, `MAX_LIVE` 8 | | hard-coded | keep: capacity |
 
 The side-session prompt (`host/src/prompt`) carries the guidance: ask only what you can't go on without, answer in
@@ -298,7 +385,7 @@ The bitter lesson pass over what the host enforces on agents today, beyond level
 
 | Rule | Where | Proposal |
 | --- | --- | --- |
-| A held turn can't `message_bot` / `ask_chat` / `answer_thread` | `ceilings.rs:43` | delete; the level travels instead ([sending on](#sending-on-from-a-held-side-session)) |
+| A held turn can't `send_message` to `bot:<id>` / `send_message` to `coordinator` / `answer_thread` | `ceilings.rs:43` | delete; the level travels instead ([sending on](#sending-on-from-a-held-side-session)) |
 | One open question per thread (`Work::questions`) | `ask_chat.rs` | delete: a thread may send several messages in its conversation |
 | `answer_thread` only to an open question; `forUser` refused; the `bots_own` gate | `ask_chat.rs`, `thread.rs:252` | delete with `answer_thread`; levels decide |
 | A conclusion from below Allow waits for the user before a private chat reads it (the drafts' proposal) | none yet | dropped: it wakes the chat, framed ([below Allow](#below-allow-framed-not-held)) |
@@ -308,16 +395,16 @@ The bitter lesson pass over what the host enforces on agents today, beyond level
 
 ## Restart and the handoff
 
-- The level is read from the rules at each turn, so a restarted host needs nothing kept about it.
-- Until [host handoff](../plans/host-handoff-state.md) phase 3 lands, a request whose turn was running at the restart still ends
-  failed (decided 2026-12-18, option A), and a side session's turn is not resumed (`resumes()` is false for group
-  turns, `queue.rs:793`).
-- **Phase 3 (task afe912dd)**: a side session's hold is *derived* (the rules, read again), never durable turn state, so
-  its turn row (`turn: {started, follow_up, origin}`) needs no level slot and `Inflight`'s `hold` / `own_row` / `away`
-  go for side sessions. It only has to let `resumes()` take side-session turns. No per-turn hold is left for
-  conversations, so ceilings' persistence (phase 4) keeps only threads' and apps' own levels.
-- An unsettled conversation's conclusion is written when it settles after the restart; one already handed on is not
-  handed on again (`settled` rev on the side session's row).
+- A local `send_message` to `bot:<id>` request or reply running in a [shim](../architecture/agent-shim.md) can stay in the same
+  session across a host crash or restart. The new host rebuilds the sender's wait before it reads the agent's answer.
+  It checks the current rule and conversation floor against the running turn's hold. A mismatch stops the old
+  agent. Each new turn still reads its own level from the rules.
+- Without a usable shim (including on Windows), a running request still fails unless it waits on tasks or reports.
+  Queued requests and replies awaiting delivery use the existing restart queue. Other room turns and waits for a
+  remote host are outside this handoff.
+- What a side had submitted before its conversation settled goes home as the next host starts, or, while something still
+  keeps the conversation open, once it settles. One already handed on is not handed on again
+  (`conversation.settled.<side>`, the newest message it covered).
 
 ## Background work
 
@@ -327,47 +414,157 @@ nothing tracks that work. The branch `feat/turn-background-held` is **deleted** 
 
 ## Capsule
 
-One row on every client for each stretch of a conversation in a chat or thread that is one of its sides. It replaced
-the conversation line, the thread's question row and the quoted line a thread showed when another thread wrote to it.
+A click or tap on a capsule, and on the thread named in the conversation it opens, opens over or beside where the user is:
+on the desktop as tabs of the panel ([threads open beside the user](../design/ui-conventions.md#threads-open-beside-the-user)).
+
+The host preserves actual delegation, follow-up and original report messages as display records keyed by
+their source. They appear in sequence alongside actual replies and never enter the prompt history a second
+time. Do not infer missing historical exchanges from XML, timestamps or task status. The host still strips
+historical standalone private blocks from outward messages. Examples in fenced code remain literal.
+
+### Who is who
+
+A thread is a party of its own, but not a bot: everywhere it stands for itself it has its bot's avatar and its own title.
+No other mark: a symbol stands for an action or a Git branch, never for a thread.
+
+- **Over a message** (`AuthorLabel`, `ThreadName`): the thread's title where a bot's name stands, in its bot's color, with a
+  chevron; it opens the thread. After it, small: the app that started it, or its bot's name on a page with two bots'. The
+  bot speaking for itself has its name. A title the host hides (`titleHidden`) never shows, in a label or a tooltip
+  either: the line is the bot's name and **From another thread**, and opens nothing. `timeline::wire` hides it on every
+  message as `counterparts` does, whatever an entry kept.
+- **The page's title**: both sides on one line with as much room each (`sidesOf`, `Bot.sides`): the first is
+  `counterparts[members[1]]`, the second `counterparts[members[0]]`, each as the other may see it. Never
+  `threads[].title`, which isn't hidden, nor the pair's `name` taken apart, which a renamed thread leaves behind. The
+  avatar of two sides of one bot is there once. A side on another computer is `peer`; a host before 2.65 gives only
+  `name`.
+- **The tab** (desktop, `tabName`): what the conversation is about, else **⇄** and the side the panel isn't beside. A topic
+  that is a thread's own title isn't one: that thread's tab has it. A thread's tab has its bot's avatar.
+
+What each exchange was about is on its card.
+The host resolves the opposite participant for each viewing chat. A finished task can still supply a thread
+title without becoming eligible for work. Sibling threads apply the same title visibility rules to retained
+tasks. When that information is gone, use a generic thread label.
+
+A link may include `data.conversationAnchor`, the ID of the actual exchange entry in the destination.
+A capsule that settled opens at its conclusion's anchor, the message that has the card; any other at the first one of its
+run. Clients that cannot locate it in accessible history still open the conversation. They never use text matching or
+timestamps to pick a substitute. A bot's final message longer than six lines or 600 characters
+is marked `data.foldable` (`team::conclusion::timeline`) and folds inside its own bubble: cut at 128 points with its
+last lines fading into the bubble's fill, and **Show more** with `chevron.down` at the bubble's foot (`caption`
+medium `secondary`); unfolded it reads **Show less** with `chevron.up`, and the height animates (desktop
+`views/chat/MessageFold.tsx`, iPhone `CodyncUI/Chat/MessageFold.swift`, Android `MessageFold.kt`). The terminal UI
+can't draw a fade: it shows the first lines with `o · Show more` and `o` unfolds the message. A capsule resolves its
+counterpart using the viewing lane ID, including two threads owned by the same bot. The thread's consecutive
+host relays use this same entry point, and so do the answers to what it asked: another thread's, another bot's (here
+or on another computer) and its own chat's. An answer's capsule opens at the question it answers. A typed user message
+always breaks the run.
+
+### Conclusion cards
+
+Inside the conversation, the transcript follows the host's entry sequence (`seq`). Each message shows its
+time and sender, including a thread's source where available. The last message of each settled exchange anchors
+the local sides' conclusions, on **one card an exchange** ([its look](../design/visual-language.md#the-conclusion-card)), [or more](conversations/conclusion-while-thread-works.md).
+The next one is below it. A remote side's home report stays on its computer.
+
+- **Title**: what the exchange was about (`report_conclusion`'s `topic`; the first side that named one), **Conclusion**
+  when neither did. A check, or in `danger` a warning mark when the task it reports failed: as its report came, even
+  when its thread has been told to go on since.
+- **Whose it is**: **Conclusion → Ada** (`→ Ada` under a card called Conclusion), or **Ada · History only** for one that
+  was kept here and never sent. A failed one starts with **Failed**.
+- **Level**: only below Allow, with whose words they are: "From Lead on laptop, at Ask".
+- **The words**, as a message's. Those of the message above aren't repeated: **↑ Same as the message above**.
+- **Both sides on this computer** share the card: the delivered conclusion first, then the other under a line of its own,
+  which says the subject again only where it differs. Each line has its own level, so one without a level is at Allow.
+- **A long one folds** like a message (`foldable`), each on its own. The one its capsule led to opens whole; the message
+  above it and the other cards stay folded. In the terminal `o` unfolds what the picked message still folds, its card
+  included, then folds it again.
+
+The app reads `data.reports[]` (`home`, `to`, `from`, `delivery`, `topic`, `level`, `failed`, `text`, `through`,
+`foldable`) on that message, projected by `team::conclusion::timeline` for history, catch-up and live events, sorted by
+exchange (`through`) with the delivered one first. The watermark, exchange boundary, card and any pending delivery are written together. A finished-task
+query saves the answering side’s card without a pending delivery. This preserves positions when both sides settle or the home has already read its
+report. Earlier records lack round boundaries. Only explicit conclusions attributable to a local side can
+be shown, alongside the original message.
+
+| Exchange | Local result |
+| --- | --- |
+| Coordinator delegates | The original report stays in sequence. Only the coordinator side submits a summary. |
+| Working threads | Each side addresses its own thread at its next step. |
+| Query of ended task | The coordinator receives one result. The answering side keeps history only, even after resume. |
+
+A card's `delivery` indicates routing (`home` or `history`), never a read receipt. Older cards lack this field, `from`
+and `failed`.
+
+### What the capsule says
 
 - **One per stretch**: rows in a row of the same conversation are one capsule, and a conclusion closes it: what is said
-  after it starts the next one.
+  after it starts the next one. Only the terminal lists a thread's steps as rows (`tui/app/thread_items.rs`), so there a
+  step between a question and its answer makes them two capsules.
 - **Contents, in order**: the other side's mark (the bot's avatar, a thread's bubble), the lead word, the other side's
-  name, where it is (`on laptop`) or the outside app's name, how it stands, the held level, a chevron.
+  name, where it is (`on laptop`) or the outside app's name, how it stands, the level it is held to, a chevron. A thread
+  that isn't a side itself (its task came from the conversation) shows its own bot's mark for what it asked there.
+- **Settled**: no lead word; what it was about comes after the name instead ("Dan · Friday's release · Settled"),
+  when its side named it. Always one line with nothing under it, in a chat and in a thread: what was said is on the
+  conversation's page.
 - **Lead word**: **Handed out** (the bot gave a thread a task), **N messages with**, **Asked by** / **Asked** (a
-  thread's `ask_chat`), **From** / **Messaged**.
+  thread's `send_message` to `coordinator`), **From** / **Messaged**.
 - **How it stands**, the first that holds: **Waiting for you** with the amber orb (a card waits in the conversation),
   working (the thinking orb, no word; the terminal writes **Working**),
-  **Failed** (danger, with a warning mark), **Settled**, **Answered** (a thread's question). Work that was handed out
-  stands as its task does: a message that failed on the way doesn't make it failed.
-- **Level, always drawn** (decided 「都要」): a symbol and a word in `secondary`: Allow `lock.open`, Auto
-  `checkmark.shield`, Ask `hand.raised`. The terminal writes the word.
-- **Conclusion**: what the conversation settled on, under the capsule in `secondary`; below Allow, a line under it says
-  whose words they are and their level ("From Lead on laptop, at Ask").
-- **Opens** the conversation: the details panel on the desktop, a pushed page on the phones, ↵ in the terminal.
-  Conversations stay out of the bot lists.
-- **In the conversation**: a larger capsule in the header (both sides, the name, the level), and under the message box
+  **Failed** (danger, with a warning mark), **Stopped** (quiet tone, for a cancelled request or stopped task), **Settled**, **Answered** (a thread's question to its bot's chat, while the
+  answer isn't in the same capsule). Work that was handed out stands as its task does: a message that failed on the way
+  doesn't make it failed. It ends as **Done**, and is named by its task, so it says no subject.
+- **Level, only below Allow** (decided 2026-12-22): Auto (`checkmark.shield`) and Ask (`hand.raised`) are a symbol and a
+  word in `secondary`, the word alone in the terminal, since they mean something is held back. Allow is the normal level:
+  it is never written out, here, in the conversation's header or on a card. Where a level is chosen (rules, MCP access)
+  all of them stay.
+- **Opens** the conversation: the details panel on the desktop, a pushed page on the phones, `↵` or a click in the
+  terminal (on a thread's page only `↵`, on the capsule `tab` picked). A settled one opens at its
+  [card](#conclusion-cards), whole. Conversations stay out of the bot lists.
+- **With no conversation to open** (a report that came home alone, or a conversation deleted since), a settled capsule
+  opens its card under itself, whole, and folds it again: `chevron.down`, `▾` in the terminal.
+- **In the conversation**: a larger capsule in the header (both sides' names, the level it is held to), and under the message box
   "You type at Ask here too · Private chat ›" while it is held below Allow: the link leads to the private chat of the bot
   that is the side here (`p` in the terminal). A conversation opened from a thread's page has no link: Back leads there.
 
 **Wire.** A row is a notice with `data.conversation`: `{id, name, status, incoming, lead?, app?: {label}}`, `status`
-`queued`, `sent`, `completed`, `failed` or `cancelled`, `lead` `handedOut` or `asked`
-(`team::conversation::{Link, link, mark}`). A conclusion is a notice with `data.conclusion`: `{conversation, from, text,
-level}`, `conversation` null when none took the report. The conversation's own bot row carries `conversation`: `level`
-(read from the rules as they are now; a rule change sends the rows again), `threads` (`{id, taskId, title, botId}`: the
-sides that are threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.place`.
+`queued`, `sent`, `completed`, `failed` or `cancelled`, `lead` `handedOut` or `asked` (`team::conversation::{Link, link,
+mark}`). In a thread, a `user` entry the host wrote (`from: "host"`) with that object is a row too: what its bot told it
+(`work::exchange::incoming`), and an answer to what it asked (`team::conversation::link_answer`), whose `status` is its
+request's and whose `conversationAnchor` is the question's message. `text` stays what the thread's agent reads. A
+conclusion is a notice with `data.conclusion`: `{conversation, from, to, topic, text, level, failed}`, `conversation`
+empty when none took the report. `text` is all its words: the capsule shows them itself once the conversation is
+deleted. Older notices lack `to`, `topic` and `failed`, and keep 600 bytes. The conversation's own bot row carries
+`conversation`: `level` (read from the rules as they are now; a rule change sends the rows again), `threads` (`{id,
+taskId, title, botId}`: the sides that are threads, which no list shows) and, for a side elsewhere, `peer.label` and
+`peer.place`.
+
+### Known limits
+
+- **Two capsules name no message to open at**, so they open the conversation without going to one: work the chat handed
+  out (**Handed out**, `dispatch::show_handed_out`) and a question to the bot's own chat (**Asked**, and **Asked by** in
+  the chat, `ask_chat::add_rows`), until it settles: then they open at its card. The answer's row names the question, so
+  a capsule that holds both opens there.
+- **Deleting the bot that asked, while the other bot still works on it, leaves the capsule in the other bot's chat
+  working for good.** Their conversation goes with it, and a request's state reaches its capsules through the request's
+  message, which is gone by the time the request is cancelled (`Hub::delete_bot`). Deleting the bot that was asked ends
+  its requests first (`conversation::forget_bot`), so that capsule reads **Stopped**.
 
 ## Analytics
+
+`conversation_turn.fresh` marks a turn prepared with recent history for a fresh session. `session_started` records how it actually opened, including a refused or unsupported fork, and what it knows of its home's chat ([a session that can't be a fork](agent-fallback/session-that-cant-fork.md)).
 
 Feature use only, never content; the fields are in [analytics events](../reference/analytics-events.md):
 `conversation_started`, `conversation_turn` (whether the guidance keeps conversations short now that nothing stops
 them), `conversation_settled`, `conclusion_read`, `conversation_rounds_limited`, `conversation_opened`, `chat_asked` and
 `chat_answered`. Two failure events must stay at zero: `main_chat_held` (a turn of a bot's chat started held) and
-`conclusion_lost` with `nothing_said` (a settled conversation handed nothing home).
+`conclusion_lost` with `nothing_said` (a settled conversation handed nothing home). `conversation_settled.submissions`
+adds up to about as many as the accepted `conclusion_submitted`: what a failed or stopped turn submitted, and what stays
+as history, isn't in it, so a wider gap means submissions that never came home. `answer_unlinked` must stay rare: a
+thread shows an answer's words as a quote only when the conversation they were given in is gone.
 
 ## Compatibility
 
-No compatibility layer (「非必要不要做 backward capability」). `MIN_APP` is 2.65.0: the limits' keys and the rows above
+No compatibility layer. `MIN_APP` is 2.65.0: the limits' keys and the rows above
 changed. Peers on other computers need nothing: an older one keeps its own check of 8 handoffs until it updates, and can't
 read a letter that carries a level, which waits for it ([sending on](#sending-on-from-a-held-side-session)). Stored
 values of the limits that went (`botRounds`, `threadMessages`) are dropped by their readers.
@@ -378,34 +575,29 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
   `peer` the one elsewhere. `origin` names the task the conversation handed out.
 - **One conversation for a thread's life.** Each later task of a thread is a new message in it. A task that starts over
   (`steer_task`'s `replace`, or one that gave way to `now`) gets a new thread and so a new conversation.
-- **A thread's `message_bot` opens (thread, other)**, not (its bot, other).
+- **A thread's `send_message` to `bot:<id>` opens (thread, other)**, not (its bot, other).
 - **A report no conversation takes** (it couldn't be opened, the bot left the group, its side session failed or said
   nothing) is a
   conclusion of its own (`conclusion::report_home`), at the level the report's turn was held to.
-- **A reply a conversation couldn't take** goes to the bot's own chat only when nothing holds it (`speak::reply_home`).
-- **A conclusion for a thread that has ended** is dropped and counted (`conclusion_lost`, `home_ended`): in the bot's
+- **What a side has waiting is one row** (`conversation.ready.<side>`, `conclusion::Said`), which each of its turns adds
+  to. `conclusion::look_again` settles what no turn of its own sides will, at host start and after any bot's or thread's
+  turn. The exchange then ends at the newest message there was as the waiting sides' turns ended, so one that came later
+  and lost its turn to a restart is still new to the next exchange.
+- **A reply a conversation couldn't take** goes to the bot's own chat: at Allow as the reply itself, below it as a
+  conclusion of its own at the reply's level (`team::reply_home`, `conclusion::answer_home`).
+- **An ordinary deliverable conclusion for a thread that has ended** is dropped and counted (`conclusion_lost`, `home_ended`): in the bot's
   chat it could start a turn that answers into a conversation already settled.
 - **One check for the rounds**, on the receiving bot (`team::limit::rounds`).
 - **A thread's question is a message of the conversation** (`ask_chat::say`), at the level its turn carried. A task
   started in two bots' conversation asks there, and the message names the thread (`data.fromThread`).
+- **A thread's messages carry its title whatever became of its task** (`thread_reply::sign`): no client lists a thread, so
+  one that isn't named reads "A deleted bot". A report is written once its task has ended, and a message an earlier host
+  saved without the name gets it as it is read (`timeline::wire`), its task in the box or archived. Only a removed thread
+  has none.
 
 ## Decided (2026-12-18)
 
-The first draft's questions and the owner's answers:
-
-1. A thread messaged from below Allow: only its side session, forked from it, is held; the thread stays as it is
-   (「thread fork 出來在 conversation 的部分」). Bots the same.
-2. A reply below Allow to what a chat sent: it goes to the chat's side session; the conversation's conclusion comes
-   home under [below Allow](#below-allow-framed-not-held). Conclusions go home for every conversation.
-3. A rule loosened or tightened: applies from the next turn; no Start over, no compatibility work unless needed.
-4. The 8 handoffs between computers: hard-coded today, not a setting; becomes part of the opt-in
-   `conversationRounds` brake.
-5. The bot's own threads asking: they use their conversation with the bot like any other (「對沒錯」).
-6. The capsule draws Allow, Auto and Ask (「都要」).
-7. Handing out a task, reporting, steering and asking are messages of the (bot, thread) conversation.
-8. A conclusion from below Allow wakes its home, a private chat or a thread, at its own mode, framed only
-   (「不限制」, 「我自己想要盡可能減少人類規則」).
-9. `tell_thread` (the conversation's content, with `now`) and `steer_task` (the task's schedule) both stay, each with
-   its own job.
-10. The 8 handoffs between computers become an adjustable setting: `conversationRounds`, off by default, in Limits
-    (「改成一個可以調整的設定」).
+The [session rules](#who-talks-from-where), [permission rules](#permission-rules) and [conclusions](#conclusions)
+apply to every pair of participants. The [capsule](#capsule) showed all three access levels until 2026-12-22, and names
+only Auto and Ask since. The optional
+`conversationRounds` setting replaces the fixed cross-computer handoff limit.

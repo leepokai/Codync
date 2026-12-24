@@ -35,7 +35,7 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var final: Bool?
     /// user: queued | sent | cancelled | failed, and before the computer has it: sending | waiting (in the relay) | held (on this phone) | delivering · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired
     public var status: String?
-    /// user: taken back while it waited (`unqueue`): it never went out, and no view reads it (`BotStore.chat`).
+    /// user: taken back while it waited (`unqueue`): it never went out, and no view reads it (`Entry.isShown`).
     public var removed: Bool?
     /// user: a queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait.
     public var steering: Bool?
@@ -47,6 +47,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var tool: ToolLabel?
     /// tool and permission: the call's arguments, secrets hidden and long values cut by the host.
     public var input: JSONValue?
+    /// permission: the whole arguments, without what the card's command and changes already say (host 2.65.0+).
+    public var arguments: JSONValue?
     /// tool: whether it's the bot's own bookkeeping (composing its message, keeping its memory), left out of the
     /// working steps; `nil` from a host older than 2.25.0.
     public var bookkeeping: Bool?
@@ -70,6 +72,9 @@ public struct EntryData: Codable, Hashable, Sendable {
     /// decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too.
     public var ownWords: Bool?
     public var selected: String?
+    /// decision: answered, but the agent hasn't read the answer yet: why (the host's word for it; the card only says
+    /// that it waits).
+    public var answerWaits: String?
     /// decision: the bot's chat answered a thread's card for the user, on their word in their message `message`.
     public var forUser: ForUser?
     /// permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again
@@ -85,6 +90,7 @@ public struct EntryData: Codable, Hashable, Sendable {
     /// notice: info | error
     public var style: String?
     /// notice: a request between two bots, opening their conversation.
+    public var conversationAnchor: String?
     public var conversation: ConversationLink?
     public var heading: String?
     /// The bot that wrote it (a group shows who spoke).
@@ -120,6 +126,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var held: String?
     /// notice: what a conversation settled on.
     public var conclusion: Conclusion?
+    public var foldable: Bool?
+    public var reports: [RoundReport]?
     /// notice: what was said on a realtime call, oldest first.
     public var transcript: [CallLine]?
     /// agent: an artifact card, the bot's artifact as published then (the newest version shows).
@@ -235,7 +243,7 @@ public struct ToolLabel: Codable, Hashable, Sendable {
 public extension EntryData {
     /// The call's arguments as name and value rows, by name; nil when it kept none.
     var toolParams: [(name: String, value: String)]? {
-        guard case let .object(map)? = input, !map.isEmpty else { return nil }
+        guard case let .object(map)? = arguments ?? input, !map.isEmpty else { return nil }
         return map.keys.sorted().map { ($0, map[$0]?.text ?? "") }
     }
 

@@ -1,3 +1,4 @@
+import { Action, TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Limit } from '@shared/limits'
 import { isGroup, type Bot } from '@shared/models'
@@ -7,6 +8,7 @@ import { Icon } from '../../components/Icon'
 import { Dialog, ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { useStore } from '../../store/context'
 import { errorText } from './drafts'
 import { GroupLimitsSection } from './Limits'
@@ -14,7 +16,6 @@ import { AutoTextArea } from './parts'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
-
 
 /**
  * Change a group chat's name, what it's for and who's in it. Bots are added from a
@@ -62,11 +63,11 @@ export function GroupEditorView({ group }: { group: Bot }) {
   return (
     <SheetPage>
       <ModalHeader icon="person.2" title={tr(`Group chat`)} trailing={saving ? <Spinner /> : <IconButton title="Save" icon="checkmark" disabled={!canSave} onClick={save} />} />
-      <div className="group-scroll scroll-edges">
+      <ScrollPage className="group-scroll">
         <div className="group-form">
           <div className="group-identity">
             <GroupAvatar members={picked} size={84} />
-            <input className="group-name" value={name} placeholder={defaultName} aria-label={tr('Name')} onChange={(e) => setName(e.target.value)} />
+            <TextInput className="group-name" value={name} placeholder={defaultName} aria-label={tr('Name')} onChange={(e) => setName(e.target.value)} />
             <AutoTextArea className="group-about" value={about} placeholder="What this group works on" minRows={1} maxRows={4} onChange={setAbout} />
           </div>
           <VStack>
@@ -80,7 +81,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
             ))}
             {adding ? (
               <>
-                <input
+                <TextInput
                   className="field-box fade-in group-search"
                   autoFocus
                   value={query}
@@ -92,32 +93,32 @@ export function GroupEditorView({ group }: { group: Bot }) {
                   }}
                 />
                 {candidates.map((bot) => (
-                  <button key={bot.id} className="member-row press fade-in" aria-label={tr('Add {name}').replaceAll('{name}', () => bot.name)} onClick={() => toggle(bot.id)}>
+                  <Action key={bot.id} className="member-row press fade-in" aria-label={tr('Add {name}').replaceAll('{name}', () => bot.name)} onClick={() => toggle(bot.id)}>
                     <BotAvatar bot={bot} size={32} animated={false} />
                     <Text tone="secondary" className="member-name">{bot.name}</Text>
                     <Icon name="plus.circle" size={18} color="var(--secondary)" />
-                  </button>
+                  </Action>
                 ))}
               </>
             ) : candidates.length ? (
-              <button className="member-row press" onClick={() => setAdding(true)}>
+              <Action className="member-row press" onClick={() => setAdding(true)}>
                 <span className="member-add-icon">
                   <Icon name="plus" size={16} color="var(--secondary)" />
                 </span>
                 <Text tone="secondary" className="member-name">{tr(`Add Member`)}</Text>
-              </button>
+              </Action>
             ) : null}
             <Text as="div" size="caption" tone="tertiary" className="group-note">{tr(`Everyone answers in turn unless you @mention someone.`)}</Text>
           </VStack>
           {current ? <GroupLimitsSection limits={limits} saved={current} set={(key, limit) => setLimits((l) => ({ ...l, [key]: limit }))} /> : null}
           {error ? <Text size="footnote" tone="danger" className="fade-in">{error}</Text> : null}
           {current ? (
-            <button className="press group-delete" onClick={() => setConfirmDelete(current)}>
+            <Action className="press group-delete" onClick={() => setConfirmDelete(current)}>
               {tr('Delete group chat')}
-            </button>
+            </Action>
           ) : null}
         </div>
-      </div>
+      </ScrollPage>
       <DeleteBotDialog bot={confirmDelete} onClose={() => setConfirmDelete(null)} onDeleted={dismiss} />
     </SheetPage>
   )

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,8 +80,9 @@ import kotlinx.coroutines.delay
     DropdownMenu({
         listOf(MenuItem("On device", selected = engine == null) { engine = null; choices.dictation = null }) +
             VoiceProvider.entries.map { provider -> MenuItem(provider.title, selected = engine == provider) { engine = provider; choices.dictation = provider } }
-    }, Modifier.height(height).padding(end = 6.dp).width(20.dp), label = "Dictation engine") {
-        Symbol("chevron.up", Modifier.align(Alignment.Center), size = 12.dp, tint = Palette.secondary)
+    }, Modifier.height(height), label = "Dictation engine") {
+        // The capsule's end is part of the tap area, away from the mic, as on the iPhone.
+        Symbol("chevron.up", Modifier.padding(end = Space.s6).width(20.dp).wrapContentWidth(), size = 12.dp, tint = Palette.secondary)
     }
 }
 
@@ -89,8 +91,8 @@ import kotlinx.coroutines.delay
  * follow the microphone's level; a spinner once a recording waits for its transcript.
  */
 @Composable private fun RecordingPill(dictation: Dictation, height: Dp) {
-    Row(Modifier.height(height).clip(Capsule()).background(Palette.bubbleAgent).padding(start = 4.dp, end = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.height(height).clip(Capsule()).background(Palette.bubbleAgent).padding(start = Space.s4, end = Space.s10),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         if (dictation.transcribing) {
             Box(Modifier.size(height - 8.dp), contentAlignment = Alignment.Center) { Spinner(14.dp) }
             Text(tr("Transcribing…"), style = Type.subheadline, color = Palette.secondary)

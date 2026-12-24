@@ -41,7 +41,7 @@ private enum class Adding(val title: String, val hint: String, val example: Stri
     var refusal by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val ask = { what: Adding -> typed = ""; refusal = null; adding = what }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s14)) {
         GroupHeading("Network")
         if (sandbox.networkPicks) SegmentedChoice(network, Network.entries.map { it to it.label }, { if (enabled && it != network) store.setBotSandbox(bot, network = it) })
         Text(shown(sandbox.networkCaption), style = Type.caption, color = Palette.secondary)
@@ -79,7 +79,7 @@ private enum class Adding(val title: String, val hint: String, val example: Stri
 }
 
 @Composable private fun ItemRow(name: String, icon: String, removeLabel: String, enabled: Boolean, remove: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol(icon, size = 16.dp, tint = Palette.secondary)
         Text(name, Modifier.weight(1f), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconButton(removeLabel, "minus.circle", enabled = enabled, action = remove)

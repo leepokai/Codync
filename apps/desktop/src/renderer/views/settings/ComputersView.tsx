@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import { useCallback, useState } from 'react'
 import type { AccountApproval, PairingInfo, ScreenState } from '@shared/models'
 import { newSSHProfile, type SSHProfile } from '@shared/ssh'
@@ -6,6 +7,7 @@ import { Icon } from '../../components/Icon'
 import { Dialog, ModalHeader, Sheet, useDismiss } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { limitCloudName, offlineCloudStatus, placementLine, type StatusLine } from '../../lib/cloud-computer'
 import { useModel } from '../../lib/observable'
 import { capabilityRow } from '../../lib/screen-capability'
@@ -57,8 +59,8 @@ export function ComputersView() {
   const addSSH = (host: string) => setEditing({ profile: { ...newSSHProfile(window.codync.hostPort), host }, isNew: true })
 
   return (
-    <div className="settings-computers scroll-edges">
-      <VStack gap={44} className="settings-computers-content">
+    <ScrollPage className="settings-computers">
+      <VStack gap={40} className="settings-computers-content">
         {/* With this computer present, the SSH computers sit in its "can use" section. */}
         {managed.filter((store) => !app.local || store === app.local).map((store) => (
           <ManagedComputerCard key={store.computer.id} store={store} ssh={sshState.isSSH(store.computer.id)} />
@@ -112,7 +114,7 @@ export function ComputersView() {
         actions={removing ? [{ title: 'Remove', destructive: true, action: () => void cloud.removeFromAccount(removing.computerId) }] : []}
         onClose={() => setRemoving(null)}
       />
-    </div>
+    </ScrollPage>
   )
 }
 
@@ -357,7 +359,7 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
 function capabilityRows(screen: ScreenState, tr: (text: string) => string) {
   return ([['computerUse', 'Computer use'], ['remoteScreen', 'Remote screen']] as const).map(([feature, label]) => {
     const row = capabilityRow(screen, feature, tr)
-    return row ? <ValueRow key={feature} label={label} detail={row.why}><Text tone="secondary">{tr(row.value)}</Text></ValueRow> : null
+    return row ? <ValueRow key={feature} label={label} detail={row.why} value={tr(row.value)} /> : null
   })
 }
 
@@ -443,7 +445,7 @@ function SSHProfileEditor({ profile: initial, isNew }: { profile: SSHProfile; is
   const field = (label: string, value: string, set: (v: string) => void, prompt: string) => (
     <HStack gap={12} className="settings-row">
       <Text tone="text">{label}</Text>
-      <input className="settings-field" aria-label={label} placeholder={prompt} value={value} spellCheck={false} onChange={(e) => set(e.target.value)} />
+      <TextInput className="settings-field" aria-label={label} placeholder={prompt} value={value} spellCheck={false} onChange={(e) => set(e.target.value)} />
     </HStack>
   )
 

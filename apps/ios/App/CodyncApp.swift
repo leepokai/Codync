@@ -21,6 +21,9 @@ struct CodyncApp: App {
         OpenBotIntent.open = { AppStore.shared.open($0) }
         MuteCallIntent.run = { CallActivity.toggleMute(botId: $0) }
         EndCallIntent.run = { CallActivity.hangUp(botId: $0) }
+        #if DEBUG
+        UIStory.takePictures { AppStore.shared.reopen() }
+        #endif
     }
 
     var body: some Scene {
@@ -105,6 +108,7 @@ struct CodyncApp: App {
                         app.open(url)
                     }
                     await LiveActivities.shared.previewIfRequested()
+                    await SpeechCheck.runIfRequested()
                     if ProcessInfo.processInfo.environment["CODYNC_OPEN_SCREEN"] != nil {
                         try? await Task.sleep(for: .seconds(2))
                         app.currentStore?.screenRequest = ScreenRequest()
@@ -350,7 +354,7 @@ final class AppStore {
     private static func makeAccounts(_ storage: SharedStore.Context, session: AccountSession) -> (AccountStore, CloudClient?) {
         let identity = storage.accountID == nil ? nil : try? DeviceIdentity.load(context: storage)
         let cloud = session.cloudClient(for: storage.accountID, identity: identity)
-        let accounts = AccountStore(storage: storage, cloud: cloud)
+        let accounts = accountStore(storage, cloud)
         accounts.onConnected = { store in
             PushRegistrar.shared.syncDevice(with: store)
             store.onUsageChanged = { _, _ in WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage") }
@@ -378,6 +382,32 @@ final class AppStore {
         if cloud != nil { Task { [weak accounts] in await accounts?.refreshCloud() } }
         return (accounts, cloud)
     }
+
+    private static func accountStore(_ storage: SharedStore.Context, _ cloud: CloudClient?) -> AccountStore {
+        #if DEBUG
+        // The made-up computers the app's pictures are taken of.
+        if let story = UIStory.current { return story.accounts() }
+        #endif
+        return AccountStore(storage: storage, cloud: cloud)
+    }
+
+    #if DEBUG
+    /// The app as it opens, for the next picture of the made-up computers.
+    func reopen() -> AccountStore {
+        accounts.retire()
+        tab = .bots
+        showComputers = false
+        showStatus = false
+        showUsage = false
+        marketplace = nil
+        workflowComputer = nil
+        pendingWorkflow = nil
+        pendingThread = nil
+        (accounts, cloud) = Self.makeAccounts(storage, session: account)
+        generation += 1
+        return accounts
+    }
+    #endif
 
     /// Takes back this iPhone's account access to a computer (its grant), and forgets the computer here.
     /// Also the way out when an earlier install was approved but this one never checked the code.

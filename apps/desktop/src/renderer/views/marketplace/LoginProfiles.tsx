@@ -1,3 +1,4 @@
+import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Backend } from '@shared/models'
 import { CardSection, IconButton, Spinner } from '../../components/Controls'
@@ -84,8 +85,8 @@ export function LoginProfiles({ backend, title = 'Login profiles', footer = 'A b
           rename={(name) => void rename(profile.id, name)}
         >
           {profile.kind === 'apiKey'
-            ? <button className="capsule-action agent-step-action" disabled={busy !== null} onClick={() => editKeys(profile.id)}>{tr('Edit keys')}</button>
-            : profile.signedIn ? null : <button className="capsule-action agent-step-action" disabled={busy !== null} onClick={() => void start(profile.id)}>{tr('Sign in')}</button>}
+            ? <Action className="capsule-action agent-step-action" disabled={busy !== null} onClick={() => editKeys(profile.id)}>{tr('Edit keys')}</Action>
+            : profile.signedIn ? null : <Action className="capsule-action agent-step-action" disabled={busy !== null} onClick={() => void start(profile.id)}>{tr('Sign in')}</Action>}
           {busy === profile.id ? <Spinner /> : <IconButton title="Remove login profile" icon="trash" disabled={busy !== null} onClick={() => void remove(profile.id)} />}
         </LoginProfileLine>
       ))}
@@ -135,7 +136,7 @@ function LoginProfileLine({ id, name, label, detail, rename, children }: {
     <HStack gap={10} className="agent-step-row login-profile" data-login-profile={id}>
       <VStack as="span" gap={2} grow>
         {editing ? (
-          <input
+          <TextInput
             className="field-box"
             autoFocus
             aria-label={tr('Login profile name')}
@@ -162,8 +163,8 @@ export function CheckAgain({ checking, check }: { checking: boolean; check: () =
   const tr = useTr()
   if (checking) return <ThinkingOrb state="connecting" size={16} color="var(--secondary)" />
   return (
-    <button title={tr('Check again')} aria-label={tr('Check again')} className="agent-check-again" onClick={check}>
+    <Action title={tr('Check again')} aria-label={tr('Check again')} className="agent-check-again" onClick={check}>
       <Icon name="arrow.clockwise" size={13} />
-    </button>
+    </Action>
   )
 }

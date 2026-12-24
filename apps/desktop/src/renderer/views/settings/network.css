@@ -18,7 +18,7 @@
   width: 440px;
 }
 .network-sheet-body {
-  padding: 4px 20px 20px;
+  padding: var(--space-4) var(--space-20) var(--space-20);
 }
 /* An invite or recovery code: long, and copied whole. */
 .network-code {

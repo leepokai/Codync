@@ -22,6 +22,12 @@ enum Request {
         return ToolLabels.title(d).map { ($0, d.remoteComputer, false) } ?? name(d.title ?? "")
     }
 
+    /// The agent's own title for a request, on its card; nil when it only says the command again.
+    static func ownTitle(_ d: EntryData) -> String? {
+        let title = name(d.title ?? "").name
+        return title.isEmpty || title == d.command?.trimmingCharacters(in: .whitespaces) ? nil : title
+    }
+
     /// How a network card reads in a line; nil for any other request.
     static func networkTitle(_ d: EntryData) -> String? {
         d.network.map { L10n.fill(L10n.tr("Connect to {host}"), ["host": $0.host]) }
@@ -135,14 +141,14 @@ struct RequestLine: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 Group {
                     if let data { ToolMark(data: data, fallback: icon, size: 14) } else { Image(systemName: icon).foregroundStyle(Palette.secondary) }
                 }
                 .font(.caption).frame(width: 16)
                 Text(name).font(literal ? .subheadline.monospaced() : .subheadline).foregroundStyle(Palette.text).lineLimit(1)
                 if let source { Text(source).font(.subheadline).foregroundStyle(Palette.tertiary).lineLimit(1) }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 if let ending { Text(ending).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1) }
                 if let expanded {
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.tertiary)
@@ -150,11 +156,11 @@ struct RequestLine: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, Space.s8)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowStyle())
-        .padding(.horizontal, -8)
+        .padding(.horizontal, -Space.s8)
         .accessibilityValue(expanded.map { $0 ? "Expanded" : "Collapsed" } ?? "")
     }
 }
@@ -179,9 +185,9 @@ struct RequestRun<Row: View>: View {
             }
             if open {
                 VStack(alignment: .leading, spacing: 0) { ForEach(entries) { row($0) } }
-                    .padding(.leading, 20)
+                    .padding(.leading, Space.s20)
             }
         }
-        .padding(.trailing, 40)
+        .padding(.trailing, Space.s40)
     }
 }

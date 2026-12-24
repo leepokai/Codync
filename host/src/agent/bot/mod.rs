@@ -3,9 +3,9 @@
 //!
 //! Chat model (from Grok Bot): the chat only shows user messages, the *final*
 //! agent message of each turn, permission cards and notices. Narration between
-//! tool calls, thoughts, tool calls and plans are trace entries shown in the
-//! "full conversation" sheet, and surface live as the activity line and the
-//! working steps a chat unfolds.
+//! tool calls, thoughts, tool calls and plans are trace entries: kept but never
+//! shown as messages. They surface live as the activity line and the working
+//! steps a chat unfolds.
 //!
 //! Context (from Grok Bot too): the bot's instructions and memory are a frozen
 //! snapshot per session and compaction epoch (`context`), finished turns feed
@@ -17,6 +17,8 @@
 //! workflow step talks in its chat from a session of its own (see `session`).
 
 mod adopt;
+mod answers;
+mod approval_request;
 mod background_tasks;
 mod background_work;
 mod cache_ttl;
@@ -33,6 +35,7 @@ mod folder_trust;
 mod fork;
 mod handover;
 mod held;
+mod in_place;
 mod inflight;
 mod kept_cards;
 mod launch;
@@ -50,9 +53,12 @@ mod rebase;
 mod recall;
 mod rewind;
 mod session;
+mod side_turn;
+pub(crate) use side_turn::{Delivery, SideTurn};
 mod sign_in;
 mod start_failure;
 mod steer;
+mod subagents;
 mod tool_entry;
 mod tool_input;
 pub(crate) mod tool_label;
@@ -60,6 +66,8 @@ mod tools_change;
 mod turn;
 mod updates;
 
+pub(crate) use approval_request::card as approval_card;
+pub(crate) use cache_ttl::{KnownCache, known_cache};
 pub use cmd::{Cmd, Refresh, StartedBy};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
@@ -77,12 +85,13 @@ pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use inflight::{running_row, running_since};
 pub(crate) use kept_cards::expire_kept_cards;
 pub(crate) use launch::{Background, launch_commands, resolve_candidate, start_agent, start_first, system_prompt};
-pub(crate) use modes::{antigravity_cli_usable, mode_request};
+pub(crate) use modes::{
+    Pick, add_turbo_flag, antigravity_cli_usable, configured_mode, mode_request, pick, running_mode, turbo_launched,
+};
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
 pub use rewind::{Rewound, point as rewind_point};
 pub use start_failure::{StartFailure, StartKind};
-pub(crate) use updates::permission_card;
 
 use crate::agent::shim::{Kept, Unkept};
 use crate::chat::context::{Identity, Snapshot};
@@ -156,12 +165,14 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         unfiled: codex_section::Unfiled::default(),
         compacted_away: HashSet::new(),
         compacting: None,
+        in_place: None,
         rebase_ended: None,
         settings_waiting: false,
         ticked_at: 0,
         raw_prompt: false,
         handoff: None,
         compaction_notice: None,
+        not_compacted: None,
         dreamer,
         turn_text: None,
         versions,
@@ -190,6 +201,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
+        first_call: None,
+        subagents: HashMap::new(),
         detached_before: None,
         agent_turn: None,
         done_tx: None,
@@ -209,6 +222,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         kept_cards: kept_cards::KeptCards::default(),
         asked: HashMap::new(),
         open_card: None,
+        asked_in_vain: false,
         stop_requested: false,
         stopped_for_message: false,
         cancel_deadline: None,
@@ -303,6 +317,10 @@ pub(crate) struct Conn {
     /// An idle stop was held by detached work and `agent_idle_held` sent, once per process.
     #[handoff(derived = "sent once per process: a taken-over one may send it again")]
     idle_held: bool,
+    /// The last turn it ended was stopped, or a compaction that didn't go through, and it has answered none since: a
+    /// refusal as busy then means it lost track of that turn, or still compacts (`retry_refused_as_busy`).
+    #[handoff(derived = "not handed over: a taken-over agent's refusal fails the message, as another agent's does")]
+    stopped_last: bool,
     #[handoff(derived = "the kept session's last turn")]
     started: Instant,
     /// A `session/new` or `session/load` is waiting for its answer. Still set when a time limit cut it short:
@@ -323,6 +341,9 @@ pub(crate) struct Conn {
     /// The agent reports compactions (`compaction_update`); until it does, a fall in usage stands in for them.
     #[handoff(derived = "learned again from its next `compaction_update`")]
     reports_compaction: bool,
+    /// When it began a compaction of the chat by itself, with no turn running (`Actor::agent_compacts`).
+    #[handoff(derived = "its own report, whose end a taken-over agent reports too")]
+    own_compaction: Option<Instant>,
     /// The pages its web searches found, which a message it sends cites by id.
     #[handoff(derived = "not handed over: a page found before it leaves its citation out, a later one is linked")]
     sources: codync_agent::native::codex::citations::Sources,
@@ -428,7 +449,15 @@ impl SegKind {
 
 enum Seg {
     None,
-    Open { kind: SegKind, entry_id: String, buf: String, flushed: Instant, dirty: bool },
+    Open {
+        kind: SegKind,
+        entry_id: String,
+        buf: String,
+        flushed: Instant,
+        dirty: bool,
+        /// What comes next is of another of the agent's turns, so it starts a paragraph (`Actor::part_text`).
+        parted: bool,
+    },
 }
 
 #[derive(codync_handoff_derive::Handoff)]
@@ -450,12 +479,13 @@ struct Actor {
     #[handoff(derived = "their kv rows, read on first use")]
     run_sessions: HashMap<String, String>,
     /// Where the current (or last) turn talks; entries go there.
-    #[handoff(derived = "the bot's own chat, the only one a turn resumes in")]
+    #[handoff(derived = "the kept side's conversation, otherwise the bot's own chat")]
     lane: Lane,
     /// The session the current turn prompts.
     #[handoff(durable)]
     turn_session: Option<String>,
-    #[handoff(live = "a room turn ties the agent to the host (`Tie::NotResumable`, `Tie::Request`)")]
+    /// Only a local request or reply survives, as `SideTurn`. Its live room waiter ends with the host.
+    #[handoff(durable)]
     active_group: Option<GroupTurn>,
     #[handoff(live = "a workflow step ties the agent to the host (`Tie::NotResumable`, `Tie::Request`)")]
     active_workflow: Option<String>,
@@ -485,6 +515,11 @@ struct Actor {
     /// The running turn is a rebase's compaction (`rebase`): the host's, or the user's own `/compact`.
     #[handoff(live = "a compaction ties the agent to the host (`Tie::Compaction`)")]
     compacting: Option<rebase::Rebase>,
+    /// The compaction that runs in place, beside the work the agent runs, while no turn does (`in_place`).
+    #[handoff(
+        derived = "not handed over: the next host hears the rest of it as a compaction the agent runs by itself"
+    )]
+    in_place: Option<in_place::InPlace>,
     /// The rebase whose compaction turn just ended, and whether it went through: the agent stops and the session
     /// starts over once the turn is over (`finish_rebase`).
     #[handoff(derived = "set and read as one turn ends")]
@@ -507,6 +542,10 @@ struct Actor {
         derived = "not handed over: a summary that comes after a restart isn't put in the last compaction's line"
     )]
     compaction_notice: Option<String>,
+    /// What the running turn has to tell of its latest compaction, one that failed, if it ends without a word
+    /// (`tell_not_compacted`).
+    #[handoff(derived = "not handed over: a failure told before a restart goes unsaid")]
+    not_compacted: Option<String>,
     #[handoff(derived = "this process's dreamer for the bot")]
     dreamer: mpsc::UnboundedSender<memory::DreamEvent>,
     /// The user's words for this turn (None for a hidden turn or one not from the user); feeds memory.
@@ -589,6 +628,14 @@ struct Actor {
     seg: Seg,
     #[handoff(durable)]
     tools: HashMap<String, String>,
+    /// The running turn's first model call, from an agent that tells each.
+    #[handoff(derived = "not handed over: without it, a turn taken over shows nothing of its cache")]
+    first_call: Option<codync_agent::events::ModelCall>,
+    /// The subagents whose start or end the agent said this turn, by their own id (`subagents`).
+    #[handoff(
+        derived = "not handed over: a call's entry names its subagent, so an end heard after the restart ends it"
+    )]
+    subagents: HashMap<String, subagents::Heard>,
     /// A thread's: the sessions its agent ran detached in when its task's round began, which aren't what the task
     /// leaves running (`left_running`, #634). Kept while the task goes on with what a turn left running.
     #[handoff(derived = "not handed over: a taken-over thread's turn counts all it runs detached as its own")]
@@ -658,6 +705,10 @@ struct Actor {
     /// message.
     #[handoff(derived = "the bot's open `request_decision` card in its chat (`Actor::reopen_card`)")]
     open_card: Option<decisions::OpenCard>,
+    /// A rewind of its bot's chat took back the question this thread asked while its turn runs: that turn's end tells
+    /// it no answer comes (`end_task`, #847).
+    #[handoff(derived = "not handed over: a turn a restarted host took over ends its task with what it says")]
+    asked_in_vain: bool,
     #[handoff(live = "a stop the agent hasn't answered ties it to the host and unmarks the turn (`Tie::Cancel`)")]
     stop_requested: bool,
     /// Send now stopped the turn for a waiting message (`steer`): that message going out says so, not a `Stopped.`
@@ -714,8 +765,9 @@ struct Actor {
     /// When idle sessions and agents were last looked for.
     #[handoff(derived = "this process's clock")]
     idle_checked: Instant,
-    /// Work its agent reported running in the background ended with nothing else left: when the thread is asked for its
-    /// report unless the agent begins a turn by itself first (`background_tasks::own_turn_wait`).
+    /// Work its agent reported running in the background ended, a thread's with nothing else left: until when the agent
+    /// is given to begin a turn by itself about it (`background_tasks::own_turn_wait`), before a thread is asked for its
+    /// report and a chat is free for its rebase.
     #[handoff(derived = "not handed over: the thread is asked for its report through its task (`work::pick_up`)")]
     own_turn_due: Option<Instant>,
     /// The agent began a turn by itself on a held side session: its live session takes the hold before anything else
@@ -794,7 +846,7 @@ impl Actor {
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         let done = done.map_err(|e| acp::provider_auth::prompt_error(e, &self.cfg.backend, self.session_model()));
         if let Err(error) = &done
-            && self.fall_back(error, done_tx).await
+            && (self.fall_back(error, done_tx).await || self.retry_refused_as_busy(error, done_tx).await)
         {
             return;
         }
@@ -835,7 +887,10 @@ impl Actor {
         // A side session is held from the start, between its turns too (what its agent asks outside a turn).
         self.hold_turn();
         self.reopen_card();
-        if let Some(lane) = interrupted {
+        if let Some(record) = kept.as_ref().filter(|k| k.side.is_some()) {
+            self.hub.adoptions.wait_for_requests().await;
+            self.take_side(record, &done_tx).await;
+        } else if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
         } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
             self.take_idle(kept).await;
@@ -867,6 +922,7 @@ impl Actor {
                     }
                 }
                 Some(done) = done_rx.recv() => self.turn_ended(done, &done_tx).await,
+                done = in_place::answer(&mut self.in_place) => self.in_place_answered(done, &done_tx).await,
                 _ = flush_tick.tick() => {
                     self.flush(false);
                     // The actor row as things stand; then the agent's shim holds only what this host hasn't handled.
@@ -884,21 +940,37 @@ impl Actor {
                         self.report_stop_forced();
                         self.kill_agent().await;
                     }
+                    self.tend_in_place();
                     self.tend_own_turn().await;
                     self.tend_detached().await;
                     self.tend_wake(&done_tx).await;
                     self.release_idle().await;
-                    // The idle check may have queued a rebase.
-                    if self.turn.is_none() && !self.queue.is_empty() {
+                    // The idle check may have queued a rebase; a compaction in place that ended without its answer
+                    // leaves what waited for it.
+                    if self.turn.is_none() && (!self.queue.is_empty() || self.rewinding.is_some()) {
                         self.next_in_queue(&done_tx).await;
                     }
                 },
             }
         }
+        self.shut_down().await;
+    }
+
+    /// The actor's end: its agent stays in its shim for the next host, or stops here with what waits on it.
+    async fn shut_down(&mut self) {
         // First: what is let go below (its cards' requests) mustn't reach an agent that stays.
         let kept = self.leave_running().await;
+        if !kept {
+            // Before its conversation hears that the turn failed: a row there says that the next host goes on with it
+            // (`group::speak`).
+            self.forget_row();
+        }
         self.files.cancel();
-        self.hub.end_turn(&self.cfg.id);
+        // What its turn held goes with it. Not once the thread runs again already: the user wrote to its thread as this
+        // actor was on its way out, and the turn there by now is the next actor's.
+        if self.turn.is_some() || !self.hub.has_actor(&self.cfg.id) {
+            self.hub.end_turn(&self.cfg.id);
+        }
         self.complete_group(Err(anyhow!("bot shut down")));
         // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it. A kept agent's stay
         // open: its requests come back to them on the next host, and its calls wait on theirs across the restart.
@@ -912,9 +984,6 @@ impl Actor {
         }
         if let Some(c) = self.conn.take() {
             c.acp.kill().await;
-        }
-        if !kept {
-            self.forget_row();
         }
         // Unless the thread runs again already: the user wrote to its thread as this actor was on its way out.
         if self.cfg.is_thread() && !self.hub.has_actor(&self.cfg.id) {
@@ -982,9 +1051,13 @@ impl Actor {
             data["call"] = call.clone().into();
         }
         // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. In a
-        // conversation this computer's own row holds each turn by itself, so what it says doesn't carry it.
+        // conversation the rules between its two sides hold each turn by themselves, so what it says doesn't carry them.
         let held = self.hub.ceilings.held(&self.cfg.id);
-        let held = if self.side_hold().is_some() { held.without_row() } else { held.access() };
+        let conversation = self.side_hold().is_some();
+        if kind == EntryKind::Agent && conversation {
+            data["sideReply"] = true.into();
+        }
+        let held = if conversation { held.answer().others } else { held.access() };
         if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.is_ceiling() {
             crate::chat::work::level::stamp(data, held);
         }
@@ -1196,12 +1269,14 @@ for line in sys.stdin:
             unfiled: super::codex_section::Unfiled::default(),
             compacted_away: std::collections::HashSet::new(),
             compacting: None,
+            in_place: None,
             rebase_ended: None,
             settings_waiting: false,
             ticked_at: 0,
             raw_prompt: false,
             handoff: None,
             compaction_notice: None,
+            not_compacted: None,
             dreamer: mpsc::unbounded_channel().0,
             turn_text: None,
             versions: crate::agent::versions::Saves::default(),
@@ -1229,6 +1304,8 @@ for line in sys.stdin:
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
+            first_call: None,
+            subagents: std::collections::HashMap::new(),
             detached_before: None,
             agent_turn: None,
             joined_failure: None,
@@ -1249,6 +1326,7 @@ for line in sys.stdin:
             kept_cards: super::kept_cards::KeptCards::default(),
             asked: std::collections::HashMap::new(),
             open_card: None,
+            asked_in_vain: false,
             stop_requested: false,
             stopped_for_message: false,
             cancel_deadline: None,

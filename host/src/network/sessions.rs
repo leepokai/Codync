@@ -11,6 +11,7 @@
 //! it temporary.
 
 use crate::LockExt;
+use crate::access::Sender;
 use crate::store::{Limit, Scale, Store, now_ms};
 use anyhow::{Context, Result, bail};
 use codync_network::AgentKind;
@@ -83,6 +84,10 @@ pub struct Caller {
     /// The MCP server's process (`<pid>-<nonce>`), which keys a session without an id.
     pub process: String,
     pub cwd: String,
+    /// Whether its MCP client named itself, which `kind` is read from; `None` from a server that doesn't say (one
+    /// still running from before an update).
+    #[serde(default)]
+    pub named: Option<bool>,
 }
 
 /// The key of `kind`'s session `id`.
@@ -226,6 +231,14 @@ impl Session {
     /// The agent's own id for it; `None` for a temporary one.
     pub fn id(&self) -> Option<&str> {
         if self.temporary { None } else { self.key.split_once(':').map(|(_, id)| id) }
+    }
+
+    /// Who it is to the access rules: a session by its address, a cloud assistant by its client.
+    pub fn sender(&self) -> Sender {
+        match self.id() {
+            Some(client) if self.kind == AgentKind::Cloud => Sender::Cloud(client.to_owned()),
+            _ => Sender::Session(self.address.clone()),
+        }
     }
 }
 
@@ -594,6 +607,17 @@ fn default_address(caller: &Caller) -> String {
     let folder: String =
         crate::network::handle(&name).chars().take(super::handles::MAX_LEN - agent.len() - 1).collect();
     crate::network::handle(&format!("{folder}-{agent}"))
+}
+
+/// Each session's address, by its key; an error when the store can't say.
+pub(super) fn addresses(store: &Store) -> Result<HashMap<String, String>> {
+    #[derive(Deserialize)]
+    struct Named {
+        address: String,
+    }
+    let Some(saved) = store.kv_read(KV_SESSIONS)? else { return Ok(HashMap::new()) };
+    let all: HashMap<String, Named> = serde_json::from_str(&saved).context("couldn't understand the sessions")?;
+    Ok(all.into_iter().map(|(key, session)| (key, session.address)).collect())
 }
 
 fn load(store: &Store) -> BTreeMap<String, Session> {

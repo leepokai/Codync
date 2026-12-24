@@ -2,7 +2,7 @@
 
 The one overview of who may make a bot do what, and at which level it runs. Other pages link here instead of
 restating it: [MCP access](../features/mcp-access.md) (the apps and their tools), [work](../features/work.md)
-(threads), [bot collaboration](../features/bot-collaboration.md) (`message_bot`) and
+(threads), [bot collaboration](../features/bot-collaboration.md) (`send_message` to `bot:<id>`) and
 [codync-network](../features/codync-network.md#ceilings-auto-and-ask) (other computers' rules).
 
 Two things are kept apart throughout:
@@ -40,7 +40,7 @@ computer itself) on one bot; it belongs to who asked, not to the agent.** It doe
 In that example a thread app X starts on bot A runs at Ask: every request is a card, though the bot's chat asks
 nothing. The other way round, the user starts two threads on one bot, one in Bypass permissions and one in the
 agent's ask-first mode: neither came from an app, so both are Allow (`work::external::level_of`), take no ceiling and
-can `tell_thread` each other both ways. The ask-first thread still shows an approval card before it
+can `send_message` to `thread:<taskId>` each other both ways. The ask-first thread still shows an approval card before it
 acts, because its own mode asks.
 
 ## Levels
@@ -67,9 +67,11 @@ computer over [codync-network](../features/codync-network.md). Each call acts at
   (`Principal::level_anywhere`). `Caller::ceiling_in` (`control/mod.rs`) takes the lower of that and the level the
   call was admitted at.
 - `accessLimit` (`control/mod.rs`, `level_arg(args, "accessLimit")`) can only narrow a call, never widen it.
-- An action on an existing thread other than `thread_send` passes `access::within(thread level, caller level)`
-  (`threads::resolve_to_act`): a thread above the caller is refused `mode_escalation_denied`. `thread_send` delivers
-  under `min(caller level, recipient mode)` instead, stamping the caller's identity and level on the message.
+- An action on an existing thread other than `send_message` passes `access::within(thread level, caller level)`
+  (`threads::resolve_to_act`): a thread above the caller is refused `mode_escalation_denied`. `send_message` to
+  `thread:<taskId>` goes under `min(caller level, recipient mode)` instead: into a thread the caller started, stamped with
+  its identity and level; any other answers from a side session held to it, and its own turns are untouched
+  ([who answers](../features/conversations.md#an-outside-party-and-a-thread)).
 
 ## A thread's level
 
@@ -100,7 +102,7 @@ message from an outside app or a held thread into it holds only the turn that ha
 
 ## Message levels
 
-Every cross-domain message (`tell_thread`, `thread_send`) and every report or answer leaving a held turn stamps its
+Every cross-domain message (`send_message` to `thread:<taskId>`, an outside app's included) and every report or answer leaving a held turn stamps its
 sender's level on the message (`data.level`, `work::level::stamp`). When the recipient's actor starts a turn:
 
 - `Actor::hold_turn` (`agent/bot/turn.rs`) is the one place that works out what holds it: what it was queued with
@@ -113,10 +115,10 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   messages in that turn (`carried`) via `min(sender level, recipient mode)`. Once that turn ends, the thread's own
   ceiling (or none) comes back.
 - This computer's own row of the [access rules](../features/codync-network.md#access-rules) (`rowLevel` on the message,
-  `Hold::row`) joins that `min` for `tell_thread`, `ask_chat`, `message_bot` and their answers between the user's own
+  `Hold::row`) joins that `min` for `send_message` to `thread:<taskId>`, `send_message` to `coordinator`, `send_message` to `bot:<id>` and their answers between the user's own
   bots and threads. It holds only the turn that handles the message: the reports and answers that turn sends don't carry
   it, unlike an outside source's level. A restart takes the stricter of the stored level and the row as it is now.
-  A chat's `message_bot` is refused at send when the sender's own agent has no mode that can hold the answer to the row.
+  A chat's `send_message` to `bot:<id>` is refused at send when the sender's own agent has no mode that can hold the answer to the row.
   That no answer comes (a failure, a stop) is the host's own word and isn't held to it, so the sender always hears it;
   a reason that may quote the recipient's agent is left out then, and stays in the conversation (`team::under_row`).
 - In a group the user made, a turn reads the room's words only as far as its hold covers them: what a held turn says
@@ -126,8 +128,9 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   read again at each turn (`conversation::level`, `Actor::side_hold`), and to the strictest level on the messages that
   turn reads or quotes there (`group::raised`), the user's own turn too. This computer's own row holds each
   of its turns again, so what a turn says there carries every level but the row.
-- An answer by `message_bot`'s `replyTo` goes back at the level of the turn that gave it, a thread's as much as the side
-  session's (`Ceilings::answers_at`), and keeps that level on its message in the conversation.
+- An answer with `replyTo` in the matching conversation goes back at the level of the turn that gave it, a thread's as much as the side
+  session's (`Ceilings::answers_at`). To another computer, and on its message here, it carries only what others than its
+  asker said there, in the whole exchange: [answers between computers](permissions/answers-between-computers.md).
 - Work a turn leaves running in the background holds the turn its agent later begins about it as that turn was held
   (`inflight::background_hold`), whatever ran in between and after a host restart.
 - A conversation is with one party: two clients of a cloud assistant behind one computer's address, or one address in
@@ -139,6 +142,11 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   and the recipient's task keeps working.
 - A held turn's permission cards strip `allow_always` (`updates::hold_permission_card`) so approving one request never
   widens later turns.
+- A [`/side` question](../features/marketplace.md#commands) runs beside the turns of a bot's own chat, in the mode that
+  chat would work in (the same choice, `agent/bot/modes/pick.rs`). The chat is
+  [never held](../features/conversations.md#the-private-chat-is-never-held), so the question isn't either. As a guard, a
+  ceiling on the chat would hold it the same (its mode, and cards without `allow_always`), and a stricter one that comes
+  while it runs stops it (`Ceilings::stricter_than`), so it is never freer than the chat.
 - A host restart (`Inflight::hold`, `adopt::restore_turn`) preserves a held turn's ceiling across restart and shim
   adoption. A turn on a message between the user's own bots and threads is marked so at Allow too
   (`Inflight::own_row`), and resumes under the row as it is now when that is stricter (`Inflight::under_row_now`); its
@@ -152,51 +160,51 @@ Every way another party's words reach a turn, and what holds the turn for them:
 |---|---|---|
 | Messages in a thread, batched or after a restart | `data.level` on each | `entries_hold` → `turn_carried` |
 | A message steered into a running turn | `data.level` | `join_hold`; a stricter one waits for a turn of its own |
-| Replies, reports, answers to a question | the turn that gave them (`answers_at`) | `turn_carried`, one level a batch |
+| Replies, reports, answers to a question | the turn that gave them (`answers_at`); from another computer, its letter's and the rule for it | `turn_carried`, one level a batch |
 | A conversation's lines, and what they quote | the level on each, the conversation's rules now | `group::raised` → `active_group`; `side_hold` |
 | The same lines read again by a new session (a lost session, a fallback agent) | as above | `settle_session` |
 | A group's lines | the level on each | not read when stricter (`group::covers`) |
 | A turn resumed or taken over by the next host | `Inflight::hold`, stopped and resumed instead when its row is lower now (`row_lowered`); a conversation's turn is never taken over | `turn_carried`, held by `begin_task_source` |
 | A turn the agent begins itself | `background_hold`, and the turn before it | `turn_carried` |
-| A recap for another agent | none needed: only what an agent here already heard (`main_messages`) | – |
+| A recap for another agent, or of its home's chat for a session that [can't be a fork](../features/agent-fallback/session-that-cant-fork.md) | none needed: only what an agent here already heard (`main_messages`), which a fork would hold too | – |
 | A compaction's summary | none needed: the same session's words | – |
 | News of a conversation in the bot's own chat | words from below Allow are left out (`conversation::remember`) | – |
+| A conversation's conclusion in its home, an answer the chat asked for in its own words among them | the strictest of the turns that said it and the rules now (`Conclusion::level`) | none: [framed, not held](../features/conversations.md#below-allow-framed-not-held) |
 
 ## Host tools under a ceiling
 
 A turn under a ceiling calls only the host tools in `UNDER_CEILING` (`host/src/chat/team/ceilings.rs`):
 `send_message`, `send_file`, `request_decision`, `react`, `publish_artifact`, and tools that only read (`list_*`,
 `work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`), and the messaging tools
-`ask_chat` and `message_bot`: their own rules check them, and they carry the turn's level on (a
-conversation a held side session opens keeps it as its floor). `message_bot` then reaches only this computer's bots,
-since a letter to another computer carries no level yet. Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
+`send_message` to `coordinator` and `send_message` to `bot:<id>`: their own rules check them, and they carry the turn's level on (a
+conversation a held side session opens keeps it as its floor). Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
 refused, and so is any tool added later until it is listed. The check runs on every bot tool call
-(`api::bots::call`, `Ceilings::check_tool`). A thread's own `tell_thread` and `work_status` carry the sender's level
+(`api::bots::call`, `Ceilings::check_tool`). A thread's own `send_message` to `thread:<taskId>` and `work_status` carry the sender's level
 rather than being blocked by `Ceilings::check_tool`.
 
 ## Who talks to whom
 
 Under [trust domains](../plans/trust-domains.md) a message carries its source's level, and the turn that handles it is
-held to `min(source level, recipient mode)`. Message levels (`tell_thread`, `thread_send`), and `ask_chat` and
-`message_bot` from threads are built, and so are the rows between two outside apps.
+held to `min(source level, recipient mode)`. Message levels (`send_message` to `thread:<taskId>`, an outside app's included), and `send_message` to `coordinator` and
+`send_message` to `bot:<id>` from threads are built, and so are the rows between two outside apps.
 
 Between threads of one bot (`work::peer`, [details](../features/work.md#who-talks-to-whom)):
 
-- Every working thread of a bot can message every other working thread of that bot (`tell_thread`). The message opens
+- Every working thread of a bot can message every other working thread of that bot (`send_message` to `thread:<taskId>`). The message opens
   (or continues) the two threads' conversation: the recipient answers from a side session forked from its own session,
   whose turn runs at `min(sender level, recipient mode)`; the recipient thread itself is never held by it. The answer
   comes back to the sender at that level, and what the conversation settles on goes home to the recipient thread as
   words of its own.
 - Between two outside apps' threads the user may add an [access rule](../features/codync-network.md#access-rules)
   `app:X → app:Y`: it joins the `min`, and at Read or Deny closes that direction, answers included (`app_rule`). It
-  holds the app's own `thread_send` there too. A pair without one goes by the Any app → Any app row, Allow unless
+  holds the app's own `send_message` there too. A pair without one goes by the Any app → Any app row, Allow unless
   changed: the message goes through, and no card asks about it.
 - An outside app's thread only lists other threads in `work_status` when its app has the `allThreads` scope, and sees
   other apps' threads by id and app label only (never their titles).
 
 A thread and its bot's chat:
 
-- **`ask_chat`** (a thread asks its chat) works for a task the chat handed out and a thread the user or an outside app
+- **`send_message` to `coordinator`** (a thread asks its chat) works for a task the chat handed out and a thread an outside app
   started (`ask_chat::may_ask`; a routine's run, a plan thread and a thread without a bot are refused,
   `not_handed_out`). The question carries the stricter of what the app's rule lets it do with that bot now and what
   its turn is held to (`ask_chat::level`). It goes to the bot's side session in their conversation, a fork of the
@@ -208,13 +216,14 @@ A thread and its bot's chat:
   [conversations](../features/conversations.md#who-talks-from-where)). There is no `answer_thread`: the chat can't
   answer or tell a thread the user or an app started anything else (`users`).
 - **Reports**: what an outside app's or the user's thread comes to is reported nowhere: it never becomes a turn of
-  the chat (`work::deliver`). A routine's run reports to the routine; the chat's own tasks report to the chat.
+  the chat (`work::deliver`). What the side session submitted on an app's thread's question does, as a
+  [conclusion](../features/conversations.md#conclusions) framed at that level. A routine's run reports to the routine; the chat's own tasks report to the chat.
 - **The chat acting for a thread**: the bot's side session takes a turn for its own tasks' reports and for threads'
   questions; one from a held turn holds that side session's turn to the same level, never the chat's.
 - **What the clients show**: a message whose turn really runs in a more careful mode for it says so (`data.held`:
   `ask` or `auto`, the level it runs at, `Actor::lowered_to`); none where the recipient was as careful already.
 
-Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collaboration.md#how-a-message-runs)):
+Bots and other bots (`send_message` to `bot:<id>`, [bot collaboration](../features/bot-collaboration.md#how-a-message-runs)):
 
 - From a bot's chat on this computer: the recipient works in its own conversation chat with its own folder, tools,
   memory and mode. No ceiling but this computer's own row ([message levels](#message-levels)), Allow unless the user
@@ -239,21 +248,33 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 | The one asking | What it asks for | Runs at | Example |
 |---|---|---|---|
 | An app at Ask | `thread_launch` on a bot in Bypass permissions | Ask | the thread's every request is a card, though the bot's chat asks nothing |
-| An app at Ask | `thread_send` to the bot's own thread | Ask for that turn (`min`); next turn runs free | held to Ask, framed as outside app, cards offer no Always allow |
+| An app at Ask | `send_message` to `thread:<taskId>`, the bot's own thread | Ask, in the thread's side session; the thread's own turns run free | framed as outside app, cards offer no Always allow |
 | An app at Allow | `thread_launch` with no mode | Allow, the bot's thread mode | a Bypass bot's thread asks nothing |
 | An app at Allow, `accessLimit: ask` | `thread_launch` | Ask | the limit narrows the call |
 | An app at Auto | `thread_launch` | Auto inside the OS sandbox; Ask where it can't run; Auto outside it on a bot whose user turned isolation off | its agent changes only its folder |
-| An app's thread at Ask | `ask_chat` to the Bypass bot's chat | Ask for that turn; the chat's next one runs free | the chat answers, its every request a card |
-| A thread the user opened | `ask_chat` | the chat answers at its own mode | both run at Allow |
-| An app's thread at Ask | `tell_thread` to the chat's own thread | sent; recipient's turn runs at Ask (`min`) | next turn on that thread runs free again |
-| An app's thread at Ask | `tell_thread` to another app's thread at Ask | sent; the other runs at Ask | same level, both ways |
-| App X's thread | `tell_thread` to app Y's, with a row X → Y at Read or Deny | refused (`app_rule`) | Y's to X still goes through |
+| An app's thread at Ask | `send_message` to `coordinator` to the Bypass bot's chat | Ask for that turn; the chat's next one runs free | the chat answers, its every request a card |
+| A thread the user opened | `send_message` to `coordinator` | refused, direct replies stay in that thread |
+| An app's thread at Ask | `send_message` to `thread:<taskId>` to the chat's own thread | sent; recipient's turn runs at Ask (`min`) | next turn on that thread runs free again |
+| An app's thread at Ask | `send_message` to `thread:<taskId>` to another app's thread at Ask | sent; the other runs at Ask | same level, both ways |
+| App X's thread | `send_message` to `thread:<taskId>` to app Y's, with a row X → Y at Read or Deny | refused (`app_rule`) | Y's to X still goes through |
 | An app's thread at Ask | `edit_memory`, `start_dev_server` | refused (ceiling) | it says in its last message what it would do |
 | An app's thread at Ask | `send_file`, `request_decision` | at Ask: shown to the user | the user decides on the card |
-| The chat's own thread | `tell_thread` to an app's thread at Ask | sent, with or without `reply` | recipient runs at Ask, answer back holds the asker's turn to Ask |
-| The chat's own thread | `ask_chat` | the chat answers at its own mode | both run at Allow |
-| A bot's chat on this computer | `message_bot` to another bot | the recipient's own mode | a Bypass recipient asks nothing |
-| A thread the user opened | `message_bot` to another bot | the recipient's own mode | the answer comes back to that thread, not its bot's chat |
-| An app's thread (Allow on its own bot) | `message_bot` to a bot the app has at Ask | Ask | the app's rule for the bot asked decides; the answer comes back at Ask |
-| A session at Auto | `message_bot` to a bot | Auto | the recipient's requests are cards |
-| Another computer under an `ask` rule | a request to a bot | Ask | it can't call `message_bot` from there |
+| The chat's own thread | `send_message` to `thread:<taskId>` to an app's thread at Ask | sent asynchronously | recipient runs at Ask, answer back holds the asker's turn to Ask |
+| The chat's own thread | `send_message` to `coordinator` | the chat answers at its own mode | both run at Allow |
+| A bot's chat on this computer | `send_message` to `bot:<id>` to another bot | the recipient's own mode | a Bypass recipient asks nothing |
+| A thread the user opened | `send_message` to `bot:<id>` to another bot | the recipient's own mode | the answer comes back to that thread, not its bot's chat |
+| An app's thread (Allow on its own bot) | `send_message` to `bot:<id>` to a bot the app has at Ask | Ask | the app's rule for the bot asked decides; the answer comes back at Ask |
+| A session at Auto | `send_message` to a bot | Auto | the recipient's requests are cards |
+| Another computer under an `ask` rule | a request to a bot | Ask | it can't call `send_message` from there |
+
+## Recipient checks
+
+The built-in [message router](../features/conversations.md#sending-a-message) resolves identity from the session.
+A ceiling that permits answering still excludes task control. The host checks thread ownership before opening
+a query fork or resuming work. A user-initiated turn in a thread cannot contact its coordinator or fall back to
+the private chat. The question, answer and history-only conclusion use the same protected conversation read
+path as other entries. Only the originating side receives its deliverable conclusion.
+
+## Conversation submissions
+
+The host checks the side identity, live turn, conversation membership and current direction before accepting `report_conclusion`. No recipient is accepted. At settlement the strictest of the current level and the submitting turns' levels applies.

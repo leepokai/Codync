@@ -1,3 +1,4 @@
+import { Action } from '../components/Primitives'
 import { createContext, useRef, useState } from 'react'
 import { fill } from '@shared/fill'
 import { IconButton } from '../components/Controls'
@@ -22,9 +23,6 @@ export const OpenExtensions = createContext<((computerId: string, focus?: Extens
 
 /** Opens a bot's chat (a group's too) on the Bots page, from deep in a view (a group chat's row). */
 export const OpenBot = createContext<((ref: BotRef) => void) | null>(null)
-/** Opens a task's thread on the Threads page, from deep in a view (a plan's links, a `Planning · …` notice whose thread
- * the chat's panel can't show). */
-export const OpenThread = createContext<((ref: BotRef, taskId: string) => Promise<boolean>) | null>(null)
 
 /** Opens the Network page, from deep in a view (a bot's Other computers, while this computer is in no network). */
 export const OpenNetwork = createContext<(() => void) | null>(null)
@@ -56,18 +54,18 @@ export function NavRail({ page, go, dots, approvals, workflows }: { page: AppPag
   return (
     <nav className="nav-rail drag">
       {ENTRIES.filter((entry) => workflows || entry.id !== 'workflows').map(({ id, title, icon }) => (
-        <button key={id} data-page={id} className={`nav-rail-entry no-drag ${id === page ? 'selected' : ''}`} title={tr(title)} aria-label={tr(title)} aria-current={id === page ? 'page' : undefined} onClick={() => go(id)}>
+        <Action key={id} data-page={id} className={`nav-rail-entry no-drag ${id === page ? 'selected' : ''}`} title={tr(title)} aria-label={tr(title)} aria-current={id === page ? 'page' : undefined} onClick={() => go(id)}>
           <Icon name={icon} size={16} weight="medium" />
           {dots[id] ? <span className="nav-rail-dot"><NotificationDot dot={dots[id]} /></span> : null}
           {id === 'computers' && approvals ? <span className="nav-rail-count" aria-hidden>{approvals}</span> : null}
-        </button>
+        </Action>
       ))}
       <span className="nav-rail-space" />
       <AccountNotice />
       <UpdateBadge size={32} />
-      <button data-page="settings" className={`nav-rail-entry no-drag ${page === 'settings' ? 'selected' : ''}`} title={tr('Settings')} aria-label={tr('Settings')} aria-current={page === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
+      <Action data-page="settings" className={`nav-rail-entry no-drag ${page === 'settings' ? 'selected' : ''}`} title={tr('Settings')} aria-label={tr('Settings')} aria-current={page === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
         <Icon name="gearshape" size={16} weight="medium" />
-      </button>
+      </Action>
       <AccountButton />
     </nav>
   )
@@ -94,9 +92,9 @@ function AccountButton() {
         ]
   return (
     <>
-      <button ref={button} className={`nav-rail-entry no-drag ${open ? 'selected' : ''}`} title={tr('Account')} aria-label={tr('Account')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Action ref={button} className={`nav-rail-entry no-drag ${open ? 'selected' : ''}`} title={tr('Account')} aria-label={tr('Account')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <ProfileAvatar />
-      </button>
+      </Action>
       <AnchoredMenu open={open} onClose={() => setOpen(false)} anchor={button} items={items} />
     </>
   )

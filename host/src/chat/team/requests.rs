@@ -3,7 +3,7 @@
 use super::{Back, BotRequest, Starting};
 use crate::LockExt;
 use crate::analytics::{self, Event};
-use anyhow::{Result, bail};
+use anyhow::Result;
 use serde_json::Map;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -26,6 +26,19 @@ impl std::fmt::Display for Full {
 
 impl std::error::Error for Full {}
 
+/// A request refused because no turn of its sender counts as running (the `bot_message_turn_lost` event, when one does
+/// run).
+#[derive(Clone, Copy, Debug)]
+pub struct NoTurn;
+
+impl std::fmt::Display for NoTurn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("send_message to a bot works only while your turn runs")
+    }
+}
+
+impl std::error::Error for NoTurn {}
+
 /// Nothing waits on a message, so there is no wait graph: capacity bounds what bots can start, and a chain without the
 /// user pauses near the usage limit (`limit`). Hops are counted, capped only by the recipient's
 /// `limits.conversationRounds` (`limit::rounds`).
@@ -36,6 +49,8 @@ pub struct Requests(pub(super) Mutex<RequestState>);
 pub(super) struct RequestState {
     /// Bots in a turn, and the handoffs each is into its chain (0 for the user's own turn).
     pub(super) active: HashMap<String, u8>,
+    /// How far into its chain each bot's last ended turn was: a turn its agent begins by itself goes on from there.
+    ended: HashMap<String, u8>,
     pub(super) messages: usize,
     pub(super) messages_by_sender: HashMap<String, usize>,
     /// Turns whose chain already paused (`limit`): the user gets one notice per turn.
@@ -48,6 +63,9 @@ pub(super) struct RequestState {
 pub(super) struct Open {
     pub id: String,
     pub conversation: String,
+    /// A routine or work thread asks another bot using its owner's public address.
+    /// The reply still follows the original request back to that thread.
+    pub thread_sender: Option<String>,
     /// The bot has taken it up.
     pub started: bool,
 }
@@ -107,6 +125,14 @@ impl Requests {
             .map(|(r, started)| Open {
                 id: r.lifetime.request_id.clone(),
                 conversation: r.conversation.clone(),
+                thread_sender: match &r.lifetime.back {
+                    Back::Local { sender, asker: Some(asker), .. }
+                        if r.lifetime.via == super::Via::ToBot && asker.app.is_none() =>
+                    {
+                        Some(sender.clone())
+                    }
+                    _ => None,
+                },
                 started: *started,
             })
             .collect()
@@ -174,6 +200,13 @@ impl Requests {
         state.paused.remove(bot);
     }
 
+    /// `bot`'s agent began a turn by itself, about what an earlier one left running: it may send like any other, as far
+    /// into its chain as the turn before it.
+    pub fn start_own_turn(&self, bot: &str) {
+        let hops = self.0.locked().ended.get(bot).copied().unwrap_or(0);
+        self.start_turn(bot, hops);
+    }
+
     /// The handoffs `turn`'s running turn is into its chain (0: the user's own turn).
     pub(crate) fn chain_hops(&self, turn: &str) -> Option<u8> {
         self.0.locked().active.get(turn).copied()
@@ -187,7 +220,9 @@ impl Requests {
     /// `bot`'s turn ended (or it was deleted): it can't send more until its next turn.
     pub fn end_turn(&self, bot: &str) {
         let mut state = self.0.locked();
-        state.active.remove(bot);
+        if let Some(hops) = state.active.remove(bot) {
+            state.ended.insert(bot.to_owned(), hops);
+        }
         state.paused.remove(bot);
     }
 }
@@ -195,7 +230,7 @@ impl Requests {
 impl RequestState {
     fn next_hop(&self, from: &str) -> Result<u8> {
         match self.active.get(from) {
-            None => bail!("message_bot works only while your turn runs"),
+            None => Err(NoTurn.into()),
             Some(hops) => Ok(hops.saturating_add(1)),
         }
     }

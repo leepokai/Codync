@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect } from 'react'
 import type { ArtifactCard as Card } from '@shared/artifacts'
 import { Icon } from '../../components/Icon'
@@ -17,8 +18,8 @@ export function ArtifactCard({ botId, card, open }: { botId: string; card: Card;
   const newest = artifact?.updatedAt
   useEffect(() => store.artifacts.load(store.client, botId, card.id, card.updatedAt), [store, store.client, botId, card.id, card.updatedAt, newest])
   return (
-    <button className="artifact-card" onClick={open} aria-label={`${title}, ${tr('Artifact')}`}>
-      <div className="artifact-card-preview">{html ? <ArtifactFrame id={card.id} html={html} title={title} preview /> : null}</div>
+    <Action className="artifact-card" onClick={open} aria-label={`${title}, ${tr('Artifact')}`}>
+      <div className="artifact-card-preview">{html ? <ArtifactFrame id={card.id} html={html} title={title} /> : null}</div>
       <HStack gap={12} className="artifact-card-footer">
         <Icon name="chart.bar.doc.horizontal" size={26} color="var(--secondary)" />
         <VStack shrink>
@@ -26,6 +27,6 @@ export function ArtifactCard({ botId, card, open }: { botId: string; card: Card;
           <Text size="caption" tone="secondary">{tr('Artifact')}</Text>
         </VStack>
       </HStack>
-    </button>
+    </Action>
   )
 }

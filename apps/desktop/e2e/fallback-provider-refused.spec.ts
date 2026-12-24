@@ -34,7 +34,7 @@ test("a provider's refusal moves the turn on without signing OpenCode out", asyn
 
     await page.locator('.roster-row', { hasText: `Provider refused e2e ${stamp}` }).click()
     await typeMessage(page, 'Hello')
-    await expect(chat.getByText("OpenCode was refused by its model's provider. Codex carried on.")).toBeVisible({ timeout: 30_000 })
+    await expect(chat.locator('.switch-divider').filter({ hasText: /OpenCode.*Codex.*Provider refused/ })).toBeVisible({ timeout: 30_000 })
     await expect(chat.getByText('standin answered')).toBeVisible({ timeout: 30_000 })
     await expect(chat.locator('.request-card')).toHaveCount(0)
     expect(await signInCards(page, refused)).toBe(0)
@@ -64,7 +64,7 @@ test('a signed-out agent still gets its sign-in card', async () => {
     const id = botId = await signedOutBot(page, name)
     await page.locator('.roster-row', { hasText: name }).click()
     const chat = page.getByRole('log', { name: 'Messages' })
-    await expect(chat.getByText('Kimi Code is signed out. Codex carried on.')).toBeVisible()
+    await expect(chat.locator('.switch-divider').filter({ hasText: /Kimi Code.*Codex.*Signed out/ })).toBeVisible()
     await expect(chat.locator('.request-card').first()).toBeVisible()
     expect(await signInCards(page, id)).toBe(1)
     await page.screenshot({ path: 'test-results/fallback-signed-out-card.png' })

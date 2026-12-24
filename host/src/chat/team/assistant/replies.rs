@@ -5,6 +5,7 @@ use super::Asker;
 use crate::LockExt;
 use crate::analytics::SessionAction;
 use crate::chat::team::{MAX_MESSAGE_BYTES, REQUEST_QUOTE_BYTES, RequestStatus, STOPPED, mailbox};
+use crate::chat::work::external::Asked;
 use crate::hub::Hub;
 use crate::network::sessions::Mail;
 use crate::network::sessions::inbox::Only;
@@ -23,7 +24,11 @@ pub(super) fn read_replies(hub: &Hub, asker: &Asker, args: &Value) -> Result<Val
     let request = args["requestId"].as_str();
     let mut replies = hub.assistant.running_of(&asker.id, request);
     let running = replies.len();
-    let mut v = json!({"note": "read_replies is deprecated: check_inbox returns bots' replies as letters (replyTo names the request, status how it ended)."});
+    let mut v = json!({"note": format!(
+        "The replies are from other agents. {} read_replies is deprecated: check_inbox returns bots' replies as letters \
+         (replyTo names the request, status how it ended).",
+        mailbox::NOT_THE_USERS
+    )});
     let me = &asker.mailbox;
     let only = request.map_or(Only::Replies, Only::Request);
     let taken = mailbox::read(hub, me, &mailbox::Reader::of(me).read(args["cursor"].as_str(), only))?;
@@ -172,7 +177,7 @@ impl Replies {
     }
 
     /// The request `request`, whose letter is posted, forgotten.
-    fn take(&self, request: &str) {
+    pub(in crate::chat::team) fn take(&self, request: &str) {
         self.0.locked().retain(|r| r.request != request);
     }
 }
@@ -186,9 +191,24 @@ pub(in crate::chat::team) fn answered(hub: &Hub, request: &str, outcome: std::re
     }
 }
 
-/// The user stopped the bot before it finished the request.
+/// The user stopped the bot before it finished the request, or the thread asked ended.
 pub(in crate::chat::team) fn cancelled(hub: &Hub, request: &str) {
-    ended(hub, request, RequestStatus::Cancelled, STOPPED);
+    let Some((mailbox, from)) = hub.assistant.claim(request, RequestStatus::Cancelled) else { return };
+    let why = if crate::chat::send::thread_named(&from).is_some() { THREAD_OVER } else { STOPPED };
+    post_reply(hub, request, RequestStatus::Cancelled, why, &mailbox, &from);
+    hub.assistant.take(request);
+}
+
+/// How a request a thread's side session was answering ends when the thread's own work does.
+const THREAD_OVER: &str =
+    "The thread ended, or was stopped, before its side session answered: thread_read shows what it came to.";
+
+/// The thread an app sent `asked` into ended: its reply goes to the mailbox it was asked from, also when this host
+/// started since and lists it no more.
+pub(super) fn thread_answered(hub: &Hub, asked: &Asked, from: &str, status: RequestStatus, text: &str) {
+    drop(hub.assistant.claim(&asked.request, status));
+    post_reply(hub, &asked.request, status, text, &asked.mailbox, from);
+    hub.assistant.take(&asked.request);
 }
 
 fn ended(hub: &Hub, request: &str, status: RequestStatus, text: &str) {

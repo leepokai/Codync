@@ -22,6 +22,7 @@ mod agent_flip;
 mod auto_resend;
 mod bot_thread_status;
 mod bots;
+pub(crate) mod cut_off;
 mod dot;
 mod groups;
 mod lead;
@@ -65,8 +66,8 @@ pub struct Runtime {
     pub fast_mode: codync_agent::config::FastModeSupport,
     /// The fallback the bot is on; `None` on its own agent (see `agent::fallback`).
     pub agent_step: Option<AgentStep>,
-    /// What a thread's agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): its task waits
-    /// on it.
+    /// What its agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): a thread's task waits on
+    /// it ([`shows_background`]), a bot's own chat only keeps its agent for it.
     pub background: Vec<BackgroundTask>,
     /// When the turn that ended last began ([`Hub::mark_turn_ended`]).
     pub(crate) ended: Option<i64>,
@@ -91,7 +92,13 @@ impl Runtime {
     }
 }
 
-/// A piece of work a thread's agent reports running in the background: a command, a workflow, a monitor.
+/// Whether what the agent of chat `id` runs in the background shows as work of that chat's, and keeps the computer awake:
+/// a thread's, whose task waits on it. In a bot's own chat it may be a server, meant to stay.
+fn shows_background(id: &str) -> bool {
+    crate::store::is_side_id(id) && !crate::store::is_group_chat_id(id)
+}
+
+/// A piece of work an agent reports running in the background: a command, a workflow, a monitor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundTask {
@@ -180,8 +187,8 @@ pub struct Hub {
     pub groups: crate::chat::group::Rooms,
     /// Held while a conversation of two bots is looked up or made (`chat::team::conversation`): one per pair.
     pub(crate) conversations: Mutex<()>,
-    /// What the sides of conversations that haven't settled yet last said (`chat::team::conclusion`).
-    pub(crate) unsettled: crate::chat::team::conclusion::Unsettled,
+    /// Held while what a conversation's side has waiting, or its draft, changes hands (`chat::team::conclusion`).
+    pub(crate) unsettled: Mutex<()>,
     /// Held while a thread is handed the conclusions waiting for it, before a box's lock (`chat::team::conclusion`).
     pub(crate) handing_home: Mutex<()>,
     /// The user's other computers (codync-network), once this one is in a network.
@@ -206,6 +213,8 @@ pub struct Hub {
     bots: Mutex<HashMap<String, BotHandle>>,
     /// `shutdown` began: no actor starts any more (a group's room turn would start one's agent as the host stops).
     stopping: AtomicBool,
+    /// [`Self::built_in_schedules`].
+    built_in_schedules: AtomicBool,
     /// Turns the last host left running in their agents' shims, until each bot takes its own.
     pub adoptions: crate::agent::shim::Adoptions,
     runtime: Mutex<HashMap<String, Runtime>>,
@@ -245,23 +254,24 @@ pub struct Hub {
 
 /// What tells clients of a saved entry. A thread bot's transcript goes out under a type of its own: an app from before
 /// threads skips it, and the others keep it out of the chats they list.
-fn entry_event(e: &Entry) -> Value {
+pub(crate) fn entry_event(store: &Store, e: &Entry) -> Value {
     if crate::store::is_side_id(&e.bot_id) {
         json!({"type": "threadEntry", "rev": e.rev, "thread": e.bot_id, "entry": e})
     } else {
-        json!({"type": "entry", "rev": e.rev, "entry": e})
+        json!({"type": "entry", "rev": e.rev, "entry": crate::chat::team::conclusion::timeline::wire(store,e)})
     }
 }
 
 impl Hub {
-    /// Whether something runs that a host restart would cut off: a turn, a thread whose task waits between turns, a
-    /// terminal. A bot's own chat whose card waits between turns is not: a choice left open doesn't hold back updates.
-    pub fn busy(&self) -> bool {
-        self.runtime
-            .locked()
-            .iter()
-            .any(|(id, r)| r.turn_runs() || (r.status == BotStatus::NeedsYou && crate::store::is_side_id(id)))
-            || self.terms.busy()
+    /// Whether this host starts agents on its own clock (`test_host::built_in_schedules`).
+    pub fn built_in_schedules(&self) -> bool {
+        self.built_in_schedules.load(Ordering::Relaxed)
+    }
+
+    /// Runs them in a unit test, whose host is a test's.
+    #[cfg(test)]
+    pub fn run_built_in_schedules(&self) {
+        self.built_in_schedules.store(true, Ordering::Relaxed);
     }
 
     pub fn new(store: Store, host_id: String, identity: Identity, token: String, port: u16) -> Arc<Self> {
@@ -285,7 +295,7 @@ impl Hub {
             work: crate::chat::work::Work::default(),
             groups: crate::chat::group::Rooms::default(),
             conversations: Mutex::new(()),
-            unsettled: crate::chat::team::conclusion::Unsettled::default(),
+            unsettled: Mutex::new(()),
             handing_home: Mutex::new(()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
@@ -311,6 +321,7 @@ impl Hub {
             connected: Mutex::default(),
             cloud_synced: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
+            built_in_schedules: AtomicBool::new(crate::test_host::built_in_schedules()),
             adoptions: crate::agent::shim::Adoptions::default(),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,
@@ -335,12 +346,24 @@ impl Hub {
         projects::migrate(self);
         projects::unstamp_shared_memory(self);
         crate::agent::project_settings::migrate(self);
-        self.routines.restore(&self.store)?;
+        let paused = self.routines.restore(&self.store)?;
+        crate::routines::report_paused(self, paused);
         crate::market::turn_on_installed_once(&self.store)?;
         for row in self.store.bots()? {
             if row.deleted {
-                self.routines.disable_bot(&self.store, &row.config.id)?;
+                for _ in 0..self.routines.disable_bot(&self.store, &row.config.id)? {
+                    crate::routines::left_for_a_deleted_chat(self);
+                }
             } else if !row.config.is_group() {
+                self.spawn_bot(row.config);
+            }
+        }
+        for id in self.adoptions.sides() {
+            if let Some(row) = self.store.bot(&id)?
+                && !row.deleted
+                && row.config.is_group_chat()
+                && !self.has_actor(&id)
+            {
                 self.spawn_bot(row.config);
             }
         }
@@ -550,7 +573,7 @@ impl Hub {
             || before.lane != after.lane
             || before.fast_mode != after.fast_mode
             || before.agent_step != after.agent_step
-            || before.background != after.background
+            || (before.background != after.background && shows_background(id))
         {
             self.emit_bot(id);
             // A group shows what its busy member is doing.
@@ -633,7 +656,8 @@ impl Hub {
     }
 
     pub(crate) fn update_keep_awake(&self) {
-        let busy = self.runtime.locked().values().any(|r| r.status == BotStatus::Working || !r.background.is_empty());
+        let waits = |id: &str, r: &Runtime| !r.background.is_empty() && shows_background(id);
+        let busy = self.runtime.locked().iter().any(|(id, r)| r.status == BotStatus::Working || waits(id, r));
         self.keep_awake
             .locked()
             .set(busy || self.routines.keeps_awake() || crate::workflows::Workflows::keeps_awake(&self.store));
@@ -656,7 +680,7 @@ impl Hub {
         let _g = self.emit_lock.locked();
         match self.store.insert_entry(lane, kind, turn, data) {
             Ok(e) => {
-                let _ = self.events.send(entry_event(&e));
+                let _ = self.events.send(entry_event(&self.store, &e));
                 Some(e)
             }
             Err(error) => {
@@ -688,7 +712,7 @@ impl Hub {
             let _guard = self.emit_lock.locked();
             let (entry, added) = self.store.insert_entry_once(id, lane, kind, turn, data)?;
             if added {
-                let _ = self.events.send(entry_event(&entry));
+                let _ = self.events.send(entry_event(&self.store, &entry));
             }
             (entry, added)
         };
@@ -710,7 +734,7 @@ impl Hub {
             let _g = self.emit_lock.locked();
             let (moved, card) = self.store.move_action(change)?;
             if let Some(card) = &card {
-                let _ = self.events.send(entry_event(card));
+                let _ = self.events.send(entry_event(&self.store, card));
             }
             (moved, card)
         };
@@ -751,7 +775,7 @@ impl Hub {
         match self.store.update_entries_kv(entries, delete, &[], put) {
             Ok(updated) => {
                 for e in &updated {
-                    let _ = self.events.send(entry_event(e));
+                    let _ = self.events.send(entry_event(&self.store, e));
                 }
             }
             Err(error) => tracing::error!(error = format!("{error:#}"), "couldn't update transcript entries"),
@@ -770,7 +794,7 @@ impl Hub {
         match self.store.update_entry_turn(id, turn, data) {
             Ok(e) => {
                 if let Some(e) = &e {
-                    let _ = self.events.send(entry_event(e));
+                    let _ = self.events.send(entry_event(&self.store, e));
                 }
                 e
             }
@@ -788,7 +812,7 @@ impl Hub {
             let _g = self.emit_lock.locked();
             let rewound = self.store.rewind_entries(bot, from_seq, from_turn)?;
             for e in &rewound {
-                let _ = self.events.send(entry_event(e));
+                let _ = self.events.send(entry_event(&self.store, e));
             }
             rewound
         };
@@ -809,7 +833,7 @@ impl Hub {
                 return Ok(e);
             }
             let e = self.store.update_entry(id, &e.data)?.ok_or_else(|| anyhow!("unknown message"))?;
-            let _ = self.events.send(entry_event(&e));
+            let _ = self.events.send(entry_event(&self.store, &e));
             (e, waited)
         };
         if waited != e.waits_on_user() {
@@ -851,5 +875,33 @@ impl Hub {
 
     pub fn phone_connected(&self) -> bool {
         self.phone_clients.load(Ordering::Relaxed) > 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::calls::context::tests::{bot, hub};
+
+    #[tokio::test]
+    async fn only_a_threads_background_work_is_told_to_the_clients() {
+        let hub = hub();
+        let chat = bot("b1", "Ada", "/tmp");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..chat.clone() };
+        for cfg in [&chat, &thread] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let task = BackgroundTask {
+            id: "w1".into(),
+            kind: BackgroundKind::Workflow,
+            name: "review".into(),
+            activity: None,
+            started_at: 0,
+        };
+        let mut events = hub.events.subscribe();
+        hub.set_runtime("b1", |r| r.background = vec![task.clone()]);
+        assert!(events.try_recv().is_err(), "a chat shows none of it");
+        hub.set_runtime("thread-1", |r| r.background = vec![task]);
+        assert!(events.try_recv().is_ok());
     }
 }

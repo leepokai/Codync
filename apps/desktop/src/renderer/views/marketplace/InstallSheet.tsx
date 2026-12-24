@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -105,7 +106,7 @@ export function InstallSheet({ backend, step, back }: {
           <HStack gap={12}>
             {step === 'node'
               ? <span className="agent-tile install-tile"><Icon name="shippingbox" size={22} color="var(--text)" /></span>
-              : <AgentTile registry={backend?.registry ?? backend?.id} icon={26} tile={44} radius={12} />}
+              : <AgentTile registry={backend?.registry ?? backend?.id} icon={26} tile={44} />}
             <VStack gap={2} grow shrink>
               <Text size="headline" weight="semibold" tone="text" truncate>{name}</Text>
               <Text size="caption" tone="tertiary" truncate>{fill(tr('On {name}'), { name: store.hostName })}</Text>
@@ -124,10 +125,10 @@ export function InstallSheet({ backend, step, back }: {
           {command ? <Text size="caption" mono tone="secondary" className="install-command selectable">{command}</Text> : null}
         </VStack>
         <HStack gap={4} className="install-details-bar">
-          <button className="press install-details-toggle" aria-expanded={details} onClick={toggleDetails}>
+          <Action className="press install-details-toggle" aria-expanded={details} onClick={toggleDetails}>
             <Text size="caption" weight="medium" tone="secondary">{tr('Details')}</Text>
             <Icon name="chevron.right" size={9} weight="semibold" color="var(--secondary)" className={`install-chevron${details ? ' open' : ''}`} />
-          </button>
+          </Action>
           <Spacer />
           {details ? <IconButton title={copied ? 'Copied' : 'Copy log'} icon={copied ? 'checkmark' : 'doc.on.doc'} size={24} onClick={() => copy(terminal.text())} /> : null}
         </HStack>

@@ -16,7 +16,7 @@ struct AppLogo: View {
                 .foregroundStyle(Palette.secondary)
         }
         .frame(width: size, height: size)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.tile(size), style: .continuous))
         .accessibilityHidden(true)
     }
 }
@@ -59,16 +59,16 @@ struct ComposioConnectSheet: View {
     private var form: some View {
         CardForm {
             CardSection {
-                HStack(spacing: 14) {
+                HStack(spacing: Space.s14) {
                     AppLogo(url: app.logo, name: app.name, size: 52)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Space.s2) {
                         Text(app.name).font(.title3.weight(.semibold))
                         if let d = app.description {
                             Text(d).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(3)
                         }
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, Space.s4)
             }
             if connected {
                 CardSection(footer: "Turn \(app.name) on for a bot in the bot's settings, under Connectors.") {
@@ -77,7 +77,7 @@ struct ComposioConnectSheet: View {
             } else if let plan, plan.status == "needsFields" {
                 CardSection(footer: "Sent to Composio, which keeps it for \(app.name).") {
                     ForEach(plan.fields ?? [], id: \.name) { f in
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: Space.s4) {
                             Group {
                                 if f.secret {
                                     SecureField(f.label, text: binding(f.name))
@@ -98,14 +98,14 @@ struct ComposioConnectSheet: View {
                         Button(L10n.tr("Open the sign-in page"), systemImage: "safari") { openURL(url) }
                             .buttonStyle(.secondary)
                     }
-                    HStack(spacing: 8) {
+                    HStack(spacing: Space.s8) {
                         Spinner()
                         Text(L10n.tr("Waiting for you to finish signing in…")).foregroundStyle(Palette.secondary)
                     }
                 }
             } else if error == nil {
                 CardSection {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Space.s8) {
                         Spinner()
                         Text(L10n.tr("Asking Composio…")).foregroundStyle(Palette.secondary)
                     }

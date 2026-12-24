@@ -10,7 +10,8 @@ public struct VoiceChatSettingsView: View {
     @AppStorage(VoiceSettings.dictationEngineKey) private var dictationEngine = "device"
     @AppStorage(OnDeviceEngine.rateKey) private var rate = Double(AVSpeechUtteranceDefaultSpeechRate)
     @AppStorage(OnDeviceEngine.languageKey) private var language = ""
-    @State private var languages = OnDeviceEngine.languageOptions
+    /// The languages to pick from, and the one of them the saved language is heard as; nil until they're looked up.
+    @State private var languages: (options: [(id: String, label: String)], picked: String)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init() {}
@@ -18,7 +19,7 @@ public struct VoiceChatSettingsView: View {
     public var body: some View {
         VStack(spacing: 0) {
             ModalHeader {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     Image(systemName: "waveform").font(.title2).accessibilityHidden(true)
                     Text(L10n.tr("Voice chat"))
                 }
@@ -33,7 +34,8 @@ public struct VoiceChatSettingsView: View {
                         ModeRows(provider: provider).id(provider)
                     } else {
                         ValueRow("Language", detail: "The language you speak in calls.") {
-                            ChoicePicker(selection: $language, options: languages)
+                            ChoicePicker(selection: Binding(get: { languages?.picked ?? language }, set: { languages?.picked = $0; language = $0 }),
+                                         options: languages?.options ?? [OnDeviceSpeech.option(language)])
                         }
                         ValueRow("Reading speed") {
                             ChoicePicker(selection: $rate, options: [
@@ -52,6 +54,7 @@ public struct VoiceChatSettingsView: View {
             }
         }
         .background(Palette.background)
+        .task { languages = await OnDeviceSpeech.languages(saved: language) }
         .tracked(.screenViewed(.voiceSettings))
     }
 
@@ -144,7 +147,7 @@ private struct ProviderVoiceSettings: View {
 
     var body: some View {
         CardSection(provider.name, footer: footer) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Space.s8) {
                 if hasKey && !replacing {
                     savedKeyRow
                 } else if Self.canEditKey {
@@ -209,15 +212,15 @@ private struct ProviderVoiceSettings: View {
 
     /// The key is on the computer: say so, and offer test / replace / remove.
     private var savedKeyRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             Image(systemName: "key.fill")
                 .foregroundStyle(Palette.secondary)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr("Key saved")).foregroundStyle(Palette.text).lineLimit(1)
                 Text(L10n.tr("Stays on \(store.hostName)")).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if busy {
                 Spinner()
             } else {
@@ -235,11 +238,11 @@ private struct ProviderVoiceSettings: View {
 
     /// On the phone: where to add the key.
     private var missingKeyRow: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: Space.s10) {
             Image(systemName: "key")
                 .foregroundStyle(Palette.tertiary)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr("No \(provider.name) key on \(store.hostName)")).foregroundStyle(Palette.text)
                 Text(L10n.tr("Add it in Codync on that computer: Computers & devices, then Voice chat."))
                     .font(.caption)
@@ -251,8 +254,8 @@ private struct ProviderVoiceSettings: View {
 
     /// Paste a key; the computer checks it with the provider before keeping it.
     private var keyEntry: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack(spacing: Space.s8) {
                 SecureField("API key", text: $key, prompt: Text(provider.keyPrompt))
                     .plainTextInput()
                     .textFieldStyle(.plain)

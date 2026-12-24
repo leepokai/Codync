@@ -27,7 +27,7 @@ without the user pauses here: the user has a Continue button in the chat; tell t
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Via {
-    /// `message_bot`, to a bot here or on another computer.
+    /// `send_message`, to a bot here or on another computer.
     Message,
     /// `add_task`, or `tell_thread` having an ended thread go on.
     Work,

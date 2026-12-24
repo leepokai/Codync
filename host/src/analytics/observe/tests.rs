@@ -139,7 +139,21 @@ fn settings_routines_screen_and_devices() {
         "approval is device_paired"
     );
     assert_eq!(props("revokeDevice", &json!({"key": "k"})), Some((Event::DeviceRevoked, json!({"client": "local"}))));
-    assert_eq!(props("installHostUpdate", &json!({"force": true})).map(|(e, _)| e), Some(Event::HostUpdateInstalled));
+}
+
+/// An update refused for work it would cut off says what kind, never whose, and whether this computer keeps its bots'
+/// work through a restart (there, a refusal for a bot was #1317).
+#[test]
+fn a_refused_host_update_says_what_it_would_cut_off() {
+    let (event, p) = observe(&Caller::Local, "installHostUpdate", &json!({"force": true})).expect("tracked");
+    assert_eq!((event, &p["keeps_work"]), (Event::HostUpdateInstalled, &json!(false)));
+    let bot = crate::hub::cut_off::CutOff::Work("Mika".into()).refusal();
+    let (event, p) = failed(event, p, &bot).expect("reported");
+    assert_eq!(
+        (event, &p["outcome"], &p["error"]),
+        (Event::HostUpdateInstalled, &json!("failed"), &json!("bot_working"))
+    );
+    assert!(!Value::Object(p).to_string().contains("Mika"));
 }
 
 #[test]
@@ -296,13 +310,13 @@ fn connectors_skills_and_agents() {
     let quoting =
         |name: &str, arguments: Value| props("chatCall", &json!({"botId": "b", "name": name, "arguments": arguments}));
     assert_eq!(
-        quoting("send_message", json!({"text": "secret", "reply_to": "e1"})),
+        quoting("send_message", json!({"to":"user","text":"secret","quote":"e1"})),
         Some((Event::BotQuoted, json!({"tool": "message", "client": "local"})))
     );
     let file = quoting("send_file", json!({"path": "/secret/report.pdf", "reply_to": "e1"}));
     assert_eq!(file.map(|(_, p)| p["tool"].clone()), Some(json!("file")));
     let (event, p) =
-        observe(&Caller::Local, "chatCall", &json!({"name": "send_message", "arguments": {"reply_to": "e1"}}))
+        observe(&Caller::Local, "chatCall", &json!({"name": "send_message", "arguments": {"to":"user","quote": "e1"}}))
             .expect("a quote is tracked");
     let outcome = |answer: Value| answered(event, p.clone(), &answer).map(|p| p["outcome"].clone());
     assert_eq!(outcome(json!({"sent": true})), Some(json!("quoted")));
@@ -584,6 +598,17 @@ async fn store_lookups_add_fields_choice_and_platform() {
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &cache).unwrap();
     assert_eq!(p["idleCompaction"], json!(false));
     assert!(p.get("cacheWarming").is_none(), "off already");
+    // Its time and size: the numbers picked, or the recommended ones again.
+    let own = json!({"id": "b1", "idleCompaction": true, "idleCompactionAfter": 120, "idleCompactionSize": 150_000});
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &own).unwrap();
+    assert_eq!((&p["idleCompactionAfter"], &p["idleCompactionSize"]), (&json!(120), &json!(150_000)));
+    let mut saved = hub.store.bot("b1").unwrap().unwrap().config;
+    (saved.idle_compaction_after, saved.idle_compaction_size) = (Some(120), None);
+    hub.store.save_bot(&saved).unwrap();
+    let recommended = json!({"id": "b1", "idleCompactionAfter": null, "idleCompactionSize": null});
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &recommended).unwrap();
+    assert_eq!(p["idleCompactionAfter"], json!("recommended"));
+    assert!(p.get("idleCompactionSize").is_none(), "recommended already");
     // Slow down near usage limit turned on; the apps' whole form with it unchanged says nothing of it.
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": true})).unwrap();
     assert_eq!(p["slowNearLimit"], json!(true));

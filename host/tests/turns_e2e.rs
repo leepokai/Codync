@@ -61,6 +61,24 @@ impl Host {
         self.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
     }
 
+    /// `bot` (`busy_after_stop_agent.py`) answers `first`, then has a turn stopped that it goes on counting as running.
+    async fn stopped_and_busy(&self, bot: &str, first: &str) {
+        self.call("send", json!({"botId": bot, "text": first})).await;
+        self.wait_for(bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["text"] == "pong").await;
+        self.wait_idle().await;
+        self.call("send", json!({"botId": bot, "text": "LOSE"})).await;
+        self.wait_for(bot, Duration::from_secs(30), |e| e["kind"] == "user" && e["data"]["text"] == "LOSE").await;
+        self.call("stop", json!({"botId": bot})).await;
+        self.wait_for(bot, Duration::from_secs(30), |e| e["data"]["stopReason"] == "cancelled").await;
+        self.wait_idle().await;
+    }
+
+    /// How many lines the agent of the bot named `name` wrote to `file` in its folder.
+    fn lines(&self, name: &str, file: &str) -> usize {
+        let path = common::folder(&self.home, name).join(file);
+        std::fs::read_to_string(path).expect("read the agent's notes").lines().count()
+    }
+
     async fn entries(&self, chat: &str) -> Vec<Value> {
         self.call("history", json!({"botId": chat})).await["entries"].as_array().expect("entries is a list").clone()
     }
@@ -189,8 +207,60 @@ async fn a_member_busy_in_its_own_chat_answers_the_room_from_its_reply_thread() 
     let prompts = std::fs::read_to_string(folder.join("prompts.jsonl")).unwrap();
     let room = prompts.lines().find(|p| p.contains("<group_chat ")).unwrap();
     let first = r#"from=\"user\">\nfirst\n</room_message>"#;
-    // Its session is a copy of the chat's (the busy turn's words are its history): none of it is pasted in.
-    assert!(room.contains(first) && !room.contains("long work"), "{room}");
+    // Its agent can't copy the chat's session, so it is told what its own chat is busy with.
+    assert!(room.contains(first) && room.contains("This is your own chat so far"), "{room}");
+    assert!(room.contains("long work"), "{room}");
+    std::fs::write(folder.join("release"), "").unwrap();
+}
+
+/// A member that can't copy its chat's session is told what its chat last said only while the turn that said it runs.
+#[tokio::test]
+async fn a_room_hears_what_a_members_chat_is_doing_now_never_what_an_ended_turn_was() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let member = host.bot("Member", "tests/fixtures/team_agent.py").await;
+    let folder = common::folder(&host.home, "Member");
+    // The member's prompt that holds `words`, once it has it.
+    let prompted = async |words: &str| {
+        let started = Instant::now();
+        loop {
+            let prompts = std::fs::read_to_string(folder.join("prompts.jsonl")).unwrap_or_default();
+            if let Some(prompt) = prompts.lines().find(|p| p.contains(words)) {
+                return prompt.to_owned();
+            }
+            assert!(started.elapsed() < Duration::from_mins(1), "the member never heard {words:?}: {prompts}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    let asked_in = async |name: &str, members: &[&str]| {
+        let group = host.call("createBot", json!({"name": name, "kind": "group", "members": members})).await;
+        host.call("send", json!({"botId": group["bot"]["id"], "text": format!("asked in {name}")})).await;
+        prompted(&format!("asked in {name}")).await
+    };
+    // It answers through `send_message`, so what it wrote stays in the trace.
+    host.call("send", json!({"botId": member, "text": "REPORT"})).await;
+    host.wait_for(&member, Duration::from_secs(30), |e| e["data"]["text"] == "Private completion trace").await;
+
+    // The next turn runs and has written nothing yet.
+    host.call("send", json!({"botId": member, "text": "BLOCK"})).await;
+    prompted("BLOCK").await;
+    let told = asked_in("Quiet", &[&member]).await;
+    assert!(told.contains("This is your own chat so far"), "{told}");
+    assert!(!told.contains("Private completion trace") && !told.contains("still goes on"), "{told}");
+    std::fs::write(folder.join("release"), "").unwrap();
+    host.wait_for(&member, Duration::from_secs(30), |e| e["data"]["text"] == "reply: BLOCK").await;
+    std::fs::remove_file(folder.join("release")).unwrap();
+
+    // A turn that has said something and goes on.
+    host.call("send", json!({"botId": member, "text": "ASK_HOLD Which one?|This|That"})).await;
+    let asked = |e: &Value| e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Asked: "));
+    host.wait_for(&member, Duration::from_secs(30), asked).await;
+    // Another member makes it another group: the same ones would share the first.
+    let guest = host.bot("Guest", "tests/fixtures/team_agent.py").await;
+    let told = asked_in("Busy", &[&member, &guest]).await;
+    assert!(told.contains("(that turn still goes on):\\nAsked: "), "{told}");
     std::fs::write(folder.join("release"), "").unwrap();
 }
 
@@ -308,6 +378,21 @@ async fn a_host_restart_mid_room_turn_posts_no_stale_answer() {
     let prompts: Vec<&str> = prompts.lines().collect();
     assert_eq!(prompts.len(), 2, "the cut-off turn isn't asked again: {prompts:?}");
     assert!(prompts[1].contains(r#"from=\"user\">\n@Alpha next"#), "{prompts:?}");
+}
+
+/// A bot that answers and then passes too ("… doesn't qualify. (pass)") said something: its reply shows without the
+/// token, which means nothing to the user.
+#[tokio::test]
+async fn a_reply_that_passes_too_shows_without_the_pass() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Chatty", "tests/fixtures/routine_agent.py").await;
+    host.call("send", json!({"botId": bot, "text": "TRAILING_PASS"})).await;
+    let reply =
+        host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "Product newsletter, doesn't qualify.");
 }
 
 #[tokio::test]
@@ -575,6 +660,150 @@ async fn a_session_that_ended_in_the_agent_is_closed_and_loaded_again() {
     // Left open, the ended session would refuse this one too.
     host.call("send", json!({"botId": bot, "text": "still there?"})).await;
     host.wait_for(&bot, Duration::from_secs(30), |e| e["kind"] == "agent" && e["data"]["text"] == "still here").await;
+}
+
+/// A kept agent whose state broke while it sat idle (its files gone) refuses every new session: the bot starts it
+/// again once and the message goes through, instead of failing every turn until someone stops the process.
+#[tokio::test]
+async fn a_kept_agent_that_broke_while_idle_starts_again_for_the_next_session() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Broken", "tests/fixtures/broken_idle_agent.py").await;
+    host.call("send", json!({"botId": bot, "text": "hello"})).await;
+    host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["text"] == "pong").await;
+    host.wait_idle().await;
+    host.call("newSession", json!({"botId": bot})).await;
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    let pongs =
+        |entries: &[Value]| entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["text"] == "pong").count();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let entries = loop {
+        let entries = host.entries(&bot).await;
+        if pongs(&entries) == 2 || entries.iter().any(couldnt_start) {
+            break entries;
+        }
+        assert!(Instant::now() < deadline, "the second message got no answer: {entries:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert_eq!(pongs(&entries), 2, "the second message is answered, not failed: {entries:?}");
+    let starts = std::fs::read_to_string(common::folder(&host.home, "Broken").join("starts")).expect("read starts");
+    assert_eq!(starts.lines().count(), 2, "the broken process was started again once");
+}
+
+/// The same agent with something it left running, like a dev server, which would end with it: it stays, and the message
+/// fails with the agent's own words.
+#[tokio::test]
+async fn a_kept_agent_that_broke_stays_while_something_it_started_runs() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Serving", "tests/fixtures/broken_idle_agent.py").await;
+    host.call("send", json!({"botId": bot, "text": "DETACH"})).await;
+    host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["text"] == "pong").await;
+    host.wait_idle().await;
+    host.call("newSession", json!({"botId": bot})).await;
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    let failed = host.wait_for(&bot, Duration::from_secs(30), couldnt_start).await;
+    assert!(failed["data"]["text"].as_str().is_some_and(|t| t.contains("ENOENT")), "{failed}");
+    let starts = std::fs::read_to_string(common::folder(&host.home, "Serving").join("starts")).expect("read starts");
+    assert_eq!(starts.lines().count(), 1, "stopping it would have ended what it runs");
+}
+
+/// Kimi Code 2.11.0 now and then keeps a turn stopped as it began on its books, and refuses every message after it as
+/// busy (docs/upstream-agents/kimi-code.md): the next message is answered, by the same agent started again.
+#[tokio::test]
+async fn the_message_after_a_stop_is_answered_when_the_agent_still_counts_the_stopped_turn() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Busy", "tests/fixtures/busy_after_stop_agent.py").await;
+    host.stopped_and_busy(&bot, "hello").await;
+    let sent = host.call("send", json!({"botId": bot, "text": "again"})).await["entry"]["seq"].as_i64();
+    let done = |e: &Value| (e["kind"] == "agent" && e["data"]["final"] == true) || refused_as_busy(e);
+    let answer = host.wait_for(&bot, Duration::from_secs(30), |e| e["seq"].as_i64() > sent && done(e)).await;
+    assert_eq!(answer["data"]["text"], "pong", "answered, not refused");
+    assert_eq!(host.lines("Busy", "starts"), 2, "the agent was started again once");
+    assert_eq!(host.lines("Busy", "sessions"), 1, "in the same conversation");
+}
+
+/// Refused again by the agent started again, the message fails with the agent's own words: never a third try.
+#[tokio::test]
+async fn a_message_refused_again_after_the_restart_fails() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Still", "tests/fixtures/busy_after_stop_agent.py").await;
+    host.stopped_and_busy(&bot, "hello").await;
+    std::fs::write(common::folder(&host.home, "Still").join("still-busy"), "").expect("write still-busy");
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    host.wait_for(&bot, Duration::from_secs(30), refused_as_busy).await;
+    assert_eq!(host.lines("Still", "starts"), 2, "the agent was started again once");
+}
+
+/// An agent started again for the message that can't reopen the conversation: the user is told, and no new one starts
+/// in its place.
+#[tokio::test]
+async fn a_conversation_the_restarted_agent_cant_reopen_fails_the_message() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Lost", "tests/fixtures/busy_after_stop_agent.py").await;
+    host.stopped_and_busy(&bot, "hello").await;
+    std::fs::write(common::folder(&host.home, "Lost").join("lost"), "").expect("write lost");
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    host.wait_for(&bot, Duration::from_secs(30), |e| {
+        e["data"]["text"].as_str().is_some_and(|t| t.contains("couldn't reopen the conversation"))
+    })
+    .await;
+    assert_eq!(host.lines("Lost", "sessions"), 1, "no new conversation in silence");
+}
+
+/// The same agent with something it left running, like a dev server, which would end with it: it stays, and the
+/// message fails with the agent's own words.
+#[tokio::test]
+async fn an_agent_that_says_it_is_busy_stays_while_something_it_started_runs() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Occupied", "tests/fixtures/busy_after_stop_agent.py").await;
+    host.stopped_and_busy(&bot, "DETACH").await;
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    host.wait_for(&bot, Duration::from_secs(30), refused_as_busy).await;
+    assert_eq!(host.lines("Occupied", "starts"), 1, "stopping it would have ended what it runs");
+}
+
+/// An agent that is busy with no stop before it may go on by itself with the turn it answered (Kimi Code does):
+/// starting it again would end that.
+#[tokio::test]
+async fn an_agent_that_says_it_is_busy_after_an_answered_turn_stays() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Chained", "tests/fixtures/busy_after_stop_agent.py").await;
+    host.call("send", json!({"botId": bot, "text": "CHAIN"})).await;
+    host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["text"] == "pong").await;
+    host.wait_idle().await;
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    host.wait_for(&bot, Duration::from_secs(30), refused_as_busy).await;
+    assert_eq!(host.lines("Chained", "starts"), 1, "it may still be at work");
+}
+
+/// Whether `entry` says that the agent refused the message as busy.
+fn refused_as_busy(entry: &Value) -> bool {
+    entry["data"]["text"].as_str().is_some_and(|t| t.contains("another turn is already in progress"))
+}
+
+/// Whether `entry` says that the message's agent couldn't start.
+fn couldnt_start(entry: &Value) -> bool {
+    entry["data"]["text"].as_str().is_some_and(|t| t.starts_with("Couldn't start the agent"))
 }
 
 #[tokio::test]

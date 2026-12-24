@@ -74,11 +74,21 @@ can be traced from the events around it:
   size, usage icons, agent logos, agent portrait; thinking details) has no outcome or failure to
   trace, so switching one is not an event. Settings › Chat's Show routine runs is the exception
   (`routine_runs_shown`): it hides lines from the chats rather than restyling them.
+- **A property that is a number or a word** (`maxThreads`: a count or `unlimited`; `idleCompactionAfter`: minutes or
+  `recommended`) has the type Numeric in our PostHog project, so HogQL's `properties.maxThreads` reads the word as
+  null. Count the word as the `bot_updated` events whose `fields` name the setting and whose value is null, or read
+  what was sent: `JSONExtractRaw(toString(properties), 'maxThreads')`.
 - The *Rules* above apply: feature use only, never content. List each new event and property in
   [analytics events](../reference/analytics-events.md), and check they arrive in PostHog
   (`env = dev`) during the change's e2e test. `tools/repo-lint.mjs` (`analytics-catalogue`) fails an event a sender
   names without a row there, a row nothing sends, and a desktop event that isn't an `analytics::Reported` variant
   (the host's `track` refuses it: the desktop's `plan_viewed` and `plan_tab_opened` never arrived before 2.65.0).
+
+For a direct follow-up to an ended task, `work_finished.directReply` is `thread` when the reply stays
+there or `unexpected_report` if the host generated a report for that round. `tried_again` is a task that was tried again
+from its brief and still answered only in its thread, so its chat never heard how it ended. Only development builds of
+2.65.0 did that, after the user had written in the thread, so one from a release means the bug is back. None records
+message content.
 
 ## Fixing a bug
 
@@ -96,16 +106,20 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
 
 ## Where events come from
 
+The desktop and phones report `settings_undo_preserved` when a bot settings form keeps an edit
+undone during a save that the incoming bot would otherwise overwrite. This counts the handled case
+once when the update arrives. It includes no field name or value.
+
 - **Host** (`host/src/analytics.rs`, `analytics/`): `api::dispatch` maps successful API calls to
   events (`analytics::observe_call`), so every client is covered once; a resent message (same
   `clientNonce`) is not counted again. Bot actors report `turn_finished`, `agent_fell_back` (a turn moved on to the bot's next
   agent: the agent and why, and `step`: `model` for another model on the same login, `login` for another login, see
   [agent fallbacks](agent-fallback.md)), `model_fell_back` (a conversation moved to another model on the same login:
   `from` and `to`, Claude Code's model family or the model's id), `handoff_carried` (what the agent taking over
-  was told first, by size; `kind: move` after the user moved the bot to another folder), `agent_switched_by_user` (the user moved a bot's chat or a thread with a conversation to another
+  was told first, by size; `kind: move` after the user moved the bot to another folder, `kind: chat` for a thread or group chat whose session couldn't be a fork), `agent_switched_by_user` (the user moved a bot's chat or a thread with a conversation to another
   agent or login profile: the agent, `loginProfile` when on one; a thread's switch also counts in `thread_model_switched`), `agent_retired` (an agent stopped between
-  turns to give back its processes, or because it dropped Codync's MCP servers, and why; an idle stop also says what set
-  its wait and how many minutes it was), `agent_idle_held` (an idle agent kept running, sessions and all, for something it runs detached, and what kind of program that is; once per process), `agent_registry_missing` (a host with no saved copy of the ACP registry couldn't download it, and when a later try did), `agent_build_installed` (a registry build, an archive or an npm or Python package, installed on its first start or failing to, and why), `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
+  turns to give back its processes, or because it dropped Codync's MCP servers or refused a new session or a message, and why; an idle stop also says what set
+  its wait and how many minutes it was), `agent_idle_held` (an idle agent kept running, sessions and all, for something it runs detached, and what kind of program that is, or for work it reports running; once per process), `agent_registry_missing` (a host with no saved copy of the ACP registry couldn't download it, and when a later try did), `agent_build_installed` (a registry build, an archive or an npm or Python package, installed on its first start or failing to, and why), `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
   2.x build standing in for it, or why it couldn't be) and `agent_server_started` (whether Antigravity started on
   `agy acp` or on its registry build, and why not `agy`; Kimi Code's start that skipped the archived Kimi CLI's `kimi`), the phone channel
   reports pairing and daily phone connections, and the host reports its own start. Each event
@@ -165,7 +179,9 @@ builds PostHog frames itself (oldest first, the failing one last): generic `cust
   `GPUGone`, … with Electron's reason, the helper's name and its exit code, in hex on Windows:
   `crashed · network.mojom.NetworkService · exit 0xC0000005`) and system notifications the system failed to show
   (`NotificationFailed`, `main/notifications.ts`: the step Electron names and its HRESULT,
-  `Toast failed 0x803E0207`, once per run and value), through `reportError`. A toast Windows
+  `Toast failed 0x803E0207`, once per run and value), and a chat's *Load earlier messages* that lost the row
+  the reader was at (`EarlierPageLostRow`, mechanism `chat-load-earlier`, the row's kind as its value, #1385:
+  `views/chat/chat-pages.ts`), through `reportError`. A toast Windows
   settings turned off (`0x803E0111`, `0x803E0114`) is a setting, not a fault: it goes out as
   `notifications_blocked` (once per run and HRESULT) and Settings says Windows notifications are off.
   A host call that failed reports as `HostError` with its method and status
@@ -217,7 +233,7 @@ that only needs the user to sign in or install the agent reports `needs_setup` a
 older hosts still report it as `failed` with `error` `sign_in`/`not_installed`. Error
 tracking's own issue alerts (new, reopened, spiking) need a Slack or Discord destination.
 
-Errors traced to a root cause are written up in [investigations](../README.md#investigations);
+Errors traced to a root cause are written up in [investigations](../investigations/README.md);
 ways to record more detail are proposed in [error tracking detail](../plans/error-tracking-detail.md).
 
 ## Metrics

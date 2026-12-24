@@ -34,6 +34,8 @@ pub fn word(status: WorkStatus) -> &'static str {
 pub enum Source {
     /// A run of one of the bot's routines.
     Routine,
+    /// Another bot asked for it, on a host before 2.63.0 (a later one makes no task of a request).
+    Request,
 }
 
 /// How a thread is approved (its row's `permissions`): the mode it works in on the agent and login it runs on (its
@@ -282,6 +284,7 @@ impl WorkTask {
             result: text("result"),
             source: match v["source"]["kind"].as_str() {
                 Some("routine") => Some(Source::Routine),
+                Some("request") => Some(Source::Request),
                 _ => None,
             },
             branch: v["worktree"]["branch"].as_str().filter(|b| !b.is_empty()).map(str::to_owned),
@@ -405,7 +408,18 @@ impl WorkTask {
     /// Try again is offered on a task that failed or was stopped, unless another bot asked for it: that bot has
     /// its answer already. A routine's task runs the routine again.
     pub fn can_retry(&self) -> bool {
-        matches!(self.status, WorkStatus::Failed | WorkStatus::Stopped)
+        matches!(self.status, WorkStatus::Failed | WorkStatus::Stopped) && self.source != Some(Source::Request)
+    }
+
+    /// The user may rename it (`renameWork`): any thread but another bot's request, whose owner named it. A routine's
+    /// run only where the host's routine runs take messages (`hello.routineRunsTalk`): an older host refuses to rename
+    /// one.
+    pub fn can_rename(&self, routine_runs_talk: bool) -> bool {
+        match self.source {
+            Some(Source::Routine) => routine_runs_talk,
+            Some(Source::Request) => false,
+            None => true,
+        }
     }
 
     /// A thread has it and it may give way to a task that cuts in: only work the bot added that holds a seat. A
@@ -613,6 +627,15 @@ impl Background {
     }
 }
 
+/// The choice card a thread waits on: its task's card (`card`) among what it put in its bot's chat (`shared`), else the
+/// latest of its own transcript's (`own`, a plan thread's), while it is pending; a card taken back or answered is none
+/// (the desktop's `waitingCard`). The agent goes on after `request_decision`, so its page draws it last.
+pub fn waiting_card<'a>(own: &[&'a Entry], shared: &[&'a Entry], card: Option<&str>) -> Option<&'a Entry> {
+    let waits = |e: &&Entry| e.kind == Kind::Decision && e.pending() && e.data["removed"] != true;
+    card.and_then(|id| shared.iter().copied().find(|e| e.id == id && waits(e)))
+        .or_else(|| own.iter().copied().rfind(waits))
+}
+
 /// Whether the chat entry `e`, which a thread put in its bot's chat, is one its thread's page shows (`App::shared`): a
 /// card, answered or not, its agent's sign-in card, a file, a voice note, an artifact.
 pub fn is_shared(e: &Entry) -> bool {
@@ -766,6 +789,7 @@ mod tests {
         };
         let source = |source: Value| with("working", json!({"source": source})).source;
         assert_eq!(source(json!({"kind": "routine", "id": "r1"})), Some(Source::Routine));
+        assert_eq!(source(json!({"kind": "request", "id": "mika"})), Some(Source::Request));
         assert_eq!(
             (source(Value::Null), source(json!({"kind": "webhook"}))),
             (None, None),
@@ -786,12 +810,14 @@ mod tests {
         assert_eq!(branch(Value::Null), None);
 
         let routine = json!({"source": {"kind": "routine", "id": "r1"}});
+        let request = json!({"source": {"kind": "request", "id": "mika"}});
         let retries = |status: &str, more: &Value| with(status, more.clone()).can_retry();
         assert!(retries("failed", &Value::Null) && retries("stopped", &routine), "a routine's task runs it again");
+        assert!(!retries("failed", &request), "the asking bot has its answer");
         assert!(!retries("done", &Value::Null) && !retries("working", &Value::Null));
         let gives = |status: &str, more: &Value| with(status, more.clone()).gives_way();
         assert!(gives("working", &Value::Null) && gives("needsYou", &Value::Null));
-        assert!(!gives("working", &routine) && !gives("waiting", &Value::Null));
+        assert!(!gives("working", &routine) && !gives("working", &request) && !gives("waiting", &Value::Null));
 
         // Cutting in needs every thread busy, a task that gives way, and a first in line a freed thread would start.
         let boxed = |tasks: Vec<Value>| WorkTask::list(&Value::Array(tasks));

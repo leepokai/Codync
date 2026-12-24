@@ -15,7 +15,7 @@ struct LeadAgentAvatar: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .padding(-8)
+                    .padding(-Space.s8)
                     .accessibilityLabel(L10n.tr("About the lead agent"))
                 }
             }
@@ -33,7 +33,7 @@ private struct LeadAgentInfo: View {
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
+                    .padding(Space.s20)
             }
         }
         .background(Palette.background)

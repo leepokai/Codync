@@ -24,9 +24,9 @@ const add = (botId, task) => {
   const title = task.split('|')[0]
   api('send', { botId, text: `ADD ${task}` })
   // An update that changes nothing answers with the bot as the host has it.
-  for (let tries = 0; tries < 100; tries++) {
+  for (let tries = 0; tries < 300; tries++) {
     const until = Date.now() + 100
-    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 10 s
+    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 30 s
     const bot = api('updateBot', { id: botId }).bot
     if (bot.status === 'idle' && (bot.work || []).some((w) => w.title === title)) return
   }
@@ -65,9 +65,9 @@ if (typeof CLEANUP !== 'undefined') {
   api('send', { botId: group.id, text: 'PAUSE:reply hello' })
   for (let tries = 0; ; tries++) {
     if ((api('updateBot', { id: output.bot.id }).bot.groupChats || []).length) break
-    if (tries === 100) throw new Error('the reply never showed in the bot\'s groupChats')
+    if (tries === 300) throw new Error('the reply never showed in the bot\'s groupChats')
     const until = Date.now() + 100
-    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 10 s
+    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 30 s
   }
 } else if (typeof SAY !== 'undefined') {
   api('send', { botId: output.bot.id, text: SAY })

@@ -1,7 +1,19 @@
+---
+description: Read before you change how the desktop app or its host updates, or when an update waits, fails or rolls back.
+---
+
 # App and host updates
 
 A client and a host on versions that can't work together say which one to update:
 [Client and host compatibility](../reference/compatibility.md).
+
+## Contents
+
+- [Desktop app](#desktop-app)
+- [Standalone hosts on Linux and macOS](#standalone-hosts-on-linux-and-macos)
+- [Update telemetry](#update-telemetry)
+- [Release configuration](#release-configuration)
+- [References](#references)
 
 ## Desktop app
 
@@ -37,18 +49,57 @@ normally after a failed attempt instead of staying shut.
 
 The app checks daily.
 Automatic installation waits until no Codync window is focused, there has been no
-keyboard/mouse input for ten minutes, and the local host reports that it is idle.
+keyboard/mouse input for ten minutes, and the local host reports that a restart would
+[cut nothing off](#what-an-update-waits-for).
 When another device asks this computer to update (`installHostUpdate`, see
-[standalone hosts](#standalone-hosts-on-linux-and-macos)), the app downloads the release
-whatever the automatic-download setting and restarts into it in the background as soon as the
-local host is idle, without the focus and input conditions, for as long as the request lasts
+[standalone hosts](updates/standalone-hosts.md)), the app downloads the release
+whatever the automatic-download setting and restarts into it in the background as soon as a
+restart would cut nothing off, without the focus and input conditions, for as long as the request lasts
 (ten minutes). A staged update also installs when quitting. Manual installation can interrupt work.
 The release it finds is the one the release gate marked latest, so it always works with the
 phone apps in the App Store and on Google Play
 ([holding releases](../reference/compatibility.md#holding-releases-for-the-stores)).
 
+### What an update waits for
+
 A turn still running when the host stops goes on in the same agent process on macOS and Linux, and the new
-host takes it over ([agents that outlive a host restart](../architecture/agent-shim.md)).
+host takes it over ([agents that outlive a host restart](../architecture/agent-shim.md)), so an update doesn't
+wait for it. It waits only for what a restart would cut off, `Hub::cut_off` (`host/src/hub/cut_off.rs`): a setup in a
+terminal (an install, a sign-in), and a turn, or a thread whose task waits between turns, that has no
+[actor row](../architecture/agent-shim.md#the-actor-row-written-as-it-changes). There is no row:
+
+- **on Windows**, where the agents stop with the host, and for an agent that runs without a shim elsewhere;
+- **whatever the agent does**: for a plan thread's, for one whose bot's
+  [network is limited](../features/codync-sandbox.md#a-bots-network), on Linux for one in
+  [Codync's sandbox](../features/codync-sandbox.md), and on a cloud computer for one holding keeper grants;
+- **as long as it runs**: a group's turn, a workflow step's, one in a conversation with a bot on another computer, an
+  answer to another of the bot's threads, one the agent began by itself about work it left in the background, one the
+  host began (a call's opening, the watchdog's look, a conversation's conclusions; a follow-up's does go on), one with
+  a switch waiting for its end (another agent, model or folder), and a compaction, but not one
+  [beside running work](../features/context-and-memory/compact-beside-work.md);
+- **for a moment**: until a turn's prompt is out, while the agent takes in a message sent into it, and until it answers
+  a stop.
+
+A thread whose task waits between turns for the user (an answer, a sign-in, trust in a folder), for a usage limit to
+reset or for the network has no row as a rule: its agent is let go with the turn (`release_spent`). A card left open
+between turns in a bot's own chat holds nothing up.
+
+The desktop app, the updater and `installHostUpdate` all go by it: the host's loopback `/health` reports it as
+`busy`, and the updater waits up to a minute for such a moment to pass before it gives up (`install::settled`).
+`Hub::busy`, whether anything runs at all, only keeps a cloud computer awake. Until 2.65.0 every update waited for
+every bot, though the screen beside it said none would be interrupted
+([#1317](https://github.com/leepokai/Codync/issues/1317)).
+
+**Known limits**:
+
+- The refusal says "is working" of a thread that only waits, too. For one that waits for a usage limit or the network an
+  update needn't wait: the next host sends its turn again (`fallback::resend`).
+- An update doesn't wait for what an agent left running in the background between turns. Where the agent stops with the
+  host, that work stops, and the task of a thread that waits on it ends as cut off.
+- The desktop app looks every 30 s and then stops the host without looking again, so a turn without a row that starts
+  in between is cut off. The updater looks again right before it stops the host.
+
+### Installing
 
 Before replacement on macOS, Codync unregisters its screen helper and stops the host
 (`codync-host stop`), which runs from inside the app; on Linux the installed host keeps
@@ -186,67 +237,7 @@ macOS build versions follow the marketing version; the iOS build counter is inde
 
 ## Standalone hosts on Linux and macOS
 
-```sh
-codync-host update --check
-codync-host update
-codync-host update --status --json
-codync-host update --auto on
-codync-host update --auto off
-```
-
-Use `--port` for a host on a nondefault port. `--force` explicitly allows a manual
-update to interrupt bots. Stop a manually launched host before replacing it.
-Automatic updates are on by default (`--auto off` turns them off) for a release
-binary that the installed background service runs; Homebrew and app-bundled hosts
-update through their owners. They check daily while idle; failures are reported in
-update status.
-
-The TUI's action
-list (`^k`) has **Check for updates**, which reports the result in the status line.
-The API operations `hostUpdateStatus`, `checkHostUpdate` and `setHostAutomaticUpdates`
-require a local connection, including an SSH tunnel.
-
-`installHostUpdate` is also open to paired devices: it's what a client's **Update now**
-calls when a computer is too old for it, and what **Update** on the computer's Codync row
-calls: in the phones' Computer management, and on the desktop's Computers page for SSH
-computers (and this computer on Linux; on macOS and Windows this computer's Codync is the app,
-on its Updates page). That row compares `hello.version` with `hello.latestVersion`, the latest
-release `update::release_watch` looks up at start and every 6 hours (a failed lookup is tried
-again after 1, 5, 25, then every 30 minutes), and `checkHostUpdate` records too. It's null on
-development builds, until a lookup succeeds, on Windows (no host update manifests), and on a
-Homebrew host, which `brew` updates; then the row shows only the version. Otherwise it says
-*Up to date* or *Version 2.29.0 is available.*, and next to **Update** also *Bots and threads won't be
-interrupted.* when `hello.keepsWork` is true: its bots' agents run under shims, so a turn running when the
-host restarts goes on, and an idle agent keeps what it runs in the background ([agent shim](../architecture/agent-shim.md); macOS and Linux from 2.56.0). The
-desktop's own Updates page (this computer's `hello`) and the TUI's check say the same. `hello.canUpdate` says whether it can work there:
-a release host the installed service runs, or one the desktop app bundles while that app is
-open (it polls `/health?app=true` every 5 seconds; `canUpdate` needs a poll in the last 15).
-Both cases are decided in one place, `update::route`. A standalone host schedules the
-updater above. An app-bundled host can't replace itself, so it records the request and
-reports it as `updateRequested` (when, in ms) in its loopback `/health` for ten minutes; the
-desktop app downloads its release and restarts into it in the background once no bot is
-working (`apps/desktop/src/main/updates.ts`). The host refuses while a bot is working unless
-the call passes `force`. The TUI keeps **Check for updates** only: it runs on the computer
-or reaches it through `ssh -L`, so `codync-host update` there is the direct fix.
-
-Installed services schedule the updater as an independent launchd job or systemd
-user unit, so stopping the daemon does not kill its updater. The CLI returns after
-scheduling; inspect progress with `--status`. A lock prevents concurrent updates.
-The updater verifies the manifest's Ed25519 signature, platform, stable version,
-URL, archive size and SHA-256 before extracting only the host executable.
-
-It stages beside the installed executable, keeps a rollback copy, stops the old
-service, atomically replaces the binary and starts the service with its existing
-configuration. Health must report the expected version, binary fingerprint and
-computer identity within 30 seconds. Startup failure restores and restarts the
-previous binary. Data is preserved; this is binary rollback, not database rollback
-or recovery from power loss during installation.
-
-The host bundled in the Mac desktop app is updated with the app. Homebrew hosts use
-`brew upgrade leepokai/codync/codync-host`, followed by `codync-host install`.
-Development builds must be rebuilt. The independent updater refuses to overwrite
-those installations. The Linux desktop app uses the installed host, which updates
-with the commands above, independently of the app.
+A host installed on its own checks for releases, waits until a restart would [cut nothing off](#what-an-update-waits-for), replaces itself and rolls back when the new one fails. [How it does each](updates/standalone-hosts.md).
 
 ## Update telemetry
 
@@ -265,7 +256,7 @@ version.
 
 Both workflows (`host.yml`, `release-desktop.yml`) run for a `vMAJOR.MINOR.PATCH` tag and publish
 without the *latest* mark (`host.yml` also publishes `dev` to the
-[dev release channel](development.md#dev-release-channel)); `release-gate.yml` sets it and updates the Homebrew tap (secret
+[dev release channel](development/releases.md#dev-release-channel)); `release-gate.yml` sets it and updates the Homebrew tap (secret
 `TAP_TOKEN`). Keep the host Cargo version, `apps/desktop/package.json` and the marketing
 version aligned before tagging; the desktop workflow fails when the app and host versions
 differ. The host workflow refuses a tag/version mismatch. Existing clients without this

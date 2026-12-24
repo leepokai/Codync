@@ -86,6 +86,11 @@ data class Bot(
     /** What Compact while idle runs: the agent's own compact command (`/compact`), or null where it has none and Codync
      *  starts a new session with a summary. */
     val idleCompactionVia: String? = null,
+    /** The user's own time (minutes) and size (tokens) for Compact while idle; null: the recommended ones. */
+    val idleCompactionAfter: Int? = null,
+    val idleCompactionSize: Long? = null,
+    /** What to show beside them; null where the bot has no such switch, or from a host without them: no rows to show. */
+    val idleCompactionAdvice: IdleAdvice? = null,
     /** Keep the cache warm: the agent's own keep-warm pings, only for an agent that sends them; null while
      *  [cacheWarmingFrom] is `agent` when unknown. */
     val cacheWarming: Boolean? = null,
@@ -132,6 +137,7 @@ data class Bot(
     val threadMode: String? = null,
     val threadFastMode: Boolean? = null,
     val threadCompaction: Compaction? = null,
+    val runningMode: String? = null,
     /** The fallback it runs on right now; null on its own agent. */
     val agentStep: AgentStep? = null,
     /** Agents of its chain resting now. */
@@ -257,7 +263,7 @@ object HostClient {
     suspend fun bots(channel: EncryptedChannel): List<Bot> {
         // The host exposes its roster through revision-ordered events, like iOS.
         // This finite read never advances the caller's durable mirror cursor.
-        return deadline(20_000, "The computer didn't send its bots in time.") { botSnapshot(channel.events(0)) }
+        return rosterSnapshot(channel.events(0))
     }
 
     fun decodeBot(event: JsonObject): Bot? {

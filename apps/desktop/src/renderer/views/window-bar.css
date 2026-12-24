@@ -1,18 +1,22 @@
+:root {
+  --window-bar-height: 46px;
+  --traffic-lights-width: 84px;
+}
 /* The bar across the top of the window (WindowBar): it moves the window, its buttons don't. */
 .window-bar {
   position: absolute;
   inset: 0 0 auto;
   z-index: 8;
-  height: 46px; /* .split's padding-top (chat-window.css) */
+  height: var(--window-bar-height);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 10px 0 14px;
+  gap: var(--space-10);
+  padding: 0 var(--space-10) 0 var(--space-14);
   background: var(--window-chrome);
 }
 /* Clear of the traffic lights. */
 html[data-platform="darwin"] .window-bar {
-  padding-left: 84px;
+  padding-left: var(--traffic-lights-width);
 }
 .window-bar-space {
   flex: 1;
@@ -21,18 +25,35 @@ html[data-platform="darwin"] .window-bar {
 .window-bar-end {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
+}
+/* Without room for both, the title gives way: the buttons keep their place, and nothing of the title is drawn over them. */
+.window-bar-title {
   min-width: 0;
+  overflow-x: clip;
+}
+.window-bar-end {
+  flex: none;
 }
 .window-bar .icon-button:disabled {
   opacity: 0.35;
 }
 /* The bot shown, as the bar's tab: no shadow here, the conversation's own color under it. */
 .window-bar .title-pill {
-  flex-direction: row;
-  gap: 8px;
-  max-width: 340px;
-  padding: 5px 12px 5px 8px;
+  /* As wide as its words, down to the picture alone: cut only where the bar has no room for them. */
+  min-width: 50px;
+  max-width: none;
+  padding: var(--space-4) var(--space-12) var(--space-4) var(--space-8);
   background: var(--background);
   box-shadow: none;
+}
+/* What follows a name (a dev server, the connection, who started a thread) ends in "…" before the name loses any of its
+   own room: beside this much less, a hundredth of a pixel would already cut the name. In the tab it keeps enough for a
+   port or a word (Starting, Offline) to be whole at the largest text. */
+.title-detail {
+  flex-shrink: 1e6;
+  min-width: 0;
+}
+.title-pill > .title-detail {
+  min-width: calc-size(max-content, min(size, 74px));
 }

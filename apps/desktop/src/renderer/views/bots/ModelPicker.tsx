@@ -1,3 +1,6 @@
+import { FilterInput, FilterList, Result, Results } from '../../components/FilterList'
+import { Option, Options } from '../../components/Choices'
+import { Action, ToolRow, ToggleAction } from '../../components/Primitives'
 import { Fragment, useContext, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { AgentIcon } from '../../components/AgentIcon'
 import { Button, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
@@ -10,7 +13,7 @@ import { OpenExtensions } from '../NavRail'
 import { EffortTrack } from './EffortTrack'
 import { effortLevel, effortSelection, findChoices, modelChoices, type ModelOption } from '@shared/agent-models'
 import type { ModelPick } from '@shared/models'
-import { CompactionMenu, CustomSizeDialog, compactionShown, type Compaction } from './CompactionMenu'
+import { CompactionMenu, CustomValueDialog, compactionShown, type Compaction, type Typing } from './CompactionMenu'
 import type { AgentModelsState } from './agent-models'
 import type { Seat } from './seats'
 import './model-picker.css'
@@ -77,8 +80,8 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const openExtensions = useContext(OpenExtensions)
   const [open, setOpen] = useState(startOpen)
   const [query, setQuery] = useState('')
-  /** The footer's Custom size, while its dialog is open. */
-  const [typing, setTyping] = useState<string | null>(null)
+  /** A value of the footer's compaction menu, while its dialog is open. */
+  const [typing, setTyping] = useState<Typing | null>(null)
   const anchor = useRef<HTMLButtonElement>(null)
   const { value, selected, options, modelOptions } = modelChoices(models.catalog, model.id, tr)
   const chosen = (o: ModelOption) => model.options[o.id] ?? o.default ?? o.values[0]?.id
@@ -127,15 +130,15 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   return (
     <>
       {trigger === 'chip' ? (
-        <button ref={anchor} className="thread-option" title={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+        <Action ref={anchor} className="thread-option" title={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <AgentIcon registry={store.agentRegistry(backend)} size={12} />
           {status?.fallback ? <span className="model-picker-mark fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={status.line} /></span> : null}
           <Text size="caption" tone="secondary" truncate>{chipText}</Text>
           {status?.back ? <span className="model-picker-back fade-in" role="img" aria-label={tr('Recovered')} title={status.line} /> : null}
           <Icon name="chevron.down" size={8} color="var(--tertiary)" />
-        </button>
+        </Action>
       ) : (
-        <button ref={anchor} className="model-picker-field" title={`${seatName} · ${running}${modes ? `\n${tr('Permissions')}: ${modes.label}` : ''}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+        <Action ref={anchor} className="model-picker-field" title={`${seatName} · ${running}${modes ? `\n${tr('Permissions')}: ${modes.label}` : ''}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <AgentIcon registry={store.agentRegistry(backend)} size={14} />
           <Text tone="text" truncate>{seatName}</Text>
           <Text tone="secondary" truncate className="model-picker-field-running">{running}</Text>
@@ -149,7 +152,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             </span>
           ) : null}
           <Icon name="chevron.down" size={10} color="var(--tertiary)" />
-        </button>
+        </Action>
       )}
       <AnchoredPanel open={open} onClose={close} anchor={anchor} width={380} className="model-picker">
         {status ? (
@@ -168,59 +171,64 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
           </div>
         ) : null}
         <div className="model-picker-columns" onKeyDown={jump}>
-          <div className="model-picker-rail" role="toolbar" aria-label={tr('Agent')}>
+          <ToolRow vertical className="model-picker-rail" aria-label={tr('Agent')}>
             {seats.map((s) => (
-              <button key={s.key} className={`model-picker-agent${s.note ? ' resting' : ''}`} title={s.note ? `${s.name} · ${s.note}` : s.name} aria-label={s.name} aria-pressed={s.on} disabled={s.disabled} onClick={() => (s.on ? undefined : s.pick())}>
+              <ToggleAction key={s.key} className={`model-picker-agent ${s.note ? ' resting' : ''}`} title={s.note ? `${s.name} · ${s.note}` : s.name} aria-label={s.name} pressed={s.on} disabled={s.disabled} onClick={() => (s.on ? undefined : s.pick())}>
                 <AgentIcon registry={store.agentRegistry(s.backend)} size={18} />
                 {s.badge ? <span className="model-picker-badge">{s.badge}</span> : null}
-              </button>
+              </ToggleAction>
             ))}
             {/* Another agent or login is added (installed, signed in) in Extensions, then shows here. */}
             {openExtensions ? (
-              <button className="model-picker-agent model-picker-add" title={tr(adds === 'login' ? 'Add login profile' : 'Add agent')} aria-label={tr(adds === 'login' ? 'Add login profile' : 'Add agent')}
+              <Action className="model-picker-agent model-picker-add" title={tr(adds === 'login' ? 'Add login profile' : 'Add agent')} aria-label={tr(adds === 'login' ? 'Add login profile' : 'Add agent')}
                 onClick={() => {
                   const activeLogin = seats.find((s) => s.on)?.loginProfile ?? null
                   close()
                   openExtensions(store.computer.id, adds === 'login' ? { section: 'logins', agent: backend, loginProfile: activeLogin } : { section: 'agents' })
                 }}>
                 <Icon name="plus" size={13} color="var(--secondary)" />
-              </button>
+              </Action>
             ) : null}
-          </div>
+          </ToolRow>
           <div className="model-picker-models">
-            <label className="model-picker-search">
-              <Icon name="magnifyingglass" size={12} color="var(--tertiary)" />
-              <input autoFocus value={query} placeholder={tr('Search models')} aria-label={tr('Search models')} onChange={(e) => setQuery(e.target.value)} />
-              {/* The agent's models are still coming from the computer; or asked for again. */}
-              {models.loading ? <Spinner size={12} /> : <IconButton title={models.failure ? 'Retry model list' : 'Refresh model list'} icon="arrow.clockwise" size={20} onClick={models.reload} />}
-            </label>
-            <div className="model-picker-list" role="listbox" aria-label={tr('Model')}>
-              {found.map((o, i) => (
-                <Fragment key={o.id}>
-                  {o.provider && o.provider !== found[i - 1]?.provider ? <Text as="div" size="caption" tone="tertiary" truncate className="model-picker-provider">{o.provider}</Text> : null}
-                  <button role="option" aria-label={o.provider ? `${o.name}, ${o.provider}` : undefined} aria-selected={o.id === value} className="model-picker-row" disabled={o.id !== value && isTaken(o.id)} title={o.id !== value && isTaken(o.id) ? tr('Already in this list') : undefined} onClick={() => choose(o.id)}>
-                    <AgentIcon registry={store.agentRegistry(backend)} size={14} />
-                    <Text size="callout" tone="text" truncate>{o.name}</Text>
-                    {o.id === value ? check : null}
+            <FilterList query={query} onQuery={setQuery} selected={value} onPick={(id) => {
+              choose(id)
+              if (id === custom) setQuery('')
+            }}>
+              <label className="model-picker-search">
+                <Icon name="magnifyingglass" size={12} color="var(--tertiary)" />
+                <FilterInput autoFocus placeholder={tr('Search models')} aria-label={tr('Search models')} />
+                {/* The agent's models are still coming from the computer; or asked for again. */}
+                {models.loading ? <Spinner size={12} /> : <IconButton title={models.failure ? 'Retry model list' : 'Refresh model list'} icon="arrow.clockwise" size={20} onClick={models.reload} />}
+              </label>
+              <Results className="model-picker-list" aria-label={tr('Model')}>
+                {found.map((o, i) => (
+                  <Fragment key={o.id}>
+                    {o.provider && o.provider !== found[i - 1]?.provider ? <Text as="div" size="caption" tone="tertiary" truncate className="model-picker-provider">{o.provider}</Text> : null}
+                    <Result value={o.id} aria-label={o.provider ? `${o.name}, ${o.provider}` : undefined} className="model-picker-row" disabled={o.id !== value && isTaken(o.id)} title={o.id !== value && isTaken(o.id) ? tr('Already in this list') : undefined}>
+                      <AgentIcon registry={store.agentRegistry(backend)} size={14} />
+                      <Text size="callout" tone="text" truncate>{o.name}</Text>
+                      {o.id === value ? check : null}
+                      <span className="model-picker-space" />
+                      {i < 9 ? <kbd className="model-picker-kbd">{shortcut}{i + 1}</kbd> : null}
+                    </Result>
+                  </Fragment>
+                ))}
+                {custom ? (
+                  <Result value={custom} className="model-picker-row">
+                    <Icon name="plus" size={11} color="var(--secondary)" />
+                    <Text size="callout" tone="text" truncate>{custom}</Text>
                     <span className="model-picker-space" />
-                    {i < 9 ? <kbd className="model-picker-kbd">{shortcut}{i + 1}</kbd> : null}
-                  </button>
-                </Fragment>
-              ))}
-              {custom ? (
-                <button role="option" aria-selected={false} className="model-picker-row" onClick={() => { choose(custom); setQuery('') }}>
-                  <Icon name="plus" size={11} color="var(--secondary)" />
-                  <Text size="callout" tone="text" truncate>{custom}</Text>
-                  <span className="model-picker-space" />
-                  <Text size="caption" tone="tertiary">{tr('Model ID')}</Text>
-                </button>
-              ) : null}
-              {models.loading || (found.length && listed) || custom ? null : (
-                <Text as="div" size="caption" tone="tertiary" className="model-picker-empty">
-                  {models.failure ?? (listed ? tr('No results') : tr("This agent doesn't advertise a model list. Leave Default or enter a model ID."))}
-                </Text>
-              )}
-            </div>
+                    <Text size="caption" tone="tertiary">{tr('Model ID')}</Text>
+                  </Result>
+                ) : null}
+                {models.loading || (found.length && listed) || custom ? null : (
+                  <Text as="div" size="caption" tone="tertiary" className="model-picker-empty">
+                    {models.failure ?? (listed ? tr('No results') : tr("This agent doesn't advertise a model list. Leave Default or enter a model ID."))}
+                  </Text>
+                )}
+              </Results>
+            </FilterList>
             {/* Under the models, the effort: its name and level over a track of steps whose knob slides, the steps up
                 to it filled with a fine dot grid; then the model's other settings, each its name and a menu of values. */}
             {effort && effort.values.length > 1 ? (
@@ -260,17 +268,17 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
         ) : fast || modes || readOnly || compaction ? (
           <div className="model-picker-footer">
             {fast ? (
-              <div className="model-picker-speed" role="radiogroup" aria-label={tr('Fast mode')}>
-                <button role="radio" aria-checked={!fast.on} onClick={() => fast.set(false)}>{tr('Standard')}</button>
-                <button role="radio" aria-checked={fast.on} onClick={() => fast.set(true)}>
+              <Options className="model-picker-speed" value={fast.on ? 'fast' : 'standard'} onValueChange={(v) => fast.set(v === 'fast')} label={tr('Fast mode')}>
+                <Option value="standard">{tr('Standard')}</Option>
+                <Option value="fast">
                   <Icon name="bolt" size={10} />
                   {tr('Fast')}
-                </button>
-              </div>
+                </Option>
+              </Options>
             ) : null}
             {compaction ? (
               <CompactionMenu {...compaction} className="model-picker-footer-menu model-picker-compaction"
-                onCustom={(text) => { close(); setTyping(text) }}>
+                onCustom={(value) => { close(); setTyping(value) }}>
                 {(value) => <FooterChip icon="arrow.down.right.and.arrow.up.left" label={value} />}
               </CompactionMenu>
             ) : null}
@@ -286,9 +294,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
         ) : null}
       </AnchoredPanel>
       {/* Outside the panel, which closes first: a dialog would sit under it. */}
-      {compaction?.sizes ? (
-        <CustomSizeDialog text={typing} sizes={compaction.sizes} onText={setTyping} onClose={() => setTyping(null)} onSave={compaction.pick} />
-      ) : null}
+      {compaction ? <CustomValueDialog typing={typing} compaction={compaction} onText={setTyping} onClose={() => setTyping(null)} /> : null}
     </>
   )
 }

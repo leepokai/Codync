@@ -35,14 +35,14 @@ internal enum class ExtensionSection(val title: String, val icon: String, val so
 
 /** Agents, Login profiles, Connectors, Skills: the chosen row is filled, like a side tab. */
 @Composable internal fun ExtensionRail(selection: ExtensionSection, select: (ExtensionSection) -> Unit) {
-    Column(Modifier.width(168.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.width(168.dp), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         for (section in ExtensionSection.entries) {
             val on = section == selection
-            Row(Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp))
+            Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.m))
                 .background(if (on) Palette.bubbleAgent else Color.Transparent)
                 .selectable(selected = on, role = Role.Tab) { select(section) }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                .padding(horizontal = Space.s12, vertical = Space.s8),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                 Symbol(section.icon, size = 16.dp, tint = if (on) Palette.text else Palette.secondary)
                 Text(tr(section.title), style = if (on) Type.subheadline.semibold else Type.subheadline,
                     color = if (on) Palette.text else Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

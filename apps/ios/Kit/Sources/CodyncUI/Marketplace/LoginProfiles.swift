@@ -182,12 +182,12 @@ private struct LoginProfileLine<Actions: View>: View {
     @ViewBuilder let actions: Actions
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: Space.s12) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(name).font(.body.weight(.medium)).foregroundStyle(Palette.text).lineLimit(1)
                 Text(detail.compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Palette.secondary).textSelection(.enabled)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             IconButton("Rename login profile", systemImage: "pencil", action: rename)
             actions
         }

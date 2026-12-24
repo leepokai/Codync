@@ -1,13 +1,14 @@
-.handoff-line { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-callout); color: var(--secondary); min-width: 0; }
+.handoff-line { display: inline-flex; align-items: center; gap: var(--space-6); font-size: var(--text-callout); color: var(--secondary); min-width: 0; }
 .handoff-line span { overflow-wrap: anywhere; }
 .handoff-folded { max-width: 620px; }
-.handoff-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--radius-l); background: var(--bubble-agent); max-width: 560px; }
-.handoff-actions { display: flex; align-items: center; gap: 8px; }
+.handoff-card { display: flex; flex-direction: column; gap: var(--space-10); padding: var(--space-12); border-radius: var(--radius-l); background: var(--bubble-agent); max-width: 560px; }
+.handoff-actions { display: flex; align-items: center; gap: var(--space-8); }
 .handoff-text { margin: 0; font-size: var(--text-callout); color: var(--secondary); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; line-height: 1.45; }
 .handoff-carried { font-family: var(--mono, ui-monospace, monospace); max-height: 320px; overflow: auto; }
-.agent-switch-carried { font-size: var(--text-caption); padding: 10px 12px; border-radius: var(--radius-m); background: var(--bubble-agent); max-height: 320px; overflow: auto; }
-.switch-divider { display: flex; align-items: center; gap: 12px; color: var(--secondary); font-size: var(--text-caption); }
+.agent-switch-carried { font-size: var(--text-caption); padding: var(--space-10) var(--space-12); border-radius: var(--radius-m); background: var(--bubble-agent); max-height: 320px; overflow: auto; }
+.switch-divider { display: flex; align-items: center; gap: var(--space-12); color: var(--secondary); font-size: var(--text-caption); }
 .switch-divider::before, .switch-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
-.switch-divider-line { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.switch-divider-toggle { display: inline-flex; color: inherit; font: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-.switch-side { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
+.switch-divider-line { flex-wrap: wrap; justify-content: center; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: var(--space-6); min-width: 0; }
+.switch-divider-toggle { min-width: 0; display: inline-flex; color: inherit; font: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.switch-target { display: inline-flex; align-items: center; gap: var(--space-6); min-width: 0; }
+.switch-side { min-width: 0; display: inline-flex; align-items: center; gap: var(--space-4); color: var(--text); }

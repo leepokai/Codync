@@ -63,7 +63,7 @@ struct InstalledConnectorSheet: View {
     }
 
     private var hero: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Space.s8) {
             if let installed { InstalledConnectorLogo(connector: installed, size: 72) }
             if let d = details?.description ?? installed?.description, !d.isEmpty {
                 Text(d).foregroundStyle(Palette.secondary).lineLimit(4)
@@ -76,8 +76,8 @@ struct InstalledConnectorSheet: View {
     private var connection: some View {
         CardSection("Connection") {
             let lines = page.lines
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: Space.s12) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr(lines.head)).font(.body.weight(.medium)).foregroundStyle(Palette.text)
                     if let detail = lines.detail {
                         Text(L10n.tr(detail)).font(.callout).foregroundStyle(Palette.secondary)
@@ -122,7 +122,7 @@ struct InstalledConnectorSheet: View {
                     Text(L10n.tr("No tools listed.")).foregroundStyle(Palette.secondary)
                 }
                 ForEach(details.tools, id: \.name) { tool in
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Space.s2) {
                         Text(tool.name).foregroundStyle(Palette.text).lineLimit(1)
                         if !tool.description.isEmpty {
                             Text(tool.description).font(.caption).foregroundStyle(Palette.secondary).lineLimit(2)
@@ -147,7 +147,7 @@ struct InstalledConnectorSheet: View {
     }
 
     private func checking(_ phrase: String) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             Spinner()
             Text(L10n.tr(phrase)).foregroundStyle(Palette.secondary)
         }
@@ -164,7 +164,7 @@ private struct SecondaryLines: View {
     let detail: String?
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 2) {
+        VStack(alignment: .trailing, spacing: Space.s2) {
             Text(main)
             if let detail {
                 Text(detail).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(2)

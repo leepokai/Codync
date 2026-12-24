@@ -5,14 +5,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// How much a device, or a bot on every device, sounds for. Off isn't one: that device unregisters.
+/// How much a device, or a bot on every device, receives alerts for. Off isn't one: that device unregisters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NotificationLevel {
     All,
-    /// What the user waits for and what needs them; the rest arrives silently.
+    /// What the user waits for and what needs them.
     Important,
-    /// Only what needs the user (questions, approvals, sign-ins, failures); the rest arrives silently.
+    /// Only what needs the user (questions, approvals, sign-ins, failures).
     Needed,
 }
 
@@ -52,7 +52,7 @@ pub enum BotKind {
     Group,
 }
 
-/// What makes a group the conversation of two bots (`chat::team::conversation`): one a `message_bot` request opened.
+/// What makes a group the conversation of two bots (`chat::team::conversation`): one a `send_message` request opened.
 /// It isn't listed with the bots; each side's chat links to it.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Conversation {
@@ -304,10 +304,16 @@ pub struct BotConfig {
     #[serde(default)]
     pub compaction: codync_mem::compaction::Threshold,
     /// Codync compacts the bot's chat while it sits idle, before its prompt cache goes cold, when the context is large
-    /// (`codync_mem::compaction::while_idle`): the user's *Compact while idle*, on unless turned off, whatever the
+    /// (`codync_mem::compaction::Idle`): the user's *Compact while idle*, on unless turned off, whatever the
     /// threshold above (Auto included). Only where the apps show `compaction`.
     #[serde(default = "yes")]
     pub idle_compaction: bool,
+    /// How long the chat sits idle before that, in minutes, and from how much context on, in tokens, where the user
+    /// chose them; `None`: what Codync recommends for its agent's cache (`agent::idle_compaction`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_compaction_after: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_compaction_size: Option<u64>,
     /// The agent's own keep-warm pings (`agent::warming`), off unless the user turns them on: only for agents that send
     /// them, and never over what the user set in the agent's own config.
     #[serde(default)]
@@ -444,6 +450,11 @@ pub fn is_thread_side_id(id: &str) -> bool {
 impl BotConfig {
     pub fn is_group(&self) -> bool {
         self.kind == BotKind::Group
+    }
+
+    /// *Compact while idle* as the user set it: on, after how many minutes and from how many tokens on.
+    pub fn idle_choice(&self) -> (bool, Option<u32>, Option<u64>) {
+        (self.idle_compaction, self.idle_compaction_after, self.idle_compaction_size)
     }
 
     /// A side row of a bot's (`thread_of` names the bot): a task's thread, or the bot's chat in a group.

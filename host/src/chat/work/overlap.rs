@@ -251,8 +251,9 @@ fn tell(hub: &Arc<Hub>, bot: &BotConfig, other: &Task, told: &Task, files: BTree
             return Ok(None);
         };
         let Some(peer_task) = tasks.iter().find(|t| t.id == other.id) else { return Ok(None) };
-        cross_domain = !super::level::same_domain(task.started_by.as_ref(), peer_task.started_by.as_ref());
-        let show_title = peer::sees_title(hub, task, peer_task);
+        let (from, to) = (task.started_by.as_ref(), peer_task.started_by.as_ref());
+        cross_domain = !super::level::same_domain(&hub.store, from, to);
+        let show_title = peer::sees_title(&hub.store, task, peer_task);
         let said = said(peer_task, &new, show_title);
         let data = json!({
             "text": said, "from": "host", FIELD: true,
@@ -359,7 +360,7 @@ fn said(other: &Task, files: &[String], show_title: bool) -> String {
     if files.len() > NAMED {
         named = format!("{named} and {} more", files.len() - NAMED);
     }
-    let (id, tell) = (&other.id, super::tools::TELL);
+    let (id, tell) = (&other.id, "use send_message to thread:");
     let who = if show_title {
         // One line, whatever the title holds.
         let title = other.title.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -372,7 +373,7 @@ fn said(other: &Task, files: &[String], show_title: bool) -> String {
     format!(
         "Codync noticed that you and {who} changed the same lines: merged now, these would \
          conflict: {named}. If your change goes the opposite way to theirs, not only through the same lines \
-         (they split a function you are folding back, say), {tell} it once: what you are doing and why. If it \
+         (they split a function you are folding back, say), {tell}{id} once: what you are doing and why. If it \
          is only the same lines, carry on, and whoever merges second resolves it. This needs no reply."
     )
 }
@@ -513,7 +514,7 @@ mod tests {
         let told = notices(&hub, "thread-b");
         assert_eq!(told.len(), 1, "once: {told:?}");
         assert!(told[0].contains("OAuth") && told[0].contains("code.txt"), "{told:?}");
-        assert!(told[0].contains("opposite way") && told[0].contains("tell_thread it once"), "{told:?}");
+        assert!(told[0].contains("opposite way") && told[0].contains("use send_message to thread:"), "{told:?}");
         for quiet in ["notes.md", "Cargo.lock", "shared.txt"] {
             assert!(!told[0].contains(quiet), "{quiet}: {told:?}");
         }

@@ -1,3 +1,4 @@
+import { Action, TextInput } from '../../components/Primitives'
 import { onDeviceUnavailableReason, voiceSettingsClosed } from '../call/voice'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { LoopbackTransport, type HostClient } from '../../client/host-client'
@@ -7,6 +8,7 @@ import { ModalHeader, SheetPage } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { usePref } from '../../lib/prefs'
+import { useFetched } from '../../lib/use-fetched'
 import { useStore } from '../../store/context'
 import { useScreenViewed } from '../../store/analytics'
 import { SavedField } from './CommitField'
@@ -15,7 +17,6 @@ import * as voice from './voice-settings'
 import type { VoiceModels, VoiceProvider } from './voice-settings'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
-
 
 /**
  * Voice chat settings: which voice carries calls (on-device speech, or OpenAI / Gemini on the
@@ -28,7 +29,10 @@ export function VoiceChatSettingsView({ showsHeader = true }: { showsHeader?: bo
   const [engine, setEngine] = usePref(voice.engine)
   const [rate, setRate] = usePref(voice.rate)
   const [language, setLanguage] = usePref(voice.language)
-  const languages = useMemo(() => voice.languageOptions(window.codync.speech.locales()), [])
+  const { fetched: heard } = useFetched(() => window.codync.speech.languages(language), [])
+  const languages = useMemo(() => voice.languageOptions(heard?.ids ?? (language ? [language] : [])), [heard, language])
+  /** The saved language, or how the list has it (`zh_TW` is `zh-TW`); the system's when nothing hears it anymore. */
+  const pickedLanguage = !heard || !language || heard.ids.includes(language) ? language : (heard.picked ?? '')
   const provider = voice.isVoiceProvider(engine) ? engine : null
   const [dictationEngine] = usePref(voice.dictationEngine)
   /** Dictation on another provider than calls still needs that provider's key and speech-to-text model. */
@@ -68,7 +72,7 @@ export function VoiceChatSettingsView({ showsHeader = true }: { showsHeader?: bo
                   ]
                 : [
                     <ValueRow key="language" label="Language" detail="The language you speak in calls.">
-                      <ChoicePicker selection={language} options={languages} onChange={setLanguage} />
+                      <ChoicePicker selection={pickedLanguage} options={languages} onChange={setLanguage} />
                     </ValueRow>,
                     <ValueRow key="rate" label="Reading speed">
                       <ChoicePicker
@@ -104,7 +108,7 @@ function PauseRow() {
 /** The server the engine's Speech mode goes to: typed on the computer itself (`save`), read anywhere else. */
 function ServerRow({ server, disabled, save }: { server: string; disabled: boolean; save?: (typed: string) => Promise<boolean> }) {
   const tr = useTr()
-  if (!save) return <ValueRow label="Server">{voice.serverLabel(server)}</ValueRow>
+  if (!save) return <ValueRow label="Server" value={voice.serverLabel(server)} />
   return (
     <VStack gap={4}>
       <SavedField label="Server" placeholder={voice.serverLabel('')} saved={server} disabled={disabled} save={save} />
@@ -307,7 +311,7 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
         // Paste a key; the computer checks it with the provider before keeping it.
         <VStack gap={10}>
           <HStack gap={8} className="settings-row">
-            <input
+            <TextInput
               type="password"
               aria-label={tr('API key')}
               placeholder={info.keyPrompt}
@@ -327,21 +331,21 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
             )}
           </HStack>
           <Text as="div" size="footnote" className="settings-row">
-            <button className="settings-link" onClick={() => window.codync.app.openExternal(info.keyPage)}>
+            <Action className="settings-link" onClick={() => window.codync.app.openExternal(info.keyPage)}>
               {tr('Get a key from {name}').replaceAll('{name}', () => info.name)}
-            </button>
+            </Action>
             <Spacer />
             {replacing ? (
-              <button className="settings-quiet-button" onClick={() => { setReplacing(false); setKey(''); setResult(null) }}>
+              <Action className="settings-quiet-button" onClick={() => { setReplacing(false); setKey(''); setResult(null) }}>
                 {tr('Cancel')}
-              </button>
+              </Action>
             ) : null}
           </Text>
         </VStack>
       )}
       <Reveal show={result !== null}>
         {result ? (
-          <HStack as="span" gap={5} className={`settings-key-result ${result.ok ? '' : 'failed'}`}>
+          <HStack as="span" gap={6} className={`settings-key-result ${result.ok ? '' : 'failed'}`}>
             <Icon name={result.ok ? 'checkmark.circle.fill' : 'exclamationmark.circle.fill'} size={10} />
             {result.text}
           </HStack>

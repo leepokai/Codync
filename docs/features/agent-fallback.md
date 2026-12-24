@@ -70,7 +70,9 @@ What their issues taught, and the answer here:
   shows: the bot's own agent and fallbacks, or Thread settings' threads' agent and theirs. A login whose list hasn't
   come (the rows and the head's picker load their logins' lists) and that runs its default model already is shown but
   can't be picked ("Model list not loaded"), so no step is added twice for the host to drop. In a row, the models other
-  steps run on its login can't be picked, and its agent list leaves out a login whose models all run elsewhere. A host
+  steps run on its login can't be picked: the desktop dims them (tooltip *Already in this list*; one still takes the
+  highlight under the pointer), the phones say so beside them, and the terminal skips them. The row's agent list
+  leaves out a login whose models all run elsewhere. A host
   from before 2.64.3 refuses a fourth fallback ("a bot has at most 3 fallbacks"); the apps show that error by the form
   and keep the draft ([compatibility](../reference/compatibility.md)).
 - Everything else is the bot's for every step: folder, approvals, connectors, skills, computer use, memory, fast mode
@@ -149,7 +151,8 @@ move on (no `Reason`): only an overload, a sign-in or a start failure may be the
   back online." with no `resend` (there is no time to show), and the turn waits (`fallback::resend::for_network`, `kv`
   `fallback.resend.<bot>` with `since`, when the outage was found; armed again after a host restart).
   A thread's task waits with it, reading working, not needs you (`Held::Network`, activity "Waiting for the network to come back", no push); stopping the task
-  lets the wait go. *Resend when the limit resets* doesn't govern it: a turn that failed offline always waits.
+  lets the wait go. *Resend when the limit resets* doesn't govern it: a turn that failed offline waits if
+  it has something to send again.
 - Every 5 s it looks again; once online, the rests the outage caused end (`rest::end_outage`: an overload or a start
   failure from 30 min before it was found on), and the messages go out again from the top of the chain, so the
   conversation is back on its head. `network_wait {outcome: waiting | resent | cancelled}`.
@@ -206,8 +209,8 @@ note, the resend and the thread rows all read it. A turn passes over a model-sco
 Moving between two steps on the same login is a change of model, not of agent: the session stays. The agent is
 stopped and reopens the same session (`session/load` or `session/resume`) on the new model (`select_model` sets it with
 `session/set_config_option` or `session/set_model`); the handoff owed is a `Change::Model` with `resume`, told as a
-recap only when the agent can't reopen it (`Actor::change_model`). The chat says "Opus reached its usage limit; Sonnet
-carries on." (the text alone: `modelFallback`, which the apps word as a weekly limit, goes only with one), and `agentStep` names the step by its place (`step`) and model. Going back up the chain
+recap only when the agent can't reopen it (`Actor::change_model`). The divider names both models on that login
+("Claude Code · Opus → Claude Code · Sonnet (Usage limit)"), and `agentStep` names the step by its place (`step`) and model. Going back up the chain
 is the same move the other way. Rests, `headBack` and the network rules are unchanged: a turn starts from the top,
 and the head is back once neither its login nor its own model rests (`fallback::head_rest`, on the wire as
 `agentStep.headRest`).
@@ -223,10 +226,9 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   What the agents before the restart had done is not kept: the takeover summary of a resumed turn covers what happened
   since. A turn that waits to go out again (for a limit's reset or the network) is not resumed too: the write that keeps
   it also clears its running turn's row (`Inflight`), before its notice shows, so a host killed there sends it once.
-- **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when a
-  thread's fails with a reason, the next agent is asked to check what was left and report; a bot's chat shows why it
-  failed and stays where it is. Codync's Claude adapter puts the reason on
-  that turn's end (`error` on `async_task_state_update`, as a prompt's error answer).
+- **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when it fails
+  with a reason, the next agent is asked to check what was left and report, under the same permission ceiling and count
+  of bot rounds. Codync's Claude adapter puts the reason on that turn's end (`error` on `async_task_state_update`).
 - **Sessions per agent.** `bots.session_id` is always the session of the agent the bot is on. Moving to another agent
   parks it (`kv` `fallback.session.<bot>.<agent>`) and resumes that agent's own parked session, if any. `newSession`
   clears them all, and no agent is told what was said before it (`kv` `fallback.fresh.<bot>`); changing a step's agent
@@ -283,8 +285,8 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   {at, state}` ("Will resend at 3:00 PM", with Cancel → `cancelResend`; `sent`, `cancelled` after), and a thread's task
   waits, needing the user (its row's `wait: {kind: "limitReset", at}`), until then or until Cancel or Stop ends it
   (stopping the task lets the resend go; one whose task ended by then doesn't go out). A turn a thread's agent
-  began by itself waits too, the host's request to go on with it in place of messages (`Turn::own_turn`); one the host
-  started in the bot's chat (a report, a follow-up) doesn't. A later turn of the same chat that waits too takes in the
+  began by itself waits too, the host's request to go on with it in place of messages (`Turn::own_turn`). One the host
+  started in the bot's chat (a report, a follow-up), or its agent began there, ends as failed, offline too. A later turn of the same chat that waits too takes in the
   earlier one's messages, sent first, and every notice of them follows the one resend. A
   rewind withdraws the messages it takes back (`resend::withdraw`): the resend is let go when none of its messages (or,
   for a wait for a time, none of its notices) remain, and goes out without the removed ones otherwise. No push.
@@ -343,6 +345,8 @@ messages alone. A catch-up isn't sized: it repeats at most 20 messages. Tokens a
 counted as three bytes each, which holds for CJK text (a character is three bytes and about a token) and errs on the
 small side for Latin text. The summary, the plan and the ledger always go; the messages share what they leave, and the
 newest message always goes.
+
+A thread or side session that can't open as a fork is told its chat the same way: [how](agent-fallback/session-that-cant-fork.md).
 
 ## The bot sets its own
 
@@ -406,8 +410,10 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   Permissions, Standard / Fast and Summarize long chats, [Thread settings](work.md#thread-settings)) and **Threads' fallbacks** (rows as above, with no
   **In use** chip, its caption naming the threads' agent). No sheet opens: every change goes into the form, which saves
   like the rest of it. The bot's own Agent row says when it resets.
-- **Chat**: one line where another agent took over ("Claude Code reached its usage limit (resets in 2 h). Codex carried
-  on.") or the bot's own came back ("Back on Claude Code."), posted only once that agent has its session
+- **Chat**: the same divider as a manual handoff, with each agent's logo and name ("Claude Code → Codex
+  (Usage limit · Resets Tue 3:00 PM)"). A return reads "Switched back". The terminal uses ↪ and the names.
+  Each phone keeps the logo with its name and wraps long labels. Older notices without display names keep the
+  host sentence so the login and model survive. The divider appears only once that agent has its session
   (`tell_moved` in `start_turn`): a start that fails posts none and moves on again, or ends in the failure notice, and
   the next line names the agent the turn first left; why it left that agent is read as the step is picked (its rest,
   `Actor::resting`), so a rest that ends while the next agent starts still gives the line its reason and reset time; it unfolds to what the agent was told (past 8,000 bytes,
@@ -430,8 +436,10 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   On a fallback the bot's chat panel shows its Permissions, Fast mode and Summarize long chats as they are, not as
   choices, with "The bot's own settings, which its fallbacks follow. Change them in Settings." under them: they are
   the bot's, which every step follows (the mode as each step's closest, Fast mode where the step's agent has it), so
-  the panel names the bot's mode as its own agent lists it. The terminal UI's chat header already names the mode and
-  Fast mode on any step.
+  the panel and terminal header name the mode on the running agent. The host reports it as `runningMode`
+  (a thread's `permissions.mode`), separate from the saved `mode`. A matching session takes precedence over
+  a cached list. Codync's Approve automatically remains visible while the host auto-approves the agent's
+  requests. An unrecognized id in a native catalog selects no preset and shows “Not available”.
 - **Threads list**: ↪ on a row whose thread runs on a fallback, and **Switch back** in its menu.
 - **Resend when the limit resets**: a switch per computer (Settings → Computers on the desktop, Manage computers on
   the phones, the command palette in the terminal), on by default.
@@ -464,11 +472,13 @@ All additive (no `minApp` change):
 - Methods: `switchBack {botId, taskId?}`, `setChatModel {botId, backend, loginProfile?, model}` (`hello.chatModel`),
   `setThreadModel {botId, taskId, follow: true}` (`hello.threadFollow`), `cancelResend {botId, taskId?}`,
   `setAutoResend {enabled}` (`hello.autoResend`, event `autoResend`).
-- Notices: `agentSwitch: {from, to, back, reason, resetsAt, carried}`; failure notices' `addFallback: true` and
-  `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}` (a weekly limit only; another reason goes as the text alone).
+- Notices: `agentSwitch: {from, to, fromName, toName, label, back, reason, resetsAt, carried}`; failure notices' `addFallback: true` and
+  `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}` (a weekly limit only).
+  Automatic moves include the short translation key in `label`, including moves between models on one login.
+  Only usage limits show the reset time. Manual moves use `state` instead.
 - Analytics: `agent_fell_back {agent, reason, done_bytes}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `fallback_reason_missing {agent}`; `thread_fallbacks_stale {agent}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
-  cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
+  cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model, `chat` when it can't fork)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.
   Both carry `loginProfile: true` when a login profile is involved (the step left or the one taking over; never
   which), which tells a move to another login profile of the same agent from one to another agent.

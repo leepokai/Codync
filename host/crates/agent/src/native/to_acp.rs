@@ -19,6 +19,9 @@ pub fn update(event: &Event) -> Option<Value> {
         Event::ModeChanged { mode } => json!({"sessionUpdate": "current_mode_update", "currentModeId": mode}),
         Event::Commands(commands) => commands_update(commands),
         Event::Task(task) => task_update(task),
+        Event::HookFailed(hook) => json!({
+            "sessionUpdate": "hook_failed", "event": hook.event, "exitCode": hook.exit_code, "error": hook.error,
+        }),
         Event::ConfigOptions(update) | Event::Other(update) => update.clone(),
         _ => return None,
     })
@@ -100,10 +103,12 @@ fn usage_update(usage: &Usage) -> Value {
 }
 
 fn compaction(c: &Compaction) -> Value {
-    let status = if c.done { "completed" } else { "in_progress" };
-    let mut u = json!({"sessionUpdate": "compaction_update", "compactionId": c.id, "status": status});
+    let mut u = json!({"sessionUpdate": "compaction_update", "compactionId": c.id, "status": c.state.as_str()});
     if let Some(summary) = &c.summary {
         u["summary"] = json!({"type": "text", "text": summary});
+    }
+    if let Some(error) = &c.error {
+        u["error"] = error.as_str().into();
     }
     u
 }

@@ -18,7 +18,6 @@ import { pluginsFor } from './plugins'
 import { useTr } from '../../lib/use-language'
 import { ThreadLine } from '../chat/PermissionCard'
 
-
 /** A request's card in the chat: a folder to trust, or a connector, app, login, secret or agent to set up. */
 export function ConnectionRequestCard({ entry }: { entry: Entry }) {
   const request = entry.data.connectionRequest as unknown as ConnectionRequest
@@ -131,7 +130,7 @@ function RequestLogo({ request }: { request: ConnectionRequest }) {
   const store = useStore()
   if (request.kind === 'agent') {
     const backend = store.hello?.backends.find((b) => b.id === request.backend)
-    return <AgentTile registry={backend?.registry ?? request.backend} icon={26} tile={46} radius={12} />
+    return <AgentTile registry={backend?.registry ?? request.backend} icon={26} tile={46} />
   }
   if (request.kind === 'app') return <AppLogo url={request.logo} name={request.title} />
   // A login's site is a domain, or an app's name (no logo to find for that).

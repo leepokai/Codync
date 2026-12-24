@@ -1,8 +1,10 @@
 //! Commands from clients and the queue of turns waiting for the bot.
 
+use super::background_work::background_work;
 use super::cmd::Refresh;
 use super::decisions::Picked;
 use super::opened_servers;
+use super::steer::Otherwise;
 use super::tools_change::{self, Apply, Change as ToolsChange};
 use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, Queued, RESUME_PROMPT, Seg, StartedBy};
 use crate::agent::fallback::carry::Change;
@@ -56,10 +58,11 @@ impl Actor {
                 if !self.try_decision_message(&lane, &entry_id, &mut text) {
                     // A message is a new input to the rebase: one tried on the old ones may run before it.
                     self.rebase_input();
-                    self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
+                    self.enqueue(Queued::User { lane, entry_id: entry_id.clone(), text }, done_tx).await;
+                    self.hand_answer_over(entry_id).await;
                 }
             }
-            Cmd::Steer { entry_id } => self.steer(entry_id).await,
+            Cmd::Steer { entry_id } => self.steer(entry_id, Otherwise::StopTurn).await,
             Cmd::Steered { entry_id, outcome } => self.steer_answered(&entry_id, &outcome, done_tx).await,
             Cmd::Unqueue { entry_id } => self.unqueue(&entry_id),
             Cmd::Recall { entry_id, ask, reply } => {
@@ -139,6 +142,7 @@ impl Actor {
                 self.expire_open_card(crate::chat::decision::Expiry::TaskEnded);
             }
             Cmd::TaskOver => {}
+            Cmd::CardsTakenBack { ids } => self.cards_taken_back(&ids).await,
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
             Cmd::ShowAction { kind, title, detail, action, reply } => {
                 reply.answer(|| self.show_action(kind, &title, &detail, &action));
@@ -236,7 +240,8 @@ impl Actor {
                 if self.restart_before_turn {
                     opened_servers::forget(&self.hub.store, &self.cfg.id);
                 }
-                let threshold_changed = cfg.compaction != self.cfg.compaction;
+                let threshold_changed =
+                    (cfg.compaction, cfg.idle_choice()) != (self.cfg.compaction, self.cfg.idle_choice());
                 // Name, description and skill changes reach the agent as a profile update
                 // on the next message (see `context`).
                 self.switched_by_user(&cfg);
@@ -396,9 +401,8 @@ impl Actor {
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
                 Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
                 Queued::User { entry_id, .. } => {
-                    if let Some(mut e) = self.hub.store.entry(&entry_id) {
-                        e.data["status"] = "cancelled".into();
-                        self.hub.set_entry(&entry_id, &e.data);
+                    if let Some(message) = self.hub.store.entry(&entry_id) {
+                        self.cancel_waiting(message);
                     }
                 }
                 _ => {}
@@ -429,9 +433,8 @@ impl Actor {
     /// Cancels the user's messages up to `seen` that the chat shows as queued while this actor doesn't have them yet
     /// (`chat::messages` saves a message, then hands it over): Stop came in between, and they would run after it.
     fn stop_on_the_way(&self, seen: i64) {
-        for mut message in self.hub.store.queued_until(&self.cfg.id, seen) {
-            message.data["status"] = "cancelled".into();
-            self.hub.set_entry(&message.id, &message.data);
+        for message in self.hub.store.queued_until(&self.cfg.id, seen) {
+            self.cancel_waiting(message);
             crate::analytics::stop_crossed_message(&self.hub, &self.cfg.backend);
         }
     }
@@ -445,10 +448,10 @@ impl Actor {
         }
     }
 
-    /// Stops the running turn only (queued ones stay).
+    /// Stops the running turn only (queued ones stay), or the compaction that runs in place while none does.
     pub(super) async fn cancel_turn(&mut self) {
         if self.turn.is_none() {
-            return;
+            return self.stop_in_place().await;
         }
         self.stop_requested = true;
         // A host that dies from here neither resumes the turn nor takes its agent over: what the user stopped stays
@@ -475,6 +478,11 @@ impl Actor {
                 let (session, cwd) = (sid.clone(), self.cfg.cwd.clone());
                 c.acp.end_late_stop(StoppedPrompt { id, session, cwd, sent });
             }
+            // A compaction no cancel reaches ends with its agent, whose session then reopens as it was. Beside work the
+            // agent runs, which would end too, it has the time any turn has to end by itself.
+            if self.prompt_id.is_some_and(|id| c.acp.compacts_on(id)) && !background_work(&c.acp).await {
+                self.kill_agent().await;
+            }
         }
     }
 
@@ -489,19 +497,39 @@ impl Actor {
     }
 
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
+        // Everything waits for a compaction in place, which goes on in the session it would run in.
+        if self.in_place.is_some() {
+            return;
+        }
         // A rewind stopped the turn that just ended: it goes first, and takes what waited after its message.
         self.finish_rewind().await;
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
         }
         let main = Lane::main(&self.cfg.id);
-        while self.turn.is_none() && !self.queue.is_empty() {
+        while self.turn.is_none() && self.in_place.is_none() && !self.queue.is_empty() {
             // What the rest of the queue works on is the user's, or this computer's own: only bot replies, held
             // reports/answers or restricted messages carry a ceiling. Don't retire a process here before the item's
             // own access is known (a restricted Group, BotReply or thread sets it below).
             self.turn_carried = None;
             self.own_row = false;
             self.hold_turn();
+            // A turn that comes back to the chat waits for a rebase that is due. The user's own `/compact` is that rebase,
+            // and a call's opening doesn't wait: someone is on the line.
+            let returns = match self.queue.front() {
+                Some(Queued::User { lane, text, .. }) if *lane == main && !self.is_compact(text) => {
+                    Some(RebaseCause::Message)
+                }
+                Some(Queued::BotReply(_) | Queued::Watchdog(_) | Queued::FollowUp(_)) => Some(RebaseCause::NextTurn),
+                // A thread's end (its report is a conclusion) may also free the bot's own chat for it.
+                Some(Queued::Conclusions) => Some(RebaseCause::ThreadEnd),
+                _ => None,
+            };
+            if let Some(cause) = returns
+                && self.check_rebase(cause).await
+            {
+                continue;
+            }
             match self.queue.front() {
                 Some(Queued::WorkflowStep(_)) => {
                     let Some(Queued::WorkflowStep(id)) = self.queue.pop_front() else {
@@ -513,18 +541,17 @@ impl Actor {
                             self.routine_deadline = Some(Instant::now() + prepared.timeout);
                             let result = self.start_turn(prepared.lane, &[], &prepared.prompt, false, done_tx).await;
                             if let Err(error) = result {
-                                self.routine_deadline = None;
-                                self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
-                                self.active_workflow = None;
-                            } else if let Err(error) = crate::workflows::agent_mark_started(&self.hub, &id) {
+                                self.start_error(error, done_tx).await;
+                            }
+                            // Still the step's turn, on the bot's own agent or the next in its list.
+                            if self.active_workflow.is_some()
+                                && let Err(error) = crate::workflows::agent_mark_started(&self.hub, &id)
+                            {
                                 tracing::warn!(error = format!("{error:#}"), "couldn't mark a workflow step started");
                             }
                         }
                         Ok(None) => self.active_workflow = None,
-                        Err(error) => {
-                            self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
-                            self.active_workflow = None;
-                        }
+                        Err(error) => self.settle_step(None, Some(&format!("{error:#}")), false),
                     }
                     continue;
                 }
@@ -544,7 +571,8 @@ impl Actor {
                     self.turn_carried = Some(hold);
                     self.own_row = replies.iter().any(crate::chat::team::BotReply::is_from_here);
                     self.reply_hops = replies.iter().map(crate::chat::team::BotReply::hops).max();
-                    let prompt = crate::chat::team::reply_prompt(&replies, hold.access());
+                    let prompt =
+                        crate::chat::team::reply_prompt(&replies, hold.access(), crate::chat::team::Reads::Chat);
                     let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await;
                     let started = result.is_ok();
                     if let Err(e) = result {
@@ -558,11 +586,6 @@ impl Actor {
                     continue;
                 }
                 Some(Queued::Conclusions) => {
-                    // A thread's end (its report is a conclusion) may free the bot's own chat for the rebase, which
-                    // goes before what it hands home.
-                    if self.check_rebase(RebaseCause::ThreadEnd).await {
-                        continue;
-                    }
                     self.queue.pop_front();
                     // Another turn took them, or none are left: nothing to read.
                     let Some(taken) = crate::chat::team::conclusion::take(&self.hub, &self.cfg.id) else {
@@ -644,7 +667,7 @@ impl Actor {
                         );
                         continue;
                     }
-                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.side()) {
+                    if let Err(error) = self.prepare_group(&mut turn) {
                         tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
                         continue;
                     }
@@ -655,7 +678,7 @@ impl Actor {
                     let delivers = turn.asked.delivers.clone();
                     let question = turn.asked.question.clone();
                     // What it brings (a reply from a stricter side) or reads there (`group::raised`) holds the turn.
-                    self.active_group = Some(turn);
+                    self.active_group = Some(*turn);
                     self.hold_turn();
                     self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" });
                     match self.start_turn(lane, &[], &prompt, false, done_tx).await {
@@ -687,17 +710,16 @@ impl Actor {
             // Messages sent while the agent worked go out together as its next turn
             // without crossing a bot request or reply, another lane, or a different message level: each gets its own
             // turn so a user's waiting message and an outside app's never open one turn together.
-            let Some(Queued::User { lane, text, .. }) = self.queue.front() else { continue };
-            let (lane, compacts) = (lane.clone(), self.is_compact(text));
-            // A message the rebase condition holds for waits for it; the user's own `/compact` is the rebase itself.
-            if lane == main && !compacts && self.check_rebase(RebaseCause::Message).await {
-                continue;
-            }
-            let Some(Queued::User { entry_id, .. }) = self.queue.front() else { continue };
+            let Some(Queued::User { lane, entry_id, .. }) = self.queue.front() else { continue };
+            let lane = lane.clone();
+            let typed =
+                |id: &str| self.cfg.in_box() && self.hub.store.entry(id).is_some_and(|e| work::direct_input(&e.data));
+            let first_typed = typed(entry_id);
             let first_hold = self.entries_hold(std::slice::from_ref(entry_id));
             let mut batch = Vec::new();
             while let Some(Queued::User { lane: l, entry_id: next_id, .. }) = self.queue.front()
                 && *l == lane
+                && typed(next_id) == first_typed
                 && self.entries_hold(std::slice::from_ref(next_id)) == first_hold
             {
                 if let Some(Queued::User { entry_id, text, .. }) = self.queue.pop_front() {
@@ -731,6 +753,7 @@ impl Actor {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
+        self.settle_step(None, Some(&format!("{e:#}")), false);
         let cant_hold = self.cfg.is_thread()
             && self.hub.ceilings.held(&self.cfg.id).is_from_message()
             && crate::agent::fallback::reason::of(e) == Some(crate::agent::fallback::Reason::ModeMissing);
@@ -797,7 +820,7 @@ impl Actor {
     /// instead, which then stays as it is ([`work::finished`]).
     pub(super) fn turn_over(&mut self, outcome: Outcome) -> bool {
         self.hub.mark_turn_ended(&self.cfg.id);
-        if self.cfg.is_thread() {
+        let goes_on = if self.cfg.is_thread() {
             let goes_on = work::finished(&self.hub, &self.cfg, outcome);
             if !goes_on {
                 // Its task's next round begins from what runs then.
@@ -807,7 +830,32 @@ impl Actor {
         } else {
             work::turn_over(&self.hub, &self.cfg.id, matches!(outcome, Outcome::Stopped));
             false
+        };
+        crate::chat::team::conclusion::look_again(&self.hub);
+        goes_on
+    }
+
+    /// Only a live, dequeued turn may consume a boundary. A queued `NewSession` could cancel a running turn.
+    fn prepare_group(&mut self, turn: &mut crate::chat::group::GroupTurn) -> Result<()> {
+        let side = &self.cfg.id;
+        let exchange = if self.cfg.is_group_chat() && self.open_card.is_none() {
+            crate::chat::team::conclusion::next_exchange(&self.hub.store, &turn.lane.chat, side)?
+        } else {
+            None
+        };
+        turn.fresh |= exchange.is_some();
+        crate::chat::group::refresh(&self.hub, turn, self.side())?;
+        if let Some((key, boundary)) = exchange {
+            self.forget_session();
+            self.network.forget();
+            self.forget_parked();
+            self.drop_handoff();
+            self.hub.store.kv_set(&crate::chat::group::chats::turns_key(&self.cfg.id), "1")?;
+            // The new session knows nothing of what others said to the one before it.
+            self.hub.store.kv_delete(&crate::chat::team::conversation::others_key(&self.cfg.id))?;
+            self.hub.store.kv_set(&key, &boundary)?;
         }
+        Ok(())
     }
 
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
@@ -830,18 +878,52 @@ impl Actor {
             crate::chat::team::conversation::turn_ended(&self.hub, side, &turn, &result, card_open, &waiting);
             let said = result.as_ref().ok().and_then(Option::as_deref);
             let group = &turn.lane.chat;
-            let report = turn.asked.kind == TurnKind::Report;
-            let ended = crate::chat::team::conclusion::Ended { said, hops, report, card_open, waiting: &waiting };
-            crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
+            let delivers = turn.asked.delivers.as_deref();
+            // Its home waits for these words: a task's report, or the answer to what its chat asked.
+            let report = turn.asked.kind == TurnKind::Report
+                || delivers.is_some_and(|entry| crate::chat::team::conversation::asked_by_chat(&self.hub, entry));
+            let draft = result
+                .is_ok()
+                .then(|| crate::chat::team::conclusion::submission::finish(&self.hub, &self.cfg.id))
+                .flatten();
+            let explicit = draft.as_ref().map(|d| d.text.as_str());
+            let original = turn.asked.fallback.as_deref().filter(|_| result.is_ok());
+            let ended = crate::chat::team::conclusion::Ended {
+                said: original,
+                explicit,
+                topic: draft.as_ref().and_then(|d| d.topic.as_deref()),
+                title: turn.asked.title.as_deref(),
+                hops,
+                report,
+                failed: turn.asked.failed,
+                card_open,
+                waiting: &waiting,
+            };
+            let query = matches!(turn.asked.kind, TurnKind::Request | TurnKind::Reply)
+                && crate::chat::team::conclusion::query_ended(
+                    &self.hub,
+                    side,
+                    group,
+                    turn.asked.delivers.as_deref(),
+                    &ended,
+                );
+            if !query {
+                crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
+            }
             // The answer goes back at what held this turn, which may have read stricter words than the question's, and
             // however long the turn took: the room stops waiting for a long one.
             if let Some(question) = &turn.asked.question {
-                let held = self.hub.ceilings.answers_at(&self.cfg.id);
+                let held = self.hub.ceilings.answers_at(&self.cfg.id).access();
                 match said {
                     Some(text) => work::ask_chat::answered(&self.hub, question, text, held),
                     None => work::ask_chat::unheard(&self.hub, question),
                 }
             }
+            let result = if crate::chat::team::conversation::get(&self.hub.store, group).is_some() {
+                result.map(|reply| reply.map(|text| crate::chat::team::conclusion::outward(&text)))
+            } else {
+                result
+            };
             let _ = turn.reply.send(result);
         }
     }
@@ -916,20 +998,25 @@ impl Actor {
 }
 
 #[cfg(all(test, unix))]
-mod turbo_tests {
+pub(super) mod turbo_tests {
     use super::*;
+    use crate::agent::bot::cache_ttl::Turn;
     use crate::agent::bot::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
     use crate::chat::calls::context::tests::hub;
     use crate::chat::group::{Asked, GroupTurn, TurnKind};
     use crate::chat::team::control::Level;
+    use codync_agent::acp::{Incoming, copilot};
     use codync_agent::modes::BYPASS as TURBO;
+    use codync_mem::cache_ttl::{CacheTtl, Source};
+    use codync_mem::compaction as rules;
     use codync_network::Access;
     use serde_json::{Value, json};
+    use std::sync::{Arc, OnceLock};
     use std::time::Duration;
 
-    const PROCESS_EXIT: Duration = Duration::from_secs(20);
+    pub(in crate::agent::bot) const PROCESS_EXIT: Duration = Duration::from_secs(20);
 
-    fn fixture_dir(name: &str) -> std::path::PathBuf {
+    pub(in crate::agent::bot) fn fixture_dir(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("codync-turbo-regression-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("create the fixture folder");
         dir
@@ -944,7 +1031,11 @@ mod turbo_tests {
             .collect()
     }
 
-    async fn wait_for_prompts(log: &std::path::Path, count: usize, label: &str) -> Vec<Value> {
+    pub(in crate::agent::bot) async fn wait_for_prompts(
+        log: &std::path::Path,
+        count: usize,
+        label: &str,
+    ) -> Vec<Value> {
         tokio::time::timeout(PROCESS_EXIT, async {
             loop {
                 let calls = calls(log);
@@ -1007,11 +1098,14 @@ mod turbo_tests {
         let epoch = fixture.actor.hub.groups.start_test_epoch(&lane);
         let (tx, _rx) = tokio::sync::oneshot::channel();
         GroupTurn {
+            local_conversation: false,
             lane,
             asked: Asked {
                 kind: TurnKind::Request,
                 hold: crate::chat::team::Hold::message(access),
                 fallback: None,
+                title: None,
+                failed: false,
                 request: None,
                 delivers: None,
                 question: None,
@@ -1107,7 +1201,7 @@ mod turbo_tests {
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let old = pid(&fixture);
         let turn = group_turn(&fixture, access);
-        fixture.actor.queue.push_back(Queued::Group(turn));
+        fixture.actor.queue.push_back(Queued::Group(Box::new(turn)));
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         Box::pin(fixture.actor.next_in_queue(&done_tx)).await;
         wait_for_exit(old).await;
@@ -1143,7 +1237,7 @@ mod turbo_tests {
         for data in [held, answered] {
             fixture.actor.hub.add_entry(&turn.lane, crate::store::EntryKind::Agent, 1, &data).expect("a line");
         }
-        fixture.actor.queue.push_back(Queued::Group(turn));
+        fixture.actor.queue.push_back(Queued::Group(Box::new(turn)));
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture.actor.next_in_queue(&done_tx).await;
         let log = wait_for_prompts(&fixture.log, 1, "rebuilt prompt").await;
@@ -1152,6 +1246,63 @@ mod turbo_tests {
         assert!(prompt["params"].to_string().contains("HELD WORDS"), "read again: {prompt}");
         assert_restricted(&log, "a rebuilt room prompt");
         assert_eq!(fixture.actor.hub.ceilings.carried(&fixture.actor.cfg.id), Access::Ask);
+    }
+
+    /// The user wrote to a thread whose task had just ended, while its actor still stopped the agent: the turn that
+    /// answers is the next actor's, which goes on sending once this one is gone.
+    #[tokio::test]
+    async fn an_actor_on_its_way_out_leaves_the_next_ones_turn_running() {
+        crate::agent::init_runtime();
+        let hub = hub();
+        for next in [true, false] {
+            let dir = fixture_dir("left-late");
+            let cfg = turbo_cfg("left-late", &dir, Some("owner"), false);
+            let mut fixture = turbo_test_actor(hub.clone(), cfg.clone(), &dir, Access::Allow, Some(false)).await;
+            if next {
+                hub.spawn_bot(cfg);
+            }
+            hub.team.start_turn("left-late", 0);
+            fixture.actor.shut_down().await;
+            assert_eq!(hub.team.chain_hops("left-late").is_some(), next, "with a next actor: {next}");
+            hub.stop_actor("left-late");
+        }
+    }
+
+    /// What a conversation finds of its side's row at the moment it hears how the turn ended.
+    struct Hears {
+        hub: Arc<crate::hub::Hub>,
+        row: OnceLock<bool>,
+    }
+
+    impl std::task::Wake for Hears {
+        fn wake(self: Arc<Self>) {
+            self.row.get_or_init(|| crate::agent::shim::left_running(&self.hub.store, "shut-down"));
+        }
+    }
+
+    /// A conversation that finds a stopped side's row waits for the next host to go on with the turn (`group::speak`):
+    /// one whose agent stops with this host has none by the time the conversation hears that it failed.
+    #[tokio::test]
+    async fn a_conversation_hears_a_turn_failed_once_its_row_is_gone() {
+        use crate::agent::shim;
+        crate::agent::init_runtime();
+        let dir = fixture_dir("shut-down");
+        let cfg = turbo_cfg("shut-down", &dir, None, false);
+        let hub = hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
+        let row: shim::Kept =
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v6.json")).expect("a kept agent");
+        shim::save(&hub.store, "shut-down", &row).expect("the row as its turn ran");
+        fixture.actor.row = Some(String::new());
+        let (reply, mut ended) = tokio::sync::oneshot::channel();
+        fixture.actor.active_group = Some(GroupTurn { reply, ..group_turn(&fixture, Access::Allow) });
+        let conversation = Arc::new(Hears { hub, row: OnceLock::new() });
+        let waker = std::task::Waker::from(conversation.clone());
+        let waits = std::pin::Pin::new(&mut ended).poll(&mut std::task::Context::from_waker(&waker));
+        assert!(waits.is_pending(), "its turn runs");
+        fixture.actor.shut_down().await;
+        assert!(ended.await.expect("it hears how the turn ended").is_err(), "the turn failed");
+        assert_eq!(conversation.row.get(), Some(&false), "its row was gone as it heard");
     }
 
     async fn assert_thread_boundary(level: Level) {
@@ -1321,7 +1472,7 @@ mod turbo_tests {
     }
 
     /// The servers each session request of `log` sent: (method, each server's name and arguments).
-    fn opens(log: &[Value]) -> Vec<(String, Vec<(String, String)>)> {
+    pub(in crate::agent::bot) fn opens(log: &[Value]) -> Vec<(String, Vec<(String, String)>)> {
         let opens = log
             .iter()
             .filter(|c| matches!(c["method"].as_str(), Some("session/new" | "session/load" | "session/resume")));
@@ -1410,9 +1561,7 @@ mod turbo_tests {
         run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
 
         // Once its cache is gone, the reopen takes the servers as they are now.
-        let ttl = codync_mem::cache_ttl::CacheTtl::exact(1, codync_mem::cache_ttl::Source::Setting);
-        let record = json!({"ttl": ttl, "prefix": ""}).to_string();
-        hub.store.kv_set(&format!("cache.{}.{SID}", fixture.actor.cfg.id), &record).expect("a TTL");
+        caches_for(&fixture.actor, 1);
         let mut c = fixture.actor.conversation(SID);
         c.last_turn = now_ms() - 60_000;
         fixture.actor.save_conversation(SID, &c);
@@ -1475,7 +1624,7 @@ mod turbo_tests {
     }
 
     /// Has the fixture agent list `/compact`, as an agent that compacts on request does.
-    fn lists_compact(actor: &Actor) {
+    pub(in crate::agent::bot) fn lists_compact(actor: &Actor) {
         let listed = json!({"agent": actor.cfg.backend, "commands": [{"name": "compact"}]});
         actor.hub.store.kv_set(&format!("agent.commands.{}", actor.cfg.id), &listed.to_string()).expect("listed");
     }
@@ -1488,7 +1637,7 @@ mod turbo_tests {
     }
 
     /// Ends the running turn as the actor would.
-    async fn finish(fixture: &mut TurboFixture, done_tx: &DoneTx, done_rx: &mut DoneRx) {
+    pub(in crate::agent::bot) async fn finish(fixture: &mut TurboFixture, done_tx: &DoneTx, done_rx: &mut DoneRx) {
         let done = tokio::time::timeout(PROCESS_EXIT, done_rx.recv()).await.expect("in time").expect("the turn ends");
         fixture.actor.turn_ended(done, done_tx).await;
         if fixture.actor.conn.is_some() {
@@ -1496,11 +1645,11 @@ mod turbo_tests {
         }
     }
 
-    type DoneTx = mpsc::UnboundedSender<Done>;
+    pub(in crate::agent::bot) type DoneTx = mpsc::UnboundedSender<Done>;
     type DoneRx = mpsc::UnboundedReceiver<Done>;
 
     /// The text of each prompt in `log`, in order.
-    fn prompts(log: &[Value]) -> Vec<String> {
+    pub(in crate::agent::bot) fn prompts(log: &[Value]) -> Vec<String> {
         log.iter().filter(|c| c["method"] == "session/prompt").map(|c| c["params"]["prompt"].to_string()).collect()
     }
 
@@ -1516,15 +1665,25 @@ mod turbo_tests {
     }
 
     /// A rebase can come to the bot's session (`Actor::can_rebase`): *Compact while idle* on and an hour-long cache.
-    fn a_rebase_can_come(actor: &mut Actor) {
+    pub(in crate::agent::bot) fn a_rebase_can_come(actor: &mut Actor) {
         actor.cfg.idle_compaction = true;
         actor.base.idle_compaction = true;
-        let ttl = codync_mem::cache_ttl::CacheTtl::exact(
-            codync_mem::cache_ttl::CacheTtl::ONE_HOUR,
-            codync_mem::cache_ttl::Source::Setting,
-        );
-        let record = json!({"ttl": ttl, "prefix": ""});
+        caches_for(actor, CacheTtl::ONE_HOUR);
+    }
+
+    /// The bot's session keeps its cache exactly `ms`.
+    fn caches_for(actor: &Actor, ms: i64) {
+        let record = json!({"ttl": CacheTtl::exact(ms, Source::Usage), "prefix": ""});
         actor.hub.store.kv_set(&format!("cache.{}.{SID}", actor.cfg.id), &record.to_string()).expect("a TTL");
+    }
+
+    /// The bot's chat has `used` tokens of a million in use, and was left `minutes` ago with nothing to fold.
+    pub(in crate::agent::bot) fn left(actor: &mut Actor, used: u64, minutes: i64) {
+        actor.session_id = Some(SID.to_owned());
+        actor.settings_waiting = false;
+        let mut c = actor.conversation(SID);
+        (c.used, c.size, c.last_turn) = (used, 1_000_000, now_ms() - minutes * 60_000);
+        actor.save_conversation(SID, &c);
     }
 
     const NEAR_EXPIRY: i64 = 56 * 60_000;
@@ -1542,7 +1701,7 @@ mod turbo_tests {
         // Its servers change while the agent runs (the `chat` server would list `open_plan`), and the agent compacts
         // by itself: that keeps its process and its session's servers, as it always did.
         fixture.actor.cfg.lead = true;
-        fixture.actor.compacted("own", None);
+        fixture.actor.compacted(SID, "own", None);
         run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
         // Its description changes while warm: a warm patch now, its opening's at the rebase.
         fixture.actor.cfg.description = "Ships releases".into();
@@ -1619,6 +1778,7 @@ mod turbo_tests {
         cfg.mode = Some("default".into());
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
+        actor.hub.run_built_in_schedules();
         rebase_due_now(actor, NEAR_EXPIRY);
         let lane = actor.lane.clone();
         let message = Queued::User { lane, entry_id: "m1".into(), text: "hello".into() };
@@ -1656,6 +1816,357 @@ mod turbo_tests {
         actor.cfg.idle_compaction = false;
         actor.base.idle_compaction = false;
         assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "*Compact while idle* off");
+    }
+
+    #[tokio::test]
+    async fn time_alone_rebases_no_chat_of_a_tests_host() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("rebase-tests-host");
+        let cfg = turbo_cfg("rebase-tests-host", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        rebase_due_now(actor, NEAR_EXPIRY);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "the bot is idle");
+        assert!(!actor.check_rebase(RebaseCause::Wake).await, "the computer woke");
+        assert!(actor.check_rebase(RebaseCause::Message).await, "someone writes: it goes ahead of the message");
+    }
+
+    #[tokio::test]
+    async fn at_the_users_own_time_and_size_a_stopped_agent_is_started_again_to_compact_once() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("idle-own-time");
+        let mut cfg = turbo_cfg("idle-own-time", &dir, None, false);
+        cfg.mode = Some("default".into());
+        (cfg.idle_compaction, cfg.idle_compaction_after, cfg.idle_compaction_size) = (true, Some(120), Some(50_000));
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        lists_compact(&fixture.actor);
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        // Stopped at its idle stop, long before the user's two hours; nothing is known of its cache.
+        fixture.actor.kill_agent().await;
+        let actor = &mut fixture.actor;
+        actor.hub.run_built_in_schedules();
+        left(actor, 60_000, 119);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "short of two hours");
+        assert!(!actor.check_rebase(RebaseCause::Message).await, "nor as a message comes");
+        left(actor, 40_000, 121);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "short of 50k");
+        left(actor, 60_000, 600);
+        assert!(actor.check_rebase(RebaseCause::Wake).await, "past both, missed while the computer slept");
+        let Some(Queued::Rebase(rebase)) = actor.queue.front() else { panic!("the rebase goes first") };
+        assert!(rebase.size && rebase.patches.is_empty(), "for its size alone");
+        let own = crate::analytics::IdleBy { own_time: true, minutes: 120, own_size: true };
+        assert_eq!(rebase.idle, Some(own));
+
+        actor.next_in_queue(&done_tx).await;
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        let log = wait_for_prompts(&fixture.log, 2, "compacted at the user's time").await;
+        assert!(prompts(&log)[1].contains("/compact"), "{log:?}");
+        assert_eq!(opens(&log).last().map(|o| o.0.clone()).as_deref(), Some("\"session/resume\""), "in its session");
+        let actor = &mut fixture.actor;
+        let compacted = actor.conversation(SID);
+        assert_eq!((compacted.compactions, compacted.used), (1, 0), "what it leaves is known at the next report");
+        actor.rebase_input();
+        left(actor, compacted.used, 600);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "once");
+    }
+
+    #[tokio::test]
+    async fn an_idle_chat_is_compacted_at_a_size_of_its_own_whatever_summarize_long_chats_says() {
+        let mut fixture = Box::pin(rested("idle-size")).await;
+        let actor = &mut fixture.actor;
+        a_rebase_can_come(actor);
+        actor.cfg.compaction = rules::Threshold::Tokens(400_000);
+        left(actor, 90_000, 56);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "short of the recommended 100k");
+        left(actor, 120_000, 56);
+        assert!(actor.check_rebase(RebaseCause::IdleTick).await, "short of the 400k it is summarized at in use");
+    }
+
+    #[tokio::test]
+    async fn a_short_cache_is_compacted_as_a_turn_comes_back_to_the_chat_never_while_nobody_is_there() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("idle-return");
+        let mut cfg = turbo_cfg("idle-return", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        lists_compact(&fixture.actor);
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        let actor = &mut fixture.actor;
+        actor.hub.run_built_in_schedules();
+        a_rebase_can_come(actor);
+        caches_for(actor, CacheTtl::FIVE_MINUTES);
+        left(actor, 150_000, 4);
+        assert!(!actor.check_rebase(RebaseCause::Message).await, "still cached");
+        left(actor, 150_000, 6);
+        for nobody in [RebaseCause::IdleTick, RebaseCause::Wake] {
+            assert!(!actor.check_rebase(nobody).await, "{nobody:?}");
+        }
+        // A thread's report, a follow-up, another bot's reply: each reads the chat as a message does.
+        for turn in [RebaseCause::Message, RebaseCause::ThreadEnd, RebaseCause::NextTurn] {
+            assert!(actor.check_rebase(turn).await, "{turn:?}");
+            assert!(matches!(actor.queue.front(), Some(Queued::Rebase(r)) if r.cache == rules::Cache::Cold));
+            actor.queue.clear();
+            actor.rebase_input();
+        }
+
+        actor.queue.push_back(Queued::FollowUp("f1".into()));
+        actor.next_in_queue(&done_tx).await;
+        assert!(actor.compacting.as_ref().is_some_and(|r| r.cause == RebaseCause::NextTurn));
+        assert_eq!(actor.queue.len(), 1, "the follow-up waits");
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        assert_eq!(fixture.actor.conversation(SID).compactions, 1);
+    }
+
+    #[tokio::test]
+    async fn a_chat_goes_by_the_stated_time_until_its_turns_report_one_and_then_by_that() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("idle-reported");
+        let mut cfg = turbo_cfg("idle-reported", &dir, None, false);
+        (cfg.backend, cfg.compaction, cfg.idle_compaction) = ("claude".into(), rules::Threshold::Off, true);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        actor.hub.run_built_in_schedules();
+        // Claude Code with a key: five minutes, says the provider.
+        let key = [("ANTHROPIC_API_KEY".to_owned(), Some("test".to_owned()))];
+        crate::agent::auth::save_env(&actor.hub.store, "agent-env:claude", &key).expect("a key");
+        let advised = |actor: &Actor| {
+            let shown = crate::agent::idle_compaction::wire(&actor.hub.store, &actor.cfg, Some(SID));
+            let (_, advice) = shown.into_iter().find(|(key, _)| *key == "idleCompactionAdvice").expect("advice");
+            let time = &advice["time"];
+            (time["text"].as_str().expect("text").to_owned(), time["reason"].as_str().expect("why").to_owned())
+        };
+        let reports = |actor: &Actor, five: u64, hour: u64| {
+            let usage = json!({"cachedReadTokens": 0, "_meta": {"cacheWrites": {"5m": five, "1h": hour}}});
+            actor.learn_ttl(SID, &first_turn(&usage));
+        };
+        left(actor, 150_000, 56);
+        let (time, why) = advised(actor);
+        assert_eq!(time, "When you come back");
+        assert!(why.starts_with("Anthropic's docs (") && why.ends_with(" the cache lasts 5 minutes."), "{why}");
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "nobody is there");
+        assert!(actor.check_rebase(RebaseCause::Message).await, "as they come back");
+        actor.queue.clear();
+        actor.rebase_input();
+
+        reports(actor, 300, 149_000);
+        let hour = "Claude Code reports that this chat's cache lasts 1 hour.";
+        assert_eq!(advised(actor), ("55 minutes".to_owned(), hour.to_owned()));
+        left(actor, 150_000, 54);
+        assert!(!actor.check_rebase(RebaseCause::Message).await, "still cached, as its turn reported");
+        left(actor, 150_000, 56);
+        assert!(actor.check_rebase(RebaseCause::IdleTick).await, "at the new time, nobody there");
+        actor.queue.clear();
+        actor.rebase_input();
+
+        reports(actor, 149_000, 0);
+        let five = "Claude Code reports that this chat's cache lasts 5 minutes.";
+        assert_eq!(advised(actor), ("When you come back".to_owned(), five.to_owned()));
+        left(actor, 150_000, 56);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "each turn's own report counts");
+    }
+
+    /// GitHub Copilot's own event of a model call that sent the whole of a 150K chat.
+    fn model_call(read: u64, written: u64, seconds: Option<u64>) -> Incoming {
+        let event = json!({"sessionId": SID, "type": "assistant.usage", "data": {"interactionType": "conversation-agent",
+            "inputTokens": 150_000, "cacheReadTokens": read, "cacheWriteTokens": written,
+            "cachePolicyTtlSeconds": seconds}});
+        let call = copilot::model_call(copilot::SESSION_EVENT, &event);
+        Incoming::Update(call.expect("a call of the conversation's"))
+    }
+
+    /// A turn in a 150K chat left `minutes` ago, whose agent tells of `calls`: the TTL known before it ends, and after.
+    async fn turn_of(fixture: &mut TurboFixture, minutes: i64, calls: Vec<Incoming>) -> (CacheTtl, CacheTtl) {
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        left(&mut fixture.actor, 150_000, minutes);
+        let lane = fixture.actor.lane.clone();
+        fixture.actor.start_turn(lane, &[], "go on", false, &done_tx).await.expect("the turn starts");
+        for call in calls {
+            fixture.actor.on_incoming(Some(call)).await;
+        }
+        let during = fixture.actor.cache_ttl();
+        finish(fixture, &done_tx, &mut done_rx).await;
+        (during, fixture.actor.cache_ttl())
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_tells_its_model_calls_is_heard_at_once_and_judged_by_a_turns_first() {
+        let mut fixture = Box::pin(rested("model-calls")).await;
+        let unknown = CacheTtl::unknown();
+        assert_eq!(fixture.actor.cache_ttl(), unknown, "nobody says how long this agent's cache lasts");
+
+        // Its first call sent the whole chat again, and the next read that: nothing of the chat was left.
+        let cold = vec![model_call(9_000, 140_000, None), model_call(149_000, 900, None)];
+        assert_eq!(turn_of(&mut fixture, 240, cold).await, (unknown, unknown));
+        let warm = vec![model_call(149_000, 900, None), model_call(149_000, 0, None)];
+        let two_hours = turn_of(&mut fixture, 120, warm).await.1;
+        assert_eq!((two_hours.warm_for / 60_000, two_hours.source), (120, Source::Observed));
+
+        let hour = CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage);
+        let told = vec![model_call(149_000, 900, Some(3_600)), model_call(149_000, 0, None)];
+        assert_eq!(turn_of(&mut fixture, 180, told).await, (hour, hour), "a call that only reads says nothing new");
+        // Another chat's isn't this one's.
+        let Incoming::Update(mut step) = model_call(0, 150_000, Some(300)) else { unreachable!() };
+        step.session = Some("step".into());
+        fixture.actor.on_incoming(Some(Incoming::Update(step))).await;
+        assert_eq!(fixture.actor.cache_ttl(), hour);
+    }
+
+    #[tokio::test]
+    async fn a_pause_says_how_long_the_cache_lasts_only_where_the_model_was_surely_last_called_before_it() {
+        let mut fixture = Box::pin(rested("unsure-pause")).await;
+        let (warm, cold) = (|| vec![model_call(149_000, 900, None)], || vec![model_call(0, 150_000, None)]);
+        let bounds = |(_, ttl): (CacheTtl, CacheTtl)| (ttl.warm_for / 60_000, ttl.cold_after.map(|ms| ms / 60_000));
+        assert_eq!(bounds(turn_of(&mut fixture, 2, warm()).await), (5, None));
+
+        // Stopped before its agent's first answer, or failed: whether the model was called isn't known.
+        assert_eq!(bounds(turn_of(&mut fixture, 60, Vec::new()).await), (5, None));
+        assert_eq!(bounds(turn_of(&mut fixture, 20, cold()).await), (5, None), "gone, nobody knows since when");
+        assert_eq!(bounds(turn_of(&mut fixture, 20, cold()).await), (5, Some(20)));
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        let lane = fixture.actor.lane.clone();
+        fixture.actor.start_turn(lane, &[], "go on", false, &done_tx).await.expect("the turn starts");
+        fixture.actor.joined_failure = Some(anyhow::anyhow!("the provider didn't answer"));
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        assert_eq!(bounds(turn_of(&mut fixture, 10, cold()).await), (5, Some(20)));
+        assert_eq!(bounds(turn_of(&mut fixture, 10, cold()).await), (5, Some(10)));
+
+        // A compaction reads the cache itself, after the last turn did.
+        fixture.actor.compacted(SID, "own", None);
+        assert_eq!(bounds(turn_of(&mut fixture, 180, warm()).await), (5, Some(10)));
+        assert_eq!(bounds(turn_of(&mut fixture, 90, warm()).await), (90, Some(90)));
+    }
+
+    /// A session's first turn, whose answer said `usage`.
+    fn first_turn(usage: &Value) -> Turn<'_> {
+        Turn { usage, first_call: None, pause_ms: None, before: 0, after: 0, tools: false, compactions: 0 }
+    }
+
+    /// A bot at rest after its first turn, on a host that keeps its own clock.
+    pub(in crate::agent::bot) async fn rested(name: &str) -> TurboFixture {
+        crate::agent::init_runtime();
+        let dir = fixture_dir(name);
+        let mut cfg = turbo_cfg(name, &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        fixture.actor.hub.run_built_in_schedules();
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        fixture
+    }
+
+    /// `update` as the agent says it of `session`.
+    fn says_of(session: &str, update: &Value) -> Incoming {
+        Incoming::Update(codync_agent::events::Update::parse(&json!({"sessionId": session, "update": update})))
+    }
+
+    /// `update` as the agent says it of the chat's session.
+    fn says(update: &Value) -> Incoming {
+        says_of(SID, update)
+    }
+
+    /// The agent sends `update` of the chat's session while no turn runs in it.
+    pub(in crate::agent::bot) async fn hears(actor: &mut Actor, update: Value) {
+        actor.on_incoming(Some(says(&update))).await;
+    }
+
+    pub(in crate::agent::bot) fn compaction(status: &str) -> Value {
+        json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": status})
+    }
+
+    fn holds(used: u64) -> Value {
+        json!({"sessionUpdate": "usage_update", "used": used, "size": 1_000_000})
+    }
+
+    /// The chat's notices that its context was summarized.
+    pub(in crate::agent::bot) fn compaction_notices(actor: &Actor) -> Vec<Value> {
+        let entries = actor.hub.store.history(&actor.cfg.id, i64::MAX, 50).expect("the chat");
+        entries.into_iter().map(|mut e| e.data["compaction"].take()).filter(Value::is_object).collect()
+    }
+
+    #[tokio::test]
+    async fn a_compaction_the_agent_runs_at_rest_holds_codyncs_own_and_leaves_nothing_for_it() {
+        let mut fixture = Box::pin(rested("idle-agents-own")).await;
+        let actor = &mut fixture.actor;
+        a_rebase_can_come(actor);
+        left(actor, 150_000, 56);
+
+        hears(actor, compaction("in_progress")).await;
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "one is running");
+        assert!(actor.conversation(SID).rebase_held);
+        hears(actor, compaction("completed")).await;
+        let c = actor.conversation(SID);
+        assert_eq!((c.compactions, c.used), (1, 0));
+        assert!(c.host_compactions.is_empty(), "the agent's, not Codync's");
+        let notices = compaction_notices(actor);
+        assert_eq!(notices.len(), 1, "the chat says so, once");
+        assert_eq!(notices[0]["byHost"], false);
+        // It reports what the summary left with no turn running either.
+        hears(actor, holds(30_000)).await;
+        assert_eq!(actor.conversation(SID).used, 30_000);
+        actor.rebase_input();
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "small again: nothing left to compact");
+    }
+
+    #[tokio::test]
+    async fn the_chats_compaction_is_its_own_while_a_workflow_step_runs_in_another_session() {
+        let mut fixture = Box::pin(rested("idle-beside-step")).await;
+        let actor = &mut fixture.actor;
+        left(actor, 150_000, 10);
+        (actor.turn, actor.turn_session) = (Some(9), Some("step".to_owned()));
+
+        hears(actor, compaction("in_progress")).await;
+        assert!(actor.agent_compacts(), "Codync's own waits for it");
+        actor.on_incoming(Some(says_of("step", &compaction("completed")))).await;
+        assert_eq!(actor.conversation("step").compactions, 1);
+        assert!(actor.agent_compacts(), "the step's ended, the chat's still runs");
+        let said = compaction_notices(actor).len();
+        hears(actor, compaction("completed")).await;
+        assert!(!actor.agent_compacts());
+        hears(actor, holds(30_000)).await;
+        let c = actor.conversation(SID);
+        assert_eq!((c.compactions, c.used), (1, 30_000));
+        assert_eq!(actor.conversation("step").compactions, 1, "not the step's");
+        assert_eq!(compaction_notices(actor).len(), said + 1, "said in the chat");
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_compacts_at_rest_and_only_says_the_new_size_is_heard_too() {
+        // Hermes: no compaction of its is ever reported, only a chat that holds less.
+        let mut fixture = Box::pin(rested("idle-agents-size")).await;
+        let actor = &mut fixture.actor;
+        a_rebase_can_come(actor);
+        hears(actor, holds(150_000)).await;
+        left(actor, 150_000, 56);
+        assert!(compaction_notices(actor).is_empty(), "a chat that grew");
+
+        hears(actor, holds(40_000)).await;
+        let c = actor.conversation(SID);
+        assert_eq!((c.compactions, c.used), (1, 40_000));
+        assert_eq!(compaction_notices(actor).len(), 1);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "not compacted a second time");
+    }
+
+    #[tokio::test]
+    async fn a_compaction_the_agent_reports_as_the_next_turn_starts_is_heard_too() {
+        let mut fixture = Box::pin(rested("idle-agents-late")).await;
+        left(&mut fixture.actor, 150_000, 10);
+        // Its report waits in line, ahead of what it says from here on, when the next message starts a turn.
+        let (line, waits) = mpsc::unbounded_channel();
+        line.send(says(&compaction("completed"))).expect("in line");
+        let conn = fixture.actor.conn.as_mut().expect("the agent runs");
+        let mut later = std::mem::replace(&mut conn.rx, waits);
+        tokio::spawn(async move {
+            while let Some(inc) = later.recv().await {
+                let _ = line.send(inc);
+            }
+        });
+
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
+        assert_eq!(fixture.actor.conversation(SID).compactions, 1);
+        assert_eq!(compaction_notices(&fixture.actor).len(), 1, "said in the chat");
     }
 
     #[tokio::test]
@@ -1795,6 +2306,7 @@ mod turbo_tests {
             started_at: 0,
         };
         rebase_due_now(&mut fixture.actor, NEAR_EXPIRY);
+        hub.run_built_in_schedules();
 
         // A dev server the agent started still runs: the rebase's stop would end it.
         hub.set_runtime(&id, |r| r.background = vec![build.clone()]);
@@ -2027,7 +2539,7 @@ mod turbo_tests {
             .expect("turbo turn starts");
         assert!(fixture.actor.turn_turbo);
 
-        fixture.actor.on_incoming(Some(codync_agent::acp::Incoming::Closed { stderr_tail: "boom".into() })).await;
+        fixture.actor.on_incoming(Some(Incoming::Closed { stderr_tail: "boom".into() })).await;
         assert!(fixture.actor.conn.is_none(), "crash clears conn");
 
         fixture.actor.report_turn(false, Some(&anyhow!("process exited")), "error");
@@ -2120,8 +2632,12 @@ mod late_tests {
         }
 
         fn messages(fixture: &TurboFixture) -> Vec<String> {
-            let sent =
-                fixture.actor.hub.store.search_messages(&fixture.actor.cfg.id, &[], None, 10).expect("read the chat");
+            let sent = fixture
+                .actor
+                .hub
+                .store
+                .search_messages(&[&fixture.actor.cfg.id], &[], None, 10)
+                .expect("read the chat");
             sent.iter().map(|e| e.data["text"].as_str().unwrap_or_default().to_owned()).collect()
         }
 

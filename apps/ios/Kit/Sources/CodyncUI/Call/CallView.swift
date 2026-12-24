@@ -35,7 +35,7 @@ struct CallView: View {
     private var call: String { callID.uuidString }
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Space.s6) {
             bar
             if let result = session?.searchResult { CallSearchView(result: result) }
             if case .failed(let message, _) = session?.phase {
@@ -45,13 +45,16 @@ struct CallView: View {
                     line("Audio paused by another app. Tap to resume.", color: Palette.secondary)
                 }
                 .buttonStyle(.plain)
+            } else if let download = session?.download {
+                line(download.line, color: Palette.secondary)
             } else if let notice {
                 line(notice, color: Palette.secondary)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Space.s12)
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: session?.phase)
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: notice)
+        .animation(Motion.reduced(Motion.fade, reduceMotion), value: session?.download == nil)
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: session?.searchResult?.html)
         .onAppear {
             startedAt = .now
@@ -74,8 +77,10 @@ struct CallView: View {
             quality.report()
             activity?.end()
         }
+        .onChange(of: session?.download == nil) { _, isReady in quality.downloading(!isReady) }
         .onChange(of: session?.phase) { _, phase in
             if let phase {
+                quality.downloading(session?.download != nil)
                 quality.phase(phase)
                 activity?.phase(phase)
             }
@@ -172,18 +177,18 @@ struct CallView: View {
     }
 
     private func line(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.footnote)
+        Text(L10n.tr(text))
+            .font(.footnote.monospacedDigit())
             .foregroundStyle(color)
             .multilineTextAlignment(.center)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, Space.s12)
+            .padding(.vertical, Space.s8)
             .glass(in: Capsule())
             .transition(.opacity)
     }
 
     private var bar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             avatar
             LevelDots(level: session?.level ?? 0, speaking: session?.phase == .speaking,
                       working: bot?.isWorking == true, connecting: session?.phase.isConnecting ?? true,
@@ -205,19 +210,19 @@ struct CallView: View {
             Button(action: close) {
                 Image(systemName: "xmark")
                     .font(.system(size: Self.iconSize, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Palette.onDanger)
                     .frame(width: Self.buttonSize, height: Self.buttonSize)
-                    .background(Palette.danger, in: Circle())
+                    .background(Palette.dangerFill, in: Circle())
             }
             .buttonStyle(PressScale())
             .accessibilityLabel("End call")
             .help("End call")
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 7)
-        .padding(.vertical, 7)
+        .padding(.leading, Space.s14)
+        .padding(.trailing, Space.s8)
+        .padding(.vertical, Space.s8)
             .glass(in: Capsule())
-            .shadow(color: .black.opacity(0.08), radius: 16, y: 6)
+            .shadow(color: Palette.shadow, radius: 16, y: 6)
     }
 
     /// The bot; tapping it while it talks cuts the reply short.

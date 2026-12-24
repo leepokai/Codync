@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 
 /** A spinner with what it waits for. */
 @Composable internal fun Waiting(text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Spinner()
         Text(text, style = Type.body, color = Palette.secondary)
     }

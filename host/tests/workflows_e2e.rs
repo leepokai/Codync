@@ -127,29 +127,94 @@ async fn a_step_run_on_its_own_is_picked_up_after_a_restart() {
         .as_str()
         .unwrap()
         .to_owned();
-    let created = host.call("createWorkflow", json!({"title": "Solo"})).await;
-    let id = created["workflow"]["id"].as_str().unwrap();
-    let graph = json!({
-        "nodes": [{"id": "a", "kind": "agent", "at": {"x": 80, "y": 80}, "fields": {"botId": bot, "task": "go"}}],
-        "edges": []
-    });
-    host.call("saveWorkflowGraph", json!({"id": id, "baseRevision": 1, "graph": graph})).await;
-    let step = host.call("runWorkflowStep", json!({"id": id, "nodeId": "a", "requestId": "solo-1"})).await;
-    let step_id = step["step"]["id"].clone();
-    assert_eq!(step["step"]["status"], "running", "{step}");
+    let step = run_step(&host, &bot).await;
+    assert_eq!(step["status"], "running", "{step}");
     host.crash();
     host.restart(|home| std::fs::remove_file(home.join("agent.py")).unwrap()).await;
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        let read = host.call("workflowStep", json!({"stepId": step_id})).await;
-        if read["step"]["status"] != "running" {
-            break;
-        }
-        assert!(Instant::now() < deadline, "the step stayed running: {read}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    ended_step(&host, &step["id"]).await;
     let refused = host.refused("workflowStep", json!({"stepId": "missing"})).await;
     assert!(refused.contains("deleted"), "{refused}");
+}
+
+/// A step whose agent refuses to open a session for it fails, and its bot answers the next message: the step's turn used
+/// to go on for good, with everything sent after it waiting.
+#[tokio::test]
+async fn a_step_whose_agent_cant_start_fails_and_leaves_its_bot_free() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    // It keeps the chat's session, which it couldn't open again, so it isn't started over for the step.
+    let bot = host.fixture_bot("Solo", "broken_idle_agent.py", "").await;
+    host.reply(&bot, "hello").await;
+    let step = run_step(&host, &bot).await;
+    let ended = ended_step(&host, &step["id"]).await;
+    assert_eq!(ended["status"], "failed", "{ended}");
+    assert!(ended["error"].as_str().is_some_and(|e| e.contains("ENOENT")), "{ended}");
+    host.reply(&bot, "again").await;
+}
+
+/// A step goes to the next agent in its bot's list when the bot's own can't start, as a message does.
+#[tokio::test]
+async fn a_step_whose_agent_cant_start_goes_to_its_bots_next_agent() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let agent = |name: &str| common::fixture_command("relay_agent.py", name);
+    // Its own agent refuses its model as the session opens.
+    let bot = json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "model": "missing",
+        "connectors": [], "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}]});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let step = run_step(&host, &bot).await;
+    let ended = ended_step(&host, &step["id"]).await;
+    assert_eq!(
+        (ended["status"].as_str(), ended["output"].as_str()),
+        (Some("done"), Some("standin answered")),
+        "{ended}"
+    );
+}
+
+/// A script step whose reply misses its schema is asked again with that reply and what was wrong with it: the agent that
+/// gave it may have run out since, and the bot's next one never saw the step.
+#[tokio::test]
+async fn a_step_asked_again_tells_the_next_agent_the_step_the_reply_and_what_was_wrong() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let agent = |name: &str| common::fixture_command("relay_agent.py", name);
+    let bot = json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}]});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let folder = host.workspace(&bot);
+    std::fs::create_dir_all(&folder).expect("the bot's folder");
+    for (file, holds) in [("primary.last", ""), ("primary.says", "Three files."), ("standin.says", r#"{"count":3}"#)] {
+        std::fs::write(folder.join(file), holds).expect("write the flag file");
+    }
+    let script = r#"export const meta = { name: "Count", description: "", phases: [{ title: "Count" }] }
+export default async function ({ agent, phase }) {
+  phase("Count")
+  const got = await agent("BOT", "Count the files", { schema: { type: "object", properties: { count: { type: "number" } } } })
+  return "found " + got.count
+}
+"#;
+    let created = host.call("createWorkflow", json!({"title": "Count", "script": script.replace("BOT", &bot)})).await;
+    let run = host.call("startWorkflowRun", json!({"id": created["workflow"]["id"], "requestId": "count-1"})).await;
+    let run = run["run"]["id"].as_str().expect("id is a string").to_owned();
+    let mut detail = Value::Null;
+    common::eventually("the run ends", Duration::from_secs(30), async || {
+        detail = host.call("workflowRun", json!({"runId": run})).await;
+        detail["run"]["status"] != "running"
+    })
+    .await;
+    assert_eq!((&detail["run"]["status"], &detail["run"]["output"]), (&json!("done"), &json!("found 3")), "{detail}");
+    let log = host.log(&bot, "standin.jsonl");
+    let prompt = log.iter().find(|r| r["method"] == "session/prompt").expect("the next agent got a prompt");
+    let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");
+    for told in ["Count the files", "Three files.", "It isn't JSON alone", "\"count\""] {
+        assert!(text.contains(told), "{told:?} isn't in {text}");
+    }
 }
 
 #[tokio::test]
@@ -196,6 +261,29 @@ async fn a_script_notifies_and_a_graph_save_cannot_add_a_step() {
         )
         .await;
     assert!(refused.contains("This workflow is a script"), "{refused}");
+}
+
+/// Runs the one step of a new workflow by itself, an agent step on `bot`: the step as it starts.
+async fn run_step(host: &common::host::Host, bot: &str) -> Value {
+    let created = host.call("createWorkflow", json!({"title": "Solo"})).await;
+    let id = created["workflow"]["id"].as_str().expect("id is a string");
+    let graph = json!({
+        "nodes": [{"id": "a", "kind": "agent", "at": {"x": 80, "y": 80}, "fields": {"botId": bot, "task": "go"}}],
+        "edges": []
+    });
+    host.call("saveWorkflowGraph", json!({"id": id, "baseRevision": 1, "graph": graph})).await;
+    host.call("runWorkflowStep", json!({"id": id, "nodeId": "a", "requestId": "solo-1"})).await["step"].clone()
+}
+
+/// Step `id` once it no longer runs.
+async fn ended_step(host: &common::host::Host, id: &Value) -> Value {
+    let mut step = Value::Null;
+    common::eventually("the step ends", Duration::from_secs(30), async || {
+        step = host.call("workflowStep", json!({"stepId": id})).await["step"].clone();
+        step["status"] != "running"
+    })
+    .await;
+    step
 }
 
 async fn wait_done(host: &common::host::Host, run_id: &str) -> Value {

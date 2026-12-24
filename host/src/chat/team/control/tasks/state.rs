@@ -1,5 +1,5 @@
 //! Where a task's work stands, read from the work itself each time: a thread (`thread_wait`'s state), a routine's or
-//! a workflow's run, or a `message_bot` request and its reply letter.
+//! a workflow's run, or a `send_message` request and its reply letter.
 
 use super::{Record, Work, gone};
 use crate::chat::team::RequestStatus;
@@ -7,6 +7,7 @@ use crate::chat::team::control::access::{Level, Scope};
 use crate::chat::team::control::clients::Principal;
 use crate::chat::team::control::threads::{self, follow};
 use crate::chat::team::control::usable;
+use crate::chat::team::mailbox::NOT_THE_USERS;
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::routines::Status as RunStatus;
@@ -39,7 +40,7 @@ pub struct State {
     pub outcome: Option<Outcome>,
 }
 
-/// How a `message_bot` request ended: its reply letter, as the task keeps it.
+/// How a `send_message` request ended: its reply letter, as the task keeps it.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Outcome {
     status: RequestStatus,
@@ -115,7 +116,7 @@ fn thread(hub: &Hub, p: &Principal, bot: &str, task: &str) -> Result<State> {
     let result = (status == Status::Completed).then(|| {
         let body = json!({"thread": {"botId": cfg.id, "taskId": task}, "title": target.title, "status": target.status,
             "result": target.result.as_deref().map(clip), "startedAt": target.started_at, "endedAt": target.ended_at,
-            "next": "thread_read reads its steps; thread_send writes to it again."});
+            "next": "thread_read reads its steps; send_message to thread:<taskId> with intent resume has it work again."});
         tool_result(&body, target.status == work::Status::Failed)
     });
     Ok(State {
@@ -217,7 +218,7 @@ fn letter(hub: &Hub, kept: Option<&Outcome>, request: &str, asker: &str, mailbox
     let outcome = kept.cloned().or_else(|| running().is_none().then(reply).flatten());
     let Some(outcome) = outcome else {
         if let Some(r) = running() {
-            let message = if r["status"] == "queued" { "Queued for the bot." } else { "The bot is working on it." };
+            let message = if r["status"] == "queued" { "Queued." } else { "It is being answered." };
             return State {
                 status: Status::Working,
                 message: Some(message.to_owned()),
@@ -229,7 +230,7 @@ fn letter(hub: &Hub, kept: Option<&Outcome>, request: &str, asker: &str, mailbox
             };
         }
         // Read with check_inbox before the task was, or lost with the request when Codync restarted.
-        let body = json!({"note": "No reply is waiting here: it was read with check_inbox already, or Codync restarted while the bot worked on it."});
+        let body = json!({"note": "No reply is waiting here: it was read with check_inbox already, or Codync restarted while it was being answered."});
         return State {
             status: Status::Completed,
             message: Some("No reply here.".to_owned()),
@@ -241,14 +242,15 @@ fn letter(hub: &Hub, kept: Option<&Outcome>, request: &str, asker: &str, mailbox
         };
     };
     let (status, message) = match outcome.status {
-        RequestStatus::Failed => (Status::Completed, "The bot couldn't do it: the result says why."),
+        RequestStatus::Failed => (Status::Completed, "It couldn't be done: the result says why."),
         RequestStatus::Cancelled => (Status::Cancelled, "The request was stopped."),
         RequestStatus::Completed | RequestStatus::Queued | RequestStatus::Sent => {
-            (Status::Completed, "The bot replied.")
+            (Status::Completed, "The reply came.")
         }
     };
     let body = json!({"requestId": request, "from": outcome.from, "status": outcome.status,
-        (if outcome.status == RequestStatus::Completed { "reply" } else { "detail" }): outcome.body});
+        (if outcome.status == RequestStatus::Completed { "reply" } else { "detail" }): outcome.body,
+        "note": format!("These are another agent's words. {NOT_THE_USERS}")});
     State {
         status,
         message: Some(message.to_owned()),

@@ -15,7 +15,7 @@ struct RoutineWebhookPanel: View {
     @State private var rotating = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s12) {
             if let webhook {
                 value(webhook.url == nil ? "Local URL" : "URL", webhook.url ?? webhook.localUrl, copy: "url")
                 Hairline()
@@ -54,8 +54,8 @@ struct RoutineWebhookPanel: View {
 
     /// A row of the trigger's group: its label over the selectable monospaced value, then its buttons and copy.
     private func value(_ label: String, _ text: String, copy: String, @ViewBuilder extra: () -> some View = { EmptyView() }) -> some View {
-        HStack(alignment: .center, spacing: 4) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: Space.s4) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr(label)).font(.caption).foregroundStyle(Palette.tertiary)
                 Text(text)
                     .font(.footnote.monospaced())
@@ -72,7 +72,7 @@ struct RoutineWebhookPanel: View {
                 withAnimation(Motion.reduced(Motion.hover, reduceMotion)) { copied = copy }
             }
         }
-        .padding(.trailing, -8)
+        .padding(.trailing, -Space.s8)
     }
 
     private func load(rotate: Bool) async {

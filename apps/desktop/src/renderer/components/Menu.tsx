@@ -1,9 +1,11 @@
+import { Action } from './Primitives'
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { Popover as BasePopover } from '@base-ui/react/popover'
 import { Fragment, useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { tileRadius } from '../lib/design-values'
 import { useTr } from '../lib/use-language'
 import { Icon } from './Icon'
-import { claimEscape, closeRequest, SuspendWindowDrag } from './layer'
+import { claimEscape, closeMenuOnly, closeRequest, layerOf, SuspendWindowDrag } from './layer'
 import { HStack, IconSlot } from './Stack'
 import { Text } from './Text'
 
@@ -52,10 +54,10 @@ export function ReactionStrip({ pick, dismiss, size = 26 }: { pick: ReactionPick
       {pick.emoji.map((emoji) => {
         const chosen = pick.chosen.includes(emoji)
         return (
-          <button
+          <Action
             key={emoji}
             className={`reaction-button ${chosen ? 'chosen' : ''}`}
-            style={{ width: size, height: size, borderRadius: size * 0.28 }}
+            style={{ width: size, height: size, borderRadius: tileRadius(size) }}
             title={chosen ? tr('Remove {emoji}').replaceAll('{emoji}', () => emoji) : tr('React {emoji}').replaceAll('{emoji}', () => emoji)}
             aria-label={chosen ? tr('Remove reaction {emoji}').replaceAll('{emoji}', () => emoji) : tr('React {emoji}').replaceAll('{emoji}', () => emoji)}
             onClick={() => {
@@ -63,8 +65,8 @@ export function ReactionStrip({ pick, dismiss, size = 26 }: { pick: ReactionPick
               pick.toggle(emoji)
             }}
           >
-            <Text size={14}>{emoji}</Text>
-          </button>
+            <Text size="body">{emoji}</Text>
+          </Action>
         )
       })}
     </HStack>
@@ -258,8 +260,11 @@ const panelClass = (className?: string, actions = false) => `anchored-panel${act
  * Presents menu rows (Base UI `Menu`) next to `anchor` (or at `point`, for right-clicks), kept on screen; a click
  * anywhere else or Escape closes it (`.codyncMenu` / `.contextActions`).
  */
-export function AnchoredMenu({ open, onClose, anchor, point, side, items, kind = 'menu', reactions, className, width = 320, search }: Anchoring & {
+export function AnchoredMenu({ open, onClose, anchor, point, side, over, items, kind = 'menu', reactions, className, width = 320, search }: Anchoring & {
   onClose: () => void
+  /** The field the menu is for, when it isn't rendered inside that field's own layer (a dialog, a panel): it joins that
+   * layer, and a press outside it only closes it, moving no focus. */
+  over?: HTMLElement
   items: () => MenuItem[]
   kind?: MenuKind
   reactions?: ReactionPick
@@ -291,7 +296,7 @@ export function AnchoredMenu({ open, onClose, anchor, point, side, items, kind =
   const actions = kind === 'actions'
   const menu = (
     <BaseMenu.Root key={openings} open={open} onOpenChange={closeRequest(onClose)}>
-      <BaseMenu.Portal>
+      <BaseMenu.Portal {...(over && { container: layerOf(over), className: 'joined-layer', onMouseDown: closeMenuOnly })}>
         <SuspendWindowDrag />
         <BaseMenu.Positioner {...positionerProps(placed, actions)}>
           <BaseMenu.Popup

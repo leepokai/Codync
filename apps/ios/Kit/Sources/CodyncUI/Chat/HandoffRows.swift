@@ -11,7 +11,7 @@ struct HandoffCardRow: View {
 
     var body: some View {
         if card.isDraft {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Space.s10) {
                 Label(entry.data.text ?? "", systemImage: "arrow.triangle.branch")
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
@@ -20,7 +20,7 @@ struct HandoffCardRow: View {
                 } label: {
                     Text(L10n.tr("What it carries")).font(.footnote.weight(.medium)).foregroundStyle(Palette.text)
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     if model.answering[entry.id] != nil {
                         Spinner()
                     } else {
@@ -32,9 +32,9 @@ struct HandoffCardRow: View {
                     }
                 }
             }
-            .padding(12)
-            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 14))
-            .padding(.trailing, 40)
+            .padding(Space.s12)
+            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.l))
+            .padding(.trailing, Space.s40)
             .codyncSheet(isPresented: $editing) { HandoffEditorView(entry: entry, text: card.text ?? "") }
         } else {
             Disclosure(isExpanded: $expanded) {
@@ -64,8 +64,8 @@ struct AgentSwitchRow: View {
     @State private var expanded = false
 
     var body: some View {
-        if change.manual == true {
-            UserSwitchRow(change: change)
+        if change.manual == true || change.switchNote != nil {
+            SwitchDivider(change: change)
         } else if let carried = change.carried, !carried.isEmpty {
             Disclosure(isExpanded: $expanded) {
                 CarriedText(text: carried)
@@ -93,11 +93,11 @@ struct ResendRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             Label(line, systemImage: "clock.arrow.circlepath")
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if resend.state == .pending {
                 Button(L10n.tr("Cancel")) { model.cancelResend(entry.botId) }
                     .buttonStyle(.secondary)
@@ -110,24 +110,32 @@ struct ResendRow: View {
     }
 }
 
-/// The user moved the bot to another login: a divider saying its next message carries the conversation, and once it
-/// went, one that unfolds to what was carried.
-struct UserSwitchRow: View {
+/// Both manual and automatic moves unfold to what the new agent was told.
+private struct SwitchDivider: View {
     let change: AgentSwitch
     @Environment(BotStore.self) private var model
     @State private var expanded = false
 
+    @State private var reported = false
+
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
+        VStack(spacing: Space.s8) {
+            HStack(spacing: Space.s10) {
                 rule
                 if let carried = change.carried, !carried.isEmpty {
                     Button { withAnimation(Motion.layout) { expanded.toggle() } } label: { line }
                         .buttonStyle(.plain)
+                        .layoutPriority(1)
                 } else {
                     line
                 }
                 rule
+            }
+            .onPreferenceChange(Text.LayoutKey.self) { layouts in
+                if !reported, layouts.contains(where: { $0.layout.isTruncated }) {
+                    reported = true
+                    Analytics.shared.capture(.switchNoticeTruncated)
+                }
             }
             if expanded, let carried = change.carried {
                 CarriedText(text: carried)
@@ -146,22 +154,62 @@ struct UserSwitchRow: View {
     }
 
     private var line: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "arrow.left.arrow.right")
-            if let state { Text(L10n.tr(state)) }
-            side(change.from, change.fromName)
-            Image(systemName: "arrow.right").imageScale(.small)
-            side(change.to, change.toName)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.s6) { heading; source; target; note }
+            VStack(spacing: Space.s4) {
+                heading
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Space.s6) { source; target }
+                    VStack(spacing: Space.s4) { source; target }
+                }
+                note
+            }
         }
         .font(.caption)
         .foregroundStyle(Palette.secondary)
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        .lineLimit(nil)
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var heading: some View {
+        if change.manual == true {
+            HStack(spacing: Space.s6) {
+                Image(systemName: "arrow.left.arrow.right").accessibilityHidden(true)
+                if let state { Text(L10n.tr(state)) }
+                disclosure
+            }
+        }
+    }
+
+    private var source: some View { side(change.from, change.fromName) }
+
+    private var target: some View {
+        HStack(spacing: Space.s6) {
+            Image(systemName: "arrow.right").imageScale(.small).accessibilityLabel("→")
+            side(change.to, change.toName)
+        }
+    }
+
+    @ViewBuilder private var note: some View {
+        if let text = change.switchNote {
+            HStack(spacing: Space.s4) {
+                Text("(\(text))").multilineTextAlignment(.center)
+                disclosure
+            }
+        }
+    }
+
+    @ViewBuilder private var disclosure: some View {
+        if change.carried?.isEmpty == false {
+            Image(systemName: expanded ? "chevron.down" : "chevron.right").imageScale(.small).accessibilityHidden(true)
+        }
     }
 
     private func side(_ backend: String?, _ name: String?) -> some View {
-        HStack(spacing: 4) {
-            AgentIcon(registry: backend.map(model.agentRegistry), size: 12)
+        HStack(spacing: Space.s4) {
+            AgentIcon(registry: backend.map(model.agentRegistry), size: 12).accessibilityHidden(true)
             Text(name ?? "").foregroundStyle(Palette.text)
         }
     }
@@ -180,9 +228,9 @@ private struct CarriedText: View {
             .font(.footnote)
             .foregroundStyle(Palette.secondary)
             .textSelection(.enabled)
-            .padding(12)
+            .padding(Space.s12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 12))
+            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.m))
             .transition(.opacity)
     }
 }

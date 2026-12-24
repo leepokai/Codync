@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { Action } from '../../components/Primitives'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { Entry, EntryData, FileDiff, NetworkRequest, PermissionOption } from '@shared/models'
 import { Reveal, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -8,11 +9,11 @@ import './permission-card.css'
 import { useTr } from '../../lib/use-language'
 import { trNow } from '../../lib/tr-now.ts'
 import { fill } from '@shared/fill'
-import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams } from './requests'
+import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestIcon, requestName, requestSays } from './requests'
 import { OptionBadge } from './DecisionCard'
 import { ToolMark } from './ToolMark'
-import { runMark, toolComputer, toolParams, toolTitle } from './tool-labels'
-
+import { runMark, toolComputer, toolTitle } from './tool-labels'
+import { useRequestLineOverflow } from './use-request-line-overflow'
 
 /** What the agent wants, from the tool's kind (also the notch island's headline). */
 export const permissionHeadline = (toolKind?: string) => {
@@ -53,10 +54,9 @@ export function ThreadLine({ entry }: { entry: Entry }) {
   return thread ? <Text as="div" size="caption" tone="tertiary" truncate className="thread-line">{tr('Work')} · {thread.title}</Text> : null
 }
 
-
 /**
- * An approval in the chat. While it waits: what the agent wants and where it runs, the request itself in a well, its
- * details on demand, then the answers in a row (allowing first, refusing last and quiet). Once it is settled it folds
+ * An approval in the chat. While it waits: what the agent wants and where it runs, the whole request (its command, each
+ * file's change, its arguments), then the answers in a row (allowing first, refusing last and quiet). Once it is settled it folds
  * to one line, the request and how it ended, which opens to where it ran and what it asked with (no card: there is
  * nothing left to answer); several in a row that ended alike fold into one line of their own (`RequestRun`).
  */
@@ -69,17 +69,15 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   result?: EntryData
 }) {
   const tr = useTr()
-  const [expanded, setExpanded] = useState(false)
   const [open, setOpen] = useState(false)
   const d = entry.data
   const pending = d.status === 'pending'
-  const detail = requestDetail(d.detail)
+  const { params, text } = requestSays(d)
   const options = sortedOptions(d.options ?? [])
   const cwd = d.cwd ? ` · ${d.cwd.split('/').filter(Boolean).pop() ?? d.cwd}` : ''
   // A remote tool runs on the computer it names, not this one.
   const remote = toolComputer(d)
   const where = fill(tr('Runs on {name}{path}'), remote ? { name: remote, path: '' } : { name: hostName, path: cwd })
-  const settledParams = toolParams(d) ?? requestParams(detail)
   // Settled, there is nothing to answer: no card, one line that opens to where it ran and what it asked with.
   if (!pending) {
     return (
@@ -89,13 +87,14 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
           <VStack gap={6} className="request-detail">
             <Text size="caption" tone="tertiary">{where}</Text>
             {d.command ? <CodeBox text={d.command} /> : null}
-            {settledParams ? <ParamRows params={settledParams} clamp={false} /> : detail ? <CodeBox text={detail.slice(0, 2000)} /> : null}
+            {params ? <ParamRows params={params} /> : null}
+            {text ? <CodeBox text={text} /> : null}
             {(d.diffs ?? []).map((diff, i) => <DiffView key={i} diff={diff} />)}
             {result?.output || result?.diffs?.length ? (
               <VStack gap={6}>
                 <Text size="caption" weight="medium" tone="secondary">{tr('Output')}</Text>
                 {(result.diffs ?? []).map((diff, i) => <DiffView key={i} diff={diff} />)}
-                {result.output ? <CodeBox text={result.output.slice(0, 4000)} /> : null}
+                {result.output ? <CodeBox text={result.output} /> : null}
               </VStack>
             ) : null}
           </VStack>
@@ -106,14 +105,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   if (isGrantRequest(d)) return <GrantCard entry={entry} answering={answering} respond={respond} />
   if (isNetworkRequest(d)) return <NetworkCard entry={entry} network={d.network} hostName={hostName} answering={answering} respond={respond} />
   const { name, source, literal } = requestWords(d, tr)
-  const params = toolParams(d) ?? requestParams(detail)
-  const shownParams = expanded ? params : params?.slice(0, 4)
-  // Rows past the first four: counted on Details while folded, and Details stays so they fold back.
-  const extraParams = Math.max(0, (params?.length ?? 0) - 4)
-  const hiddenParams = expanded ? 0 : extraParams
-  // Anything params rows don't already show sits behind Details.
-  const command = d.command && d.command !== name ? d.command : null
-  const hasMore = !!command || (!params && !!detail) || !!d.diffs?.length || extraParams > 0
+  const command = d.command || null
   return (
     <div className="agent-inset">
       <VStack gap={12} className="permission-card approval-card">
@@ -124,31 +116,19 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
             <Text size="caption" tone="secondary" truncate grow>{source ?? permissionHeadline(d.toolKind)}</Text>
           </HStack>
           <VStack gap={2}>
-            {literal ? (
-              <Text as="div" size="subheadline" mono tone="secondary" lines={expanded ? undefined : 3} className="selectable permission-card-title">{name}</Text>
-            ) : (
-              <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title">{name}</Text>
-            )}
-            <HStack gap={8} className="approval-card-meta">
-              <Text size="caption" tone="tertiary" truncate grow>{where}</Text>
-              {hasMore ? (
-                <button className="approval-card-details" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
-                  <Text size="caption" weight="medium" tone="secondary">{hiddenParams > 0 ? `${tr('Details')} · ${hiddenParams}` : tr('Details')}</Text>
-                  <span className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
-                </button>
-              ) : null}
-            </HStack>
+            {/* The command itself, below, says more than a title that repeats it. */}
+            {name && name !== command?.trim() ? (
+              <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title selectable" mono={literal && !command}>{name}</Text>
+            ) : null}
+            <Text size="caption" tone="tertiary">{where}</Text>
             <ThreadLine entry={entry} />
           </VStack>
-          {shownParams?.length ? <ParamRows params={shownParams} clamp={!expanded} /> : null}
+          {/* The whole request, nothing behind a click: it is what the answer is about. */}
+          {command ? <CodeBox text={command} /> : null}
+          {(d.diffs ?? []).map((diff, i) => <DiffView key={i} diff={diff} />)}
+          {params ? <WholeBox><ParamRows params={params} /></WholeBox> : null}
+          {text ? <CodeBox text={text} /> : null}
         </VStack>
-        <Reveal show={expanded && (!!command || (!params && !!detail) || !!d.diffs?.length)}>
-          <VStack gap={8}>
-            {command ? <CodeBox text={command} /> : null}
-            {!params && detail ? <CodeBox text={detail.slice(0, 2000)} /> : null}
-            {(d.diffs ?? []).map((diff, i) => <DiffView key={i} diff={diff} />)}
-          </VStack>
-        </Reveal>
         {/* The answers as the choice card's numbered rows: allow before deny, once before always. */}
         <AnswerRows options={options} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, trNow)} />
       </VStack>
@@ -221,7 +201,7 @@ function AnswerRows({ options, answering, respond, label }: {
   return (
     <VStack gap={2} className="decision-options">
       {options.map((o, i) => (
-        <button
+        <Action
           key={o.optionId}
           className={answering === null || answering === o.optionId ? 'decision-option approval-answer' : 'decision-option approval-answer dimmed'}
           disabled={answering !== null}
@@ -229,20 +209,20 @@ function AnswerRows({ options, answering, respond, label }: {
         >
           <OptionBadge>{answering === o.optionId ? <Spinner size={12} /> : i + 1}</OptionBadge>
           <Text size="body" tone="text" className="decision-option-label">{label(o)}</Text>
-        </button>
+        </Action>
       ))}
     </VStack>
   )
 }
 
-/** Arguments as a quiet two-column list: the name, then its value (clamped to a few lines until opened). */
-export function ParamRows({ params, clamp }: { params: [string, string][]; clamp: boolean }) {
+/** Arguments as a quiet two-column list: the name, then its value. */
+export function ParamRows({ params }: { params: [string, string][] }) {
   return (
     <dl className="param-rows">
-      {params.map(([k, v]) => (
-        <div key={k} className="param-row">
+      {params.map(([k, v], i) => (
+        <div key={i} className="param-row">
           <Text as="div" size="caption" tone="tertiary" truncate className="param-row-name">{k}</Text>
-          <Text as="div" size="caption" mono tone="secondary" lines={clamp ? 3 : undefined} className="selectable param-row-value">{v}</Text>
+          <Text as="div" size="caption" mono tone="secondary" className="selectable param-row-value">{v}</Text>
         </div>
       ))}
     </dl>
@@ -254,33 +234,54 @@ function outcome(entry: Entry) {
   return permissionOutcomeLabel(d.status, d.selected ?? undefined, d.options, trNow, d.askedAgain === true)
 }
 
-export function CodeBox({ text }: { text: string }) {
+/** Text in a well as tall as it needs, up to a limit past which it scrolls and says so: whatever it holds can be read. */
+function WholeBox({ children }: { children: React.ReactNode }) {
+  const tr = useTr()
+  const ref = useRef<HTMLDivElement>(null)
+  const [scrolls, setScrolls] = useState(false)
+  // Before it is drawn, so its row doesn't grow under the reader.
+  useLayoutEffect(() => {
+    const box = ref.current
+    if (!box) return
+    const measure = () => setScrolls(box.scrollHeight > box.clientHeight + 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(box)
+    for (const child of box.children) observer.observe(child)
+    return () => observer.disconnect()
+  }, [])
   return (
-    <div className="code-box">
-      <pre className="selectable code-box-text">{text}</pre>
+    <div className="whole-box">
+      <div ref={ref} className="whole-box-scroll" tabIndex={scrolls ? 0 : undefined}>{children}</div>
+      {scrolls ? <Text as="div" size="caption" tone="tertiary" className="whole-box-more">{tr('Scroll to see all of it')}</Text> : null}
     </div>
   )
 }
 
+/** A command, or what a call returned: wrapped, never cut. */
+export function CodeBox({ text }: { text: string }) {
+  return <WholeBox><pre className="selectable code-box-text">{text}</pre></WholeBox>
+}
+
+/** One file's change: its path and line counts over the whole colored patch. */
 export function DiffView({ diff }: { diff: FileDiff }) {
-  const lines = diff.patch.split('\n').slice(0, 80)
   return (
     <VStack gap={4}>
       <HStack gap={6} className="diff-header">
         <Icon name={diff.isNew ? 'doc.badge.plus' : 'doc.text'} size={10} />
-        <Text truncate grow>{diff.path.split('/').pop()}</Text>
+        <Text grow className="diff-path selectable">{diff.path}</Text>
         <Text tone="added">+{diff.added}</Text>
         <Text tone="removed">−{diff.removed}</Text>
       </HStack>
-      <div className="code-box diff-box">
-        <div className="code-box-text">
-          {lines.map((line, i) => (
+      <WholeBox>
+        <div className="code-box-text selectable">
+          {diff.patch.replace(/\n$/, '').split('\n').map((line, i) => (
             <Text as="div" key={i} tone={line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : 'secondary'} className="diff-line">
               {line || ' '}
             </Text>
           ))}
         </div>
-      </div>
+      </WholeBox>
     </VStack>
   )
 }
@@ -289,13 +290,14 @@ export function DiffView({ diff }: { diff: FileDiff }) {
 function RequestLine({ data, end, expanded, onClick }: { data: EntryData; end: string; expanded: boolean; onClick: () => void }) {
   const tr = useTr()
   const { name, source, literal } = requestWords(data, tr)
+  const ref = useRequestLineOverflow('single', end)
   return (
-    <button className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
+    <Action ref={ref} className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
       <ToolMark data={data} size={12} fallback={requestIcon(data.toolKind, data.title)} />
       <Text size="subheadline" mono={literal} tone="secondary" truncate>{name}</Text>
-      <Text size="caption" tone="tertiary" className="request-line-end">{end}</Text>
+      <Text size="caption" tone="tertiary" truncate className="request-line-end">{end}</Text>
       <span className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
-    </button>
+    </Action>
   )
 }
 
@@ -309,15 +311,17 @@ export function RequestRun({ entries, row }: { entries: Entry[]; row: (entry: En
   const mark = runMark(entries)
   const icons = new Set(entries.map((e) => requestIcon(e.data.toolKind, e.data.title)))
   const names = [...new Set(entries.map((e) => requestWords(e.data, tr).name))]
+  const end = outcome(entries[0])
+  const ref = useRequestLineOverflow('grouped', end)
   return (
     <div className="agent-inset">
-      <button className="request-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Action ref={ref} className="request-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {mark ? <ToolMark data={mark} size={12} fallback="terminal" /> : <Icon name={icons.size === 1 ? [...icons][0] : 'terminal'} size={12} color="var(--secondary)" />}
         <Text size="subheadline" tone="secondary" truncate title={fill(tr('{count} tool requests'), { count: String(entries.length) })}>{names.join(', ')}</Text>
         <Text size="subheadline" tone="tertiary">{`· ${entries.length}`}</Text>
-        <Text size="caption" tone="tertiary" className="request-line-end">{outcome(entries[0])}</Text>
+        <Text size="caption" tone="tertiary" truncate className="request-line-end">{end}</Text>
         <span className={`disclosure-chevron${open ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
-      </button>
+      </Action>
       <Reveal show={open}>
         <div className="request-run-list">{entries.map((e) => <div key={e.id}>{row(e)}</div>)}</div>
       </Reveal>

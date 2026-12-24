@@ -439,8 +439,8 @@ public struct Hello: Codable, Sendable {
     /// The user may rename their threads (`renameWork`), and a thread's work row carries how full its context is.
     /// Missing on older hosts.
     public var renameThreads: Bool?
-    /// A routine's run takes messages like any thread (`talk` false only before its thread is there). Missing on
-    /// older hosts, whose runs take none.
+    /// A routine's run takes messages like any thread (`talk` false only before its thread is there), and can be
+    /// renamed. Missing on older hosts, whose runs take none and keep their name.
     public var routineRunsTalk: Bool?
     /// How many days after a thread last finished the computer deletes it, 0 never (`setThreadKeepDays`). Missing on
     /// older hosts, which don't list older threads (`olderThreads`) either.
@@ -585,6 +585,9 @@ public struct BotDraft: Codable, Hashable, Sendable {
     /// Nil where the bot has no such switch, or the user's agent config decides it, so it isn't sent.
     public var idleCompaction: Bool?
     public var cacheWarming: Bool?
+    /// *Compact while idle*'s time and size. Nil where the host has none, so they aren't sent.
+    public var idleCompactionAfter: IdleChoice?
+    public var idleCompactionSize: IdleChoice?
     /// The bot's limits (`Limit.Key`), by wire key; sent whole, the host merges them. Nil where the host has none.
     public var limits: [String: Limit]?
     /// The whole list, the first the default. Nil where the host has no projects (an older one), so it isn't sent.
@@ -648,6 +651,10 @@ public struct BotDraft: Codable, Hashable, Sendable {
         // One the user's agent config decides is never sent back as Codync's own.
         idleCompaction = bot.idleCompactionFrom == nil ? bot.idleCompaction : nil
         cacheWarming = bot.cacheWarmingFrom == nil ? bot.cacheWarming : nil
+        if bot.idleCompactionAdvice != nil {
+            idleCompactionAfter = IdleChoice(bot.idleCompactionAfter)
+            idleCompactionSize = IdleChoice(bot.idleCompactionSize)
+        }
         limits = bot.limits
         projects = bot.projects
         worktreeMode = bot.worktreeMode
@@ -701,23 +708,15 @@ public struct BotDraft: Codable, Hashable, Sendable {
         projects = list
     }
 
-    /// What an autosave sends for this draft, made from `loaded` (the bot as the form took it), when the host has
-    /// `saved` now: the draft's own edits on top of `saved`, or nil when nothing was edited here or `saved` has them
-    /// already. An unedited draft is never written back: a form that opened before the bot's agent changed would
-    /// otherwise put the old agent back (the `tasks` flow on CI, run 49073282365).
-    public func edits(from loaded: BotDraft, onto saved: BotDraft) -> BotDraft? {
-        guard self != loaded else { return nil }
-        let merged = rebased(from: loaded, onto: saved)
-        return merged == saved ? nil : merged
-    }
-
     /// This draft with each field it hasn't changed from `base` (the bot as the form loaded it) taken from `fresh`
     /// (the bot as the host has it now), so saving the form keeps a change made elsewhere: a bot that manages the
-    /// team, another device.
-    public func rebased(from base: BotDraft, onto fresh: BotDraft) -> BotDraft {
+    /// team, another device. A field that differs in `sent` (the draft a save on the way carries) was edited here too,
+    /// even when it's back at `base` by now.
+    public func rebased(from base: BotDraft, onto fresh: BotDraft, sent: BotDraft? = nil) -> BotDraft {
+        let sent = sent ?? base
         var draft = self
         func follow<Value: Equatable>(_ field: WritableKeyPath<BotDraft, Value>) {
-            if self[keyPath: field] == base[keyPath: field] { draft[keyPath: field] = fresh[keyPath: field] }
+            if self[keyPath: field] == base[keyPath: field], sent[keyPath: field] == base[keyPath: field] { draft[keyPath: field] = fresh[keyPath: field] }
         }
         follow(\.name); follow(\.description); follow(\.avatarColor); follow(\.avatarShape); follow(\.backend)
         follow(\.command); follow(\.loginProfile); follow(\.cwd); follow(\.mode); follow(\.model); follow(\.modelOptions)
@@ -728,10 +727,11 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.dreamAgent); follow(\.dreamModelRule); follow(\.dreamModels); follow(\.dreamIdleMinutes); follow(\.dreamBatch); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
         follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.agentMessaging); follow(\.projects); follow(\.worktreeMode)
         follow(\.sharedFolders); follow(\.idleCompaction); follow(\.cacheWarming)
+        follow(\.idleCompactionAfter); follow(\.idleCompactionSize)
         // Limit by limit: one changed on another device survives a save here that changed a different one.
         if let fresh = fresh.limits {
             var merged = draft.limits ?? [:]
-            for (key, value) in fresh where self.limits?[key] == base.limits?[key] { merged[key] = value }
+            for (key, value) in fresh where self.limits?[key] == base.limits?[key] && sent.limits?[key] == base.limits?[key] { merged[key] = value }
             draft.limits = merged
         }
         return draft

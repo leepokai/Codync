@@ -12,11 +12,11 @@ public struct CardForm<Content: View>: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
+            VStack(alignment: .leading, spacing: Space.s32) {
                 content
             }
             .font(.body)
-            .padding(20)
+            .padding(Space.s20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -63,13 +63,13 @@ public struct CardSection<Content: View, Accessory: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s10) {
             if let title {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     if fold != nil {
                         // A section that folds: its title is the toggle, the chevron turns.
                         Button(action: toggle) {
-                            HStack(spacing: 6) {
+                            HStack(spacing: Space.s6) {
                                 heading(title)
                                 Image(systemName: "chevron.down")
                                     .font(.system(size: 10, weight: .semibold))
@@ -86,7 +86,7 @@ public struct CardSection<Content: View, Accessory: View>: View {
                     Spacer(minLength: 0)
                     if !folded { accessory }
                 }
-                .padding(.leading, 2)
+                .padding(.leading, Space.s2)
             }
             // No rows (`{}`): a footer-only note, without an empty card.
             if !folded, Content.self != EmptyView.self {
@@ -94,7 +94,7 @@ public struct CardSection<Content: View, Accessory: View>: View {
                     _VariadicView.Tree(HairlineRows()) { content }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(cardStyle == .filled ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(cardStyle == .filled ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
                 .overlay {
                     if cardStyle != .filled { CardOutline(dashed: cardStyle == .dashed) }
                 }
@@ -105,7 +105,7 @@ public struct CardSection<Content: View, Accessory: View>: View {
                     .foregroundStyle(Palette.secondary)
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 2)
+                    .padding(.horizontal, Space.s2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,7 +113,7 @@ public struct CardSection<Content: View, Accessory: View>: View {
 
     private func heading(_ title: String) -> some View {
         Text(L10n.tr(title))
-            .font(.system(size: 15, weight: .semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.text)
             .accessibilityAddTraits(.isHeader)
     }
@@ -134,7 +134,7 @@ public struct CardOutline: View {
     public init(dashed: Bool = false) { self.dashed = dashed }
 
     public var body: some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
+        RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
             .strokeBorder(Palette.border, style: StrokeStyle(lineWidth: 1, dash: dashed ? [4, 3] : []))
     }
 }
@@ -153,12 +153,12 @@ public struct Hairline: View {
 /// Lays a section's rows out one under another with an inset hairline between each pair.
 private struct HairlineRows: _VariadicView_MultiViewRoot {
     func body(children: _VariadicView.Children) -> some View {
-        let inset: CGFloat = 16
+        let inset: CGFloat = Space.s16
         ForEach(children) { child in
             child
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                 .padding(.horizontal, inset)
-                .padding(.vertical, 14)
+                .padding(.vertical, Space.s14)
             if child.id != children.last?.id { Hairline().padding(.horizontal, inset) }
         }
     }

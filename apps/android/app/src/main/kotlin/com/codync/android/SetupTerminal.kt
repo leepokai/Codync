@@ -74,15 +74,15 @@ import kotlinx.coroutines.delay
         ScreenHeader({ BackButton(leave) }, { Text(title, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }) {
             IconButton("Copy selection", "doc.on.doc", enabled = renderer != null) { renderer?.copySelection() }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp).clip(RoundedRectangle(12.dp))) {
+        Box(Modifier.weight(1f).fillMaxWidth().padding(start = Space.s10, end = Space.s10, top = Space.s6).clip(RoundedRectangle(Radius.m))) {
             if (!renderError) TerminalSurface(Modifier.fillMaxSize(), { target -> renderer = target; session.attach(target) }, session::type, session::resized,
                 { renderError = true; store.closeSetupTerminal(owner); renderer = null },
-                openLink = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } },
+                openLink = { uri -> val _ = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } },
                 copy = { clipboard.setSensitiveText("Agent setup terminal", it) }, created = { renderer = it })
         }
         // The keys a phone keyboard lacks. A sign-in prints a long link and then asks for the code its page shows: one
         // tap copies the one, one pastes the other.
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.s10, vertical = Space.s8), horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Key(if (copied) "Copied" else "Copy link", status.link != null) {
                 val link = status.link ?: return@Key
                 clipboard.setPrimaryClip(ClipData.newPlainText("Sign-in link", link))
@@ -98,8 +98,8 @@ import kotlinx.coroutines.delay
             }
             Key("Keyboard", renderer != null) { renderer?.focus(showKeyboard = true) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.s16, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             val code = status.exitCode
             val error = status.error
             when {
@@ -125,5 +125,5 @@ import kotlinx.coroutines.delay
 
 @Composable private fun Key(label: String, enabled: Boolean, action: () -> Unit) {
     Text(tr(label), Modifier.clip(Capsule()).background(Palette.bubbleAgent).plainButton(enabled = enabled, action = action)
-        .padding(horizontal = 12.dp, vertical = 6.dp), style = Type.footnote.medium, color = if (enabled) Palette.text else Palette.tertiary)
+        .padding(horizontal = Space.s12, vertical = Space.s6), style = Type.footnote.medium, color = if (enabled) Palette.text else Palette.tertiary)
 }

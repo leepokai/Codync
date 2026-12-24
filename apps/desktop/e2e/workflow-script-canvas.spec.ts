@@ -1,0 +1,184 @@
+import { test, expect, type Page } from '@playwright/test'
+import { api, attach, echoBot, openPage, rosterRow, steerBot } from './sandbox.ts'
+
+type Node = { id: string; kind: string; at: { x: number; y: number }; fields: Record<string, string> }
+type Step = { nodeId: string; kind: string; status: string; input: string; output?: string | null }
+type Run = { status: string; error?: string | null; graph: { nodes: Node[] }; steps: Step[] }
+type Workflow = { id: string; title: string; webhooks?: { localUrl: string; secret?: string }[] }
+
+const at = (i: number) => ({ x: 40 + 320 * i, y: 40 })
+const trigger = (kind: string): Node => ({ id: 't', kind: 'trigger', at: at(0), fields: { trigger: kind } })
+
+/** Runs `check` with a new bot (by default one that answers each message with its text), then deletes it and the
+ * workflows named after it. */
+async function withBot(check: (page: Page, botId: string, name: string) => Promise<void>, makeBot = echoBot as (page: Page, name: string) => Promise<{ id: string }>) {
+  const { browser, page } = await attach()
+  const name = `Script canvas e2e ${Date.now()}`
+  let botId = ''
+  try {
+    botId = (await makeBot(page, name)).id
+    await check(page, botId, name)
+  } finally {
+    const { workflows } = await api<{ workflows: Workflow[] }>(page, 'workflows', {}).catch(() => ({ workflows: [] }))
+    for (const { id, title } of workflows) if (title === name) await api(page, 'deleteWorkflow', { id }).catch(() => {})
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+}
+
+/** A script of these statements, as a person or a bot writes one. */
+const scriptOf = (name: string, statements: string) => `export const meta = { name: ${JSON.stringify(name)}, description: "" }
+
+export default async function ({ agent, output, args }) {
+${statements}
+}
+`
+
+/** Asks the bot for the news and shows its answer. Neither step reads `args.input`. */
+const newsScript = (name: string, botId: string) => scriptOf(name, `  const news = await agent(${JSON.stringify(botId)}, "What is new?")
+  await output({ target: "notify", text: news })`)
+const NEWS_LINES = ['What is new? > output', 'trigger > What is new? (only waits)']
+
+async function showWorkflow(page: Page, title: string) {
+  await page.locator('.nav-rail [data-page="workflows"]').click()
+  await page.locator('aside.sidebar button.thread-row', { hasText: title }).click()
+  await expect(page.locator('.workflow-node').first()).toBeVisible()
+}
+
+/** Makes a workflow with this canvas and shows it. Returns its id. */
+async function openWorkflow(page: Page, title: string, nodes: Node[], edges: unknown[] = []) {
+  const { workflow } = await api<{ workflow: Workflow }>(page, 'createWorkflow', { title, graph: { nodes, edges } })
+  await showWorkflow(page, title)
+  return workflow.id
+}
+
+/** Saves what `edit` makes of the shown workflow's script, in the script editor. */
+async function editScript(page: Page, edit: (script: string) => string) {
+  await page.locator('.workflow-script-button').click()
+  const editor = page.getByRole('textbox', { name: 'Script', exact: true })
+  await editor.fill(edit(await editor.inputValue()))
+  await page.locator('.workflow-script-dialog').getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+}
+
+/** The lines the canvas shows, an agent named by its task and any other step by its kind: `condition yes > Fix it.` */
+const linesShown = (page: Page) => page.locator('.workflows').evaluate((canvas) => {
+  const step = (id: string) => {
+    const node = canvas.querySelector(`.workflow-node[data-node="${id}"]`)!
+    const kind = /kind-(\w+)/.exec(node.className)![1]!
+    return kind === 'agent' ? node.querySelector('textarea')!.value : kind
+  }
+  return [...canvas.querySelectorAll('path.workflow-edge.hit')].map((path) => {
+    const [, from, side, to, type] = /^(.+?)(?:\.(yes|no))?>(.+):(\w+)$/.exec(path.getAttribute('data-edge')!)!
+    return `${step(from!)}${side ? ` ${side}` : ''} > ${step(to!)}${type === 'order' ? ' (only waits)' : ''}`
+  }).sort()
+})
+
+/** The calls a run made, once it is over: each step it carried out, named as [`linesShown`] names it. */
+async function callsOf(page: Page, runId: string) {
+  const read = async () => (await api<{ run: Run }>(page, 'workflowRun', { runId })).run
+  await expect.poll(async () => (await read()).status, { timeout: 30_000 }).not.toMatch(/running|approval/)
+  const { status, error, graph, steps } = await read()
+  expect(status, error ?? '').toBe('done')
+  const calls = steps.filter((s) => s.status === 'done' && (s.kind === 'agent' || s.kind === 'output'))
+  return new Map(calls.map((s) => [graph.nodes.find((n) => n.id === s.nodeId)!.fields.task ?? s.kind, s]))
+}
+
+test('a script with two steps on each side of a condition is drawn, and a run makes only the calls of the side it took', async () => {
+  await withBot(async (page, botId, name) => {
+    const id = await openWorkflow(page, name, [trigger('manual')])
+    const bot = JSON.stringify(botId)
+    await editScript(page, () => scriptOf(name, `  const seen = await agent(${bot}, "Look.\\n\\n" + args.input)
+  if (seen.includes("ship it")) {
+    const reply = await agent(${bot}, "Fix it.\\n\\n" + seen)
+    await output({ target: "notify", text: reply })
+  } else {
+    const reply = await agent(${bot}, "Say no.")
+    await output({ target: "notify", text: reply })
+  }`))
+    await expect.poll(() => linesShown(page)).toEqual([
+      'Fix it. > output', 'Look. > condition', 'Say no. > output',
+      'condition no > Say no. (only waits)', 'condition yes > Fix it.', 'trigger > Look.',
+    ])
+
+    // The canvas's own button starts it with no text: the No side.
+    await page.locator('.workflow-run-now').click()
+    let runId = ''
+    await expect.poll(async () => {
+      const { runs } = await api<{ runs: { id: string }[] }>(page, 'workflowRuns', { id, limit: 1 })
+      return (runId = runs[0]?.id ?? '')
+    }).toBeTruthy()
+    const no = await callsOf(page, runId)
+    expect([...no.keys()].sort()).toEqual(['Look.', 'Say no.', 'output'])
+    expect(no.get('output')!.output).toContain('Say no.')
+
+    const { run } = await api<{ run: { id: string } }>(page, 'startWorkflowRun', { id, requestId: `e2e-${Date.now()}`, input: 'ship it' })
+    const yes = await callsOf(page, run.id)
+    expect([...yes.keys()].sort()).toEqual(['Fix it.', 'Look.', 'output'])
+    expect(yes.get('Fix it.')!.input).toContain('ship it')
+    expect(yes.get('output')!.output).toContain('Fix it.')
+  })
+})
+
+test('a condition drawn on the canvas stays there with its steps and lines when its script is edited', async () => {
+  await withBot(async (page, botId, name) => {
+    const output = (id: string, y: number): Node => ({ id, kind: 'output', at: { x: at(3).x, y }, fields: { target: 'notify' } })
+    const line = (from: string, to: string, branch?: string) =>
+      ({ id: `${from}${branch ? `.${branch}` : ''}>${to}:text`, from, to, type: 'text', branch })
+    await openWorkflow(page, name, [
+      trigger('manual'),
+      { id: 'a', kind: 'agent', at: at(1), fields: { botId, task: 'Look.' } },
+      { id: 'c', kind: 'condition', at: at(2), fields: { op: 'contains', value: 'ship it' } },
+      output('y', 40), output('n', 380),
+    ], [line('t', 'a'), line('a', 'c'), line('c', 'y', 'yes'), line('c', 'n', 'no')])
+    const places = () => page.locator('.workflow-node').evaluateAll((nodes) =>
+      nodes.map((node) => `${node.getAttribute('data-node')} ${(node as HTMLElement).style.transform}`).sort())
+    const drawn = await places()
+
+    await editScript(page, (script) => script.replace('Look.', 'Look twice.'))
+    await expect.poll(() => linesShown(page)).toEqual([
+      'Look twice. > condition', 'condition no > output', 'condition yes > output', 'trigger > Look twice.',
+    ])
+    expect(await places()).toEqual(drawn)
+  })
+})
+
+test('a webhook starts a script whose first step does not read what it sent', async () => {
+  await withBot(async (page, botId, name) => {
+    const id = await openWorkflow(page, name, [trigger('webhook')])
+    await editScript(page, () => newsScript(name, botId))
+    await expect.poll(() => linesShown(page)).toEqual(NEWS_LINES)
+
+    const { workflow } = await api<{ workflow: Workflow }>(page, 'workflow', { id, reveal: true })
+    const { localUrl, secret } = workflow.webhooks![0]!
+    const delivered = await fetch(localUrl, { method: 'POST', headers: { Authorization: `Bearer ${secret}` }, body: '{}' })
+    const { runId } = await delivered.json() as { runId: string }
+    expect([...(await callsOf(page, runId)).keys()].sort()).toEqual(['What is new?', 'output'])
+  })
+})
+
+test('a workflow a bot makes starts on the schedule it gave, which its approval card names', async () => {
+  await withBot(async (page, botId, name) => {
+    const daily = {
+      ...trigger('schedule'), fields: { trigger: 'schedule', timezone: 'UTC' },
+      schedule: { type: 'cron', expression: '0 9 * * *', timeZone: 'UTC' },
+    }
+    // A bot's tool asks only while its turn runs: this one's lasts until it is stopped.
+    await api(page, 'send', { botId, text: 'Tell me the news every morning.' })
+    await expect.poll(async () => (await api<{ bot: { status: string } }>(page, 'updateBot', { id: botId })).bot.status).toBe('working')
+    const allow = async () => {
+      await openPage(page, 'Bots')
+      await rosterRow(page, name).click()
+      const card = page.locator('.permission-card', { hasText: `Save workflow ${name}` })
+      // On the card as it comes, before any press: it is part of what the answer allows.
+      await expect(card).toContainText('Triggers: Every day at 09:00 · UTC')
+      await card.getByRole('button', { name: 'Allow once', exact: true }).click()
+    }
+    const saving = api(page, 'workflowCall', { botId, name: 'save_workflow', arguments: { title: name, script: newsScript(name, botId), triggers: [daily] } })
+    await Promise.all([saving, allow()])
+
+    await showWorkflow(page, name)
+    await expect.poll(() => linesShown(page)).toEqual(NEWS_LINES)
+    await expect(page.locator('.workflow-node.kind-trigger')).toContainText('Every day at 09:00 · UTC')
+  }, (page, name) => steerBot(page, name, 60))
+})

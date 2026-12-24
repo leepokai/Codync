@@ -62,6 +62,13 @@ fn modes(host: &Host, bot: &str, words: &str) -> Vec<String> {
         .collect()
 }
 
+/// What the sessions of `bot` were prompted with that holds `words`, oldest first.
+#[cfg(unix)]
+fn heard(host: &Host, bot: &str, words: &str) -> Vec<String> {
+    let prompts = host.log(bot, "prompts.jsonl");
+    prompts.iter().filter_map(|p| p["text"].as_str()).filter(|t| t.contains(words)).map(str::to_owned).collect()
+}
+
 async fn set(host: &Host, level: &str) {
     let view = host.call("setAccessRules", json!({"local": level})).await;
     let groups = view["accessRules"].as_array().expect("the rules");
@@ -204,8 +211,8 @@ async fn cut_in_a_held_turn(host: &Host, level: &str) -> String {
     let asker = task(host, &mika, "Asker", "working", |_| true).await;
     host.reply(&mika, "ADD Target|HOLD:target").await;
     let target = task(host, &mika, "Target", "working", |t| t["thread"].is_string()).await;
-    let tell = json!({"botId": asker["thread"], "name": "tell_thread",
-        "arguments": {"thread": target["id"], "text": "AWAIT:cut"}});
+    let tell = json!({"botId": asker["thread"], "name": "send_message",
+        "arguments": {"to": format!("thread:{}", target["id"].as_str().expect("target task id")), "text": "AWAIT:cut"}});
     host.call("chatCall", tell).await;
     release(host, &mika, "asker");
     wait("the held turn", async || {
@@ -277,4 +284,128 @@ async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart_or_crash() {
         let after = finish_cut_turn(&host, &mika, before.len()).await;
         assert_eq!(after.first().map(String::as_str), Some("default"), "shims {shims}, crash {crash}: {after:?}");
     }
+}
+
+#[cfg(unix)]
+fn side_row(host: &Host, kind: &str) -> Option<Value> {
+    use rusqlite::OptionalExtension;
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("open the test host database");
+    let sql = "SELECT json_extract(value, '$.side') FROM durable WHERE kind='actor'
+               AND json_extract(value, '$.side.delivery.' || ?1) IS NOT NULL";
+    let side: String = db.query_row(sql, [kind], |r| r.get(0)).optional().expect("read the side row")?;
+    Some(serde_json::from_str(&side).expect("a side row is JSON"))
+}
+
+#[cfg(unix)]
+async fn held_request() -> (Host, String, String, Value) {
+    let host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new("on"))]).await;
+    let (a, b) = (bot(&host, "Mika").await, bot(&host, "Bo").await);
+    set(&host, "ask").await;
+    host.reply(&a, &format!("MESSAGE {b}|HOLD:question AWAIT:sideanswer")).await;
+    let side = wait("the request in its shim", async || side_row(&host, "Request")).await;
+    assert_eq!(side["row"], "ask");
+    (host, a, b, side)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_crash_on_each_side_of_a_message_prompts_each_side_once() {
+    let (mut host, a, b, side) = held_request().await;
+    host.crash();
+    host.restart(|_| {}).await;
+    release(&host, &b, "question");
+    let answer = wait("the reply in its shim", async || side_row(&host, "Reply")).await;
+    assert_eq!(answer["group"], side["group"]);
+    assert_eq!(answer["row"], "ask");
+    host.crash();
+    host.restart(|_| {}).await;
+    release(&host, &a, "sideanswer");
+    wait("the sender finished reading the reply", async || {
+        let history = host.call("history", json!({"botId": side["group"]})).await;
+        history["entries"]
+            .as_array()?
+            .iter()
+            .any(|e| e["data"]["text"].as_str().is_some_and(|s| s.contains("Heard bot:")))
+            .then_some(())
+    })
+    .await;
+    for (bot, tag) in [(&a, "<bot_reply"), (&b, "<bot_request")] {
+        let prompts = host.log(bot, "prompts.jsonl");
+        assert_eq!(prompts.iter().filter(|p| p["text"].as_str().unwrap().contains(tag)).count(), 1);
+    }
+}
+
+/// A bot's chat asks another at Ask, and its side session only reads the answer: the chat gets it once, in its own words
+/// and framed at its level. So too when the host stops or crashes while the side reads: the turn goes on in its shim, or
+/// ends with the host and the answer comes by itself.
+#[cfg(unix)]
+#[tokio::test]
+async fn at_ask_a_chat_gets_once_the_answer_its_side_only_read() {
+    for (shims, down) in [("on", None), ("on", Some("stop")), ("on", Some("crash")), ("off", Some("stop"))] {
+        let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new(shims))]).await;
+        let (mika, bo) = (bot(&host, "Mika").await, bot(&host, "Bo").await);
+        set(&host, "ask").await;
+        host.reply(&mika, &format!("MESSAGE {bo}|AWAIT:sideanswer")).await;
+        wait("its side to read the answer", async || heard(&host, &mika, "<bot_reply").pop()).await;
+        let kept = if shims == "on" {
+            Some(wait("the turn in its shim", async || side_row(&host, "Reply")).await)
+        } else {
+            None
+        };
+        if down == Some("crash") {
+            host.crash();
+        }
+        if down.is_some() {
+            host.restart(|_| {}).await;
+        }
+        release(&host, &mika, "sideanswer");
+        if let Some(turn) = kept {
+            wait("its side to finish", async || {
+                let history = host.call("history", json!({"botId": turn["group"]})).await;
+                let finished = |e: &Value| e["data"]["text"] == "Heard bot: sideanswer";
+                history["entries"].as_array()?.iter().any(finished).then_some(())
+            })
+            .await;
+        }
+        wait("the answer", async || heard(&host, &mika, "<conclusion ").pop()).await;
+        // A second one would be a turn of the chat before this one's.
+        host.reply(&mika, "hello").await;
+        let answers = heard(&host, &mika, "<conclusion ");
+        assert_eq!(answers.len(), 1, "shims {shims}, {down:?}: {answers:?}");
+        for words in ["level=\"ask\"", "Bo replied to your send_message request", "Request done:"] {
+            assert!(answers[0].contains(words), "shims {shims}, {down:?}: {}", answers[0]);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_freer_rule_never_adopts_the_held_request() {
+    let (mut host, _, b, side) = held_request().await;
+    set(&host, "allow").await;
+    host.crash();
+    host.restart(|_| {}).await;
+    wait("the request failed closed", async || {
+        let history = host.call("history", json!({"botId": side["group"]})).await;
+        history["entries"].as_array()?.iter().any(|e| e["data"]["request"]["status"] == "failed").then_some(())
+    })
+    .await;
+    assert!(side_row(&host, "Request").is_none());
+    assert_eq!(host.log(&b, "prompts.jsonl").len(), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn stop_after_takeover_still_reaches_the_side_and_survives_another_crash() {
+    let (mut host, _, b, side) = held_request().await;
+    host.crash();
+    host.restart(|_| {}).await;
+    host.call("stop", json!({"botId": side["group"]})).await;
+    wait("stop removed the actor row", async || side_row(&host, "Request").is_none().then_some(())).await;
+    host.crash();
+    host.restart(|_| {}).await;
+    release(&host, &b, "question");
+    let history = host.call("history", json!({"botId": side["group"]})).await;
+    assert!(history["entries"].as_array().unwrap().iter().any(|e| e["data"]["request"]["status"] == "cancelled"));
+    assert_eq!(host.log(&b, "prompts.jsonl").len(), 1);
 }

@@ -1,11 +1,13 @@
 name: Repository lint
 
-# Rules no language linter reaches (tools/repo-lint.mjs), the Swift package pins Dependabot can't read
-# (tools/check-swift-pins.py), and the self-checks of the lint, the commit message check, the Claude Code guard hooks
+# Rules no language linter reaches (tools/repo-lint.mjs), the Swift package and tool pins Dependabot can't read
+# (tools/check-pins.py), and the self-checks of the lint, the commit message check, the Claude Code guard hooks
 # and issue-triage's text cleaning. Plain Node and Python, no install: a few seconds on every pull request, and on every
-# push to dev (the release merged back reaches it without a pull request).
+# push to dev (the release merged back reaches it without a pull request). `edited`: a line in the description answers the
+# lint's `manual-behind`. The whole job runs again then, and the newest run counts at the gate (READS_TEXT in tools/pr-gate.py).
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [dev]
 
@@ -23,21 +25,31 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit and the base it was made on: `docs-pages` and `manual-behind` compare with it.
+          fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: node tools/repo-lint.mjs
-      # Swift pins Dependabot can't read (apps/project.yml): a version that differs between places fails; a newer
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+      # Pins Dependabot can't read (the Swift packages in apps/project.yml, the command-line tools we download): a package's
+      # version that differs between places fails, and so does a package plugin reviewed at another commit; a newer
       # stable release, or GitHub being unreachable, is only a warning.
-      - name: Swift package pins
-        run: python3 tools/check-swift-pins.py
+      - name: Package and tool pins
+        run: python3 tools/check-pins.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - run: |
           node tools/repo-lint-test.mjs
+          node tools/docs-pages-test.mjs
+          node tools/user-docs-test.mjs
           node tools/commit-msg-test.mjs
           node tools/install-sh-test.mjs
+          node tools/phone-palette-test.mjs
           node tools/hooks/bash-guard-test.mjs
           node tools/hooks/edit-guard-test.mjs
           node tools/issue-triage-clean-test.mjs
+          node tools/prompt-caches-test.mjs
           python3 tools/security-scan-test.py
+          python3 tools/run-long-test.py

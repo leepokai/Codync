@@ -21,7 +21,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.codync.android.core.MEMORY_NOTE_CAP
 import com.codync.android.core.MemoryConflict
 import com.codync.android.core.MemoryVersion
@@ -98,7 +97,7 @@ internal sealed interface MemoryEdit {
                     row { PlainTextField(description, { description = it; failure = null }, Modifier.fillMaxWidth(), "Description", maxLines = 3) }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                 CardSection {
                     row {
                         if (loaded) PlainTextField(text, { text = it; failure = null },
@@ -130,7 +129,7 @@ internal sealed interface MemoryEdit {
             }
         }
         row {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                 SecondaryButton("Use theirs", Modifier.weight(1f), action = theirs)
                 PrimaryButton("Save mine", Modifier.weight(1f), action = mine)
             }
@@ -161,7 +160,7 @@ internal sealed interface MemoryEdit {
                             }
                         }
                     }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
                             Text("${memoryAuthor(version.author, version.authorBot, names)} · ${relativeDate(version.at)}", style = Type.body, color = Palette.text)
                             Text(version.content.orEmpty().trim(), style = Type.caption.copy(fontFamily = FontFamily.Monospace), color = Palette.secondary,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)

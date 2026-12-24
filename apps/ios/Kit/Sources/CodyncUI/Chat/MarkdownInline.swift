@@ -12,7 +12,8 @@ enum MarkdownInline {
         let canClose: Bool
     }
 
-    static func parse(_ source: String) -> AttributedString {
+    static func parse(_ text: String) -> AttributedString {
+        let source = MarkdownLinkReferences.escapingUnbalanced(text)
         guard source.contains("**") else {
             return (try? AttributedString(markdown: source, options: .init(
                 interpretedSyntax: .inlineOnlyPreservingWhitespace

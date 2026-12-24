@@ -17,7 +17,7 @@ class ThreadToldTest {
         assertEquals(listOf("From Cursor"), line("""{"level":"ask","held":"sometimes","mcp":{"label":"Cursor"}}"""))
         assertEquals(listOf("From thread Release note"), line("""{"from":"host","fromThread":{"taskId":"t7","title":"Release note"}}"""))
         assertEquals(listOf("From the chat"), line("""{"from":"host","relay":true}"""))
-        assertEquals(listOf("From another bot"), line("""{"from":"host","botReply":true}"""))
+        assertEquals(listOf("From another bot or thread"), line("""{"from":"host","botReply":true}"""))
         assertEquals(emptyList<String>(), line("""{"from":"host"}"""))
     }
 

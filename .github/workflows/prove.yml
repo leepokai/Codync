@@ -1,7 +1,7 @@
 name: Prove
 
 # A `fix:` pull request shows that its tests fail without its fix (tools/pr-prove.mjs,
-# docs/guides/test-stack.md#the-prove-check). pull_request with a read-only token and no secrets, so a fork's runs too.
+# docs/guides/test-stack/ci-jobs.md#the-prove-check). pull_request with a read-only token and no secrets, so a fork's runs too.
 # The script is the base's copy, so a pull request can't edit what judges it; one that edits this file or that script
 # is never counted as proven (tools/pr-gate.py). `edited`: the title and the `Prove: N/A` line decide the result.
 on:
@@ -75,7 +75,7 @@ jobs:
           packages: platform-tools
       - if: steps.plan.outputs.android == 'true'
         run: |
-          sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+          sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
           install -D .github/gradle/maven-central-mirror.init.gradle ~/.gradle/init.d/maven-central-mirror.init.gradle
       - id: run
         name: The tests, with and without the fix

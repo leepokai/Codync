@@ -1,6 +1,7 @@
 //! The lock around a sweep and a person's action, and the methods the API calls.
 
-use super::model::{Graph, StepStatus};
+use super::graph::Problem;
+use super::model::{Graph, StepStatus, default_graph};
 use super::outline::{self, EditMode};
 use super::run;
 use super::store::{self, Saved};
@@ -67,24 +68,12 @@ impl Workflows {
         owner: Option<&str>,
     ) -> Result<Value> {
         let _gate = self.gate.locked();
-        let graph = match (triggers, graph) {
-            (Some(triggers), Some(mut graph)) => {
-                let kept: Vec<_> = triggers
-                    .nodes
-                    .into_iter()
-                    .filter(|n| n.kind == crate::workflows::model::NodeKind::Trigger)
-                    .collect();
-                if !kept.is_empty() {
-                    graph.nodes.retain(|n| n.kind != crate::workflows::model::NodeKind::Trigger);
-                    for (index, node) in kept.into_iter().enumerate() {
-                        graph.nodes.insert(index, node);
-                    }
-                }
-                Some(graph)
-            }
-            (_, graph) => graph,
-        };
-        let id = store::create(&hub.store, title, graph, script, owner)?;
+        let mut graph = graph.unwrap_or_else(default_graph);
+        if let Some(triggers) = triggers {
+            graph.set_triggers(triggers.nodes);
+        }
+        let id = store::create(&hub.store, title, Some(graph), script, owner)
+            .inspect_err(|error| count_refusal(hub, script, error))?;
         self.changed();
         emit(hub, "graph", &id, &json!({}));
         detail(hub, &id, false)
@@ -96,7 +85,7 @@ impl Workflows {
             Saved::Conflict => {
                 Ok(json!({"ok": false, "conflict": true, "workflow": detail(hub, id, false)?["workflow"]}))
             }
-            Saved::Ok { revision } => {
+            Saved::Ok { revision, .. } => {
                 self.changed();
                 emit(hub, "graph", id, &json!({}));
                 let workflow = detail(hub, id, false)?["workflow"].clone();
@@ -118,11 +107,15 @@ impl Workflows {
         triggers: Option<&Graph>,
     ) -> Result<Value> {
         let _gate = self.gate.locked();
-        match store::save_script(&hub.store, id, base, script, triggers)? {
+        let saved = store::save_script(&hub.store, id, base, script, triggers);
+        match saved.inspect_err(|error| count_refusal(hub, script, error))? {
             Saved::Conflict => {
                 Ok(json!({"ok": false, "conflict": true, "workflow": detail(hub, id, false)?["workflow"]}))
             }
-            Saved::Ok { revision } => {
+            Saved::Ok { revision, left } => {
+                if let Some(problem) = left {
+                    count_problem(hub, problem);
+                }
                 self.changed();
                 emit(hub, "graph", id, &json!({}));
                 Ok(json!({"ok": true, "revision": revision, "workflow": detail(hub, id, false)?["workflow"]}))
@@ -450,9 +443,25 @@ fn summary(hub: &Hub, id: &str) -> Result<Value> {
     Ok(summary)
 }
 
+/// Counts a script the host didn't take, by the kind of its problem only.
+pub(super) fn count_refusal(hub: &Hub, script: Option<&str>, error: &anyhow::Error) {
+    if script.is_some() {
+        count_problem(hub, error.downcast_ref::<Problem>().map_or("other", |problem| problem.kind));
+    }
+}
+
+fn count_problem(hub: &Hub, problem: &'static str) {
+    let props = serde_json::Map::from_iter([("problem".to_owned(), problem.into())]);
+    crate::analytics::capture(hub, crate::analytics::Event::WorkflowScriptSaveFailed, props);
+}
+
 fn detail(hub: &Hub, id: &str, reveal: bool) -> Result<Value> {
     let Some((mut summary, graph)) = store::load(&hub.store, id)? else { bail!("This workflow was deleted") };
     let mode = outline::edit_mode(&graph, summary["source"].as_str().unwrap_or("graph"));
+    if mode != EditMode::Script {
+        let [title, stored] = ["title", "script"].map(|key| summary[key].as_str().unwrap_or(""));
+        summary["script"] = json!(super::script::current(title, &graph, stored));
+    }
     summary["graph"] = serde_json::to_value(&graph)?;
     summary["editMode"] = json!(match mode {
         EditMode::Outline => "outline",
@@ -500,5 +509,123 @@ pub fn clear_bot(hub: &Hub, bot: &str) {
         for id in ids {
             emit(hub, "graph", &id, &json!({}));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::script::tests::{body, canvas};
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn a_script_save_that_is_refused_or_leaves_the_canvas_is_counted_without_its_words() {
+        let sent = crate::analytics::tests::queued(|hub| {
+            let shown = r#"await output({ target: "notify", text: p });"#;
+            let with_condition = body(&format!(r#"const p = "secret"; if (match(p, "secret")) {{ {shown} }}"#));
+            let without = body(&format!(r#"const p = "secret"; {shown}"#));
+            let dynamic = body(&format!(r#"const p = "secret"; if (p.length > 3) {{ {shown} }}"#));
+            let too_long = body(&format!(r#"const p = "{}"; {shown}"#, "secret".repeat(5_000)));
+
+            let made = hub.workflows.create(hub, "secret", None, Some(&with_condition), None, None).unwrap();
+            let id = made["workflow"]["id"].as_str().unwrap();
+            let save = |base, script: &str| hub.workflows.save_script(hub, id, base, Some(script), None);
+            assert!(hub.workflows.create(hub, "secret", None, Some(&too_long), None, None).is_err());
+            assert!(save(1, "secret").is_err());
+            assert!(save(1, &body("secret();")).is_err());
+            save(1, &dynamic).unwrap();
+            // Off the canvas already: there is nothing more to lose.
+            save(2, &format!("{dynamic}\n")).unwrap();
+            save(3, &without).unwrap();
+            save(4, &dynamic).unwrap();
+        });
+        let failed = sent.iter().filter(|e| e["event"] == "workflow_script_save_failed");
+        let problems: Vec<_> = failed.map(|e| e["properties"]["problem"].as_str().unwrap_or("")).collect();
+        assert_eq!(problems, ["limit", "other", "unavailable", "condition_left_canvas", "left_canvas"]);
+        assert!(!format!("{sent:?}").contains("secret"), "{sent:?}");
+    }
+
+    #[test]
+    fn a_canvas_stored_with_a_script_that_said_less_keeps_everything_through_a_script_save() {
+        crate::analytics::tests::queued(|hub| {
+            let bot = json!({"id": "a", "name": "A", "backend": "claude", "cwd": "/tmp"});
+            hub.store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
+            // Each canvas with the statements 2.64 wrote for it.
+            for (written, stored) in [
+                (
+                    "t>c c.yes>p p>o c.no>o",
+                    r#"  // @node c
+  let step1;
+  if (args.input.includes("ship")) {
+  // @node p
+  await approval("Ship?")
+  } else {
+  }
+  // @node o
+  await output({ target: "notify", text: "" })"#,
+                ),
+                (
+                    "t>c c.yes>d d.yes>o",
+                    r#"  // @node o
+  await output({ target: "notify", text: "" })"#,
+                ),
+                (
+                    "t>a m>a a>p p>o",
+                    r#"  // @node m
+  const step1 = "Be brief."
+  // @node a
+  const step2 = await agent("a", "Input 1:\n" + args.input + "\n\n" + "Input 2:\n" + step1, { label: "Do it." })
+  // @node p
+  await approval("Ship?")
+  // @node o
+  await output({ target: "notify", text: "" })"#,
+                ),
+            ] {
+                let drawn = canvas(written);
+                let id = stored_with(hub, &drawn, stored);
+                let edited = format!("{}\n", shown(hub, &id));
+                let saved = hub.workflows.save_script(hub, &id, 1, Some(&edited), None).unwrap();
+                let saved: Graph = serde_json::from_value(saved["workflow"]["graph"].clone()).unwrap();
+                assert_eq!(parts(&saved), parts(&drawn), "{edited}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_script_someone_wrote_is_shown_as_they_wrote_it() {
+        crate::analytics::tests::queued(|hub| {
+            for (written, own) in [
+                // 2.64 gave the output the prompt twice.
+                (
+                    "m>c c.yes>o m>o",
+                    r#"const p = "Be brief."; if (match(p, "ship")) { await output({ target: "notify", text: p }); }"#,
+                ),
+                // 2.64 left the returned call off the canvas.
+                ("m>o", r#"const p = "Be brief."; await output({ target: "notify", text: p }); return agent("a", p);"#),
+            ] {
+                let id = stored_with(hub, &canvas(written), own);
+                assert_eq!(shown(hub, &id), body(own));
+            }
+        });
+    }
+
+    /// Every step with its settings, and every line.
+    fn parts(graph: &Graph) -> BTreeSet<String> {
+        let steps = graph.nodes.iter().map(|node| format!("{}: {}", node.id, json!(node.fields)));
+        steps.chain(graph.edges.iter().map(|edge| edge.id.clone())).collect()
+    }
+
+    /// A workflow with this canvas whose stored script runs `statements`.
+    fn stored_with(hub: &Hub, graph: &Graph, statements: &str) -> String {
+        let made = hub.workflows.create(hub, "N", Some(graph.clone()), None, None, None).unwrap();
+        let id = made["workflow"]["id"].as_str().unwrap().to_owned();
+        let script = body(statements);
+        let update = "UPDATE workflows SET script_text = ?2 WHERE id = ?1";
+        hub.store.with_immediate(|tx| Ok(tx.execute(update, [&id, &script])?)).unwrap();
+        id
+    }
+
+    fn shown(hub: &Hub, id: &str) -> String {
+        hub.workflows.workflow(hub, id, false).unwrap()["workflow"]["script"].as_str().unwrap().to_owned()
     }
 }

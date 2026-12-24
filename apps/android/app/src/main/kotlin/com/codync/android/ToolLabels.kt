@@ -1,24 +1,21 @@
 package com.codync.android
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.Palette
+import com.codync.android.design.Radius
+import com.codync.android.design.Space
 import com.codync.android.design.Symbol
 import com.codync.android.design.Type
 import com.codync.android.design.monospaced
-import com.kyant.shapes.RoundedRectangle
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -56,10 +53,11 @@ internal val JsonObject.remoteComputer: String?
         return (input["computer"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
     }
 
-/** The call's arguments as name and value rows (secrets already hidden by the host), or null when it kept none. */
+/** The call's arguments as name and value rows (secrets already hidden by the host), or null when it kept none: an
+ *  approval card's whole `arguments` (host 2.65.0+), else `input`. */
 internal val JsonObject.toolParams: List<Pair<String, String>>?
     get() {
-        val input = this["input"] as? JsonObject ?: return null
+        val input = (this["arguments"] ?: this["input"]) as? JsonObject ?: return null
         return input.map { (k, v) -> k to ((v as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: v.toString()) }.ifEmpty { null }
     }
 
@@ -73,13 +71,12 @@ internal val JsonObject.toolParams: List<Pair<String, String>>?
 
 /** A call's arguments in a well: each name, then its value, in the literal machine-text style. */
 @Composable internal fun ParamRows(params: List<Pair<String, String>>) {
-    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(10.dp)).background(Palette.field).padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        for ((name, value) in params) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    WholeBox(Palette.field) { Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        for ((name, value) in params) Row(horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
             Text(name, Modifier.widthIn(max = 120.dp), style = Type.caption.monospaced, color = Palette.tertiary, maxLines = 1)
-            Text(value, style = Type.caption.monospaced, color = Palette.secondary, maxLines = 6)
+            Text(value, style = Type.caption.monospaced, color = Palette.secondary)
         }
-    }
+    } }
 }
 
 /** A remote tool's computer beside its name ([remoteComputer]): `vps`, in the tertiary ink. */

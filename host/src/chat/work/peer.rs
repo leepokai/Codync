@@ -10,6 +10,7 @@
 //! message carries its sender's level (`super::level`), which holds the side session that answers it
 //! (`docs/plans/trust-domains.md`).
 
+use super::external::StartedBy;
 use super::level as msg_level;
 use super::tasks::{self, Kind, Status, Task};
 use super::tell;
@@ -19,7 +20,7 @@ use crate::access::{self, Level};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
-use crate::store::BotConfig;
+use crate::store::{BotConfig, Store};
 use anyhow::{Result, anyhow};
 use codync_network::Access;
 use serde_json::{Value, json};
@@ -68,28 +69,51 @@ fn mine<'a>(owner: &BotConfig, tasks: &'a [Task], me: &str) -> Result<&'a Task> 
 /// Whether `viewer` (a thread's task) may see `other`'s title in `work_status` or an overlap notice:
 /// this computer's threads see every title; an app's thread sees its own app's titles and, with `allThreads`,
 /// this computer's threads' titles, never another app's title.
-pub(super) fn sees_title(hub: &Hub, viewer: &Task, other: &Task) -> bool {
+pub(super) fn sees_title(store: &Store, viewer: &Task, other: &Task) -> bool {
     let Some(by) = viewer.started_by.as_ref() else { return true };
-    if msg_level::same_domain(Some(by), other.started_by.as_ref()) {
+    if msg_level::same_domain(store, Some(by), other.started_by.as_ref()) {
         return true;
     }
-    other.started_by.is_none() && msg_level::has_all_threads(hub, by)
+    other.started_by.is_none() && msg_level::has_all_threads(store, by)
 }
 
 /// How thread `viewer` may name its sibling thread `other` ([`visible_title`]); none unless both are threads of one
-/// bot's box working on a task.
-pub fn seen_title(hub: &Hub, viewer: &BotConfig, other: &BotConfig) -> Option<String> {
+/// bot's box, including tasks that have ended.
+pub fn seen_title(store: &Store, viewer: &BotConfig, other: &BotConfig) -> Option<String> {
+    seen(store, viewer, other).map(|(title, _)| title)
+}
+
+/// [`seen_title`], and whether it stands in for a title `viewer` may not see. A thread whose task can't be read counts
+/// as hidden.
+fn seen(store: &Store, viewer: &BotConfig, other: &BotConfig) -> Option<(String, bool)> {
     let (true, true) = (viewer.in_box(), other.in_box()) else { return None };
-    let tasks = tasks::load(&hub.store, viewer.owner());
-    let (mine, theirs) = (tasks::of_thread(&tasks, &viewer.id)?, tasks::of_thread(&tasks, &other.id)?);
-    Some(visible_title(hub, mine, theirs))
+    let (Some(mine), Some(theirs)) = (super::shown_task(store, viewer), super::shown_task(store, other)) else {
+        return Some(("Thread".into(), true));
+    };
+    Some((visible_title(store, &mine, &theirs), !sees_title(store, &mine, &theirs)))
+}
+
+/// `from`, the thread `author` a message of `conversation` names ([`FROM`]), as the clients may show it: where the
+/// thread it talks with may not see its title, the stand-in marked `titleHidden`, as the conversation's names have it.
+pub fn hide_title(store: &Store, conversation: &BotConfig, author: &str, from: &mut Value) {
+    let other = conversation.members.iter().find(|m| *m != author);
+    // A bot sees its own threads' titles: nothing to look up for work it handed out.
+    let Some(other) = other.filter(|m| from["botId"] != m.as_str()) else { return };
+    let thread = |id: &str| super::thread_reply::author_thread(store, id);
+    if let (Some(viewer), Some(cfg)) = (thread(other), thread(author))
+        && let Some((title, true)) = seen(store, &viewer, &cfg)
+    {
+        from["title"] = title.into();
+        from["titleHidden"] = true.into();
+    }
 }
 
 /// Whether `viewer` sees `other` in `work_status`: this computer's threads see every working thread; an app's
 /// thread sees its own app's threads, and others only when the app has `allThreads`.
 fn lists(hub: &Hub, viewer: &Task, other: &Task) -> bool {
     let Some(by) = viewer.started_by.as_ref() else { return true };
-    msg_level::same_domain(Some(by), other.started_by.as_ref()) || msg_level::has_all_threads(hub, by)
+    msg_level::same_domain(&hub.store, Some(by), other.started_by.as_ref())
+        || msg_level::has_all_threads(&hub.store, by)
 }
 
 fn status(hub: &Hub, me: &BotConfig) -> Result<Value> {
@@ -105,7 +129,7 @@ fn status(hub: &Hub, me: &BotConfig) -> Result<Value> {
                 && lists(hub, mine, t)
         })
         .map(|t| {
-            if !sees_title(hub, mine, t)
+            if !sees_title(&hub.store, mine, t)
                 && let Some(app) = t.started_by.as_ref()
             {
                 return format!("{} · {}", t.id, app.label);
@@ -183,9 +207,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<String> {
 /// it left unanswered as it ended didn't hold this one yet, which goes unanswered now.
 fn hand_over(hub: &Arc<Hub>, owner: &BotConfig, me: &BotConfig, text: &str, checked: &Checked) -> Result<()> {
     crate::chat::team::tell_thread(hub, owner, me, &checked.to, team_told(text, checked))?;
-    if !tasks::thread_works(&hub.store, &owner.id, &checked.to.id) {
-        super::told_over(hub, &checked.to.id, None);
-    }
+    ended_meanwhile(hub, owner, &checked.to);
     Ok(())
 }
 
@@ -249,7 +271,7 @@ fn check(hub: &Hub, owner: &BotConfig, me: &BotConfig, tasks: &mut [Task], id: &
         return Err(refused("cant_hold", why));
     }
     let lead = lead(&from, exchange, text, held);
-    let name = visible_title(hub, sender, target);
+    let name = visible_title(&hub.store, sender, target);
     msg_level::record_cross_domain(hub, sender_by.as_ref(), target_by.as_ref(), "tell", Level::of(level), "sent");
     Ok(Checked { to, level, lead, name })
 }
@@ -261,8 +283,8 @@ struct Reach<'a> {
 }
 
 /// How `target` is named to `viewer`: its title when `viewer` may see it (`sees_title`), else its app's name or id.
-fn visible_title(hub: &Hub, viewer: &Task, target: &Task) -> String {
-    if sees_title(hub, viewer, target) {
+fn visible_title(store: &Store, viewer: &Task, target: &Task) -> String {
+    if sees_title(store, viewer, target) {
         target.title.clone()
     } else if let Some(by) = &target.started_by {
         format!("{} thread {}", by.label, target.id)
@@ -274,8 +296,8 @@ fn visible_title(hub: &Hub, viewer: &Task, target: &Task) -> String {
 /// How `viewer`'s thread and the clients are told which thread `other` is ([`FROM`]): its title, or where `viewer` may
 /// not see it, a stand-in marked `titleHidden`; and the outside app that started it.
 fn named(hub: &Hub, viewer: &Task, other: &Task) -> Value {
-    let mut from = json!({"taskId": other.id, "title": visible_title(hub, viewer, other)});
-    if !sees_title(hub, viewer, other) {
+    let mut from = json!({"taskId": other.id, "title": visible_title(&hub.store, viewer, other)});
+    if !sees_title(&hub.store, viewer, other) {
         from["titleHidden"] = true.into();
     }
     if let Some(by) = &other.started_by {
@@ -285,13 +307,17 @@ fn named(hub: &Hub, viewer: &Task, other: &Task) -> Value {
 }
 
 /// How a message names the outside app that started the thread it is from.
-pub(super) fn app(by: &super::external::StartedBy) -> Value {
+pub(super) fn app(by: &StartedBy) -> Value {
     json!({"label": by.label, "client": by.client, "from": by.from})
 }
 
 /// How `target` is quoted in a refusal message to `viewer`: `"<title>"` when visible, else `thread <id>`.
 fn visible_label(hub: &Hub, viewer: &Task, target: &Task) -> String {
-    if sees_title(hub, viewer, target) { format!("\"{}\"", target.title) } else { format!("thread {}", target.id) }
+    if sees_title(&hub.store, viewer, target) {
+        format!("\"{}\"", target.title)
+    } else {
+        format!("thread {}", target.id)
+    }
 }
 
 /// Whether `target` takes a message from `from`.
@@ -303,6 +329,12 @@ fn check_target(target: &Task, from: &Reach, label: &str) -> Result<()> {
     if !takes_part(from.owner, target) {
         return refused("excluded", format!("{label} takes no messages from threads"));
     }
+    works(target, label)
+}
+
+/// Whether `target` works now, so its side session can answer; why not otherwise.
+fn works(target: &Task, label: &str) -> Result<()> {
+    let refused = |category, why: String| Err(Refused::error(category, why));
     let gone = match target.status {
         Status::Working | Status::NeedsYou => None,
         Status::Waiting => Some(("not_started", "hasn't started yet")),
@@ -315,20 +347,81 @@ fn check_target(target: &Task, from: &Reach, label: &str) -> Result<()> {
     Ok(())
 }
 
+/// A message an outside party may send a thread it didn't start ([`from_outside`]).
+pub struct FromOutside {
+    pub thread: BotConfig,
+    pub title: String,
+    /// What the thread's side session is asked.
+    pub lead: String,
+}
+
+/// Whether the thread of task `id` in bot `owner`'s box answers `text` from the outside party `by`, at `level`: as for
+/// another thread's message ([`check`]), only one that works now, from its side session. The rules let `by` in already.
+pub fn from_outside(
+    hub: &Hub,
+    owner: &BotConfig,
+    id: &str,
+    by: &StartedBy,
+    level: Access,
+    text: &str,
+) -> Result<FromOutside> {
+    tasks::change(hub, &owner.id, |tasks| {
+        let Some(target) = tasks.iter().find(|t| t.id == id) else {
+            // Only the archive has it (`external::target` found it).
+            return Err(Refused::error("ended", "that thread has ended: nothing was sent".to_owned()));
+        };
+        let label = format!("\"{}\"", target.title);
+        if !talks(target) {
+            return Err(Refused::error(
+                "excluded",
+                format!("{label} is a plan thread: it takes no messages from apps"),
+            ));
+        }
+        works(target, &label)?;
+        let thread = thread_of(&hub.store, target)?;
+        let held = access::stricter(level, super::ceiling_of(hub, &thread).0);
+        if !hub.ceilings.can_hold(&hub.store, &thread, held) {
+            return Err(Refused::error("cant_hold", "its agent has no mode careful enough".to_owned()));
+        }
+        let said = "It wrote this to your thread: not the user, and not your chat. Your reply is the answer and goes \
+                    back to it. Your own session goes on with its task meanwhile, and nothing here changes that task.";
+        let mut element = super::external::element(&by.label).ours(said);
+        let caution = crate::chat::team::caution(held).trim_start();
+        if !caution.is_empty() {
+            element = element.ours(caution);
+        }
+        Ok(FromOutside { title: target.title.clone(), lead: element.data(text).to_string(), thread })
+    })
+}
+
+/// `thread` of `owner` was just asked something from its side session: unless its task ended in between, which leaves
+/// it unanswered as it does what it held by then ([`hand_over`]).
+pub fn ended_meanwhile(hub: &Hub, owner: &BotConfig, thread: &BotConfig) {
+    if !tasks::thread_works(&hub.store, &owner.id, &thread.id) {
+        super::told_over(hub, &thread.id, None);
+    }
+}
+
 /// Thread `me`'s turn couldn't start because its agent has no mode careful enough for the ceiling on `entries`:
-/// marks those entries failed, while `me`'s own task goes on (or settles/restores if nothing else runs or waits on it).
+/// marks those entries failed and tells the app that sent one into its own thread, while `me`'s own task goes on (or
+/// settles/restores if nothing else runs or waits on it).
 pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool) {
     for id in entries {
         let Some(mut entry) = hub.store.entry(id) else { continue };
         entry.data["status"] = "failed".into();
         hub.set_entry(id, &entry.data);
     }
+    super::exchange::not_held(hub, me, entries);
     if idle {
         // That message was never handled: the turn that asks for the report isn't held to it.
         hub.ceilings.hold(&me.id, crate::chat::team::Hold::FREE);
         let restored = tasks::change(hub, me.owner(), |tasks| {
             let Some(task) = tasks::of_thread_mut(tasks, &me.id) else { return Ok(false) };
             if task.source == super::Source::User {
+                // One still on its way here has its turn to come, whose end is the task's.
+                if super::thread::unheard(&hub.store, &me.id) {
+                    return Ok(true);
+                }
                 task.status = Status::Done;
                 task.ended_at = Some(crate::store::now_ms());
                 return Ok(true);
@@ -345,8 +438,8 @@ pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool)
 /// thread may see it), carried at `level`, after Codync's word of a conflict between them (`exchange`).
 fn lead(from: &Value, exchange: Option<overlap::Exchange>, text: &str, level: Access) -> String {
     let id = from["taskId"].as_str().unwrap_or_default();
-    let answer = " Your reply is the answer: it goes back to that thread as a message, and it waits for it. Answer \
-                  from what you know of your own work; your own session goes on with its task meanwhile.";
+    let answer = " Your reply is the answer: it goes back to that thread as a message, and it waits for it. Your \
+                  own session goes on with its task meanwhile.";
     let then = match exchange {
         Some(overlap::Exchange::Opened) => format!(
             " Codync found a conflict between your changes and its, and told that thread. If this is about it, agree, \
@@ -686,15 +779,17 @@ mod tests {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         hub.ceilings.hold("thread-e", crate::chat::team::Hold::thread(Access::Ask, Access::Allow));
         hub.team.start_turn("thread-e", 0);
+        hub.set_runtime("thread-e", |r| r.status = crate::hub::BotStatus::Working);
         let call = |bot: &str, name: &str, arguments: Value| {
             let b = json!({"botId": bot, "name": name, "arguments": arguments});
             crate::api::dispatch(&hub, &crate::api::devices::Caller::Local, "chatCall", b)
         };
         call("thread-e", STATUS, json!({})).await.expect("its siblings listed");
-        let sent = call("thread-e", TELL, json!({"thread": "a", "text": "hi"})).await.expect_err("no actor here");
+        let sent =
+            call("thread-e", "send_message", json!({"to": "thread:a", "text": "hi"})).await.expect_err("no actor here");
         assert!(sent.to_string().contains("isn't running"), "it got past the ceiling: {sent:#}");
         hub.ceilings.set("b1", Access::Ask);
-        let chat = call("b1", TELL, json!({"thread": "a", "text": "hi"})).await.expect_err("held");
+        let chat = call("b1", "send_message", json!({"to": "thread:a", "text": "hi"})).await.expect_err("held");
         assert!(chat.downcast_ref::<Refused>().is_none(), "{chat:#}");
     }
 
@@ -743,6 +838,7 @@ mod tests {
 
     #[tokio::test]
     async fn refusals_and_delivered_messages_redact_hidden_thread_titles() {
+        use crate::chat::team::conversation;
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         // Add an ended local thread (`z`) and another app's working thread (`y`).
         let mut tasks = tasks::load(&hub.store, "b1");
@@ -774,8 +870,35 @@ mod tests {
         assert_eq!(sent.name, "Linear thread y", "nor the told one's to the teller");
         // Their conversation is named as each may see the other.
         let (e, y) = (config(&hub, "thread-e"), config(&hub, "thread-y"));
-        assert_eq!(seen_title(&hub, &y, &e).as_deref(), Some("App thread e"));
-        assert_eq!(seen_title(&hub, &e, &y).as_deref(), Some("Linear thread y"));
-        assert_eq!(seen_title(&hub, &e, &config(&hub, "thread-1")).as_deref(), Some("OAuth"), "allThreads");
+        assert_eq!(seen_title(&hub.store, &y, &e).as_deref(), Some("App thread e"));
+        assert_eq!(seen_title(&hub.store, &e, &y).as_deref(), Some("Linear thread y"));
+        assert_eq!(seen_title(&hub.store, &e, &config(&hub, "thread-1")).as_deref(), Some("OAuth"), "allThreads");
+
+        // The page of their conversation names each side the same way: nothing of a title the other may not see.
+        let talk = BotConfig { members: vec!["thread-e".into(), "thread-y".into()], ..bot("talk", "x", "/tmp") };
+        let shown = |author: &str, task: &str, title: &str| {
+            let mut from = json!({"taskId": task, "title": title, "botId": "b1"});
+            hide_title(&hub.store, &talk, author, &mut from);
+            from
+        };
+        let roadmap = shown("thread-y", "y", "Secret roadmap");
+        assert_eq!((&roadmap["title"], &roadmap["titleHidden"]), (&json!("Linear thread y"), &json!(true)));
+        // Still so once its task is archived.
+        let mut tasks = tasks::load(&hub.store, "b1");
+        let at = tasks.iter().position(|t| t.id == "y").expect("task");
+        let gone = tasks.remove(at);
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!(tasks).to_string()).expect("saved");
+        let row = ("y".to_owned(), Some("thread-y".to_owned()), 5, json!(gone).to_string());
+        hub.store.archive_tasks("b1", &[row]).expect("archived");
+        assert_eq!(shown("thread-y", "y", "Secret roadmap")["titleHidden"], true);
+
+        // Nor does anything else about the conversation carry it: its sides, what it is called about, a card of it.
+        let about = Some(crate::store::Conversation { origin: Some("y".into()), ..Default::default() });
+        let talk = BotConfig { conversation: about, kind: crate::store::BotKind::Group, ..talk };
+        hub.store.save_bot(&talk).expect("saved");
+        let page = conversation::wire(&hub, &talk);
+        assert_eq!(page["counterparts"]["thread-e"], "Linear thread y", "{page}");
+        assert!(!page.to_string().contains("Secret roadmap"), "{page}");
+        assert_eq!(conversation::named_side(&hub.store, "talk", "thread-y").as_deref(), Some("Linear thread y"));
     }
 }

@@ -4,6 +4,7 @@ use super::{Event, capture};
 use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::acp::UnmatchedApproval;
 use codync_agent::pi::ToolsMissing;
 use codync_agent::registry::{FirstDownload, Installed, Launch};
 use serde::Serialize;
@@ -64,14 +65,6 @@ pub enum TurboTurn {
     Active,
     /// The bot requested Turbo, but the turn started without the flag (ceiling downgrade) or failed to start.
     Requested,
-}
-
-/// Outcome of an Antigravity Turbo launch or pre-turn enforcement check (`turbo_launch`).
-#[derive(Clone, Copy)]
-pub enum TurboLaunch<'a> {
-    Started,
-    Failed(&'a anyhow::Error),
-    Refused(&'static str),
 }
 
 /// A turn that ended, as its actor knows it (`turn_finished`).
@@ -195,24 +188,6 @@ pub fn cache_warming_applied(hub: &Hub, p: &Value) {
     capture(hub, Event::CacheWarmingApplied, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `turbo_launch`: whether an Antigravity Turbo launch started after handshake, failed to start, or was refused
-/// before sending a prompt; never paths or raw errors.
-pub fn turbo_launch(hub: &Hub, outcome: TurboLaunch<'_>) {
-    let mut p = json!({"agent": "antigravity"});
-    match outcome {
-        TurboLaunch::Started => p["outcome"] = "started".into(),
-        TurboLaunch::Failed(error) => {
-            p["outcome"] = "failed".into();
-            p["error"] = failure_kind(error).0.into();
-        }
-        TurboLaunch::Refused(reason) => {
-            p["outcome"] = "refused".into();
-            p["reason"] = reason.into();
-        }
-    }
-    capture(hub, Event::TurboLaunch, p.as_object().cloned().unwrap_or_default());
-}
-
 /// A turn that failed only because the agent isn't installed or signed in on this computer is
 /// `needs_setup`, not `failed`: the user has a step to take, nothing broke.
 fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
@@ -223,6 +198,35 @@ fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
         TurnOutcome::Failed => "failed",
         TurnOutcome::Incomplete => "incomplete",
     }
+}
+
+/// `approval_cut`: a request was too big for its approval card to hold, so the card says how much it leaves out. Never
+/// which tool, nor how big.
+pub fn approval_cut(hub: &Hub, agent: &str) {
+    capture(hub, Event::ApprovalCut, obj(json!({"agent": agent})));
+}
+
+/// `approval_unmatched`: an approval card stands alone, away from the tool call it is about, and why. Never which tool.
+pub fn approval_unmatched(hub: &Hub, agent: &str, why: UnmatchedApproval) {
+    capture(hub, Event::ApprovalUnmatched, obj(json!({"agent": agent, "reason": why.as_str()})));
+}
+
+/// When the host ended the calls of a subagent that its agent never ends itself (Devin).
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepsClosed {
+    /// As the agent said their subagent ended.
+    WithSubagent,
+    /// As they came, after that.
+    Late,
+    /// Only with the turn, their subagent's end never heard: their spinners ran until then, the bug (#867).
+    WithTurn,
+}
+
+/// `subagent_steps_closed`: how many calls of a subagent the host ended because its agent left them open, and when.
+/// Never what they are.
+pub fn subagent_steps_closed(hub: &Hub, agent: &str, when: StepsClosed, steps: usize) {
+    capture(hub, Event::SubagentStepsClosed, obj(json!({"agent": agent, "when": when, "steps": steps})));
 }
 
 /// `stop_forced`: the agent of a turn the user stopped ignored the cancel until the host stopped its process.
@@ -439,6 +443,8 @@ pub enum Carried {
     Rewind,
     /// A new session Codync rebased the chat into, its agent having no compact command: the conversation so far.
     Rebase,
+    /// A new session of a thread or group chat that couldn't begin as a fork: its home's chat so far.
+    Chat,
 }
 
 /// `handoff_carried`: `agent` took over a bot's chat and was told `bytes` of it first (never the text).
@@ -463,6 +469,12 @@ pub enum Retired {
     /// The agent dropped Codync's MCP servers from a live session (OpenCode 2.x after an idle while, #508), so it
     /// started again and reopened the session with them.
     ServersLost,
+    /// Kept running since an earlier turn, the agent refused a new session with an internal error of no category (its
+    /// files gone from under it): it starts again once, where before 2.65.0 every message failed until it stopped.
+    SessionRefused,
+    /// It refused a message as busy though no turn of it ran (Kimi Code after an early Stop), and would have refused
+    /// every one after it: it starts again once and the message goes out to it.
+    PromptRefused,
     /// A sandboxed plan thread's turn ended where its settings can only be put back afterwards (Landlock): the next turn
     /// starts a new process, whose sandbox takes them as they are then.
     SandboxTurnEnded,
@@ -511,13 +523,39 @@ pub enum IdleHold {
     Shell,
     /// Any other program.
     Other,
+    /// What it reports running inside its own process (a workflow, a subagent). In a bot's own chat its idle stop ended
+    /// those before 2.65.0.
+    Reported,
     /// The processes couldn't be listed, or ended before they were looked at.
     Unsure,
 }
 
-/// `agent_idle_held`: a bot's idle `agent` kept running, with its sessions, for what it runs detached.
+/// `agent_idle_held`: a bot's idle `agent` kept running, with its sessions, for what it runs detached or reports.
 pub fn agent_idle_held(hub: &Hub, agent: &str, what: IdleHold) {
     capture(hub, Event::AgentIdleHeld, obj(json!({"agent": agent, "what": what})));
+}
+
+/// Why a bot's session started without one of its projects (`project_folder_withheld`'s `reason`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectWithheld {
+    /// The agent takes no folders besides its own (`additionalDirectories`): one that holds to its workspace refuses
+    /// the project's files, the bug of #803.
+    Unsupported,
+    /// A project isn't a folder on this computer (moved or deleted).
+    Missing,
+    /// The agent takes the agent settings of every folder it is given, and the user hasn't turned the project's on.
+    SettingsOff,
+}
+
+/// `project_folder_withheld`: a bot's `agent` session started without one of the bot's projects, and why.
+pub fn project_folder_withheld(hub: &Hub, agent: &str, reason: ProjectWithheld) {
+    capture(hub, Event::ProjectFolderWithheld, obj(json!({"agent": agent, "reason": reason})));
+}
+
+/// `parting_pass_cut`: a bot's reply on `agent` ended in a pass after saying something, which was cut from it.
+pub fn parting_pass_cut(hub: &Hub, agent: &str) {
+    capture(hub, Event::PartingPassCut, obj(json!({"agent": agent})));
 }
 
 /// How a session that may begin as a fork of another began: a fork, or new and why.
@@ -525,14 +563,26 @@ pub fn agent_idle_held(hub: &Hub, agent: &str, what: IdleHold) {
 #[serde(rename_all = "snake_case")]
 pub enum SessionStart {
     Fork,
-    /// The agent can't fork, or the session is on a fallback agent.
+    /// The agent can't fork.
     Unsupported,
     /// The session it would copy doesn't exist yet.
     NoSource,
     /// The agent refused the fork.
     Failed,
-    /// A thread on another agent, model or login than its bot's chat.
+    /// On another agent or login than its home's session is on now, or a thread on another model.
     OtherAgent,
+}
+
+/// What a session that opened as [`SessionStart`] knows of its home's chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Knows {
+    /// All of it: a fork.
+    Copy,
+    /// What its home's next agent would be told (`agent::bot::fallback::home`).
+    Handover,
+    /// Nothing: its home had nothing to tell.
+    Nothing,
 }
 
 /// Which session [`SessionStart`] is of.
@@ -548,8 +598,8 @@ pub enum SessionKind {
 }
 
 /// `session_started`.
-pub fn session_started(hub: &Hub, agent: &str, kind: SessionKind, start: SessionStart) {
-    let p = json!({"agent": agent, "kind": kind, "start": start});
+pub fn session_started(hub: &Hub, agent: &str, kind: SessionKind, start: SessionStart, knows: Knows) {
+    let p = json!({"agent": agent, "kind": kind, "start": start, "knows": knows});
     capture(hub, Event::SessionStarted, p.as_object().cloned().unwrap_or_default());
 }
 
@@ -591,10 +641,11 @@ pub fn work_started_late(hub: &Hub, count: usize) {
     capture(hub, Event::WorkStartedLate, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `context_compacted`: a bot's agent summarized its chat by itself (mid-turn, at its context limit), under which of
-/// the user's thresholds. Codync's own compactions are `rebase`s.
-pub fn context_compacted(hub: &Hub, agent: &str, threshold: codync_mem::compaction::Threshold) {
-    let p = json!({"agent": agent, "threshold": threshold.kind()});
+/// `context_compacted`: a bot's agent summarized its chat by itself (mid-turn, at its context limit, or `idle`: with no
+/// turn running, which Codync keeps off in every agent that has a setting for it), under which of the user's
+/// thresholds. Codync's own compactions are `rebase`s.
+pub fn context_compacted(hub: &Hub, agent: &str, threshold: codync_mem::compaction::Threshold, idle: bool) {
+    let p = json!({"agent": agent, "threshold": threshold.kind(), "idle": idle});
     capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
 }
 
@@ -616,16 +667,37 @@ pub enum RebaseCause {
     Wake,
     /// A message came, which waits for the rebase.
     Message,
+    /// Another turn of the chat is about to begin (a follow-up, another bot's reply), which waits for it too.
+    NextTurn,
 }
 
 /// How a rebase folded the conversation in (`rebase`'s `via`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RebaseVia {
     /// The agent's own compact command, then a restart into the same session.
     Compact,
     /// A new session seeded with Codync's recap, where the agent has no compact command.
     Fresh,
+    /// The agent's own compact command alone, beside the work the agent runs.
+    InPlace(WorkBeside),
+}
+
+impl RebaseVia {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Fresh => "fresh",
+            Self::InPlace(_) => "in_place",
+        }
+    }
+}
+
+/// The work an agent ran as its chat was compacted beside it (`rebase`'s `jobs`), and how much of it was lost by the
+/// time that was over (`jobs_lost`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkBeside {
+    pub jobs: usize,
+    pub lost: usize,
 }
 
 /// What kept a due rebase from running (`rebase`'s `held`).
@@ -635,6 +707,8 @@ pub enum RebaseHeld {
     /// A turn, or a card waiting on the user.
     Turn,
     Queue,
+    /// The agent compacts the chat by itself.
+    Compacting,
     /// Work the agent runs detached.
     Background,
     /// One of the bot's threads works.
@@ -651,16 +725,32 @@ pub enum RebaseOutcome {
     Skipped(RebaseHeld),
 }
 
+/// Whether the time and the size of an idle chat's compaction were the user's own (`rebase`'s `time`, `idle_minutes`
+/// and `size`), so what is recommended shows against what people pick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IdleBy {
+    pub own_time: bool,
+    /// How long the chat was to sit idle.
+    pub minutes: i64,
+    pub own_size: bool,
+}
+
 /// One rebase, as `rebase` reports it: never the patches' text.
 pub struct Rebase<'a> {
     pub agent: &'a str,
+    /// Which chat of its bot it ran in ([`BotConfig::chat_kind`]).
+    pub chat: &'static str,
     pub cache: codync_mem::compaction::Cache,
+    /// The context it folds, in tokens; 0 when the agent never told it.
+    pub context: u64,
     pub cause: RebaseCause,
     pub via: RebaseVia,
     /// The warm patch kinds it folds in.
     pub patches: &'a [crate::prompt::PatchKind],
     /// The context was past the size alone rebases it for.
     pub size: bool,
+    /// Set for one whose size and idle time made it due.
+    pub idle: Option<IdleBy>,
     pub outcome: RebaseOutcome,
 }
 
@@ -675,10 +765,20 @@ pub fn rebase(hub: &Hub, r: &Rebase<'_>) {
         RebaseOutcome::Failed => "failed",
         RebaseOutcome::Skipped(_) => "skipped",
     };
-    let mut p = json!({"agent": r.agent, "cache": r.cache.as_str(), "cause": r.cause, "via": r.via,
-        "reasons": reasons, "outcome": outcome});
+    let mut p = json!({"agent": r.agent, "chat": r.chat, "cache": r.cache.as_str(), "context_tokens": r.context,
+        "cause": r.cause, "via": r.via.as_str(), "reasons": reasons, "outcome": outcome});
+    if let RebaseVia::InPlace(WorkBeside { jobs, lost }) = r.via {
+        p["jobs"] = jobs.into();
+        p["jobs_lost"] = lost.into();
+    }
     if let RebaseOutcome::Skipped(held) = r.outcome {
         p["held"] = json!(held);
+    }
+    if let Some(IdleBy { own_time, minutes, own_size }) = r.idle {
+        let whose = |own: bool| if own { "own" } else { "recommended" };
+        p["time"] = whose(own_time).into();
+        p["idle_minutes"] = minutes.into();
+        p["size"] = whose(own_size).into();
     }
     capture(hub, Event::Rebase, p.as_object().cloned().unwrap_or_default());
 }
@@ -704,6 +804,12 @@ pub enum CompactionFailure {
     TurnFailed,
     /// The command's turn was stopped (by the user, or the agent answered `cancelled`): nothing is rebased.
     Cancelled,
+    /// The turn ended without an error, but the agent said the compaction failed (Claude Code answers a failed one as
+    /// done): nothing is rebased.
+    Failed,
+    /// Kimi Code answers before it has compacted, and never said that it was done: nothing is rebased. Above zero, its
+    /// words changed.
+    Unfinished,
     /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.
     Unconfirmed,
     /// Claude Code compacted, but its summary never came: the chat's line and the next handoff go without it.
@@ -715,7 +821,7 @@ pub fn context_compaction_failed(hub: &Hub, agent: &str, reason: CompactionFailu
     capture(hub, Event::ContextCompactionFailed, p.as_object().cloned().unwrap_or_default());
 }
 
-/// What became of a queued message the user had handled now (`message_steered`).
+/// What became of a queued message handled before its turn (`message_steered`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Steer {
@@ -733,10 +839,24 @@ pub enum Steer {
     Held,
 }
 
-/// `message_steered`: the agent and what became of the message.
-pub fn message_steered(hub: &Hub, agent: &str, how: Steer) {
-    let p = json!({"agent": agent, "how": how});
+/// `message_steered`: the agent and what became of the message. `answer`: it answers a choice card, which goes to the
+/// running turn by itself.
+pub fn message_steered(hub: &Hub, agent: &str, how: Steer, answer: bool) {
+    let p = json!({"agent": agent, "how": how, "answer": answer});
     capture(hub, Event::MessageSteered, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `decision_answer_waited`: the answer to a choice card has its turn (`chat`: in a bot's chat or a thread) after it
+/// waited `seconds` behind another, and `why` that one didn't take it. Before 2.65.0 no running turn was handed one.
+pub fn decision_answer_waited(
+    hub: &Hub,
+    agent: &str,
+    chat: &str,
+    why: crate::chat::decision::AnswerWait,
+    seconds: i64,
+) {
+    let p = json!({"agent": agent, "chat": chat, "why": why, "seconds": seconds});
+    capture(hub, Event::DecisionAnswerWaited, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `stop_crossed_message`: a Stop came while a message the chat already showed was still on its way to the bot, and
@@ -804,6 +924,7 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         let kind = match f.kind {
             FailureKind::NotSetUp => "not_installed",
             FailureKind::Timeout => "timeout",
+            FailureKind::Exited if codync_agent::registry::fast_agent_entry_missing(e) => "fast_agent_entry_missing",
             FailureKind::Exited => "exited",
             FailureKind::NoModel => "no_model",
             FailureKind::ModeMissing => "mode_missing",
@@ -947,6 +1068,23 @@ mod tests {
     use super::*;
     use codync_mem::cache_ttl::{CacheTtl, Source};
 
+    /// #803's failure event names the agent and why, never the project's path.
+    #[test]
+    fn a_withheld_project_names_the_agent_and_why_not_the_folder() {
+        let sent = crate::analytics::tests::queued(|hub| {
+            project_folder_withheld(hub, "antigravity", ProjectWithheld::Unsupported);
+            project_folder_withheld(hub, "claude", ProjectWithheld::Missing);
+            project_folder_withheld(hub, "antigravity", ProjectWithheld::SettingsOff);
+        });
+        let props: Vec<_> = sent
+            .iter()
+            .filter(|e| e["event"] == "project_folder_withheld")
+            .map(|e| (e["properties"]["agent"].clone(), e["properties"]["reason"].clone()))
+            .collect();
+        let expected = [("antigravity", "unsupported"), ("claude", "missing"), ("antigravity", "settings_off")];
+        assert_eq!(props, expected.map(|(agent, reason)| (json!(agent), json!(reason))));
+    }
+
     #[test]
     fn a_failed_turn_names_its_kind_not_its_text() {
         use anyhow::Context as _;
@@ -959,6 +1097,10 @@ mod tests {
         assert_eq!(code(&setup), ("not_installed", None));
         let hung = Err::<(), _>(Failure::error(FailureKind::Timeout, "no answer")).context("starting");
         assert_eq!(code(&hung.expect_err("failed")), ("timeout", None));
+        let exited = Failure::error(FailureKind::Exited, "agent process exited");
+        assert_eq!(code(&exited), ("exited", None));
+        let missing_entry = exited.context("ModuleNotFoundError: No module named 'fast_agent_acp'").context("starting");
+        assert_eq!(code(&missing_entry), ("fast_agent_entry_missing", None));
         let raced = Err::<(), _>(Failure::error(FailureKind::Exited, "agent process exited"))
             .context(Failure::new(FailureKind::StartRace, "table settings already exists"))
             .context("starting");
@@ -1026,15 +1168,21 @@ mod tests {
         let patches = [crate::prompt::PatchKind::Connectors, crate::prompt::PatchKind::Settings];
         let ran = Rebase {
             agent: "claude",
+            chat: "chat",
             cache: Cache::Warm,
+            context: 180_000,
             cause: RebaseCause::Message,
             via: RebaseVia::Compact,
             patches: &patches,
             size: true,
+            idle: Some(IdleBy { own_time: true, minutes: 120, own_size: false }),
             outcome: RebaseOutcome::Done,
         };
         rebase(&hub, &ran);
-        rebase(&hub, &Rebase { cache: Cache::Cold, outcome: RebaseOutcome::Skipped(RebaseHeld::Threads), ..ran });
+        let held = RebaseOutcome::Skipped(RebaseHeld::Threads);
+        rebase(&hub, &Rebase { cache: Cache::Cold, idle: None, outcome: held, ..ran });
+        let beside = RebaseVia::InPlace(WorkBeside { jobs: 3, lost: 1 });
+        rebase(&hub, &Rebase { chat: "thread", via: beside, patches: &[], ..ran });
         let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
         let mut events = Vec::new();
         while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
@@ -1045,11 +1193,20 @@ mod tests {
             (&events[0]["cause"], &events[0]["via"], &events[0]["outcome"]),
             (&json!("message"), &json!("compact"), &json!("done"))
         );
-        assert!(events[0].get("held").is_none());
+        assert_eq!(
+            (&events[0]["time"], &events[0]["idle_minutes"], &events[0]["size"]),
+            (&json!("own"), &json!(120), &json!("recommended"))
+        );
+        assert!(events[0].get("held").is_none() && events[1].get("time").is_none());
         assert_eq!(
             (&events[1]["cache"], &events[1]["outcome"], &events[1]["held"]),
             (&json!("cold"), &json!("skipped"), &json!("threads"))
         );
+        assert_eq!((&events[0]["chat"], &events[0]["context_tokens"]), (&json!("chat"), &json!(180_000)));
+        assert!(events[0].get("jobs").is_none(), "only one in place runs beside work");
+        let in_place = &events[2];
+        assert_eq!((&in_place["chat"], &in_place["via"]), (&json!("thread"), &json!("in_place")));
+        assert_eq!((&in_place["jobs"], &in_place["jobs_lost"]), (&json!(3), &json!(1)));
     }
 
     #[test]
@@ -1128,15 +1285,11 @@ mod tests {
     }
 
     #[test]
-    fn turbo_launch_and_turn_finished_distinguish_requested_from_active() {
+    fn turn_finished_tells_requested_turbo_from_active() {
         use crate::chat::calls::context::tests::{bot, hub};
 
         let hub = hub();
         let cfg = bot("b-turbo", "Turbo", "/tmp");
-        turbo_launch(&hub, TurboLaunch::Started);
-        turbo_launch(&hub, TurboLaunch::Failed(&anyhow::anyhow!("/Users/secret/agy crashed")));
-        turbo_launch(&hub, TurboLaunch::Refused("cli_unavailable"));
-
         let base = TurnEnd {
             outcome: TurnOutcome::Done,
             stop_reason: "end_turn",
@@ -1169,28 +1322,21 @@ mod tests {
         turn_finished(&hub, &cfg, TurnEnd { turbo: TurboTurn::Off, ..base });
 
         let events = hub.analytics.take_events();
-        assert_eq!(events.len(), 6);
-        assert_eq!(events[0]["event"], "turbo_launch");
-        assert_eq!(events[0]["properties"]["outcome"], "started");
-        assert_eq!(events[1]["properties"]["outcome"], "failed");
-        assert_eq!(events[1]["properties"]["error"], "other");
-        assert!(!events[1].to_string().contains("/Users/secret"));
-        assert_eq!(events[2]["properties"]["outcome"], "refused");
-        assert_eq!(events[2]["properties"]["reason"], "cli_unavailable");
+        assert_eq!(events.len(), 3);
         assert_eq!(
-            (&events[3]["properties"]["turbo"], &events[3]["properties"]["turbo_requested"]),
+            (&events[0]["properties"]["turbo"], &events[0]["properties"]["turbo_requested"]),
             (&json!(true), &json!(true))
         );
         assert_eq!(
             (
-                &events[4]["properties"]["turbo"],
-                &events[4]["properties"]["turbo_requested"],
-                &events[4]["properties"]["stop_reason"]
+                &events[1]["properties"]["turbo"],
+                &events[1]["properties"]["turbo_requested"],
+                &events[1]["properties"]["stop_reason"]
             ),
             (&json!(false), &json!(true), &json!("start_failed"))
         );
-        assert!(events[5]["properties"].get("turbo").is_none());
-        assert!(events[5]["properties"].get("turbo_requested").is_none());
+        assert!(events[2]["properties"].get("turbo").is_none());
+        assert!(events[2]["properties"].get("turbo_requested").is_none());
     }
 
     #[test]

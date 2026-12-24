@@ -306,6 +306,7 @@ impl App {
                     After::Tracked | After::ThreadPr { .. } => {}
                     After::History(id) => {
                         self.history_busy.remove(&id);
+                        self.led_to = None;
                     }
                     // A background receipt: it is retried, not shown.
                     After::Read(id) => self.read_failed(id),
@@ -386,6 +387,7 @@ impl App {
                 self.unlimited_threads = v["unlimitedThreads"] == true;
                 self.threads_limit = v["maxThreadsLimit"].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(6);
                 self.rename_threads = v["renameThreads"] == true;
+                self.routine_runs_talk = v["routineRunsTalk"] == true;
                 self.plan_threads = v["planThreads"] == true;
                 self.notification_levels = v["notificationLevels"] == true;
                 self.thread_options = v["threadOptions"] == true;
@@ -425,6 +427,7 @@ impl App {
                         self.entries.entry(bot).or_default().entry(e.seq).or_insert(e);
                     }
                 }
+                self.reveal_led_to();
             }
             After::WorkspaceSelected(id) => {
                 if matches!(self.overlays.last(), Some(Overlay::Folder(p)) if p.request_id == id)

@@ -3,11 +3,11 @@ import SwiftUI
 
 /// The capsule's shape, the desktop's `.command-capsule` (docs/design/visual-language.md, "Slash commands").
 enum CapsuleShape {
-    static let radius: CGFloat = 7.5
-    static let padding: CGFloat = 5
+    static let radius = Radius.xs
+    static let padding = Space.s6
     static let icon: CGFloat = 14
     /// Between the symbol and the name.
-    static let gap: CGFloat = 3
+    static let gap = Space.s4
 }
 
 /// A sent message's words, each command it names (`marks`, character offsets) drawn inline as its capsule: its symbol in

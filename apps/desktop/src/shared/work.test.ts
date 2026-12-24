@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
 import { contextLine, contextPercent, normalizeGroupChats, planLine, groupChatLine, wireMaxThreads, withLastChoice } from './work.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, cardAsk, readOnlyReason, rosterLine, showsThreads, summaryLine, cardsLast, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRename, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, cardAsk, readOnlyReason, rosterLine, showsThreads, summaryLine, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -424,6 +424,14 @@ test("try again is not offered on another bot's request, and a routine's run or 
   assert.equal(canCutIn([task('a', 'working'), { ...waiting, source: routine }], 1), true, 'a routine task may cut in itself')
 })
 
+test("a routine's run is renamed only where the host's runs take messages, and another bot's request never", () => {
+  // On a host whose routine runs take messages, then on an older one.
+  const renamed = (source: WorkTask['source']) => [true, false].map((runsTalk) => canRename(task('a', 'done', { source }), runsTalk))
+  assert.deepEqual(renamed(null), [true, true], "the bot's own and the user's")
+  assert.deepEqual(renamed({ kind: 'routine', id: 'r1' }), [true, false], 'a host before 2.63.0 refuses it')
+  assert.deepEqual(renamed({ kind: 'request', id: 'bot-2' }), [false, false], 'its owner named it')
+})
+
 test('a task that needs the user is asked what the card its host names asks', () => {
   const tr = (text: string) => (text === 'Needs {agent} sign-in' ? '需要登入 {agent}' : text)
   const work = normalizeWork([
@@ -530,6 +538,16 @@ test("a thread shows what it put in the chat where it came", () => {
   assert.deepEqual(threadEntries(own, chat, 'thread-9').rest.map((e) => e.id), ['t1', 't2'])
 })
 
+test("the card a thread waits on is its last row, however much it wrote after asking", () => {
+  const entry = (id: string, kind: Entry['kind'], data: Entry['data'], createdAt = 0, botId = 'b'): Entry => ({ id, seq: 1, botId, rev: 1, kind, turn: 1, data, createdAt, updatedAt: 0 })
+  const thread = { id: 'thread-1', title: 'Fix login' }
+  const asked = entry('card', 'notice', { status: 'pending', decision: true, question: 'Which?', thread }, 20)
+  const own = [entry('t1', 'tool', { title: 'ls' }, 10, 'thread-1'), entry('t2', 'agent', { text: 'Asked; going on', final: true }, 30, 'thread-1')]
+  assert.deepEqual(threadEntries(own, [asked], 'thread-1', 'card').rest.map((e) => e.id), ['t1', 't2', 'card'])
+  const answered = { ...asked, data: { ...asked.data, status: 'answered' } }
+  assert.deepEqual(threadEntries(own, [answered], 'thread-1', 'card').rest.map((e) => e.id), ['t1', 'card', 't2'], 'an answered card stays where it came')
+})
+
 
 test('a thread shows the agent it runs on, else the one it started on, else its bot\'s', () => {
   const [on, waiting, started] = normalizeWork([{ id: 'a', status: 'working', runsOn: 'codex' }, { id: 'b', status: 'waiting' }, { id: 'c', status: 'working', agent: 'gemini' }])
@@ -623,15 +641,28 @@ test("a thread on a fallback reads its step, head and the head's rest; a pick of
   assert.equal('fallback' in broken!, false, 'one without its head is left out')
 })
 
-test("a plan thread's choice card goes after the other entries of its turn, and each turn keeps its place", () => {
-  const entry = (id: string, kind: Entry['kind'], turn: number, data: Entry['data'] = {}): Entry => ({ id, seq: 1, botId: 'thread-1', rev: 1, kind, turn, data, createdAt: 0, updatedAt: 0 })
+test("a plan thread's pending choice card is its last row; an answered one stays before what its answer made", () => {
+  const entry = (id: string, kind: Entry['kind'], turn: number, data: Entry['data'] = {}): Entry => ({ id, seq: 1, botId: 'thread-1', rev: 1, kind, turn, data, createdAt: turn, updatedAt: 0 })
   const card = (id: string, turn: number) => entry(id, 'notice', turn, { decision: true, status: 'pending' })
-  const order = (entries: Entry[]) => cardsLast(entries).map((e) => e.id)
+  const order = (entries: Entry[]) => threadEntries(entries).rest.map((e) => e.id)
   assert.deepEqual(order([entry('u1', 'user', 1), card('c1', 1), entry('a1', 'agent', 1), entry('plan', 'notice', 1, { planDoc: { version: 1, title: 'Plan' } })]), ['u1', 'a1', 'plan', 'c1'])
-  assert.deepEqual(order([entry('u1', 'user', 1), card('c1', 1), entry('a1', 'agent', 1), entry('u2', 'user', 2), card('c2', 2), entry('a2', 'agent', 2)]), ['u1', 'a1', 'c1', 'u2', 'a2', 'c2'])
   const answered = entry('c1', 'notice', 1, { decision: true, status: 'answered' })
   assert.deepEqual(order([answered, entry('n1', 'notice', 1, { planWork: ['w1'] }), entry('a1', 'agent', 1)]), ['c1', 'n1', 'a1'], 'an answered card stays before what its answer made')
-  assert.deepEqual(order([card('c1', 1), card('c2', 1), entry('a1', 'agent', 1)]), ['a1', 'c1', 'c2'], 'cards keep their order')
+})
+
+test("the card a thread waits on is its task's card in the chat, else its own latest pending one, never a removed one", () => {
+  const entry = (id: string, data: Entry['data'], createdAt: number, botId = 'thread-1'): Entry => ({ id, seq: 1, botId, rev: 1, kind: data.decision ? 'notice' : 'agent', turn: 1, data, createdAt, updatedAt: 0 })
+  const thread = { id: 'thread-1', title: 'Fix login' }
+  const shared = entry('shared', { decision: true, status: 'pending', thread }, 10, 'b')
+  const own = entry('own', { decision: true, status: 'pending' }, 20)
+  const later = entry('later', { decision: true, status: 'pending' }, 30)
+  const reply = entry('reply', { text: 'Going on', final: true }, 40)
+  const order = (mine: Entry[], chat: Entry[], cardId?: string) => threadEntries(mine, chat, 'thread-1', cardId).rest.map((e) => e.id)
+  assert.deepEqual(order([own, reply], [shared], 'shared'), ['own', 'reply', 'shared'], "the task's card first")
+  assert.deepEqual(order([own, later, reply], []), ['own', 'reply', 'later'], 'its own latest')
+  assert.deepEqual(order([own, reply], [shared], 'gone'), ['shared', 'reply', 'own'], "a task card this app hasn't loaded yet: its own")
+  const removed = entry('removed', { decision: true, status: 'pending', removed: true }, 35)
+  assert.deepEqual(order([own, removed, reply], []), ['reply', 'own'], 'never a removed one')
 })
 
 test("a thread's permissions read as the host sends them, and as nothing from an older host", () => {

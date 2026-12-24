@@ -39,6 +39,9 @@ import com.codync.android.core.remoteFullPath
 import com.codync.android.design.*
 import kotlinx.coroutines.launch
 
+/** The computer's badge, which everything under its name starts beside. */
+private val ROW_BADGE = 20.dp
+
 /** The folder prompt: to turn the computer on, or to add a folder. */
 private enum class FolderAsk { SwitchOn, Add }
 
@@ -64,11 +67,11 @@ private enum class FolderAsk { SwitchOn, Add }
     }
     fun ask(kind: FolderAsk) { typed = ""; asking = kind }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         // On first asks for a folder (the computer turns on with Files there); off gives up every grant there.
         CodyncSwitch(row.on, { on -> if (on) ask(FolderAsk.SwitchOn) else send(BotComputerChange(on = false)) }, Modifier.fillMaxWidth(), enabled = editable) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ComputerBadge(if (row.os == "linux") "linux" else null, 20.dp)
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+                ComputerBadge(if (row.os == "linux") "linux" else null, ROW_BADGE)
                 Text(row.computer, Modifier.weight(1f), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (busy) Spinner(12.dp)
                 Text(statusLine(row), style = Type.subheadline, color = if (row.status == RemoteStatus.TooOld) Palette.tertiary else Palette.secondary,
@@ -76,7 +79,7 @@ private enum class FolderAsk { SwitchOn, Add }
             }
         }
         AnimatedVisibility(row.waitsForAllow, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Symbol("clock", size = 12.dp, tint = Palette.secondary)
                 Text(tr(phrase("Waiting for Allow on {computer}")), style = Type.caption, color = Palette.secondary)
             }
@@ -84,7 +87,7 @@ private enum class FolderAsk { SwitchOn, Add }
         val shown = row.shown
         AnimatedVisibility(row.on && shown != null, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
             exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-            if (shown != null) Column(Modifier.padding(start = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (shown != null) Column(Modifier.padding(start = ROW_BADGE + Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
                 Grants(row, shown, editable) { send(it) }
                 Folders(shown, editable, add = { ask(FolderAsk.Add) }) { send(BotComputerChange.removing(shown, it)) }
                 if (row.running.isNotEmpty()) Jobs(row.running, stopping, row.editable) { job ->
@@ -118,7 +121,7 @@ private fun shown(row: OtherComputer): RemoteGrant = row.shown ?: RemoteGrant()
  *  is raised only where that computer's screen can be used. */
 @Composable private fun Grants(row: OtherComputer, shown: RemoteGrant, editable: Boolean, send: (BotComputerChange) -> Unit) {
     fun phrase(text: String) = fill(text, "computer" to row.computer)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         // SwitchRow translates its words, the computer's name filled in.
         SwitchRow("Files", phrase("Reads and changes files in its folders on {computer}."), shown.files,
             { send(BotComputerChange(on = true, files = it)) }, enabled = editable)
@@ -138,7 +141,7 @@ private fun shown(row: OtherComputer): RemoteGrant = row.shown ?: RemoteGrant()
     val on = shown.sandbox == RemoteSandbox.On
     AnimatedVisibility(row.hasSandboxSwitch, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             SwitchRow("Sandbox", phrase(if (on) "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden."
                 else "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold."),
                 on, { send(BotComputerChange.sandbox(it)) }, enabled = editable)
@@ -155,12 +158,12 @@ private fun shown(row: OtherComputer): RemoteGrant = row.shown ?: RemoteGrant()
 
 /** The folders it works in there, each with remove, under their heading with Add folder. */
 @Composable private fun Folders(shown: RemoteGrant, editable: Boolean, add: () -> Unit, remove: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Folders"), Modifier.weight(1f), style = Type.subheadline.medium, color = Palette.text)
             IconButton("Add folder", "plus", enabled = editable, action = add)
         }
-        for (folder in shown.folders) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (folder in shown.folders) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             Symbol("folder", size = 12.dp, tint = Palette.secondary)
             Text(folder, Modifier.weight(1f), style = Type.subheadline.monospaced, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             IconButton("Remove folder", "minus.circle", enabled = editable) { remove(folder) }
@@ -170,10 +173,10 @@ private fun shown(row: OtherComputer): RemoteGrant = row.shown ?: RemoteGrant()
 
 /** Now: what the bot runs there, each with Stop. */
 @Composable private fun Jobs(running: List<RemoteJob>, stopping: Set<String>, editable: Boolean, stop: (RemoteJob) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         Text(tr("Now"), style = Type.subheadline.medium, color = Palette.text)
-        for (job in running) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        for (job in running) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Text(job.command, style = Type.subheadline.monospaced, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (job.cwd.isNotEmpty()) Text(job.cwd, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             }

@@ -228,6 +228,47 @@ async fn turn_with_approval_reaches_a_final_reply() {
     assert_eq!(common::bot(&synced, &bot)["unread"], 1);
 }
 
+/// Devin's mirror never closes a subagent's calls; the subagent's own end closes them, mid-turn (#867).
+#[tokio::test]
+async fn a_devin_subagents_steps_end_with_it() {
+    if common::python_missing() {
+        return;
+    }
+    let host = start_host().await;
+    let bot = json!({
+        "name": "Devin", "backend": "custom", "command": common::fixture_command("devin_subagent_agent.py", ""),
+        "cwd": host.home.to_string_lossy(),
+    });
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    // The turn waits on this card: what its steps show now is what the user sees while it runs.
+    let card = host.wait_for(&bot, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().unwrap();
+    for (id, status) in [
+        ("read:0#6c25fe", "completed"),
+        ("exec:1#9a01", "completed"),
+        // Reported only after its subagent ended: never spins.
+        ("read:2#77c3", "completed"),
+        ("grep:0#e1f2", "failed"),
+        // Its subagent started again under the same id and hasn't ended.
+        ("read:3#b7d0", "pending"),
+        // The turn's own call isn't a subagent's: it runs until it really ends.
+        ("build", "in_progress"),
+    ] {
+        let step = entries.iter().find(|e| e["kind"] == "tool" && e["data"]["toolCallId"] == id);
+        assert_eq!(step.map(|e| &e["data"]["status"]), Some(&json!(status)), "{id}");
+    }
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    host.wait_for(&bot, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    common::eventually("the turn's end closes every step still open", Duration::from_secs(20), async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        let mut steps = history["entries"].as_array().unwrap().iter().filter(|e| e["kind"] == "tool");
+        steps.all(|e| e["data"]["status"] == "completed" || e["data"]["status"] == "failed")
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_deleted_bots_card_leaves_the_groups_badge() {
     // Issue #366: the card sits in the group's chat, which outlives the bot that asked.
@@ -275,7 +316,7 @@ async fn sent_messages_are_the_reply() {
         .as_str()
         .unwrap()
         .to_owned();
-    let send = |text: &str| json!({"botId": bot, "name": "send_message", "arguments": {"text": text}});
+    let send = |text: &str| json!({"botId": bot, "name": "send_message", "arguments": {"to":"user","text": text}});
 
     // Before its agent ever ran there's no one to talk to.
     let idle = reqwest::Client::new()
@@ -296,7 +337,7 @@ async fn sent_messages_are_the_reply() {
     assert_eq!(first["data"]["final"], true);
     // `reply_to` quotes a message of the chat above the bot's (issue #402); one it can't quote still goes out, unquoted.
     let asked = host.wait_for(&bot, |e| e["kind"] == "user").await;
-    let quoting = |text: &str, id: &Value| json!({"botId": bot, "name": "send_message", "arguments": {"text": text, "reply_to": id}});
+    let quoting = |text: &str, id: &Value| json!({"botId": bot, "name": "send_message", "arguments": {"to":"user","text": text, "quote": id}});
     let answer = host.call("chatCall", quoting("About that:", &asked["id"])).await;
     assert!(answer.get("warning").is_none(), "{answer}");
     let quoted = host.wait_for(&bot, |e| e["kind"] == "agent" && e["data"]["text"] == "About that:").await;

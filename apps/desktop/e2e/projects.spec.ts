@@ -1,10 +1,10 @@
 import { test, expect, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, sandbox, setPref, typeMessage } from './sandbox.ts'
+import { api, attach, jsonLines, openDetails, sandbox, setPref, typeMessage } from './sandbox.ts'
 
 // A scripted agent that answers "primary answered" and logs every request to primary.jsonl in its folder
 // (host/tests/fixtures/relay_agent.py). Playwright loads specs as CommonJS here, so `__dirname` is defined.
@@ -14,9 +14,7 @@ const row = (page: Page, name: string) => page.locator('[data-roster-row]').filt
 
 /** The last prompt the agent got while working in `dir` ('' before it got one). */
 function lastPrompt(dir: string) {
-  const log = join(dir, 'primary.jsonl')
-  if (!existsSync(log)) return ''
-  const prompts = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.method === 'session/prompt')
+  const prompts = jsonLines(join(dir, 'primary.jsonl')).filter((r) => r.method === 'session/prompt')
   return (prompts.at(-1)?.params.prompt[0].text as string | undefined) ?? ''
 }
 

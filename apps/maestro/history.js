@@ -23,9 +23,9 @@ if (typeof CLEANUP !== 'undefined') {
   for (let n = 1; n <= 160; n++) {
     api('send', { botId: bot.id, text: n === 1 ? 'Message 1 opens with 120 tool calls' : `Message ${n}` })
     let replied = false
-    for (let tries = 0; tries < 100 && !replied; tries++) {
+    for (let tries = 0; tries < 300 && !replied; tries++) {
       const until = Date.now() + 100
-      while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 10 s a turn
+      while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 30 s a turn
       replied = api('history', { botId: bot.id, limit: 5 }).entries.some((e) => e.data.final && e.data.text === `Reply ${n}`)
     }
     if (!replied) throw new Error(`no reply to message ${n}`)

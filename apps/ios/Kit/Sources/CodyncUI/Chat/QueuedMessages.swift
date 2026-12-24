@@ -10,7 +10,27 @@ struct QueuedMessages: View {
     @Environment(\.workThread) private var thread
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private static let verticalPadding = Space.s2
+    private enum QueueEnd { case fits, more, end }
+    @State private var queueEnd = QueueEnd.fits
+
     var body: some View {
+        VStack(spacing: 0) {
+            if queueEnd != .fits {
+                let count = "\(L10n.tr("Queued")) · \(entries.count)"
+                Text(count + (queueEnd == .more ? " ↓" : ""))
+                    .font(.caption)
+                    .foregroundStyle(Palette.secondary)
+                    .padding(.top, Space.s4)
+            }
+            list
+        }
+        .background(Palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: entries.map(\.id))
+    }
+
+    private var list: some View {
         // A long queue scrolls, so every row stays in reach and the chat keeps its room.
         ScrollViewReader { proxy in
             CappedHeight(max: 190) {
@@ -20,7 +40,15 @@ struct QueuedMessages: View {
                             row(entry).id(entry.id).transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, Self.verticalPadding)
+                }
+                .onScrollGeometryChange(for: QueueEnd.self) { geometry in
+                    let height = geometry.contentSize.height
+                    guard height > geometry.containerSize.height + 1 else { return .fits }
+                    // scrollTo anchors the row itself, leaving the stack’s bottom padding below it.
+                    return geometry.visibleRect.maxY < height - Self.verticalPadding - 1 ? .more : .end
+                } action: { _, now in
+                    queueEnd = now
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
@@ -31,28 +59,25 @@ struct QueuedMessages: View {
                 withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { proxy.scrollTo(newest.id, anchor: .bottom) }
             }
         }
-        .background(Palette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .animation(Motion.reduced(Motion.layout, reduceMotion), value: entries.map(\.id))
     }
 
     private func row(_ entry: Entry) -> some View {
         let files = entry.data.attachments ?? []
-        return HStack(spacing: 2) {
+        return HStack(spacing: Space.s2) {
             // Its files show as a symbol, and by name when it has no words.
             if !files.isEmpty {
                 Image(systemName: files.allSatisfy(\.isImage) ? "photo" : "doc")
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
                     .accessibilityHidden(true)
-                    .padding(.trailing, 4)
+                    .padding(.trailing, Space.s4)
             }
             Text(MessagePreview.text(entry.replyQuote.text.isEmpty ? files.map(\.name).joined(separator: ", ") : entry.replyQuote.text))
                 .font(.subheadline)
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, model.supportsQueueActions ? 0 : 9)
+                .padding(.vertical, model.supportsQueueActions ? 0 : Space.s8)
             if model.supportsQueueActions {
                 Group {
                     if model.supportsRecall {
@@ -64,7 +89,7 @@ struct QueuedMessages: View {
                 .disabled(model.answering[entry.id] != nil || entry.data.steering == true)
             }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 4)
+        .padding(.leading, Space.s14)
+        .padding(.trailing, Space.s4)
     }
 }

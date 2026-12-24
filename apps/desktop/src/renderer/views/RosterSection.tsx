@@ -1,3 +1,4 @@
+import { Action } from '../components/Primitives'
 import { useRef, type ReactNode } from 'react'
 import { Icon } from '../components/Icon'
 import { HStack } from '../components/Stack'
@@ -31,20 +32,20 @@ export function RosterSection({ name, count, dot, folded, toggle, onContext, dra
   useSlide(section)
   return (
     <section ref={section} aria-label={name}>
-      <button data-section-heading className="roster-section-toggle" {...drag} onKeyDown={(e) => {
+      <Action data-section-heading className="roster-section-toggle" {...drag} onKeyDown={(e) => {
         if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); e.stopPropagation(); move?.(e.key === 'ArrowUp' ? -1 : 1) }
       }} aria-expanded={!folded} aria-label={folded && dot === 'needsYou' ? `${name}, ${tr('Needs approval')}` : name} title={name} onClick={toggle}
         onContextMenu={(e) => {
           e.preventDefault()
           onContext?.(e.clientX, e.clientY)
         }}>
-        <HStack gap={5}>
+        <HStack gap={6}>
           <span className={`computer-roster-chevron ${folded ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>
           <Text size="caption" weight="semibold" truncate grow>{name}</Text>
           <Text size="caption" tone="tertiary" tabular>{count}</Text>
           {folded && dot ? <NotificationDot dot={dot} /> : null}
         </HStack>
-      </button>
+      </Action>
       <div className={`computer-roster-content ${folded ? 'collapsed' : ''}`} inert={folded} aria-hidden={folded}>
         <div>{children}</div>
       </div>
@@ -58,7 +59,7 @@ export function StatusLabel({ group, count }: { group: BotStatusGroup; count: nu
   const label = useRef<HTMLDivElement>(null)
   useSlide(label)
   return <div ref={label} className="roster-label" role="heading" aria-level={3}>
-    <HStack gap={5}>
+    <HStack gap={6}>
       <Text as="span" size="caption" weight="semibold" tone="secondary" grow>{tr(statusGroupTitle(group, 'bots'))}</Text>
       <Text as="span" size="caption" tone="tertiary" tabular>{count}</Text>
     </HStack>
@@ -70,10 +71,10 @@ export function RosterLabel({ drag, move }: { drag?: ReturnType<typeof pointerDr
   const tr = useTr()
   const label = useRef<HTMLButtonElement>(null)
   useSlide(label)
-  return <button ref={label} data-section-heading className="roster-label" {...drag} aria-label={tr('Bots')}
+  return <Action ref={label} data-section-heading className="roster-label" {...drag} aria-label={tr('Bots')}
     onKeyDown={(e) => {
       if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); e.stopPropagation(); move?.(e.key === 'ArrowUp' ? -1 : 1) }
     }}>
     <Text as="span" size="caption" weight="semibold" tone="secondary">{tr('Bots')}</Text>
-  </button>
+  </Action>
 }

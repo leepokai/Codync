@@ -70,7 +70,7 @@ import kotlinx.coroutines.CancellationException
     }) {
         if (shown == null) {
             BoxFill(error)
-        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s24)) {
             state.workflowMessage?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             val count = stepCount(shown.graph)
@@ -90,7 +90,7 @@ import kotlinx.coroutines.CancellationException
 }
 
 @Composable private fun BoxFill(error: String?) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
+    Column(Modifier.fillMaxSize().padding(Space.s24), verticalArrangement = Arrangement.Center) {
         Text(tr(error ?: "Loading…"), style = Type.body, color = if (error == null) Palette.secondary else Palette.danger)
     }
 }
@@ -99,10 +99,10 @@ import kotlinx.coroutines.CancellationException
     val footer = if (outlineOf(graph) == null) "The steps show from left to right, as on the canvas." else null
     val numbers = stepNumbers(graph)
     if (lines) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
             SectionHeading("Steps")
             WorkflowStepFlow(graph, names)
-            if (footer != null) Text(tr(footer), Modifier.padding(horizontal = 2.dp), style = Type.footnote, color = Palette.secondary)
+            if (footer != null) Text(tr(footer), Modifier.padding(horizontal = Space.s2), style = Type.footnote, color = Palette.secondary)
         }
     } else CardSection("Steps", footer) {
         for (id in readingOrder(graph)) {
@@ -138,12 +138,12 @@ private fun stepCount(graph: Graph): Int = readingOrder(graph).count { id ->
     val heading = stepHeading(node, names)
     val summary = tr(node.stepSummary(names, schedule))
     val showsDetail = summary.isNotBlank() && summary != heading
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.s10), verticalAlignment = Alignment.CenterVertically) {
         if (number != null) Text(number.toString(), style = Type.body.semibold, color = Palette.text)
-        Box(Modifier.size(32.dp).background(Palette.surface, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).background(Palette.surface, RoundedCornerShape(Radius.tile(32.dp))), contentAlignment = Alignment.Center) {
             Symbol(stepSymbol(node.kind), size = 16.dp, tint = Palette.text)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(heading, style = if (showsDetail) Type.footnote else Type.body,
                 color = if (showsDetail) Palette.secondary else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (showsDetail) Text(summary, style = Type.body, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -158,8 +158,8 @@ private fun stepCount(graph: Graph): Int = readingOrder(graph).count { id ->
     CardSection("Run history") {
         for (run in shown) row(onClick = { openRun(run.id) }) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(tr("Run {number}").replace("{number}", run.number.toString()), style = Type.body, color = Palette.text, maxLines = 1)
                     Text(runSubtitle(run), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

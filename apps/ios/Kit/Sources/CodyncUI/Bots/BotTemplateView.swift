@@ -21,6 +21,9 @@ struct BotTemplateView: View {
         template.offeredToNetwork = nil
         template.reachableByAssistants = nil
         template.loginProfile = nil
+        // The recommended time and size are what a bot has without them.
+        if template.idleCompactionAfter == .recommended { template.idleCompactionAfter = nil }
+        if template.idleCompactionSize == .recommended { template.idleCompactionSize = nil }
         self.template = template
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -30,19 +33,19 @@ struct BotTemplateView: View {
     var body: some View {
         VStack(spacing: 0) {
         ModalHeader("Create template")
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: Space.s20) {
             Text(template.name).font(.subheadline).foregroundStyle(Palette.secondary)
             Text(L10n.tr("Copy this bot’s settings to reuse as a template. Conversation history and conversation ID are excluded."))
                 .font(.callout)
                 .foregroundStyle(Palette.secondary)
             ScrollView {
                 Text(encoded ?? "Unable to create this template.")
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(.caption.monospaced())
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
+                    .padding(Space.s16)
             }
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.m))
             HStack {
                 Text(L10n.tr("Includes workspace preferences and agent configuration."))
                     .font(.caption).foregroundStyle(Palette.secondary)
@@ -52,17 +55,17 @@ struct BotTemplateView: View {
                     withAnimation(Motion.reduced(Motion.morph, reduceMotion)) { copied = true }
                 } label: {
                     Label(L10n.tr(copied ? "Copied" : "Copy template"), systemImage: copied ? "checkmark" : "square.on.square")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, Space.s14).padding(.vertical, Space.s8)
                         .foregroundStyle(Palette.onAccent)
-                        .background(Palette.accentFill, in: RoundedRectangle(cornerRadius: 9))
+                        .background(Palette.accentFill, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .disabled(encoded == nil)
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .padding([.horizontal, .bottom], 24)
+        .padding([.horizontal, .bottom], Space.s24)
         }
         .background(Palette.background)
     }

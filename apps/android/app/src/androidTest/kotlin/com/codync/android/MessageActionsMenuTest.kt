@@ -34,7 +34,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** A message's long-press menu (`Modifier.contextActions`): reactions over copy, reply and trace. */
+/** A message's long-press menu (`Modifier.contextActions`): reactions over copy and reply. */
 class MessageActionsMenuTest {
     @get:Rule val compose = createComposeRule()
     private val store = previewStore()
@@ -54,7 +54,6 @@ class MessageActionsMenuTest {
         bubble.performTouchInput { longClick() }
         compose.onNodeWithContentDescription("👍").assertIsDisplayed().assertIsNotSelected()
         compose.onNodeWithText("Reply").assertIsDisplayed()
-        compose.onNodeWithText("Show what it did").assertIsDisplayed()
         compose.onNodeWithText("Copy").performClick()
         compose.onNodeWithText("Copy").assertDoesNotExist()
         val clipboard = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(ClipboardManager::class.java)

@@ -5,19 +5,21 @@ import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { fromBase64, HostError, toBase64, type HostClient } from '../client/host-client'
 import type { SetupTerminalFailure } from '@shared/analytics'
+import { arrowsOnTab } from '../lib/arrows-on-tab'
 import { followTerminal, startFailure, terminalStream } from '../lib/terminal-follow'
 import { useDark } from '../lib/theme'
 import { useStore } from '../store/context'
 
 const openLink = (uri: string) => {
-  if (/^https?:/i.test(uri)) window.codync.app.openExternal(uri)
+  if (/^https?:/i.test(uri)) void window.codync.app.openExternal(uri)
 }
 
 /** The app's own colors: no ground of its own (the page shows through), the ink as text and cursor. */
 function appTheme() {
   const css = getComputedStyle(document.documentElement)
-  const ink = css.getPropertyValue('--text').trim()
-  return { background: 'rgba(0, 0, 0, 0)', foreground: ink, cursor: ink, cursorAccent: css.getPropertyValue('--background').trim(), selectionBackground: `rgba(${css.getPropertyValue('--text-rgb').trim()}, 0.2)` }
+  const token = (name: string) => css.getPropertyValue(name).trim()
+  const ink = token('--text')
+  return { background: 'rgba(0, 0, 0, 0)', foreground: ink, cursor: ink, cursorAccent: token('--background'), selectionBackground: token('--selection') }
 }
 
 /** A terminal on the computer, drawn in `surface`: `open` starts it (or finds the one running) and answers its id. */
@@ -97,7 +99,7 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
     drawn.current = term
     fit.fit()
     if (autoFocus) {
-      term.focus()
+      if (!arrowsOnTab()) term.focus()
       // A sheet opened again while it still fades out keeps this terminal, so only the sheet moves the focus in.
       term.textarea?.setAttribute('data-autofocus', '')
     }

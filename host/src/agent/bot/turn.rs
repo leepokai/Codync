@@ -4,10 +4,10 @@ use super::background_work::Left;
 use super::fallback::History;
 use super::held::Held;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
-use crate::analytics::{self, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
+use crate::analytics::{self, AlertSkip, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
-use crate::chat::team::Hold;
+use crate::chat::team::{Hold, conversation};
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
 use crate::prompt::{Element, NoteKind, PatchKind, Tag, note};
@@ -162,11 +162,13 @@ impl Actor {
     /// its session takes a mode. Whether a thread was held to Ask for want of the sandbox.
     pub(super) fn hold_turn(&self) -> bool {
         let read = self.active_group.as_ref().map(|turn| turn.asked.hold);
-        let brought = [self.turn_carried, read, self.side_hold()];
-        let hold = brought.into_iter().flatten().fold(Hold::FREE, Hold::joined);
+        let side = self.side_hold();
+        let hold = [self.turn_carried, read, side].into_iter().flatten().fold(Hold::FREE, Hold::joined);
         let (hold, held_to_ask) = if self.cfg.is_thread() && !self.cfg.is_group_chat() {
             let (own, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
             (work::level::for_thread(own, hold), held_to_ask)
+        } else if side.is_some() {
+            (conversation::with_others(&self.hub.store, &self.cfg.id, hold), false)
         } else {
             (hold, false)
         };
@@ -202,7 +204,7 @@ impl Actor {
         }
         let by = work::external::of_thread(&self.hub.store, &self.cfg);
         let entries: Vec<Entry> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
-        work::level::hold(by.as_ref(), entries.iter().map(|e| &e.data))
+        work::level::hold(&self.hub.store, by.as_ref(), entries.iter().map(|e| &e.data))
     }
 
     /// Whether a message of this computer's own bots or threads is among `entry_ids`, on this thread.
@@ -258,6 +260,7 @@ impl Actor {
             if let Some(mut e) = self.hub.store.entry(id).filter(|e| e.kind == EntryKind::User.as_str()) {
                 e.data["status"] = json!(crate::chat::team::RequestStatus::Sent);
                 self.hub.set_entry(id, &e.data);
+                self.answer_heard(&e);
             }
         }
         self.lane = lane.clone();
@@ -273,7 +276,10 @@ impl Actor {
         let opens = self.prompt_call.take().filter(|call| crate::chat::calls::is_live(&self.hub.store, call));
         self.turn_call = crate::chat::calls::of_turn(&self.hub.store, answered).or(opens);
         self.reset_turn_state();
-        let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops));
+        // The same turn on the next agent is as far into its chain as it was: one the agent began by itself has its
+        // count nowhere else (`start_own_turn`).
+        let again = self.relay.retrying_turn().then(|| self.hub.team.chain_hops(&self.cfg.id)).flatten();
+        let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops)).or(again);
         self.hub.team.start_turn(&self.cfg.id, hops.unwrap_or(0));
         work::thread_turn_starts(&self.hub, &self.cfg, entry_ids);
         if hidden {
@@ -290,7 +296,7 @@ impl Actor {
         self.hub.set_runtime(&self.id(), |r| {
             r.status = BotStatus::Working;
             r.activity = match (self.compacting.is_some(), hidden) {
-                (true, _) => "Summarizing the earlier conversation…",
+                (true, _) => super::compaction::SUMMARIZING,
                 (false, true) => "Picking up where it left off…",
                 (false, false) => "Starting…",
             }
@@ -345,14 +351,12 @@ impl Actor {
         if self.session_fresh {
             tokio::time::sleep(Duration::from_millis(400)).await;
         }
-        // Requests that came in before this turn: a permission gets the answer it would have had a moment ago. Of the
-        // chatter, what is about the agent (its commands, options) counts.
+        // What came in before this turn: a permission gets the answer it would have had a moment ago, and of the chatter
+        // counts what does with no turn running.
         while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
             match inc {
                 Incoming::Request(request) => self.answer_outside_turn(request).await,
-                Incoming::Update(update) => {
-                    self.on_session_wide(&update).await;
-                }
+                Incoming::Update(update) => self.on_update_at_rest(update).await,
                 _ => {}
             }
         }
@@ -381,11 +385,11 @@ impl Actor {
             .flatten();
         // A task that goes on from another in this thread, in a session that isn't the one that did that work.
         let went_on = fresh_thread.then(|| work::went_on(&self.hub.store, &self.cfg)).flatten();
-        // What the user wrote to a thread says so, after the work itself where the session doesn't hold it.
+        // What was written to a thread says by whom, after the work itself where the session doesn't hold it.
         let text = &if agent_command || self.cfg.plain {
             text.to_owned()
         } else if !written.is_empty() {
-            work::in_thread(text, picked_up)
+            work::in_thread(text, work::WrittenBy::of(!users.is_empty()), picked_up)
         } else if let Some(work) = resumed.or(went_on) {
             format!("{work}\n\n{text}")
         } else {
@@ -397,7 +401,8 @@ impl Actor {
             self.compose(&sid, text).await?
         };
         self.turn_context_bytes = prompt.len().saturating_sub(text.len());
-        self.hub.set_runtime(&self.id(), |r| r.activity = "Thinking…".into());
+        let doing = if self.compacting.is_some() { super::compaction::SUMMARIZING } else { "Thinking…" };
+        self.hub.set_runtime(&self.id(), |r| r.activity = doing.into());
         let acp = self.conn.as_ref().ok_or_else(super::StartFailure::not_running)?.acp.clone();
         let prompt = json!([{"type": "text", "text": prompt}]);
         // The bot's own folder is saved as it is, so what this turn changes there is a version of its own.
@@ -416,6 +421,7 @@ impl Actor {
         let sent = SystemTime::now();
         self.network.turn_began();
         let answer = acp.session(&sid).prompt(prompt).await?;
+        work::round_started(&self.hub, &self.cfg);
         self.prompt_id = Some(answer.id());
         self.prompt_sent = Some(sent);
         self.keep_row().await;
@@ -471,19 +477,23 @@ impl Actor {
             return None;
         }
         let fresh = self.session_fresh && !self.rewind_owed() && history == History::Untold;
-        let picked_up =
-            fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User { written })).flatten();
+        let writer = work::Writer::Direct { by: work::WrittenBy::of(!users.is_empty()), written };
+        let picked_up = fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, writer)).flatten();
         if !self.relay.retrying_turn() && !users.is_empty() {
             work::heard(&self.hub, &self.cfg, users);
         }
         picked_up
     }
 
-    /// A thread whose folder went (a worktree it removed, as the project's rules asked) works where its row says now
+    /// A thread whose folder went (a worktree it removed, as the project's rules asked), or is going, works where its row says now
     /// (`work::thread::back_to_folder`): its agent starts again there, resuming its session where the agent can
     /// (`work::went_on` tells a new one what came before).
     async fn leave_gone_folder(&mut self) {
-        if !self.cfg.is_thread() || tokio::fs::metadata(&self.cfg.cwd).await.is_ok_and(|meta| meta.is_dir()) {
+        if !self.cfg.is_thread() {
+            return;
+        }
+        let there = tokio::fs::metadata(&self.cfg.cwd).await.is_ok_and(|meta| meta.is_dir());
+        if there && !work::leaves_worktree(&self.hub, &self.cfg) {
             return;
         }
         let row = match self.hub.store.bot(&self.cfg.id) {
@@ -493,7 +503,13 @@ impl Actor {
                 return;
             }
         };
-        let Some(cwd) = row.map(|row| row.config.cwd).filter(|cwd| *cwd != self.cfg.cwd) else { return };
+        let cwd = row.map(|row| row.config.cwd).filter(|cwd| *cwd != self.cfg.cwd);
+        let cwd = match cwd {
+            Some(cwd) => Some(cwd),
+            None if work::is_worktree(&self.cfg.cwd) => work::back_to_task_folder(&self.hub, &self.cfg),
+            None => None,
+        };
+        let Some(cwd) = cwd else { return };
         self.work_in(&cwd);
         self.kill_agent().await;
     }
@@ -553,6 +569,8 @@ impl Actor {
         self.joined_failure = None;
         self.seg = Seg::None;
         self.tools.clear();
+        self.first_call = None;
+        self.subagents.clear();
         self.plan_entry = None;
         self.last_text = None;
         self.turn_notes.clear();
@@ -567,6 +585,7 @@ impl Actor {
         self.last_chunk_unrecognized_limit = false;
         self.refusal_mentions_limit = false;
         self.end_turn_mentions_limit = false;
+        self.not_compacted = None;
     }
 
     /// The running turn ended with `done`; `left`: what a thread's turn left running in the background
@@ -580,6 +599,7 @@ impl Actor {
         let started_at = self.hub.runtime(&self.id()).started_at;
         // A compaction is no use of the session: the agent still stops on the clock of the last turn before it.
         let compaction = self.compacting.is_some();
+        let unasked = self.compacts_unasked();
         self.after_turn(done);
         self.forget_tried();
         self.versions.after(&self.hub);
@@ -596,13 +616,26 @@ impl Actor {
             self.requeue_unheard();
         }
         let stopped = self.stop_requested || cancelled;
+        // A compaction that didn't go through, as far as the host knows, may still run.
+        let unsettled = stopped || matches!(self.rebase_ended, Some((_, false)));
+        if let Some(conn) = self.conn.as_mut()
+            && (unsettled || done.is_ok())
+        {
+            conn.stopped_last = unsettled;
+        }
         self.close_attempt(stopped || done.is_err());
         let mut final_text = None;
         let grouped = self.active_group.is_some() || self.active_workflow.is_some();
         let sent = std::mem::take(&mut self.sent);
         let reacted = std::mem::take(&mut self.reacted);
+
         if !sent.is_empty() {
-            final_text = Some(sent.join("\n\n"));
+            if self.side_hold().is_some() {
+                let (answer, _) = crate::chat::team::conclusion::messages(&sent);
+                final_text = Some(answer);
+            } else {
+                final_text = Some(sent.join("\n\n"));
+            }
         }
         // The bot talked through send_message, or a reaction (or one it held back) was its whole reply: what it wrote
         // stays in the trace. With a message that joined the turn, either may have answered only what came before it.
@@ -614,13 +647,19 @@ impl Actor {
         {
             let text = e.data["text"].as_str().map(str::to_owned);
             // A pass stays in the trace: neither a room nor the user sees it. A routine's pass may follow a line of
-            // text and the run still says nothing.
+            // text and the run still says nothing; any other reply that says something loses only the token.
             let pass: fn(&str) -> bool =
-                if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::is_pass };
-            if !text.as_deref().is_none_or(pass) {
+                if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::only_passes };
+            if let Some(text) = text.filter(|text| !pass(text)) {
+                let said = crate::chat::group::without_parting_pass(&text);
+                if said.is_some() {
+                    analytics::parting_pass_cut(&self.hub, &self.cfg.backend);
+                }
+                let text = said.unwrap_or(text);
+                e.data["text"] = text.as_str().into();
                 e.data["final"] = true.into();
                 self.hub.set_entry(&id, &e.data);
-                final_text = text;
+                final_text = Some(text);
             }
         }
         if final_text.is_none() {
@@ -652,7 +691,12 @@ impl Actor {
                 self.stop_notice("The agent hit its step limit for this turn.", "max_turn_requests");
             }
             (_, "refusal") => self.stop_notice("The agent declined to continue.", "refusal"),
-            (Ok(_), "end_turn") if !stopped => crate::market::agent_sign_in::answered(&self.hub, &self.cfg),
+            (Ok(_), "end_turn") if !stopped => {
+                crate::market::agent_sign_in::answered(&self.hub, &self.cfg);
+                if final_text.is_none() {
+                    self.tell_not_compacted();
+                }
+            }
             _ => {}
         }
         let failure = done.as_ref().err().filter(|_| !self.stop_requested);
@@ -661,7 +705,7 @@ impl Actor {
         if done.is_ok() && stop_reason == "end_turn" {
             self.agent_answered();
         }
-        if let Some(step) = self.active_workflow.clone() {
+        if self.active_workflow.is_some() {
             let timed_out = self.routine_timed_out;
             let stopped_step = !timed_out && (stopped || self.stop_requested);
             let failed_step = timed_out || (!stopped_step && (failed || stop_reason != "end_turn"));
@@ -671,20 +715,13 @@ impl Actor {
             } else {
                 failed_step.then(|| format!("The agent didn't finish ({stop_reason})"))
             };
-            self.routine_deadline = None;
-            self.routine_timed_out = false;
-            self.active_workflow = None;
-            let keep = self.hub.workflows.finish(&self.hub, &step, output.as_deref(), error.as_deref(), stopped_step);
-            if !keep {
-                let slot = crate::workflows::session_slot(&step);
-                self.set_session(Some(&slot), None);
-            }
+            self.settle_step(output.as_deref(), error.as_deref(), stopped_step);
         }
-        self.complete_group(if stopped || failed || stop_reason != "end_turn" {
-            Err(anyhow!("turn did not complete ({stop_reason})"))
+        if stopped || failed || stop_reason != "end_turn" {
+            self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")));
         } else {
-            Ok(final_text.clone())
-        });
+            self.complete_group(Ok(final_text.clone()));
+        }
         let goes_on = self.end_task(|| {
             if stopped {
                 Outcome::Stopped
@@ -772,6 +809,11 @@ impl Actor {
             && host_turn.is_none_or(HostTurn::alerts)
             && let Some(kind) = turn_alert(failed, &stop_reason, more || held_back || passed)
         {
+            // Codync's own compaction answers no one, unless a turn the agent began by itself joined it.
+            if unasked && final_text.is_none() {
+                analytics::alert_skipped(&self.hub, kind, AlertSkip::Compaction);
+                return waits;
+            }
             let body = final_text.unwrap_or_else(|| match (kind, reacted) {
                 (AlertKind::Done, Reacted::With(emoji)) => format!("Reacted {emoji} to your message"),
                 (AlertKind::Done, _) => "Finished.".into(),
@@ -785,7 +827,7 @@ impl Actor {
                 .flatten();
             let (kind, source, body) = match waiting {
                 Some(WaitingCard::Alerted) => {
-                    analytics::alert_skipped(&self.hub, kind);
+                    analytics::alert_skipped(&self.hub, kind, AlertSkip::CardWaits);
                     return waits;
                 }
                 // A login, app or key request sends no alert of its own: this one says the user is needed.
@@ -849,13 +891,19 @@ impl Actor {
         self.expire_network_cards();
         self.expire_unbound_kept(true);
         self.expire_action_cards(false);
+        let mut unheard = 0;
         for entry_id in self.tools.values() {
             if let Some(mut e) = self.hub.store.entry(entry_id)
                 && tool_open(&e.data)
             {
                 e.data["status"] = if failed { "failed" } else { "completed" }.into();
                 self.hub.set_entry(entry_id, &e.data);
+                unheard += usize::from(self.end_unheard(&e.data));
             }
+        }
+        // A turn cut off cuts its subagents off too: only one that ran to its end should have heard theirs.
+        if !failed {
+            self.report_steps_closed(StepsClosed::WithTurn, unheard);
         }
     }
 
@@ -874,6 +922,18 @@ impl Actor {
                 e.data["status"] = "expired".into();
                 self.hub.set_entry(&id, &e.data);
             }
+        }
+    }
+
+    /// The workflow step this turn ran is over: its run goes on from the `output`, or from the `error` that kept it from
+    /// one. The step's session goes too, unless the run asks in it again.
+    pub(super) fn settle_step(&mut self, output: Option<&str>, error: Option<&str>, stopped: bool) {
+        let Some(step) = self.active_workflow.take() else { return };
+        self.routine_deadline = None;
+        self.routine_timed_out = false;
+        if !self.hub.workflows.finish(&self.hub, &step, output, error, stopped) {
+            let slot = crate::workflows::session_slot(&step);
+            self.set_session(Some(&slot), None);
         }
     }
 
@@ -1032,7 +1092,7 @@ fn turn_alert(failed: bool, stop_reason: &str, quiet: bool) -> Option<AlertKind>
 }
 
 /// A tool call the agent hasn't closed out yet.
-fn tool_open(data: &Value) -> bool {
+pub(super) fn tool_open(data: &Value) -> bool {
     matches!(data["status"].as_str(), Some("pending" | "in_progress"))
 }
 
@@ -1064,6 +1124,7 @@ mod tests {
             buf: String::new(),
             flushed: Instant::now(),
             dirty: false,
+            parted: false,
         };
         assert_eq!(activity(&tools[..1], &thought), (None, Some(SegKind::Thought)));
     }

@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.65.0",
+    "features": [],
+    "notes": [
+      "On desktop, hover over a message and click Copy."
+    ]
+  },
+  {
     "version": "2.58.1",
     "features": [
       {

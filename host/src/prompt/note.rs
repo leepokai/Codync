@@ -11,6 +11,8 @@ pub enum NoteKind {
     Conversations,
     /// A conversation's session began as a copy of the bot's own chat.
     ForkedChat,
+    /// A group chat's session began new, with nothing of the bot's own chat to tell it.
+    NewChat,
     /// The line said with each message in the bot's own chat (`work::EACH_TURN`).
     EachTurn,
     /// What the bot's event box holds now.
@@ -41,7 +43,7 @@ pub enum NoteKind {
     RemoteFolder,
     /// The end of a turn of task reports.
     TaskReports,
-    /// The end of a turn of `message_bot` replies.
+    /// The end of a turn of `send_message` replies.
     BotReplies,
     /// A notice from Codync Network in the user's own agent session.
     Network,
@@ -55,6 +57,7 @@ impl NoteKind {
             Self::Restart => "restart",
             Self::Conversations => "conversations",
             Self::ForkedChat => "forked_chat",
+            Self::NewChat => "new_chat",
             Self::EachTurn => "each_turn",
             Self::EventBox => "event_box",
             Self::Skill => "skill",

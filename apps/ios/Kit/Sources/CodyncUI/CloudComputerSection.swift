@@ -93,16 +93,16 @@ public struct CloudComputerSection: View {
     private func machineRow(_ machine: CloudMachine) -> some View {
         let status = store.status(of: machine)
         let state = Text(L10n.tr(status.text)).foregroundStyle(status.isError ? Palette.danger : Palette.secondary)
-        return HStack(spacing: 12) {
+        return HStack(spacing: Space.s12) {
             ProviderIcon(machine.hosting.provider)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(verbatim: machine.name).foregroundStyle(Palette.text).lineLimit(1)
                 Text("\(machine.hosting.providerName) · \(machine.hosting.region) · \(state)")
                     .font(.caption)
                     .foregroundStyle(Palette.secondary)
                     .lineLimit(2)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if store.isBusy(machine.id) {
                 Spinner()
             } else {
@@ -116,8 +116,8 @@ public struct CloudComputerSection: View {
                 .accessibilityLabel(L10n.tr("More"))
                 .disabled(store.working != nil)
                 // A 44 pt target in a row of the card's height, its glyph near the card's edge.
-                .padding(.vertical, -6)
-                .padding(.trailing, -12)
+                .padding(.vertical, -Space.s6)
+                .padding(.trailing, -Space.s12)
             }
         }
     }

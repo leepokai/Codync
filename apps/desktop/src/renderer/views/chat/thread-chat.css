@@ -7,8 +7,8 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-s);
   color: var(--secondary);
   transition: background-color var(--hover);
@@ -23,7 +23,7 @@
 /* Where an open thread works: a chip in the row, a button that copies the path. */
 .composer-toolbar .work-where-copy {
   margin: 0;
-  padding: 4px 8px;
+  padding: var(--space-4) var(--space-8);
 }
 /* A card here is this thread's: its line that names the thread says nothing new. */
 .thread-chat .task-line {
@@ -31,8 +31,8 @@
 }
 .thread-start-failed {
   max-width: var(--column);
-  margin: -6px auto 0;
-  padding: 0 28px 12px;
+  margin: calc(-1 * var(--space-6)) auto 0;
+  padding: 0 calc(2 * var(--space-14)) var(--space-12);
 }
 /* The user's message as wide as the chat's own bubble. */
 .thread-chat .work-thread-mine {
@@ -40,24 +40,27 @@
 }
 /* A read-only thread's line, where the box would be. */
 .thread-chat .work-thread-read-only {
-  padding-top: 4px;
+  padding-top: var(--space-4);
 }
-/* The thread's status, after its title in the window's bar. */
+/* The thread's status, after its title in the window's bar. Its parts share the title's row, so who started the thread
+   gives way first, then the title; the rest of the status keeps its room. */
 .window-bar-status {
+  display: contents;
+}
+.window-bar-status > :first-child {
+  margin-left: var(--space-8);
+}
+.window-bar-status > :last-child {
+  margin-right: var(--space-8);
+}
+.window-bar-status > :not(.title-detail),
+.thread-chat-status > :not(.title-detail, .spacer) {
   flex: none;
-  padding: 0 8px;
 }
-
-/* In the window's bar: a long title ends in "…" inside its tab, and the status beside it keeps its room. */
-.window-bar .title-pill:has(> .thread-title) {
-  min-width: 0;
-  overflow: hidden;
-}
-.thread-title {
-  min-width: 0;
-}
-.window-bar-status {
-  flex: none;
+/* Narrower than a word it hides whole (the title's tooltip has it too), where a piece of its "…" would show. */
+.window-bar-status > .title-detail,
+.thread-chat-status > .title-detail {
+  clip-path: inset(0 max(0px, (40px - 100%) * 1e3) 0 0);
 }
 
 /* As a tab of a bot's panel there is no window's bar: the thread's status sits on top of it across its width, its tab
@@ -94,7 +97,7 @@
 }
 .thread-plan-hold {
   max-width: 360px;
-  padding: 6px 12px;
+  padding: var(--space-6) var(--space-12);
   text-align: center;
   line-height: 1.4;
   background: var(--chrome-fill);

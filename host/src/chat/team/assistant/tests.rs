@@ -2,11 +2,14 @@ use super::super::STOPPED;
 use super::super::tests::Fixture;
 use super::*;
 use crate::LockExt;
+use crate::agent::bot::Cmd;
 use crate::chat::team::control::tasks::Shape;
+use crate::chat::team::mailbox::NOT_THE_USERS;
 use crate::remote::cloud::Owner;
 use crate::store::now_ms;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
+use tokio::sync::mpsc::UnboundedReceiver;
 
 const GPT: &str = "https://chatgpt.com/c.json";
 
@@ -15,6 +18,11 @@ async fn call(hub: &Arc<Hub>, user: &str, tool: &str, args: &Value) -> Value {
     let call = json!({"t": "assistant.call", "id": "c1", "user": user, "client": GPT, "address": "chatgpt",
         "label": "ChatGPT", "tool": tool, "args": args});
     answer(hub, &call).await
+}
+
+/// `bot`'s running turn sends `text` to `bot:<to>`.
+async fn bot_sends(hub: &Arc<Hub>, bot: &str, to: &str, text: &str) -> Value {
+    crate::chat::team::send(hub, bot, bot, Message { to, text, reply_to: None }).await.unwrap()
 }
 
 /// The reply letter to `request` waiting in the mailbox at `key`, without reading it.
@@ -62,7 +70,7 @@ async fn the_cloud_assistant_needs_the_switch_and_the_account_and_reads_replies_
 
     let listed = call(hub, "user_1", "list_bots", &json!({"query": "b"})).await;
     assert_eq!((&listed["id"], &listed["result"]["bots"][0]["id"]), (&json!("c1"), &json!("b")));
-    let sent = call(hub, "user_1", "message_bot", &json!({"botId": "b", "message": "review this"})).await;
+    let sent = call(hub, "user_1", "send_message", &json!({"to": "bot:b", "text": "review this"})).await;
     let request = sent["result"]["requestId"].as_str().unwrap().to_owned();
     assert!(sent["result"]["note"].as_str().unwrap().contains("check_inbox"), "{sent}");
     f.until(|| reply(hub, &gpt_box(), &request).is_some()).await;
@@ -81,12 +89,13 @@ async fn the_cloud_assistant_needs_the_switch_and_the_account_and_reads_replies_
     // read_replies, deprecated, still finds it, until a later read acknowledges it.
     let replies = call(hub, "user_1", "read_replies", &json!({"requestId": request})).await;
     assert_eq!(replies["result"]["replies"][0]["reply"], "reply: review this", "{replies}");
+    assert!(replies["result"]["note"].as_str().unwrap().contains(NOT_THE_USERS), "{replies}");
     assert_eq!(call(hub, "user_1", "read_replies", &json!({})).await["result"]["replies"], json!([]));
     assert!(reply(hub, &gpt_box(), &request).is_none(), "acknowledged by the next read");
     // The bot's conversation with it shows who asked.
     assert_eq!(f.asked(&request).1.as_deref(), Some("ChatGPT"));
     refused(
-        &call(hub, "user_1", "message_bot", &json!({"botId": "nobody", "message": "hi"})).await,
+        &call(hub, "user_1", "send_message", &json!({"to": "bot:nobody", "text": "hi"})).await,
         "unknown or hidden bot",
     );
     // A computer that left the account answers no one, even with the switch still on.
@@ -105,7 +114,7 @@ async fn each_assistant_app_is_named_in_the_bot_s_chat_and_reads_only_its_own_re
         let v = answer(
             hub,
             &json!({"t": "assistant.call", "id": "c", "user": "user_1", "client": client, "label": label,
-            "address": label.to_lowercase(), "tool": "message_bot", "args": {"botId": "b", "message": "review this"}}),
+            "address": label.to_lowercase(), "tool": "send_message", "args": {"to": "bot:b", "text": "review this"}}),
         )
         .await;
         v["result"]["requestId"].as_str().unwrap().to_owned()
@@ -148,7 +157,7 @@ async fn read_replies_tells_a_failed_request_from_a_stopped_one() {
     set_enabled(hub, true).unwrap();
     allow(hub, "cloud:*").await;
     let ask = async |message: &str| {
-        let sent = call(hub, "user_1", "message_bot", &json!({"botId": "b", "message": message})).await;
+        let sent = call(hub, "user_1", "send_message", &json!({"to": "bot:b", "text": message})).await;
         sent["result"]["requestId"].as_str().unwrap().to_owned()
     };
     let status = |request: &str| reply(hub, &gpt_box(), request).and_then(|m| m.status);
@@ -200,7 +209,7 @@ async fn a_bot_closed_to_cloud_assistants_is_neither_listed_nor_reached() {
     let listed = call(hub, "user_1", "list_bots", &json!({})).await;
     let ids: Vec<&Value> = listed["result"]["bots"].as_array().unwrap().iter().map(|b| &b["id"]).collect();
     assert!(!ids.contains(&&json!("b")), "{listed}");
-    refused(&call(hub, "user_1", "message_bot", &json!({"botId": "b", "message": "hi"})).await, "isn't open to you");
+    refused(&call(hub, "user_1", "send_message", &json!({"to": "bot:b", "text": "hi"})).await, "isn't open to you");
     // Nor through another of the user's computers: this computer's switches decide its letters too.
     let bot = |id: &str| hub.store.bot(id).unwrap().unwrap().config;
     let letter = |id: &str| letter_access(hub, Some(GPT), &[id], Some(&bot(id)));
@@ -258,7 +267,7 @@ async fn an_answer_from_another_computer_waits_in_the_replies() {
 }
 
 fn session(kind: AgentKind, id: &str) -> Caller {
-    Caller { kind, session: Some(id.into()), process: "1-test".into(), cwd: "/work/api".into() }
+    Caller { kind, session: Some(id.into()), process: "1-test".into(), cwd: "/work/api".into(), named: None }
 }
 
 #[tokio::test]
@@ -272,8 +281,9 @@ async fn an_apps_token_holds_its_messages_to_the_apps_level_and_bots() {
     let grant = |v: Value| serde_json::from_value(v).unwrap();
     let (read, token) = clients::create(hub, grant(json!({"label": "Reader", "access": "read"}))).unwrap();
     let claude = session(ClaudeCode, "s1");
-    let hi = json!({"botId": "b", "message": "hi"});
-    let sent = local_call(hub, &claude, Some(&token), "message_bot", &hi, Shape::Result).await.unwrap_err().to_string();
+    let hi = json!({"to": "bot:b", "text": "hi"});
+    let sent =
+        local_call(hub, &claude, Some(&token), "send_message", &hi, Shape::Result).await.unwrap_err().to_string();
     assert!(sent.contains("may only read"), "a Read app sends nothing, on any path: {sent}");
     local_call(hub, &claude, Some(&token), "list_bots", &json!({}), Shape::Result).await.unwrap();
     let (_, off) = clients::create(hub, grant(json!({"label": "Off", "access": "deny"}))).unwrap();
@@ -289,9 +299,11 @@ async fn an_apps_token_holds_its_messages_to_the_apps_level_and_bots() {
     let listed = local_call(hub, &claude, Some(&narrow), "list_bots", &json!({}), Shape::Result).await.unwrap();
     assert_eq!(listed["bots"], json!([]), "{listed}");
     for to in ["b", "api-codex", "chatgpt@cloud"] {
-        let args = json!({"botId": to, "message": "hi"});
-        let sent =
-            local_call(hub, &claude, Some(&narrow), "message_bot", &args, Shape::Result).await.unwrap_err().to_string();
+        let args = json!({"to": format!("bot:{to}"), "text": "hi"});
+        let sent = local_call(hub, &claude, Some(&narrow), "send_message", &args, Shape::Result)
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(sent.contains("isn't open to you"), "{to}: {sent}");
     }
     // Its rows hold it too: an app that may only read but one bot writes to no cloud assistant.
@@ -300,8 +312,8 @@ async fn an_apps_token_holds_its_messages_to_the_apps_level_and_bots() {
     let rows = json!([{"from": "session:*", "to": "*", "access": "allow"},
         {"from": app, "to": "*", "access": "read"}, {"from": app, "to": "b", "access": "ask"}]);
     crate::access::api::set(hub, &rows, &Value::Null).await.unwrap();
-    let to_cloud = json!({"botId": "chatgpt@cloud", "message": "hi"});
-    let sent = local_call(hub, &claude, Some(&ask_one), "message_bot", &to_cloud, Shape::Result)
+    let to_cloud = json!({"to": "bot:chatgpt@cloud", "text": "hi"});
+    let sent = local_call(hub, &claude, Some(&ask_one), "send_message", &to_cloud, Shape::Result)
         .await
         .unwrap_err()
         .to_string();
@@ -319,7 +331,7 @@ async fn an_apps_token_holds_its_messages_to_the_apps_level_and_bots() {
     assert!(empty.contains("don't let its sessions"), "{empty}");
     allow(hub, "session:*").await;
     // The session without one still reaches the bot.
-    local_call(hub, &claude, None, "message_bot", &hi, Shape::Result).await.unwrap();
+    local_call(hub, &claude, None, "send_message", &hi, Shape::Result).await.unwrap();
     f.shutdown().await;
 }
 
@@ -336,7 +348,7 @@ async fn a_session_on_this_computer_asks_without_the_cloud_and_reads_only_its_ow
     assert!(listed["bots"].as_array().unwrap().iter().any(|b| b["id"] == "b"), "{listed}");
     assert_eq!(listed["you"], "api-claude", "every result names the caller's address");
     let sent =
-        local_call(hub, &claude, None, "message_bot", &json!({"botId": "b", "message": "review this"}), Shape::Result)
+        local_call(hub, &claude, None, "send_message", &json!({"to": "bot:b", "text": "review this"}), Shape::Result)
             .await
             .unwrap();
     let request = sent["requestId"].as_str().unwrap().to_owned();
@@ -359,8 +371,8 @@ async fn a_session_sends_to_another_only_as_its_rows_for_that_address_say() {
     crate::network::sessions::set_wake_limit(&hub.store, limit).unwrap();
     let (claude, codex) = (session(ClaudeCode, "s1"), session(Codex, "t1"));
     local_call(hub, &codex, None, "whoami", &json!({}), Shape::Result).await.unwrap();
-    let hi = json!({"botId": "api-codex", "message": "hi"});
-    let send = || local_call(hub, &claude, None, "message_bot", &hi, Shape::Result);
+    let hi = json!({"to": "bot:api-codex", "text": "hi"});
+    let send = || local_call(hub, &claude, None, "send_message", &hi, Shape::Result);
     // A row naming the other session denies it, whatever the catch-all lets in.
     let deny = json!([{"from": "session:*", "to": "api-codex", "access": "deny"}]);
     crate::access::api::set(hub, &deny, &Value::Null).await.unwrap();
@@ -390,8 +402,8 @@ async fn sessions_mail_each_other_and_read_it_once() {
         hub,
         &claude,
         None,
-        "message_bot",
-        &json!({"botId": "api-codex", "message": "did the API change?"}),
+        "send_message",
+        &json!({"to": "bot:api-codex", "text": "did the API change?"}),
         Shape::Result,
     )
     .await
@@ -419,16 +431,9 @@ async fn sessions_mail_each_other_and_read_it_once() {
     let waiting = local_call(hub, &codex, None, "check_inbox", &wait, Shape::Result);
     let later = async {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        local_call(
-            hub,
-            &claude,
-            None,
-            "message_bot",
-            &json!({"botId": "api-codex", "message": "again"}),
-            Shape::Result,
-        )
-        .await
-        .unwrap();
+        local_call(hub, &claude, None, "send_message", &json!({"to": "bot:api-codex", "text": "again"}), Shape::Result)
+            .await
+            .unwrap();
     };
     let (inbox, ()) = tokio::join!(waiting, later);
     assert_eq!(inbox.unwrap()["count"], 1);
@@ -547,20 +552,11 @@ async fn a_bot_messages_a_session_and_gets_its_answer() {
     let address = renamed["address"].as_str().unwrap().to_owned();
     assert_ne!(address, "b", "{renamed}");
     hub.team.start_turn("b", 0);
-    let listed = crate::chat::team::call_async(hub, "b", "b", "list_bots", &json!({"kind": "codex", "query": address}))
-        .await
-        .unwrap();
+    let listed =
+        crate::chat::team::list_bots(hub, "b", "b", &json!({"kind": "codex", "query": address})).await.unwrap();
     // As the desktop e2e asks: narrowed to its address, with the same shape.
     assert_eq!(listed["bots"][0]["id"], *address, "{listed}");
-    let sent = crate::chat::team::call_async(
-        hub,
-        "b",
-        "b",
-        "message_bot",
-        &json!({"botId": address, "message": "is the API done?"}),
-    )
-    .await
-    .unwrap();
+    let sent = bot_sends(hub, "b", &address, "is the API done?").await;
     let request = sent["requestId"].as_str().unwrap().to_owned();
     let inbox = local_call(hub, &codex, None, "check_inbox", &json!({}), Shape::Result).await.unwrap();
     assert!(inbox["letters"].as_str().unwrap().contains(&format!("id=\"{request}\"")), "{inbox}");
@@ -570,25 +566,25 @@ async fn a_bot_messages_a_session_and_gets_its_answer() {
         hub,
         &other,
         None,
-        "message_bot",
-        &json!({"botId": "b", "message": "x", "replyTo": request}),
+        "send_message",
+        &json!({"to": "bot:b", "text": "x", "replyTo": request}),
         Shape::Result,
     )
     .await;
     let wrong = wrong.unwrap_err().to_string();
     assert!(wrong.contains("went to another session"), "no new work on the bot either: {wrong}");
     // Paired with another bot's id, the answer is refused, and the request still waits for it.
-    let mixed = json!({"botId": "nobody", "message": "yes", "replyTo": request});
-    let mixed = local_call(hub, &codex, None, "message_bot", &mixed, Shape::Result).await.unwrap_err().to_string();
-    assert!(mixed.contains("answer it with botId"), "{mixed}");
-    let answer = json!({"botId": "b", "message": "yes, merged", "replyTo": request});
+    let mixed = json!({"to": "bot:nobody", "text": "yes", "replyTo": request});
+    let mixed = local_call(hub, &codex, None, "send_message", &mixed, Shape::Result).await.unwrap_err().to_string();
+    assert!(mixed.contains("answer it with to"), "{mixed}");
+    let answer = json!({"to": "bot:b", "text": "yes, merged", "replyTo": request});
     assert_eq!(
-        local_call(hub, &codex, None, "message_bot", &answer, Shape::Result).await.unwrap()["status"],
+        local_call(hub, &codex, None, "send_message", &answer, Shape::Result).await.unwrap()["status"],
         "delivered"
     );
     // Sent again (a retry), it's delivered already: no new request to the bot.
     assert_eq!(
-        local_call(hub, &codex, None, "message_bot", &answer, Shape::Result).await.unwrap()["status"],
+        local_call(hub, &codex, None, "send_message", &answer, Shape::Result).await.unwrap()["status"],
         "delivered"
     );
     f.until(|| f.asked(&request).0.data["request"]["status"] == "completed").await;
@@ -598,22 +594,97 @@ async fn a_bot_messages_a_session_and_gets_its_answer() {
 
     // A request whose letter a full inbox drops unread ends, as failed.
     hub.team.start_turn("b", 0);
-    let ask = json!({"botId": address, "message": "still there?"});
-    let sent = crate::chat::team::call_async(hub, "b", "b", "message_bot", &ask).await.unwrap();
+    let sent = bot_sends(hub, "b", &address, "still there?").await;
     let dropped = sent["requestId"].as_str().unwrap().to_owned();
     for n in 0..100 {
         local_call(
             hub,
             &other,
             None,
-            "message_bot",
-            &json!({"botId": address, "message": format!("note {n}")}),
+            "send_message",
+            &json!({"to": format!("bot:{address}"), "text": format!("note {n}")}),
             Shape::Result,
         )
         .await
         .unwrap();
     }
     f.until(|| f.asked(&dropped).0.data["request"]["status"] == "failed").await;
+    f.shutdown().await;
+}
+
+/// Bot `b` asks the session `codex`, which answers `text`: the request's id.
+async fn session_answers(hub: &Arc<Hub>, codex: &Caller, text: &str) -> String {
+    let me = local_call(hub, codex, None, "whoami", &json!({}), Shape::Result).await.unwrap();
+    hub.team.start_turn("b", 0);
+    let sent = bot_sends(hub, "b", me["address"].as_str().unwrap(), "is the API done?").await;
+    let request = sent["requestId"].as_str().unwrap().to_owned();
+    let answer = json!({"to": "bot:b", "text": text, "replyTo": request});
+    local_call(hub, codex, None, "send_message", &answer, Shape::Result).await.unwrap();
+    request
+}
+
+/// The level bot `b` reads the answer to its request `request` at: `words`, which keep the turn that reads them going
+/// (`HOLD_REPLY`). Below Allow that turn is its side session's in their conversation, never its own chat's.
+async fn read_at(f: &Fixture, request: &str, words: &str) -> Access {
+    let hub = &f.hub;
+    let side = crate::chat::group::chats::id(&f.asked(request).0.bot_id, "b");
+    f.until(|| f.prompts_of("b").iter().any(|prompt| prompt.contains(words))).await;
+    let level = hub.ceilings.access(&side);
+    assert!(!hub.ceilings.holds("b"), "its own chat is never held");
+    assert_eq!(hub.runtime("b").turn_runs(), level == Access::Allow, "who reads it at {level:?}");
+    std::fs::write(f.dir.join("b").join("release"), "").unwrap();
+    level
+}
+
+/// A session's answer is read at the level its row gives it on the bot, Auto until the user picks another.
+#[tokio::test]
+async fn a_sessions_answer_is_read_at_its_row() {
+    for (row, level) in [(None, Access::Auto), (Some("ask"), Access::Ask), (Some("allow"), Access::Allow)] {
+        let f = Fixture::new();
+        f.careful("b");
+        if let Some(access) = row {
+            let rows = json!([{"from": "session:*", "to": "b", "access": access}]);
+            crate::access::api::set(&f.hub, &rows, &Value::Null).await.unwrap();
+        }
+        let request = session_answers(&f.hub, &session(AgentKind::Codex, "t1"), "HOLD_REPLY yes, merged").await;
+        assert_eq!(read_at(&f, &request, "yes, merged").await, level, "{row:?}");
+        f.shutdown().await;
+    }
+}
+
+/// A bot whose agent has no mode careful enough for that level still hears the answer: its own chat gets it framed as
+/// the session's words.
+#[tokio::test]
+async fn a_sessions_answer_the_bots_agent_cant_be_held_to_comes_to_its_chat_framed() {
+    let f = Fixture::new();
+    session_answers(&f.hub, &session(AgentKind::Codex, "t1"), "yes, merged").await;
+    f.until(|| !f.conclusions_of("b").is_empty()).await;
+    let heard = f.conclusions_of("b");
+    assert!(heard[0].contains("yes, merged") && heard[0].contains(r#"level="auto""#), "{heard:?}");
+    assert_eq!(f.prompts_of("b"), Vec::<String>::new(), "in no turn of its own");
+    f.shutdown().await;
+}
+
+/// A cloud assistant's answer is read at its own row, whatever the other assistants and the sessions here may do.
+#[tokio::test]
+async fn a_cloud_assistants_answer_is_read_at_its_own_row() {
+    let f = Fixture::new();
+    f.careful("b");
+    let hub = &f.hub;
+    in_account(hub);
+    set_enabled(hub, true).unwrap();
+    crate::remote::assistants::mailbox(hub, GPT, "chatgpt", "ChatGPT").unwrap();
+    let rows = json!([
+        {"from": Sender::Cloud(GPT.into()).word(), "to": "*", "access": "ask"},
+        {"from": "cloud:*", "to": "*", "access": "allow"}, {"from": "session:*", "to": "*", "access": "allow"},
+    ]);
+    crate::access::api::set(hub, &rows, &Value::Null).await.unwrap();
+    hub.team.start_turn("b", 0);
+    let sent = bot_sends(hub, "b", "chatgpt@cloud", "is it out?").await;
+    let request = sent["requestId"].as_str().unwrap();
+    let answer = json!({"to": "bot:b", "text": "HOLD_REPLY it is out", "replyTo": request});
+    assert_eq!(call(hub, "user_1", "send_message", &answer).await["result"]["status"], "delivered");
+    assert_eq!(read_at(&f, request, "it is out").await, Access::Ask);
     f.shutdown().await;
 }
 
@@ -644,8 +715,8 @@ async fn a_hook_tells_its_session_of_new_mail_once() {
         hub,
         &claude,
         None,
-        "message_bot",
-        &json!({"botId": "api-codex", "message": "did the API change?"}),
+        "send_message",
+        &json!({"to": "bot:api-codex", "text": "did the API change?"}),
         Shape::Result,
     )
     .await
@@ -694,7 +765,7 @@ async fn a_push_waits_for_a_letter_and_wakes_a_session_only_so_often() {
         hook(hub, ClaudeCode, "s1", ask).await.unwrap()
     };
     let send = || async {
-        local_call(hub, &codex, None, "message_bot", &json!({"botId": "api-claude", "message": "hi"}), Shape::Result)
+        local_call(hub, &codex, None, "send_message", &json!({"to": "bot:api-claude", "text": "hi"}), Shape::Result)
             .await
             .unwrap();
     };
@@ -724,18 +795,15 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
     let hub = &f.hub;
     in_account(hub);
     crate::remote::assistants::mailbox(hub, GPT, "chatgpt", "ChatGPT").unwrap();
-    let bot = |args: Value| async move {
-        hub.team.start_turn("b", 0);
-        crate::chat::team::call_async(hub, "b", "b", "message_bot", &args).await
-    };
     // Always open to this computer's bots, the Cloud assistants switch off or on.
-    let listed = crate::chat::team::call_async(hub, "b", "b", "list_bots", &json!({"kind": "cloud"})).await.unwrap();
+    let listed = crate::chat::team::list_bots(hub, "b", "b", &json!({"kind": "cloud"})).await.unwrap();
     assert_eq!(
         (&listed["bots"][0]["id"], &listed["bots"][0]["kind"]),
         (&json!("chatgpt@cloud"), &json!("cloud")),
         "{listed}"
     );
-    let sent = bot(json!({"botId": "chatgpt@cloud", "message": "the build is green"})).await.unwrap();
+    hub.team.start_turn("b", 0);
+    let sent = bot_sends(hub, "b", "chatgpt@cloud", "the build is green").await;
     assert!(sent["note"].as_str().unwrap().contains("through Codync's cloud to ChatGPT"), "{sent}");
     let letter = sent["requestId"].as_str().unwrap().to_owned();
     assert_eq!(f.hub.network.sessions.unread(&hub.store, &gpt_box()), 1);
@@ -760,8 +828,8 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
     assert_eq!(acked["result"]["count"], 0);
     assert!(hub.network.sessions.letters(&hub.store, &gpt_box()).is_empty(), "acknowledged, it goes");
     // Its answer comes back as the bot's reply turn.
-    let answer = json!({"botId": "b", "message": "great, ship it", "replyTo": letter});
-    assert_eq!(call(hub, "user_1", "message_bot", &answer).await["result"]["status"], "delivered");
+    let answer = json!({"to": "bot:b", "text": "great, ship it", "replyTo": letter});
+    assert_eq!(call(hub, "user_1", "send_message", &answer).await["result"]["status"], "delivered");
     f.until(|| f.asked(&letter).0.data["request"]["status"] == "completed").await;
 
     // A session writes too, by the bare name nothing else here has, and the answer comes to its inbox.
@@ -770,8 +838,8 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
         hub,
         &codex,
         None,
-        "message_bot",
-        &json!({"botId": "chatgpt", "message": "API ready?"}),
+        "send_message",
+        &json!({"to": "bot:chatgpt", "text": "API ready?"}),
         Shape::Result,
     )
     .await
@@ -780,13 +848,13 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
     let id = sent["letterId"].as_str().unwrap().to_owned();
     let inbox = call(hub, "user_1", "check_inbox", &json!({})).await["result"].clone();
     assert!(inbox["letters"].as_str().unwrap().contains("from=\"api-codex\""), "{inbox}");
-    let answer = json!({"botId": "api-codex", "message": "yes", "replyTo": id});
-    assert_eq!(call(hub, "user_1", "message_bot", &answer).await["result"]["status"], "delivered");
+    let answer = json!({"to": "bot:api-codex", "text": "yes", "replyTo": id});
+    assert_eq!(call(hub, "user_1", "send_message", &answer).await["result"]["status"], "delivered");
     let letters = hub.network.sessions.letters(&hub.store, &codex.key());
     assert_eq!((letters[0].from.as_str(), letters[0].body.as_str()), ("chatgpt@cloud", "yes"));
     // It can't write to a session that never wrote to it.
-    let stray = json!({"botId": "api-codex", "message": "hi", "replyTo": "made-up"});
-    refused(&call(hub, "user_1", "message_bot", &stray).await, "unknown or hidden bot");
+    let stray = json!({"to": "bot:api-codex", "text": "hi", "replyTo": "made-up"});
+    refused(&call(hub, "user_1", "send_message", &stray).await, "unknown or hidden bot");
     f.shutdown().await;
 }
 
@@ -799,15 +867,10 @@ async fn a_bot_keeps_its_name_and_x_at_cloud_still_names_the_assistant() {
     // The bot "b" was there first: the assistant called b doesn't take the name from it.
     crate::remote::assistants::mailbox(hub, GPT, "b", "ChatGPT").unwrap();
     hub.team.start_turn("c", 0);
-    let to_bot = crate::chat::team::call_async(hub, "c", "c", "message_bot", &json!({"botId": "b", "message": "hi"}))
-        .await
-        .unwrap();
+    let to_bot = bot_sends(hub, "c", "b", "hi").await;
     assert!(to_bot["note"].as_str().unwrap().contains("reply comes back"), "the bare name is the bot's: {to_bot}");
     hub.team.start_turn("c", 0);
-    let to_cloud =
-        crate::chat::team::call_async(hub, "c", "c", "message_bot", &json!({"botId": "b@cloud", "message": "hi"}))
-            .await
-            .unwrap();
+    let to_cloud = bot_sends(hub, "c", "b@cloud", "hi").await;
     assert_eq!(to_cloud["botId"], "b@cloud", "{to_cloud}");
     // A computer called cloud is always named with its network.
     assert!(super::super::cloud_mail::mailbox_named(hub, "b@cloud.home").unwrap().is_none());
@@ -824,7 +887,7 @@ async fn a_change_of_account_drops_the_assistants_running_requests_and_mail() {
     in_account(hub);
     hub.cloud_synced.store(true, Ordering::Release);
     set_enabled(hub, true).unwrap();
-    let sent = call(hub, "user_1", "message_bot", &json!({"botId": "b", "message": "review this"})).await;
+    let sent = call(hub, "user_1", "send_message", &json!({"to": "bot:b", "text": "review this"})).await;
     let request = sent["result"]["requestId"].as_str().unwrap().to_owned();
     assert_eq!(hub.assistant.running_of(&cloud_id(GPT), None).len(), 1);
     // The computer moves to user_2's account: its same app must not get user_1's reply or mail.
@@ -833,4 +896,296 @@ async fn a_change_of_account_drops_the_assistants_running_requests_and_mail() {
     assert!(hub.network.sessions.clouds(&hub.store).is_empty(), "with its mailbox");
     answered(hub, &request, Ok("done".into()));
     assert!(reply(hub, &gpt_box(), &request).is_none(), "its late reply lands nowhere");
+}
+
+/// An agent that isn't a Codync bot writes to the bots, sessions and assistants `list_bots` lists, and to no one else.
+#[tokio::test]
+async fn an_outside_agent_writes_only_to_what_it_can_list() {
+    use codync_network::AgentKind::ClaudeCode;
+    let f = Fixture::new();
+    let hub = &f.hub;
+    in_account(hub);
+    set_enabled(hub, true).unwrap();
+    let claude = session(ClaudeCode, "s1");
+    for to in ["user", "coordinator", "thread:t1", "b", "bot:"] {
+        let args = json!({"to": to, "text": "hi"});
+        assert_eq!(call(hub, "user_1", SEND, &args).await["ok"], false, "{to}");
+        assert!(local_call(hub, &claude, None, SEND, &args, Shape::Result).await.is_err(), "{to}");
+    }
+    refused(&call(hub, "user_1", SEND, &json!({"to": "user", "text": "hi"})).await, "takes to \"bot:<id>\"");
+    // What only a thread takes is refused for a bot, never ignored.
+    let only_thread = [
+        ("now", json!(true)),
+        ("intent", json!("resume")),
+        ("clientRequestId", json!("r1")),
+        ("accessLimit", json!("ask")),
+    ];
+    for (more, value) in only_thread {
+        let mut args = json!({"to": "bot:b", "text": "hi"});
+        args[more] = value;
+        refused(&call(hub, "user_1", SEND, &args).await, "only for a thread");
+    }
+    assert_eq!(f.finals("b"), [""; 0]);
+    f.shutdown().await;
+}
+
+/// A session open since before this host was updated, and an older cloud, still call the tool `message_bot`.
+#[tokio::test]
+async fn a_caller_from_before_the_rename_still_gets_its_message_through() {
+    use codync_network::AgentKind::ClaudeCode;
+    let f = Fixture::new();
+    let hub = &f.hub;
+    in_account(hub);
+    set_enabled(hub, true).unwrap();
+    allow(hub, "cloud:*").await;
+    let old = json!({"botId": "b", "message": "review this"});
+    let sent = call(hub, "user_1", "message_bot", &old).await;
+    let request = sent["result"]["requestId"].as_str().unwrap().to_owned();
+    f.until(|| reply(hub, &gpt_box(), &request).is_some()).await;
+    assert_eq!(reply(hub, &gpt_box(), &request).unwrap().body, "reply: review this");
+    let claude = session(ClaudeCode, "s1");
+    allow(hub, "session:*").await;
+    let sent = local_call(hub, &claude, None, "message_bot", &old, Shape::Task).await.unwrap();
+    assert_eq!(sent["resultType"], "task", "a client that takes tasks still gets one: {sent}");
+    // It is listed nowhere.
+    let listed = tools().to_string();
+    assert!(!listed.contains("message_bot") && !listed.contains("thread_send"));
+    f.shutdown().await;
+}
+
+/// Claude Code's session `s1` here, with two threads of bot `a` that work while their stand-in actors are held: `mine`,
+/// which it started, and `theirs`, which another session did.
+async fn with_threads(hub: &Arc<Hub>) -> (Caller, [UnboundedReceiver<Cmd>; 2]) {
+    allow(hub, "session:*").await;
+    let claude = session(AgentKind::ClaudeCode, "s1");
+    let me = local_call(hub, &claude, None, "whoami", &json!({}), Shape::Result).await.unwrap();
+    let mine = format!("session:{}", me["address"].as_str().unwrap());
+    let bot = hub.store.bot("a").unwrap().unwrap().config;
+    let task = |id: &str, from: &str| {
+        let thread = BotConfig { id: format!("thread-{id}"), thread_of: Some("a".into()), ..bot.clone() };
+        hub.store.save_bot(&thread).unwrap();
+        json!({"id": id, "title": id, "brief": "x", "status": "working", "order": 1, "createdAt": 0, "startedAt": 1,
+            "thread": thread.id, "source": {"kind": "user"},
+            "startedBy": {"client": "local", "label": "Claude", "level": "allow", "from": from}})
+    };
+    let tasks = [task("mine", &mine), task("theirs", "session:other")];
+    hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();
+    (claude, ["thread-mine", "thread-theirs"].map(|thread| hub.attach_bot_for_test(thread)))
+}
+
+/// `caller` writes `text` to the thread of `task`.
+async fn to_thread(hub: &Arc<Hub>, caller: &Caller, task: &str, text: &str, shape: Shape) -> Value {
+    local_call(hub, caller, None, SEND, &json!({"to": format!("thread:{task}"), "text": text}), shape).await.unwrap()
+}
+
+/// A thread this session started answers each of its messages when it ends; one another session started answers from
+/// its side session, as a task for a client that takes them.
+#[tokio::test]
+async fn a_threads_answers_come_back_as_a_bots_do() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, _busy) = with_threads(hub).await;
+
+    let first = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let second = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    assert!(first["entryId"].is_string() && first["requestId"] != second["requestId"], "{first} {second}");
+    crate::chat::work::stop(hub, "a", Some("mine")).unwrap();
+    let key = claude.key();
+    let letter = |sent: &Value| reply(hub, &key, sent["requestId"].as_str().unwrap()).expect("a letter");
+    assert_eq!(
+        (letter(&second).status, letter(&second).from.as_str()),
+        (Some(RequestStatus::Cancelled), "thread:mine")
+    );
+    assert!(letter(&second).body.contains("was stopped"));
+    assert!(letter(&first).body.contains(second["requestId"].as_str().unwrap()), "it leads to the newest one's");
+    assert_eq!(hub.assistant.running_of(&key, None).len(), 0);
+
+    let task = to_thread(hub, &claude, "theirs", "look", Shape::Task).await;
+    assert_eq!(task["resultType"], "task", "{task}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let done = loop {
+        let args = json!({"taskId": task["taskId"]});
+        let now = local_call(hub, &claude, None, "tasks_get", &args, Shape::Result).await.unwrap();
+        if now["status"] == "completed" {
+            break now;
+        }
+        assert!(std::time::Instant::now() < deadline, "{now}");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    let result = done["result"].to_string();
+    assert!(result.contains("look") && result.contains(NOT_THE_USERS), "{done}");
+    f.shutdown().await;
+}
+
+/// A full mailbox drops its oldest unread letter for the answer a thread's end leaves there. When that letter was the
+/// request of another thread, which hears so under the box's lock, the box is still free afterwards.
+#[tokio::test]
+async fn a_threads_end_answers_into_a_full_mailbox_and_leaves_the_box_free() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, _busy) = with_threads(hub).await;
+    let me = local_call(hub, &claude, None, "whoami", &json!({}), Shape::Result).await.unwrap();
+    let bot = hub.store.bot("a").unwrap().unwrap().config;
+    let asks = BotConfig { id: "thread-asks".into(), thread_of: Some("a".into()), ..bot };
+    hub.store.save_bot(&asks).unwrap();
+    let mut tasks: Value = serde_json::from_str(&hub.store.kv_get("work.a").unwrap()).unwrap();
+    tasks.as_array_mut().unwrap().push(json!({"id": "asks", "title": "asks", "brief": "x", "status": "working",
+        "order": 2, "createdAt": 0, "startedAt": 1, "thread": "thread-asks", "source": {"kind": "user"}}));
+    hub.store.kv_set("work.a", &tasks.to_string()).unwrap();
+    let _asks = hub.attach_bot_for_test("thread-asks");
+    hub.team.start_turn("thread-asks", 0);
+    let to = Message { to: me["address"].as_str().unwrap(), text: "is it done?", reply_to: None };
+    crate::chat::team::send(hub, "a", "thread-asks", to).await.unwrap();
+    let key = claude.key();
+    let session = hub.network.sessions.by_key(&hub.store, &key).unwrap();
+    for _ in 0..99 {
+        crate::chat::team::mailbox::post(hub, &session, Mail::new(None, "someone", "a letter", None)).unwrap();
+    }
+    let sent = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+
+    // On a thread of its own: a box left locked would keep this test from ever ending.
+    let (hub2, runtime) = (hub.clone(), tokio::runtime::Handle::current());
+    let (done, stopped) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _in = runtime.enter();
+        let _ = done.send(crate::chat::work::stop(&hub2, "a", Some("mine")).is_ok());
+    });
+    let stopped = stopped.recv_timeout(std::time::Duration::from_secs(20));
+    assert_eq!(stopped, Ok(true), "the thread's end never came back from answering its app");
+    assert!(reply(hub, &key, sent["requestId"].as_str().unwrap()).is_some(), "its answer is in the mailbox");
+    f.shutdown().await;
+}
+
+/// The thread's agent turns out, as a turn starts, to have no mode careful enough for a message: this session hears that
+/// it failed, not what the thread comes to without it, and the one it sent meanwhile still has its turn.
+#[tokio::test]
+async fn a_message_its_threads_agent_cant_be_held_to_fails_by_itself() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, _busy) = with_threads(hub).await;
+    let first = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let second = to_thread(hub, &claude, "mine", "and here", Shape::Result).await;
+    let thread = hub.store.bot("thread-mine").unwrap().unwrap().config;
+    let key = claude.key();
+    let letter = |sent: &Value| reply(hub, &key, sent["requestId"].as_str().unwrap());
+    let cant_hold = |sent: &Value| {
+        let entry = sent["entryId"].as_str().unwrap().to_owned();
+        peer::cant_hold(hub, &thread, &[entry], true);
+        let letter = letter(sent).expect("a letter");
+        assert_eq!(letter.status, Some(RequestStatus::Failed), "{letter:?}");
+        assert!(letter.body.contains("no mode careful enough"), "{letter:?}");
+    };
+    cant_hold(&first);
+    assert!(letter(&second).is_none(), "its turn is still to come");
+    assert!(crate::chat::work::thread_works(&hub.store, "a", "thread-mine"), "the thread goes on for it");
+    cant_hold(&second);
+    assert!(!crate::chat::work::thread_works(&hub.store, "a", "thread-mine"));
+    assert_eq!(hub.assistant.running_of(&key, None).len(), 0);
+    f.shutdown().await;
+}
+
+/// The bot goes while its threads still owe this session answers: each comes, saying how it ended, whether the thread
+/// itself was to answer or its side session.
+#[tokio::test]
+async fn deleting_the_bot_answers_what_its_threads_still_owed() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, _busy) = with_threads(hub).await;
+    let mine = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let theirs = to_thread(hub, &claude, "theirs", "BLOCK look", Shape::Result).await;
+    let key = claude.key();
+    let letter = |sent: &Value| reply(hub, &key, sent["requestId"].as_str().unwrap());
+    assert!(letter(&mine).is_none() && letter(&theirs).is_none());
+    hub.delete_bot("a").unwrap();
+    f.until(|| letter(&mine).is_some() && letter(&theirs).is_some()).await;
+    for (sent, why) in [(&mine, "deleted with its bot"), (&theirs, "before its side session answered")] {
+        let letter = letter(sent).unwrap();
+        assert_eq!(letter.status, Some(RequestStatus::Cancelled), "{letter:?}");
+        assert!(letter.body.contains(why), "{letter:?}");
+    }
+    assert_eq!(hub.assistant.running_of(&key, None).len(), 0);
+    f.shutdown().await;
+}
+
+/// A session takes another address: what the user's rules say about it, as sender and as recipient, holds as before and
+/// shows its new address, and a name a rule was made for beforehand isn't its to take.
+#[tokio::test]
+async fn a_sessions_rules_go_with_it_to_its_new_address() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, codex) = (session(AgentKind::ClaudeCode, "s1"), session(AgentKind::Codex, "t1"));
+    for caller in [&claude, &codex] {
+        local_call(hub, caller, None, "whoami", &json!({}), Shape::Result).await.unwrap();
+    }
+    let rules = json!([
+        {"from": "session:api-claude", "to": "b", "access": "deny"},
+        {"from": "session:api-claude", "to": "*", "access": "read"},
+        {"from": "session:*", "to": "api-claude", "access": "deny"},
+        {"from": "session:reviewer", "to": "*", "access": "allow"},
+    ]);
+    crate::access::api::set(hub, &rules, &Value::Null).await.unwrap();
+    let named = local_call(hub, &claude, None, "set_name", &json!({"name": "reviewer"}), Shape::Result).await.unwrap();
+    assert_eq!(named["address"], "reviewer-2", "a rule names reviewer already");
+    let named = local_call(hub, &claude, None, "set_name", &json!({"name": "tester"}), Shape::Result).await.unwrap();
+    assert_eq!(named["address"], "tester");
+
+    let refused = async |caller: &Caller, to: &str| {
+        let args = json!({"to": to, "text": "hi"});
+        local_call(hub, caller, None, SEND, &args, Shape::Result).await.unwrap_err().to_string()
+    };
+    assert!(refused(&claude, "bot:b").await.contains("isn't open to you"));
+    assert!(refused(&claude, "bot:a").await.contains("only to read"));
+    assert!(refused(&codex, "bot:tester").await.contains("isn't open to you"));
+    let shown: Vec<(String, String)> =
+        crate::access::load(&hub.store).into_iter().map(|row| (row.from, row.to)).collect();
+    let row = |from: &str, to: &str| (from.to_owned(), to.to_owned());
+    assert!(shown.contains(&row("session:tester", "b")) && shown.contains(&row("session:*", "tester")), "{shown:?}");
+    let saved = |to: &str| crate::access::api::to_mailbox(hub, to, Level::Auto);
+    assert_eq!((saved("api-claude"), saved("tester")), (Level::Deny, Level::Deny), "its mailbox under either address");
+    f.shutdown().await;
+}
+
+/// The thread a session started stays its own once it takes another address: it steers it, and what the thread comes to
+/// goes to its inbox and into the conversation they had.
+#[tokio::test]
+async fn a_sessions_threads_stay_its_own_at_its_new_address() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, _busy) = with_threads(hub).await;
+    let first = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let talks = || crate::chat::team::conversation::of(&hub.store, "thread-mine");
+    let before = talks();
+    assert_eq!(before.len(), 1);
+
+    local_call(hub, &claude, None, "set_name", &json!({"name": "reviewer"}), Shape::Result).await.unwrap();
+    let steer = json!({"to": "thread:mine", "text": "stop at the first one", "now": true});
+    let second = local_call(hub, &claude, None, SEND, &steer, Shape::Result).await.unwrap();
+    crate::chat::work::stop(hub, "a", Some("mine")).unwrap();
+    for sent in [&first, &second] {
+        let letter = reply(hub, &claude.key(), sent["requestId"].as_str().unwrap()).expect("a letter");
+        assert_eq!(letter.status, Some(RequestStatus::Cancelled), "{letter:?}");
+    }
+    assert_eq!(talks(), before, "one conversation, under either address");
+    let talk = hub.store.bot(&before[0]).unwrap().unwrap().config;
+    assert!(talk.name.contains("reviewer (this computer)"), "{}", talk.name);
+    f.shutdown().await;
+}
+
+/// The thread a session wrote into was set aside (the host restarted), and the user takes it out of the box before it
+/// starts again: the session hears so.
+#[tokio::test]
+async fn a_thread_taken_out_while_it_waits_again_answers_what_it_still_owed() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, _busy) = with_threads(hub).await;
+    let sent = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let mut tasks: Value = serde_json::from_str(&hub.store.kv_get("work.a").unwrap()).unwrap();
+    let mine = tasks.as_array_mut().unwrap().iter_mut().find(|t| t["id"] == "mine").unwrap();
+    (mine["status"], mine["thread"]) = ("waiting".into(), Value::Null);
+    hub.store.kv_set("work.a", &tasks.to_string()).unwrap();
+    crate::chat::work::drop_task(hub, "a", "mine").unwrap();
+    let letter = reply(hub, &claude.key(), sent["requestId"].as_str().unwrap()).expect("a letter");
+    assert_eq!(letter.status, Some(RequestStatus::Cancelled), "{letter:?}");
+    assert!(letter.body.contains("was stopped"), "{letter:?}");
+    f.shutdown().await;
 }

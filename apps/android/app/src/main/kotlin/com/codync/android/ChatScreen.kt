@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -65,7 +66,8 @@ import kotlinx.coroutines.delay
 
 /**
  * One endless conversation with a bot or a group, as iOS `ChatView`: only deliberate messages
- * show; tool calls and thinking live in "Full conversation". `editGroup` opens a group's editor (its details).
+ * show; tool calls and thinking unfold under the working indicator while a turn runs. `editGroup` opens a group's editor
+ * (its details).
  */
 @Composable fun ChatScreen(state: AppState, store: AppStore, editGroup: (Bot) -> Unit) {
     val bot = state.bots.firstOrNull { it.id == state.selectedBot } ?: return
@@ -111,21 +113,25 @@ import kotlinx.coroutines.delay
     val rewind = { entry: Entry -> rewinding = RewindTarget(entry, bot.id, taskId = null, draftKey = bot.id) }.takeIf {
         bot.kind != "group" && state.rewinds
     }
-    // The chat ignores Full conversation over it: it stays put underneath.
-    val chatState = state.copy(trace = false)
     // Find in the conversation: null while its bar is closed; each step bumps `findStep` to bring the match into view.
     var find by remember(bot.id) { mutableStateOf<ConversationFind?>(null) }
     var findStep by remember(bot.id) { mutableIntStateOf(0) }
     val reveal = { id: String -> findStep++; revealed = id to findStep }
+    // The message the capsule that opened this conversation led to.
+    var ledTo by remember(bot.id) { mutableStateOf<String?>(null) }
     // A needs-you row (the details', or the view of all bots' work) asked for its card: brought into view once this chat
     // holds it, paged back for while the rows loaded don't (iOS `card(for:in:)`), again once a page the chat asked for
     // itself lands.
     val asked = state.cardRequest?.takeIf { it.first == bot.id }?.second
+    val jump = state.conversationJump?.takeIf { it.first == bot.id }
+    LaunchedEffect(jump, historyKey(bot.id) in state.busy) {
+        if (jump != null && historyKey(bot.id) !in state.busy) store.pageToExchange(bot.id, jump.second) { ledTo = it; reveal(it) }
+    }
     val askedCard = asked?.let { task -> pendingCard(state.entries.filter { it.botId == bot.id }, task) }
     LaunchedEffect(askedCard?.id) { if (askedCard != null && store.takeCardRequest(bot.id, found = true)) { details = null; reveal(askedCard.id) } }
     LaunchedEffect(asked, historyKey(bot.id) in state.busy) { if (asked != null && askedCard == null) store.pageToCard(bot.id, asked) }
     val routineRuns by RoutineRuns.enabled.collectAsStateWithLifecycle()
-    val matches = find?.let { ConversationFind.matches(findable(chatState.chatItems(bot, routineRuns)), it.query) }.orEmpty()
+    val matches = find?.let { ConversationFind.matches(findable(state.chatItems(bot, routineRuns)), it.query) }.orEmpty()
     // A card or quote brought into view since find's last step is what the chat shows, without find's match.
     val shown = find?.index(matches)?.let(matches::get)?.takeIf { revealed?.second != findStep }
     // The first match found is held, so earlier messages with matches loading above don't move it.
@@ -151,7 +157,7 @@ import kotlinx.coroutines.delay
         val openTitle = { if (bot.kind == "group") editGroup(bot) else details = DetailsRequest() }
         ChatHeader(bot, state, store, openFind, openTitle.takeIf { bot.conversation == null })
         // The call and the find bar float over the chat under the header, as on iOS; the chat stays readable and usable.
-        Column(Modifier.padding(top = top + 54.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(top = top + GLASS_HEADER_HEIGHT + Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
             AnimatedVisibility(state.voice != null,
                 enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { -it }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { -it }) {
                 state.voice?.let { CallBar(it, state, store) }
@@ -172,9 +178,9 @@ import kotlinx.coroutines.delay
                 stop = { store.stopWork(bot.id, it.id) })
             // Nothing sent now could be read on the other side.
             val mismatch = state.mismatch
-            if (mismatch != null) UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+            if (mismatch != null) UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s8))
             // An artifact's viewer has its own box for the same draft; two would overwrite each other.
-            else if (viewing == null) MessageComposer(bot, chatState, store, onCall = if (state.voice == null && state.actualConnection is LinkState.Ready) startCall else null,
+            else if (viewing == null) MessageComposer(bot, state, store, onCall = if (state.voice == null && state.actualConnection is LinkState.Ready) startCall else null,
                 onInterrupt = if (state.voice?.botId == bot.id && state.voice.state.phase == VoicePhase.Speaking) store::interruptVoice else null,
                 replyTo = replyTo, cancelReply = { replyId = null; replyPart = null },
                 queued = queuedMessages(state.chatEntries(bot), bot.isWorking),
@@ -187,20 +193,18 @@ import kotlinx.coroutines.delay
             }
         }
     }) {
-        Transcript(bot, chatState, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,
-            bottom = with(density) { composerHeight.toDp() } + 8.dp), indicatorTop = top + 50.dp, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
-            rewind = rewind, openSettings = { details = DetailsRequest.settings(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
-            openThread = { id, opened -> store.openThread(bot, id) { opened?.let(Analytics::capture); details = DetailsRequest(thread = id) } },
-            found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
-            openMemberThread = { member, task -> details = DetailsRequest(botId = member, thread = task) })
+        CompositionLocalProvider(LocalLedTo provides ledTo) {
+            Transcript(bot, state, store, connect, PaddingValues(start = Space.s16, end = Space.s16, top = top + GLASS_HEADER_HEIGHT + Space.s10,
+                bottom = with(density) { composerHeight.toDp() } + Space.s8), indicatorTop = top + GLASS_HEADER_HEIGHT, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
+                rewind = rewind, openSettings = { details = DetailsRequest.settings(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
+                openThread = { id, opened -> store.openThread(bot, id) { opened?.let(Analytics::capture); details = DetailsRequest(thread = id) } },
+                found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
+                openMemberThread = { member, task -> details = DetailsRequest(botId = member, thread = task) })
+        }
     }
     NoticeDialog("Microphone access is off", micDenied, { micDenied = false },
         message = "Allow the microphone in Android settings to talk to your bot.") {
         listOf(DialogAction("Open settings") { openAppSettings(context) })
-    }
-    CodyncSheet(state.trace, { store.showTrace(false) }) {
-        AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Trace))
-        TraceView(bot, state)
     }
     CodyncSheet(details, { details = null }) { request ->
         val shown = state.bots.firstOrNull { it.id == (request.botId ?: bot.id) }
@@ -219,23 +223,27 @@ import kotlinx.coroutines.delay
 
 /** The glass back button, the title (tapping it opens the bot's details; null: nothing to open) and the connection under it. */
 @Composable private fun ChatHeader(bot: Bot, state: AppState, store: AppStore, openFind: () -> Unit, openDetails: (() -> Unit)?) {
-    Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp).padding(horizontal = 16.dp).height(44.dp)) {
+    Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = Space.s6).padding(horizontal = Space.s16).height(44.dp)) {
         Box(Modifier.align(Alignment.CenterStart)) { GlassBackButton { store.openBot(state.backTo) } }
-        val label = tr("{name}, view details").replace("{name}", bot.name)
+        val sides = bot.sides { id -> state.bots.firstOrNull { it.id == id }?.name }
+        val label = tr("{name}, view details").replace("{name}", sides?.let { (left, right) -> "${left.name} ⇄ ${right.name}" } ?: bot.name)
         val tap = if (openDetails == null) Modifier else Modifier.plainButton(action = openDetails).semantics { contentDescription = label }
         // As wide as the buttons beside it leave, the same on both sides so it stays in the middle.
         val beside = if (state.screen == null) 52.dp else 104.dp
         Box(Modifier.align(Alignment.Center).padding(horizontal = beside).then(tap)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    BotAvatar(bot, state.bots, 22.dp)
-                    Text(bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    ConversationLevel.of(bot.conversation?.level)?.let { ConversationLevelMark(it) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+                    if (sides != null) ConversationTitle(sides, state, Modifier.weight(1f, fill = false))
+                    else {
+                        BotAvatar(bot, state.bots, 22.dp)
+                        Text(bot.name, Modifier.weight(1f, fill = false), style = Type.footnote.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    HeldLevel.of(bot.conversation?.level)?.let { HeldLevelMark(it) }
                 }
                 ConnectionSubtitle(state, devServerSummary(bot.devServers))
             }
         }
-        Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             HeaderButton("magnifyingglass", "Find in conversation", action = openFind)
             // The corner is the computer: it pulses while this bot is operating it (watch, then take over).
             val screen = state.screen
@@ -250,11 +258,11 @@ import kotlinx.coroutines.delay
 /** Find in the open conversation (iOS `FindBar`): the text, where the shown match stands, previous / next and close. */
 @Composable private fun FindBar(find: ConversationFind, matches: List<ConversationFind.Match>, type: (String) -> Unit,
     step: (Boolean) -> Unit, close: () -> Unit) {
-    Row(Modifier.padding(horizontal = 12.dp).fillMaxWidth().glass(Capsule()).padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.padding(horizontal = Space.s12).fillMaxWidth().glass(Capsule()).padding(start = Space.s6, end = Space.s4, top = Space.s4, bottom = Space.s4),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         SearchField(find.query, type, Modifier.weight(1f), "Find in conversation", autoFocus = true) { step(true) }
         val label = find.label(matches, tr("No results"))
-        if (label.isNotEmpty()) Text(label, Modifier.padding(horizontal = 4.dp), style = Type.footnote.monospacedDigit,
+        if (label.isNotEmpty()) Text(label, Modifier.padding(horizontal = Space.s4), style = Type.footnote.monospacedDigit,
             color = if (matches.isEmpty()) Palette.attention else Palette.secondary, maxLines = 1)
         IconButton("Previous match", "chevron.up", enabled = matches.isNotEmpty()) { step(false) }
         IconButton("Next match", "chevron.down", enabled = matches.isNotEmpty()) { step(true) }
@@ -276,9 +284,9 @@ import kotlinx.coroutines.delay
         DevServerSummary.Failed -> tr("Failed to start")
         is DevServerSummary.Running -> summary.text
     }
-    val style = Type.system(10f).medium
+    val style = Type.mini.medium
     val description = listOfNotNull(state.hostName, connectionDescription(state), servers).joinToString(", ")
-    Row(Modifier.clearAndSetSemantics { contentDescription = description }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.clearAndSetSemantics { contentDescription = description }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Box(Modifier.width(12.dp), contentAlignment = Alignment.Center) {
             when (val link = state.connection) {
                 LinkState.Connecting -> Spinner(8.dp)
@@ -286,7 +294,7 @@ import kotlinx.coroutines.delay
                 else -> Symbol("wifi.slash", size = 11.dp, tint = Palette.secondary)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(connectionLabel(state), style = style, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (servers != null) {
                 Text("·", style = style, color = Palette.secondary)
@@ -326,7 +334,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
     val routineRuns by RoutineRuns.enabled.collectAsStateWithLifecycle()
     val items = state.chatItems(bot, routineRuns)
     val working = bot.isWorking(bot.id) && state.connection is LinkState.Ready
-    // The ceiling counts rows the chat shows. Tool and thought rows stay in memory for Trace, but they do not fill it,
+    // The ceiling counts rows the chat shows. Tool and thought rows stay in memory for the working indicator, but do not fill it,
     // and neither do routines' run lines while Show routine runs is off: a page of them keeps the earlier row paging.
     val shown = entries.count { routineRuns || !it.isRoutineStatus }
     val floor = state.entries.filter { it.botId == bot.id }.minOfOrNull { it.seq } ?: Long.MAX_VALUE
@@ -344,7 +352,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
         padding = padding, refresh = store::refreshConnection, indicatorTop = indicatorTop,
         reveal = reveal, onOpened = { settled = true }) { arrivals ->
         if (more) item("earlier") {
-            Box(Modifier.fillMaxWidth().padding(vertical = 14.dp).clearAndSetSemantics { contentDescription = "Loading earlier messages" },
+            Box(Modifier.fillMaxWidth().padding(vertical = Space.s14).clearAndSetSemantics { contentDescription = "Loading earlier messages" },
                 contentAlignment = Alignment.Center) { Spinner(14.dp) }
             // The list opens on the newest message, and this row is composed on that first frame. Page only after that
             // scroll has finished and the row is still showing: a short chat never scrolls, so the row staying up is the trigger.
@@ -360,7 +368,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
         if (items.isEmpty() && bot.conversation == null) item("intro") { IntroCard(bot, state) }
         items(items, key = { it.id }) { item ->
             // The message holding find's shown match is highlighted.
-            RowIn(arrivals, item.id, item.mine) { Box(Modifier.background(if (item.id == found) Palette.attention.copy(alpha = 0.18f) else Color.Transparent)) {
+            RowIn(arrivals, item.id, item.mine) { Box(Modifier.background(if (item.id == found) Palette.findMatch else Color.Transparent)) {
             when (item) {
                 is ChatItem.Separator -> TimeSeparator(item.at)
                 is ChatItem.Message -> {
@@ -370,10 +378,10 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                     if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id, null) }
                     else if (routine != null) RoutineNotice(item.entry, item.runs, retrying = "retry:" + item.entry.id in state.busy,
                         retry = { store.retryRoutineRun(item.entry) }) { openRoutine(routine) }
-                    else if (item.entry.kind == "notice" && item.entry.call != null) Box(Modifier.padding(top = 6.dp)) {
+                    else if (item.entry.kind == "notice" && item.entry.call != null) Box(Modifier.padding(top = Space.s6)) {
                         CallLineRow(item.entry) { openCall(item.entry.id) }
                     }
-                    else ChatRow(item.entry, item.groupStart, bot, state, store, openTrace = { store.showTrace(true) },
+                    else ChatRow(item.entry, item.groupStart, bot, state, store,
                         // An update card takes the composer's place, so there's nothing to reply with.
                         reply = if (item.entry.isReplyable && state.mismatch == null) { { reply(item.entry) } } else null,
                         selectText = if (state.supportsReplyPart) { { selectText(item.entry) } } else null, connect = connect,

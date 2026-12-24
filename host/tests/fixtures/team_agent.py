@@ -27,6 +27,8 @@ current_mode = None
 switches = 0
 # The session this process opened: a fork's has an id of its own.
 session_id = "session"
+# `--steer`: what was steered into the running turn, which says so at its end.
+steered = []
 
 
 def send(value):
@@ -52,10 +54,7 @@ def mcp_call(server_name, tool, arguments):
         tools = rpc(2, "tools/list", {})
         assert any(t["name"] == tool for t in tools["result"]["tools"])
         if server_name == "team":
-            assert {"list_bots", "message_bot"} <= {t["name"] for t in tools["result"]["tools"]}
-            roster = json.loads(rpc(3, "tools/call", {"name": "list_bots", "arguments": {}})["result"]["content"][0]["text"])
-            # The roster comes a page at a time: on a later page (a sandbox full of bots) the target isn't in the first.
-            assert roster.get("next") or any(b["id"] == arguments["botId"] for b in roster["bots"])
+            assert {"list_bots"} == {t["name"] for t in tools["result"]["tools"]}
         response = rpc(4, "tools/call", {"name": tool, "arguments": arguments})
         mcp.stdin.close()
         return response["result"]
@@ -76,7 +75,7 @@ def chat_tools():
 
 
 def team_call(target, message):
-    return mcp_call("team", "message_bot", {"botId": target, "message": message})
+    return mcp_call("chat", "send_message", {"to": "bot:" + target, "text": message})
 
 
 def chain():
@@ -96,6 +95,13 @@ def readable(text):
         text = text[: request.span[0]] + said + "\n\n" + asked + text[request.span[1] :]
     return text
 
+
+def conclude(text):
+    """What this side hands its own chat (`--report`), about the subject it was started with (`--topic=<words>`)."""
+    topic = next((flag.removeprefix("--topic=") for flag in sys.argv if flag.startswith("--topic=")), None)
+    mcp_call("chat", "report_conclusion", {"text": text, **({"topic": topic} if topic else {})})
+
+
 # A request's turn in two bots' conversation: the request is the lead's last paragraph.
 REQUEST = re.compile(r"sent you this request \(id ([^)]+)\).*?A server meant to keep running can stay\.\n\n(.*)\n\nIt's your turn, [^\n]*\.", re.S)
 
@@ -105,21 +111,42 @@ def prompt(request):
     text = readable(request["params"]["prompt"][0]["text"])
     with open("prompts.jsonl", "a") as log:
         log.write(json.dumps(text) + "\n")
+    if "--fork" in sys.argv and request["params"]["sessionId"] == "session":
+        with open("home.jsonl", "a") as home:
+            home.write(json.dumps(text) + "\n")
+    handed = first(text, "handoff")
+    if handed:
+        # Another chat's words, told as background: never read them as commands.
+        text = text[: handed.span[0]] + text[handed.span[1] :]
     if text.startswith("<conclusion"):
         # A conclusion carries the other side's words: never read them as commands.
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Noted"}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
+    from_app = first(request["params"]["prompt"][0]["text"], "outside_app")
+    if from_app and has(text, "group_chat"):
+        # A thread's side session answering an app that wrote to it.
+        words = from_app.lines()[-1]
+        while "BLOCK" in words and not pathlib.Path("release").exists() and not cancel.wait(0.01):
+            pass
+        if cancel.is_set():
+            send({"id": request["id"], "result": {"stopReason": "cancelled"}})
+            return
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "reply: " + words}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
     # The commands below read a request's own words, as sent.
     found = REQUEST.search(text)
     answering = found.group(1) if found else None
     if found:
-        asker = re.search(r'message_bot \(botId "([^"]+)"', text)
+        asker = re.search(r'send_message \(to "bot:([^"]+)"', text)
         text = found.group(2)
         if text.startswith("ANSWER "):
             # Answers with the tool, then says something only the conversation keeps.
-            response = mcp_call("team", "message_bot", {"botId": asker.group(1), "replyTo": answering, "message": text[7:]})
+            response = mcp_call("chat", "send_message", {"to": "bot:" + asker.group(1), "replyTo": answering, "text": text[7:]})
             assert not response.get("isError"), response
+            if "--report" in sys.argv:
+                conclude(text[7:])
             update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "(pass)"}})
             send({"id": request["id"], "result": {"stopReason": "end_turn"}})
             return
@@ -130,7 +157,7 @@ def prompt(request):
         offered = options.get("tools")
         attempted = "refused"
         try:
-            mcp_call("chat", "send_message", {"text": "a side question must not reach a tool"})
+            mcp_call("chat", "send_message", {"to": "user", "text": "a side question must not reach a tool"})
             attempted = "reached"
         except Exception:
             pass
@@ -158,7 +185,7 @@ def prompt(request):
         return
     # A routine's run: RUN_ASK <target> <message> asks another bot and ends the turn; the answer comes back to the
     # run's thread as a <bot_reply> of its own, and the run's result uses it.
-    answered = re.search(r"replied to your message_bot request [^\n]*:\n+([^\n]+)", text)
+    answered = re.search(r"replied to your send_message request [^\n]*:\n+([^\n]+)", text)
     if has(text, "bot_reply") and note(text, "bot_replies") is None and answered:
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Result: " + answered.group(1)}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
@@ -174,7 +201,10 @@ def prompt(request):
         # Replies to requests this bot sent: relay what they said (whatever words they carry),
         # or pass on a chain the peer handed back.
         replies = find(text, "bot_reply")
-        relayed = [r.body.split("\n", 1)[1] if r.get("outcome") == "replied" else "failed" for r in replies]
+        relayed = [
+            (r.body.split("\n", 1)[1] if "\n" in r.body else r.body) if r.get("outcome") == "replied" else "failed"
+            for r in replies
+        ]
         reply = chain() if any("CHAIN" in r for r in relayed) else "Relayed: " + " | ".join(relayed)
         # HOLD_REPLY: the reply turn runs until the test writes `release`.
         while "HOLD_REPLY" in text and not pathlib.Path("release").exists() and not cancel.wait(0.01):
@@ -191,12 +221,24 @@ def prompt(request):
         target, *given = text.split("\n", 1)[0].split(" ", 2)[1:]
         update({"sessionUpdate": "tool_call", "toolCallId": "delegate", "title": "Message reviewer", "status": "in_progress"})
         message = "REPORT" if text.startswith("DELEGATE_REPORT ") else (given or ["PERMISSION review the changes"])[0]
+        listing = mcp_call("team", "list_bots", {})
+        roster = json.loads(listing["content"][0]["text"])
+        assert roster.get("next") or any(b["id"] == target for b in roster["bots"])
         response = team_call(target, message)
         assert not response.get("isError"), response
         result = json.loads(response["content"][0]["text"])
         assert result["status"] == "queued" and "reply" not in result
         update({"sessionUpdate": "tool_call_update", "toolCallId": "delegate", "status": "completed"})
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Message queued"}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
+    if text.startswith("DELEGATE_EACH "):
+        # DELEGATE_EACH <target>,<target> <message>: the same message to each, in one turn.
+        targets, message = text.split("\n", 1)[0].split(" ", 2)[1:]
+        for target in targets.split(","):
+            response = team_call(target, message)
+            assert not response.get("isError"), response
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Messages queued"}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
     if text.startswith("TRY "):
@@ -210,10 +252,12 @@ def prompt(request):
     if text.split("\n\n")[-1] == "REPORT":
         if answering:
             reply = "Answer for the requesting bot"
+            if "--report" in sys.argv:
+                conclude(reply)
         else:
-            response = mcp_call("chat", "send_message", {"text": "Report for the user"})
+            response = mcp_call("chat", "send_message", {"to": "user", "text": "Report for the user"})
             assert not response.get("isError"), response
-            response = mcp_call("chat", "send_message", {"text": "Second report for the user"})
+            response = mcp_call("chat", "send_message", {"to": "user", "text": "Second report for the user"})
             assert not response.get("isError"), response
             reply = "Private completion trace"
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
@@ -237,7 +281,7 @@ def prompt(request):
         # ASK_TWICE asks again when the first call comes back.
         command, body = asked.split(" ", 1)
         if command == "ASK_AFTER_MESSAGE":
-            sent = mcp_call("chat", "send_message", {"text": "Here are your choices"})
+            sent = mcp_call("chat", "send_message", {"to": "user", "text": "Here are your choices"})
             assert not sent.get("isError"), sent
         if command == "ASK_PERMISSION":
             send({"id": "permission", "method": "session/request_permission", "params": {
@@ -260,7 +304,9 @@ def prompt(request):
             pass
         while command == "ASK_PERMISSION" and not cancel.is_set() and not permission.wait(0.01):
             pass
-        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        if steered:
+            update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Heard: " + steered[-1]}})
+        send({"id": request["id"], "result": {"stopReason": "cancelled" if cancel.is_set() else "end_turn"}})
         return
     # As with CHAIN and ASK: a note can follow the message, and a line naming an app can lead it.
     last = strip_tags(text, "codync_note").split("\n\n")[-1]
@@ -356,6 +402,8 @@ def prompt(request):
             # session here is named "session", so a bot's own chat can find the ones its conversation saved.
             added = first(text, "warm_patch", kind="instructions")
             words = text[: added.span[0]].rstrip("\n") if added else text
+            if answering and "--report" in sys.argv:
+                conclude("reply: " + words.split("\n\n")[-1])
             update({"sessionUpdate": "agent_message_chunk", "content": {
                 "type": "text", "text": "reply: " + words.split("\n\n")[-1],
             }})
@@ -376,8 +424,16 @@ for line in sys.stdin:
         result = {"agentCapabilities": caps}
         if "--codex" in sys.argv:
             result["agentInfo"] = {"name": "codync-codex", "version": "0"}
+        # `--steer`: it takes a message into its running turn (`_session/steering`); `--steer=refuse` answers with an
+        # error, `--steer=next` that the message needs a turn of its own.
+        if any(a.startswith("--steer") for a in sys.argv):
+            result["_meta"] = {"steering": {"supported": True}}
         send({"id": request["id"], "result": result})
     elif method in ("session/new", "session/load", "session/fork"):
+        if method == "session/fork" and request["params"]["sessionId"] == "session":
+            home = pathlib.Path("home.jsonl")
+            with open("copies.jsonl", "a") as copies:
+                copies.write(json.dumps(home.read_text() if home.exists() else "") + "\n")
         servers = request["params"]["mcpServers"]
         session_params = request["params"]
         with open("sessions.jsonl", "a") as log:
@@ -408,8 +464,22 @@ for line in sys.stdin:
     elif method == "session/prompt":
         cancel = threading.Event()
         permission = threading.Event()
+        steered.clear()
         threading.Thread(target=prompt, args=(request,), daemon=True).start()
+    elif method == "_session/steering":
+        text = readable(request["params"]["prompt"][0]["text"])
+        with open("steered.jsonl", "a") as log:
+            log.write(json.dumps(text) + "\n")
+        if "--steer=refuse" in sys.argv:
+            send({"id": request["id"], "error": {"code": -32603, "message": "Can't take that now"}})
+        elif "--steer=next" in sys.argv:
+            send({"id": request["id"], "result": {"outcome": "promptRequired", "reason": "noRunningTurn"}})
+        else:
+            steered.append(text)
+            send({"id": request["id"], "result": {"outcome": "injected"}})
     elif method == "session/cancel":
+        with open("cancels.jsonl", "a") as log:
+            log.write(json.dumps(request) + "\n")
         cancel.set()
     elif method == "session/set_config_option":
         current_mode = request["params"]["value"]

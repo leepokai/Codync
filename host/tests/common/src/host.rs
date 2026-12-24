@@ -113,6 +113,12 @@ impl Host {
         self.restart_on(between, None).await;
     }
 
+    /// [`Self::restart`] with `env` on top of what it started with.
+    pub async fn restart_with(&mut self, env: &[(&str, &OsStr)]) {
+        self.env.extend(env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())));
+        self.restart(|_| {}).await;
+    }
+
     /// [`Self::restart`] on the same port, as an installed host comes back: what a kept agent's Codync servers
     /// (`codync-host mcp … --port`) call still reaches it. Only where that matters: another test may take the port.
     pub async fn restart_on_same_port(&mut self, between: impl FnOnce(&std::path::Path)) {
@@ -227,7 +233,25 @@ impl Host {
         self.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot answers the new bot").to_owned()
     }
 
-    /// Sends `text` and waits for the bot's reply.
+    /// The bot every new host makes by itself, put on `tests/fixtures/<fixture>` with `args`. A test whose host keeps its
+    /// own clock (`CODYNC_BUILT_IN_SCHEDULES=on`) does this first, or that bot's check-in could start a real agent.
+    pub async fn scripted_lead(&self, fixture: &str, args: &str) -> String {
+        let mut lead = None;
+        super::eventually("the host made its lead bot", Duration::from_secs(60), async || {
+            let sync = self.snapshot().await;
+            let bots = sync["bots"].as_array().expect("the bots are a list");
+            lead = bots.iter().find(|b| b["lead"] == true).and_then(|b| b["id"].as_str()).map(str::to_owned);
+            lead.is_some()
+        })
+        .await;
+        let lead = lead.expect("waited for above");
+        let command = super::fixture_command(fixture, args);
+        self.call("updateBot", json!({"id": lead, "backend": "custom", "command": command})).await;
+        lead
+    }
+
+    /// Sends `text` and waits for the bot's reply, and for its turn to be over: the reply shows a little before the
+    /// turn's end is saved, and a host stopped in between resumes the turn.
     pub async fn reply(&self, bot: &str, text: &str) {
         let finals = |history: &Value| {
             history["entries"]
@@ -243,7 +267,7 @@ impl Host {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let history = self.call("history", json!({"botId": bot})).await;
-            if finals(&history) > before {
+            if finals(&history) > before && super::bot(&self.snapshot().await, bot)["status"] != "working" {
                 return;
             }
             assert!(Instant::now() < deadline, "{bot} didn't answer {text:?}: {history}");
@@ -258,11 +282,7 @@ impl Host {
 
     /// The JSON lines a fixture agent logged to `file` in a bot's workspace (none before it started).
     pub fn log(&self, bot: &str, file: &str) -> Vec<Value> {
-        let log = std::fs::read_to_string(self.workspace(bot).join(file));
-        log.unwrap_or_default()
-            .lines()
-            .map(|l| serde_json::from_str::<Value>(l).expect("a fixture agent logs JSON lines"))
-            .collect()
+        super::json_lines(&self.workspace(bot).join(file))
     }
 
     /// The requests a fixture agent (`instructions_agent.py`, `steer_agent.py`) logged in a bot's workspace.

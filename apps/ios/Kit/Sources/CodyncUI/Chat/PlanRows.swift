@@ -44,7 +44,7 @@ struct PlanContextFold: View {
         } label: {
             Text(L10n.tr("From the chat")).font(.footnote.weight(.medium)).foregroundStyle(Palette.secondary)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.s6)
         .accessibilityIdentifier("plan-context")
     }
 }
@@ -71,7 +71,7 @@ struct PlanReadOnlyLine: View {
     }
 
     private var line: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s6) {
             WorkMark(status: task.status)
             Text(L10n.tr(WorkTask.planReadOnlyLine)).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(1)
         }
@@ -85,7 +85,7 @@ struct PlanButton: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.s4) {
                 Image(systemName: "doc.text")
                 Text(verbatim: doc.label).font(.subheadline.weight(.medium)).monospacedDigit()
             }
@@ -104,7 +104,7 @@ struct PlanLinkLines: View {
     let open: (WorkTask) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Space.s2) {
             ForEach(links.working) { task in
                 line(PlanLinks.workingLine(task), icon: "arrow.turn.down.right", task: task)
             }
@@ -113,13 +113,13 @@ struct PlanLinkLines: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 6)
+        .padding(.horizontal, Space.s20)
+        .padding(.vertical, Space.s6)
     }
 
     private func line(_ text: String, icon: String, task: WorkTask) -> some View {
         Button { open(task) } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 Image(systemName: icon).font(.caption)
                 Text(verbatim: text).font(.footnote).lineLimit(1)
                 Spacer(minLength: 0)

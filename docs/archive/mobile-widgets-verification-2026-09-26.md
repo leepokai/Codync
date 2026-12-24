@@ -1,3 +1,7 @@
+---
+description: Read when you ask what was checked of the first iPhone widgets (in Chinese). Not a current test result.
+---
+
 # Widget verification record — 2026-09-26
 
 > Historical observations from the original UI work, not a current test result. See [current widget documentation](../design/mobile-widgets.md).

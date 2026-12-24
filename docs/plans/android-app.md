@@ -17,7 +17,7 @@ emulator against a real host; device acceptance is listed separately.
 | Welcome/pairing | Ported: welcome crew and chat glimpse, Install (Mac/Linux) and Scan pages with the camera on the page (1080p frames, refocused on the middle every 2.5 s, tap to focus), paste link, Tailscale note, sign-in | Physical optical scan, camera permission denial |
 | Accounts/access | Ported: account sheet and switcher, several computers (`AccountStore` with one `AppStore` per computer, as iOS `AccountStore` + `BotStore`), Computer management with a card per computer (connection status, badge color, Revoke this phone's access, older copies removed from the account), account computer access with its code (one request per computer), access banners, `codync-dev://computers` and `codync-dev://plugins` | Provider browser round trip on a device; Revoke and older copies against a signed-in account (covered by cloud request tests only) |
 | Roster | Ported: rows, menus, the header's filter (with Group by computer, Group by status and Sort by last active), Search and New buttons, the Threads tab listing every thread with its own filter, Search and New thread (`ThreadsView.kt`, `NewThread.kt`), pin/hide/delete, New session (bots only), Make lead agent, groups, sections (move to, fold per device, rename, remove), drag to reorder (host-synced order) and TalkBack Move up/down, a heading per computer once there are several (fold, drag to reorder on this phone, its Extensions), the computer filter (show, hide, All computers; stays open while picking), the newer-release reminder, pull to refresh (also in Computer management) | — |
-| Conversation | Ported: bubbles, Markdown/code, permissions, reactions, quote replies, Full conversation, the link row to a conversation between two bots and that conversation, routine notices that open their routine, files a bot shares (verified download saved to Downloads/Codync; Share is a separate action), sent images full size, pull down to reconnect, jump to latest, read receipts for every conversation on screen | Answered approvals stay full cards: no settled request line (symbol, name, source, outcome) or run of them ("N tool requests") as on iPhone and desktop (`RequestLine.swift`, `PermissionCard.tsx`); physical keyboard and TalkBack; scrolling back stops after 3,000 messages or a per-chat memory budget (tool-heavy chats sooner), where the iPhone pages to the first message |
+| Conversation | Ported: bubbles, Markdown/code, permissions, reactions, quote replies, the link row to a conversation between two bots and that conversation, routine notices that open their routine, files a bot shares (verified download saved to Downloads/Codync; Share is a separate action), sent images full size, pull down to reconnect, jump to latest, read receipts for every conversation on screen | Answered approvals stay full cards: no settled request line (symbol, name, source, outcome) or run of them ("N tool requests") as on iPhone and desktop (`RequestLine.swift`, `PermissionCard.tsx`); physical keyboard and TalkBack; scrolling back stops after 3,000 messages or a per-chat memory budget (tool-heavy chats sooner), where the iPhone pages to the first message |
 | Composer | Ported: the two-layer box and the model chip (`ModelChip.kt`: agent, login profile, model, saved as you pick), files/photos/paste (groups too, image thumbnails, Paste only when the clipboard holds files), `/` commands (Fast mode, skills listed fresh on `/`), @mentions in groups, call/send/stop/interrupt button, dictation (the mic, its recording pill, the engine menu beside it: On device through Android's recognizer, or OpenAI / Gemini transcribed on the user's key with *Transcribing…*, and the *Couldn't dictate* dialog) | Dictation with a live microphone and a provider key on a device |
 | Bot and group editors | Ported: avatar (a row that unfolds the picker), profile, agent and model options, Fast mode, workspace folder picker, permissions, activity, connectors, skills (with their details); the bot details sheet (`BotDetailsView`, from the chat's title, a routine notice or Add a fallback): Details (Threads, Event box, Later, Routines, dev servers, Recent; a row opens its task's thread, `ThreadChat.kt`, in the chat's form, pushed inside the sheet by the design module's `NavStack` under the same header as the iPhone's: Back, the bot, the title over its status, no Details there; the Threads tab pushes the same page full screen, with Details), Computer (the computer, a picture of its screen once tapped, paused after 5 minutes untouched, Use the computer), Library, Memory, Settings (Codync's skill and connector switches), saved as you edit, Create template; a group's title opens its editor. An agent's own skills, connectors, rules and plugins are on its sheet in Extensions, under Sign in | The Computer tab's live picture and Open the screen, never seen working on the emulator: the Lima VM host's `hello` swaps its URL to an address the emulator can't reach and there's no TURN outside an account |
 | Memory | Ported (`MemoryCard.kt`, `MemoryText.kt`, `MemoryNotes.kt`, `MemoryEditors.kt`, `MemoryInfoSheet.kt`, `MemorySettings.kt`): About you and This bot with the whole `MEMORY.md` (tap to edit, `→ path` opens its note), notes as a folder tree opening a full-text page (edit, rename, history, delete), import from Claude Code, dreams, the harness's own memory switch (or Shared) and its tab, the info sheets; handoff cards (keep the conversation, edit or unfold what it carries) | — |
@@ -45,7 +45,7 @@ emulator against a real host; device acceptance is listed separately.
 Where the Android app still falls short, as of 2026-11-01. Everything else in the table above
 was walked through on an emulator against a real host (several computers: two disposable hosts
 on one emulator, 2026-10-31). The account flows were walked on 2026-11-01 against the dev cloud, with the emulator
-signed into a worktree sandbox's test account (`npm run phone-account`, [Dev app isolation](../guides/dev-app.md#worktree-sandboxes)):
+signed into a worktree sandbox's test account (`npm run phone-account`, [Dev app isolation](../guides/dev-app/worktree-sandboxes.md)):
 the sandbox computer in the account, Ask for access approved on the computer, *Revoke this phone's access* (the cloud
 grant is revoked, the card goes back to *Ask for access*), and an older copy of the computer shown as such. Push delivery was walked on 2026-11-01: a debug build with Firebase
 (`-PcodyncGoogleServicesFile=<google-services.json>`) on the Google APIs emulator, killed, got a bot's
@@ -86,6 +86,10 @@ device acceptance, and the account flows on main (they were walked on dev; main 
   empties its chats and the catch-up fills them, where the iPhone refetches underneath what it shows: doing the
   same means marking the rows the computer sent again across restarts, left out while a schema change stays rare
   (`MirrorDatabase.setStamp`, [compatibility](../reference/compatibility.md)).
+- **A cloud update that never lands**: the iPhone's 10-minute wait starts over when the app goes to the background;
+  Android's runs on there (`cloudUpdateWaitRuns` in `AppStoreHostUpdate.kt`), so an update that landed meanwhile can
+  still be reported as stalled, and its card shown until the computer answers again
+  ([compatibility](../reference/compatibility.md#what-each-client-does)).
 - **Shortcuts actions** (Open Live Mode, Send Text to Bot) are Apple App Intents; Android's counterparts are
   **Talk to Codync** in the app icon's shortcuts (the lead, by Settings → Shortcuts → Lead to call); sharing from
   another app is the same on both ([iOS Shortcuts](../features/ios-shortcuts.md), [share to a bot](../features/share-to-bot.md), `LiveShortcut.kt`).
@@ -93,13 +97,13 @@ device acceptance, and the account flows on main (they were walked on dev; main 
   [memory](../features/context-and-memory.md) can take a document pasted there as the user's own words; text shared
   from another app is sent as `pasted` on both.
 - **On-device voice**: languages other than English need Android 13+ and Android's on-device
-  recognizer; it never falls back to online recognition (iOS may use Apple's servers).
+  recognizer; it never falls back to online recognition (nor does the iPhone).
 - **Jump to latest** is an opaque disc: it sits in the scrolling content, so there's no blur under it.
-- **Dictation on device** stops at a pause, like the iPhone's; Android's recognizer runs on the phone where it can (it tries the phone's own speech service once when that one lacks the language), otherwise the phone's own speech service.
+- **Dictation on device** stops at a pause, where the iPhone's goes on until its stop; Android's recognizer runs on the phone where it can (it tries the phone's own speech service once when that one lacks the language), otherwise the phone's own speech service.
 
 ## Before a Play release
 
-Set up on 2026-10-24 ([Android releases](../guides/development.md#android-releases-google-play)): the
+Set up on 2026-10-24 ([Android releases](../guides/development/phone-releases.md#android-releases-google-play)): the
 Play Console app with every App content declaration (Data safety included), the store listing in
 en-US and zh-TW, the upload key and Play App Signing, the `codync-play` publisher, Firebase and the
 relay's `FCM_SERVICE_ACCOUNT`, Clerk's Android redirects, and 2.24.0 on internal testing
@@ -143,7 +147,7 @@ The host accepts Android pairing (older hosts refuse it, and the app asks to upd
 Codync on the computer) and counts Android event streams as connected phones, so
 pushes are held while one is open. The cloud accepts Android device records through
 the `0004_android_devices.sql` migration, applied by hand to dev and, right after the 2.34.0 merge, to main on 2026-11-01
-(the merge and `deploy:main` run no migrations, [migration log](../guides/environments-and-deployment.md#migration-log)).
+(the merge and `deploy:main` run no migrations, [migration log](../guides/environments-and-deployment/migration-log.md)).
 The push Cloudflare Worker needs the matching Firebase
 service account as an external secret; the client configuration contains no private key.
 

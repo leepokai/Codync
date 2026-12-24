@@ -10,15 +10,15 @@
 .market-page-content {
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  padding: 30px 36px;
+  gap: var(--space-24);
+  padding: var(--space-32);
 }
 .market-installed-body {
   flex: 1;
   min-height: 0;
 }
 .market-empty {
-  padding: 40px 0;
+  padding: var(--space-40) 0;
   text-align: center;
 }
 
@@ -58,8 +58,8 @@
 .market-search {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 14px;
+  gap: var(--space-10);
+  padding: 0 var(--space-14);
   height: 38px;
   background: var(--bubble-agent);
   border-radius: var(--radius-m);
@@ -76,30 +76,30 @@
 .market-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .market-section-title {
-  padding-left: 4px;
+  padding-left: var(--space-4);
 }
 
 .agent-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 12px;
+  gap: var(--space-12);
 }
 .item-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  column-gap: 10px;
-  row-gap: 4px;
+  column-gap: var(--space-10);
+  row-gap: var(--space-4);
 }
 
 /* Node.js missing for some agents: one filled row above the grid (no border on a fill). */
 .node-notice {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-14);
   border-radius: var(--radius-m);
   background: var(--bubble-agent);
 }
@@ -109,15 +109,15 @@
   flex-direction: row;
   align-items: center;
   text-align: left;
-  gap: 12px;
-  padding: 10px 12px;
+  gap: var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border-radius: var(--radius-m);
   min-width: 0;
   background: transparent;
   transition: background-color var(--hover), transform var(--press);
 }
 .agent-card:hover {
-  background: color-mix(in srgb, var(--bubble-agent) 80%, transparent);
+  background: var(--field);
 }
 .agent-card:active {
   transform: scale(0.98);
@@ -138,14 +138,22 @@
 .market-row {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px 12px;
+  gap: var(--space-14);
+  padding: var(--space-10) var(--space-12);
   border-radius: var(--radius-l);
   min-width: 0;
   transition: background-color var(--hover);
 }
 .market-row.openable:hover {
-  background: color-mix(in srgb, var(--bubble-agent) 60%, transparent);
+  background: var(--field);
+}
+.market-row-content {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-14);
+  text-align: left;
 }
 .market-row-icon {
   width: 46px;
@@ -190,7 +198,7 @@
 }
 /* Favicons sit on white in both schemes. */
 .service-logo-image {
-  background: #fff;
+  background: var(--white);
 }
 .market-tile {
   width: 100%;
@@ -207,7 +215,7 @@
   font-size: var(--text-caption);
   font-weight: 600;
   color: var(--text);
-  padding: 7px 16px;
+  padding: var(--space-8) var(--space-16);
   background: var(--bubble-agent);
   border-radius: var(--radius-pill);
   white-space: nowrap;
@@ -219,14 +227,14 @@
   opacity: 0.85;
 }
 .agent-step-action {
-  padding: 7px 14px;
+  padding: var(--space-8) var(--space-14);
 }
 
 .skeleton {
   animation: market-pulse 0.9s ease-in-out infinite alternate;
 }
 .skeleton-row {
-  padding: 10px 12px;
+  padding: var(--space-10) var(--space-12);
 }
 .skeleton-icon {
   width: 46px;
@@ -247,7 +255,7 @@
 .skeleton-subtitle {
   width: 190px;
   height: 10px;
-  border-radius: 5px;
+  border-radius: var(--radius-pill);
 }
 @keyframes market-pulse {
   to {
@@ -274,7 +282,7 @@
 .market-screen-header {
   position: relative;
   height: 44px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   flex: none;
   background: var(--background);
 }
@@ -288,7 +296,7 @@
 .option-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
   width: 100%;
 }
 .option-row:disabled {
@@ -301,10 +309,10 @@
 
 /* The logo and name at the top of a details sheet. */
 .market-card-header {
-  padding: 4px 0;
+  padding: var(--space-4) 0;
 }
 .agent-step-row {
-  padding: 4px 0;
+  padding: var(--space-4) 0;
 }
 .agent-step-number {
   display: grid;
@@ -327,7 +335,7 @@
 .agent-brings-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   width: 100%;
   min-height: 32px;
   text-align: start;
@@ -346,8 +354,8 @@
   flex: none;
   margin-left: auto;
   min-width: 22px;
-  padding: 1px 7px;
-  border-radius: 999px;
+  padding: var(--space-2) var(--space-6);
+  border-radius: var(--radius-pill);
   background: var(--bubble-agent);
   color: var(--secondary);
   font-size: var(--text-caption);
@@ -360,7 +368,7 @@
   white-space: pre-wrap;
 }
 .agent-keys-notes {
-  padding: 0 4px;
+  padding: 0 var(--space-4);
   font-size: var(--text-caption);
   font-weight: 400;
   color: var(--tertiary);
@@ -406,9 +414,9 @@ textarea.market-field {
   max-width: 400px;
   box-sizing: border-box;
   align-self: flex-start;
-  padding: 14px 16px;
+  padding: var(--space-14) var(--space-16);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: var(--radius-xl);
 }
 .request-card-trailing {
   flex: none;
@@ -420,7 +428,7 @@ textarea.market-field {
 }
 /* A chat request card has no fill, so each of its fields gets one (fill, no border). */
 .request-card .market-field {
-  padding: 7px 12px;
+  padding: var(--space-8) var(--space-12);
   border-radius: var(--radius-s);
   background: var(--bubble-agent);
   box-sizing: border-box;
@@ -429,7 +437,7 @@ textarea.market-field {
 .setup-terminal {
   flex: 1;
   min-height: 0;
-  padding: 6px 10px 0;
+  padding: var(--space-6) var(--space-10) 0;
 }
 .setup-terminal .xterm {
   height: 100%;
@@ -442,12 +450,12 @@ textarea.market-field {
   height: 100%;
 }
 .setup-terminal-status {
-  padding: 10px 16px;
+  padding: var(--space-10) var(--space-16);
   font-size: var(--text-caption);
   font-weight: 400;
 }
 
-.market-heading { display: flex; align-items: center; gap: 12px; padding-right: 10px; flex-wrap: wrap; }
+.market-heading { display: flex; align-items: center; gap: var(--space-12); padding-right: var(--space-10); flex-wrap: wrap; }
 .market-heading-titles {
   align-items: center;
   white-space: nowrap;
@@ -460,7 +468,7 @@ textarea.market-field {
 .market-installed {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   flex: none;
   max-width: 100%;
 }
@@ -470,12 +478,12 @@ textarea.market-field {
   flex: none;
 }
 .market-installed-logos > * + * {
-  margin-left: -8px;
+  margin-left: calc(-1 * var(--space-8));
 }
 .market-installed-skill {
   width: 26px;
   height: 26px;
-  border-radius: 6.76px;
+  border-radius: var(--radius-xs);
 }
 .market-installed-skill .market-tile {
   width: 100%;
@@ -495,7 +503,7 @@ textarea.market-field {
   color: var(--secondary);
 }
 @media (max-width: 640px) {
-  .market-page-content { padding: 28px 18px; }
+  .market-page-content { padding: var(--space-24) var(--space-16); }
   .item-grid { grid-template-columns: minmax(0, 1fr); }
   .agent-grid { grid-template-columns: minmax(0, 1fr); }
 }
@@ -508,12 +516,12 @@ textarea.market-field {
 .agent-logins {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 /* The search above a kind's items in their modal, in line with the list under it. */
 .agent-brings-search {
-  padding: 0 20px 12px;
+  padding: 0 var(--space-20) var(--space-12);
 }
 
 /* An install (InstallSheet.tsx): the agent and how it stands, centered in the sheet while the log is folded; the log
@@ -524,12 +532,12 @@ textarea.market-field {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 12px;
-  padding: 8px 24px 0;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-24) 0;
 }
 .install-sheet.with-details {
   justify-content: flex-start;
-  padding-top: 12px;
+  padding-top: var(--space-12);
 }
 .install-summary {
   width: 100%;
@@ -537,10 +545,10 @@ textarea.market-field {
 .install-tile {
   width: 44px;
   height: 44px;
-  border-radius: 12px;
+  border-radius: var(--radius-m);
 }
 .install-status {
-  padding: 14px;
+  padding: var(--space-14);
   border-radius: var(--radius-l);
   background: var(--field);
 }
@@ -552,11 +560,11 @@ textarea.market-field {
   height: 22px;
 }
 .install-latest {
-  margin-top: 4px;
+  margin-top: var(--space-4);
   max-width: 100%;
 }
 .install-command {
-  padding: 8px 10px;
+  padding: var(--space-8) var(--space-10);
   border-radius: var(--radius-s);
   background: var(--field);
   overflow-wrap: anywhere;
@@ -567,9 +575,9 @@ textarea.market-field {
 .install-details-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 4px;
-  margin-left: -4px;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  margin-left: calc(-1 * var(--space-4));
   border-radius: var(--radius-xs);
 }
 .install-details-toggle:hover {
@@ -593,7 +601,7 @@ textarea.market-field {
   flex: 1;
   height: auto;
   min-height: 140px;
-  padding: 8px 10px;
+  padding: var(--space-8) var(--space-10);
 }
 .install-log .xterm {
   height: 100%;
@@ -606,10 +614,10 @@ textarea.market-field {
   height: 100%;
 }
 .install-actions {
-  padding: 12px 24px 16px;
+  padding: var(--space-12) var(--space-24) var(--space-16);
 }
 .setup-notice {
-  padding: 10px 10px 10px 12px;
+  padding: var(--space-10) var(--space-10) var(--space-10) var(--space-12);
 }
 @media (prefers-reduced-motion: reduce) {
   .install-chevron,
@@ -625,14 +633,14 @@ textarea.market-field {
   min-height: 0;
 }
 .connector-hero {
-  padding: 4px 16px 0;
+  padding: var(--space-4) var(--space-16) 0;
   text-align: center;
 }
 .connector-hero-text {
   max-width: 400px;
 }
 .connector-action {
-  padding: 12px 20px 20px;
+  padding: var(--space-12) var(--space-20) var(--space-20);
 }
 /* An installed connector's last error (InstalledConnectorSheet.tsx): kept as the host wrote it. */
 .connector-error {
@@ -645,12 +653,12 @@ textarea.market-field {
 }
 /* The MCP card: rows of text, no dots or fills. */
 .mcp-group {
-  padding-block: 2px;
+  padding-block: var(--space-2);
 }
 .mcp-row {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
 }
 .mcp-row-button,
 .mcp-more,

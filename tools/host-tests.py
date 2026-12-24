@@ -15,6 +15,7 @@ tree has no record: --check SHA exits 0 when it has one or SHA changes nothing u
 """
 
 import argparse
+import os
 import pathlib
 import re
 import shutil
@@ -39,13 +40,13 @@ VERSION_LINE = re.compile(r'^[+-]version = "[^"]*"$')
 
 def changed(base, head=None):
     """The host/ paths changed since the fork point: up to `head`, or HEAD with the uncommitted and untracked files. A
-    Cargo.toml or Cargo.lock whose diff only bumps versions isn't one."""
+    Cargo.toml or Cargo.lock whose diff only bumps versions isn't one, nor is an AGENTS.md, which no test reads."""
     fork = git("merge-base", base, head or "HEAD").strip()
     span = [fork, head] if head else [fork]
     paths = git("diff", "--name-only", *span, "--", "host").splitlines()
     if not head:
         paths += git("ls-files", "--others", "--exclude-standard", "--", "host").splitlines()
-    return sorted({p for p in paths if p and not version_only(p, span)})
+    return sorted({p for p in paths if p and pathlib.PurePosixPath(p).name != "AGENTS.md" and not version_only(p, span)})
 
 
 def version_only(path, span):
@@ -148,6 +149,9 @@ def main():
         return
     if not shutil.which("cargo-nextest") and subprocess.run(["cargo", "nextest", "--version"], capture_output=True).returncode:
         sys.exit("host-tests: cargo-nextest is missing: cargo install cargo-nextest --locked")
+    # Its turn with this computer's other heavy work; its place is free again when this process ends.
+    queue = pathlib.Path(__file__).resolve().with_name("work-queue.mjs")
+    subprocess.run(["node", "--disable-warning=ExperimentalWarning", queue, "take", "--for", str(os.getpid()), "--label", "host tests"], cwd=ROOT, check=True)
     code = subprocess.run(cmd, cwd=ROOT / "host").returncode
     if code:
         sys.exit(code)

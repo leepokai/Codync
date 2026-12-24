@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Backend } from '@shared/models'
 import { AgentIcon } from '../../components/AgentIcon'
@@ -7,6 +8,7 @@ import { ModalHeader, SheetPage } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
+import { tileRadius } from '../../lib/design-values'
 import { useStore } from '../../store/context'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
@@ -24,9 +26,9 @@ import { OpenExtensions } from '../NavRail'
 type SetupRoute = { kind: 'install' } | { kind: 'node' } | { kind: 'terminal'; method: AuthMethod | null; loginProfile?: string } | { kind: 'keys'; method: AuthMethod } | { kind: 'profileKeys'; loginProfile: string }
 
 /** An agent's registry logo on a rounded tile. */
-export function AgentTile({ registry, icon, tile, radius }: { registry?: string | null; icon: number; tile: number; radius: number }) {
+export function AgentTile({ registry, icon, tile }: { registry?: string | null; icon: number; tile: number }) {
   return (
-    <div className="agent-tile" style={{ width: tile, height: tile, borderRadius: radius }}>
+    <div className="agent-tile" style={{ width: tile, height: tile, borderRadius: tileRadius(tile) }}>
       <AgentIcon registry={registry} size={icon} />
     </div>
   )
@@ -210,7 +212,7 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
   const overview = (
     <SheetPage>
       <ModalHeader
-        icon={<AgentTile registry={backend.registry ?? backend.id} icon={18} tile={32} radius={9} />}
+        icon={<AgentTile registry={backend.registry ?? backend.id} icon={18} tile={32} />}
         title={backend.name}
         subtitle={backend.description || undefined}
       />
@@ -343,9 +345,9 @@ function AgentKeysForm({ backend, method, saved, back, done }: {
         </VStack>
         {saved.length ? (
           <CardSection>
-            <button className="market-danger-button" onClick={() => void save(Object.fromEntries(vars.map((v) => [v.name, ''])))}>
+            <Action className="market-danger-button" onClick={() => void save(Object.fromEntries(vars.map((v) => [v.name, ''])))}>
               {tr('Remove saved keys')}
-            </button>
+            </Action>
           </CardSection>
         ) : null}
         {error ? <CardSection><ErrorText text={error} /></CardSection> : null}
@@ -375,9 +377,9 @@ function SetupStepRow({ number, title, detail, done, action }: {
       </VStack>
       <span className="agent-row-gap" />
       {action ? (
-        <button className="capsule-action agent-step-action" onClick={action.run}>
+        <Action className="capsule-action agent-step-action" onClick={action.run}>
           {tr(action.label)}
-        </button>
+        </Action>
       ) : null}
     </HStack>
   )

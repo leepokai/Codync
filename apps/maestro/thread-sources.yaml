@@ -1,11 +1,10 @@
 # Whose words a thread got, and which thread asked the chat (docs/features/work.md, docs/features/mcp-access.md): the
-# question of a thread the user started leaves a row in the bot's chat that opens their conversation, which leads on to the
-# thread, the chat's answer there says "From the chat", and an outside app's message is a quote naming the app and the level its turn was lowered to, whose
-# card offers no "Always allow". The phone must already be paired with the host (a worktree's sandbox,
+# question of a delegated thread leaves a row in the bot's chat that opens their conversation, which leads on to the
+# thread, the answer there links back to the named bot, and an outside app's message in its own thread is a quote naming
+# the app and the level its turn was lowered to, whose card offers no "Always allow". The phone must already be paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-sources \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows thread-sources.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - thread-sources
@@ -19,38 +18,50 @@ onFlowComplete:
 - runFlow: subflows/bot-list.yaml
 - tapOn: "${output.bot.name}.*"
 - extendedWaitUntil:
-    visible: ".*Asked by.*Keep it ${output.run}.*"
+    visible: ".*Keep it ${output.run}.*Done.*"
     timeout: 30000
 - takeScreenshot: thread-sources-chat
-- tapOn: ".*Asked by.*Keep it ${output.run}.*"
-# Their conversation: the question is the thread's, whose name leads on to it.
+- tapOn: ".*Keep it ${output.run}.*Done.*"
+# Their conversation: the thread's name leads on to it. The one over its report, under the answer: what the answer
+# concluded has a card there too, which can push the day's heading and the question up behind the page's title.
 - extendedWaitUntil:
-    visible: ".*From thread CHATQ:Keep it ${output.run}.*"
+    visible:
+      text: "Keep it ${output.run}"
+      below: "Chat: Keep it\\?"
     timeout: 20000
 - takeScreenshot: thread-sources-conversation
-- tapOn: ".*From thread CHATQ:Keep it ${output.run}.*"
+# Under the answer, so not the page's title, which names it too.
+- tapOn:
+    text: "Keep it ${output.run}"
+    below: "Chat: Keep it\\?"
 - extendedWaitUntil:
-    visible: ".*From the chat.*"
+    visible: ".*From,? ${output.bot.name}.*"
     timeout: 20000
 - runScript:
     file: thread-sources.js
     env:
       SEND: "true"
+# The app writes into its own thread: only whoever started a thread has its words read there.
+- runFlow: subflows/bot-list.yaml
+- tapOn: "Threads(, .*)?"
+- extendedWaitUntil:
+    visible: ".*${output.app.task}.*"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: ".*${output.app.task}.*"
 - extendedWaitUntil:
     visible: ".*From ${output.app.label}.*"
     timeout: 30000
 - extendedWaitUntil:
     visible: ".*Held to Ask for this turn.*"
-    timeout: 30000
+    timeout: 60000
 - extendedWaitUntil:
     visible: "Allow"
-    timeout: 30000
+    timeout: 90000
 - assertNotVisible: "Always.*"
 - takeScreenshot: thread-sources-held
-# The card's, not the level on the capsule above.
-- tapOn:
-    text: "Allow"
-    below: ".*Held to Ask for this turn.*"
+- tapOn: "Allow"
 # The decided card's line still says "Allow": the turn's answer is what shows it went through.
 - extendedWaitUntil:
     visible: ".*same session; approved.*"

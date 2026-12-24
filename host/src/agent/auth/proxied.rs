@@ -150,6 +150,11 @@ mod tests {
         names(store, &env_slot("claude")).unwrap()
     }
 
+    /// Whether Claude Code starts with a key on login profile `profile`.
+    fn sets_key(store: &Store, profile: Option<&str>) -> bool {
+        !super::super::launch_sets(store, "claude", profile, &["ANTHROPIC_API_KEY"]).is_empty()
+    }
+
     #[test]
     fn provider_keys_go_to_the_keeper_unless_they_have_their_own_address() {
         let k = crate::keeper::tests::test_keeper();
@@ -260,8 +265,7 @@ mod tests {
         let env: BTreeMap<String, String> = vars.into_iter().collect();
         assert_eq!((env["ANTHROPIC_API_KEY"].as_str(), env["MY_FLAG"].as_str()), (PLACEHOLDER, "1"));
         assert!(!grants.is_empty() && env.contains_key("ANTHROPIC_BASE_URL"));
-        assert!(super::super::launch_sets(&store, "claude", Some(id), "ANTHROPIC_API_KEY"));
-        assert!(!super::super::launch_sets(&store, "claude", None, "ANTHROPIC_API_KEY"));
+        assert!(sets_key(&store, Some(id)) && !sets_key(&store, None));
 
         super::super::forget_env(&store, &slot).unwrap();
         assert!(names(&store, &slot).unwrap().is_empty() && !crate::market::vault::saved(&store, &slot).unwrap());
@@ -285,7 +289,6 @@ mod tests {
         );
         assert_eq!(saved_env(&store, "claude").unwrap(), ["ANTHROPIC_API_KEY", "OTHER"]);
         // What tells whether the process runs on a key: the saved one, unless a login profile leaves it out.
-        let sets = |profile| super::super::launch_sets(&store, "claude", profile, "ANTHROPIC_API_KEY");
-        assert!(sets(None) && !sets(Some("a1")));
+        assert!(sets_key(&store, None) && !sets_key(&store, Some("a1")));
     }
 }

@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Bot, BotDraft } from '@shared/models'
 import { DropdownMenu, IconButton, ValueRow } from '../../components/Controls'
@@ -14,8 +15,7 @@ import { WORKTREE_MODES, sharedFolderName, withDefaultProject, withSharedFolder,
 export function HomeFolderRow({ bot }: { bot: Bot }) {
   const [copied, copy] = useCopied()
   return (
-    <ValueRow label="Bot's folder" detail="Its chat, routines and files live here.">
-      <Text truncate tone="secondary" title={bot.cwd}>{bot.cwd}</Text>
+    <ValueRow label="Bot's folder" detail="Its chat, routines and files live here." value={bot.cwd} truncate>
       <IconButton
         title={copied ? 'Path copied' : 'Copy path'}
         icon={copied ? 'checkmark' : 'square.on.square'}
@@ -90,7 +90,7 @@ function SharedFoldersSheet({ project, names, onChange }: { project: string; nam
           </HStack>
         ))}
         <HStack gap={8}>
-          <input className="field-box" autoFocus value={typed} placeholder="node_modules" aria-label={tr('Folder name')} spellCheck={false}
+          <TextInput className="field-box" autoFocus value={typed} placeholder="node_modules" aria-label={tr('Folder name')} spellCheck={false}
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.nativeEvent.isComposing) return

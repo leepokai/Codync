@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import type { VoiceCallEngine } from '@shared/analytics'
 import type { CallCue } from '@shared/calls'
 import { isWorking } from '@shared/models'
@@ -21,6 +22,7 @@ import { CloudSpeechEngine } from './CloudSpeechEngine'
 import { GeminiLiveEngine } from './GeminiLiveEngine'
 import { OnDeviceEngine } from './OnDeviceEngine'
 import { OpenAIRealtimeEngine } from './OpenAIRealtimeEngine'
+import { downloadLine } from './on-device-speech'
 import { countVoiceUsage, fromBase64, onDeviceAvailable, onDeviceUnavailableReason, providerName, transcribeOnHost, VoiceEngine, VoiceSettings, voiceSettingsClosed, type VoicePhase, type VoiceProvider } from './voice'
 import { useTr } from '../../lib/use-language'
 import { trNow } from '../../lib/tr-now.ts'
@@ -134,7 +136,7 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
       cloudStartedAt.current = Date.now()
       engineName.current = provider
     } else {
-      next = new OnDeviceEngine(send)
+      next = new OnDeviceEngine(send, (event) => analytics.track(event))
       // eslint-disable-next-line no-restricted-syntax -- the voice works without the computer's record of the call
       void call.start('device').catch(() => {})
       engineName.current = 'on_device'
@@ -217,6 +219,9 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
   useEffect(() => voiceSettingsClosed.subscribe(switchEngine), [])
 
   const phase = session?.phase ?? null
+  const download = session?.download ?? null
+  const isDownloading = download !== null
+  useEffect(() => quality.current!.downloading(isDownloading), [isDownloading])
   useEffect(() => {
     if (!session) return
     if (phase) quality.current!.phase(phase, session.failureKind)
@@ -245,7 +250,7 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
   return (
     <div className="call">
       <div className="call-bar">
-        <button
+        <Action
           className={`call-avatar ${speaking ? 'speaking' : ''}`}
           disabled={!speaking}
           aria-label={speaking ? tr('Interrupt') : (bot?.name ?? '')}
@@ -253,7 +258,7 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
           onClick={() => session?.interrupt()}
         >
           {bot ? <BotAvatar bot={bot} size={34} /> : <span className="call-avatar-empty" />}
-        </button>
+        </Action>
         <LevelDots
           sample={() => ({ level: session?.level ?? 0, speaking: session?.phase === 'speaking', working, connecting: connecting && !blocked })}
           width={120}
@@ -266,24 +271,28 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
             {providerName(session.provider)}
           </Text>
         ) : null}
-        <button className="call-round" title={tr('Call settings')} aria-label={tr('Call settings')} onClick={() => (openVoiceSettings ? openVoiceSettings() : setSettings(true))}>
+        <Action className="call-round" title={tr('Call settings')} aria-label={tr('Call settings')} onClick={() => (openVoiceSettings ? openVoiceSettings() : setSettings(true))}>
           <Icon name="gearshape" size={16} weight="medium" scaled={false} />
-        </button>
-        <button
+        </Action>
+        <Action
           className={`call-round ${muted ? 'on' : ''}`}
           title={tr(muted ? 'Unmute' : 'Mute')}
           aria-label={muted ? 'Unmute' : 'Mute'}
           onClick={() => session && (session.muted = !session.muted)}
         >
           <Icon name={muted ? 'mic.slash' : 'mic'} size={16} weight="medium" scaled={false} />
-        </button>
-        <button className="call-round end" title={tr('End call')} aria-label={tr('End call')} onClick={onEnd}>
+        </Action>
+        <Action className="call-round end" title={tr('End call')} aria-label={tr('End call')} onClick={onEnd}>
           <Icon name="xmark" size={16} weight="semibold" scaled={false} />
-        </button>
+        </Action>
       </div>
       {failure ? (
         <Text as="div" key="failure" tone="danger" className="call-line">
           {tr(failure)}
+        </Text>
+      ) : download ? (
+        <Text as="div" key="download" tone="secondary" tabular className="call-line">
+          {downloadLine(download)}
         </Text>
       ) : notice ? (
         <Text as="div" key={notice} tone="secondary" className="call-line">

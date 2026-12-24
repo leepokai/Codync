@@ -1,5 +1,7 @@
+import { Action, TextInput } from './Primitives'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { tileRadius } from '../lib/design-values'
 import { reduceMotion } from '../lib/theme'
 import { afterExit } from '../lib/exit-delay'
 import { useTr } from '../lib/use-language'
@@ -120,7 +122,7 @@ export function Dialog({ open, title, message, actions, cancel = 'Cancel', onCan
         <SuspendWindowDrag />
         <BaseDialog.Backdrop className="dialog-dim" />
         <BaseDialog.Viewport className="dialog">
-          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} role="alertdialog" className={`dialog-card${cardClassName ? ` ${cardClassName}` : ''}`} initialFocus={autofocusTarget(card)}
+          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} role="alertdialog" className={`dialog-card ${cardClassName ? ` ${cardClassName}` : ''}`} initialFocus={autofocusTarget(card)}
             aria-labelledby={`${id}-title`} aria-describedby={shownContent.message ? `${id}-message` : undefined}>
             <div className="dialog-text">
               {/* Callers translate the sentence, then insert names. A second pass would also translate a device named "Done". */}
@@ -164,7 +166,7 @@ export function DialogButton({ kind, autofocus, disabled, onClick, children }: {
   onClick: () => void
   children: ReactNode
 }) {
-  return <button className={`dialog-button${kind ? ` ${kind}` : ''}`} data-autofocus={autofocus || undefined} disabled={disabled} onClick={onClick}>{children}</button>
+  return <Action className={`dialog-button ${kind ? ` ${kind}` : ''}`} data-autofocus={autofocus || undefined} disabled={disabled} onClick={onClick}>{children}</Action>
 }
 
 /** A `Dialog`'s text box, focused as it opens: Return, once the IME has finished composing, runs `onSubmit`. */
@@ -177,7 +179,7 @@ export function DialogField({ value, onChange, onSubmit, placeholder, label, inp
   inputMode?: HTMLAttributes<HTMLInputElement>['inputMode']
 }) {
   return (
-    <input className="dialog-field" data-autofocus value={value} placeholder={placeholder} aria-label={label} inputMode={inputMode} spellCheck={false}
+    <TextInput className="dialog-field" data-autofocus value={value} placeholder={placeholder} aria-label={label} inputMode={inputMode} spellCheck={false}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return
@@ -189,7 +191,7 @@ export function DialogField({ value, onChange, onSubmit, placeholder, label, inp
 
 /** A sheet's content: a full-height column on the page color, usually a ModalHeader and a body. */
 export function SheetPage({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={`sheet-page${className ? ` ${className}` : ''}`}>{children}</div>
+  return <div className={`sheet-page ${className ? ` ${className}` : ''}`}>{children}</div>
 }
 
 /**
@@ -215,7 +217,7 @@ export function ModalHeader({ title, subtitle, icon, trailing, onClose, closeTit
           <Icon name={icon} size={15} />
         </span>
       ) : icon}
-      <VStack gap={1} className="modal-title">
+      <VStack gap={2} className="modal-title">
         <Text as="h2" id={titleId} size="title3" weight="semibold" tone="text" lines={2}>{title}</Text>
         {subtitle !== undefined ? <Text size="callout" tone="secondary" lines={2} title={typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</Text> : null}
       </VStack>
@@ -247,10 +249,10 @@ export function IconButtonBase({ title, icon, onClick, selected = false, size = 
   const tr = useTr()
   const label = tr(title)
   return (
-    <button
+    <Action
       ref={buttonRef}
       className={`icon-button ${selected ? 'selected' : ''} ${className ?? ''}`}
-      style={{ width: size, height: size, borderRadius: size * 0.28 }}
+      style={{ width: size, height: size, borderRadius: tileRadius(size) }}
       title={systemTip ? label : undefined}
       aria-label={label}
       aria-haspopup={menuOpen === undefined ? undefined : 'menu'}
@@ -260,6 +262,6 @@ export function IconButtonBase({ title, icon, onClick, selected = false, size = 
       tabIndex={tabIndex}
     >
       <Icon name={icon} size={iconSize ?? size / 2} weight="medium" />
-    </button>
+    </Action>
   )
 }

@@ -106,10 +106,8 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
             tracing::warn!(chat, error = format!("{error:#}"), "couldn't end a turn a restart cut off");
         }
     }
-    if let Some(question) = &running.question {
-        ask::end(hub, question, &End::failed(Reason::Restart, INTERRUPTED));
-    }
-    turn::let_go(hub, &round.page, side, &running.why, running.question.as_deref(), true);
+    let end = End::failed(Reason::Restart, INTERRUPTED);
+    turn::comes_to_nothing(hub, &round.page, side, &running.why, running.question.as_deref(), true, &end);
 }
 
 /// The user's words in `round` that a side they were for never read get its turn.

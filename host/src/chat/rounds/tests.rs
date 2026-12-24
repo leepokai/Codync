@@ -1764,6 +1764,34 @@ async fn the_next_host_asks_again_what_hadnt_started_and_goes_on_once_with_a_tur
     assert!(talk.settles(page));
 }
 
+/// The turn that was to tell of a report comes to nothing for good: the report is the answer, and is told nowhere else.
+#[tokio::test]
+async fn a_report_whose_turn_restarts_cut_off_twice_answers_its_question() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    talk.asks("q", "a", "b", &With::default());
+    let (side, turn) = talk.begins(page);
+    talk.has_session(page, "b");
+    talk.works("b", "task", Some("q"), None);
+    talk.ends(&side, &turn, Ok(Some("It takes a build.")), false);
+    talk.works("b", "task", Some("q"), Some(Ok("It builds.")));
+    talk.reports("b", page, "task");
+    let next_host = || {
+        *talk.hub.rounds.locked() = Pages { held: true, ..Pages::default() };
+        talk.hands_out_again("b", page);
+        take_up(&talk.hub).unwrap();
+    };
+    talk.begins(page);
+    next_host();
+    let (_, turn) = talk.begins(page);
+    assert!(turn.page.is_some_and(|of| of.is_cut_off()) && talk.question("q").waits());
+    next_host();
+    let q = talk.question("q");
+    assert_eq!((q.state, q.answer.as_deref()), (State::Answered, Some("It builds.")), "{:?}", q.detail);
+    assert_eq!((talk.due(page), talk.homes_hear()), (vec![], vec![]));
+    assert!(work::report_of(&talk.hub.store, "b", "task").is_none());
+}
+
 /// Analytics count a turn once, before and after a restart cut it off.
 #[tokio::test]
 async fn a_turn_a_restart_cut_off_is_the_same_turn_of_its_round() {

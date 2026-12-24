@@ -133,12 +133,26 @@ fn side_of(hub: &Hub, talk: &BotConfig, side: &str) -> Result<BotConfig> {
     Ok(row.ok_or_else(|| anyhow!("no longer in the conversation"))?.config)
 }
 
-/// The turn `due` stood for never ran, so nobody waits for it: what it was to read goes home, and its question fails,
-/// unless there were reports to read, which may answer it ([`hand_home`]).
+/// The turn `due` stood for never ran, so nobody waits for it.
 fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
-    let_go(hub, page, &due.side, &due.why, due.question.as_deref(), false);
-    if let Some(id) = due.question.as_ref().filter(|_| due.why.reports().is_empty()) {
-        ask::end(hub, id, &End::failed(Reason::NotStarted, team::no_reply::not_started(format!("{error:#}"))));
+    let end = End::failed(Reason::NotStarted, team::no_reply::not_started(format!("{error:#}")));
+    comes_to_nothing(hub, page, &due.side, &due.why, due.question.as_deref(), false, &end);
+}
+
+/// `side`'s turn on `page` for `why` says nothing more of `question`, which ends as `end` says, unless there were
+/// reports to read, which may answer it ([`let_go`]).
+pub(super) fn comes_to_nothing(
+    hub: &Hub,
+    page: &str,
+    side: &str,
+    why: &Cause,
+    question: Option<&str>,
+    begun: bool,
+    end: &End,
+) {
+    let_go(hub, page, side, why, question, begun);
+    if let Some(question) = question.filter(|_| why.reports().is_empty()) {
+        ask::end(hub, question, end);
     }
 }
 

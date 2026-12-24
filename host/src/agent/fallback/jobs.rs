@@ -242,7 +242,24 @@ impl Jobs {
     where
         F: Future<Output = Result<String>>,
     {
-        let work = self.work.as_str();
+        let (answered, left) = self.down_the_list(hub, attempt).await;
+        // Counted here, however it ended: also when the one it moved on to failed for a reason that moves nothing on.
+        if left.is_some() && self.steps.len() > 1 {
+            let to = answered.as_ref().ok().map(|(_, step)| step.cfg.backend.as_str());
+            crate::analytics::job_fell_back(hub, self.work.as_str(), &self.chain.backend, to);
+        }
+        answered.map(|(text, step)| Answer { text, on: step.cfg, model: step.model, left })
+    }
+
+    /// [`Self::run`]'s way down the list: who answered with what, and the first agent once it was left.
+    async fn down_the_list<F>(
+        &self,
+        hub: &Hub,
+        attempt: impl Fn(BotConfig, JobModel) -> F,
+    ) -> (Result<(String, Step)>, Option<Left>)
+    where
+        F: Future<Output = Result<String>>,
+    {
         let mut passed: Vec<String> = Vec::new();
         let mut errors: Vec<anyhow::Error> = Vec::new();
         let mut left = None;
@@ -251,33 +268,27 @@ impl Jobs {
             let (at, step) = match self.pick(hub, now, &passed) {
                 Ok(next) => next,
                 Err(_) if !errors.is_empty() => {
-                    if self.steps.len() > 1 {
-                        crate::analytics::job_fell_back(hub, work, &self.chain.backend, None);
-                    }
                     let shown = errors.iter().position(|e| !reason::needs_setup(e)).unwrap_or(0);
-                    return Err(errors.swap_remove(shown));
+                    return (Err(errors.swap_remove(shown)), left);
                 }
-                Err(waits) => return Err(waits.into()),
+                Err(waits) => return (Err(waits.into()), left),
             };
             if at > 0 && left.is_none() {
                 left = Some(self.head_left(hub, now));
             }
             let error = match attempt(step.cfg.clone(), step.model).await {
-                Ok(text) => {
-                    if left.is_some() {
-                        crate::analytics::job_fell_back(hub, work, &self.chain.backend, Some(&step.cfg.backend));
-                    }
-                    return Ok(Answer { text, on: step.cfg, model: step.model, left });
-                }
+                Ok(text) => return (Ok((text, step)), left),
                 Err(error) => error,
             };
             let on = step.runs();
             let before = |key: &str| passed.iter().any(|p| p == key);
             let (key, stopped) = match Move::of(&error) {
-                None => return Err(error),
+                None => return (Err(error), left),
                 Some(Move::Unfit) => (super::key_of(&on), None),
                 // With the computer offline every agent fails the same way, and none of them is to blame.
-                Some(Move::Failed(reason)) if reason.may_be_network() && !network::online().await => return Err(error),
+                Some(Move::Failed(reason)) if reason.may_be_network() && !network::online().await => {
+                    return (Err(error), left);
+                }
                 Some(Move::Failed(reason)) => {
                     let failing = Failing { hub, chain: &self.chain, on: &on };
                     let (key, rest) = if reason.of_account() {
@@ -288,6 +299,7 @@ impl Jobs {
                     (key, Some((reason, rest.map(|r| r.until))))
                 }
             };
+            let work = self.work.as_str();
             tracing::info!(bot = %on.id, work, agent = %on.backend, error = format!("{error:#}"), "a job moves on");
             left.get_or_insert(Left { from: step.cfg, stopped });
             passed.push(key);
@@ -503,14 +515,24 @@ pub(crate) mod tests {
         let hub = crate::chat::calls::context::tests::hub();
         let (cfg, [_, next]) = limited("job-counted", "Done.");
         let jobs = Jobs::naming(&cfg, &Gateways::default());
-        crate::chat::oneshot::one_shot(&hub, &jobs, "Name it.", "hello").await.expect("answered");
+        let ask = || crate::chat::oneshot::one_shot(&hub, &jobs, "Name it.", "hello");
+        ask().await.expect("answered");
+        // The one it moved on to fails too: first in a way no other agent would do better at, then on its own limit.
+        let wrong = json!({"code": -32602, "message": "Invalid params"});
+        let error = background().join(format!("{next}.error.json"));
+        std::fs::write(&error, wrong.to_string()).expect("write its error");
+        assert!(ask().await.is_err());
+        std::fs::remove_file(error).expect("take its error back");
         std::fs::write(background().join(format!("{next}.limit")), "").expect("write the flag file");
-        assert!(crate::chat::oneshot::one_shot(&hub, &jobs, "Name it.", "hello").await.is_err());
+        assert!(ask().await.is_err());
         let events = hub.analytics.take_events();
         let moved = events.iter().filter(|e| e["event"] == "job_fell_back").map(|e| {
             ["work", "agent", "to", "outcome"].map(|key| e["properties"][key].as_str().unwrap_or("none")).join(" ")
         });
-        assert_eq!(moved.collect::<Vec<_>>(), ["name custom codex answered", "name custom none failed"]);
+        assert_eq!(
+            moved.collect::<Vec<_>>(),
+            ["name custom codex answered", "name custom none failed", "name custom none failed"]
+        );
     }
 
     #[test]

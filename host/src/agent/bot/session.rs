@@ -432,6 +432,11 @@ impl Actor {
             let folder = Path::new(&self.cfg.cwd);
             crate::chat::work::plan::available(&self.hub, backend, self.cfg.login_profile.as_deref(), folder, at)?;
         }
+        let pi_project = project_settings::pi_launch(&self.hub, &self.cfg).await?;
+        let stamp = pi_project.as_ref().map(|project| &project.stamp);
+        if self.conn.as_ref().is_some_and(|conn| conn.pi_project.as_ref() != stamp) {
+            self.kill_agent().await;
+        }
         let mut servers = self.mcp_servers()?;
         let opens = !self.session_for(slot).is_some_and(|sid| self.holds(&sid));
         self.add_project_servers(&mut servers, opens).await;
@@ -471,6 +476,8 @@ impl Actor {
                 env.push((codync_agent::native::codex::CODEX_CONFIG.into(), codex_config(&self.cfg).to_string()));
             }
             if pi {
+                let payload = pi_project.as_ref().map_or("", |project| project.payload.as_str());
+                env.push(codync_agent::pi::project_env(crate::agent::APP, payload));
                 let dir = crate::service::data_dir().join("pi");
                 env.extend(codync_agent::pi::env(dir, crate::agent::APP, &servers, PI_CALL_TIMEOUT).await?);
             }
@@ -501,6 +508,10 @@ impl Actor {
             if let Some(ready) = ready {
                 conn.locks = Some(ready.locks);
                 conn.proxy = ready.proxy;
+            }
+            if let Some(project) = pi_project {
+                project.report(&self.hub);
+                conn.pi_project = Some(project.stamp);
             }
             conn.under = under;
             grants.held_by(&conn.acp);

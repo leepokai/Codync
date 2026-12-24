@@ -442,6 +442,8 @@ pub enum Event {
     /// The user turned a bot's project agent settings on or off (`on`, `via`: `offer` | `settings`, `files`: how many
     /// the project has, `agent`; `agent::project_settings`).
     ProjectSettingsSet,
+    /// Pi chat project resources at launch: ready, untrusted or invalid.
+    PiProjectSettings,
     /// A bot got a default project with agent config of its own, and its chat offers to use it (`files`).
     ProjectSettingsOffered,
     /// At host start, once: bots with a project that has agent config started using it (`count`).
@@ -1061,6 +1063,7 @@ impl Event {
             Self::BotProjectsMigrated => "bot_projects_migrated",
             Self::SharedMemoryUnstamped => "shared_memory_unstamped",
             Self::ProjectSettingsSet => "project_settings_set",
+            Self::PiProjectSettings => "pi_project_settings",
             Self::ProjectSettingsOffered => "project_settings_offered",
             Self::ProjectSettingsMigrated => "project_settings_migrated",
             Self::ProjectSettingsLinkFailed => "project_settings_link_failed",

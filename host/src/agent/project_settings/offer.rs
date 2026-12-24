@@ -30,8 +30,13 @@ pub fn offer(hub: &Hub, before: Option<&BotConfig>, cfg: &BotConfig) {
     if found.is_empty() {
         return;
     }
+    let detail = if cfg.backend == "pi" {
+        "Pi can run project MCP servers and load skills and prompts only with saved Pi project trust."
+    } else {
+        "Codync links them into the bot's folder, so edits in the project apply here too."
+    };
     let text = format!(
-        "{} has its own agent settings: {}. Use them in this chat? Codync links them into the bot's folder, so edits in the project apply here too.",
+        "{} has its own agent settings: {}. Use them in this chat? {detail}",
         folder_name(project),
         listed(&found)
     );

@@ -8,6 +8,8 @@
 // ponytail: drop the MCP registration once pi-acp passes `mcpServers` to pi itself (svkozak/pi-acp#164); the launcher
 // stays while the turn-error hook does.
 
+pub mod project;
+
 use crate::acp::{INTERNAL_ERROR, RpcError, StopReason};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -34,7 +36,14 @@ fn extension(app: &str) -> String {
         r#"export default function (pi) {{
   if (process.env.{warming} === "off") pi.on("cache_warming_decision", () => ({{ action: "stop" }}));
   let last;
-  const servers = process.env.PI_ACP_MCP_SERVERS ? {{}} : JSON.parse(process.env.{servers} || "{{}}");
+  const project = JSON.parse(process.env.{servers}_PROJECT || "{{}}");
+  delete process.env.{servers}_PROJECT;
+  if (project.skillPaths || project.promptPaths) {{
+    pi.on("resources_discover", () => ({{ skillPaths: project.skillPaths, promptPaths: project.promptPaths }}));
+  }}
+  // Only ACP servers can also arrive through pi-acp. Project servers never go over ACP.
+  const acp = process.env.PI_ACP_MCP_SERVERS ? {{}} : JSON.parse(process.env.{servers} || "{{}}");
+  const servers = {{ ...project.servers, ...acp }};
   const registers = typeof pi.registerMcpServer === "function";
   const started = Date.now();
   let looked = Object.keys(servers).length === 0;
@@ -112,6 +121,11 @@ pub async fn env(dir: PathBuf, app: &str, servers: &Value, call_timeout: u64) ->
         ("PI_ACP_PI_COMMAND".into(), launcher.to_string_lossy().into_owned()),
         (servers_var(app), pi_servers(servers, call_timeout).to_string()),
     ])
+}
+
+/// Project resources are private to the Pi process. Clear any inherited value even on a plain task.
+pub fn project_env(app: &str, resources: &str) -> (String, String) {
+    (format!("{}_PROJECT", servers_var(app)), resources.to_owned())
 }
 
 /// The error reply text carries when it's the extension's notification (pi-acp passes it on with `notice` `error`),

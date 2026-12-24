@@ -120,7 +120,7 @@ If you turn it on:
 - What the bot forgets in Codync stays in the agent's own notes. Codync can't change them.
 - Claude Code's notes show read-only in a **Claude Code** section.
 
-The agent reads the switch when it starts, so a change takes effect the next time Codync summarizes the chat (or the agent starts again), in the same conversation. With [**Compact while idle**](/docs/bots#summarize-long-chats) off, or for an agent whose cache Codync can't time, the bot's next message restarts its agent with it instead. An agent that can't pick up its session again starts a new one. Switching the bot to another agent turns the switch off.
+The agent reads the switch when it starts, so a change takes effect the next time Codync summarizes the chat (or the agent starts again), in the same conversation; while the agent still runs work in the background, only after that ends. With [**Compact while idle**](/docs/bots#summarize-long-chats) off, or for an agent whose cache Codync can't time, the bot's next message restarts its agent with it instead. An agent that can't pick up its session again starts a new one. Switching the bot to another agent turns the switch off.
 
 ### Using only the agent's own memory
 

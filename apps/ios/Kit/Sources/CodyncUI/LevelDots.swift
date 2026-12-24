@@ -1,8 +1,8 @@
 import CodyncKit
 import SwiftUI
 
-/// A dotted line (the call bar, the composer's recording pill): it follows your voice while
-/// listening, ripples while the bot talks, breathes while it works, and rests as a still row of dots
+/// A dotted line (the call bar): it follows your voice while listening, ripples while the bot talks, breathes while it
+/// works, and rests as a still row of dots
 /// otherwise. In the ink color, so a dark bot's line stays visible on the dark bar.
 /// While a call connects it shows an indeterminate progress line instead, and fades back to the dots.
 struct LevelDots: View {

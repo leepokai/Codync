@@ -56,7 +56,7 @@ onFlowComplete:
     optional: true
 - tapOn: "Send"
 # The app transcribes a recording in 20 s pieces and the server gives each the same words; a tap waits for the screen to
-# settle, which the recording pill's level meter can stretch past 20 s on a slow emulator, so the words may come more
+# settle, which the dictation bar's wave can stretch past 20 s on a slow emulator, so the words may come more
 # than once.
 - extendedWaitUntil:
     visible: "A and the follow-up( and the follow-up)*"

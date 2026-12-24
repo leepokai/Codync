@@ -1,10 +1,11 @@
-import type { AnalyticsEvent } from '../../../shared/analytics.ts'
+import type { AnalyticsEvent, DictationOutcome } from '../../../shared/analytics.ts'
 import type { CodyncBridge } from '../../../shared/ipc.ts'
 import type { SpeechEvent } from '../../../shared/speech.ts'
 import { VoiceKeyRouter, type VoiceKey, type VoiceTap } from '../../../shared/voice-shortcut.ts'
 import { Observable } from '../../lib/observable.ts'
 import { downloadLabel, speechFailureText, SpeechReport, type SpeechDownload } from '../call/on-device-speech.ts'
 import type { VoiceProvider } from '../settings/voice-settings.ts'
+import { DictatedText } from './dictated-text.ts'
 import { inOrder, joinDictated, MIN_SAMPLES, pieces } from './dictation-pieces.ts'
 import { trNow } from '../../lib/tr-now.ts'
 
@@ -15,7 +16,7 @@ export function stopDictation() {
   active?.cancel()
 }
 
-/** An open microphone usually delivers its first sound well within this; one that takes longer loses words if the pill already runs. */
+/** An open microphone usually delivers its first sound well within this; one that takes longer loses words if the bar already runs. */
 export const SOUND_LATE_MS = 500
 
 /** What dictation reaches outside itself: `dictation-platform.ts` wires the real ones, tests stub them. */
@@ -55,7 +56,7 @@ interface Recording {
   openedAt: number | null
 }
 
-/** What the recording pill shows: a speech model on its way (nothing is heard yet), the microphone listening, or a recording for a provider waiting for its transcript. */
+/** What the dictation bar shows: a speech model on its way (nothing is heard yet), the microphone listening, or a recording for a provider waiting for its transcript. */
 export type DictationPhase = 'idle' | 'downloading' | 'listening' | 'transcribing'
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -66,7 +67,7 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
  * on the Mac; the helper doesn't stop on a pause: it ends on `finish()` once the last words are in,
  * on `cancel()`, on an error, or when another window takes it. With a provider picked beside the
  * mic, it records, and `finish()` has the host transcribe the whole recording with the user's key,
- * then puts it after what's in the box by then.
+ * then puts it after what's in the box by then. `discard()` drops the recording and what it wrote.
  */
 export class Dictation extends Observable {
   phase: DictationPhase = 'idle'
@@ -78,8 +79,12 @@ export class Dictation extends Observable {
   level = 0
   /** Why the last dictation ended early (no microphone, speech recognition not allowed), until the next. */
   error: string | null = null
-  /** The box when dictation started. */
-  private before = ''
+  /** The box's text as on-device words leave it, and what of it is the user's own. */
+  private text = new DictatedText('')
+  /** What hears it, the last phase the bar showed (null: none yet), and what ends it: the bar's stop or a send, once asked. */
+  private engine: 'on_device' | VoiceProvider = 'on_device'
+  private shown: Exclude<DictationPhase, 'idle'> | null = null
+  private ending: DictationOutcome = 'stopped'
   private off: (() => void) | null = null
   /** On-device speech was stopped, and only its last words still come. */
   private isFinishing = false
@@ -107,7 +112,7 @@ export class Dictation extends Observable {
     return this.platform.speech !== null || this.platform.host
   }
 
-  /** The recording pill's words while `downloading`. */
+  /** The dictation bar's words while `downloading`. */
   get downloadLabel() {
     return this.download && downloadLabel(this.download)
   }
@@ -122,9 +127,12 @@ export class Dictation extends Observable {
     active = this
     this.byShortcut = byShortcut
     this.error = null
-    this.before = draft
+    this.text = new DictatedText(draft)
+    this.shown = null
+    this.ending = 'stopped'
     const { speech } = this.platform
     const provider = this.platform.host ? this.platform.provider() : null
+    this.engine = provider ?? 'on_device'
     if (provider) {
       this.recording = { provider, pcm: [], stopMic: null, openedAt: null }
       return void this.record(this.recording, ++this.generation)
@@ -135,9 +143,10 @@ export class Dictation extends Observable {
     speech.start(this.platform.language(), null)
   }
 
-  /** Stops listening; `done` runs once the last words are in the box (recognized, or transcribed for a provider). */
+  /** Stops listening; `done`, a send, runs once the last words are in the box (recognized, or transcribed for a provider). */
   finish(done?: () => void) {
     this.byShortcut = false
+    if (done) this.ending = 'sent'
     if (this.recording) return void this.transcribe(this.recording, done)
     // Still transcribing: `done` waits for it too, so a second Send doesn't go before the words.
     if (this.phase === 'transcribing') {
@@ -145,27 +154,34 @@ export class Dictation extends Observable {
       return
     }
     if (!this.off) return done?.()
-    // A finish without `done` (another tab, the pill's stop) keeps a Send already waiting for the last words.
+    // A finish without `done` (another tab, the bar's stop) keeps a Send already waiting for the last words.
     if (done) this.done = done
     this.isFinishing = true
     this.show('idle')
     this.platform.speech?.stop()
   }
 
-  /** The pill's X while the speech model downloads: that stops too. */
-  cancelDownload() {
-    this.platform.speech?.cancelDownload()
-    this.cancel()
+  /**
+   * The bar's X: nothing dictated stays. The words already in the box leave it, a transcript still on its way never comes,
+   * a send waiting for it is off, and a speech model still downloading stops too; what the user wrote stays.
+   */
+  discard() {
+    if (!this.busy) return
+    if (this.phase === 'downloading') this.platform.speech?.cancelDownload()
+    const { text } = this
+    this.cancel('discarded')
+    this.edit((box) => text.discarded(box))
   }
 
-  /** Stops listening now and drops words still on their way. */
-  cancel() {
+  /** Stops listening now and drops words still on their way: another chat, a call or the box going away, unless `outcome` says more. */
+  cancel(outcome: DictationOutcome = 'interrupted') {
     this.byShortcut = false
     this.error = null
     if (!this.busy) return
     this.generation++
     if (this.off) this.platform.speech?.stop()
     this.done = null
+    this.ending = outcome
     this.end()
   }
 
@@ -195,11 +211,12 @@ export class Dictation extends Observable {
         return
       case 'heard':
       case 'said':
-        return this.edit(() => joinDictated(this.before, e.text))
+        return this.edit((box) => this.text.heard(e.text, box))
       case 'last_words_missing':
         return
       case 'error':
         this.byShortcut = false
+        this.ending = 'failed'
         this.error = speechFailureText(e.kind, 'dictation')
         this.platform.report(this.error)
         // The words so far go with a send already asked for.
@@ -211,7 +228,7 @@ export class Dictation extends Observable {
 
   /**
    * Opens the microphone once the host has the provider's key, so nothing said is lost to a missing
-   * one, and listens (the pill shows, its timer runs) from the first sound it delivers: an open microphone can take a
+   * one, and listens (the bar shows, its time runs) from the first sound it delivers: an open microphone can take a
    * second or more to, and what was said before would be lost, or the recording be shorter than its timer said.
    */
   private async record(recording: Recording, generation: number) {
@@ -280,6 +297,7 @@ export class Dictation extends Observable {
 
   private show(phase: DictationPhase) {
     this.phase = phase
+    if (phase !== 'idle') this.shown = phase
     if (phase !== 'downloading') this.download = null
     if (phase !== 'listening') this.level = 0
     this.changed()
@@ -288,6 +306,7 @@ export class Dictation extends Observable {
   /** Ends with `message` and nothing to send. */
   private fail(message: string) {
     this.byShortcut = false
+    this.ending = 'failed'
     this.error = message
     this.platform.report(message)
     this.done = null
@@ -303,6 +322,8 @@ export class Dictation extends Observable {
     this.speechReport = null
     this.recording?.stopMic?.()
     this.recording = null
+    if (this.shown) this.platform.track({ event: 'dictation_ended', outcome: this.ending, during: this.shown, engine: this.engine })
+    this.shown = null
     if (active === this) active = null
     const done = this.done
     this.done = null

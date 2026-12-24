@@ -1,0 +1,39 @@
+/* A dictation in progress, over its row's whole width; the row says how large its round buttons are (--button). */
+.dictation-bar {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  animation: fade-in var(--morph) both;
+}
+.dictation-button {
+  width: var(--button);
+  height: var(--button);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--field);
+  color: var(--text);
+  transition: background-color var(--hover), transform var(--press);
+}
+.dictation-button:hover {
+  background: var(--field-strong);
+}
+.dictation-middle {
+  flex: 1;
+  min-width: 0;
+  height: calc(var(--button) - var(--space-4));
+  animation: fade-in var(--morph) both;
+}
+.dictation-wave {
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: var(--text);
+}
+.dictation-waiting {
+  justify-content: center;
+  font-size: var(--text-body);
+}

@@ -58,25 +58,24 @@ way open with a sentence or two, read aloud like any reply and part of the call 
 The composer's mic (beside send / call, as in Grok Bot) types what you say into the box with the
 same on-device recognizer and the call's language setting; nothing is sent until you send it.
 Words appear as they're recognized, after what's already typed, through any pause. The first dictation in a
-language waits for its speech model ([speech models](on-device-speech/models.md)): the pill
+language waits for its speech model ([speech models](on-device-speech/models.md)): the bar
 says how much of it is here and its X stops the download. Android's `SpeechRecognizer` ends at a pause with
-`onResults`. While it listens the mic becomes
-a recording pill (stop, the time, dots that follow your voice), on the iPhone and the desktop, and
-a call takes the microphone from it. On both, dictation ends only on the pill's stop (or the
+`onResults`. While it listens, the [dictation bar](voice-call/dictation-bar.md) takes the row's place on every client, and
+a call takes the microphone from it. On the iPhone and the desktop, dictation ends only on the bar's stop, X or send (or the
 shortcut's tap), which waits for the last words, on an error, or when something else takes the microphone:
 another window on the desktop, a phone call or Siri on the iPhone. The desktop island's message field has
-the same mic and pill.
+the same mic and bar.
 
 A `chevron.up` beside the composer's mic picks dictation's engine, kept on the device apart from the
 call engine (`dictationEngine`): **On device** (the above), or **OpenAI** / **Gemini** on the user's
 own key. With a provider, the mic first checks that the computer holds its key (`voiceStatus`; no key
 opens Voice chat settings before anything is recorded), then records; nothing is typed while recording.
-On the desktop the pill (and its time) appears with the first sound the open microphone delivers, so
+On the desktop the bar (and its time) appears with the first sound the open microphone delivers, so
 nothing said while it shows is lost. **Limit:** on the iPhone and Android it appears as soon as the
 microphone is open, so with one slow to deliver sound the words said before its first sound are lost.
 On every client a first sound 500 ms or more after the microphone opened sends `dictation_sound_late`
 ([events](../reference/analytics-events.md)). The
-pill's stop turns the pill into "Transcribing…" and the whole recording goes through
+bar's stop turns the bar into "Transcribing…" and the whole recording goes through
 `voiceTranscribe` with the call settings' speech-to-text model; the text lands after what's in the
 box when it arrives (typing goes on while it records). The recording goes in 20 s pieces (one
 channel message each on the iPhone; under the host's 2 MB request body on the desktop), three at a
@@ -85,7 +84,7 @@ that fails fails the dictation. Under half a second of audio in all is dropped. 
 with a provider finishes it first (`finish` with a completion on every client) and sends the typed
 and dictated text as one message once the transcript is in; a failed transcription sends nothing and
 leaves the box. (On device, Send waits for the last words on the desktop and the iPhone; Android sends
-what was recognized so far, as its pill's stop does.)
+what was recognized so far, as its bar's stop does.)
 Starting a call or switching chats drops a dictation still recording or transcribing. The
 recording's length counts toward the provider's minutes this month. The island's mic stays
 on-device (its window doesn't reach the host).
@@ -98,14 +97,13 @@ on-device (its window doesn't reach the host).
 - Desktop: the speech helper serves one window at a time. When another window starts it (the
   island while the chat window dictates or calls, or the other way round), `main/speech.ts` tells
   the window that lost it (`stopped`) and ignores that window's stop.
-- iPhone (`Chat/Dictation.swift`, pill in `Chat/RecordingPill.swift`, menu in
-  `Chat/DictationEngineMenu.swift`, dots shared with the call bar in `LevelDots.swift`): on device it hears as the
+- iPhone (`Chat/Dictation.swift`, bar in `Chat/DictationBar.swift`, menu in
+  `Chat/DictationEngineMenu.swift`): on device it hears as the
   call does (`Call/OnDeviceSpeech.swift`). Why it couldn't start or stopped early shows in the *Couldn't dictate*
   dialog, with the words so far kept: a denied permission, no microphone route (some simulators), a speech model that
   can't be downloaded, no recognizer for the language, recognition that keeps stopping, and a provider's errors (no
   key, no connection).
-- Android (`Dictation.kt`, pill and engine menu in `DictationControls.kt`, dots shared with the call
-  bar): Android's on-device recognizer (Android 12+) in the call's language. Where the phone has none,
+- Android (`Dictation.kt`, bar and engine menu in `DictationControls.kt`): Android's on-device recognizer (Android 12+) in the call's language. Where the phone has none,
   or it lacks the language, the phone's own recognizer listens instead, and that one may send the
   audio to its provider (Google on most phones). A provider records through `AndroidMic`; the key
   check, microphone and transcription sit behind `DictationService`, so `DictationTest` runs on the JVM.
@@ -121,7 +119,7 @@ while the island is on, else into the chat window's composer (when no chat is op
 no computer has one).
 One more tap stops it and sends what was said once the last words are in, or, with *Tap again to:
 Stop without sending* (`voiceShortcutTap`, a renderer pref), only stops it and leaves the words in the
-field; the pill's stop always leaves them unsent, and an error leaves nothing for the tap to send.
+field; the bar's stop always leaves them unsent, and an error leaves nothing for the tap to send.
 Double-tapping to stop counts as that one tap, not a new start. While a call is on (any engine),
 the shortcut does nothing: the call has the microphone.
 

@@ -6,7 +6,7 @@ import { CharacterAvatar } from '../../components/Avatar'
 import { Button, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { ScrollPage } from '../../components/PageFrame'
-import { RecordingPill } from '../../components/RecordingPill'
+import { DictationBar } from '../../components/DictationBar'
 import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
 import { useCompositionReset } from '../../lib/use-composition-reset'
@@ -202,6 +202,8 @@ export function Message({ model }: { model: IslandModel }) {
   const tr = useTr()
   const hint = dictation.error ?? model.voiceTip
   const swap = useSwap(bot?.ref)
+  const isDictating = dictation.phase !== 'idle'
+  const wordsToCome = dictation.phase === 'listening' || dictation.phase === 'transcribing'
   const composition = useCompositionReset(() => model.compositionReset())
   if (!bot) return null
   return (
@@ -226,7 +228,7 @@ export function Message({ model }: { model: IslandModel }) {
             <span className="truncate truncate-first island-agent-subtitle">{`${bot.backend} · ${bot.folder}`}</span>
           </div>
           <EntryForm
-            className="island-field"
+            className={`island-field${isDictating ? ' dictating' : ''}${isDictating && !model.draft ? ' bar-alone' : ''}`}
             onSubmit={(e) => {
               e.preventDefault()
               model.send()
@@ -243,14 +245,16 @@ export function Message({ model }: { model: IslandModel }) {
                 if (e.key === 'Escape') model.close()
               }}
             />
-            {dictation.phase !== 'idle' ? (
-              <RecordingPill dictation={dictation} color="#ffffff" />
+            {isDictating ? (
+              <DictationBar dictation={dictation} />
             ) : dictation.available ? (
-              <Action type="button" className="island-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(model.draft)}>
+              <Action type="button" className="island-mic" aria-label={tr('Dictate')} title={tr('Dictate')}
+                // The focus stays in the field, where typing goes on.
+                onMouseDown={(e) => e.preventDefault()} onClick={() => dictation.start(model.draft)}>
                 <Icon name="mic" size={12} weight="medium" scaled={false} />
               </Action>
             ) : null}
-            <Action type="submit" className="island-send" aria-label={tr('Send')} title={tr('Send')} disabled={!model.draft.trim()}>
+            <Action type="submit" className="island-send" aria-label={tr('Send')} title={tr('Send')} disabled={!model.draft.trim() && !wordsToCome}>
               <Icon name="arrow.up" size={12} weight="bold" scaled={false} />
             </Action>
           </EntryForm>

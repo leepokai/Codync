@@ -100,9 +100,25 @@
   flex-direction: column;
   gap: var(--space-10);
   padding: var(--space-12) var(--space-10) var(--space-8);
+  transition: padding-top var(--layout);
 }
 .composer-box > .composer-field {
+  flex: none;
   padding: 0 var(--space-4);
+  interpolate-size: allow-keywords;
+  transition: height var(--layout), margin-bottom var(--layout), opacity var(--morph);
+}
+/* A dictation with no words yet: the bar is the whole box. */
+.composer-box.bar-alone {
+  padding-top: var(--space-8);
+}
+.composer-box.bar-alone > .composer-field {
+  height: 0;
+  margin-bottom: calc(-1 * var(--space-10));
+  opacity: 0;
+}
+.composer-box.bar-alone > .composer-fold {
+  display: none;
 }
 /* What folds the box away, beside the field's first line. */
 .composer-box:has(> .composer-fold) {
@@ -123,6 +139,9 @@
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
+}
+.composer-toolbar.returns > :not(.composer-send, .dictation-bar) {
+  animation: fade-in var(--morph) both;
 }
 .composer-toolbar-space {
   flex: 1;
@@ -215,8 +234,7 @@
   transition: opacity var(--morph), transform var(--morph);
 }
 .composer-symbol.active { opacity: 1; transform: scale(1) rotate(0); }
-/* Dictation, beside send / call (Grok Bot's): a light circle; a recording pill while it listens. */
-/* The mic and its engine menu share one light capsule. */
+/* Dictation, beside send / call (Grok Bot's): a light circle; while it listens the row is the dictation bar. */
 /* The mic and its engine menu, one capsule on one fill. */
 .composer-mic-group {
   flex: none;
@@ -250,9 +268,6 @@
   color: var(--text);
 }
 /* In the mic's place in the row. */
-.composer-recording {
-  height: var(--button);
-}
 .composer-send {
   width: var(--button);
   height: var(--button);

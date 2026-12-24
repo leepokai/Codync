@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.codync.android.core.DictatedText
 import com.codync.android.core.DictationText
 import com.codync.android.core.MicSource
 import com.codync.android.core.Pcm
@@ -43,6 +44,8 @@ internal class DictationService(
     val transcribe: suspend (ByteArray, VoiceProvider) -> String,
     /** The open microphone's first sound took this many ms, [SOUND_LATE_MS] or more. */
     val soundLate: (Long) -> Unit = { Analytics.capture(AnalyticsEvent.DictationSoundLate(it)) },
+    /** A dictation the bar showed is over. */
+    val ended: (AnalyticsEvent.DictationEnded) -> Unit = Analytics::capture,
 )
 
 /** Dictation through this computer: its keys and transcription, and the phone's microphone. */
@@ -63,16 +66,17 @@ private suspend fun AppStore.transcribeDictation(pcm: ByteArray, provider: Voice
 
 /**
  * Dictation into the message box (iOS `Dictation`). On device, Android's recognizer types the words as it hears
- * them, after what was in the box, and stops at a pause or at the recording pill's stop; it hears the call's
- * language. With a provider picked beside the mic, it records, and the pill's stop has the computer transcribe all
- * of it on the user's key; the transcript goes after what's in the box by then.
+ * them, after what was in the box, and stops at a pause or at the dictation bar's stop; it hears the call's
+ * language. With a provider picked beside the mic, it records, and the bar's stop has the computer transcribe all
+ * of it on the user's key; the transcript goes after what's in the box by then. The bar's X drops the recording and
+ * what it wrote.
  */
 internal class Dictation(private val context: Context, private val scope: CoroutineScope,
     private val clock: () -> Long = SystemClock::elapsedRealtime) {
     var listening by mutableStateOf(false); private set
     /** Recorded for a provider, waiting for its transcript. */
     var transcribing by mutableStateOf(false); private set
-    /** When it started listening (`elapsedRealtime`), for the pill's time. */
+    /** When it started listening (`elapsedRealtime`), for the time the bar reads out. */
     var startedAt by mutableLongStateOf(0L); private set
     /** The microphone's level while listening, 0…1. */
     var level by mutableFloatStateOf(0f); private set
@@ -84,10 +88,13 @@ internal class Dictation(private val context: Context, private val scope: Corout
     private var mic: MicSource? = null
     /** Recording for a provider: what the microphone heard, and whose computer transcribes it. */
     private var recording: Recording? = null
-    /** Changes the box's text: on-device words replace what follows `before`; a transcript goes after the box as it is then. */
+    /** Changes the box's text: on-device words take the place of the earlier ones; a transcript goes after the box as it is then. */
     private var edit: (((String) -> String) -> Unit)? = null
-    /** The box when dictation started. */
-    private var before = ""
+    /** The box's text as on-device words leave it, and what of it is the user's own. */
+    private var text = DictatedText("")
+    /** What hears it and is told how it ended, and what ends it: the bar's stop or a send, once asked. */
+    private var service: DictationService? = null
+    private var ending = DictationOutcome.Stopped
     private var transcription: Job? = null
     /** Runs once the transcript is in the box (a send while dictating); dropped on a failure or a stop. */
     private var done: (() -> Unit)? = null
@@ -100,44 +107,45 @@ internal class Dictation(private val context: Context, private val scope: Corout
     fun start(draft: String, service: DictationService, edit: ((String) -> String) -> Unit) {
         if (busy) return
         failure = null; needsKey = false
-        val asked = ++generation
-        before = draft
+        val started = ++generation
+        text = DictatedText(draft)
+        this.service = service
         val provider = service.picked
-        scope.launch { if (provider != null) record(provider, service, asked, edit) else recognize(asked, edit) }
+        scope.launch { if (provider != null) record(provider, service, started, edit) else recognize(started, edit) }
     }
 
     /** Listening, or waiting for a recording's transcript. */
     val busy get() = listening || transcribing
 
-    /**
-     * The pill's stop, or a send while dictating: on-device speech has already typed its words; a recording gets
-     * transcribed. [then] runs once the words are in the box, not after a failure.
-     */
-    fun finish(then: (() -> Unit)? = null) {
+    /** The bar's stop. */
+    fun finish() = finish(DictationOutcome.Stopped, null)
+
+    /** A send while dictating: [send] runs once the words are in the box, not after a failure. */
+    fun finishToSend(send: () -> Unit) = finish(DictationOutcome.Sent, send)
+
+    /** On-device speech has already typed its words; a recording gets transcribed. [then] runs once they are in the box. */
+    private fun finish(outcome: DictationOutcome, then: (() -> Unit)?) {
         // Still transcribing: [then] waits for it too, so a second send doesn't go before the words.
-        if (transcribing) { if (then != null) done = then; return }
-        val recorded = recording ?: run { stop(); then?.invoke(); return }
+        if (transcribing) { if (then != null) { done = then; ending = outcome }; return }
+        val recorded = recording
+        val pcm = recorded?.pcm?.toByteArray()
+        if (recorded == null || pcm == null || pcm.size < DictationText.MIN_BYTES) { end(outcome); then?.invoke(); return }
         val apply = edit
-        stop()
-        val pcm = recorded.pcm.toByteArray()
-        if (pcm.size < DictationText.MIN_BYTES) { then?.invoke(); return }
-        val asked = generation
+        close()
+        ending = outcome
+        val started = generation
         transcribing = true
         done = then
         transcription = scope.launch {
             try {
                 val said = recorded.service.transcribe(pcm, recorded.provider)
-                if (asked == generation) apply?.invoke { DictationText.join(it, said) }
+                if (started != generation) return@launch
+                apply?.invoke { DictationText.join(it, said) }
+                val next = done
+                end(ending)
+                next?.invoke()
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { if (asked == generation) { failure = error.message ?: "Couldn't transcribe."; done = null } }
-            finally {
-                if (asked == generation) {
-                    transcribing = false
-                    val next = done
-                    done = null
-                    next?.invoke()
-                }
-            }
+            catch (error: Exception) { if (started == generation) { failure = error.message ?: "Couldn't transcribe."; end(DictationOutcome.Failed) } }
         }
     }
 
@@ -145,10 +153,30 @@ internal class Dictation(private val context: Context, private val scope: Corout
      * [finish] for folding the box away with [fold]. A send already waiting for the last words keeps its place: it would
      * be lost with the box, and folds it itself.
      */
-    fun finishToFold(fold: () -> Unit) { if (done == null) finish(fold) }
+    fun finishToFold(fold: () -> Unit) { if (done == null) finish(DictationOutcome.Stopped, fold) }
 
-    /** Stops now (another chat, a call, a send before it listens) and drops anything still on its way. */
-    fun stop() {
+    /**
+     * The bar's X: nothing dictated stays. The words already in the box leave it, a transcript still on its way never
+     * comes, and a send waiting for it is off; what the user wrote stays.
+     */
+    fun discard() {
+        val apply = edit; val dictated = text
+        end(DictationOutcome.Discarded)
+        apply?.invoke(dictated::discarded)
+    }
+
+    /** Something else ends it (another chat, a call, the camera): drops anything still on its way. */
+    fun stop() = end(DictationOutcome.Interrupted)
+
+    private fun end(outcome: DictationOutcome) {
+        if (busy) service?.let {
+            it.ended(AnalyticsEvent.DictationEnded(outcome, if (transcribing) DictationPhase.Transcribing else DictationPhase.Listening, it.picked))
+        }
+        close()
+    }
+
+    /** Lets go of the microphone, the recognizer and everything still on its way. */
+    private fun close() {
         generation++
         transcription?.cancel(); transcription = null
         done = null
@@ -197,7 +225,7 @@ internal class Dictation(private val context: Context, private val scope: Corout
                 val heardAt = clock()
                 scope.launch { if (asked == generation && recording === take) recorded(take, pcm, heard, heardAt) }
             }) {
-                scope.launch { if (asked == generation) { failure = "The microphone isn't available."; stop() } }
+                scope.launch { if (asked == generation) { failure = "The microphone isn't available."; end(DictationOutcome.Failed) } }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { if (asked == generation) failure = "The microphone isn't available."; return }
@@ -218,9 +246,8 @@ internal class Dictation(private val context: Context, private val scope: Corout
 
     private fun recognized(text: String, final: Boolean, asked: Int) {
         if (asked != generation) return
-        val start = before
-        edit?.invoke { DictationText.join(start, text) }
-        if (final) stop()
+        edit?.invoke { box -> this.text = this.text.heard(text, box); this.text.box }
+        if (final) end(DictationOutcome.Paused)
     }
 
     private inner class Listener(private val asked: Int, private val language: String, private val onDevice: Boolean) : RecognitionListener {
@@ -233,14 +260,15 @@ internal class Dictation(private val context: Context, private val scope: Corout
             // The on-device recognizer may lack the language: the phone's own recognizer tries once more.
             if (onDevice && noLanguage) { recognizer?.destroy(); listen(asked, onDevice = false); return }
             // Nothing heard before the pause just ends it, as on the iPhone.
-            if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && error != SpeechRecognizer.ERROR_CLIENT)
+            val nothingHeard = error in setOf(SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_CLIENT)
+            if (!nothingHeard)
                 failure = when {
                     error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Allow microphone access in Settings to dictate."
                     error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Dictation needs a connection for this language."
                     noLanguage -> "Speech recognition isn't available for this language right now."
                     else -> "Couldn't hear you. Check the microphone and Android's speech settings."
                 }
-            stop()
+            end(if (nothingHeard) DictationOutcome.Paused else DictationOutcome.Failed)
         }
         override fun onReadyForSpeech(params: Bundle?) { }
         override fun onBeginningOfSpeech() { }

@@ -7,8 +7,7 @@ The system downloads a language's model for the first dictation or call in it (7
 and updates it; it doesn't count toward the app's size. Until it is here nothing can be heard, so nothing looks like
 listening:
 
-- The recording pill has an X and reads "Getting ready… 42%"; the iPhone's, whose row is short, reads "42%", and the
-  empty message box "Getting ready…".
+- The [dictation bar](../voice-call/dictation-bar.md) reads "Getting ready… 42%" between its X and send.
 - A call's bar says "Getting English (United States) speech ready… 42%".
 - The X, or hanging up, stops the download. Stopping or sending instead leaves it to finish for the next time.
 

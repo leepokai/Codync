@@ -643,8 +643,11 @@ async function windowPicture(page: Page) {
   })
 }
 
-/** The part of the window inside `box`, as a PNG in base64, cut out of a picture of the whole window. */
-async function pictureOf(page: Page, box: { x: number; y: number; width: number; height: number }) {
+/** The part of `target` the window shows, as a PNG in base64, cut out of a picture of the whole window. */
+async function pictureOf(target: Locator) {
+  const box = await target.boundingBox()
+  if (!box) throw new Error('Nothing to shoot: the element is not on the page.')
+  const page = target.page()
   const whole = (await windowPicture(page)).toString('base64')
   return page.evaluate(async ({ whole, box }) => {
     const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(whole), (c) => c.charCodeAt(0))]))
@@ -664,23 +667,19 @@ async function pictureOf(page: Page, box: { x: number; y: number; width: number;
  * never returns and leaves the app at that size for every spec after it. */
 export async function shoot(target: Locator, path: string) {
   await target.scrollIntoViewIfNeeded()
-  const box = await target.boundingBox()
-  if (!box) throw new Error('Nothing to shoot: the element is not on the page.')
-  const part = await pictureOf(target.page(), box)
+  const part = await pictureOf(target)
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, Buffer.from(part, 'base64'))
 }
 
 /** The least contrast (WCAG's, 1 to 21) a text or an icon in one color has with what the window shows behind it. */
 export async function contrast(mark: Locator) {
-  const box = await mark.boundingBox()
-  if (!box) throw new Error('Nothing to measure: the element is not on the page.')
   // It is hidden for the picture, which then has only its ground: the soft edges of letters are neither.
   const ink = await mark.evaluate((el: HTMLElement) => {
     el.style.visibility = 'hidden'
     return getComputedStyle(el).color
   })
-  const ground = await pictureOf(mark.page(), box)
+  const ground = await pictureOf(mark)
   return mark.evaluate(async (el: HTMLElement, { ground, ink }) => {
     el.style.visibility = ''
     const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(ground), (c) => c.charCodeAt(0))]))

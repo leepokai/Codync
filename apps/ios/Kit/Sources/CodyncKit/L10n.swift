@@ -267,10 +267,10 @@ public enum L10n {
 
     /// What fills an app-owned slot: a list of phrases is translated item by item ("Name, Model"), anything else as a text.
     private static func slot(_ value: String, primary: [String: String], fallback: [String: String], depth: Int) -> String? {
-        for separator in ["; ", ", "] {
+        for separator in ["; ", ", "] where value.contains(separator) {
             let items = value.components(separatedBy: separator)
             let said = items.compactMap { whole($0, primary: primary, fallback: fallback, depth: depth) }
-            if items.count > 1, said.count == items.count { return said.joined(separator: separator) }
+            if said.count == items.count { return said.joined(separator: separator) }
         }
         return phrase(value, primary: primary, fallback: fallback, depth: depth)
     }

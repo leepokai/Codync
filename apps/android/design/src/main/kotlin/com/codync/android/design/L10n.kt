@@ -107,21 +107,21 @@ private fun phrase(text: String, phrases: Map<String, String>, depth: Int = 0): 
     while (true) {
         val left = whole(rest, phrases, depth)
         val end = if (left == null && shown.size < LINES) rest.indexOf('\n') else -1
-        val line = if (end < 0) rest else rest.substring(0, end)
-        val said = if (end < 0) left else whole(line, phrases, depth)
+        if (end < 0) return if (known || left != null) (shown + (left ?: rest)).joinToString("\n") else null
+        val line = rest.substring(0, end)
+        val said = whole(line, phrases, depth)
         known = known || said != null
         shown.add(said ?: line)
-        if (end < 0) return if (known) shown.joinToString("\n") else null
         rest = rest.substring(end + 1)
     }
 }
 
 /** What fills an app-owned slot: a list of phrases is translated item by item ("Name, Model"), anything else as a text. */
 private fun slot(value: String, phrases: Map<String, String>, depth: Int): String? {
-    for (separator in listOf("; ", ", ")) {
+    for (separator in listOf("; ", ", ").filter { it in value }) {
         val items = value.split(separator)
         val said = items.mapNotNull { whole(it, phrases, depth) }
-        if (items.size > 1 && said.size == items.size) return said.joinToString(separator)
+        if (said.size == items.size) return said.joinToString(separator)
     }
     return phrase(value, phrases, depth)
 }

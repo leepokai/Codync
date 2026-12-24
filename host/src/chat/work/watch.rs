@@ -384,7 +384,7 @@ fn remind(hub: &Hub, cfg: &BotConfig, card: &Entry) {
         cfg,
         None,
         Words::Ours(&format!("{} needs you", cfg.name)),
-        if ours { Words::Ours(&asks) } else { Words::Theirs(&asks) },
+        Words::of(&asks, ours),
         AlertKind::NeedsInput,
         AlertSource::Card,
         None,

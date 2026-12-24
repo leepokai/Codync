@@ -515,7 +515,7 @@ impl Actor {
             // A group chat's card is its bot's, who asks in the room.
             (!self.cfg.in_box()).then_some(self.author()),
             Words::Ours(&format!("{} needs you", self.cfg.name)),
-            if labeled { Words::Ours(title) } else { Words::Theirs(title) },
+            Words::of(title, labeled),
             AlertKind::NeedsInput,
             AlertSource::Card,
             None,

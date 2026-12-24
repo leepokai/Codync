@@ -165,7 +165,7 @@ impl Waiting {
             cfg,
             None,
             Words::Ours(&format!("{} needs you", cfg.name)),
-            if named.is_some() { Words::Theirs(&title) } else { Words::Ours(&title) },
+            Words::of(&title, named.is_none()),
             AlertKind::NeedsInput,
             AlertSource::Card,
             None,

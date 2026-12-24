@@ -235,7 +235,8 @@ fun WorkflowNode.stepWho(botName: (String) -> String?): String? = when (kind) {
     else -> null
 }
 
-/** One line under the kind, already translated: the task, the prompt, Manual, the next run, or Notification. The step's own task, prompt or question stays as written. */
+/** One line under the kind, already translated: the task, the prompt, Manual, the next run, or Notification. The step's own
+ *  task, prompt or question stays as written. */
 fun WorkflowNode.stepSummary(botName: (String) -> String?, schedule: String?, tr: (String) -> String): String = when (kind) {
     NodeKind.Trigger -> when (fields.field("trigger")) {
         "schedule" -> tr(schedule ?: "Schedule")

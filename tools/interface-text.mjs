@@ -96,7 +96,7 @@ const CLIENTS = [
     shows: {},
     labels: [],
     sets: [],
-    says: { 'Words.Ours': [0], notice: [0, 2], fail_step: [2], note_fatal: [0], 'Window.new': [1], 'Window.note': [1, 2] },
+    says: { 'Words.Ours': [0], 'Words.of': [0], notice: [0, 2], fail_step: [2], note_fatal: [0], 'Window.new': [1], 'Window.note': [1, 2] },
     raises: new Set(['bail', 'anyhow', 'ensure']),
     keeps: new Set(['text', 'title', 'question', 'detail', 'label', 'warning', 'reason', 'error', 'activity', 'note', 'fix', 'setup', 'gaps', 'fastModeIssue']),
     // The field of a struct that holds a name: an agent's, a model's.

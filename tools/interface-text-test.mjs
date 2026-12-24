@@ -439,7 +439,7 @@ test('each line the computer writes is looked up by itself, until a phrase of se
 })
 
 test('a notice, an alert and a failed step are for a person; what a bot says in an alert is not', () => {
-  for (const call of ['self.notice("nothing at all", Style::Info)', 'notice(hub, bot, "nothing at all")', 'fail_step(db, run, "nothing at all")', 'self.note_fatal("nothing at all")', 'notify(hub, Words::Ours("nothing at all"))']) {
+  for (const call of ['self.notice("nothing at all", Style::Info)', 'notice(hub, bot, "nothing at all")', 'fail_step(db, run, "nothing at all")', 'self.note_fatal("nothing at all")', 'notify(hub, Words::Ours("nothing at all"))', 'notify(hub, Words::of("nothing at all", ours))']) {
     assert.deepEqual(host(`fn tell() { ${call}; }`), ['card.rs:1: "nothing at all" is in no catalog'], call)
   }
   passes(host('fn tell() { notify(hub, Words::Theirs("nothing at all")); }'))

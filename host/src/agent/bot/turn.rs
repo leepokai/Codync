@@ -836,8 +836,8 @@ impl Actor {
                 Some(WaitingCard::Silent(asks)) => (AlertKind::NeedsInput, AlertSource::Card, asks, true),
                 None => (kind, alert_source(host_turn), body, ours),
             };
-            let body = if ours { Words::Ours(&body) } else { Words::Theirs(&body) };
-            push::notify(&self.hub, &self.cfg, None, Words::Theirs(&self.cfg.name), body, kind, source, None);
+            let (name, body) = (Words::Theirs(&self.cfg.name), Words::of(&body, ours));
+            push::notify(&self.hub, &self.cfg, None, name, body, kind, source, None);
         }
         waits
     }

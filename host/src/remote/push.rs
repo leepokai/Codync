@@ -193,6 +193,11 @@ pub enum Words<'a> {
 }
 
 impl<'a> Words<'a> {
+    /// `text`, which is Codync's own when `ours`.
+    pub const fn of(text: &'a str, ours: bool) -> Self {
+        if ours { Self::Ours(text) } else { Self::Theirs(text) }
+    }
+
     const fn text(self) -> &'a str {
         match self {
             Self::Ours(text) | Self::Theirs(text) => text,

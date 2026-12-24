@@ -96,7 +96,7 @@ impl Routines {
         if let Some((text, kind, ours)) = alert
             && let Some(bot) = hub.store.bot(&run.bot_id)?.filter(|b| !b.deleted).map(|b| b.config)
         {
-            let (name, text) = (Words::Theirs(&bot.name), if ours { Words::Ours(&text) } else { Words::Theirs(&text) });
+            let (name, text) = (Words::Theirs(&bot.name), Words::of(&text, ours));
             crate::remote::push::notify(hub, &bot, None, name, text, kind, AlertSource::Routine, None);
         }
         Ok(())

@@ -163,11 +163,11 @@ function phrase(text: string, primary: Record<string, string>, fallback: Record<
   for (let rest = text; ;) {
     const left = whole(rest, primary, fallback, depth)
     const end = left === undefined && shown.length < LINES ? rest.indexOf('\n') : -1
-    const line = end < 0 ? rest : rest.slice(0, end)
-    const said = end < 0 ? left : whole(line, primary, fallback, depth)
+    if (end < 0) return known || left !== undefined ? [...shown, left ?? rest].join('\n') : undefined
+    const line = rest.slice(0, end)
+    const said = whole(line, primary, fallback, depth)
     known ||= said !== undefined
     shown.push(said ?? line)
-    if (end < 0) return known ? shown.join('\n') : undefined
     rest = rest.slice(end + 1)
   }
 }
@@ -175,9 +175,9 @@ function phrase(text: string, primary: Record<string, string>, fallback: Record<
 /** What fills an app-owned slot: a list of phrases is translated item by item ("Name, Model"), anything else as a text. */
 function slot(value: string, primary: Record<string, string>, fallback: Record<string, string>, depth: number): string | undefined {
   for (const separator of ['; ', ', ']) {
-    const items = value.split(separator)
-    const said = items.map((item) => whole(item, primary, fallback, depth))
-    if (items.length > 1 && !said.includes(undefined)) return said.join(separator)
+    if (!value.includes(separator)) continue
+    const said = value.split(separator).map((item) => whole(item, primary, fallback, depth))
+    if (!said.includes(undefined)) return said.join(separator)
   }
   return phrase(value, primary, fallback, depth)
 }

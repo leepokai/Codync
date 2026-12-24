@@ -956,7 +956,7 @@ pub fn dispatch_pushes(hub: &Hub, effects: &Effects) {
             &bot.config,
             None,
             Words::Theirs(&push.title),
-            if push.ours { Words::Ours(&push.body) } else { Words::Theirs(&push.body) },
+            Words::of(&push.body, push.ours),
             push.kind,
             // Its Notification node is something the user asked to hear; a review card or a failure sounds anyway.
             crate::remote::push::AlertSource::Workflow,

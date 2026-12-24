@@ -199,7 +199,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
         let cut = state.turn.as_ref().filter(|running| session && !running.cut);
         let cut = cut.ok_or_else(|| anyhow!(INTERRUPTED))?;
         if let Some(chain) = cut.follow_up {
-            hub.routines.resume_follow_up(side, chain);
+            hub.routines.resume_follow_up(&chats::id(&page, side), chain);
         }
         turn.prompt = note(NoteKind::Restart, &opening::cut_off(&cut.why));
         (turn.asked.hops, turn.asked.hold, turn.shown) = (cut.hops, rules, state.read);
@@ -255,7 +255,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             (opening::Lead::Work { prompt: work::report_prompt(&reports), question }, hops, Hold::FREE)
         }
         Cause::FollowUp(id) => {
-            let Some(prompt) = hub.routines.read_follow_up(side, id) else { return Ok(Ready::Over) };
+            let Some(prompt) = hub.routines.read_follow_up(&chats::id(&page, side), id) else { return Ok(Ready::Over) };
             (opening::Lead::Work { prompt, question }, 0, Hold::FREE)
         }
         Cause::Background => {
@@ -318,9 +318,10 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
     let (page, shown, hops) = (turn.lane.chat.clone(), turn.shown, turn.asked.hops);
     let Some(of) = turn.page.as_mut() else { return };
     let again = std::mem::replace(&mut of.begun, true);
+    let chain = || hub.routines.follow_up_chain(&chats::id(&page, side));
     let running = (!again).then(|| Running {
         cut: of.cut_off,
-        follow_up: matches!(of.why, Cause::FollowUp(_)).then(|| hub.routines.follow_up_chain(side)).flatten(),
+        follow_up: matches!(of.why, Cause::FollowUp(_)).then(chain).flatten(),
         ..Running::of(of.why.clone(), of.question.clone(), hops)
     });
     let (owed, reported) = (of.owed.take(), of.reported.take());
@@ -473,7 +474,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         }
     }
     if matches!(of.why, Cause::FollowUp(_)) {
-        hub.routines.end_follow_up(side);
+        hub.routines.end_follow_up(&chats::id(page, side));
     }
     if told {
         work::reported(hub, side, &speak::task_ids(&reports));
@@ -660,7 +661,7 @@ pub fn taken_over(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
     on.due.push_front(Due { left: Some(Left::Running(token, ends)), ..Due::new(side, running.why, running.question) });
     drop(pages);
     if let Some(chain) = running.follow_up {
-        hub.routines.resume_follow_up(side, chain);
+        hub.routines.resume_follow_up(&chats::id(page, side), chain);
     }
     Some(GroupTurn { shown: state.read, ..turn })
 }

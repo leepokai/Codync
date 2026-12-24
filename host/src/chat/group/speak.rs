@@ -160,8 +160,8 @@ fn captured(hub: &Hub, why: &str, outcome: Outcome, fell_back: bool, asked: usiz
     analytics::capture(hub, Event::GroupSpoke, properties.as_object().cloned().unwrap_or_default());
 }
 
-/// What the member is asked to speak up about; `None` for a follow-up cancelled meanwhile.
-fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
+/// What the member is asked to speak up about in `chat`, its own there; `None` for a follow-up cancelled meanwhile.
+fn asked(hub: &Hub, chat: &str, speak: &Speak) -> Result<Option<Asked>> {
     Ok(match &speak.why {
         Why::Reports(reports) => {
             let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
@@ -171,7 +171,7 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
             asked.hold = team::Hold::message(access);
             Some(asked)
         }
-        Why::FollowUp(id) => hub.routines.begin_follow_up(hub, &speak.member, id)?.map(Asked::follow_up),
+        Why::FollowUp(id) => hub.routines.begin_follow_up(hub, chat, id)?.map(Asked::follow_up),
     })
 }
 
@@ -189,7 +189,8 @@ pub(super) async fn run(
         fall_back(hub, group_id, speak, Outcome::Left);
         return Ok(());
     };
-    let what = match self::asked(hub, &speak) {
+    let chat = super::chats::id(group_id, &member.id);
+    let what = match self::asked(hub, &chat, &speak) {
         Ok(Some(what)) => what,
         Ok(None) => return Ok(()),
         Err(error) => {
@@ -202,7 +203,7 @@ pub(super) async fn run(
     let since = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
     let answer = ask_member(hub, &group, lane, epoch, &member, what, asked).await;
     if follow_up {
-        hub.routines.end_follow_up(&member.id);
+        hub.routines.end_follow_up(&chat);
     }
     let outcome = match &answer {
         Ok(Answer::Spoke(_)) => Outcome::Spoke,

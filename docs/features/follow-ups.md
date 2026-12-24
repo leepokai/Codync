@@ -91,7 +91,8 @@ instructions just say that coming back once is `follow_up`.
   characters, prompt-carrying links, planted instructions and secrets (`routines/kept.rs`): the host puts it into
   a later prompt, so what a web page planted in one turn must not ride into the next. A refusal tells the bot why.
 - **In a row.** A follow-up set during a follow-up's own turn continues its chain: its `chain` is one more
-  than that follow-up's, and one set in any other turn starts at 0. With the bot's **Limit follow-ups in a row** on
+  than that follow-up's, and one set in any other turn starts at 0, also in a turn the bot has in another of its chats
+  meanwhile (`Following::running` goes by the chat). With the bot's **Limit follow-ups in a row** on
   (`limits.followUpChain`, off by default, 24 unless moved), the one past that many refuses and tells the bot to say
   where things stand and ask the user, so a watch that never ends can't spend the user's plan unattended
   (`follow_up_set` `outcome: chain`). A follow-up the bot sets after the user answers starts a new chain.
@@ -140,8 +141,8 @@ its lines post there. The bot's Details lists a follow-up set in a group like an
 One set on a [conversation's page](conversations.md) records that page as its `group`, the question its turn was
 answering (`question`), and the thread when a thread of the bot's was the side there (`thread`). When it is due, the side
 that set it gets a turn for that question, in the open round or a new one
-([whose turn it is](conversations/rounds.md#whose-turn-it-is)). It counts among the bot's waiting follow-ups, and the
-chain is that side's own.
+([whose turn it is](conversations/rounds.md#whose-turn-it-is)). It counts among the bot's waiting follow-ups, and its
+chain goes on in that side's turns on that page alone.
 
 It leaves the list once its turn's agent has the note, not before (`read_follow_up`, `follow_up_began`): one whose turn a
 host didn't get to start is handed out by the next host, and one whose turn began isn't. The user's words there don't

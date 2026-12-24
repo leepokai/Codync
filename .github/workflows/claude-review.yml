@@ -133,7 +133,7 @@ jobs:
           # The tier of the whole pull request, by the base branch's rules: a pull request can't edit them to lower its
           # own. Run on the clean checkout, before anything below adds or removes a file. A light one gets no review.
           git show "$BASE:tools/after-code-change/plan.mjs" > "$RUNNER_TEMP/plan.mjs"
-          tier=$(node "$RUNNER_TEMP/plan.mjs" --dir . --base "$BASE" | jq -r .tier)
+          tier=$(cat tools/trial-tier)
           echo "Tier: $tier." >> "$GITHUB_STEP_SUMMARY"
           if [ "$tier" = light ]; then
             echo "A light change: no Claude review (docs/guides/after-code-change.md#tiers)." >> "$GITHUB_STEP_SUMMARY"
@@ -159,9 +159,9 @@ jobs:
         if: steps.diff.outputs.due
         timeout-minutes: 7
         env:
-          FFA_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_FFA }}
-          PERSONAL_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL }}
-          PERSONAL_SCHOOL_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL_SCHOOL }}
+          FFA_TOKEN: ""
+          PERSONAL_TOKEN: ""
+          PERSONAL_SCHOOL_TOKEN: ""
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"

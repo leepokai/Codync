@@ -11,6 +11,8 @@ import WebKit
 enum StoryCamera {
     /// What the test asks for, as `com.pokai.Codync.story.<it>`.
     private enum Request: String, CaseIterable {
+        /// No picture yet: only that iOS answers the app, as `stillPicture` needs it to.
+        case ready
         /// The picture of what the phone shows: menus and dialogs belong where they opened.
         case screen
         /// The picture of the page in front, as tall as it is long; a very long one goes on in further pictures.
@@ -49,6 +51,8 @@ enum StoryCamera {
         guard UIAccessibility.isReduceMotionEnabled else { return UIStory.report("No picture: Reduce Motion is off") }
         guard purgeRenderServer != nil else { return UIStory.report("No picture: this iOS has no CARenderServerPurgeServer") }
         switch request {
+        case .ready:
+            _ = await UNUserNotificationCenter.current().notificationSettings()
         case .reopen, .new:
             UIStory.phone = request == .new ? .new : .paired
             window.rootViewController?.dismiss(animated: false)

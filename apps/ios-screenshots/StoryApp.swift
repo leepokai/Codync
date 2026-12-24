@@ -40,6 +40,9 @@ struct StoryApp {
         // The theme is the app's own setting: the simulator's doesn't always reach the apps.
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", theme.rawValue, "-whatsNewSeen", "9.0.0"]
         app.launch()
+        // A simulator that has just booted leaves the app's question about notifications unanswered for minutes: 96 s on
+        // an M-series Mac, 400 s on GitHub's (2026-12-24). A picture's own time starts only after that.
+        try ask("ready", within: 900, orSay: "iOS never answered the app")
     }
 
     /// Takes a screen's picture from where the app is: `steps` lead there, ending at something only it shows. `whole`
@@ -80,11 +83,11 @@ struct StoryApp {
     }
 
     /// Has the app do one thing (`StoryCamera` in CodyncUI) and waits until it has.
-    private func ask(_ request: String) throws {
+    private func ask(_ request: String, within patience: TimeInterval = 60, orSay problem: String = "it never stands still") throws {
         let done = XCTDarwinNotificationExpectation(notificationName: "com.pokai.Codync.story.done")
         notify_post("com.pokai.Codync.story.\(request)")
-        guard XCTWaiter.wait(for: [done], timeout: 60) == .completed else {
-            throw StoryProblem(app.state == .runningForeground ? "it never stands still" : "the app is gone")
+        guard XCTWaiter.wait(for: [done], timeout: patience) == .completed else {
+            throw StoryProblem(app.state == .runningForeground ? problem : "the app is gone")
         }
         let problems = drawn.appending(path: "problems.txt")
         guard let said = try? String(contentsOf: problems, encoding: .utf8) else { return }

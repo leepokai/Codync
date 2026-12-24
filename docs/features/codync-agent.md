@@ -294,6 +294,7 @@ a channel of `Incoming`:
 - **A Stop Kilo leaves unanswered** (`acp/late_stop.rs`): Kilo can stop a turn cancelled before its first word yet hold
   its prompt's answer for a minute. `Acp::end_late_stop` waits a second for that answer, then ends the prompt as
   `cancelled` once `session/list` shows Kilo took it: [Kilo](../upstream-agents/kilo.md).
+- **Kimi Code's compactions** (`acp/kimi.rs`), told in chat text, are read as `compaction_update`s: [Kimi Code](../upstream-agents/kimi-code.md).
 
 ### Stopping and the process tree
 
@@ -335,7 +336,7 @@ terms; defaults, filters and where it shows are the host's (`agent/bot/updates.r
 | `Plan` | `plan` | the plan's entries |
 | `Usage` | `usage_update` | tokens in the context, the window, Claude's rate-limit reading |
 | `ModelCall` | none: Copilot's own `assistant.usage` notification (`acp/copilot.rs`), sent to a client whose `initialize` asks for it (`events_meta`) | the tokens one model call sent, what the prompt cache gave and took of them, and how long the provider keeps it where it said so |
-| `Compaction` | `compaction_update` | under way, done or failed, with the summary where the agent says it |
+| `Compaction` | `compaction_update` | under way, done or failed, with the summary or the reason where the agent says it |
 | `ConfigOptions` | `config_option_update` | the options as sent, which `Modes::from_session` reads |
 | `ModeChanged` | `current_mode_update` | the mode |
 | `Commands` | `available_commands_update` | the `/` commands offered |

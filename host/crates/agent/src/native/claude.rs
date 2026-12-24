@@ -148,7 +148,7 @@ impl Reader {
     }
 
     fn compaction(&self, state: CompactionState, summary: Option<String>) -> Event {
-        Event::Compaction(Compaction { id: format!("claude-{}", self.compactions), state, summary })
+        Event::Compaction(Compaction { id: format!("claude-{}", self.compactions), state, summary, error: None })
     }
 
     /// Whether a background task ended that the model hasn't heard of yet, and forgets it: Claude Code begins a turn

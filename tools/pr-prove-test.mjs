@@ -42,6 +42,8 @@ assert.equal(verdict([{ with: 'passed', without: 'broken' }]), 'unprovable')
 assert.equal(verdict([{ with: 'failed', without: 'broken' }]), 'broken_with_fix')
 assert.equal(waiver('## Notes\r\n- Prove: N/A: only the layout changes\r\n'), 'only the layout changes')
 assert.equal(waiver('<!-- Prove: N/A: <why> -->\nProve: N/A:\n'), null)
+assert.equal(waiver('Manual: N/A: only a typo\nProve: N/A: only the layout changes'), 'only the layout changes')
+assert.equal(waiver('Prove: N/A: only the layout changes\nManual: N/A: only a typo', 'Manual'), 'only a typo')
 
 // A git hook runs this with GIT_DIR, GIT_INDEX_FILE and friends pointing at the real repository: without clearing
 // them, the scratch repositories' init and commits, and pr-prove.mjs's checkouts, would land there.

@@ -129,9 +129,9 @@ impl BotRequest {
         &self.conversation
     }
 
-    /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it. `held`: the
-    /// level of the turn the text came from (`Ceilings::answers_at`), a thread's as much as the side session's.
-    pub fn complete(mut self, text: &str, shown: bool, held: Access) {
+    /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it. `held`: what
+    /// held the turn the text came from (`Ceilings::answers_at`), a thread's as much as the side session's.
+    pub fn complete(mut self, text: &str, shown: bool, held: Hold) {
         let answer = conclusion::outward(text);
         self.lifetime.end(&End::Replied { text: &answer, shown, held }, "reply");
     }
@@ -528,7 +528,7 @@ impl MessageLifetime {
         let properties = Map::from_iter([("how".into(), json!(how))]);
         analytics::capture(&self.hub, Event::BotRequestEnded, properties);
         let held = match end {
-            End::Replied { held, .. } => Hold::message(*held),
+            End::Replied { held, .. } => *held,
             _ => Hold::FREE,
         };
         let outcome = match end {
@@ -557,8 +557,12 @@ impl MessageLifetime {
             }
             Back::Remote(to) if cancelled => remote::cancelled(&self.hub, to, self.hops),
             Back::Remote(to) => {
+                // This host's own words where there is no answer, which carry nothing.
+                let answered = self.entry.as_deref().filter(|_| matches!(end, End::Replied { .. }));
+                let others =
+                    answered.map_or(held.others, |entry| conversation::others_in_answer(&self.hub, entry, held));
                 let answer = if passed { Ok(NOTHING_TO_ADD.to_owned()) } else { outcome };
-                remote::answer(&self.hub, to, &answer, self.hops);
+                remote::answer(&self.hub, to, &answer, others, self.hops);
             }
             Back::Assistant { request } if cancelled => assistant::cancelled(&self.hub, request),
             Back::Assistant { request } => {
@@ -592,10 +596,12 @@ fn asking_side(hub: &Hub, entry: &str, sender: &str) -> Option<(BotConfig, Strin
 }
 
 /// What this computer's rules let the other side of request `entry`'s conversation do with the side that asked now: the
-/// level its answer is read at.
+/// level its answer is read at, as the conversation it was asked from reads it.
 fn answered_at(hub: &Hub, entry: &str, sender: &str) -> Hold {
-    asking_side(hub, entry, sender)
-        .map_or(Hold::message(Access::Ask), |(talk, side)| conversation::hold(hub, &talk, &side))
+    asking_side(hub, entry, sender).map_or(Hold::message(Access::Ask), |(talk, side)| {
+        let others = conversation::others_with_answer(hub, entry, &talk, &side);
+        conversation::hold(hub, &talk, &side).joined(Hold::message(others))
+    })
 }
 
 /// `outcome` of request `entry` as whoever asked it hears it now, and what holds that turn: the stricter of
@@ -942,6 +948,7 @@ fn ask_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &s
         text: message,
         hops,
         origin: origin.as_deref(),
+        others: None,
         asker: asker.as_ref(),
     };
     lifetime.entry = Some(conversation::open(hub, &conversation.id, &new)?);
@@ -992,6 +999,7 @@ pub(crate) fn query_thread(hub: &Arc<Hub>, caller: &str, target: &BotConfig, tex
         text,
         hops,
         origin: Some(&origin),
+        others: None,
         asker: None,
     };
     lifetime.entry = Some(conversation::open(hub, &talk.id, &new)?);
@@ -1040,6 +1048,7 @@ pub fn tell_thread(
         text: told.text,
         hops,
         origin: None,
+        others: None,
         asker: Some(&asker),
     };
     lifetime.entry = Some(conversation::open(hub, &conversation.id, &new)?);

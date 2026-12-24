@@ -13,7 +13,7 @@ Every bot uses **About you** unless you turn it off for that bot; its threads do
 
 Each layer has two kinds of file:
 
-- **MEMORY.md**: the index, one short rule or fact per line, or one line pointing to a note. Every session starts with it in full. It has a size limit, and the app shows how much is in use: about 400 tokens for the shared About you layer and 1,200 for a bot's own, with at most 150 per line. Codync estimates tokens as one per Chinese, Japanese or Korean character and one per four other characters.
+- **MEMORY.md**: the index, one short rule or fact per line, or one line pointing to a note. Every session starts with it in full. It has a recommended size, and the app shows how much of it is in use: about 400 tokens for the shared About you layer and 1,200 for a bot's own, with at most 150 per line. Codync estimates tokens as one per Chinese, Japanese or Korean character and one per four other characters.
 - **Notes**: the detail, one point per note, sorted by topic. Each kind of work you give the bot has a folder of its own, whether it's one of the bot's projects (named after the project's folder, such as `my-app/`) or something else (`job-applications/`, `trip-kyoto/`). In it: `decisions.md` (decisions, problems and their fixes, where the work stands), `feedback/` (how you want that work done: the rule, why, and how to apply it) and `reference/` (where things are). What holds across all your work sits at the top in `feedback/` and `reference/`. What's about you goes only in About you, in folders such as `health/allergies.md`; a bot's own memory doesn't take notes like that. The bot picks the topic a note belongs to and starts a new folder when none fits. In MEMORY.md, lines about one topic sit under its own heading. The bot sees the list of its notes and reads one when its topic comes up; when there are too many to list in about 1,000 tokens, it sees each folder's count and the notes changed last, and finds the rest by searching. A note should hold up to about 2,000 tokens, in folders up to 3 deep. There's no limit on how many notes a bot keeps, and none is archived or deleted on its own.
 
 The files are in `~/.codync/shared-memory/` (About you) and `~/.codync/bots/<bot id>/bot-memory/` (each bot), in your user folder.
@@ -55,7 +55,7 @@ Memory is on the bot's **Memory** tab, where you can also change it.
 
 The tab has these sections:
 
-- **About you** and **This bot**: that layer's whole **MEMORY.md**, with how much of its limit is in use, then its **Notes** as folders. Tap a folder to open it and a note to read it. A line ending in `→ path` opens that note.
+- **About you** and **This bot**: that layer's whole **MEMORY.md**, with how much of its recommended size is in use, then its **Notes** as folders. Tap a folder to open it and a note to read it. A line ending in `→ path` opens that note.
 - **Dreams**: what dreaming did, run by run.
 - **Claude Code**: Claude Code's own notes, read-only, when you keep its own memory on (see below).
 
@@ -93,7 +93,7 @@ Between chats, the bot updates its memory from your own words and keeps it in or
 - **Small steps:** at most 10 changes a run, never taking out more than a quarter of the lines. It never removes, rewords or merges a line you wrote (it may put one under a heading, once; move it elsewhere and it stays there), never brings back something you had a bot forget, and never rewrites a note.
 - **Nearly full:** when a MEMORY.md is nearly full, your lines move into notes too, word for word. That way memory doesn't fill up.
 
-Dreaming runs in a session of its own, away from the chat, by default on the bot's own agent and its cheapest model (with Claude Code, on Haiku with no tools; behind a gateway, on the bot's model), so it counts toward that agent's usage. To keep it from spending the last of your plan, turn on **Hold background work near usage limit** in the bot's [Limits](/docs/bots#limits): an agent past the percent you set (75% unless you change it) is then skipped for the next one in the bot's list, and dreaming waits when all of them are.
+Dreaming runs in a session of its own, away from the chat, by default on the bot's own agent and its cheapest model (with Claude Code, on Haiku with no tools; behind a gateway, on the bot's model), so it counts toward that agent's usage. To keep it from spending the last of your plan, turn on **Hold background work near usage limit** in the bot's [Limits](/docs/bots#limits): an agent past the percent you set (75% unless you change it) is then skipped for the next one in the bot's list, as is one that [rests](/docs/agent-fallbacks#when-a-bot-moves-on), because a reply ran into its usage limit for example, and dreaming waits when none is left. When only its model is at a limit, it runs on the agent's next model.
 
 At the top of the **Dreams** tab you can change how dreaming runs:
 
@@ -120,7 +120,7 @@ If you turn it on:
 - What the bot forgets in Codync stays in the agent's own notes. Codync can't change them.
 - Claude Code's notes show read-only in a **Claude Code** section.
 
-Changing the switch restarts the agent, which resumes its session where it can. Switching the bot to another agent turns it off.
+The agent reads the switch when it starts, so a change takes effect the next time Codync summarizes the chat (or the agent starts again), in the same conversation; while the agent still runs work in the background, only after that ends. With [**Compact while idle**](/docs/bots#summarize-long-chats) off, or for an agent whose cache Codync can't time, the bot's next message restarts its agent with it instead. An agent that can't pick up its session again starts a new one. Switching the bot to another agent turns the switch off.
 
 ### Using only the agent's own memory
 

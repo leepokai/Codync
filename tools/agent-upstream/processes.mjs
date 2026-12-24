@@ -17,6 +17,8 @@ const DETACHED = /\bgateway run\b.*--idle-exit|hermes_cli\/process_supervisor\.s
 
 /** Ends what an agent detached on purpose to outlive the host (Hermes's gateway), found by the check's own HOME. */
 export async function stopDaemons(home) {
+  // The Windows job runs Claude Code alone, which detaches none.
+  if (process.platform === "win32") return;
   const { stdout } = await run("ps", ["axeww", "-o", "pid=,command="], PS);
   for (const line of stdout.split("\n").filter((l) => l.includes(` HOME=${home} `))) {
     try {
@@ -46,11 +48,18 @@ export async function stopHost(host) {
 
 /** Every process running, with its pid, parent pid and command line. */
 export async function processTable() {
+  if (process.platform === "win32") return windowsTable();
   const { stdout } = await run("ps", ["-eo", "pid=,ppid=,command="], PS);
   return stdout.split("\n").filter(Boolean).map((line) => {
     const [pid, ppid, ...command] = line.trim().split(/\s+/u);
     return { pid: Number(pid), ppid: Number(ppid), command: command.join(" ") };
   });
+}
+
+async function windowsTable() {
+  const script = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress";
+  const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], PS);
+  return JSON.parse(stdout).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, command: p.CommandLine ?? "" }));
 }
 
 /** Every process under `root` in `table`. */

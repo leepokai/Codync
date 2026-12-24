@@ -60,7 +60,7 @@ test('bots on different agents show their logos until Show agent logos is turned
     await expect(toggle).toHaveAttribute('aria-checked', 'false')
     // Settings is a page of its own: the roster is back on Bots.
     await openPage(page, 'Bots')
-    await expect(row(codex)).toHaveAttribute('aria-label', new RegExp(`^${codex}(, on |$)`))
+    await expect(row(codex)).toHaveAttribute('aria-label', new RegExp(`^${codex}( on |$)`))
     await expect(logos).toHaveCount(0)
 
     // The choice is kept on this device.

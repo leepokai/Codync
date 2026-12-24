@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { designValues, fixed, PHONES, phoneTokens } from './phone-design-values.mjs'
+import { CATALOG } from './phrases.mjs'
 import { lint } from './repo-lint.mjs'
 
 // A git hook runs this with GIT_DIR, GIT_INDEX_FILE and friends pointing at the real repository: without clearing
@@ -144,6 +145,14 @@ try {
   write(brands.desktop[0], brands.desktop[1]('bottom'))
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
   write(brands.desktop[0], brands.desktop[1]('top right'))
+  // An agent started past the bot's fallback chain; restarting a bot's own isn't one.
+  write('host/src/d.rs', 'self.restart_agent().await;\n')
+  check(!names().includes('agent-outside-fallback'), 'leaves restart_agent alone')
+  for (const start of ['let conn = start_agent(backend, server).await?;', 'let (acp, rx) = Acp::spawn(&command, &cwd, &[])?;']) {
+    write('host/src/d.rs', `${start}\n`)
+    check(names().includes('agent-outside-fallback'), `flags ${start}`)
+  }
+  rmSync(join(repo, 'host/src/d.rs'))
   // The page's spacing steps and corner radii are every client's tokens.
   for (const [[path, text], from, to] of [[scale.page, '| 8 |', '| 9 |'], [scale.theme, '--space-8: 8px', '--space-8: 9px'], [scale.type, '| 8', '| 8 | 12'], [scale.theme, '--radius-s: 10px', '--radius-s: 9px'],
     [scale.swift, 's8: CGFloat = 8', 's8: CGFloat = 9'], [scale.swift, ' s: CGFloat = 10', ' s: CGFloat = 9'], [scale.kotlin, 's8 = 8.dp', 's9 = 9.dp'], [scale.kotlin, 's = 10.dp', 's = 9.dp']]) {
@@ -211,6 +220,19 @@ try {
   check(fix('swift', 'import SwiftUI\nview.padding(8).padding(9)\n', phones.swift.view) === 'import CodyncKit\nimport SwiftUI\nview.padding(Space.s8).padding(9)\n', 'fixes and imports in Swift')
   check(fix('kotlin', 'package a\n\nimport androidx.compose.ui.unit.dp\nimport b.C\n\nval x = PaddingValues(8.dp, 2.dp)\n', phones.kotlin.view)
     === 'package a\n\nimport b.C\nimport com.codync.android.design.Space\n\nval x = PaddingValues(Space.s8, Space.s2)\n', 'fixes and imports in Kotlin')
+  // The phones' views give their texts to the translator, checked in the tree and in a commit (interface-text-test.mjs has the rule's cases).
+  const read = [CATALOG, phones.swift.view, phones.kotlin.view]
+  for (const [texts, wrong] of [[['Text("New bot")', 'Text("New bot")'], 2], [['Text(L10n.tr("New bot"))', 'Text(tr("New bot"))'], 0]]) {
+    const files = ['{ "New bot": "新 Bot" }', `let row = ${texts[0]}`, `fun row() = ${texts[1]}`]
+    read.forEach((path, i) => write(path, `${files[i]}\n`))
+    git('add', ...read)
+    for (const staged of [false, true]) {
+      const said = lint(repo, { staged }).find(([{ name }]) => name === 'interface-text')?.[1] ?? []
+      check(said.length === wrong, `${wrong} untranslated${staged ? ' staged' : ''}: ${said}`)
+    }
+  }
+  git('rm', '-q', '--cached', ...read)
+  for (const path of read) rmSync(join(repo, path))
   write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
   // A sleep in e2e code fails unless a `sleep-ok:` reason sits on its line or the line above; other code may sleep.
   write('tools/ci-e2e-x.sh', 'until curl -sf "$url"; do\n  sleep 1\ndone\n')

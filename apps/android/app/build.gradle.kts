@@ -1,7 +1,10 @@
+import groovy.json.JsonSlurper
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.zip.ZipFile
 import java.util.Properties
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
 
 plugins {
     alias(libs.plugins.android.application)
@@ -99,6 +102,37 @@ val prepareVoiceModel = tasks.register<VoiceModelAssets>("prepareVoiceModel") {
     assetDirectory.set(voiceAssets)
 }
 
+/** The interface's phrases in every language, shared by all the clients (docs/guides/localization.md). */
+val languages = rootProject.file("../ios/Kit/Sources/CodyncKit/Resources/Languages")
+/** Android reads `res/values/strings.xml` by itself, in the phone's language: writes that file for each catalog's. */
+@CacheableTask
+abstract class TranslatedStrings : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val strings: RegularFileProperty
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val catalogs: DirectoryProperty
+    @get:OutputDirectory abstract val resDirectory: DirectoryProperty
+    @TaskAction fun generate() {
+        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(strings.get().asFile).getElementsByTagName("string")
+        val phrases = (0 until nodes.length).map { nodes.item(it) as Element }.associate { it.getAttribute("name") to it.textContent }
+        val root = resDirectory.get().asFile
+        root.deleteRecursively()
+        catalogs.get().asFile.listFiles { file -> file.extension == "json" }.orEmpty().forEach { catalog ->
+            val translations = JsonSlurper().parse(catalog) as Map<*, *>
+            val lines = phrases.map { (name, phrase) ->
+                val text = checkNotNull(translations[phrase]) { "${catalog.name} has no \"$phrase\", which is in res/values/strings.xml." }
+                val escaped = text.toString().replace("&", "&amp;").replace("<", "&lt;").replace(Regex("""["'\\]"""), """\\$0""")
+                "    <string name=\"$name\">$escaped</string>\n"
+            }
+            // `pt-BR` serves every Portuguese, as in the app.
+            val folder = root.resolve("values-b+" + catalog.nameWithoutExtension.removeSuffix("-BR").replace('-', '+')).apply { mkdirs() }
+            folder.resolve("strings.xml").writeText(lines.joinToString("", "<resources>\n", "</resources>\n"))
+        }
+    }
+}
+val translateStrings = tasks.register<TranslatedStrings>("translateStrings") {
+    strings.set(file("src/main/res/values/strings.xml"))
+    catalogs.set(languages)
+}
+
 fun javaString(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"")
     .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
 
@@ -156,7 +190,7 @@ android {
     buildFeatures.compose = true
     buildFeatures.buildConfig = true
     buildFeatures.resValues = true
-    sourceSets.getByName("main").assets.directories.add(rootProject.file("../ios/Kit/Sources/CodyncKit/Resources/Languages").path)
+    sourceSets.getByName("main").assets.directories.add(languages.path)
     sourceSets.getByName("main").assets.directories.add(rootProject.file("../ios/Kit/Sources/CodyncUI/Resources/Announcements").path)
     sourceSets.getByName("main").assets.directories.add(rootProject.file("../ios/Kit/Sources/CodyncUI/Resources/ArtifactPage").path)
     sourceSets.getByName("androidTest").assets.directories.add(rootProject.file("../../docs/reference/fixtures").path)
@@ -169,6 +203,7 @@ android {
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("releaseAcceptance")) { it.enable = releaseTests }
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(prepareVoiceModel) { task -> task.assetDirectory }
+    variant.sources.res?.addGeneratedSourceDirectory(translateStrings) { task -> task.resDirectory }
 }
 afterEvaluate {
     if (firebaseConfig != null) tasks.withType<com.google.gms.googleservices.GoogleServicesTask>().configureEach {

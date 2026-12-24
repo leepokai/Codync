@@ -179,7 +179,8 @@ import com.kyant.shapes.RoundedRectangle
 
 /** Loading indicator: the app's own thinking orb, working, in the quiet ink unless [color] says otherwise. */
 @Composable fun Spinner(size: Dp = 14.dp, modifier: Modifier = Modifier, color: Color = Palette.secondary) {
-    Box(modifier.semantics(mergeDescendants = true) { contentDescription = "Loading" }) { ThinkingOrb(size = size, color = color) }
+    val label = tr("Loading")
+    Box(modifier.semantics(mergeDescendants = true) { contentDescription = label }) { ThinkingOrb(size = size, color = color) }
 }
 
 /** Picks one of a few values side by side: the replacement for `.segmented`. */
@@ -464,9 +465,10 @@ private fun plainDecoration(empty: Boolean, prompt: String, style: TextStyle, si
 @Composable fun Disclosure(expanded: Boolean, toggle: () -> Unit, modifier: Modifier = Modifier, label: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit) {
     val turn by animateFloatAsState(if (expanded) 90f else 0f, Motion.layout(), label = "Chevron")
+    val state = tr(if (expanded) "Expanded" else "Collapsed")
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = toggle)
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+            .semantics { stateDescription = state },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, content = label)
             Symbol("chevron.right", Modifier.rotate(turn), size = 13.dp, tint = Palette.secondary)

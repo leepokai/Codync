@@ -295,7 +295,7 @@ its home session a conclusion: a bot's private chat, or a thread's own session.
 - **When it settles.** The host watches state, it imposes no step on the agents: a conversation settles when no
   request in it is open, no side session's turn runs and no card waits. A later message reopens it; it settles again
   and hands on a new conclusion. A delegated task's report settles the (bot, thread) conversation, though the thread may
-  already work on its next task. When the user writes directly
+  already work on its next task. [What the bot's side submits](conversations/conclusion-while-thread-works.md) goes home without waiting for it. When the user writes directly
   to an ended task, the answer stays in its thread. It creates no report or fallback conclusion. A new
   `send_message` with `intent:"resume"` from the bot delegates again.
 - **Who writes it.** A side calls `report_conclusion` with private `text` and an optional short public `topic`.
@@ -463,8 +463,8 @@ always breaks the run.
 
 Inside the conversation, the transcript follows the host's entry sequence (`seq`). Each message shows its
 time and sender, including a thread's source where available. The last message of each settled exchange anchors
-the local sides' conclusions, on **one card an exchange** ([its look](../design/visual-language.md#the-conclusion-card)).
-Another exchange continues below it. A remote side's home report stays on its computer.
+the local sides' conclusions, on **one card an exchange** ([its look](../design/visual-language.md#the-conclusion-card)), [or more](conversations/conclusion-while-thread-works.md).
+The next one is below it. A remote side's home report stays on its computer.
 
 - **Title**: what the exchange was about (`report_conclusion`'s `topic`; the first side that named one), **Conclusion**
   when neither did. A check, or in `danger` a warning mark when the task it reports failed: as its report came, even

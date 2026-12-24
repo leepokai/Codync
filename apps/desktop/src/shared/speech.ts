@@ -24,6 +24,8 @@ export type SpeechEvent =
   | { type: 'heard'; text: string }
   /** All of it, once it's over: after the pause, or the last words after a stop. */
   | { type: 'said'; text: string }
+  /** The recognizer never gave the last words of what's being said: it goes on, or is `said`, without them. */
+  | { type: 'last_words_missing' }
   | { type: 'error'; kind: SpeechFailure }
   /** Nothing more comes: it was stopped, failed, or went to another window. */
   | { type: 'stopped' }

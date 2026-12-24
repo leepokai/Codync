@@ -43,7 +43,7 @@ export function RemoteFolderPicker({ model, computer, roots, onPick }: {
     return () => { shown = false }
   }, [model, computer, at, roots])
   return <SheetPage>
-    <ModalHeader title="Choose a folder" />
+    <ModalHeader title={tr('Choose a folder')} />
     <div className="workspace-picker">
       <div className="workspace-computer"><Icon name="desktopcomputer" size={13} color="var(--secondary)" /><Text truncate weight="medium">{computer}</Text></div>
       <div className="workspace-navigation">
@@ -56,7 +56,7 @@ export function RemoteFolderPicker({ model, computer, roots, onPick }: {
           {at !== null && !folders.length && !error ? <Text tone="secondary" className="workspace-empty">{tr('No subfolders. You can use this folder.')}</Text> : null}
         </>}
       </div>
-      {error ? <Text tone="danger" role="alert">{error}</Text> : null}
+      {error ? <Text tone="danger" role="alert">{tr(error)}</Text> : null}
     </div>
     <div className="workspace-footer">
       <Text size="caption" tone="tertiary" truncate grow title={at ?? undefined}>{at ? `${computer}:${at}` : tr('Choose a folder')}</Text>

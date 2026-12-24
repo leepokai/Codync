@@ -23,8 +23,8 @@ follows; `LOST`: the same, the workflow lost (gone without an end); `JOIN`: the 
 turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command; `SHELL:<name>` reports another background command (`npm test`) that ends once `release-<name>` is there, after which the agent begins a turn by itself that reports (with `STOP`: it is stopped, and no such turn follows; `WOKEN:<name>`: that turn goes on until `release-<name>` is there); with `LATE` the server listens only once `release-serve` is there. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
 `CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
-A thread's question (`ask_chat`, each `CHATQ:` in a brief) the bot's side session answers with its reply,
-`Chat: <the question>`; `QUIET` in it: it passes, so no answer comes; `DECIDE`: it tries `request_decision` first
+A thread's question (`ask_chat`, each `CHATQ:` in a brief, or in the words that joined its turn, once its `HOLD` ends) the bot's side session answers with its reply,
+`Chat: <the question>`, submitted as its conclusion too unless `UNSUBMITTED` is in it; `QUIET` in it: it passes, so no answer comes; `DECIDE`: it tries `request_decision` first
 (logged to `chat_decision.jsonl`) and answers that only the user can decide.
 The watchdog's turn in the chat answers `Watchdog: <why the task looks stuck>`, or `(pass)` for a task whose title
 has `PASS`.
@@ -48,7 +48,8 @@ session can't be picked up again. `claude`: it says it is Claude's adapter, so i
 each `session/load` is logged to `loads.jsonl`, and `COMPACT` in a thread's message summarizes its context. It advertises `session/fork` (each one logged to `forks.jsonl`) unless run with `no-fork`. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
 ends with `joined <the message>`. A `no-start` file in its folder: it doesn't start.
 A `signedout` file: every prompt fails asking to sign in (ACP's -32000). `thread-signedout` / `thread-limit`: a thread's
-turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit. A brief that
+turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit; `chat-limit`:
+a chat's prompt fails so at once. A brief that
 says `SIGNIN` does that once: its turn leaves a `sign-in-asked` file and fails asking to sign in, and the message,
 sent again, goes through.
 
@@ -63,6 +64,7 @@ logged to `modes.jsonl` (with whether a turn was running), and in `bypassPermiss
 nothing (its report says `bypassed`), as Claude Code doesn't.
 """
 
+import atexit
 import hashlib
 import xml.etree.ElementTree as ET
 import json
@@ -360,8 +362,10 @@ def work(text, session):
         # A dev server Claude runs in the background (`run_in_background`), left listening for the user.
         server = pathlib.Path(__file__).with_name("port_server.py")
         def start():
-            subprocess.Popen([sys.executable, str(server), serve.group(1)], stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            running = subprocess.Popen([sys.executable, str(server), serve.group(1)], stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # A stop waits for what it leaves behind.
+            atexit.register(running.kill)
         if "LATE" in brief:
             threading.Thread(target=after_release, daemon=True, args=("serve", start)).start()
         else:
@@ -396,6 +400,8 @@ def work(text, session):
             hold("HOLD:" + later.group(1))
     ask_permission(session, brief, notes)
     hold(brief)
+    for asked in re.findall(r"CHATQ:([^;]+);", " ".join(joined)):
+        chat_tool("send_message", {"to": "coordinator", "text": asked})
     if "REMEMBER" in brief:
         arguments = {"file": "MEMORY.md", "append": "- Works at night"}
         notes.append(said(server_tool("memory", "edit_memory", arguments), "Remembered: ")[:40])
@@ -445,7 +451,8 @@ def run_shell(session, name, title, brief):
     """The command `SHELL:<name>` started, detached as Claude Code runs one: it ends once `release-<name>` is there,
     and the agent's own turn reports, after holding on any `WOKEN:<name>` in `brief`; with `STOP` there it is stopped
     instead, and no such turn follows."""
-    wait = f'while [ ! -e release-{name} ]; do sleep 0.05; done'
+    # Gives up after a few minutes, so a test that never releases it leaves no loop behind.
+    wait = f'i=0; while [ ! -e release-{name} ] && [ $i -lt 2400 ]; do sleep 0.05; i=$((i+1)); done'
     subprocess.Popen(["/bin/sh", "-c", wait], start_new_session=True, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
     if "STOP" in brief:
@@ -591,6 +598,8 @@ def settled(text, session):
         return "Report without an answer"
     if "has ended" in text and "The work you ran in the background" in text:
         return "Report after the work ended"
+    if "has a server listening" in text:
+        return "Report beside its server"
     if left.get("mute"):
         return ""
     if left.get("again"):
@@ -756,9 +765,14 @@ def respond(request):
     if pathlib.Path("signedout").exists():
         send({"id": request["id"], "error": SIGNED_OUT})
         return
+    briefed = has(text, "task_brief")
+    if pathlib.Path("chat-limit").exists() and not briefed:
+        send({"id": request["id"], "error": LIMIT})
+        return
     reply = answer(text, session)
     # The restart fixture deliberately finishes its interrupted turns without making a new tool call.
-    submits = "call report_conclusion" in text and "AWAIT:sideanswer" not in text
+    submits = "call report_conclusion" in text and "AWAIT:sideanswer" not in text \
+        and not (has(text, "thread_question") and "UNSUBMITTED" in text)
     if submits and reply and reply != "(pass)" and not reply.startswith("Heard thread: status please"):
         # Only this turn's words: what the turns before it submitted is the host's to bring along.
         long = re.search(r"REPORTS:(\d+)", text)
@@ -768,7 +782,6 @@ def respond(request):
         send({"id": request["id"], "result": {"stopReason": "cancelled"}})
         return
     failure = {"thread-signedout": SIGNED_OUT, "thread-limit": LIMIT}
-    briefed = has(text, "task_brief")
     failed = [error for name, error in failure.items() if briefed and pathlib.Path(name).exists()]
     asked = pathlib.Path("sign-in-asked")
     if briefed and "SIGNIN" in text and not asked.exists():

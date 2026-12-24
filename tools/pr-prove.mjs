@@ -53,6 +53,9 @@ export const withInlineTests = (base, head) => {
 export const testRun = (path, read, exists) => {
   let m
   if ((m = path.match(/^apps\/desktop\/((src|tools)\/.+\.test\.(ts|mjs)|e2e\/[^/]+\.test\.ts)$/))) return { runner: 'desktop', dir: 'apps/desktop', name: m[1] }
+  // The tests that draw the app's screens run only with a folder for the pictures (tools/ui-screenshots): asked for them
+  // here, Gradle finds no test and fails.
+  if (/^apps\/android\/app\/src\/test\/.+\/screenshots\//.test(path)) return null
   if ((m = path.match(/^apps\/android\/(core|design|app)\/src\/test\/.+?([^/]+)\.kt$/))) {
     return { runner: 'android', dir: 'apps/android', target: m[1] === 'core' ? ':core:test' : `:${m[1]}:testDebugUnitTest`, name: `*${m[2]}` }
   }
@@ -114,9 +117,9 @@ export const verdict = (all) => {
   return results.length && results.every((r) => r.without === 'passed') ? 'not_proven' : 'unprovable'
 }
 
-/** The reason on the body's `Prove: N/A: <why>` line, outside HTML comments. */
-export const waiver = (body) =>
-  String(body ?? '').replace(/<!--[\s\S]*?-->/g, '').match(/^[ \t]*(?:[-*][ \t]+)?Prove: N\/A[:：][ \t]*(\S.*?)[ \t\r]*$/m)?.[1] ?? null
+/** The reason on the body's `Prove: N/A: <why>` line, outside HTML comments; or on another check's line of that form (user-docs.mjs). */
+export const waiver = (body, check = 'Prove') =>
+  String(body ?? '').replace(/<!--[\s\S]*?-->/g, '').match(new RegExp(String.raw`^[ \t]*(?:[-*][ \t]+)?${check}: N/A[:：][ \t]*(\S.*?)[ \t\r]*$`, 'm'))?.[1] ?? null
 
 const TELLING = /FAILED|panicked|assert|left:|right:|expected|actual|not ok|^ok |✖|✔|×|✓|Error|^error|test result|^# (pass|fail)|^ℹ (pass|fail)|Tests? +\d/i
 

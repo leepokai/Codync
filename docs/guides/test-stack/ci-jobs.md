@@ -38,7 +38,8 @@ the bug ([real agents](real-agents.md)), linked in the pull request.
 | Cannot be proven | Only compile or load errors without the fix, or no test it can run (none that the runner's OS compiles) | fails, unless the description has a line `Prove: N/A: <why>` |
 
 It runs Rust tests in `host/`, the desktop app's `node --test`, the tests of `cloud/`, `relay/`, `private-relay/` and
-`discord/`, Android unit tests and `tools/*-test.{mjs,py}`; never iOS, Playwright or Maestro (no macOS runner, no app).
+`discord/`, Android unit tests (not those that draw the [screens' pictures](../ui-screenshots.md)) and `tools/*-test.{mjs,py}`;
+never iOS, Playwright or Maestro (no macOS runner, no app).
 Other titles run nothing, so a reviewer treats a bug fix under another type as a finding.
 
 The workflow runs the base branch's copy of the script, but GitHub takes the workflow file from the pull request, and
@@ -76,7 +77,7 @@ Every other red job, a flaky test and a lost runner included, is a test failure:
 
 A rerun hides an attempt's failures from the pull request's checks, so the gate also lists them in `earlier_failures` with their kind.
 
-A check cancelled because a newer run took its place (a pull request opened, then edited, starts two) holds nothing once the same check has succeeded in that newer run on the same head, or was skipped there and the whole run succeeded (a skipped check alone holds nothing either); any other cancelled check still counts as failed, and a newer success never covers a failure. The one exception is *PR validation* (`READS_TEXT` in `tools/pr-gate.py`), which reads the pull request's title and description: its newest run on the head is the one that counts, over an older failure too ([what it checks](../issue-pr-review.md)).
+A check cancelled because a newer run took its place (a pull request opened, then edited, starts two) holds nothing once the same check has succeeded in that newer run on the same head, or was skipped there and the whole run succeeded (a skipped check alone holds nothing either); any other cancelled check still counts as failed, and a newer success never covers a failure. The exceptions are *PR validation* ([what it checks](../issue-pr-review.md)) and *Repository lint* ([its line in the description](../user-docs.md#the-check)), `READS_TEXT` in `tools/pr-gate.py`: they read the pull request's title and description, so their newest run on the head is the one that counts, over an older failure too.
 
 ## macOS only on release pull requests
 

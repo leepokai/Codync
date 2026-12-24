@@ -70,8 +70,8 @@ final class Dictation {
     @ObservationIgnored private var heard: (@Sendable (Data, Float) -> Void)?
     /// Gets on-device speech ready. `stop()` leaves it to finish: the next dictation needs the same model.
     @ObservationIgnored private var preparing: Task<SpeechLanguage, any Error>?
-    /// On-device speech, and which recognizer it is.
-    @ObservationIgnored private var speech: (listener: SpeechListener, engine: SpeechEngine)?
+    /// On-device speech, which recognizer it is, and whether that never gave the last words.
+    @ObservationIgnored private var speech: (listener: SpeechListener, engine: SpeechEngine, lastWordsMissing: Bool)?
     /// Recording for a provider: what the microphone heard (16 kHz mono PCM16), and whose computer transcribes it.
     @ObservationIgnored private var recording: (provider: VoiceProvider, model: BotStore, pcm: Data)?
     /// Changes the box's text: on-device words replace what follows `before`; a transcript goes after the box as it is then.
@@ -192,7 +192,7 @@ final class Dictation {
         done = nil
         if let speech {
             speech.listener.cancel()
-            service.speech.ended(.dictation, by: speech.engine, failure)
+            service.speech.ended(.dictation, by: speech.engine, failure, lastWordsMissing: speech.lastWordsMissing)
         }
         speech = nil
         recording = nil
@@ -210,7 +210,7 @@ final class Dictation {
 
     /// On-device speech couldn't start, or gave up: the words so far stay in the box.
     private func fail(_ failure: SpeechFailure) {
-        if speech == nil { service.speech.ended(.dictation, by: nil, failure) }
+        if speech == nil { service.speech.ended(.dictation, by: nil, failure, lastWordsMissing: false) }
         stop(failed: failure)
         self.failure = failure.message(in: .dictation)
     }
@@ -230,7 +230,7 @@ final class Dictation {
             let listener = SpeechListener(language, recognize: service.speech.recognize(language)) { [weak self] in
                 if generation == self?.generation { self?.recognized($0) }
             }
-            speech = (listener, language.engine)
+            speech = (listener, language.engine, lastWordsMissing: false)
             guard openMic({ listener.hear($0, level: $1) }) else { return fail(.microphone) }
             self.edit = edit
         } catch {
@@ -243,6 +243,7 @@ final class Dictation {
         case .started: break
         case .level(let level): self.level = level
         case .heard(let words), .said(let words): edit? { [before] _ in before.joined(with: words) }
+        case .lastWordsMissing: speech?.lastWordsMissing = true
         case .failed(let failure): fail(failure)
         }
     }

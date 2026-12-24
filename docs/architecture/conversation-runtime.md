@@ -37,8 +37,8 @@ event box) are the [Names](file-structure.md#names) table's.
  startThread / MCP ────▶ threads: thread bots, each its own actor + agent + session
 ```
 
-A thread's report and its `send_message` to `coordinator` questions go to the bot's side session in their (bot, thread) conversation; once
-it settles, its conclusion is the one turn the chat gets ([conversations](../features/conversations.md#conclusions)).
+A thread's report and its `send_message` to `coordinator` questions go to the bot's side session in their (bot, thread) conversation. What that
+side concludes is a turn of the chat: on a question [while the thread works](../features/conversations/conclusion-while-thread-works.md), on the report once it came ([conclusions](../features/conversations.md#conclusions)).
 
 **What runs an agent.** Everything that does is a bot row with an actor (`agent/bot/`), its own agent process and
 sessions, so a turn anywhere is keyed by a bot id:

@@ -4,6 +4,7 @@ import type { AccessRequest, Bot, Computer, PairingRequest } from '@shared/model
 import { HostError, LoopbackTransport } from '../client/host-client'
 import { refKey, type BotRef } from '../lib/bot-ref'
 import { Observable } from '../lib/observable'
+import { trNow } from '../lib/tr-now'
 import { undoOnFailure } from '../lib/undo-on-failure'
 import { account } from './account'
 import { analytics } from './analytics'
@@ -105,7 +106,7 @@ export class AppModel extends Observable {
     if (local && (old?.computerId !== local.computerId || old.token !== local.token || !this.stores.has(local.computerId))) {
       if (old && old.computerId !== local.computerId) this.detach(old.computerId)
       const cached = this.computers.find((c) => c.id === local.computerId)
-      const computer: Computer = cached ?? { id: local.computerId, name: 'This computer', signKey: '', urls: [] }
+      const computer: Computer = cached ?? { id: local.computerId, name: trNow('This computer'), signKey: '', urls: [] }
       const store = new BotStore(computer, true, () => new LoopbackTransport(local.baseURL, local.token))
       this.attach(computer, store)
       store.subscribe(() => this.syncScreen(store))

@@ -55,7 +55,7 @@ public struct BotRow: View {
                         Image(systemName: "cursorarrow.motionlines")
                             .font(.caption)
                             .foregroundStyle(Palette.accent)
-                            .accessibilityLabel("Using the computer")
+                            .accessibilityLabel(L10n.tr("Using the computer"))
                     }
                     Spacer(minLength: Space.s8)
                     Text(RelativeTime.day(Date(milliseconds: bot.lastAt)))
@@ -94,9 +94,9 @@ public struct BotRow: View {
             let work = WorkSections(bot.work)
             if work.working.isEmpty { line(work.counts(), color: Palette.secondary) } else { working(work.counts()) }
         case .lastMessage where bot.status == "failed":
-            line(MessagePreview.text(bot.lastMessage ?? "Something went wrong"), color: Palette.danger)
+            line(MessagePreview.text(bot.lastMessage ?? L10n.tr("Something went wrong")), color: Palette.danger)
         case .lastMessage:
-            line(MessagePreview.text(bot.lastMessage ?? (bot.isGroup ? "\(bot.members.count) bots" : "\(model.backendName(bot.backend)) · \(bot.folderName)")),
+            line(MessagePreview.text(bot.lastMessage ?? (bot.isGroup ? L10n.fill(L10n.tr("{count} bots"), ["count": "\(bot.members.count)"]) : "\(model.backendName(bot.backend)) · \(bot.folderName)")),
                  color: Palette.secondary)
         }
     }

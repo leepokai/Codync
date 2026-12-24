@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -234,7 +236,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
             }
         }
         DraftFiles(files, store, draftKey)
-        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing,
+        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing, calls = about == null,
             marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
             fold = about?.let { { fold(ArtifactBoxToggle.Button) } },
             leading = { AddFilesButton(store, draftKey, enabled = !queuing, camera = { dictation.stop(); focusManager.clearFocus(); camera = true },
@@ -417,16 +419,17 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
 @Composable private fun ColumnScope.CommandListSlot(commands: List<SlashCommand>, state: AppState, pick: (SlashCommand) -> Unit) =
     AnimatedVisibility(commands.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-        CommandList(commands, { backendName(state, it) }, { agentRegistry(state, it) }, pick, Modifier.padding(horizontal = Space.s16))
+        CommandList(commands, backendNamer(state), { agentRegistry(state, it) }, pick, Modifier.padding(horizontal = Space.s16))
     }
 
 /**
  * A composer's two layers, as on the desktop: its text on top, and under it [leading] (the +), [accessory] (what the bot
  * runs on, the microphone) and the one [trailing] button, which runs [act]. [field]: what the text takes besides typing
  * (focus, pasted files). [marks]: the command words of a text to draw as capsules ([CommandCapsules]), their logos by [agentRegistry].
- * [fold]: over an artifact's page, folds the box away, by a button beside the text.
+ * [fold]: over an artifact's page, folds the box away, by a button beside the text. [calls]: a chat's box, whose button is
+ * the call button at times.
  */
-@Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: Trailing, canSend: Boolean, enabled: Boolean = true,
+@Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: Trailing, canSend: Boolean, enabled: Boolean = true, calls: Boolean = false,
     marks: (String) -> List<CommandMark> = { emptyList() }, agentRegistry: (String) -> String = { it }, field: Modifier = Modifier, fold: (() -> Unit)? = null,
     leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
     Column(Modifier.padding(Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
@@ -455,10 +458,14 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
             leading()
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s8, Alignment.End), content = accessory)
-            TrailingButton(trailing, canSend, Modifier, act)
+            // Whichever shows, the call button's room is kept, so what lies beside it never moves under a finger.
+            TrailingButton(trailing, canSend, if (calls) Modifier.width(CALL_WIDTH).wrapContentWidth(Alignment.End) else Modifier, act)
         }
     }
 }
+
+/** How wide the call button is; the others are circles. */
+private val CALL_WIDTH = 46.dp
 
 /** One button that morphs between call, send, stop and interrupt: its symbol swaps, its fill crossfades and the capsule narrows. */
 @Composable private fun TrailingButton(state: Trailing, canSend: Boolean, modifier: Modifier, action: () -> Unit) {
@@ -473,11 +480,12 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
         state == Trailing.Send && !canSend -> Palette.tertiary
         else -> Palette.onAccent
     }, Motion.morph(), label = "Ink")
-    val width by animateDpAsState(if (state == Trailing.Call) 46.dp else 34.dp, Motion.morph(), label = "Width")
+    val width by animateDpAsState(if (state == Trailing.Call) CALL_WIDTH else 34.dp, Motion.morph(), label = "Width")
     val (source, pressed) = rememberPress()
+    val label = tr(when (state) { Trailing.Interrupt -> "Interrupt"; Trailing.Stop -> "Stop"; Trailing.Call -> "Call"; Trailing.Send -> "Send" })
     Box(modifier.pressScale(pressed).size(width, 34.dp).clip(Capsule()).background(fill)
         .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action)
-        .semantics { contentDescription = when (state) { Trailing.Interrupt -> "Interrupt"; Trailing.Stop -> "Stop"; Trailing.Call -> "Call"; Trailing.Send -> "Send" } },
+        .semantics { contentDescription = label },
         contentAlignment = Alignment.Center) {
         AnimatedContent(state, transitionSpec = { (fadeIn(Motion.morph()) + scaleIn(Motion.morph(), 0.6f)) togetherWith
             (fadeOut(Motion.morph()) + scaleOut(Motion.morph(), 0.6f)) }, label = "Symbol") { shown ->

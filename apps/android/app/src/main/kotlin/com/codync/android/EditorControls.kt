@@ -28,6 +28,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -72,12 +73,12 @@ import com.kyant.shapes.RoundedRectangle
 @Composable internal fun AvatarPicker(shape: String, color: String, chooseShape: (String) -> Unit, chooseColor: (String) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
         ChoiceGrid {
-            for (option in AvatarPalette.shapes) Box(Modifier.choice(option == shape, "$option shape") { chooseShape(option) }.ring(option == shape)) {
+            for (option in AvatarPalette.shapes) Box(Modifier.choice(option == shape, fill(tr("{shape} shape"), "shape" to tr(option))) { chooseShape(option) }.ring(option == shape)) {
                 CharacterAvatar(option, color, 40.dp)
             }
         }
         ChoiceGrid {
-            for ((id, hex) in AvatarPalette.colors) Box(Modifier.choice(id == color, id.replaceFirstChar(Char::uppercase)) { chooseColor(id) }.ring(id == color)) {
+            for ((id, hex) in AvatarPalette.colors) Box(Modifier.choice(id == color, tr(id.replaceFirstChar(Char::uppercase))) { chooseColor(id) }.ring(id == color)) {
                 Box(Modifier.size(28.dp).clip(Capsule()).background(Color(hex)))
             }
         }

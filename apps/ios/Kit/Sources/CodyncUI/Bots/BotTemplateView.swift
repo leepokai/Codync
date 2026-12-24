@@ -39,7 +39,7 @@ struct BotTemplateView: View {
                 .font(.callout)
                 .foregroundStyle(Palette.secondary)
             ScrollView {
-                Text(encoded ?? "Unable to create this template.")
+                Text(encoded ?? L10n.tr("Unable to create this template."))
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)

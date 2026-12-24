@@ -86,7 +86,7 @@ export function runLabel(run: RoutineRun, now = Date.now()) {
     case 'interrupted':
       return trNow('Interrupted')
     default:
-      return run.status.charAt(0).toUpperCase() + run.status.slice(1)
+      return trNow(run.status.charAt(0).toUpperCase() + run.status.slice(1))
   }
 }
 

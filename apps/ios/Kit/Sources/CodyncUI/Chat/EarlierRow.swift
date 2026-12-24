@@ -13,7 +13,7 @@ struct EarlierRow: View {
         Spinner(size: 14)
             .frame(maxWidth: .infinity)
             .padding(.vertical, Space.s14)
-            .accessibilityLabel("Loading earlier messages")
+            .accessibilityLabel(L10n.tr("Loading earlier messages"))
             .opacity(takesRoom ? 1 : 0)
             .frame(height: takesRoom ? nil : 0)
             // A long chat makes it too as it opens, before it goes to its end: from there the reader scrolls to it.

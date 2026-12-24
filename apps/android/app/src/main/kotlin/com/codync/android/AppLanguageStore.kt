@@ -1,7 +1,27 @@
 package com.codync.android
 
 import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import com.codync.android.design.AppLanguage
+import com.codync.android.design.LocalAppLanguage
+import com.codync.android.design.LocalPhrases
+import com.codync.android.design.LocalSetAppLanguage
+import com.codync.android.design.LocalSystemChinese
+import com.codync.android.design.LocalSystemTag
+import com.codync.android.design.systemScript
+import com.codync.android.design.translate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -45,4 +65,41 @@ internal object AppLanguageStore {
             }
         }
     }
+}
+
+/** The language the app shows now, the phone's own when it follows that. */
+internal fun Context.appLanguage(): AppLanguage =
+    AppLanguageStore.get(this).resolved(resources.configuration.locales[0].toLanguageTag())
+
+/** [text] in the app's language where no screen of the app gives it (`tr` there): a notification, a widget, a tile. */
+internal fun Context.translated(text: String): String {
+    val language = appLanguage()
+    return translate(text, language, language.usesChinese(false), AppLanguageStore.phrases(this, language))
+}
+
+/** Gives a screen the app's language, for its `tr`; every activity's content goes in one. */
+@Composable internal fun AppLanguageProvider(content: @Composable () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var language by remember { mutableStateOf(AppLanguageStore.get(context)) }
+    val systemTag = LocalConfiguration.current.locales[0].toLanguageTag()
+    val phrases = remember(language, systemTag) { AppLanguageStore.phrases(context, language, systemTag) }
+    val systemChinese = remember(systemTag) { systemScript(systemTag) != null }
+    CompositionLocalProvider(
+        LocalAppLanguage provides language,
+        LocalSystemChinese provides systemChinese,
+        LocalSystemTag provides systemTag,
+        LocalPhrases provides phrases,
+        LocalSetAppLanguage provides { next ->
+            language = next
+            AppLanguageStore.set(context, next)
+            scope.launch {
+                withContext(Dispatchers.IO) { LiveShortcut.relabel(context) }
+                try { CodyncWidgets.update(context) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) { android.util.Log.w("Codync", "Could not refresh widget language", error) }
+            }
+        },
+        content = content,
+    )
 }

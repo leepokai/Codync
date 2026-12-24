@@ -225,35 +225,46 @@ private extension ArtifactPage.Cover {
 
     /// What `look` finds in a phone's window with the message as it opens over `page`.
     func shown<Value>(over page: UIView = UIView(), _ look: (UIWindow) throws -> Value) rethrows -> Value {
-        try shown(Page(view: page).overlay(alignment: .bottom) {
+        try inPhoneWindow(ViewBehind(view: page).overlay(alignment: .bottom) {
             ArtifactMessage(botId: "b1", artifact: artifact, drafted: store.hasArtifactDraft(artifact))
-        }, look)
+        }, on: store, look)
     }
 
     /// How much of its page's end the whole viewer covers, for the artifact with `card`.
     func covered(card: String?) throws -> CGFloat {
+        try inPhoneWindow(viewer(card: card), on: store) { try #require($0.firstArtifactPage?.cover).edges.bottom }
+    }
+
+    /// What `look` finds in a phone's window with the whole viewer in `theme`, under a bar as its sheet gives it.
+    func shownUnderItsBar<Value>(_ theme: UIUserInterfaceStyle, _ look: (UIWindow) throws -> Value) throws -> Value {
+        try inPhoneWindow(NavigationStack { viewer(card: nil) }, on: store, in: theme, look)
+    }
+
+    private func viewer(card: String?) -> some View {
         var artifact = artifact
         artifact.entryId = card
         store.artifacts.store(artifact, html: "<p>Report</p>")
-        return try shown(ArtifactView(target: ArtifactTarget(botId: "b1", id: artifact.id, title: artifact.title))) {
-            try #require($0.firstArtifactPage?.cover).edges.bottom
-        }
+        return ArtifactView(target: ArtifactTarget(botId: "b1", id: artifact.id, title: artifact.title))
     }
+}
 
-    private func shown<Value>(_ root: some View, _ look: (UIWindow) throws -> Value) rethrows -> Value {
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
-        window.rootViewController = UIHostingController(rootView: root.environment(store))
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-        window.layoutIfNeeded()
-        return try look(window)
-    }
+/// What `look` finds in a phone's window with `root` in it.
+@MainActor func inPhoneWindow<Value>(_ root: some View, on store: BotStore, in theme: UIUserInterfaceStyle = .unspecified,
+                                     _ look: (UIWindow) throws -> Value) rethrows -> Value {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
+    window.overrideUserInterfaceStyle = theme
+    window.rootViewController = UIHostingController(rootView: root.environment(store))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    window.layoutIfNeeded()
+    return try look(window)
+}
 
-    private struct Page: UIViewRepresentable {
-        let view: UIView
-        func makeUIView(context _: Context) -> UIView { view }
-        func updateUIView(_: UIView, context _: Context) {}
-    }
+/// A UIKit view for SwiftUI's to lie over, as an artifact's page and a chat's messages are.
+struct ViewBehind: UIViewRepresentable {
+    let view: UIView
+    func makeUIView(context _: Context) -> UIView { view }
+    func updateUIView(_: UIView, context _: Context) {}
 }
 
 /// A viewer opens with the page to itself, unless a message about the artifact was left unsent.
@@ -290,9 +301,80 @@ private extension ArtifactPage.Cover {
     }
 }
 
+/// An artifact brings its own colors: a white page under the dark theme's white title, a black one under the light theme's
+/// black title. The bar's own scroll edge doesn't help there: it only blurs, in the page's color, and at rest shows nothing.
+@MainActor @Test(arguments: [UIUserInterfaceStyle.light, .dark], [UIColor.white, .black])
+func theTitleReadsOverAPageOfEitherShade(theme: UIUserInterfaceStyle, ground: UIColor) async throws {
+    let message = try await MessageOverPage()
+    try message.shownUnderItsBar(theme) { window in
+        let page = try #require(window.firstArtifactPage)
+        for scrolled in [0.0, 300] {
+            page.scrollView.contentOffset.y = scrolled - page.scrollView.adjustedContentInset.top
+            window.layoutIfNeeded()
+            #expect(try window.titleContrast(over: page, in: ground) >= 4.5, "\(scrolled) points down the page")
+        }
+    }
+}
+
+private extension UIWindow {
+    /// The least contrast (WCAG's, 1 to 21) the bar's title has with what lies under it: what the viewer has in front of its
+    /// page, on `color` in place of the page, which another process draws. The buttons' glass is drawn by yet another, so
+    /// they can't be judged here.
+    func titleContrast(over page: UIView, in color: UIColor) throws -> Double {
+        let bar = try #require(first(UINavigationBar.self)).layer
+        let front = page.layer.inFront
+        let under = Array(front[..<(try #require(front.firstIndex { $0 === bar }))])
+        let (ground, whole) = (luminances(of: under, on: color), luminances(of: under + [bar], on: color))
+        func contrast(_ one: Double, _ other: Double) -> Double { (max(one, other) + 0.05) / (min(one, other) + 0.05) }
+        // Its core is the ink: the soft edges of its strokes are part ground.
+        let title = zip(ground, whole).filter { $0 != $1 }
+        let ink = title.flatMap { under, row in zip(under, row).map { (ink: $1, contrast: contrast($0, $1)) } }.max { $0.contrast < $1.contrast }?.ink
+        return ink.flatMap { ink in title.map { under, _ in contrast(ink, under[0]) }.min() } ?? 1
+    }
+
+    /// What `layers` draw on `color` at the window's top, between the bar's two buttons: the luminance of each pixel, by rows.
+    private func luminances(of layers: [CALayer], on color: UIColor) -> [[Double]] {
+        let (scale, button) = (2.0, 72.0)
+        let (width, height) = (Int((bounds.width - 2 * button) * scale), Int(200 * scale))
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(color.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        // UIKit counts from the top.
+        context.concatenate(CGAffineTransform(a: scale, b: 0, c: 0, d: -scale, tx: -button * scale, ty: CGFloat(height)))
+        for layer in layers {
+            context.saveGState()
+            let origin = layer.convert(CGPoint.zero, to: self.layer)
+            context.translateBy(x: origin.x, y: origin.y)
+            layer.render(in: context)
+            context.restoreGState()
+        }
+        let pixels = UnsafeRawBufferPointer(start: context.data, count: width * height * 4)
+        func light(_ byte: Int) -> Double {
+            let part = Double(pixels[byte]) / 255
+            return part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4)
+        }
+        return (0..<height).map { row in
+            (0..<width).map { column in
+                let at = (row * width + column) * 4
+                return 0.2126 * light(at) + 0.7152 * light(at + 1) + 0.0722 * light(at + 2)
+            }
+        }
+    }
+}
+
+private extension CALayer {
+    /// What lies in front of it in its window, back to front.
+    var inFront: [CALayer] {
+        guard let superlayer else { return [] }
+        return (superlayer.sublayers ?? []).drop { $0 !== self }.dropFirst() + superlayer.inFront
+    }
+}
+
 private extension UIView {
-    var firstArtifactPage: ArtifactPage? {
-        if let page = self as? ArtifactPage { return page }
-        return subviews.lazy.compactMap(\.firstArtifactPage).first
+    var firstArtifactPage: ArtifactPage? { first(ArtifactPage.self) }
+
+    func first<Kind: UIView>(_ kind: Kind.Type) -> Kind? {
+        (self as? Kind) ?? subviews.lazy.compactMap { $0.first(kind) }.first
     }
 }

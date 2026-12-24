@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -19,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -64,20 +62,18 @@ internal class ArtifactBox(
     val boxed by remember(draftKey) { derivedStateOf { opened != null || grown.value > 0f } }
     val focus = LocalFocusManager.current
     LaunchedEffect(draftKey) { if (opened == ArtifactBoxToggle.Draft) report(open = true, ArtifactBoxToggle.Draft) }
-    CompositionLocalProvider(LocalGlassOverPage provides true) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) {
-            if (boxed) MessageComposer(bot, state, store, onCall = null, replyTo = quote, draftKey = draftKey,
-                about = ArtifactBox(title, opened, { grown.value }) { by ->
-                    if (opened != null) {
-                        opened = null
-                        focus.clearFocus()
-                        report(open = false, by)
-                    }
-                })
-            ArtifactMessageButton(title, bare = boxed, enabled = opened == null, Modifier.graphicsLayer { alpha = 1f - grown.value }) {
-                opened = ArtifactBoxToggle.Button
-                report(open = true, ArtifactBoxToggle.Button)
-            }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) {
+        if (boxed) MessageComposer(bot, state, store, onCall = null, replyTo = quote, draftKey = draftKey,
+            about = ArtifactBox(title, opened, { grown.value }) { by ->
+                if (opened != null) {
+                    opened = null
+                    focus.clearFocus()
+                    report(open = false, by)
+                }
+            })
+        ArtifactMessageButton(title, bare = boxed, enabled = opened == null, Modifier.graphicsLayer { alpha = 1f - grown.value }) {
+            opened = ArtifactBoxToggle.Button
+            report(open = true, ArtifactBoxToggle.Button)
         }
     }
 }
@@ -99,12 +95,12 @@ internal class ArtifactBox(
 
 /**
  * A message box's glass. Over an artifact ([about]) it grows out of the button at its bottom end: the box inside is laid
- * out whole all along, so nothing in it wraps anew, and is let out from that corner. It keeps touches off the page behind it.
+ * out whole all along, so nothing in it wraps anew, and is let out from that corner.
  */
 @Composable internal fun Modifier.boxGlass(about: ArtifactBox?): Modifier {
     val shape = RoundedRectangle(Radius.xl)
     if (about == null) return glass(shape)
-    return wrapContentWidth(Alignment.End).glass(shape).clip(shape).pointerInput(Unit) {}.layout { measurable, constraints ->
+    return wrapContentWidth(Alignment.End).glass(shape).clip(shape).layout { measurable, constraints ->
         val box = measurable.measure(constraints.copy(minWidth = constraints.maxWidth))
         val grown = about.grown()
         val button = FOLDED.roundToPx()

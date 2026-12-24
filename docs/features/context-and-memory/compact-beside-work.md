@@ -11,7 +11,7 @@ A chat or thread that only waits for its own background work is compacted before
 
 | | A bot's own chat | A thread |
 |---|---|---|
-| Waits for | Anything its agent runs apart from a turn, while none of its threads work | What its task waits on: work its agent reports (a command, a workflow, a monitor), or a process it left running (never on Windows). Not a server left listening |
+| Waits for | Anything its agent runs apart from a turn, while none of its threads work | What its task waits on: work its agent reports (a command, a workflow, a monitor), or a process any other agent left running (never on Windows). Not a server left listening |
 | Looked at | On every input of [the rule](../../plans/cold-rebase.md#the-rule): a message its user comes back with waits for the summary | As time passes and as the computer wakes, never ahead of a message |
 | Nothing runs | It is rebased | It isn't compacted: few finished threads are opened again |
 
@@ -32,9 +32,9 @@ So a five-minute cache, compacted only as a turn comes back, brings one in a thr
 
 - A background subagent's steps read as its thread's turn, so that thread is compacted only once the subagent is done.
 - The computer isn't kept awake for a chat's work, as it is for a thread's.
-- Kimi Code is left alone: it answers its command before it has compacted, and [refuses messages](../../upstream-agents/kimi-code.md) until then.
-- Only Claude Code tells what runs inside its own process. Another agent's workflow or subagent isn't seen, so its idle stop still ends it, as it did Claude Code's in a chat before 2.65.0.
-- On Windows a program Codex left running is missed unless its parent has ended, and ends with the agent. With any other agent but Claude Code, the user's own MCP servers and an open shell count as work: no rebase while the agent runs.
+- Kimi Code is left alone: once it has compacted, it answers the work that ended meanwhile first, and [refuses the message](../../upstream-agents/kimi-code.md) that waited.
+- Only Claude Code tells of its workflows and subagents. Another agent's isn't seen, so its idle stop still ends it, as it did Claude Code's in a chat before 2.65.0.
+- Windows tells a program left running only where the agent reports it (Claude Code, and [Codex's commands](../../architecture/native-adapters.md#commands-codex-leaves-running)) or its parent has ended. With any other agent the user's own MCP servers and an open shell count as work: no rebase while the agent runs.
 - Unverified: how well a real model keeps to the list (runs were scripted).
 
 ## Seeing it

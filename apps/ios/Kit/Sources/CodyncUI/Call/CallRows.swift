@@ -24,7 +24,7 @@ struct CallLineRow: View {
         }
         .buttonStyle(PressScale())
         .accessibilityLabel("\(title)\(length)")
-        .accessibilityHint("Opens the call")
+        .accessibilityHint(L10n.tr("Opens the call"))
     }
 }
 

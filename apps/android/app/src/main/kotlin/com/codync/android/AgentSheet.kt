@@ -41,6 +41,7 @@ import com.codync.android.core.LinkState
 import com.codync.android.core.LoginProfile
 import com.codync.android.core.LoginProfileKind
 import com.codync.android.core.WireJson
+import com.codync.android.core.fill
 import com.codync.android.core.latest
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
@@ -345,7 +346,7 @@ private fun statusText(backend: AgentBackend, setUp: Boolean, auth: AgentAuth?, 
                 }
                 Column(Modifier.padding(horizontal = Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
                     method.description?.let { Text(tr(it), style = Type.caption, color = Palette.tertiary) }
-                    Text("Saved on ${state.hostName} only and given to ${backend.name} when it starts.", style = Type.caption, color = Palette.tertiary)
+                    Text(fill(tr("Saved on {name} only and given to {other} when it starts."), "name" to state.hostName, "other" to backend.name), style = Type.caption, color = Palette.tertiary)
                     method.link?.let { WebLink("Get a key", it, Type.caption) }
                 }
             }

@@ -206,6 +206,7 @@ function compactTime(time: string, tr: (key: string) => string): string | null {
 }
 
 const nativeNames: Record<Exclude<AppLanguage, 'system'>, string> = {
+  // eslint-disable-next-line interface/text -- what each language calls itself
   en: 'English', zh: '简体中文', 'zh-Hant': '繁體中文', ja: '日本語', ko: '한국어', fr: 'Français', de: 'Deutsch', es: 'Español', 'pt-BR': 'Português (Brasil)', ru: 'Русский', it: 'Italiano',
 }
 

@@ -17,11 +17,13 @@ Who owns what: a login's **rest** is the computer's (every bot, chat, thread and
 bot's setting; where a conversation **is** on it (its head, the step it runs on, each login's parked session) is that
 conversation's own, the bot's chat or one thread.
 
-Code: `host/src/agent/fallback/` (the chain, `chain` (a head and the chain behind it), `login`, `reason`, `rest`,
+Code: `host/src/agent/fallback/` (the chain, `jobs`, `failed`, `chain` (a head and the chain behind it), `login`, `reason`, `rest`,
 `resend`, `network`, `carry`), `host/src/agent/bot/fallback.rs` (the actor's side; each agent's parked session in
 `fallback/park.rs`), `host/src/chat/chat_model.rs` (a pick in the bot's chat), `host/src/chat/work/thread_model.rs` (a
 pick in a thread), `host/src/chat/fallbacks.rs` (the bot's own tools), `codync_agent::models_chain` (each agent's
 models, in the order they stand in for each other).
+
+**Everything runs on this chain**: [every place](agent-fallback/every-place.md).
 
 ## What other projects taught
 
@@ -131,8 +133,7 @@ start or mid-turn), the actor holds that chunk in `pending_limit_notice` (also p
 handovers) until either further content arrives—when it is flushed verbatim as ordinary reply text—or the turn ends on
 `end_turn`/`refusal`, when `acp::refusal::end_turn_limit_result` turns it into `usageLimit` or `rateLimited` without
 leaking the warning into the chat or takeover notes, and `fallback::reason::resets_at` reads any `Resets in …` wait from
-the message. A background job (`chat::oneshot`: naming, dreaming, side questions) has no chain: it fails with that error
-instead of returning the notice as its reply. A refusal or reply that only mentions or quotes a limit in ordinary text
+the message. A one-shot job (`chat::oneshot`) goes to its next agent instead of returning the notice as its reply. A refusal or reply that only mentions or quotes a limit in ordinary text
 stays as is.
 
 ### The network
@@ -151,7 +152,8 @@ move on (no `Reason`): only an overload, a sign-in or a start failure may be the
   back online." with no `resend` (there is no time to show), and the turn waits (`fallback::resend::for_network`, `kv`
   `fallback.resend.<bot>` with `since`, when the outage was found; armed again after a host restart).
   A thread's task waits with it, reading working, not needs you (`Held::Network`, activity "Waiting for the network to come back", no push); stopping the task
-  lets the wait go. *Resend when the limit resets* doesn't govern it: a turn that failed offline always waits.
+  lets the wait go. *Resend when the limit resets* doesn't govern it: a turn that failed offline waits if
+  it has something to send again.
 - Every 5 s it looks again; once online, the rests the outage caused end (`rest::end_outage`: an overload or a start
   failure from 30 min before it was found on), and the messages go out again from the top of the chain, so the
   conversation is back on its head. `network_wait {outcome: waiting | resent | cancelled}`.
@@ -190,7 +192,7 @@ chain says what comes next instead of `Family::next` (`fallback::model_for`).
 
 The user can put one login in the chain more than once, each on another model (Claude Code on Opus, then on Sonnet,
 on the same account). Which failure moves to the next model on that login, and which past the whole login
-(`Actor::model_scoped`):
+(`Failing::model_scoped`):
 
 | Failure | Scope |
 |---|---|
@@ -203,7 +205,7 @@ A model's rest is kept as `rest_model.<login>.<model>` (`rest::record_model`, th
 reset, a backoff for a rate limit; `rest::model_key`: Claude Code's family, else the model's id), and a step rests
 while its login or the model it runs does (`fallback::step_rest`): `first_step`, the earliest-back step, the failure
 note, the resend and the thread rows all read it. A turn passes over a model-scoped failure by its step key
-(`relay.tried` holds `login` or `login\nmodel`), so the next step on the same login is still free. When a limit rests the whole login while the chain has another step on it (the login's own window and the model's both used up), the login rests until its own windows reset and the model's own used-up window rests that model apart (`Actor::rest_failed`), so the next model there comes back as soon as the login does.
+(`relay.tried` holds `login` or `login\nmodel`), so the next step on the same login is still free. When a limit rests the whole login while the chain has another step on it (the login's own window and the model's both used up), the login rests until its own windows reset and the model's own used-up window rests that model apart (`Failing::rest_login`), so the next model there comes back as soon as the login does.
 
 Moving between two steps on the same login is a change of model, not of agent: the session stays. The agent is
 stopped and reopens the same session (`session/load` or `session/resume`) on the new model (`select_model` sets it with
@@ -225,10 +227,9 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   What the agents before the restart had done is not kept: the takeover summary of a resumed turn covers what happened
   since. A turn that waits to go out again (for a limit's reset or the network) is not resumed too: the write that keeps
   it also clears its running turn's row (`Inflight`), before its notice shows, so a host killed there sends it once.
-- **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when a
-  thread's fails with a reason, the next agent is asked to check what was left and report; a bot's chat shows why it
-  failed and stays where it is. Codync's Claude adapter puts the reason on
-  that turn's end (`error` on `async_task_state_update`, as a prompt's error answer).
+- **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when it fails
+  with a reason, the next agent is asked to check what was left and report, under the same permission ceiling and count
+  of bot rounds. Codync's Claude adapter puts the reason on that turn's end (`error` on `async_task_state_update`).
 - **Sessions per agent.** `bots.session_id` is always the session of the agent the bot is on. Moving to another agent
   parks it (`kv` `fallback.session.<bot>.<agent>`) and resumes that agent's own parked session, if any. `newSession`
   clears them all, and no agent is told what was said before it (`kv` `fallback.fresh.<bot>`); changing a step's agent
@@ -285,8 +286,8 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   {at, state}` ("Will resend at 3:00 PM", with Cancel → `cancelResend`; `sent`, `cancelled` after), and a thread's task
   waits, needing the user (its row's `wait: {kind: "limitReset", at}`), until then or until Cancel or Stop ends it
   (stopping the task lets the resend go; one whose task ended by then doesn't go out). A turn a thread's agent
-  began by itself waits too, the host's request to go on with it in place of messages (`Turn::own_turn`); one the host
-  started in the bot's chat (a report, a follow-up) doesn't. A later turn of the same chat that waits too takes in the
+  began by itself waits too, the host's request to go on with it in place of messages (`Turn::own_turn`). One the host
+  started in the bot's chat (a report, a follow-up), or its agent began there, ends as failed, offline too. A later turn of the same chat that waits too takes in the
   earlier one's messages, sent first, and every notice of them follows the one resend. A
   rewind withdraws the messages it takes back (`resend::withdraw`): the resend is let go when none of its messages (or,
   for a wait for a time, none of its notices) remain, and goes out without the removed ones otherwise. No push.

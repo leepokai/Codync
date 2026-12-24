@@ -276,7 +276,10 @@ impl Actor {
         let opens = self.prompt_call.take().filter(|call| crate::chat::calls::is_live(&self.hub.store, call));
         self.turn_call = crate::chat::calls::of_turn(&self.hub.store, answered).or(opens);
         self.reset_turn_state();
-        let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops));
+        // The same turn on the next agent is as far into its chain as it was: one the agent began by itself has its
+        // count nowhere else (`start_own_turn`).
+        let again = self.relay.retrying_turn().then(|| self.hub.team.chain_hops(&self.cfg.id)).flatten();
+        let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops)).or(again);
         self.hub.team.start_turn(&self.cfg.id, hops.unwrap_or(0));
         work::thread_turn_starts(&self.hub, &self.cfg, entry_ids);
         if hidden {
@@ -398,7 +401,8 @@ impl Actor {
             self.compose(&sid, text).await?
         };
         self.turn_context_bytes = prompt.len().saturating_sub(text.len());
-        self.hub.set_runtime(&self.id(), |r| r.activity = "Thinking…".into());
+        let doing = if self.compacting.is_some() { super::compaction::SUMMARIZING } else { "Thinking…" };
+        self.hub.set_runtime(&self.id(), |r| r.activity = doing.into());
         let acp = self.conn.as_ref().ok_or_else(super::StartFailure::not_running)?.acp.clone();
         let prompt = json!([{"type": "text", "text": prompt}]);
         // The bot's own folder is saved as it is, so what this turn changes there is a version of its own.
@@ -581,6 +585,7 @@ impl Actor {
         self.last_chunk_unrecognized_limit = false;
         self.refusal_mentions_limit = false;
         self.end_turn_mentions_limit = false;
+        self.not_compacted = None;
     }
 
     /// The running turn ended with `done`; `left`: what a thread's turn left running in the background
@@ -611,10 +616,12 @@ impl Actor {
             self.requeue_unheard();
         }
         let stopped = self.stop_requested || cancelled;
+        // A compaction that didn't go through, as far as the host knows, may still run.
+        let unsettled = stopped || matches!(self.rebase_ended, Some((_, false)));
         if let Some(conn) = self.conn.as_mut()
-            && (stopped || done.is_ok())
+            && (unsettled || done.is_ok())
         {
-            conn.stopped_last = stopped;
+            conn.stopped_last = unsettled;
         }
         self.close_attempt(stopped || done.is_err());
         let mut final_text = None;
@@ -684,7 +691,12 @@ impl Actor {
                 self.stop_notice("The agent hit its step limit for this turn.", "max_turn_requests");
             }
             (_, "refusal") => self.stop_notice("The agent declined to continue.", "refusal"),
-            (Ok(_), "end_turn") if !stopped => crate::market::agent_sign_in::answered(&self.hub, &self.cfg),
+            (Ok(_), "end_turn") if !stopped => {
+                crate::market::agent_sign_in::answered(&self.hub, &self.cfg);
+                if final_text.is_none() {
+                    self.tell_not_compacted();
+                }
+            }
             _ => {}
         }
         let failure = done.as_ref().err().filter(|_| !self.stop_requested);

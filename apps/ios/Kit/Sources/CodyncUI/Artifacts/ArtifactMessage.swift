@@ -50,7 +50,7 @@ struct ArtifactMessage: View {
                 .contentShape(Circle())
         }
         .buttonStyle(PressScale())
-        .glass(in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous), interactive: true)
+        .glass(in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous), as: .button)
         .glassEffectID(ArtifactBox.glassID, in: glass)
         .accessibilityLabel(label)
         .accessibilityFocused($onButton)

@@ -195,7 +195,7 @@ export function RoutineEditorView({ botId, routine, saved }: {
               ) : (
                 <HStack as="span" gap={6} className="routine-loading">
                   <Icon name="clock" size={12} />
-                  Loading schedule…
+                  {tr('Loading schedule…')}
                 </HStack>
               )}
             </VStack>
@@ -234,17 +234,17 @@ export function RoutineEditorView({ botId, routine, saved }: {
             {tr('Retry loading schedule')}
           </Action>
         ) : null}
-        {schedule.kind !== 'cron' && previewError ? <Text size="caption" tone="danger">{previewError}</Text> : null}
+        {schedule.kind !== 'cron' && previewError ? <Text size="caption" tone="danger">{tr(previewError)}</Text> : null}
         {error ? (
           <HStack as="span" gap={6} align="flex-start" className="routine-error">
             <Icon name="exclamationmark.circle" size={12} className="routine-error-icon" />
-            {error}
+            {tr(error)}
           </HStack>
         ) : null}
         {store.isOffline ? (
           <HStack as="span" gap={6} className="routine-offline">
             <Icon name="wifi.slash" size={10} />
-            Connect to this computer to save your routine.
+            {tr('Connect to this computer to save your routine.')}
           </HStack>
         ) : null}
         <HStack gap={4}>

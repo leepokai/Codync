@@ -95,7 +95,8 @@ test("a question from a delegated thread leaves a row in the bot's chat that ope
     await expect(page.getByText('Only here', { exact: true })).toBeVisible()
     await openPage(page, 'Bots')
     await page.locator('.roster-row', { hasText: name }).click()
-    const row = page.locator('.transcript .conversation-capsule')
+    // The work's own: the report can have another under it, once the answer concluded first.
+    const row = page.locator('.transcript .conversation-capsule').first()
     await expect(row).toHaveCount(0)
     await expect(page.locator('.transcript')).not.toContainText('Only here')
     await api(page, 'send', { botId, text: `ADD Keep redirect ${stamp}|CHATQ:Keep redirect?;` })

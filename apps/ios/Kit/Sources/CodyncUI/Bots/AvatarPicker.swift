@@ -11,14 +11,14 @@ struct AvatarPicker: View {
         VStack(spacing: Space.s16) {
             WrapLayout(spacing: Space.s6) {
                 ForEach(AvatarPalette.shapes, id: \.self) { s in
-                    choice("\(s) shape", chosen: s == shape) { shape = s } label: {
+                    choice(L10n.fill(L10n.tr("{shape} shape"), ["shape": L10n.tr(s)]), chosen: s == shape) { shape = s } label: {
                         CharacterAvatar(shape: s, color: color, size: 40)
                     }
                 }
             }
             WrapLayout(spacing: Space.s6) {
                 ForEach(AvatarPalette.colors) { c in
-                    choice(c.label, chosen: c.id == color) { color = c.id } label: {
+                    choice(L10n.tr(c.label), chosen: c.id == color) { color = c.id } label: {
                         Circle().fill(c.color).frame(width: 28, height: 28)
                     }
                 }

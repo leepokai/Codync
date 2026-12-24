@@ -336,6 +336,13 @@ pub fn fallback_flapped(hub: &Hub, agent: &str, reason: crate::agent::fallback::
     capture(hub, Event::FallbackFlapped, obj(json!({"agent": agent, "reason": reason})));
 }
 
+/// `job_fell_back`: a one-shot job (`fallback::jobs`), `work` (`name`, `title`, `dream` or `side`), moved past `agent`,
+/// the first of its bot's list; `to` answered it, or none did.
+pub fn job_fell_back(hub: &Hub, work: &str, agent: &str, to: Option<&str>) {
+    let outcome = if to.is_some() { "answered" } else { "failed" };
+    capture(hub, Event::JobFellBack, obj(json!({"work": work, "agent": agent, "to": to, "outcome": outcome})));
+}
+
 /// `model_fell_back`: model `from`'s failure moved a conversation to model `to` on the same login of `agent`: Claude
 /// Code's model family, or the model's id (`fallback::rest::model_key`).
 pub fn model_fell_back(hub: &Hub, agent: &str, from: &str, to: &str) {
@@ -500,10 +507,11 @@ pub struct IdleStop {
 }
 
 /// `agent_retired`: a bot's `agent` stopped to give back its processes, and why; an idle stop also says how long it
-/// waited and what set that.
-pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleStop>) {
+/// waited, what set that, and how many of the servers the agent left running ended with it, which is a bug.
+pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<(IdleStop, usize)>) {
     let mut p = json!({"agent": agent, "reason": reason});
-    if let Some(stop) = idle {
+    if let Some((stop, servers)) = idle {
+        p["servers"] = json!(servers);
         p["timer"] = json!(stop.timer);
         p["idle_minutes"] = json!(stop.after.as_secs() / 60);
     }
@@ -807,6 +815,9 @@ pub enum CompactionFailure {
     /// The turn ended without an error, but the agent said the compaction failed (Claude Code answers a failed one as
     /// done): nothing is rebased.
     Failed,
+    /// Kimi Code answers before it has compacted, and never said that it was done: nothing is rebased. Above zero, its
+    /// words changed.
+    Unfinished,
     /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.
     Unconfirmed,
     /// Claude Code compacted, but its summary never came: the chat's line and the next handoff go without it.

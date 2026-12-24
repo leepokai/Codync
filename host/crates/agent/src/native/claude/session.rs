@@ -240,7 +240,7 @@ impl Session {
             if turn.early_cancel.take().is_some_and(|at| at.elapsed() < CANCEL_CROSSING) {
                 return Ok(json!({"stopReason": "cancelled"}));
             }
-            let compacts = super::prompt::compacts(prompt);
+            let compacts = crate::compaction::asked(prompt);
             turn.waiting = Some(Waiting { message: uuid.clone(), compacts, answer: tx });
             turn.cancelled = false;
             turn.unread.insert(uuid.clone());

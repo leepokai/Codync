@@ -272,7 +272,7 @@ every client, and the user adjusts the look on the built apps, so no further des
   added line. The round keeps what each fork was last told, written once it was sent.
 - After a compaction all of it is said again from the current state, as the fork note is (`fork_note_due`). This has to
   cover agents that can't fork too: today the note is only for sessions that really are forks.
-- A fork that can't be one is told its home's chat first. **Built** in 2.65.0 ([how](../features/agent-fallback/session-that-cant-fork.md)).
+- One that can't fork [is told its chat](../features/agent-fallback/session-that-cant-fork.md): **Built** ([rule](../features/agent-fallback/every-place.md)).
 - Messages of the round are shown whole. The 2,000-character clip goes; an older excerpt that is shortened says so.
 
 One text for every page (a draft, tuned with real agents):
@@ -406,6 +406,7 @@ they start with `agent/`, `routines/`, `store/` or `tui/`.
 - **New.** What a fork submits goes home at once and waits for the home's next turn, or wakes it with `now`. The opener
   gets the original words when its fork submitted nothing. `search_history` takes `where` (`memory/tools.rs`). A home's
   turn opens with one list of tasks and talks (`lines` in `work/tasks.rs`), which `work_status` returns too.
+- **Built** in 2.65.0, to keep: [what goes home while a thread works](../features/conversations/conclusion-while-thread-works.md).
 - **Goes.** The drafts in `team/conclusion/submission.rs`, the anchors in `team/conclusion/timeline.rs`, and `conclude`,
   `home`, `to_thread`, `take`, `read` and `restore` in `team/conclusion.rs`.
 - **Wire.** `data.round`, `conversation.rounds` and the one set of states.

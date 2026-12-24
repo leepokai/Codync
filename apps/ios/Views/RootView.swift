@@ -362,7 +362,7 @@ private struct UsageSheet: View {
                     } label: {
                         ComputerBadge(store.computer, size: 28)
                     }
-                    .accessibilityLabel("Computer: \(store.computer.name)")
+                    .accessibilityLabel(L10n.fill(L10n.tr("Computer: {name}"), ["name": store.computer.name]))
                 }
             }
             if let store {
@@ -491,7 +491,7 @@ private struct AccessBanners: View {
         VStack(spacing: Space.s8) {
             ForEach(Array(accounts.pendingAccess.values).sorted { $0.requestId < $1.requestId }) { ticket in
                 let computer = accounts.cloudComputers.first { $0.computerId == ticket.computerId }
-                let name = computer?.name ?? "Your computer"
+                let name = computer?.name ?? L10n.tr("Your computer")
                 HStack(spacing: Space.s12) {
                     Spinner(size: 16)
                     VStack(alignment: .leading, spacing: Space.s2) {

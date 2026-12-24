@@ -224,9 +224,9 @@ internal fun noticeOwner(bots: List<Bot>, author: String, chat: Bot?): Bot? =
 /** What a connection request in the chat opens. */
 internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Unit, val install: (String, MarketConnector) -> Unit)
 
-/** A bot's name; [fallback] for one that isn't this computer's (a bot on another computer). */
-internal fun AppState.authorName(id: String?, fallback: String? = null): String =
-    bots.firstOrNull { it.id == id }?.name ?: fallback ?: "A deleted bot"
+/** A bot's name; [fallback] for one that isn't this computer's (a bot on another computer). None for a deleted bot. */
+internal fun AppState.authorName(id: String?, fallback: String? = null): String? =
+    bots.firstOrNull { it.id == id }?.name ?: fallback
 
 private val AUTHOR_FACE = 26.dp
 
@@ -241,7 +241,7 @@ private val AUTHOR_FACE = 26.dp
         val title = from?.title
         if (title != null) ThreadName(title, from, bot?.name.takeIf { owned }, color, state, openAsker)
         else {
-            Text(state.authorName(bot?.id ?: botId, name), style = Type.subheadline.medium, color = color, maxLines = 1)
+            Text(state.authorName(bot?.id ?: botId, name) ?: tr("A deleted bot"), style = Type.subheadline.medium, color = color, maxLines = 1)
             // Its title is hidden: words that say nothing of it.
             if (from != null) Text(from.source(translator()), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -360,19 +360,20 @@ private val unresolvedReported = mutableSetOf<String>()
     val menu = { listOfNotNull(textCopyItem(context, send.text).takeIf { send.text.isNotEmpty() }) + delete() }
     Column(Modifier.fillMaxWidth().padding(top = if (groupStart) Space.s12 else Space.s4).padding(start = Space.s40),
         horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-        for (file in send.files) Text(file.name + " · " + formatBytes(file.size), Modifier.clip(RoundedRectangle(Radius.l))
+        for (file in send.files) Text(file.name + " · " + tr(formatBytes(file.size)), Modifier.clip(RoundedRectangle(Radius.l))
             .contextActions(enabled = send.status == SendStatus.Failed) { listOf(nameCopyItem(context, file.name)) + delete() }
             .background(Palette.surface).padding(horizontal = Space.s12, vertical = Space.s8), style = Type.footnote, color = Palette.text)
         if (send.text.isNotEmpty() || send.replyTo != null) Box(Modifier.clip(RoundedRectangle(Radius.bubble)).contextActions(items = menu)) {
             UserText(send.text, send.replyTo)
         }
         when (send.status) {
-            SendStatus.Sending -> Text(state.uploadProgress[send.nonce]?.let { "Uploading files · $it%" } ?: "Sending…",
+            SendStatus.Sending -> Text(state.uploadProgress[send.nonce]?.let { fill(tr("Uploading files · {percent}%"), "percent" to "$it") } ?: tr("Sending…"),
                 style = Type.caption2, color = Palette.tertiary)
-            SendStatus.Delivering -> Text("Delivered to the computer", style = Type.caption2, color = Palette.tertiary)
+            SendStatus.Delivering -> Text(tr("Delivered to the computer"), style = Type.caption2, color = Palette.tertiary)
             SendStatus.Waiting, SendStatus.Held -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
-                Text("Waiting for the computer to come online", style = Type.caption2, color = Palette.tertiary)
-                Box(Modifier.clickable(role = Role.Button) { store.cancelQueued(send) }.semantics { contentDescription = "Don't send" }) {
+                val cancel = tr("Don't send")
+                Text(tr("Waiting for the computer to come online"), style = Type.caption2, color = Palette.tertiary)
+                Box(Modifier.clickable(role = Role.Button) { store.cancelQueued(send) }.semantics { contentDescription = cancel }) {
                     Symbol("xmark.circle", size = 14.dp, tint = Palette.tertiary)
                 }
             }
@@ -495,14 +496,16 @@ private val unresolvedReported = mutableSetOf<String>()
     Row(horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         for (emoji in mine) {
             val (source, pressed) = rememberPress()
+            val label = fill(tr("Remove reaction {emoji}"), "emoji" to emoji)
             Text(emoji, Modifier.pressScale(pressed).clip(Capsule()).background(Palette.surface)
                 .clickable(source, null, role = Role.Button) { store.command("react", body("entryId" to entry.id, "emoji" to emoji), "react:" + entry.id) }
-                .semantics { contentDescription = "Remove reaction $emoji" }
+                .semantics { contentDescription = label }
                 .padding(horizontal = Space.s8, vertical = Space.s4), style = Type.subheadline)
         }
         for ((emoji, bots) in theirs) {
+            val label = fill(tr("{names} reacted {emoji}"), "names" to bots.joinToString { it.name }, "emoji" to emoji)
             Row(Modifier.clip(Capsule()).background(Palette.surface)
-                .clearAndSetSemantics { contentDescription = "${bots.joinToString { it.name }} reacted $emoji" }
+                .clearAndSetSemantics { contentDescription = label }
                 .padding(horizontal = Space.s8, vertical = Space.s4), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                 Text(emoji, style = Type.subheadline)
@@ -705,8 +708,8 @@ internal fun timerText(millis: Long): String {
             else fill(tr("{agent} in {path}"), "agent" to backendName(state, bot.backend), "path" to bot.cwd),
             bot.description.ifEmpty { null })
         for (line in lines) Text(line, style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
-        Text(if (bot.kind == "group") "Everyone answers in turn. @mention a bot to ask just that one."
-            else "Tell it what you need. You'll get a notification when it's done or needs you.",
+        Text(tr(if (bot.kind == "group") "Everyone answers in turn. @mention a bot to ask just that one."
+            else "Tell it what you need. You'll get a notification when it's done or needs you."),
             Modifier.padding(top = Space.s4), style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
     }
 }

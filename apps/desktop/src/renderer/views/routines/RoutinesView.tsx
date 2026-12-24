@@ -141,8 +141,8 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
           <IconButton title="Set up a routine" icon="plus" disabled={store.isOffline} onClick={() => open(null)} />
           {onClose ? <IconButton title="Close routines" icon="xmark" onClick={onClose} /> : null}
         </HStack>
-        {loadError ? <Text size="caption" tone="danger">{loadError}</Text> : null}
-        {error ? <Text size="caption" tone="danger" className="routines-error">{error}</Text> : null}
+        {loadError ? <Text size="caption" tone="danger">{tr(loadError)}</Text> : null}
+        {error ? <Text size="caption" tone="danger" className="routines-error">{tr(error)}</Text> : null}
         {routines.length === 0 ? (
           <Text as="div" size="callout" tone="secondary" className="outlined-card routines-empty">
             {loaded ? tr(`No routines yet. Ask the bot for one, or set it up yourself with +.`) : tr(`Loading routines…`)}

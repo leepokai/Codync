@@ -126,7 +126,7 @@ const styleOf = (size) => Object.entries(STYLES).reduce((best, style) => (Math.a
 /** What is wrong in one source, `[{ line, message, index?, length?, fix? }]`: `fix` is the text to put at `index`. */
 export function designValues(text, language, tokens) {
   const phone = PHONES[language]
-  const source = code(text)
+  const source = code(text, language)
   const found = new Map()
   const lineOf = (index) => source.slice(0, index).split('\n').length
   const add = (index, finding) => found.has(index) || found.set(index, { line: lineOf(index), index, ...finding })

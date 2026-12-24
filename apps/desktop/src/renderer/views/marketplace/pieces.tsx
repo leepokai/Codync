@@ -16,9 +16,10 @@ import './extensions-layout.css'
 // Building blocks the Marketplace's screens share (kit MarketplaceView.swift "Pieces").
 
 export function MarketSection({ title, children }: { title: string; children: ReactNode }) {
+  const tr = useTr()
   return (
     <section className="market-section">
-      <Text as="div" size="headline" tone="text" className="market-section-title">{title}</Text>
+      <Text as="div" size="headline" tone="text" className="market-section-title">{tr(title)}</Text>
       {children}
     </section>
   )

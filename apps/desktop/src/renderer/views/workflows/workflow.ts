@@ -1,5 +1,6 @@
 // The workflow graph the desktop canvas shares with the host. No React.
 // Host validate (host/src/workflows/graph.rs) is authoritative on save.
+import { fill } from '../../../shared/fill.ts'
 
 export type NodeKind = 'trigger' | 'prompt' | 'agent' | 'condition' | 'approval' | 'output' | 'text' | 'note' | 'shape'
 export type PortType = 'text'
@@ -300,9 +301,9 @@ export function emptyGraph(): Graph {
   return { nodes: [], edges: [], strokes: [] }
 }
 
-/** `Copy of {title}`, cut to the title limit. */
-export function copyTitle(title: string) {
-  const next = `Copy of ${title}`.trim()
+/** `Copy of {title}` (`named`, translated), cut to the title limit. */
+export function copyTitle(named: string, title: string) {
+  const next = fill(named, { title }).trim()
   return (next.length > MAX_TITLE ? next.slice(0, MAX_TITLE).trim() : next) || 'Workflow'
 }
 
@@ -339,7 +340,7 @@ export function connectionProblem(graph: Graph, fromId: string, toId: string, br
   if (from.kind === 'condition' && !branch) return 'A condition line needs a yes or no'
   if (from.kind !== 'condition' && branch) return 'Only a condition line has a yes or no'
   if (from.kind === 'condition' && graph.edges.some((edge) => edge.from === fromId && edge.branch === branch)) {
-    return `This condition already has a ${branch} line`
+    return branch === 'yes' ? 'This condition already has a yes line' : 'This condition already has a no line'
   }
   if (graph.edges.some((edge) => edge.from === fromId && edge.to === toId && (edge.branch ?? null) === (branch ?? null))) {
     return 'Those steps are already connected'

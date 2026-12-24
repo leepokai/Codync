@@ -24,7 +24,7 @@ public struct McpAccessSheet: View {
                         ForEach(apps) { app in row(app) }
                     } else if let error = store.lastError {
                         // A first read that failed says why here; a later failure keeps the list.
-                        Text(error).font(.subheadline).foregroundStyle(Palette.danger)
+                        Text(L10n.tr(error)).font(.subheadline).foregroundStyle(Palette.danger)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         Spinner().frame(maxWidth: .infinity)

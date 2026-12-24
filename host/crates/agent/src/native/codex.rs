@@ -10,6 +10,7 @@
 pub mod agent;
 mod approval;
 pub mod citations;
+mod commands;
 pub(crate) mod config;
 mod input;
 mod question;
@@ -134,7 +135,7 @@ impl Reader {
             "reasoning" if root && !streamed => reasoning_text(item).map(|text| Event::Thought { text }),
             "userMessage" if root => user_text(item).map(|text| Event::UserText { text }),
             "contextCompaction" => {
-                Some(Event::Compaction(Compaction { id, state: CompactionState::Done, summary: None }))
+                Some(Event::Compaction(Compaction { id, state: CompactionState::Done, ..Compaction::default() }))
             }
             kind if tool_kind(kind).is_some() => {
                 let call = ended(&id, item);
@@ -151,7 +152,7 @@ fn started(item: &Value) -> Option<Event> {
     let id = text(&item["id"])?;
     let kind = item["type"].as_str()?;
     if kind == "contextCompaction" {
-        return Some(Event::Compaction(Compaction { id, state: CompactionState::Running, summary: None }));
+        return Some(Event::Compaction(Compaction { id, state: CompactionState::Running, ..Compaction::default() }));
     }
     Some(Event::ToolStarted(Box::new(ToolCall {
         id,

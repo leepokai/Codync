@@ -162,7 +162,7 @@ private struct ProjectFileRow: View {
                     .font(.caption.monospaced()).foregroundStyle(Palette.secondary)
             }
             if let error = file.error {
-                Text(verbatim: error).font(.caption).foregroundStyle(Palette.danger)
+                Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

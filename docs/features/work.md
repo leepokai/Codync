@@ -178,9 +178,8 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   When the side session's turn on the newest question is stopped (Stop in the conversation), fails, passes or never
   runs, the question closes and its thread is told to go on without it (`ask_chat::unheard`). Counted in `chat_asked`
   and `chat_answered`. The answers and the report all go into the conversation: what the side session submits on a
-  question waits for the report, so the bot's chat gets one [conclusion](conversations.md#conclusions) with both, not
-  one a question. When no report follows, it goes home by itself: the thread was stopped, or an outside app started it
-  and it reports nothing there (then as the thread's turn ends, framed at the question's level). A message to a thread
+  question [reaches the bot's chat](conversations/conclusion-while-thread-works.md) once no question is open there, and
+  the report comes later without it. A message to a thread
   waiting on the user's card still queues its words, and its note says they don't answer the card: only the user does.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
@@ -386,7 +385,7 @@ for a pick of the fallback's own login, `left` for another, `follow`, and `threa
 
 With [Thread settings](#thread-settings) on, a model picked in a thread also becomes the threads' agent, as a pick in
 a bot's chat becomes the bot's own: first of their chain, with the settings picked (a step the chain has keeps its
-command), the agent that led them first behind it and the rest after, without the pick's login, at most three
+command), the agent that led them first behind it and the rest after, without the pick's login
 (`chat::work::thread_chain`); new threads start on it. While Thread settings are off a pick stays the thread's own: no
 default or chain changes, and the chat's never does. A pick that runs out of usage falls back along the chain as any
 thread does.
@@ -501,14 +500,15 @@ its task: its last message is a progress line ("started the review, waiting for 
 ending the thread would stop its agent and what runs inside it (#634). The task prompt already says not to; the host
 also checks, as a fact, never from the message's wording (`Actor::left_running`, `agent/bot/background_work.rs`):
 
-- what the agent itself [reports running in the background](#background-work-its-agent-reports) (Claude's adapter):
-  then nothing else is checked, since the agent says when that work ends;
+- what the agent itself [reports running in the background](#background-work-its-agent-reports) (Claude's adapter,
+  [Codex's on Windows](../architecture/native-adapters.md#commands-codex-leaves-running)): then nothing else is checked,
+  since the agent says when that work ends;
 - otherwise, a process the agent runs detached, in a session of its own (`background_work`), that wasn't there when the task's
   round began (`Actor::detached_before`, noted as its first turn starts and kept while the task goes on with what a
   turn left running), where nothing listens: a server left listening is meant to stay and shows among the bot's
   [dev servers](dev-servers.md). A session that only runs Codync's MCP servers, behind a helper process the agent
   started them with (Freehand), is the agent's own and doesn't count (`wraps_codyncs_server`). Unsure counts as
-  nothing, so no task waits on a guess; Windows can't tell (no sessions there), so it never waits on a process.
+  nothing, so no task waits on a guess; Windows can't tell (no sessions there).
 
 Either way the task stays working (`Outcome::Waiting`, `work::finished`) in the [`background` phase](#phases-and-whose-move-it-is):
 its last message is kept as progress (`Task::progress`), no report goes out, and the agent and its session stay as
@@ -543,9 +543,10 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   commands beyond those hold the task (`background_tasks::awaited`): a build or a test run beside a dev server does,
   and a dev server alone lets the task end with the turn's last message; once only servers are left, the work counts as
   ended (`Actor::awaits_background`). What listens is read again at each such decision (a turn's end, a command's
-  end), never kept: a server starts listening after the turn or stops before the command beside it.
+  end, the idle stop), never kept: a server starts listening after the turn or stops before the command beside it.
   A thread whose task ended doesn't stay for what still runs. A long wait has the thread
   [compacted beside its work](context-and-memory/compact-beside-work.md).
+- **Waiting for something outside**: [how a thread keeps its task open](work/waiting-outside.md).
 - **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). With no turn of
   the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message
@@ -564,16 +565,16 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   its words, not a "still running, will report" line, are the report; an own turn that ends with such news unheard
   goes on the same way. If Claude Code doesn't begin it within 30 s (`own_turn_start`) it ends with nothing more
   said. Before this, the host took that line as the report and stopped the agent as its own turn began.
-- **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::release_idle`), and once the last of
-  it ends the idle stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be hours
-  past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_own_turn`), the
-  host asks for the report (`settling`, `background_ended`); while the thread still seems to wait on its work then,
-  the minute starts again. Limit: when the agent's processes or listening ports can't be read
-  (`detected::serving_commands` counts that as no server), a command that left a server listening counts as one
-  still at work, so the task stays working until a later read succeeds or that command ends. A thread that still reaches its idle stop with its task
-  working and in no phase is a bug (`thread_phase_invalid` `found_by: idle`): it is asked for its report
-  (`settling`, `invalid`) rather than stopped; one that waits on something else (a usage limit's reset, the network,
-  a sign-in) stops as before.
+- **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::release_idle`), and once the
+  last of it ends the idle stop counts from that end (`idle_from_now`), not from the thread's last turn. If the agent
+  doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_own_turn`), the host asks for the
+  report (`settling`, `background_ended`); while the thread still seems to wait on its work then, the minute starts
+  again. Limit: when the agent's processes or listening ports can't be read (`detected::serving_commands` counts that
+  as no server), a command that left a server listening counts as one still at work until a later read succeeds or it
+  ends. A thread that still reaches its idle stop with its task working is asked for its report (`settling`) when it
+  waits on nothing: beside a server that listened only after its turn (`serving`; one its tests started it can wait
+  for in that turn), or in no phase (`invalid`), a bug (`thread_phase_invalid` `found_by: idle`); one that waits on
+  something else (a limit's reset, the network, a sign-in) stops as before.
 - **A host restart** leaves the agent running in its shim while its task still works, the list with it, and the next
   host takes it over
   ([agents that outlive a host restart](../architecture/agent-shim.md)).
@@ -616,8 +617,9 @@ answer**, **Waiting for another bot**, **Waiting to resend**, **Writing its repo
   a turn that ends normally with nothing to report (`no_text`), background work that ended with no turn of the
   agent's own after it (`background_ended`) or was stopped (`background_stopped`), detached work that ended
   (`detached_ended`), a [rewind](rewind.md) of the bot's chat that took back the question the thread asked
-  (`question_taken_back`: it is told no answer comes and to go on without one), or the idle stop finding it in no phase
-  (`invalid`); not while the thread waits on a usage limit's reset or a sign-in (`held`). A routine run's turn with
+  (`question_taken_back`: it is told no answer comes and to go on without one), or [its idle
+  stop](#background-work-its-agent-reports) (`serving`, `invalid`); not while the thread waits on a usage limit's
+  reset or a sign-in (`held`). A routine run's turn with
   nothing to say is its `(pass)`, but one asked for its report and silent fails like any other. The turn that answers
   ends the task as usual; one that leaves work running instead returns it to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
   what it said along the way). A request not answered within 15 minutes while nothing of the thread runs or waits
@@ -777,8 +779,7 @@ model](#a-threads-model), [its permissions](#a-threads-permissions-fast-mode-and
   picking another threads' agent, reaches new threads; running ones keep theirs, and their chain follows the one that
   starts there. The user can still move one thread to another agent or login from its model chip
   ([a thread's model](#a-threads-model)).
-- **Both chains count**: the host validates the threads' chain as a bot's own (each login and model once, at most three
-  fallbacks), settles and protects its login profiles, reads usage for its agents and shows its rests (`resting`).
+- **Both chains count**: the host validates the threads' chain as a bot's own (each login and model once), settles and protects its login profiles, reads usage for its agents and shows its rests (`resting`).
 - `bot_updated` carries `advisorMode` and `threadAgent`, and `maxThreads` (the count, or `unlimited`) when it changes ([analytics](../reference/analytics-events.md)).
 
 ## Threads talking to each other
@@ -902,7 +903,7 @@ what to pass on.
   bot's own tasks and runs; for a thread the user or an app started it stays in the conversation
   (`run_replied`, `outcome: nowhere`).
 - A thread whose agent has no mode careful enough for an answer's level is told that one came and that it can't read it,
-  never the words, and stops waiting.
+  never the words, and stops waiting; the answer goes where a stopped thread's does.
 - An outside app's thread asks as the app, under the app's rule for the bot it asks, in the app's own conversation with
   that bot; a held turn's request carries its level on
   ([who talks to whom](../architecture/permissions.md#who-talks-to-whom)).
@@ -971,11 +972,11 @@ and the bot doesn't see it (its box summary, `work_status` and `recall_task` lea
 and `send_message` to `thread:<taskId>` refuse it, `users`). A [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) is
 the exception: it is the user's too, but it opens from the bot's chat, so the bot sees and talks to it
 (`Task::seen_by_bot`). Its thread opens with that message as the
-user's own (no `from: "host"`), in a new session that is told it is a thread the user opened and who the bot is, and
-gets nothing of the chat. It is the bot's own work for the user everywhere else: it takes messages ([talking to a
-thread](#talking-to-a-thread)), can be steered, stopped and tried again, and on the wire it has no `source`. **Its
-result takes no turn of the bot's**: the user reads it in the thread. Only a bot starts one (not a group, not a
-thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host that has the method.
+user's own (no `from: "host"`), in a session that [begins as any thread's does](#how-a-threads-session-begins) and is
+told it is a thread the user opened and who the bot is. It is the bot's own work for the user everywhere else: it takes
+messages ([talking to a thread](#talking-to-a-thread)), can be steered, stopped and tried again, and on the wire it has
+no `source`. **Its result takes no turn of the bot's**: the user reads it in the thread. Only a bot starts one (not a
+group, not a thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host that has the method.
 
 **A plan thread** (`kind: plan`; `/plan <topic>` in the chat, or the user's yes to the
 lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Threads, apart from the seated ones), its
@@ -1002,12 +1003,12 @@ worktree there by the same rule as in the bot's.
 
 A run of one of the bot's routines is a task in the bot's box (`sources.rs`), so the chat stays free while it works
 and it waits for a free thread under `maxThreads` like anything else. Its task's `source` is `routine` with the
-routine's id. It starts, like every task, in a new session that knows nothing of the chat; it is told who the bot is
-([how a thread's session begins](#how-a-threads-session-begins)) and the routine's own prompt, not a task's brief, and
-**its result takes no turn of the bot's**: when a thread takes it, the run begins as it did in the chat (the latest
-instruction and progress note, the `Routine · <name>` line). Its last message is posted in the chat as the bot's
-message, in the turn that line took, and the run's outcome is saved: the alert, `(pass)`, the failure line, the retries
-after 1, 5 and 15 minutes and the Try again button are the routine's as before ([routines](routines.md#execution)).
+routine's id. Its session [begins as any thread's does](#how-a-threads-session-begins); it is told who the bot is and
+the routine's own prompt, not a task's brief, and **its result takes no turn of the bot's**: when a thread takes it, the
+run begins as it did in the chat (the latest instruction and progress note, the `Routine · <name>` line). Its last
+message is posted in the chat as the bot's message, in the turn that line took, and the run's outcome is saved: the
+alert, `(pass)`, the failure line, the retries after 1, 5 and 15 minutes and the Try again button are the routine's as
+before ([routines](routines.md#execution)).
 The routine's time limit stops its thread, its session's setup included (setup it cuts short ends the run as timed out,
 as the limit mid-turn does, not as a start failure: `Outcome::start_failed`), and only while the run is what the
 thread works on (a task that followed the run into its thread has no limit). The task's title is the routine's name.
@@ -1677,7 +1678,7 @@ report turn may hang.
 - A turn that ended with a message of the user's still waiting reports nothing of its own: its last message stays
   in the transcript, and the report is the last turn's.
 - No subagent rows. A workflow shows its name and its latest activity, not its phases and agents.
-- Background work an agent reports needs Claude's adapter (`async_task_*`); other agents' background work is only
+- Background work an agent reports needs Claude's adapter (`async_task_*`), or Codex's on Windows; other agents' is only
   what [background work left running](#background-work-left-running) sees. OpenCode's background subagents run inside
   its engine (`opencode serve`), which that check counts as the agent's own (#515), so a task never waits on them:
   only the prompts (`task_prompt`, `request_prompt`) ask the thread to wait for them, and a result it tries to send
@@ -1695,7 +1696,7 @@ report turn may hang.
   detached into a session of its own (a server from its shell) isn't reached and keeps running; one left listening
   shows among the bot's [dev servers](dev-servers.md). Only some of that holds its task when the turn ends
   ([background work left running](#background-work-left-running)): a background shell a harness keeps in its own
-  session, another adapter's in-process background work, and on Windows any process aren't seen, so a held turn,
+  session, another adapter's in-process background work, and on Windows any other process aren't seen, so a held turn,
   or one a waiting message took first, that ends again while it runs is done, not failed. A detached
   process meant to stay that doesn't listen (a watcher, a daemon) holds its task once, then fails it.
 - A thread ends as soon as its task does when nothing waits to follow it, so `after` is for work that is still
@@ -1711,7 +1712,7 @@ report turn may hang.
 - A thread's line for what it shared finds that entry only among the chat's messages the client has loaded,
   as a needs-you row does; an older one shows no line, and the line's tap leaves the chat where it was.
 
-Tests: `host/tests/work_e2e.rs` with `tests/fixtures/work_agent.py` (a brief with nothing of the chat, a card with `data.task` answered
+Tests: `host/tests/work_e2e.rs` with `tests/fixtures/work_agent.py` (a task's session forked from the chat's and told its brief, a card with `data.task` answered
 from the chat, refusals in a thread from each server, the ceiling and the order, first, drop, cut in from the user and
 from the bot, replace on a waiting and on a working task, `after` in the same session, stop one and all, retry, an
 agent that can't start, a stopped turn dropping the task it added, a deleted bot taking its box and threads, a host

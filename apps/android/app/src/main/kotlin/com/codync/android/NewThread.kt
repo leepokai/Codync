@@ -242,9 +242,9 @@ private const val NEW_THREAD_DRAFT = "thread/new"
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { android.util.Log.i("Codync", "Other computers failed: ${failure.message}") }
     }
-    val row: (@Composable () -> Unit)? = if (others.isEmpty()) null else ({ ComputerChooser(target.computerName, others, on) { on = it } })
+    val row: (@Composable () -> Unit)? = if (others.isEmpty()) null else ({ ComputerChooser(target.hostName, others, on) { on = it } })
     val remoteOn = on?.takeIf { it in others }
-    if (remoteOn == null || botId == null || row == null) FolderPicker(start, online, target.computerName, store::listDirs, store::selectWorkspace, row, pickHere)
+    if (remoteOn == null || botId == null || row == null) FolderPicker(start, online, target.hostName, store::listDirs, store::selectWorkspace, row, pickHere)
     else RemoteFolderPicker(remoteOn, online, { path -> store.remoteBrowse(botId, remoteOn, path) }, row) { path ->
         pickRemote(RemoteFolder(remoteOn, path))
     }

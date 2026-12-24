@@ -26,7 +26,7 @@ const LINE_BYTES: usize = 600;
 /// How much a side may submit in one turn, and how much of a report that came home by itself its turn reads.
 const MAX_BYTES: usize = 8000;
 pub fn ask() -> &'static str {
-    "When you have the result, call report_conclusion with what your own chat or thread needs and a short shared topic. Reply separately to the other participant. Keep private results out of the reply."
+    "When you have the result, call report_conclusion with what your own chat or thread needs and a short shared topic. What the user should know goes there too: they most likely won't see what you post on this page. Submit only what the user or that chat needs now, and leave the rest to the thread's own report. Reply separately to the other participant. Keep private results out of the reply."
 }
 
 /// Where a side session's conclusion waits for its home's turn: this, the side session's id, `#` and the newest entry
@@ -188,6 +188,14 @@ pub struct Said {
     /// [`Ended::failed`].
     #[serde(default)]
     failed: bool,
+    /// Something its side submitted came home only with the thread's report: another question was open there or a card
+    /// waited until then, or the report came before that turn ended.
+    #[serde(default)]
+    waited_for_report: bool,
+    /// What its side submitted before is home already, ahead of the thread's report ([`Delivery::Ahead`]): the exchange
+    /// still has to end.
+    #[serde(default)]
+    handed: bool,
 }
 
 /// A query has no outstanding work in the original thread. Settle each side
@@ -225,6 +233,8 @@ pub fn query_ended(hub: &Hub, bot: &str, group: &str, reply: Option<&str>, ended
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Delivery {
     Home,
+    /// Home while the thread works on: the exchange isn't over, so its sides keep their sessions.
+    Ahead,
     History,
     Original,
 }
@@ -284,15 +294,43 @@ impl Said {
             hops: ended.hops,
             report: ended.report,
             failed: ended.failed,
+            waited_for_report: false,
+            handed: false,
             through: hub.store.last_seq(group),
         }
     }
 
+    /// Nothing left to say: what was submitted went home ahead, up to entry `through`.
+    const fn handed(through: i64) -> Self {
+        Self {
+            topic: None,
+            title: None,
+            through,
+            text: None,
+            submissions: 0,
+            held: Level::Allow,
+            hops: 0,
+            report: false,
+            failed: false,
+            waited_for_report: false,
+            handed: true,
+        }
+    }
+
+    /// Whether its side submitted any of it: words that only came along are nobody's submission.
+    fn submitted(&self) -> bool {
+        self.text.as_ref().is_some_and(|(_, submitted)| *submitted)
+    }
+
     /// This, still waiting, and what the side's `next` turn ended with: they go home together, held as the stricter.
     fn and(self, next: Self) -> Self {
-        let Some((earlier, submitted)) = &self.text else { return next };
+        let handed = self.handed || next.handed;
+        let Some((earlier, submitted)) = &self.text else { return Self { handed, ..next } };
         let (through, report) = (self.through.max(next.through), self.report || next.report);
-        let Some((text, submits)) = &next.text else { return Self { through, report, ..self } };
+        let waited_for_report = self.waited_for_report || (*submitted && next.report && !self.report);
+        let Some((text, submits)) = &next.text else {
+            return Self { through, report, waited_for_report, handed, ..self };
+        };
         Self {
             text: Some((format!("{earlier}\n\n{text}"), *submitted || *submits)),
             topic: next.topic.or(self.topic),
@@ -303,6 +341,8 @@ impl Said {
             held: self.held.min(next.held),
             hops: self.hops.max(next.hops),
             report,
+            waited_for_report,
+            handed,
         }
     }
 }
@@ -358,9 +398,9 @@ pub fn look_again(hub: &Hub) {
     }
 }
 
-/// Conversation `talk` may have settled: each side's conclusion goes home, and the exchange ends. `read`: how far the
-/// sides that wait had read, where no turn's end tells it ([`look_again`]): a message past it may have lost its turn
-/// to a host restart, so the exchange ends before it and the next one shows it.
+/// Conversation `talk` may have settled: each side's conclusion goes home, and the exchange ends, unless its thread
+/// works on. `read`: how far the sides that wait had read, where no turn's end tells it ([`look_again`]): a message
+/// past it may have lost its turn to a host restart, so the exchange ends before it and the next one shows it.
 fn settle(hub: &Hub, talk: &BotConfig, read: Option<i64>) {
     let group = &talk.id;
     // Both conclusions cover the same snapshot, even if handing one home starts more work immediately.
@@ -368,14 +408,39 @@ fn settle(hub: &Hub, talk: &BotConfig, read: Option<i64>) {
     if hub.groups.more_to_say(group) || !settled(hub, talk) {
         return;
     }
+    // Ahead of the report of a thread that works on, only what the bot's chat submitted: the thread has its answers.
+    let ahead = !any_waiting(hub, talk, |said, _| said.report) && thread_works(hub, talk);
+    let members: Vec<String> = talk.members.iter().filter(|m| !ahead || !is_thread(hub, m)).cloned().collect();
+    let delivery = if ahead { Delivery::Ahead } else { Delivery::Home };
     let guard = hub.unsettled.locked();
     if hub.store.last_seq(group) == newest {
-        hand_over(hub, guard, talk, &talk.members, read.unwrap_or(newest), Delivery::Home);
+        hand_over(hub, guard, talk, &members, read.unwrap_or(newest), delivery);
     }
 }
 
-/// What `members`' sides of `talk` have waiting goes to their homes, and ends the exchange at `newest`. `guard`: the
-/// hold on what waits, let go before a home is woken, which may take a box's lock.
+/// Whether what one of `talk`'s sides has waiting, with whose it is, is as `is` says.
+fn any_waiting(hub: &Hub, talk: &BotConfig, is: impl Fn(&Said, &str) -> bool) -> bool {
+    talk.members.iter().any(|member| kept_said(hub, &chats::id(&talk.id, member)).is_some_and(|said| is(&said, member)))
+}
+
+/// Whether the thread of `talk`, a bot's conversation with its own thread, keeps it open by its work
+/// (`work::holds_conclusion`). A thread that only talked to another bot or thread is done with it once answered.
+fn thread_works(hub: &Hub, talk: &BotConfig) -> bool {
+    conversation::own_work(hub, talk)
+        && talk.members.iter().any(|member| {
+            hub.store.bot(member).ok().flatten().is_some_and(|row| {
+                row.config.in_box() && work::holds_conclusion(&hub.store, &row.config, turn_runs(hub, member))
+            })
+        })
+}
+
+fn turn_runs(hub: &Hub, id: &str) -> bool {
+    let runtime = hub.runtime(id);
+    runtime.turn_runs() && !runtime.turn_ended()
+}
+
+/// What `members`' sides of `talk` have waiting goes to their homes, and ends the exchange at `newest` (not `Ahead`).
+/// `guard`: the hold on what waits, let go before a home is woken, which may take a box's lock.
 fn hand_over(
     hub: &Hub,
     guard: MutexGuard<'_, ()>,
@@ -398,8 +463,15 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, newest: i64, delivery: Deliv
     let side = chats::id(group, bot);
     let Some(said) = kept_said(hub, &side) else { return false };
     let Some((text, written)) = &said.text else {
-        match hub.store.save_conclusion(&settled_key(&side), newest, &boundary_key(group), &[], &[], &[]) {
-            Ok(Some(_)) if !said.report => lost(hub, talk, Lost::NothingSaid),
+        let boundary = boundary_key(group);
+        // The entry it was handed on at may still be the newest, which `save_conclusion` settles once.
+        if said.handed
+            && let Err(error) = hub.store.kv_advance(&boundary, newest)
+        {
+            tracing::warn!(error = format!("{error:#}"), "couldn't end a conversation's exchange");
+        }
+        match hub.store.save_conclusion(&settled_key(&side), newest, Some(&boundary), &[], &[], &[]) {
+            Ok(Some(_)) if !said.report && !said.handed => lost(hub, talk, Lost::NothingSaid),
             Ok(_) => {}
             Err(error) => {
                 tracing::warn!(error = format!("{error:#}"), "couldn't advance conversation");
@@ -442,7 +514,7 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, newest: i64, delivery: Deliv
     let properties = json!({
         "kind": conversation::kind(hub, talk), "level": conclusion.level.word(), "rounds": chats::round(&hub.store, &side),
         "conclusion": if *written { "written" } else { "original" }, "topic": conclusion.topic.is_some(),
-        "submissions": said.submissions,
+        "submissions": said.submissions, "waited_for_report": said.waited_for_report,
     });
     analytics::capture(hub, Event::ConversationSettled, properties.as_object().cloned().unwrap_or_default());
     true
@@ -519,25 +591,16 @@ fn lost(hub: &Hub, talk: &BotConfig, why: Lost) {
 /// Neither side has a request, card, running turn or work that can continue this exchange.
 fn settled(hub: &Hub, talk: &BotConfig) -> bool {
     let open = |member: &str| hub.team.open_for(member).into_iter().any(|r| r.conversation == talk.id);
-    let runs = |id: &str| {
-        let runtime = hub.runtime(id);
-        runtime.turn_runs() && !runtime.turn_ended()
-    };
     // A bot's own thread is its side itself: their conversation is that thread's task, which moves on while it works,
-    // whatever it asked meanwhile. A thread that only talked to another bot or thread is done with it once answered.
-    let own_work = conversation::own_work(hub, talk);
-    let report = own_work
-        && talk.members.iter().any(|m| kept_said(hub, &chats::id(&talk.id, m)).is_some_and(|said| said.report));
-    let thread_works = |member: &str| {
-        own_work
-            && hub.store.bot(member).ok().flatten().is_some_and(|row| {
-                row.config.in_box() && work::holds_conclusion(&hub.store, &row.config, runs(member), report)
-            })
-    };
+    // whatever it asked meanwhile. A report in hand goes home all the same, as it ends what the thread was handed, and
+    // so does what the bot's side submitted for its chat: the report can be hours away.
+    let ready = any_waiting(hub, talk, |said, side| said.report || said.submitted() && !is_thread(hub, side));
     hub.store.waiting_cards(&talk.id).is_ok_and(|cards| cards.is_empty())
-        && talk.members.iter().all(|m| {
-            !open(m) && !thread_works(m) && !runs(&chats::id(&talk.id, m)) && !conversation::busy(hub, m, &talk.id)
-        })
+        && (ready || !thread_works(hub, talk))
+        && talk
+            .members
+            .iter()
+            .all(|m| !open(m) && !turn_runs(hub, &chats::id(&talk.id, m)) && !conversation::busy(hub, m, &talk.id))
 }
 
 /// How `talk` names its side other than `bot`, to `bot`: a sibling thread as `bot` may see it (`work::peer`).
@@ -1193,10 +1256,10 @@ mod tests {
         assert_eq!(settled[0]["properties"]["submissions"], 2, "{settled:?}");
     }
 
-    /// A thread is stopped before the report that would have taken along what its bot's side submitted: that comes home by
-    /// itself. While its report is on its way it waits for it.
+    /// What a bot's side submitted about its working thread comes home by itself, also when the host stopped before it was
+    /// read, and neither the thread's report nor its stop brings it again. Their exchange ends with the thread's work.
     #[tokio::test]
-    async fn what_waited_for_a_threads_report_comes_home_without_one() {
+    async fn what_a_side_submitted_comes_home_while_its_thread_works_and_never_again() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
         let thread = BotConfig { thread_of: Some("a".into()), ..bot("b", "Bo", "/tmp") };
@@ -1213,8 +1276,13 @@ mod tests {
         task("working", Value::Null);
         hub.add_entry(&Lane::main(&talk.id), EntryKind::User, 1, &json!({"text": "which branch?"}));
         turn_ended(&hub, "a", &talk.id, &submits(Some("told it to use dev")));
+        let taken = take(&hub, "a").expect("while the thread works");
+        assert!(taken.prompt.contains("told it to use dev"), "{}", taken.prompt);
         restore(&hub);
-        assert!(take(&hub, "a").is_none(), "its report takes it along");
+        assert_eq!(take(&hub, "a").expect("kept until read").keys, taken.keys);
+        read(&hub, "a", &taken.keys);
+        let ended = || next_exchange(&hub.store, &talk.id, &chats::id(&talk.id, "a")).expect("read").is_some();
+        assert!(!ended(), "the thread works on, so its next question finds the same session");
         let report = work::Report {
             task: "task".into(),
             title: "Check".into(),
@@ -1226,12 +1294,42 @@ mod tests {
             stayed_done: false,
         };
         task("done", json!(report));
-        assert!(take(&hub, "a").is_none(), "the report is on its way");
+        assert!(take(&hub, "a").is_none(), "its report doesn't bring it again");
+        assert!(!ended(), "the report's turn is that session's too");
         task("stopped", Value::Null);
-        let taken = take(&hub, "a").expect("by itself");
-        assert!(taken.prompt.contains("told it to use dev"), "{}", taken.prompt);
-        restore(&hub);
-        assert_eq!(take(&hub, "a").expect("kept until read").keys, taken.keys, "once");
+        assert!(take(&hub, "a").is_none(), "nor does its stop");
+        assert!(ended(), "the work is over: what comes next starts from the chat as it is then");
+        let lost = hub.analytics.take_events().iter().any(|e| e["event"] == "conclusion_lost");
+        assert!(!lost, "its side did submit");
+    }
+
+    /// `conversation_settled` tells what came home only with the thread's report from what didn't wait for it.
+    #[tokio::test]
+    async fn only_what_came_home_with_the_report_says_it_waited_for_it() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let thread = BotConfig { thread_of: Some("a".into()), ..bot("b", "Bo", "/tmp") };
+        for cfg in [&bot("a", "Ada", "/tmp"), &thread] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let talk = conversation::handed(&hub, "a", "b", "task").expect("made");
+        let tasks = json!([{"id": "task", "title": "Check", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 0, "thread": "b"}]);
+        hub.store.kv_set("work.a", &tasks.to_string()).expect("saved");
+        let ends = |ended: &Ended<'_>| {
+            hub.add_entry(&Lane::main(&talk.id), EntryKind::User, 1, &json!({"text": "hi"}));
+            turn_ended(&hub, "a", &talk.id, ended);
+        };
+        let report = Ended { said: Some("done"), report: true, ..submits(None) };
+        ends(&submits(Some("told it to use dev")));
+        // The report is there before this turn ends.
+        ends(&Ended { waiting: &["report"], ..submits(Some("told it to use 2.0")) });
+        ends(&report);
+        ends(&report);
+        let events = hub.analytics.take_events();
+        let settled = events.iter().filter(|e| e["event"] == "conversation_settled");
+        let waited: Vec<_> = settled.map(|e| &e["properties"]["waited_for_report"]).collect();
+        assert_eq!(waited, [false, true, false]);
     }
 
     /// The host stopped before a conversation settled, and a message that came last never had its turn: what was

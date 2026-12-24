@@ -25,7 +25,7 @@ class PairingQr(private val scheme: String) {
                 val value = result.text
                 if (!value.startsWith("$scheme://pair?")) return null
                 try { Pairing.parse(value, scheme); return PairingScan.Found(value) }
-                catch (failure: IllegalArgumentException) { return PairingScan.Invalid(failure.message ?: "Show a fresh Codync pairing code on your computer.") }
+                catch (failure: IllegalArgumentException) { return PairingScan.Invalid(failure.message ?: "This pairing code is damaged. Show a new one on your computer.") }
             } catch (_: ReaderException) { }
             finally { reader.reset() }
         }

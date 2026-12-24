@@ -10,7 +10,7 @@ Every `.codyncSheet` puts its content in a `NavigationStack` of its own (`SheetS
 
 The conversation keeps the native glass buttons over the chat with a soft top scroll-edge effect, so messages blur out under the header instead of running sharp behind it.
 
-iPhone conversation scrolling leaves dragging, deceleration, and bottom rubber-band return to UIKit. Passive bottom-following must not move the offset during those gestures, and returning from bottom overscroll does not count as reading history or show Jump to latest. Desktop keeps browser scrolling; the terminal uses line-based scrolling, so neither shares this UIKit-specific behavior.
+iPhone conversation scrolling leaves dragging, deceleration, and bottom rubber-band return to UIKit. Passive bottom-following must not move the offset during those gestures, and returning from bottom overscroll does not count as reading history or show Jump to latest. On both phones an assistive technology (VoiceOver, TalkBack) scrolling away from the newest message, with no finger on the list, stops following as a drag does. Desktop keeps browser scrolling; the terminal uses line-based scrolling, so neither shares this UIKit-specific behavior.
 
 What the reader opens in a row (a conclusion shown in place, **Show more**) is read from its start: at the end of the chat, the list follows it down only until the row's start is at the top, then stops following; closed again, a list back at its end follows as before. The row tells its list right before it opens or closes: `rowWillToggle` (iPhone), `LocalRowWillToggle` (Android), `data-toggles-row` (desktop). The terminal shows a picked row taller than the chat from its start.
 
@@ -148,10 +148,11 @@ behaves as a system one all the same:
   the system's own dictionary, as Electron documents it, so `e2e/text-menu.spec.ts` adds one only on Linux and in CI: don't
   run it with `CI` set on a Mac or PC that someone uses.
 
-It shows no suggestions where there is no red line. On macOS the system's spelling checker marks the words. On Linux and
-Windows Electron downloads a dictionary for that: by its documentation the one for the system's language, or US English when
-there is none (the app sets no language; unverified on either). A field that sets `spellCheck={false}`, such as a dialog's,
-a search box's or a key's, is never marked.
+It shows no suggestions where there is no red line. On macOS and Windows the system's spelling checker marks the words
+(Windows measured in US English). On Linux Electron downloads a dictionary, by its documentation for the system's language,
+else US English (the app sets none). Chromium tries once per run, so `main/spelling.ts` retries a failed download (30 s,
+doubling to 30 min): marks can come that late. A field with `spellCheck={false}`, such as a dialog's, a search box's or a
+key's, is never marked.
 
 The menu doesn't open in a terminal, whose field only takes its keys, on the remote screen, in embedded pages (the Browser
 tab's, artifacts), in the notch island, or in a menu's own search field. The phones have the system's text menu, and the

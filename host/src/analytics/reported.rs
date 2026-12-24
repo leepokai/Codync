@@ -306,6 +306,9 @@ pub enum Reported {
         used_in: SpeechUse,
         #[serde(skip_serializing_if = "Option::is_none")]
         engine: Option<SpeechEngine>,
+        /// The recognizer never gave the last words of something said in it; left out when it gave them all.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        last_words_missing: bool,
         outcome: SpeechOutcome,
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<SpeechFailure>,
@@ -351,6 +354,11 @@ pub enum Reported {
     TextMenuUsed {
         action: TextMenuAction,
         outcome: TextMenuOutcome,
+    },
+    /// The desktop's spelling dictionary (Linux) couldn't be downloaded, or came on a later try. Before 2.65.0 there was
+    /// no later try until the app was opened again.
+    SpellingDictionaryDownload {
+        outcome: SpellingDictionaryOutcome,
     },
     /// The message box over an artifact opened out of its button on the desktop, or folded back into it.
     ArtifactBoxToggled {
@@ -955,6 +963,16 @@ pub enum PlanTabOutcome {
 pub enum CopiedPart {
     Selection,
     Whole,
+    #[serde(other)]
+    Other,
+}
+
+/// How a spelling dictionary's download went (`Reported::SpellingDictionaryDownload`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpellingDictionaryOutcome {
+    Failed,
+    Recovered,
     #[serde(other)]
     Other,
 }
@@ -1620,6 +1638,10 @@ mod tests {
                 Event::OnDeviceSpeech,
             ),
             (
+                json!({"event": "on_device_speech", "app": "desktop", "use": "call", "engine": "speech_recognizer", "last_words_missing": true, "outcome": "done"}),
+                Event::OnDeviceSpeech,
+            ),
+            (
                 json!({"event": "on_device_speech", "app": "desktop", "use": "dictation", "outcome": "failed", "error": "microphone_access"}),
                 Event::OnDeviceSpeech,
             ),
@@ -1741,6 +1763,10 @@ mod tests {
             (
                 json!({"event": "text_menu_used", "app": "desktop", "action": "select_all", "outcome": "failed"}),
                 Event::TextMenuUsed,
+            ),
+            (
+                json!({"event": "spelling_dictionary_download", "app": "desktop", "outcome": "recovered"}),
+                Event::SpellingDictionaryDownload,
             ),
             (
                 json!({"event": "artifact_box_toggled", "app": "desktop", "open": true, "by": "voice_key", "draft": false}),

@@ -67,7 +67,7 @@ struct WidgetGalleryView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(notificationsAllowed == true)
-                        .accessibilityHint("Know when a bot is done or needs you.")
+                        .accessibilityHint(L10n.tr("Know when a bot is done or needs you."))
                     }
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l))
                     if widgetCheckFailed {
@@ -166,9 +166,17 @@ struct WidgetGalleryView: View {
 
     private static let kinds: [(id: String, label: String)] = [("usage", "Provider usage"), ("bots", "Bots"), ("team", "Team")]
 
+    private var sizeName: String {
+        switch size {
+        case "small": "Small widget"
+        case "large": "Large widget"
+        default: "Medium widget"
+        }
+    }
+
     private var previewDescription: some View {
         VStack(alignment: .leading, spacing: Space.s6) {
-            Text(L10n.tr(kind == "team" ? "Small widget" : "\(size.capitalized) widget")).font(.subheadline.weight(.medium))
+            Text(L10n.tr(kind == "team" ? "Small widget" : sizeName)).font(.subheadline.weight(.medium))
             Text(L10n.tr(kind == "usage" ? "Small shows the tightest limit. Medium shows two windows. Large adds a summary and up to four limits."
                  : kind == "team" ? "Four bots as characters with a dot for each one at work. Touch and hold the widget, then Edit Widget to choose who sits in each spot; empty spots show the bots that need you first."
                  : "See who needs you and who's still working. Large shows up to six bots."))
@@ -190,7 +198,7 @@ struct WidgetGalleryView: View {
         .padding(Space.s14)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.xl))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(size.capitalized) widget preview")
+        .accessibilityLabel(L10n.fill(L10n.tr("{title} preview"), ["title": L10n.tr(sizeName)]))
     }
 
     private func sectionLabel(_ title: String) -> some View {

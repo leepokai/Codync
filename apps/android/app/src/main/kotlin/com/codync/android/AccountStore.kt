@@ -57,6 +57,7 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
             launch {
                 try { NativeAccounts.signInForDevelopment(getApplication()) }
                 catch (cancelled: CancellationException) { throw cancelled }
+                // interface-text-ok: only a sandbox's emulator signs in to a test account
                 catch (error: Exception) { mutableState.update { it.copy(error = "Couldn't sign in to the test account: ${error.message}") } }
             }
             NativeAccounts.observe(viewModelScope) { account ->

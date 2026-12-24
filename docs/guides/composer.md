@@ -189,7 +189,8 @@ the first takes the space, the second the whole command, out of the box and its 
 
 `ComposerRowTests.swift` on the iPhone and `ComposerRowTest.kt` on Android (instrumented) lay out the real box and change
 its button from Stop to Call, Send and back: the microphone and its engine menu must not move, and an artifact's box must
-keep no room for Call.
+keep no room for Call. Android's also taps the capsule's end, over a layer that takes taps as the chat behind the box
+does, and the menu must open.
 
 For a host-free visual check using the actual Electron renderer components:
 

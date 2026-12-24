@@ -72,10 +72,11 @@ struct Composer: View {
         return !isEmpty && (model.connection == .online || ((model.canQueue || model.holdsOnPhone) && files.isEmpty))
     }
 
+    /// A bot's or a group's own chat, the only one with calls: not a thread's box, a new thread's or an artifact's.
+    private var isChat: Bool { thread == nil && start == nil && artifact == nil }
+
     /// A bot's own chat (not a group's, a thread's or an artifact's) on a computer that opens plan threads.
-    private var opensPlans: Bool {
-        thread == nil && start == nil && artifact == nil && bot?.isGroup == false && model.startsPlans
-    }
+    private var opensPlans: Bool { isChat && bot?.isGroup == false && model.startsPlans }
 
     /// A thread takes files only where its host says so (`talkFiles`).
     private var canAttach: Bool {
@@ -166,6 +167,8 @@ struct Composer: View {
     }
 
     private var buttonSize: CGFloat { 34 }
+    /// How wide the call button is; the others are circles.
+    private var callWidth: CGFloat { buttonSize * 1.35 }
 
     private var field: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -252,7 +255,7 @@ struct Composer: View {
                 .font(.system(size: size, weight: .bold))
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(ink)
-                .frame(width: state == .call ? buttonSize * 1.35 : buttonSize, height: buttonSize)
+                .frame(width: state == .call ? callWidth : buttonSize, height: buttonSize)
                 .background(fill, in: Capsule())
                 .contentShape(Capsule())
         }
@@ -337,6 +340,8 @@ struct Composer: View {
                     Spinner().frame(width: buttonSize, height: buttonSize)
                 } else {
                     trailingButton
+                        // Whichever shows, the call button's room is kept, so what lies beside it never moves under a finger.
+                        .frame(minWidth: isChat ? callWidth : nil, alignment: .trailing)
                         .layoutPriority(1)
                         .animation(Motion.layout, value: isEmpty)
                 }
@@ -365,7 +370,7 @@ struct Composer: View {
         // A queued message brought back here: its quote returns, and the box's outline flashes once.
         .onChange(of: model.lastRecall) { _, recall in
             guard let recall, recall.draftKey == draftKey else { return }
-            if let reply = recall.reply, thread == nil, start == nil, artifact == nil { replyingTo = reply }
+            if let reply = recall.reply, isChat { replyingTo = reply }
             focused = true
             recallFlash += 1
         }

@@ -236,11 +236,13 @@ pub fn resting(store: &Store, cfg: &BotConfig, now: i64) -> Vec<Value> {
     out
 }
 
-/// `cfg`'s chain, with Thread settings on its threads' too, and with an agent picked for dreaming its own.
+/// `cfg`'s chain, with Thread settings on its threads' too, and with an agent picked for dreaming its own (for its
+/// logins: a gateway changes only the models it runs).
 fn chains(cfg: &BotConfig) -> impl Iterator<Item = Cow<'_, BotConfig>> {
+    let dreaming = || jobs::Jobs::dreaming(cfg, &jobs::Gateways::default()).chain().clone();
     std::iter::once(Cow::Borrowed(cfg))
         .chain(cfg.thread_agent.is_some().then(|| Cow::Owned(threads(cfg))))
-        .chain(cfg.dream_agent.is_some().then(|| Cow::Owned(jobs::Jobs::dreaming(cfg).chain().clone())))
+        .chain(cfg.dream_agent.is_some().then(|| Cow::Owned(dreaming())))
 }
 
 /// Whether a login `is` picks out is a step of one of `cfg`'s chains.

@@ -5,11 +5,38 @@
 
 use super::failed::Failing;
 use super::{Reason, network, reason};
-use crate::chat::oneshot::{JobEnded, JobModel};
+use crate::chat::oneshot::{JobEnded, JobModel, to_gateway};
 use crate::hub::Hub;
 use crate::store::{BotConfig, DreamModelRule, Store, now_ms};
 use anyhow::Result;
 use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
+
+/// The logins of a bot's chain where Claude's requests go to a gateway, which may serve no cheapest model (#772): a job
+/// runs on the bot's model there, so that model's limits and rests are the job's.
+#[derive(Default)]
+pub struct Gateways(HashSet<String>);
+
+impl Gateways {
+    /// As each job finds it when it starts (`oneshot::to_gateway`). A login that can't be read counts as none: its job
+    /// fails on the same error and says so.
+    pub async fn of(hub: &Arc<Hub>, cfg: &BotConfig) -> Self {
+        let mut behind = HashSet::new();
+        for step in (0..super::steps(cfg)).map(|s| super::effective(cfg, s)) {
+            match to_gateway(hub, &step).await {
+                Ok(true) => {
+                    behind.insert(super::login::of(&step));
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    let error = format!("{error:#}");
+                    tracing::info!(bot = %cfg.id, error, "can't tell whether Claude has a gateway");
+                }
+            }
+        }
+        Self(behind)
+    }
+}
 
 /// One agent a job can run on: the bot as it runs there, and on which model.
 #[derive(Clone)]
@@ -127,33 +154,32 @@ impl Move {
 
 impl Jobs {
     /// Naming a bot: the bot's own chain, each agent on its cheapest model.
-    pub fn naming(cfg: &BotConfig) -> Self {
-        Self::cheapest(cfg, Work::Name)
+    pub fn naming(cfg: &BotConfig, gateways: &Gateways) -> Self {
+        Self::cheapest(cfg, gateways, Work::Name)
     }
 
     /// Titling a call: the same agents and models.
-    pub fn titling(cfg: &BotConfig) -> Self {
-        Self::cheapest(cfg, Work::Title)
+    pub fn titling(cfg: &BotConfig, gateways: &Gateways) -> Self {
+        Self::cheapest(cfg, gateways, Work::Title)
     }
 
     /// The user's side question (`chat::side`): the same agents and models.
-    pub fn side(cfg: &BotConfig) -> Self {
-        Self::cheapest(cfg, Work::Side)
+    pub fn side(cfg: &BotConfig, gateways: &Gateways) -> Self {
+        Self::cheapest(cfg, gateways, Work::Side)
     }
 
-    fn cheapest(cfg: &BotConfig, work: Work) -> Self {
-        let step = |s| Step { cfg: super::effective(cfg, s), model: JobModel::Cheapest };
-        Self::new((0..super::steps(cfg)).map(step), work)
+    fn cheapest(cfg: &BotConfig, gateways: &Gateways, work: Work) -> Self {
+        Self::new((0..super::steps(cfg)).map(|s| Step::cheapest(super::effective(cfg, s), gateways)), work)
     }
 
     /// Dreaming's: the agent the user picked for it first (`dream_agent`, on its login and model, without Fast mode),
     /// then the bot's chain, each agent on the model `dream_model_rule` picks for it.
-    pub fn dreaming(cfg: &BotConfig) -> Self {
+    pub fn dreaming(cfg: &BotConfig, gateways: &Gateways) -> Self {
         let picked = cfg
             .dream_agent
             .as_ref()
             .map(|agent| Step { cfg: BotConfig { fast_mode: false, ..super::on(cfg, agent) }, model: JobModel::AsSet });
-        let own = (0..super::steps(cfg)).map(|s| dreams(super::effective(cfg, s)));
+        let own = (0..super::steps(cfg)).map(|s| dreams(super::effective(cfg, s), gateways));
         Self::new(picked.into_iter().chain(own), Work::Dream)
     }
 
@@ -273,6 +299,12 @@ impl Jobs {
 }
 
 impl Step {
+    /// `cfg`'s agent on its cheapest model, or the bot's behind a gateway.
+    fn cheapest(cfg: BotConfig, gateways: &Gateways) -> Self {
+        let behind = gateways.0.contains(&super::login::of(&cfg));
+        Self { cfg, model: if behind { JobModel::AsSet } else { JobModel::Cheapest } }
+    }
+
     /// `cfg`'s agent on `model` instead of its own, whose options go with it.
     fn on_model(cfg: BotConfig, model: Option<String>) -> Self {
         Self { cfg: BotConfig { model, model_options: BTreeMap::new(), ..cfg }, model: JobModel::AsSet }
@@ -289,12 +321,12 @@ impl Step {
 }
 
 /// Dreaming on `cfg`, a step of the bot's chain: on the model `dream_model_rule` picks for that agent.
-fn dreams(cfg: BotConfig) -> Step {
+fn dreams(cfg: BotConfig, gateways: &Gateways) -> Step {
     let picked = cfg.dream_models.get(codync_agent::backends::agent_id(&cfg.backend)).cloned();
     match (cfg.dream_model_rule, picked) {
         (DreamModelRule::Same, _) => Step { cfg, model: JobModel::AsSet },
         (DreamModelRule::PerAgent, picked @ Some(_)) => Step::on_model(cfg, picked),
-        (DreamModelRule::Cheapest | DreamModelRule::PerAgent, _) => Step { cfg, model: JobModel::Cheapest },
+        (DreamModelRule::Cheapest | DreamModelRule::PerAgent, _) => Step::cheapest(cfg, gateways),
     }
 }
 
@@ -349,24 +381,24 @@ pub(crate) mod tests {
         let fallbacks = json!([{"backend": "codex", "model": "gpt-6"}]);
         let cheapest = bot(&json!({"fallbacks": fallbacks}));
         assert_eq!(
-            runs(&Jobs::dreaming(&cheapest)),
+            runs(&Jobs::dreaming(&cheapest, &Gateways::default())),
             [("claude", Some("opus"), Cheapest), ("codex", Some("gpt-6"), Cheapest)]
         );
         let same = bot(&json!({"fallbacks": fallbacks, "dreamModelRule": "same", "modelOptions": {"effort": "high"}}));
-        let jobs = Jobs::dreaming(&same);
+        let jobs = Jobs::dreaming(&same, &Gateways::default());
         assert_eq!(runs(&jobs), [("claude", Some("opus"), AsSet), ("codex", Some("gpt-6"), AsSet)]);
         assert_eq!(jobs.steps[0].cfg.model_options.len(), 1, "with the bot's own options");
         let rule =
             json!({"fallbacks": fallbacks, "dreamModelRule": "perAgent", "dreamModels": {"codex": "gpt-6-luna"}});
         assert_eq!(
-            runs(&Jobs::dreaming(&bot(&rule))),
+            runs(&Jobs::dreaming(&bot(&rule), &Gateways::default())),
             [("claude", Some("opus"), Cheapest), ("codex", Some("gpt-6-luna"), AsSet)],
             "none picked for Claude: its cheapest; Codex's own pick"
         );
         let mut picked = rule;
         picked["dreamAgent"] = json!({"backend": "gemini", "model": "flash"});
         picked["fastMode"] = true.into();
-        let jobs = Jobs::dreaming(&bot(&picked));
+        let jobs = Jobs::dreaming(&bot(&picked), &Gateways::default());
         assert_eq!(
             runs(&jobs),
             [
@@ -381,14 +413,42 @@ pub(crate) mod tests {
     #[test]
     fn two_models_of_one_login_are_one_step_of_a_job_on_its_cheapest() {
         let cfg = bot(&json!({"fallbacks": [{"backend": "claude", "model": "sonnet"}, {"backend": "codex"}]}));
-        assert_eq!(runs(&Jobs::naming(&cfg)).len(), 2, "Haiku once, then Codex");
+        assert_eq!(runs(&Jobs::naming(&cfg, &Gateways::default())).len(), 2, "Haiku once, then Codex");
+    }
+
+    /// Behind a gateway a job runs on the bot's model (#772), so that model's own week holds dreaming back under the
+    /// brake, and the bot's next model there is a step of its own.
+    #[tokio::test]
+    async fn a_job_behind_a_gateway_counts_as_the_bots_model_it_runs_on() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let login = std::env::temp_dir().join(format!("codync-gateway-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&login).expect("the login's folder");
+        let set = |settings: &serde_json::Value| {
+            std::fs::write(login.join("settings.json"), settings.to_string()).expect("its settings");
+        };
+        let folder = json!({"CLAUDE_CONFIG_DIR": login}).to_string();
+        crate::market::vault::write(&hub.store, "agent-env:claude", &folder).expect("saved for Claude Code");
+        let week = json!({"seven_day": {"utilization": 0.2}, "seven_day_opus": {"utilization": 0.8}});
+        crate::usage::ingest_claude_rate_limit(&hub, None, &json!({"status": "allowed", "unifiedWindows": week}));
+        let cfg = bot(&json!({"limits": {"backgroundNearLimit": {"on": true, "at": 75}}}));
+
+        set(&json!({}));
+        let (_, model) = Jobs::dreaming(&cfg, &Gateways::of(&hub, &cfg).await).ready(&hub).expect("Haiku has room");
+        assert_eq!(model, JobModel::Cheapest);
+        set(&json!({"env": {"ANTHROPIC_BASE_URL": "http://gw"}}));
+        let gateways = Gateways::of(&hub, &cfg).await;
+        assert_eq!(Jobs::dreaming(&cfg, &gateways).ready(&hub).map(|_| ()), Err(Waits::NearLimit), "Opus hasn't");
+        let two = Jobs::naming(&bot(&json!({"fallbacks": [{"backend": "claude", "model": "sonnet"}]})), &gateways);
+        let models: Vec<_> = runs(&two).into_iter().map(|(_, model, _)| model).collect();
+        assert_eq!(models, [Some("opus"), Some("sonnet")], "one after the other, as the bot's own turn");
+        std::fs::remove_dir_all(login).ok();
     }
 
     #[test]
     fn a_job_starts_on_the_first_agent_that_isnt_resting_and_waits_only_when_all_are() {
         let hub = crate::chat::calls::context::tests::hub();
         let cfg = bot(&json!({"fallbacks": [{"backend": "codex"}], "dreamModelRule": "same"}));
-        let jobs = Jobs::dreaming(&cfg);
+        let jobs = Jobs::dreaming(&cfg, &Gateways::default());
         let ready = || jobs.ready(&hub).map(|(cfg, _)| (cfg.backend, cfg.model));
         let (now, soon) = (now_ms(), Some(now_ms() + 3_600_000));
         assert_eq!(ready(), Ok(("claude".into(), Some("opus".into()))));
@@ -400,7 +460,8 @@ pub(crate) mod tests {
         assert_eq!(ready(), Ok(("codex".into(), None)));
         rest::record(&hub.store, "codex", Reason::UsageLimit, now, Some(now + 60_000));
         assert_eq!(ready(), Err(Waits::Rest));
-        let (on, _) = Jobs::side(&cfg).ready(&hub).expect("the user's own question goes out all the same");
+        let side = Jobs::side(&cfg, &Gateways::default());
+        let (on, _) = side.ready(&hub).expect("the user's own question goes out all the same");
         assert_eq!(on.backend, "codex", "to the one that recovers first");
     }
 
@@ -410,7 +471,7 @@ pub(crate) mod tests {
         let hub = crate::chat::calls::context::tests::hub();
         let (cfg, [own, next]) = limited("job-rests", "Done.");
         for _ in 0..2 {
-            let jobs = Jobs::naming(&cfg);
+            let jobs = Jobs::naming(&cfg, &Gateways::default());
             let answer = crate::chat::oneshot::one_shot(&hub, &jobs, "Name it.", "hello").await.expect("answered");
             assert_eq!((answer.text.as_str(), answer.on.backend.as_str()), ("Done.", "codex"));
             let (reason, _) = answer.left.and_then(|left| left.stopped).expect("it says why it left the first");
@@ -426,7 +487,7 @@ pub(crate) mod tests {
         let (cfg, [own, next]) = limited("job-fails", "Done.");
         let busy = json!({"code": -32603, "message": "Internal error: 429", "data": {"errorKind": "rate_limit"}});
         std::fs::write(background().join(format!("{own}.error.json")), busy.to_string()).expect("write its error");
-        let jobs = Jobs::naming(&cfg);
+        let jobs = Jobs::naming(&cfg, &Gateways::default());
         let answer = crate::chat::oneshot::one_shot(&hub, &jobs, "Name it.", "hello").await.expect("answered");
         assert_eq!(answer.left.and_then(|left| left.stopped), Some((Reason::RateLimited, None)));
         assert_eq!((asked(&own), asked(&next)), (1, 1));
@@ -437,7 +498,7 @@ pub(crate) mod tests {
     async fn a_job_that_moved_on_is_counted_with_who_answered_or_that_none_did() {
         let hub = crate::chat::calls::context::tests::hub();
         let (cfg, [_, next]) = limited("job-counted", "Done.");
-        let jobs = Jobs::naming(&cfg);
+        let jobs = Jobs::naming(&cfg, &Gateways::default());
         crate::chat::oneshot::one_shot(&hub, &jobs, "Name it.", "hello").await.expect("answered");
         std::fs::write(background().join(format!("{next}.limit")), "").expect("write the flag file");
         assert!(crate::chat::oneshot::one_shot(&hub, &jobs, "Name it.", "hello").await.is_err());

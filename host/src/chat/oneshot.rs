@@ -13,6 +13,7 @@ use anyhow::{Context as _, Result, bail};
 use codync_agent::acp::{self, Acp, Incoming};
 use codync_agent::events::{Event, Update};
 use codync_agent::modes::{Modes, Switch};
+use codync_agent::project_mcp::JobSettings;
 use codync_network::Access;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -385,12 +386,7 @@ async fn claude_job(
     job: JobModel,
     side: bool,
 ) -> Result<(Value, bool)> {
-    let (hub, bot) = (hub.clone(), cfg.clone());
-    let settings = tokio::task::spawn_blocking(move || {
-        let home = crate::agent::project_settings::claude_home(&hub.store, &bot);
-        home.map(|home| home.job_settings()).unwrap_or_default()
-    })
-    .await?;
+    let settings = login_settings(hub, cfg).await?;
     let gateway = behind_gateway(&settings.env, launch_env);
     let model = job_model(job, gateway, settings.model, cfg.model.as_deref());
     let mut meta = if side {
@@ -400,6 +396,29 @@ async fn claude_job(
     };
     crate::agent::own_servers::claude_options(&mut meta["claudeCode"]["options"]);
     Ok((meta, gateway))
+}
+
+/// What a job on `cfg`'s Claude login takes from its `settings.json`.
+async fn login_settings(hub: &Arc<Hub>, cfg: &BotConfig) -> Result<JobSettings> {
+    let (hub, bot) = (hub.clone(), cfg.clone());
+    let read = move || {
+        let home = crate::agent::project_settings::claude_home(&hub.store, &bot);
+        home.map(|home| home.job_settings()).unwrap_or_default()
+    };
+    Ok(tokio::task::spawn_blocking(read).await?)
+}
+
+/// Whether a job on `cfg`'s agent will go to a gateway ([`behind_gateway`]), and so run on the bot's model: known before
+/// it starts, for what holds that model back (`fallback::jobs::Gateways`).
+pub async fn to_gateway(hub: &Arc<Hub>, cfg: &BotConfig) -> Result<bool> {
+    if codync_agent::backends::agent_id(&cfg.backend) != "claude" {
+        return Ok(false);
+    }
+    let login = cfg.login_profile.as_deref();
+    crate::agent::auth::open_vault(hub, &cfg.backend, login).await?;
+    // Its grants end here: the job takes its own.
+    let (env, _) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, login)?;
+    Ok(behind_gateway(&login_settings(hub, cfg).await?.env, &env))
 }
 
 /// Whether Claude's requests go to a gateway, which may serve no cheapest model (#772): the login's settings or the launch

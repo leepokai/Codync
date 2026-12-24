@@ -14,7 +14,7 @@
 pub mod cards;
 
 use crate::agent::bot::NoticeStyle;
-use crate::agent::fallback::jobs::{Answer, Jobs, Left, Unfit};
+use crate::agent::fallback::jobs::{Answer, Gateways, Jobs, Left, Unfit};
 use crate::agent::fallback::{self, Reason};
 use crate::analytics::{SideEnd, SideUnavailable};
 use crate::hub::Hub;
@@ -175,7 +175,7 @@ fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
     crate::analytics::side_asked(&hub, &cfg.backend);
     tokio::spawn(async move {
         let started = std::time::Instant::now();
-        let jobs = Jobs::side(&cfg);
+        let jobs = Jobs::side(&cfg, &Gateways::of(&hub, &cfg).await);
         let held = |on: &BotConfig| profile(&hub.store, on).map_err(|(text, _)| Unfit(text).into());
         let answer = ask(&hub, &jobs, held, &question, quote.as_deref()).await;
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);

@@ -4,7 +4,7 @@
 //! name, at the end of a turn. The user renaming it, or asking the bot to rename itself
 //! (`profile`), ends this. The description stays the user's: it holds standing instructions.
 
-use crate::agent::fallback::jobs::Jobs;
+use crate::agent::fallback::jobs::{Gateways, Jobs};
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
 use crate::store::Store;
@@ -48,7 +48,8 @@ pub async fn observe(hub: &Arc<Hub>, bot_id: &str, turn: Turn) -> Result<()> {
     if turns.len() < NAME_AFTER {
         return Ok(());
     }
-    let raw = crate::chat::oneshot::one_shot(hub, &Jobs::naming(&cfg), SYSTEM_PROMPT, &user_prompt(&turns)).await?;
+    let jobs = Jobs::naming(&cfg, &Gateways::of(hub, &cfg).await);
+    let raw = crate::chat::oneshot::one_shot(hub, &jobs, SYSTEM_PROMPT, &user_prompt(&turns)).await?;
     let Some(name) = parse(&raw.text) else {
         tracing::info!(bot = %bot_id, "purpose not clear yet; naming later");
         return Ok(());

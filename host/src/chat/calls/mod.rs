@@ -20,6 +20,7 @@ pub use sweep::sweep_loop;
 
 use crate::LockExt;
 use crate::agent::bot::Cmd;
+use crate::agent::fallback::jobs::{Gateways, Jobs};
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
@@ -380,7 +381,7 @@ async fn title(hub: &Arc<Hub>, cfg: &BotConfig, line: &Entry) -> Result<()> {
     let body = lines.join("\n");
     let raw = {
         let call = Element::new(Tag::CallTranscript).ours("The call, oldest first:").data(&body).to_string();
-        let jobs = crate::agent::fallback::jobs::Jobs::titling(cfg);
+        let jobs = Jobs::titling(cfg, &Gateways::of(hub, cfg).await);
         crate::chat::oneshot::one_shot(hub, &jobs, TITLE_PROMPT, &call).await?.text
     };
     let Some(name) = parse_title(&raw) else { return Ok(()) };

@@ -30,6 +30,8 @@ is offline. What is a job's own:
 - **Codync's own jobs wait** while every agent rests; dreaming also while the others are near their limits, with the
   bot's brake for background work on, read for the agent about to run, not the first in the list.
 - **A side question never waits**: with every agent resting it goes to the one that recovers first, as a message does.
+- **Limits and rests are those of the model it runs on**: Haiku on Claude Code, but behind a gateway, which may serve
+  none, the bot's own (`jobs::Gateways`), so two of its models there are two steps.
 - **No agent is freer than the first.** A background job is refused whatever its agent asks for, keeps no session and
   runs in the bot's sandbox, on each of them. A side question keeps the read-only sandbox, the bot's permission mode and
   the ceiling its chat had when it was asked; an agent that can't be held so is passed over (`Unfit`).

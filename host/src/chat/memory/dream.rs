@@ -1,7 +1,7 @@
 //! Dreaming in the host: when a bot's run starts, what it reads, and running its model on the bot's own harness.
 //! What a run may change is the crate's decision (`codync_mem::dream`).
 
-use crate::agent::fallback::jobs::{Jobs, Waits};
+use crate::agent::fallback::jobs::{Gateways, Jobs, Waits};
 use crate::chat::naming;
 use crate::chat::oneshot::{self, JobModel};
 use crate::hub::Hub;
@@ -280,7 +280,8 @@ fn failed(hub: &Hub, bot: &str, error: &anyhow::Error, failures: u32) {
 
 /// The agent `bot` dreams on first (`Jobs::dreaming`), for analytics.
 fn dreams_on(hub: &Hub, bot: &str) -> String {
-    let backend = hub.store.bot(bot).ok().flatten().map(|b| Jobs::dreaming(&b.config).chain().backend.clone());
+    let first = |cfg: &BotConfig| Jobs::dreaming(cfg, &Gateways::default()).chain().backend.clone();
+    let backend = hub.store.bot(bot).ok().flatten().map(|b| first(&b.config));
     codync_agent::backends::agent_id(&backend.unwrap_or_default()).into()
 }
 
@@ -389,7 +390,7 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         report["outcome"] = "skipped".into();
         return Ok(Ran::Done { more: false });
     };
-    let jobs = Jobs::dreaming(&cfg);
+    let jobs = Jobs::dreaming(&cfg, &Gateways::of(hub, &cfg).await);
     report["rule"] =
         if cfg.dream_agent.is_some() { "fixed".into() } else { serde_json::to_value(cfg.dream_model_rule)? };
     // Every agent it could run on rests, or is near its limit (dreaming never spends the user's last headroom): a run

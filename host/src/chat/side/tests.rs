@@ -409,7 +409,7 @@ fn the_line_above_an_answer_tells_two_models_of_one_agent_apart() {
     let left = Left { from: cfg.clone(), stopped: Some((Reason::ProviderAuth, None)) };
     let line = moved_line(
         &Store::open(Path::new(":memory:")).unwrap(),
-        Jobs::side(&cfg).chain(),
+        Jobs::side(&cfg, &Gateways::default()).chain(),
         &left,
         &fallback::effective(&cfg, 1),
     );

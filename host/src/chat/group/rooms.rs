@@ -170,6 +170,12 @@ impl Rooms {
     pub(in crate::chat) fn set_member_timeout(&self, timeout: Duration) {
         *self.member_timeout.locked() = timeout;
     }
+
+    /// Whether no room turn runs in `group`: the last one ended, or stopped waiting for its member.
+    #[cfg(test)]
+    pub(super) fn idle(&self, group: &str) -> bool {
+        self.rooms.locked().get(group).is_none_or(|room| room.running.is_none())
+    }
 }
 
 #[cfg(test)]

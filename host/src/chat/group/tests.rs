@@ -896,13 +896,7 @@ async fn group_follow_ups_behind_a_long_turn_have_their_turns_after_it() {
     for note in ["BLOCK", "Check the build", "Check the deploy"] {
         hub.routines.due_for_test(hub, "a", Some(&room.group), note);
     }
-    let begun = || {
-        let lines = hub.store.history(&room.group, i64::MAX, 100).unwrap();
-        lines.iter().any(|e| e.data["text"] == "Follow-up · Check the deploy")
-    };
-    room.until(begun, "the room gave up on the first two").await;
-    // On the last too, which hasn't begun either.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    room.until(|| hub.groups.idle(&room.group), "the room gave up on all three").await;
     assert!(room.replies(&main).is_empty(), "a is still at the first");
     std::fs::write(room.dir.join("a").join("release"), "").unwrap();
     room.until(|| room.replies(&main).len() == 3, "all were heard").await;
@@ -919,8 +913,8 @@ async fn a_report_behind_a_long_turn_is_told_after_it_or_at_home_once_the_user_w
     hub.groups.set_member_timeout(Duration::from_millis(50));
     let release = room.dir.join("a").join("release");
     let works = || hub.runtime(&room.thread("a")).status == BotStatus::Working;
-    // More than the room waits.
-    let gives_up = || tokio::time::sleep(Duration::from_millis(300));
+    // Two that wait for the running room turn would share the next one, so each comes once the last was given up on.
+    let gives_up = || room.until(|| hub.groups.idle(&room.group), "the room gave up on it");
     let at_home = || hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap();
 
     hub.routines.due_for_test(hub, "a", Some(&room.group), "BLOCK");

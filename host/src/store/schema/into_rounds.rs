@@ -246,6 +246,8 @@ fn merge(c: &Connection, pages: Vec<Page>) -> Result<(Vec<Page>, Vec<String>)> {
         for other in set {
             main.unsaid = stricter(main.unsaid, other.unsaid);
             for (member, told) in other.told {
+                // A turn that runs on takes over nothing that was kept for its side's session on another page.
+                drop_kept(c, &fork_of(&other.id, &member))?;
                 main.told.entry(member).and_modify(|held| *held = stricter(*held, told)).or_insert(told);
             }
             if bring_files(c, &other.id, &main.id)? {
@@ -1205,6 +1207,25 @@ mod tests {
         let rows = store.history(HELD, i64::MAX, 20).expect("read");
         let levels: Vec<_> = rows.iter().map(|e| (e.id.as_str(), e.data[FIELD].as_str())).collect();
         assert_eq!(levels, [("free", None), ("asks", Some("auto"))], "each held as it was");
+    }
+
+    /// What was kept for a side's session on the other page, such as one parked under another agent, is none of the turn
+    /// that runs on: that session may know more than was said here.
+    #[test]
+    fn a_turn_that_runs_on_takes_over_nothing_of_its_sides_session_on_another_page() {
+        let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
+        let db = db.page(HELD, 2, &["a", "b"], &json!({"floor": "ask"}));
+        let kept = |key: &str, page: &str| key.replace('_', &fork_of(page, "b"));
+        let keys = ["fallback.on._", "fallback.session._.codex", "conversation.fork._", "background.hold._"];
+        db.speaks(PAGE, "b", &json!({"Reply": "elsewhere"}))
+            .keep(&kept("fallback.session._.claude", PAGE), &json!("s"));
+        for key in keys {
+            db.keep(&kept(key, HELD), &json!("held"));
+        }
+        let store = db.opened();
+        let taken: Vec<_> = keys.iter().filter(|key| store.kv_get(&kept(key, PAGE)).is_some()).collect();
+        assert!(taken.is_empty(), "{taken:?}");
+        assert!(store.kv_get(&kept("fallback.session._.claude", PAGE)).is_some(), "its own is there");
     }
 
     /// A side's session, or work it handed out, may repeat what others told it in an earlier turn of the exchange. The

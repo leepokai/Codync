@@ -109,8 +109,9 @@ pub(super) fn drop_kept(c: &Connection, id: &str) -> Result<()> {
     c.execute("DELETE FROM kv WHERE k = ?1", [format!("thread.context.{id}")])?;
     // The versions of its folder its turns started from (`agent::versions::at_key`).
     c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("version.{id}.*")])?;
-    // What held its agent at its last turn (`agent::bot::session`, `tell_held`).
-    c.execute("DELETE FROM kv WHERE k = ?1", [format!("sandbox-held:{id}")])?;
+    // What held its agent at its last turn (`agent::bot::session`, `tell_held`), and what holds the work that left
+    // running (`agent::bot::inflight`).
+    c.execute("DELETE FROM kv WHERE k IN (?1, ?2)", [format!("sandbox-held:{id}"), format!("background.hold.{id}")])?;
     // Its artifacts' details (`chat::artifacts`).
     c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("artifact.{id}.*")])?;
     // Its fork's session (`agent::bot::fork`), and how many turns it took in a room (`chat::group::chats`).

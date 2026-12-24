@@ -1406,12 +1406,13 @@ pub fn forget(hub: &Hub, bot: &str) {
     hub.work.rings.forget(bot);
 }
 
-/// `bot`'s tasks that ended over [`KEEP_MS`] ago leave its box for the archive.
+/// `bot`'s tasks that ended over [`KEEP_MS`] ago leave its box for the archive, once their last report was read.
 fn age(hub: &Hub, bot: &str) {
     let now = now_ms();
     let aged = tasks::change(hub, bot, |tasks| {
         // An open plan stays until the user starts work from it or ends it.
-        let old = |i: &Task| !plan::is_open(i) && i.ended_at.is_some_and(|at| now - at > KEEP_MS);
+        let told = |i: &Task| !plan::is_open(i) && i.unread().next().is_none();
+        let old = |i: &Task| told(i) && i.ended_at.is_some_and(|at| now - at > KEEP_MS);
         if !tasks.iter().any(old) {
             return Ok(());
         }
@@ -1726,12 +1727,15 @@ mod tests {
             json!({"id": id, "title": id, "brief": "x", "status": "done", "order": 0, "createdAt": 0,
                 "endedAt": now - ago * day})
         };
-        let tasks = json!([ended("old", 8), ended("new", 1)]);
+        let mut unread = ended("unread", 9);
+        unread["report"] =
+            json!({"task": "unread", "title": "unread", "outcome": {"Ok": "It builds."}, "hops": 0, "at": 1});
+        let tasks = json!([ended("old", 8), unread, ended("new", 1)]);
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
 
         pick_up(&hub, "b1", &HashSet::new()).expect("picked up");
         let ids = |tasks: Vec<Task>| tasks.into_iter().map(|i| i.id).collect::<Vec<_>>();
-        assert_eq!(ids(tasks::load(&hub.store, "b1")), ["new"]);
+        assert_eq!(ids(tasks::load(&hub.store, "b1")), ["unread", "new"], "its report is read first");
         assert_eq!(ids(archive::recent(&hub.store, "b1", 0, 10)), ["old"]);
     }
 

@@ -317,6 +317,7 @@ impl Hub {
         }
         self.dev_servers.forget_bot(&self.store, id);
         crate::chat::work::forget(self, id);
+        crate::chat::team::conclusion::forget(self, id);
         if had_rows {
             crate::access::api::applied(self);
         } else {

@@ -1309,6 +1309,18 @@ async fn whoever_asked_a_bot_hears_that_it_was_deleted() {
     }
 }
 
+/// A deleted bot's threads go before it does: what one still had to report has no chat left to go to.
+#[tokio::test]
+async fn nothing_waits_for_a_bot_that_was_deleted() {
+    let talk = Talk::new();
+    talk.has_thread("t");
+    let page = conversation::handed(&talk.hub, "a", "t", "task").unwrap().id;
+    talk.works("a", "task", None, Some(Ok("It builds.")));
+    talk.reports("a", &page, "task", None);
+    talk.hub.delete_bot("a").unwrap();
+    assert!(talk.homes_hear().is_empty(), "{:?}", talk.homes_hear());
+}
+
 /// A Stop may overtake a turn on its way to its fork: the round it was part of is gone as it would begin.
 #[tokio::test]
 async fn a_report_whose_turn_a_stop_overtook_comes_home() {

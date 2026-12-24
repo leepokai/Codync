@@ -445,6 +445,15 @@ fn prompt(conclusions: &[Conclusion], home: Home) -> String {
     format!("{}\n\n{note}", lines.join("\n\n"))
 }
 
+/// `home`, a bot or a thread, is deleted: what waits for it goes with it.
+pub fn forget(hub: &Hub, home: &str) {
+    for key in waiting(hub, home) {
+        if let Err(error) = hub.store.kv_delete(&key) {
+            tracing::warn!(home, error = format!("{error:#}"), "couldn't drop what waited for a deleted bot");
+        }
+    }
+}
+
 /// At host start: the conclusions a stopped host never handed home go now.
 pub fn restore(hub: &Hub) {
     let mut homes: Vec<String> =

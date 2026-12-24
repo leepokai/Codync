@@ -285,7 +285,7 @@ composer there says so under the box ("You type at Ask here") with a link to the
 A message in the conversation may itself be held further than the conversation is: its writer's turn had read a third
 party's words under Ask. It keeps that level, and the turn that reads or quotes it, the user's own included, is held to
 it and reads every word. An answer by `replyTo` carries the level of the turn that gave it, a thread's included ([to
-another computer](../architecture/permissions.md#message-levels) only others' words'), and so does the answer to a thread's question (`send_message` to `coordinator`): it goes back as that turn ends, however long the turn took.
+another computer](../architecture/permissions/answers-between-computers.md) only others' words'), and so does the answer to a thread's question (`send_message` to `coordinator`): it goes back as that turn ends, however long the turn took.
 
 ## Conclusions
 

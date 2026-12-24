@@ -427,7 +427,7 @@ async fn an_answer_carries_what_others_had_said_to_who_else_asked_a_bot_of_anoth
 }
 
 /// The helper may be one that names no level with its answers: the desk counts what it asked it itself, before and after
-/// this one, for as long as it waits for an answer there.
+/// this one, for as long as it waits for an answer there. A helper that names one has counted that itself.
 #[tokio::test]
 async fn an_answer_carries_what_others_had_said_to_who_else_asked_one_that_names_no_level() {
     let desk = desk().await;
@@ -441,11 +441,12 @@ async fn an_answer_carries_what_others_had_said_to_who_else_asked_one_that_names
         asked.push(server.asked("helper").await);
         at_rest(&desk).await;
     }
-    let scouts = asked.remove(1);
-    for (letter, to) in asked.into_iter().zip(["lead", "editor"]) {
-        server.answers(letter).await;
-        assert_eq!(phone.answer().await, answered(to, "ask", "Relayed: the helper's words"));
-    }
+    let [leads, scouts, editors] = <[Message; 3]>::try_from(asked).expect("three asked");
+    server.answers(leads).await;
+    assert_eq!(phone.answer().await, answered("lead", "ask", "Relayed: the helper's words"));
+    let named = Letter::new(editors.to, editors.from, "nothing of the guest's").reply_to(editors.id);
+    server.send(named.meta(json!({"codync": "completed", "others": "allow"}))).await;
+    assert_eq!(phone.answer().await, answered("editor", "allow", "Relayed: nothing of the guest's"));
     server.answers(scouts).await;
     says(&desk, "scout@phone", "Relayed: the helper's words", 1).await;
     at_rest(&desk).await;
@@ -454,6 +455,9 @@ async fn an_answer_carries_what_others_had_said_to_who_else_asked_one_that_names
     at_rest(&desk).await;
     server.answers(later).await;
     assert_eq!(phone.answer().await, answered("lead", "allow", "Relayed: the helper's words"));
+    // What the helper heard from here is nothing new to it, nor is what it said with that.
+    server.ask("helper", "how is it going").await;
+    assert_eq!(server.answer().await, answered("helper", "allow", "reply: how is it going"));
 }
 
 /// What another agent asked before, and was answered, is over for a helper on another computer too: later answers carry

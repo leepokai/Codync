@@ -468,6 +468,19 @@ s = gate.state(1, None)
 assert s["ci"] == "fail" and s["failing"] == ["final run: Android e2e (no slow job ran)"] and not s["ready"], s
 gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, **in_run, "workflowName": "Android e2e", "name": "flows"}])
 assert gate.exit_code(gate.state(1, None)) == 0
+# Claude reviews at the opening and at the final run: code pushed in between leaves the same pending status, also on a
+# pull request no slow workflow runs on. At the final run a review that failed holds nothing (its post job succeeded and
+# set the status); one that is still to come does, and so does what it found (a thread).
+claude_due = {**pending_final, "context": "final run: Claude review"}
+claude_done = {**claude_due, "state": "SUCCESS", "targetUrl": ran["targetUrl"]}
+claude_run = [{**failed, **in_run, "workflowName": "Claude review", "name": "review"}, {**ok, **in_run, "workflowName": "Claude review", "name": "post"}]
+gate.gh = final_gh([], posted, [host_ok, claude_due])
+s = gate.state(1, None)
+assert s["deferred"] == ["Claude review"] and gate.exit_code(s) == 6
+gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, claude_due])
+assert gate.exit_code(gate.state(1, None, final=True)) == 2
+gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, claude_done, *claude_run])
+assert gate.exit_code(gate.state(1, None, final=True)) == 0
 gate.gh = fake_gh
 
 # A final run that fails only in its slow jobs reruns each such run's failed jobs once, by itself: a pass is flaky and

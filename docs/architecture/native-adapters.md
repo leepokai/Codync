@@ -101,9 +101,10 @@ break ("batch file arguments are invalid"), so no Claude bot started; past that,
   `0600`; on Windows by the user's own folders' permissions). The [sandbox](../features/codync-sandbox.md) hides the
   data folder, so the host gives a sandboxed Claude Code a folder of its own there (`CODYNC_LAUNCH_DIR`,
   `sandbox::prepare`), the only one it can see: the shared temporary folders would show each bot's files to the others.
+  The adapter doesn't pass that variable on, so a Codync that Claude Code starts keeps its files in its own data folder.
 - **How long**: until that Claude Code exited, or failed to start. The adapter holds a lock on a file in the folder
-  meanwhile; the host as it starts, and each start of a Claude Code, remove the folders nobody holds (a crash). A sandboxed
-  bot's own folder goes with the bot.
+  meanwhile. What a crash left, folders over a minute old that nobody holds, goes as the host starts or at the next start
+  of a Claude Code, which looks only where its own files go. A sandboxed bot's own folder goes with the bot.
 
 Codex takes its instructions and MCP servers over its protocol, not as arguments; the usage check's `claude -p /usage`
 passes one short line.
@@ -153,7 +154,9 @@ the turn's `agent_reason`.
 - Unit tests: `cargo test -p codync-agent --lib native` (readers on real captures, launch arguments, config, the
   permission and decision mapping).
 - Claude Code behind a launcher as npm makes one (`claude.cmd` on Windows), with instructions of many lines past every
-  Windows limit: `host/tests/native_claude_launch_e2e.rs`, on every system.
+  Windows limit: `host/tests/native_claude_launch_e2e.rs`, on every system. Its files' permissions and removal behind a
+  bot, in the Codync sandbox too: `apps/desktop/e2e/claude-launch-files.spec.ts` (not on Windows) and
+  `host/tests/bot_sandbox_e2e.rs`.
 - The Codex adapter on a scripted `app-server` (`host/tests/fixtures/fake_codex.py`): `host/tests/native_codex_e2e.rs`
   (its skills, and an MCP approval on the call it is about), and behind a bot in the desktop app
   `apps/desktop/e2e/codex-skills.spec.ts` and `codex-mcp-approval.spec.ts`. None of these runs on Windows, which doesn't

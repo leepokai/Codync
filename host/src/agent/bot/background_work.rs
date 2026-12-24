@@ -377,7 +377,8 @@ fn started_it(processes: &[JobProcess], leader: Option<u32>) -> impl Fn(&JobProc
 
 /// The sessions what the agent led by `leader` runs detached in, each once; None when the agent's own can't be looked
 /// up. `processes`: what's on the computer; `session` finds a live process's session. One that exited since the listing
-/// holds nothing. In a session of its own, these are still the agent's: what runs the agent's own program and what it
+/// holds nothing. What only starts the agent ([`process::launchers`]) is neither its work nor one of Codync's servers.
+/// In a session of its own, these are still the agent's: what runs the agent's own program and what it
 /// starts in that session, Codync's MCP servers and what they start (`host`: the host's program name, `servers`: the servers' pids), and a process
 /// the agent's program starts to lead a session of its own, without what that one starts. OpenCode 2.x starts its
 /// engine (`opencode serve --stdio`), each MCP server and its terminal daemon (`opencode-pty daemon`) that way (#515),
@@ -401,7 +402,9 @@ fn detached_sessions(
         .map(|p| process::program_name(&p.name))
         .filter(|name| !is_runtime(name));
     let runs_agent = |p: &JobProcess| agent.is_some_and(|agent| process::program_name(&p.name) == agent);
-    let descendants = process::descendants(processes, leader);
+    let launchers = process::launchers(processes, leader, host);
+    let mut descendants = process::descendants(processes, leader);
+    descendants.retain(|p| launchers.iter().all(|launcher| launcher.pid != p.pid));
     let codync = process::under_program(&descendants, host);
     let find = |pid: u32| descendants.iter().find(|p| p.pid == pid);
     let agents_own = |p: &JobProcess, sid: i32| {
@@ -414,24 +417,16 @@ fn detached_sessions(
         }
     };
     // Codync's own adapter (`codync-host agent-native`) starts each session's CLI in a session of its own: that
-    // session, with all it holds, is the agent itself, as the adapter's own session is for any other agent.
-    let adapter = processes
-        .iter()
-        .find(|p| p.pid == leader)
-        .is_some_and(|p| process::program_name(&p.name).eq_ignore_ascii_case(host));
-    let clis: Vec<i32> = if adapter {
-        descendants
-            .iter()
-            .filter(|p| p.parent == leader)
-            .filter_map(|p| session(p.pid).filter(|&sid| u32::try_from(sid) == Ok(p.pid)))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    // session, with all it holds, is the agent itself, as the adapter's own session is for any other agent, and
+    // bubblewrap's for a sandboxed one on Linux. What else runs right under bubblewrap lost its parent, and counts.
+    let adapter =
+        |pid: u32| launchers.iter().any(|p| p.pid == pid && process::program_name(&p.name).eq_ignore_ascii_case(host));
+    let clis = descendants.iter().filter(|p| adapter(p.parent));
+    let itself: Vec<i32> = launchers.iter().copied().chain(clis).filter_map(|p| session(p.pid)).collect();
     let mut sessions: Vec<i32> = descendants
         .iter()
         .filter_map(|p| {
-            session(p.pid).filter(|&sid| sid != own && !clis.contains(&sid) && !codync(p) && !agents_own(p, sid))
+            session(p.pid).filter(|&sid| sid != own && !itself.contains(&sid) && !codync(p) && !agents_own(p, sid))
         })
         .collect();
     sessions.sort_unstable();
@@ -542,6 +537,29 @@ mod tests {
         let mut busy = idle.clone();
         busy.extend([process(20, 13, "/bin/zsh"), process(21, 20, "node")]);
         assert!(detached_descendant(&busy, 10, HOST, session));
+    }
+
+    /// On Linux the sandbox runs the agent inside bubblewrap, which leads a session of its own and takes in what lost
+    /// its parent there.
+    #[test]
+    fn what_a_sandboxed_agent_left_running_is_background_work() {
+        // 10 the sandbox -> 11, 12 bubblewrap -> 13 the adapter -> 14 `codex` leading session 14 -> 15 its MCP server.
+        let sessions: HashMap<u32, i32> =
+            [(10, 10), (11, 10), (12, 12), (13, 12), (14, 14), (15, 14), (20, 20), (21, 20)].into();
+        let session = |pid| sessions.get(&pid).copied();
+        let bubblewrap = [process(10, 1, HOST), process(11, 10, "bwrap"), process(12, 11, "bwrap")];
+        let mut idle = bubblewrap.to_vec();
+        idle.extend([process(13, 12, HOST), process(14, 13, "codex"), process(15, 14, HOST)]);
+        assert!(!detached_descendant(&idle, 10, HOST, session), "an idle Codex");
+        let mut busy = idle.clone();
+        busy.extend([process(20, 14, "/bin/sh"), process(21, 20, "node")]);
+        assert!(detached_descendant(&busy, 10, HOST, session), "a command it left at work");
+        let mut orphan = idle.clone();
+        orphan.push(process(20, 12, "node"));
+        assert!(detached_descendant(&orphan, 10, HOST, session), "one that lost its parent");
+        let mut opencode = bubblewrap.to_vec();
+        opencode.push(process(13, 12, "opencode"));
+        assert!(!detached_descendant(&opencode, 10, HOST, session), "an idle agent without an adapter");
     }
 
     #[test]

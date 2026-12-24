@@ -526,6 +526,24 @@ mod tests {
         assert_eq!((asked(&own), asked(&next)), (1, 1));
     }
 
+    /// A call is titled once, as it ends: a rest that may be over in a minute doesn't leave it untitled for good.
+    #[tokio::test]
+    async fn a_call_that_ends_while_every_agent_rests_is_titled_by_the_one_that_recovers_first() {
+        use crate::agent::fallback::jobs::tests::{asked, limited};
+        use crate::agent::fallback::{Reason, login, rest};
+        let hub = context::tests::hub();
+        let (cfg, [own, next]) = limited("titled-at-rest", "title: Home page color");
+        hub.store.save_bot(&cfg).unwrap();
+        let now = now_ms();
+        rest::record(&hub.store, &login(&cfg, 0), Reason::UsageLimit, now, None).expect("an hour");
+        rest::record(&hub.store, &login(&cfg, 1), Reason::RateLimited, now, None).expect("a minute");
+        let data = json!({"call": "c8", "text": UNTITLED, "transcript": [{"from": "user", "text": "Make it blue"}]});
+        let line = hub.add_entry(&Lane::main("titled-at-rest"), EntryKind::Notice, 1, &data).unwrap();
+        title(&hub, &cfg, &line).await.unwrap();
+        assert_eq!(hub.store.entry(&line.id).unwrap().data["text"], "Home page color");
+        assert_eq!((asked(&own), asked(&next)), (0, 1));
+    }
+
     #[tokio::test]
     async fn a_line_sent_again_is_kept_once() {
         let hub = context::tests::hub();

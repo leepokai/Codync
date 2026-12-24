@@ -48,19 +48,23 @@ struct Step {
 /// What a job is, which says what holds it back.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Work {
-    /// A bot's name: Codync's own work, which waits while every agent rests.
+    /// A bot's name: Codync's own work, which waits while every agent rests. The bot's next turn asks for it again.
     Name,
-    /// A call's title: as a name.
+    /// A call's title: asked for once, as the call ends, so it never waits.
     Title,
     /// Dreaming: it also waits while the ones that don't rest are near their usage limits, with the bot's brake for
     /// that on (`usage::background_waits`).
     Dream,
-    /// The user's side question: nothing does. With every agent resting it is asked of the one that recovers first, as
-    /// a message would be.
+    /// The user's side question: it never waits either.
     Side,
 }
 
 impl Work {
+    /// Nobody asks for it again: with every agent resting it goes to the one that recovers first, as a message does.
+    fn never_waits(self) -> bool {
+        matches!(self, Self::Title | Self::Side)
+    }
+
     /// Its name in analytics.
     fn as_str(self) -> &'static str {
         match self {
@@ -202,8 +206,8 @@ impl Jobs {
         self.pick(hub, now_ms(), &[]).map(|(_, step)| (step.cfg, step.model))
     }
 
-    /// The first agent at `now` that isn't resting, near its limit under the brake, or `passed` over; for the user's
-    /// question, with every one resting and none tried, the one that recovers first.
+    /// The first agent at `now` that isn't resting, near its limit under the brake, or `passed` over; for work that
+    /// never waits, with every one resting and none tried, the one that recovers first.
     fn pick(&self, hub: &Hub, now: i64, passed: &[String]) -> Result<(usize, Step), Waits> {
         let mut waits = Waits::Rest;
         for at in super::free_steps(&hub.store, &self.chain, now, |key| passed.iter().any(|p| p == key)) {
@@ -213,7 +217,7 @@ impl Jobs {
             }
             waits = Waits::NearLimit;
         }
-        if self.work == Work::Side
+        if self.work.never_waits()
             && passed.is_empty()
             && let Some(at) = super::earliest_step(&hub.store, &self.chain, now, |_| false)
         {

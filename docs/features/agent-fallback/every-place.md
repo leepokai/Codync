@@ -27,9 +27,11 @@ is offline. What is a job's own:
   (`fallback::failed`). A job starts its agent its own way (a sandbox, an empty folder, a cheaper model), so any other
   failure (a start, a sign-in, a busy provider, a hang) only hands that job on: a rest would move every chat on the
   login.
-- **Codync's own jobs wait** while every agent rests; dreaming also while the others are near their limits, with the
-  bot's brake for background work on, read for the agent about to run, not the first in the list.
-- **A side question never waits**: with every agent resting it goes to the one that recovers first, as a message does.
+- **Naming and dreaming wait** while every agent rests, and the next turn or run asks again; dreaming also while the
+  others are near their limits, with the bot's brake for background work on, read for the agent about to run, not the
+  first in the list.
+- **A side question and a call's title never wait**, since nothing asks for them again: with every agent resting they go
+  to the one that recovers first, as a message does.
 - **Limits and rests are those of the model it runs on**: Haiku on Claude Code, but behind a gateway, which may serve
   none, the bot's own (`jobs::Gateways`), so two of its models there are two steps.
 - **No agent is freer than the first.** A background job is refused whatever its agent asks for, keeps no session and

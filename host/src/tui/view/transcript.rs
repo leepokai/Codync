@@ -39,16 +39,10 @@ impl Built {
             [Line::from(Span::styled(" ↑ older messages load when you scroll up", theme().dim)), Line::default()];
         let by = says.len();
         self.lines.splice(0..0, says);
-        self.buttons.iter_mut().for_each(|(line, ..)| *line += by);
-        for (from, to) in self
-            .messages
-            .iter_mut()
-            .map(|(_, from, to)| (from, to))
-            .chain(self.texts.iter_mut().map(|(from, to)| (from, to)))
-        {
-            *from += by;
-            *to += by;
-        }
+        let buttons = self.buttons.iter_mut().map(|(line, ..)| line);
+        let messages = self.messages.iter_mut().flat_map(|(_, from, to)| [from, to]);
+        let texts = self.texts.iter_mut().flat_map(|(from, to)| [from, to]);
+        buttons.chain(messages).chain(texts).for_each(|line| *line += by);
     }
 }
 

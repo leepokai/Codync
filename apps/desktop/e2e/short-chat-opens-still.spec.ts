@@ -29,12 +29,12 @@ test('a short chat stands still as it opens', async () => {
     await expect(row).toBeVisible()
     // Every place the messages are drawn at, frame by frame, until the line is gone and for ten frames more.
     await page.evaluate(() => {
-      const places = ((window as Watched).places = [])
+      const places: string[] = ((window as Watched).places = [])
       let after = 0
       const look = () => {
         const rows = [...document.querySelectorAll('[role=log] [data-entry-id]')].map((r) => Math.round(r.getBoundingClientRect().y))
         const place = rows.join(' ')
-        if (rows.length && places.at(-1) !== place) places.push(place as never)
+        if (rows.length && places.at(-1) !== place) places.push(place)
         if (rows.length && !document.querySelector('.load-earlier')) after++
         if (after < 10) requestAnimationFrame(look)
         else document.body.dataset.stood = 'yes'

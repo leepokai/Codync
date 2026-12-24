@@ -641,7 +641,7 @@ export class BotStore extends BotSync {
       id: a.id, name: a.name, size: a.size, uploaded: true, data: attachmentCache.get(a.id) ?? new Uint8Array(),
     }))
     if (back.length) this.draftFiles.set(draftKey, [...back, ...this.draftFiles.get(draftKey)])
-    if (res.pasted?.length) this.recalledPasted.set(draftKey, [...(this.recalledPasted.get(draftKey) ?? []), ...res.pasted])
+    if (res.pasted?.length) this.composerDrafts.addPasted(draftKey, res.pasted)
     if (res.replyTo && !thread) restoreReply?.(res.replyTo)
     this.lastRecall = { draftKey, at: Date.now(), text, via }
   }
@@ -673,13 +673,6 @@ export class BotStore extends BotSync {
       this.refill(res, { draftKey, via: 'key', restoreReply })
     })
     return true
-  }
-
-  /** What was pasted into recalled messages now in draft `key`, taken for its next send. */
-  takeRecalledPasted(key: string): string[] {
-    const pasted = this.recalledPasted.get(key) ?? []
-    this.recalledPasted.delete(key)
-    return pasted
   }
 
   /** Takes back a queued message (`unqueue`): gone at once, back if the computer refuses. */

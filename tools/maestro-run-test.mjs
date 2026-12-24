@@ -125,7 +125,8 @@ const work = setInterval(() => {
 
 const version = JSON.parse(readFileSync(join(root, 'tools/maestro.json'), 'utf8')).version
 
-const jsonLines = (file) => readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+/** The whole lines of a file another process may be writing: one just made is empty, and its last line may be cut short. */
+const jsonLines = (file) => readFileSync(file, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line))
 
 /** A computer with sandboxes a, b, … of this worktree, each with its running iPhone and Android, and the stand-in Maestro. */
 function lab(names) {

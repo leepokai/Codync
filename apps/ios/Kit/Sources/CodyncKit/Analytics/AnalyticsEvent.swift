@@ -174,6 +174,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Files pasted into a message box, from its field's own Paste or its + menu: how many attached, or that none
     /// could be read; never names or content.
     case composerFilesPasted(PasteFrom, files: Int, failure: PasteFailure? = nil)
+    /// The message box over an artifact opened out of its button, or folded back into it: what did that, and whether it
+    /// held an unsent message then, never its words.
+    case artifactBoxToggled(open: Bool, by: ArtifactBoxToggle, draft: Bool)
     /// The message box's camera card opened (+ → Camera).
     case composerCameraOpened
     /// The camera card closed: a photo attached, cancelled, or why it took none (access off, no camera, a failure's
@@ -280,6 +283,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Which step of a Connect failed.
     public enum ConnectFailure: String, Sendable { case install, signIn = "sign_in", verify, other }
     public enum PasteFrom: String, Sendable { case field, menu }
+    /// What opened the message box over an artifact (its button, or a draft left in it) or folded it away (the box's own
+    /// button, or a message sent).
+    public enum ArtifactBoxToggle: String, Sendable { case button, draft, sent }
     public enum PasteFailure: String, Sendable { case unreadable, tooLarge = "too_large" }
     public enum DevServerUse: String, Sendable { case open, copy }
     public enum VoiceNoteFailure: String, Sendable { case load, playback }
@@ -559,6 +565,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
+        case .artifactBoxToggled: "artifact_box_toggled"
         case .composerCameraOpened: "composer_camera_opened"
         case .composerCameraClosed: "composer_camera_closed"
         case .draftFilesRestoreFailed: "draft_files_restore_failed"
@@ -689,6 +696,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
                                                 "outcome": .string(failure == nil ? "attached" : "failed")]
             p["error"] = failure.map { .string($0.rawValue) }
             return p
+        case let .artifactBoxToggled(open, by, draft):
+            return ["open": .bool(open), "by": .string(by.rawValue), "draft": .bool(draft)]
         case let .composerCameraClosed(outcome, lens):
             var p: [String: Analytics.Value] = ["outcome": .string(outcome.name), "lens": .string(lens.rawValue)]
             p["error"] = outcome.failure.map { .string($0.rawValue) }

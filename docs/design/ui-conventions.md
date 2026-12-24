@@ -341,8 +341,10 @@ colors (the system red for destructive answers) and motion, never Material's or 
 own (`AlertDialog`, `ModalBottomSheet`, `DropdownMenu`, `Button`). Port a component by
 looking at the iOS one on the simulator (screenshot it, light and dark) and matching it;
 Android-only behavior stays where the platform demands it (Back closes what's open,
-system permissions, the share sheet). detekt rejects Material imports beyond `Text` and
-names the `design` component to use ([lint rules](../guides/clean-code/lint-rules.md)).
+system permissions, the share sheet). A menu opens in what the status bar, the navigation
+bar and the keyboard leave of the screen (`MenuPlacement`), as iOS's does. detekt rejects
+Material imports beyond `Text` and names the `design` component to use
+([lint rules](../guides/clean-code/lint-rules.md)).
 
 ## Phone dialogs
 

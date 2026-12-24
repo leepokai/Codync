@@ -249,7 +249,7 @@ async fn publish(hub: &Arc<Hub>, bot: &str, actor: &str, args: &Value) -> Result
             artifact.entry_id = Some(entry);
             put(hub, &mut artifact)?;
         }
-        // A bot request: the artifact is in the bot's Library, and its reply says so.
+        // No turn takes a card, or it's a workflow step: the artifact is in the bot's Library, and its reply says so.
         Err(error) => answer["card"] = format!("not posted ({error:#}); mention the artifact in your reply").into(),
     }
     Ok(answer)

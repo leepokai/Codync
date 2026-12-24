@@ -352,6 +352,13 @@ pub enum Reported {
         action: TextMenuAction,
         outcome: TextMenuOutcome,
     },
+    /// The message box over an artifact opened out of its button on the desktop, or folded back into it.
+    ArtifactBoxToggled {
+        open: bool,
+        by: ArtifactBoxToggle,
+        /// It held an unsent message then, never which.
+        draft: bool,
+    },
     /// `codync-host network setup` for one agent: what it did to that agent's config.
     NetworkSetup {
         agent: codync_network::AgentKind,
@@ -973,6 +980,20 @@ pub enum TextMenuAction {
 pub enum TextMenuOutcome {
     Done,
     Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// What opened the message box over an artifact (`Reported::ArtifactBoxToggled`: its button, a draft left in it, the voice
+/// input shortcut) or folded it away (the box's own button, Escape, a message sent).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactBoxToggle {
+    Button,
+    Draft,
+    VoiceKey,
+    Escape,
+    Sent,
     #[serde(other)]
     Other,
 }
@@ -1720,6 +1741,14 @@ mod tests {
             (
                 json!({"event": "text_menu_used", "app": "desktop", "action": "select_all", "outcome": "failed"}),
                 Event::TextMenuUsed,
+            ),
+            (
+                json!({"event": "artifact_box_toggled", "app": "desktop", "open": true, "by": "voice_key", "draft": false}),
+                Event::ArtifactBoxToggled,
+            ),
+            (
+                json!({"event": "artifact_box_toggled", "app": "desktop", "open": false, "by": "escape", "draft": true}),
+                Event::ArtifactBoxToggled,
             ),
             (
                 json!({"event": "network_setup", "app": "cli", "agent": "codex", "outcome": "added"}),

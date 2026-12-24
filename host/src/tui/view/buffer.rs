@@ -157,3 +157,21 @@ pub(in crate::tui) fn window(cursor: usize, h: usize) -> usize {
 pub(in crate::tui) fn u(n: usize) -> u16 {
     u16::try_from(n).unwrap_or(u16::MAX)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::keys_in;
+    use crate::tui::l10n::set_language;
+
+    #[test]
+    fn a_line_of_keys_too_long_for_its_page_still_says_how_to_close_it() {
+        let line = "a add · x delete · esc close";
+        set_language("en");
+        assert_eq!(keys_in(line, 40), line, "all of it where it fits");
+        assert_eq!(keys_in(line, 20), "a add · esc close", "the part before the last one goes first");
+        assert_eq!(keys_in(line, 12), "esc close");
+        assert_eq!(keys_in(line, 4), "esc close", "the last part is never dropped");
+        set_language("zh-Hant");
+        assert_eq!(keys_in(line, 12), "esc 關閉", "measured as the language writes it");
+    }
+}

@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import ts from 'typescript'
-import { CATALOG, KEEPS_FAILURE, Phrases, quoted, sentence, worded } from '../../../tools/phrases.mjs'
+import { CATALOG, KEEPS_FAILURE, Phrases, quoted, REWORDED, sentence, worded } from '../../../tools/phrases.mjs'
 import { HOLE } from '../../../tools/source-tree.mjs'
 
 const phrases = new Phrases(readFileSync(new URL(`../../../${CATALOG}`, import.meta.url), 'utf8'))
@@ -263,7 +263,14 @@ export class Texts {
     if (name === 'get') return each(this.maps.get(this.mapOf(node)) ?? [])
     const made = this.checker.getResolvedSignature(node)?.declaration
     if (!made?.body || made.getSourceFile().isDeclarationFile) return []
-    return each(chosen(returned(made)))
+    return each([...(this.rewords(made) ? node.arguments.slice(0, 1) : []), ...chosen(returned(made))])
+  }
+
+  /** Whether a function gives a text it takes back in another form (`messagePreview(text)`), with no translator on the way. */
+  rewords(made) {
+    const [taken, other] = made.parameters
+    if (other || !REWORDED.has(taken?.name.getText()) || !this.isText(taken) || !made.type || !this.isText(made.type)) return false
+    return !nodes(made.body, (node) => ts.isCallExpression(node) && TRANSLATORS.has(called(node))).length
   }
 
   named(node, each) {

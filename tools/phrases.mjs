@@ -17,6 +17,9 @@ export const worded = (text) => /[A-Za-z]{2}/.test(text.replace(/\{\w*\}|\S*(?:[
  */
 export const sentence = (text) => /^["“‘]?(?:[A-Z]|\u0001)[^]*\s[^]*(?:[^\s=][.!?…]["”’]?|: \u0001)$/.test(text.trim())
 
+/** What the one parameter of a function that gives its text back in another form is called: `messagePreview(text)`. */
+export const REWORDED = new Set(['text', 'words', 'line', 'message', 'title', 'label'])
+
 /** What a value that keeps what went wrong is called: `error`, `loadFailure`, `errorMessage`. */
 export const KEEPS_FAILURE = /^(?:\w+[EF]|[ef])(?:rror|ailure)(?:Message|Text)?$/
 

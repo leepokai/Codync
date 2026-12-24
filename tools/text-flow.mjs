@@ -1,6 +1,6 @@
 // What a text in Kotlin or Swift can say: the strings an expression comes down to, through an `if`, a `val`, a list,
 // a function's result, a property and, for a parameter, what each caller gives it. For `interface-text.mjs`.
-import { KEEPS_FAILURE, sentence } from './phrases.mjs'
+import { KEEPS_FAILURE, REWORDED, sentence } from './phrases.mjs'
 import { argument, enclosing, GIVES_BLOCK, HANDS_ON, lastSaid, lastStep, Names, unlabelled, unmarked } from './source-names.mjs'
 import { HOLE, itemsOf, receiver } from './source-tree.mjs'
 
@@ -15,8 +15,6 @@ const KEEPS = new Set([
 const HOLDS = new Set(['listOf', 'listOfNotNull', 'mutableListOf', 'setOf', 'mapOf', 'linkedMapOf', 'mutableStateOf'])
 /** Calls whose text is what their block appends. */
 const BUILDS = new Set(['buildAnnotatedString', 'buildString'])
-/** What a parameter that takes a text is called. */
-const TEXTS = new Set(['text', 'words', 'line', 'message', 'title', 'label'])
 /** What reads the message of a caught failure. */
 const FAILED = { kotlin: new Set(['message', 'localizedMessage']), swift: new Set(['localizedDescription']) }
 const FAILURE = { node: {}, words: HOLE, unwritten: 'what a failure says' }
@@ -139,6 +137,7 @@ export class TextFlow extends Names {
     if (part >= 0 && slot === undefined) return this.said(scope, on, part)
     const owner = this.ownerOf(scope, on)
     if (owner && this.members(owner, name).length) return this.property(owner, name, slot)
+    if (name === 'rawValue') return this.raw(scope, owner, on)
     if (FAILED[this.language]?.has(name)) return [FAILURE]
     if (CAPITALIZES.has(name)) return this.capitals(scope, on, slot)
     return KEEPS.has(name) ? this.said(scope, on, slot) : []
@@ -204,10 +203,21 @@ export class TextFlow extends Names {
     return [{ node: { source: scope.level.source, start: on[0].start }, words: HOLE, unwritten: 'an id with a capital' }]
   }
 
+  /** What a Swift `enum` writes its cases as (`case inline = "Inline"`, else its name), or that a raw value is, where the sources don't say which. */
+  raw(scope, owner, on) {
+    if (!owner?.enumerated) return [{ node: { source: scope.level.source, start: on[0].start }, words: HOLE, unwritten: 'a raw value' }]
+    const { source, tokens } = owner.block
+    const cases = source.split(tokens).filter(([first]) => first.text === 'case').flatMap((line) => source.split(line.slice(1), true))
+    return cases.map((one) => {
+      const { node } = one.at(-1)
+      return node?.kind === 'string' ? { node, words: node.words } : { node: { source, start: one[0].start }, words: one[0].text }
+    })
+  }
+
   /** Whether a function gives a text it takes back in another form (`messagePreview(text)`), with no translator on the way. */
   rewords(made) {
     const [taken, other] = made.params
-    if (other || !TEXTS.has(taken?.name) || [taken, made].some(({ types }) => types.join() !== 'String')) return false
+    if (other || !REWORDED.has(taken?.name) || [taken, made].some(({ types }) => types.join() !== 'String')) return false
     const [from, to] = made.block ? [made.block.from, made.block.to] : [made.value?.[0].start, made.value?.at(-1).end]
     return ![...this.translators].some((name) => (this.calls.get(name) ?? []).some(({ source, node }) => source === made.source && node.start >= from && node.end <= to))
   }

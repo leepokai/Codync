@@ -93,6 +93,13 @@ test('a function that gives what it takes to the translator takes phrases', () =
   fails("const named = (text: string) => fill(tr(text), {})\nexport const View = () => <p>{named('Save')}{named('Made up')}</p>", `View.tsx:2: ${UNKNOWN}`)
 })
 
+test('a text stays the text through a function that gives it back in another form', () => {
+  const row = (shown) => `function first(text: string): string {\n  return ${shown}.split('\\n').find(Boolean) ?? ''\n}\nexport const View = ({ last }: { last?: string }) => <p>{first(last ?? 'Made up')}</p>`
+  fails(row('text'), `View.tsx:4: ${RAW}`)
+  fails(row('tr(text)'), `View.tsx:4: ${UNKNOWN}`)
+  passes(row('text').replace("'Made up'", "tr('Save')"))
+})
+
 test('a text is told in the file that writes it, with the place that shows it', () => {
   assert.deepEqual(said({
     'labels.ts': "export const TITLE = 'Made up'\nexport const title = (on: boolean) => {\n  if (on) return 'Made up too'\n  return TITLE\n}\n",

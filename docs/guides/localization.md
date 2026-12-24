@@ -65,8 +65,8 @@ A new one goes in all ten catalogs in the same change. Then give it to the clien
   (`apps/desktop/tools/interface-text.mjs`, which asks TypeScript what a name stands for). Their tests stand beside them
   (`tools/interface-text-test.mjs`, `apps/desktop/tools/interface-text.test.mjs`). The rule fails on
   1. a text that reaches the screen, a screen reader, a notification, a shortcut or a system menu without the translator;
-     it is followed through constants, functions, parameters, lists and states, so the finding stands on the line that writes
-     it and names the one that shows it;
+     it is followed through constants, functions, parameters, lists, states and the raw values of a Swift `enum`, so the
+     finding stands on the line that writes it and names the one that shows it;
   2. a text given to the translator that no catalog has, looked up whole, with what fills it in (`tr("Default" + " ✓")`);
   3. a sentence that is in no catalog, wherever it is written, except in a call to a logger;
   4. a value named `error` or `failure` (or `…Error`, `…Failure`) shown without the translator;

@@ -252,7 +252,8 @@ export class Names {
     }
     if (!on) return this.typeFound(this.find(scope, name), name)
     const owner = this.ownerOf(scope, on)
-    return owner && (this.typeFound({ type: owner }, name) ?? owner)
+    // `Card.Family` names the type inside, `card.family` a value.
+    return owner && (this.typeFound({ type: owner }, name) ?? this.typeNamed([`${owner.name}.${name}`], owner.source) ?? owner)
   }
 
   /** The type `on.member` is read off: one named by itself, or what `on` is. */

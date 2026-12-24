@@ -160,6 +160,16 @@ test('a Swift enum carries its text to the case that unwraps it', () => {
   passes(swift(phase('Text(L10n.tr(message))')))
 })
 
+test("a Swift enum's raw value is a text where it is shown: what its cases are written as", () => {
+  const shapes = (text) => `struct Card: View {\n    enum Shape: String, CaseIterable { case bar = "Working", line = "Nothing here" }\n}\nstruct Screen: View {\n    var body: some View { ForEach(Card.Shape.allCases, id: \\.self) { shape in ${text} } }\n}`
+  assert.deepEqual(swift(shapes('Text(shape.rawValue)')), ['"Working"', '"Nothing here"'].map((words) => `Screen.swift:2: ${words} is shown untranslated (Text, Screen.swift:5)`))
+  assert.deepEqual(swift(shapes('Text(L10n.tr(shape.rawValue))')), ['Screen.swift:2: "Nothing here" is in no catalog'])
+  assert.deepEqual(swift(shapes('Text(shape.rawValue)').replace(' = "Working"', '')).at(0), 'Screen.swift:2: "bar" is shown untranslated (Text, Screen.swift:5)')
+  // Which cases there are isn't always written.
+  assert.deepEqual(swift('func row(_ style: Library.Style) -> some View { Text(style.rawValue) }'), ['Screen.swift:1: a raw value is shown untranslated (Text, Screen.swift:1)'])
+  passes(swift('func row(_ style: Library.Style) -> some View { Text(L10n.tr(style.rawValue)) }'))
+})
+
 test('a member is found after one of an optional type, and through a member of its own type', () => {
   assert.deepEqual(swift('struct Row {\n    var icon: String?\n    var title: String { "New bot" }\n}\nstruct Screen: View {\n    let row: Row\n    var body: some View { Text(row.title) }\n}'), ['Screen.swift:3: "New bot" is shown untranslated (Text, Screen.swift:7)'])
   assert.deepEqual(kotlin('class Row(val name: String) {\n    val title get() = "New bot"\n}\nclass Page(val row: Row) {\n    val head: String get() = row.title\n}\n@Composable fun Screen(page: Page) { Text(page.head) }'), ['Screen.kt:2: "New bot" is shown untranslated (Text, Screen.kt:7)'])

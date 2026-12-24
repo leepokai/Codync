@@ -362,6 +362,8 @@
   "cloud": "nuvola",
   "teardrop": "goccia",
   "Rectangle": "Rettangolo",
+  "Circle": "Cerchio",
+  "Inline": "In linea",
   "Ellipse": "Ellisse",
   "Diamond": "Rombo",
   "Triangle": "Triangolo",

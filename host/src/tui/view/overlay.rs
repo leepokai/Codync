@@ -97,14 +97,14 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             let shown = tilde(&p.path, &app.home);
             let chosen = matches.get(p.cursor).map_or(shown.clone(), |d| tilde(&d.path, &app.home));
             let picks = format!("{}: {chosen}", keys("↵ use this folder"));
-            let foot = "→ open · ← back · . current folder · ^R recent · ^B browse · ^L path";
+            let foot = "→ open · ← back · . current folder · ^r recent · ^b browse · ^l path";
             let body = keys_foot(buf, inner, Some((picks.into(), t.text)), foot);
             // A free line over the rows and one under them, where the window has any to spare.
             let free = u16::from(body.height > 5);
             let bottom = body.bottom().saturating_sub(free);
             let no_recent = p.mode == crate::tui::app::FolderMode::Recent && !p.busy && p.recent.is_empty();
             let path = match p.mode {
-                crate::tui::app::FolderMode::Recent if no_recent => keys("^B browse other folders"),
+                crate::tui::app::FolderMode::Recent if no_recent => keys("^b browse other folders"),
                 crate::tui::app::FolderMode::Recent => tr("Recent workspaces").into_owned() + " ",
                 crate::tui::app::FolderMode::Path => tr("Enter folder path").into_owned() + " ",
                 crate::tui::app::FolderMode::Browse => truncate_path(&shown, usize::from(inner.width / 2)),

@@ -57,7 +57,8 @@ every scenario in `tools/agent-upstream/scenarios.mjs`, so a release that change
 - The MCP tool-search row: `mcp` (`read_memory` must be in the first request's tools).
 - The background row (#774): `background`, in a thread, whose session reports such work.
 - Background work during a compaction: `compact-beside`.
-- Not rows, but what the adapter relies on: `model` (`set_model`), `mode` (`set_permission_mode`), `commands`
+- Not rows, but what the adapter relies on: `instructions` (its [launch files](../architecture/native-adapters.md#launch-files),
+  on Windows with npm's `claude.cmd` and the installer's `claude.exe` too), `model` (`set_model`), `mode` (`set_permission_mode`), `commands`
   (`initialize`'s `commands`, a user skill among them), `resume` (`--resume` after the host restarts), `deny`.
 
 Not run there: the sign-in and credential rows (they need a real login), the network row (an offline computer), the

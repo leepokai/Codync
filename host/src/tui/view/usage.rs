@@ -216,7 +216,7 @@ pub(super) fn usage_chooser(buf: &mut Buffer, area: Rect, app: &App, row: usize)
         }
     }
     let note = Some((tr("On by default for the agents your bots run."), t.dim));
-    let keys = "↑↓ select · J/K move · space on/off · esc close";
+    let keys = "↑↓ select · J/K reorder · space on/off · esc close";
     let r = centered(area, 60, u(lines.len()) + 4 + keys_height(width, note.clone(), keys));
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Show usage for").as_ref(), t.text)));
     let body = keys_foot(buf, inner, note, keys);

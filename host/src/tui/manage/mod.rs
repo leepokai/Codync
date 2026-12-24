@@ -67,6 +67,7 @@ pub(in crate::tui) use other_computers::tests::row as computer_row;
 pub use other_computers::{AddFolder, ComputerPage, Line as ComputerLine, Other, State as ComputerState};
 pub use pages::Page;
 pub use plan::{PlanFetched, PlanLink, PlanRead, PlanSheet};
+pub(in crate::tui) use routines::has_webhook;
 pub use scroll::Scroll;
 pub use skill::SkillSheet;
 pub use threads::{Fetched, ThreadEntries, ThreadSheet};

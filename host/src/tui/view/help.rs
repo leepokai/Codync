@@ -131,7 +131,8 @@ pub(super) fn help(buf: &mut Buffer, area: Rect, sheet: &HelpSheet, work: bool) 
     let keys: Vec<(&str, Vec<Line>)> = HELP
         .iter()
         .filter(|(_, k, _)| work || *k != WORK_KEY)
-        .filter(|(_, k, d)| [d, k].iter().any(|text| tr(text).to_lowercase().contains(&q)))
+        // By the words it shows, or by their English.
+        .filter(|(_, k, d)| [*d, *k, &*tr(d), &*tr(k)].iter().any(|text| text.to_lowercase().contains(&q)))
         .map(|(section, key, does)| {
             let key = tr(key);
             let key = Span::styled(format!("{key}{}", " ".repeat(KEY.saturating_sub(w(&key)).max(1))), t.bold);
@@ -184,7 +185,23 @@ fn flow<'a>(keys: &[(&str, Vec<Line<'a>>)], height: usize) -> Vec<Vec<Line<'a>>>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::{app::screen, l10n::set_language};
+    use crate::tui::{
+        app::{Editor, screen},
+        l10n::set_language,
+    };
+
+    #[test]
+    fn a_key_is_found_by_the_words_shown_or_their_english() {
+        set_language("zh-Hant");
+        let area = Rect::new(0, 0, 80, 43);
+        let found = |typed: &str| {
+            let sheet = HelpSheet { filter: Editor::with(typed), ..HelpSheet::default() };
+            let lines = screen(area, |buf| help(buf, area, &sheet, true));
+            // A wide letter's second cell reads as a space.
+            lines.iter().any(|line| line.replace(' ', "").contains("P配對手機"))
+        };
+        assert_eq!(["配對手機", "pair phone", "rewind"].map(found), [true, true, false]);
+    }
 
     #[test]
     fn every_key_and_what_it_does_is_reached_by_scrolling_a_narrow_window() {

@@ -5,6 +5,7 @@ use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow, bail};
+use codync_agent::native::claude::launch_files;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -262,14 +263,16 @@ impl Hub {
         Ok(true)
     }
 
+    /// Deletes bot `id` and what it kept. An id no bot has deletes nothing: it is what a caller sent, and what goes is
+    /// found by it.
     pub fn delete_bot(&self, id: &str) -> Result<()> {
+        let Some(row) = self.store.bot(id)? else { return Ok(()) };
         // Its threads go first: they are the bot's own work (a delete that then fails has lost them). Its box goes
         // below. A group's members lose their group chats there; a member's go as it leaves its groups
         // (`leave_groups`).
         for thread in crate::chat::work::of(&self.store, id) {
             self.delete_bot(&thread.id)?;
         }
-        let row = self.store.bot(id)?;
         {
             // Marked deleted before its actor stops, under the lock `start_actor` starts one under: a delete that
             // fails leaves the bot live and running, and no change starts a deleted bot again.
@@ -290,15 +293,15 @@ impl Hub {
         self.end_turn(id);
         self.ceilings.forget(id);
         crate::chat::group::stop(self, id);
-        if let Some(group) = row.as_ref().filter(|row| row.config.is_group()) {
-            for member in &group.config.members {
+        if row.config.is_group() {
+            for member in &row.config.members {
                 crate::chat::group::chats::forget(self, id, member);
             }
         }
         // A group chat's member lists it in `groupChats` while it works: the member goes out without it.
-        let member = row.as_ref().filter(|row| row.config.is_group_chat()).and_then(|row| row.config.thread_of.clone());
+        let member = if row.config.is_group_chat() { row.config.thread_of.clone() } else { None };
         // What its project's agent settings made outside its data: its links, and Codex's trust in its folder.
-        let project_settings = row.map(|row| crate::agent::project_settings::forget(self, &row.config));
+        let forget = crate::agent::project_settings::forget(self, &row.config);
         if let Err(e) = self.routines.disable_bot(&self.store, id) {
             tracing::warn!(bot = %id, error = format!("{e:#}"), "couldn't disable a deleted bot's routines");
         }
@@ -319,23 +322,23 @@ impl Hub {
         } else {
             crate::network::publish(self);
         }
-        // Its shared files, artifacts and the files sent to it (a thread's, a group's) are unreachable once it is deleted.
-        let folders =
-            [crate::chat::files::root(id), crate::chat::artifacts::root(id), crate::chat::uploads::data_root(id)];
+        // Its shared files, artifacts and the files sent to it (a thread's, a group's) are unreachable once it is deleted,
+        // and nothing starts in its sandbox's launch folder any more.
+        let folders = [
+            crate::chat::files::root(id),
+            crate::chat::artifacts::root(id),
+            crate::chat::uploads::data_root(id),
+            launch_files::root(&crate::service::data_dir()).join(id),
+        ];
         let bot = id.to_owned();
         tokio::task::spawn_blocking(move || {
-            if let Some(forget) = project_settings {
-                forget();
-            }
+            forget();
             crate::chat::memory::files::remove_bot(&bot);
             for folder in folders {
                 if let Err(error) = std::fs::remove_dir_all(&folder)
                     && error.kind() != std::io::ErrorKind::NotFound
                 {
-                    tracing::warn!(
-                        error = format!("{error:#}"),
-                        "couldn't remove a deleted bot's shared files or artifacts"
-                    );
+                    tracing::warn!(error = format!("{error:#}"), "couldn't remove a deleted bot's files");
                 }
             }
         });
@@ -367,6 +370,21 @@ mod tests {
             "id": id, "name": id, "backend": "fixture", "command": "true", "cwd": dir, "notify": false
         }))
         .expect("bot config")
+    }
+
+    #[tokio::test]
+    async fn a_delete_that_names_no_bot_leaves_every_bot_as_it_was() {
+        let (hub, dir) = started(&["a"]);
+        let kept = ["memory.moved.a", "context.a.1", "fallback.at.a"];
+        for key in kept {
+            hub.store.kv_set(key, "1").expect("kept");
+        }
+        for id in ["", "*", "gone"] {
+            hub.delete_bot(id).expect("nothing to delete");
+        }
+        assert!(kept.iter().all(|key| hub.store.kv_get(key).is_some()));
+        assert!(!hub.store.bot("a").expect("read").expect("there").deleted);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]

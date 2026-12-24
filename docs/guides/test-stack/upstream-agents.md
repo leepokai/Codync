@@ -67,6 +67,7 @@ Antigravity runs as two entries: `agy` (`registry: false`, `server: cli`: the in
 What only its adapter does, each tied to a row or section of [claude-code.md](../../upstream-agents/claude-code.md):
 
 - `stop-hook` (Stop during a `UserPromptSubmit` hook, which the check's home has: the message must never reach the model)
+- `instructions` (900 lines of instructions, longer than a Windows command line, reach the model whole: [launch files](../../architecture/native-adapters.md#launch-files))
 - `stop-queued` (a second message handed into the running turn with `steer`, then Stop: it must never reach the model; other agents take a steered message differently, so only Claude Code runs it)
 - `model` (the bot's model changed: the next request names it)
 - `mode` (changed live to `bypassPermissions`: the next command asks nothing)
@@ -107,6 +108,8 @@ Adding an agent: its setup in `agents.mjs`, its row in `accepted.json` (with the
 cd host && cargo build --bin codync-host
 cd ../tools/agent-upstream && npm ci && node check.mjs ../../host/target/debug/codync-host --only <backend>  # once per installed agent
 ```
+
+**On Windows.** `claude-windows` runs `turn`, `mcp`, `instructions` and `resume` on Claude Code as each installer leaves it, npm's `claude.cmd` and its own installer's `claude.exe`: with the full check, or alone with `only=claude`.
 
 ## A failing scheduled run
 

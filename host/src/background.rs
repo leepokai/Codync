@@ -2,7 +2,7 @@
 
 use crate::remote::{claim, managed, relay};
 use crate::{hub::Hub, market, screen, update, usage, voice};
-use codync_agent::registry;
+use codync_agent::{native::claude::launch_files, registry};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinSet;
@@ -37,6 +37,8 @@ pub fn start(hub: &Arc<Hub>, bind: std::net::IpAddr) -> JoinSet<()> {
         }
     });
     tokio::spawn(remark_agent_skills(hub.clone()));
+    // What agents of a host that crashed left; each start of one looks again.
+    tokio::task::spawn_blocking(|| launch_files::sweep_all(&launch_files::root(&crate::service::data_dir())));
     tokio::spawn(crate::logging::rotate_loop(hub.clone()));
     tokio::spawn(crate::icons::cleanup_loop(hub.clone()));
     tokio::spawn(market::refresh_first_page());

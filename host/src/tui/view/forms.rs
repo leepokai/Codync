@@ -52,6 +52,12 @@ fn switch(on: bool) -> String {
     format!("{yes} {}   {no} {}", tr("On"), tr("Off"))
 }
 
+/// A switch that is on and the number it holds at. It leaves out the switch's other half, for a language's longer words
+/// would push the number out of the form.
+fn on_at(label: &str, number: &str) -> String {
+    format!("◉ {}   {label} ‹ {number} ›", tr("On"))
+}
+
 /// What a field says of itself: its value, and a note to it: whose it is, or what keeps it from working.
 #[derive(Debug, PartialEq)]
 struct Said {
@@ -127,9 +133,7 @@ fn idle_detail(s: Option<AgentSwitch>, via: Option<&str>, agent: &str) -> String
 /// A usage brake's value: the switch, then the percent it starts at while it's on.
 fn brake_value(brake: Option<super::super::app::Brake>) -> String {
     match brake {
-        Some(super::super::app::Brake { on: true, percent: Some(p) }) => {
-            format!("{}   {} ‹ {p}% ›", switch(true), tr("Starts at"))
-        }
+        Some(super::super::app::Brake { on: true, percent: Some(p) }) => on_at(&tr("Starts at"), &format!("{p}%")),
         b => switch(b.is_some_and(|b| b.on)),
     }
 }
@@ -192,7 +196,7 @@ pub(super) fn limit_value(key: LimitKey, l: Limit) -> String {
         LimitKey::WatchdogWakes => (tr("Every"), fill(&tr("{count} min"), &[("count", &l.at.to_string())])),
         _ => (tr("At most"), l.at.to_string()),
     };
-    format!("{}   {label} ‹ {n} ›", switch(true))
+    on_at(&label, &n)
 }
 
 /// A compaction threshold as the apps name it: a choice, or the size as "120K"; Auto with `own`, the size the agent
@@ -693,7 +697,7 @@ fn form_keys(f: &Form) -> &'static str {
         Field::Fallbacks | Field::ThreadFallbacks => {
             let steps = if f.current() == Field::Fallbacks { &f.fallbacks } else { &f.thread_fallbacks };
             if f.sub < steps.len() {
-                "←→ select · space model · a agent · c login profile · [/] move · x remove"
+                "←→ select · space model · a agent · c login profile · [/] reorder · x remove"
             } else {
                 "←→ select · space add · tab next"
             }
@@ -735,7 +739,12 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
     let help = field_help(app, f, &agent_name);
     let save = if f.saving { "Saving…" } else { "↵ Save" };
     let hint = form_keys(f);
-    let hint = if app.custom_icons { format!("^O custom icon · {hint}") } else { hint.to_owned() };
+    let hint = match hint.rsplit_once(" · ").filter(|_| app.custom_icons) {
+        // Just before the last key: the first to go where they don't all fit.
+        Some((keys, last)) => format!("{keys} · ^o custom icon · {last}"),
+        None if app.custom_icons => format!("^o custom icon · {hint}"),
+        None => hint.to_owned(),
+    };
     let columns = Columns::of(inner);
     // A short window has no line to leave free over the first field.
     let free = u16::from(inner.height > 8);
@@ -1095,7 +1104,69 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use super::*;
+    use crate::tui::app::{Overlay, screen, test_app};
+    use crate::tui::l10n::set_language;
+
+    const LANGUAGES: [&str; 11] = ["en", "zh-Hans", "zh-Hant", "ja", "ko", "fr", "de", "es", "pt-BR", "ru", "it"];
+
+    /// The settings of a bot with `more` set, `field` picked, as a window of `width` columns shows them on a host that
+    /// takes custom icons.
+    fn settings(field: Field, more: &Value, width: u16) -> Vec<String> {
+        let mut app = test_app();
+        app.custom_icons = true;
+        let mut bot = json!({"id": "b", "name": "B", "backend": "claude"});
+        bot.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.edit_bot_of("b");
+        let Some(Overlay::Form(mut form)) = app.overlays.pop() else { panic!("the editor opens") };
+        form.field = FIELDS.iter().position(|f| *f == field).expect("a field of the form");
+        let area = Rect::new(0, 0, width, 44);
+        screen(area, |buf| form_view(buf, area, &app, &form))
+    }
+
+    #[tokio::test]
+    async fn a_limits_number_shows_beside_its_switch_in_every_language() {
+        let limits = FIELDS.iter().filter_map(|field| {
+            let Field::Limit(key) = field else { return None };
+            let most = key.scale().max;
+            Some((*field, json!({"limits": {key.as_str(): {"on": true, "at": most}}}), most))
+        });
+        let brakes = [(Field::SlowNearLimit, "slowNearLimit"), (Field::PauseNearLimit, "pauseNearLimit")];
+        let brakes = brakes.map(|(field, key)| (field, json!({key: true, format!("{key}Percent"): 95}), 95));
+        for (field, more, number) in limits.chain(brakes) {
+            for language in LANGUAGES {
+                set_language(language);
+                let lines = settings(field, &more, 80);
+                assert!(lines.iter().any(|line| line.contains(&format!("‹ {number}"))), "{language}: {lines:#?}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_icon_key_gives_way_to_the_picked_fields_own_keys() {
+        for language in LANGUAGES {
+            set_language(language);
+            let lines = settings(Field::Skills, &json!({}), 100);
+            // A wide letter's second cell reads as a space.
+            let own = keys("space on/off").replace(' ', "");
+            assert!(lines.iter().any(|line| line.replace(' ', "").contains(&own)), "{language}: {lines:#?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn what_a_field_says_stays_inside_the_forms_frame() {
+        let open = json!({"sandbox": {"hold": "off", "isolateApps": false, "inEffect": "off"}});
+        for language in LANGUAGES {
+            set_language(language);
+            for line in settings(Field::AppThreads, &open, 80) {
+                let line = line.trim_end();
+                assert!(line.is_empty() || line.ends_with(['╮', '│', '╯']), "{language}: {line}");
+            }
+        }
+    }
 
     #[test]
     fn a_switch_from_the_agents_settings_says_so_and_an_unknown_one_shows_a_dash() {

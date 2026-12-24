@@ -6,27 +6,38 @@ use std::borrow::Cow;
 
 use serde_json::{Value, json};
 
-use super::super::l10n::{fill, tr};
+use super::super::l10n::tr;
 use super::{Action, After, App};
 
-/// The choice as the palette and the flash say it; empty before `hello` (or from a host without it).
-fn keep_label(days: Option<u32>) -> String {
-    match days {
-        None => String::new(),
-        Some(0) => tr("Keep forever").into_owned(),
-        Some(days) => fill(&tr("After {count} days"), &[("count", &days.to_string())]),
+/// What keeping threads this long is called.
+fn keep_name(days: u32) -> Cow<'static, str> {
+    if days == 0 { "Keep forever".into() } else { format!("After {days} days").into() }
+}
+
+/// The choice a palette row makes; none for a row that isn't one choice of a setting.
+fn choice(action: Action) -> Option<Cow<'static, str>> {
+    match action {
+        Action::ThreadKeep(days) => Some(keep_name(days)),
+        Action::NotifyLevel(level) => Some(super::notify_level::name(level).into()),
+        Action::Appearance(mode) => Some(mode.name().into()),
+        _ => None,
     }
 }
 
 /// A palette row's words: its label, and for a row that is one choice of a setting, that choice.
 pub fn palette_label(label: &str, action: Action) -> Cow<'_, str> {
-    let choice = match action {
-        Action::ThreadKeep(days) => keep_label(Some(days)),
-        Action::NotifyLevel(level) => tr(super::notify_level::name(level)).into_owned(),
-        Action::Appearance(mode) => tr(mode.name()).into_owned(),
-        _ => return tr(label),
-    };
-    Cow::Owned(format!("{}: {choice}", tr(label)))
+    match choice(action) {
+        Some(choice) => format!("{}: {}", tr(label), tr(&choice)).into(),
+        None => tr(label),
+    }
+}
+
+/// The same in English, which finds the row in every language.
+pub(super) fn palette_english(label: &str, action: Action) -> Cow<'_, str> {
+    match choice(action) {
+        Some(choice) => format!("{label}: {choice}").into(),
+        None => label.into(),
+    }
 }
 
 impl App {
@@ -39,7 +50,8 @@ impl App {
 
     pub(super) fn thread_keep_set(&mut self, v: &Value) {
         self.thread_keep_days = days(&v["days"]);
-        let shown = format!("{}: {}", tr("Delete old threads"), keep_label(self.thread_keep_days));
+        let kept = self.thread_keep_days.map(keep_name).unwrap_or_default();
+        let shown = format!("{}: {}", tr("Delete old threads"), tr(&kept));
         self.flash(&shown);
     }
 }
@@ -69,7 +81,6 @@ mod tests {
             .collect();
         assert_eq!(offered, [0, 7, 30, 90], "never first, as the apps' menus");
         assert!(palette_label("", Action::ThreadKeep(30)).contains("30"));
-        assert_eq!(keep_label(None), "");
         assert_eq!(days(&json!(30)), Some(30));
         assert_eq!(days(&Value::Null), None);
     }

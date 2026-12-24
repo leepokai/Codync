@@ -627,6 +627,31 @@ mod tests {
     }
 
     #[test]
+    fn notes_say_every_key_they_take_with_shared_memory_too() {
+        let mut app = crate::tui::app::test_app();
+        app.host_version = "2.65.0".into();
+        let area = Rect::new(0, 0, 100, 32);
+        for shared in [false, true] {
+            let memory = MemorySheet {
+                bot: "b".into(),
+                view: Some(serde_json::json!({"shared": shared})),
+                section: Section::Notes,
+                main: [None, None],
+                cursor: 0,
+                scroll: Scroll::default(),
+                mode: MemoryMode::Browse,
+                error: None,
+                busy: false,
+            };
+            let shown = crate::tui::app::screen(area, |buf| draw(buf, area, &app, &memory)).concat();
+            for key in ["↵ open", "n new", "e edit", "R rename", "x delete", "h history", "esc close"] {
+                assert!(shown.contains(key), "{shared}: {key}: {shown}");
+            }
+            assert_eq!(shown.contains("N new shared note"), shared);
+        }
+    }
+
+    #[test]
     fn a_notes_versions_say_who_made_them_and_how() {
         let app = crate::tui::app::test_app();
         let version = |author: &str, cause: &str| made(&app, &serde_json::json!({"author": author, "cause": cause}));

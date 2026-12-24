@@ -206,7 +206,7 @@ fn edit_page(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet, edi
     let inner = frame(buf, area, &title);
     let mode = edit_mode(&edit.graph, &edit.source);
     let (says, keys) = match mode {
-        EditMode::Outline => ("", "j/k step · space next · [/] move · a add · x delete · ←→ change · esc back"),
+        EditMode::Outline => ("", "j/k step · space next · [/] reorder · a add · x delete · ←→ change · esc back"),
         EditMode::Fields => (
             "This workflow was arranged on a computer. You can edit each step's settings.",
             "j/k step · space next · ←→ change · esc back",

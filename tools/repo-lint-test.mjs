@@ -142,6 +142,12 @@ try {
     check(names().includes('tracing-error-format'), `flags ${shorthand}`)
   }
   rmSync(join(repo, 'host/src/c.rs'))
+  // A prompt goes to Claude Code in a file: `claude.cmd` takes no line break in an argument.
+  for (const [flag, flagged] of [['--append-system-prompt', true], ['--system-prompt', true], ['--append-system-prompt-file', false], ['--system-prompt-file', false]]) {
+    write('host/src/c.rs', `args.push("${flag}".to_owned());\n`)
+    check(names().includes('prompt-as-argument') === flagged, `${flag}: ${names()}`)
+  }
+  rmSync(join(repo, 'host/src/c.rs'))
   // The brand tables agree on the gradient's direction, written each platform's way.
   write(brands.desktop[0], brands.desktop[1]('bottom'))
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)

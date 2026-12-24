@@ -1000,6 +1000,24 @@ const testHost = {
   },
 };
 
+/** Instructions of many lines, longer than any Windows command line (32,767 characters), reach the model whole: Claude
+ * Code reads them from a file (`native/claude/launch_files.rs`), as `claude.cmd` takes no argument with a line break. */
+const instructions = {
+  name: "instructions",
+  agents: ["claude"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const lines = Array.from({ length: 900 }, (_, n) => `Rule ${n}: answer "briefly", at 100% & with <care>.`);
+    const description = lines.join("\n");
+    const bot = await t.bot({ description });
+    completed(await t.send(bot.id, `${mark}: hello`).done, await t.history(bot.id));
+    const sent = t.requests(mark).map((r) => r.raw).join("\n");
+    const missing = lines.filter((line) => !sent.includes(JSON.stringify(line).slice(1, -1)));
+    if (missing.length) throw new Error(`${missing.length} of ${lines.length} lines never reached the model, the first: ${missing[0]}`);
+    return `${description.length} characters in ${lines.length} lines`;
+  },
+};
+
 /** Codex's models cite web pages with markers of their own, which no message shows: not the reply, streamed in pieces,
  * nor what they send through Codync's `send_message` (`native/codex/citations.rs`, a row of codex.md). */
 const MARKED = "Fact one.\u{e200}cite\u{e202}turn968886319view0\u{e202}turn1search2\u{e201} Fact two.";
@@ -1191,6 +1209,7 @@ export const SCENARIOS = [
   stopQueued,
   mcp,
   mcpApproval,
+  instructions,
   testHost,
   plan,
   warmPatch,

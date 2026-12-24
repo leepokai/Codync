@@ -11,6 +11,7 @@
 pub mod agent;
 mod config;
 mod launch;
+pub mod launch_files;
 mod process;
 mod prompt;
 mod session;

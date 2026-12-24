@@ -17,8 +17,13 @@ const mode = (path: string) => (statSync(path).mode & 0o777).toString(8)
 /** The folders in `dir` of starts with `instructions`: other bots' Claude Code may be starting there too. */
 const starts = (dir: string, instructions: string) =>
   (existsSync(dir) ? readdirSync(dir) : []).map((name) => join(dir, name)).filter((start) => {
-    const file = join(start, 'instructions.md')
-    return existsSync(file) && readFileSync(file, 'utf8').includes(instructions)
+    try {
+      return readFileSync(join(start, 'instructions.md'), 'utf8').includes(instructions)
+    } catch (error) {
+      // One that isn't written yet, or goes as its Claude Code ends.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+      throw error
+    }
   })
 
 /** Sends `text` and waits for the scripted answer, the chat's `count`th. */
@@ -66,10 +71,15 @@ test('a Claude bot answers with long instructions of many lines, in private file
       expect(second.length).toBeGreaterThan(first.length)
       expect(given(second.at(-1)!)).toContain(instructions)
       await expect.poll(() => existsSync(open[0]!)).toBe(false)
-      const own = starts(join(launch(), bot.id), instructions)
-      expect(own).toHaveLength(1)
-      isPrivate(own[0]!)
-      made.push(...own)
+      const own = () => starts(join(launch(), bot.id), instructions)
+      if (process.platform === 'darwin') {
+        expect(own()).toHaveLength(1)
+        isPrivate(own()[0]!)
+        made.push(...own())
+      } else {
+        // The Linux sandboxes stop the agent with its turn, and its files go with it.
+        await expect.poll(own).toEqual([])
+      }
     }
 
     await api(page, 'deleteBot', { botId })

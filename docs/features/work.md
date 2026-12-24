@@ -472,8 +472,8 @@ session handed on, or else the report as it came, is a turn of the chat, named a
 (`Cmd::Conclusions`; conclusions that wait together are one turn, [conversations](conversations.md#conclusions)).
 A report on work the side session handed out to answer somebody goes into that answer instead, or is it if no turn read it. A routine's run reopened by the bot reports the same way. Direct follow-ups to ended tasks stay in the thread.
 A task added from the bot's chat in a group reports back there instead, where the bot speaks up in the room
-([groups](groups-and-replies.md#speaking-up-by-itself)). A report with no conversation to take it (the conversation
-couldn't be opened, the bot left the group, or its side session's turn there never ran, failed or was stopped) comes
+([groups](groups-and-replies.md#speaking-up-by-itself)). Any other report with no conversation to take it (it couldn't
+be opened, the bot left the group, or its side session's turn there never ran, failed or was stopped) comes
 home as a conclusion of its own (`team::conclusion::report_home`): the chat shows a settled
 [capsule](conversations.md#what-the-capsule-says) named by the task, red when it failed, and its turn reads
 the report's words (`"<title>" finished in the background: …` or `"<title>" did not finish: …`) at the level its

@@ -1387,8 +1387,8 @@ fn ended_with(hub: &Hub, bot: &str, task: &Task, close_thread: bool) {
     }
     // Stopped, with nothing for its bot to tell: whoever is in the chat it was started from still sees it end, and what
     // it was for ends too.
-    if let (Some(from), Some(line)) = (task.chat.group(), group::work::line_of(task.status)) {
-        group::work::ended(hub, bot, from, &task.id, &task.title, line, None);
+    if let Some(from) = task.chat.group() {
+        group::work::ended(hub, bot, from, &task.id, &task.title, group::work::Line::Stopped, None);
     }
     called_off(hub, task, &format!("its thread \"{}\" was stopped", task.title));
 }

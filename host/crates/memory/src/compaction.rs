@@ -175,7 +175,7 @@ pub fn rollover_due(c: &Conversation, at: Threshold, idle: &Idle, now: i64) -> b
 
 /// What a summary must keep. The caller adds what it leaves out (what the caller gives the agent again after the
 /// summary), and sends both with every compaction it starts, and in the opening for the ones the harness starts itself.
-pub const KEEP: &str = "When your context is summarized, keep word for word the user's latest request and every \"don't\" or \"不要\" they said; keep exact paths, URLs and ids; keep decisions with their reasons, open tasks with their next step, who said what in group chats, and what a thread is about.";
+pub const KEEP: &str = "When your context is summarized, keep word for word the user's latest request and every \"don't\" or \"不要\" they said; keep exact paths, URLs and ids, and the worktree, branch and pull request you work in; keep each job you still run in the background, with its id, what it is for and what to do when it ends; keep decisions with their reasons, open tasks with their next step, who said what in group chats, and what a thread is about.";
 
 /// The most of one message a handoff repeats. A longer one (a pasted log, a document) is cut: carried whole it
 /// would fill the new conversation it starts, and `search_history` still reads it.

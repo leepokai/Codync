@@ -294,7 +294,7 @@ impl Actor {
         self.hub.set_runtime(&self.id(), |r| {
             r.status = BotStatus::Working;
             r.activity = match (self.compacting.is_some(), hidden) {
-                (true, _) => "Summarizing the earlier conversation…",
+                (true, _) => super::compaction::SUMMARIZING,
                 (false, true) => "Picking up where it left off…",
                 (false, false) => "Starting…",
             }
@@ -1113,6 +1113,7 @@ mod tests {
             buf: String::new(),
             flushed: Instant::now(),
             dirty: false,
+            parted: false,
         };
         assert_eq!(activity(&tools[..1], &thought), (None, Some(SegKind::Thought)));
     }

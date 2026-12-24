@@ -83,7 +83,7 @@ On a pull request into `dev`, each only when the pull request touches its paths:
 |---|---|---|---|
 | `Repository lint`, `Tool tests`, `Security scan`, `PR validation` | yes | from the round before (no new run) | 1 to 2 min |
 | `Release desktop` (desktop typecheck, lint, unit tests, interface catalogs) | yes | from the round before | 2 min |
-| `UI screenshots` (the desktop's and Android's main screens before and after; a difference fails nothing: [how](ui-screenshots.md). A [text that doesn't fit](ui-screenshots.md#text-that-fits) on one does, in jobs of their own) | yes | from the round before | desktop 2 min 38 s, Android 8 min 25 s (in parallel, [run](https://github.com/leepokai/Codync/actions/runs/51265245834)); the texts not measured yet |
+| `UI screenshots` (the desktop's and Android's main screens before and after; a difference fails nothing: [how](ui-screenshots.md). A [text that doesn't fit](ui-screenshots.md#text-that-fits) on one does, in jobs of their own) | yes | from the round before | desktop 2 min 38 s, Android 8 min 25 s (in parallel, [run](https://github.com/leepokai/Codync/actions/runs/51265245834)); the texts 3 min 6 s and 15 min 32 s ([run](https://github.com/leepokai/Codync/actions/runs/51619862318)) |
 | `Android` (build, unit tests), `codync-cloud` | yes | from the round before | not measured |
 | `codync-host / lint` (formatting, clippy) | yes | from the round before | not measured yet |
 | `Prove` (a `fix:` pull request) | yes | from the round before | 7 min |

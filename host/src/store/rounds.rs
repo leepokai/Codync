@@ -10,6 +10,7 @@ use super::{Put, Store};
 use crate::LockExt;
 use crate::access::stricter;
 use crate::chat::team::RequestStatus;
+use crate::chat::work::Report;
 use crate::chat::work::thread_reply::Asker;
 use anyhow::Result;
 use codync_network::{Access, AgentKind};
@@ -269,8 +270,8 @@ pub enum Cause {
     Question,
     /// What it asked from there came back, or is under way.
     Answers,
-    /// These tasks, handed out there, came back.
-    Report(Vec<String>),
+    /// These reports, on tasks handed out there, came back. It has them in hand: their tasks may have the next by now.
+    Report(Vec<Report>),
     /// The follow-up of this id, set there, came due.
     FollowUp(String),
     /// What its agent left running in the background there: it runs on, or ended and the turn is about that.
@@ -290,9 +291,9 @@ impl Cause {
         }
     }
 
-    /// The tasks whose reports it brings.
-    pub fn tasks(&self) -> &[String] {
-        if let Self::Report(tasks) = self { tasks } else { &[] }
+    /// The reports it brings.
+    pub fn reports(&self) -> &[Report] {
+        if let Self::Report(reports) = self { reports } else { &[] }
     }
 }
 

@@ -122,8 +122,8 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   while you answer in this group chat`), while as many tasks
   wait as the bot's **Limit waiting tasks** allows (`limits.waitingTasks`, off by default, 20 unless moved: [usage
   brakes](usage-limits.md#usage-brakes); outcome `full`), when `after` names
-  no task that is working or waiting, and from a turn the user didn't start (a task added from a report's turn
-  carries that report's hops) while the bot's agent or the one its threads start on is past 90% of its plan (the
+  no task that is working or waiting, and from a turn the user didn't start (a task added from a report's turn is one
+  round further than that report) while the bot's agent or the one its threads start on is past 90% of its plan (the
   [usage brake](bot-collaboration.md#limits): the user gets a Continue notice; outcome `usage`). Stopping the turn that added a task drops it. Refused
   too in a turn a network rule holds to a ceiling, such as one that reads another computer's answer
   ([ceilings](codync-network.md#ceilings-auto-and-ask)): its work would run without it.

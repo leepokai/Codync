@@ -229,19 +229,30 @@ impl Page {
         for waiting in self.due.iter_mut().filter(|w| w.side == due.side && w.question == due.question) {
             match (&mut waiting.why, &due.why) {
                 // One the last host left read them already.
-                (Cause::Report(have), Cause::Report(more)) if more.iter().all(|task| have.contains(task)) => return,
+                (Cause::Report(have), Cause::Report(more)) if more.iter().all(|report| have.contains(report)) => return,
                 _ if waiting.left.is_some() => {}
                 (Cause::Question, Cause::Question) | (Cause::User, Cause::User) | (Cause::Answers, Cause::Answers) => {
                     return;
                 }
                 (Cause::Report(have), Cause::Report(more)) => {
-                    have.extend(more.iter().filter(|task| !have.contains(task)).cloned().collect::<Vec<_>>());
+                    have.extend(more.iter().filter(|report| !have.contains(report)).cloned().collect::<Vec<_>>());
                     return;
                 }
                 _ => {}
             }
         }
         self.due.push_back(due);
+    }
+
+    /// `side` has a turn for `why` from the last host, or had one: the reports it reads there came again as this host
+    /// started (`work::restore`), and are nobody else's to read.
+    fn has_read(&mut self, side: &str, why: &Cause) {
+        for due in self.due.iter_mut().filter(|due| due.side == side) {
+            if let Cause::Report(reports) = &mut due.why {
+                reports.retain(|report| !why.reports().contains(report));
+            }
+        }
+        self.due.retain(|due| !matches!(&due.why, Cause::Report(reports) if reports.is_empty()));
     }
 }
 
@@ -265,8 +276,8 @@ impl Pages {
         Some(self.all.get(page)?.speaks(side)?.handles.as_ref()?.round)
     }
 
-    /// What is still to come for `question` (`open`: every open one), whose turn has the reports of `read` in hand.
-    fn coming(&self, hub: &Hub, open: &[Question], question: &Question, read: &[String]) -> Coming {
+    /// What is still to come for `question` (`open`: every open one), whose turn has the reports in `read` in hand.
+    fn coming(&self, hub: &Hub, open: &[Question], question: &Question, read: &[Report]) -> Coming {
         if self.live(open, question) {
             Coming::Turn
         } else if ask::left_for(hub, open, question, read) {
@@ -467,7 +478,7 @@ pub fn user_wrote(hub: &Hub, page: &BotConfig) {
 /// `report`, on work `side` handed out from `page` for `question`, comes back to its fork there. False when it can't
 /// ([`wake`]): its home takes it.
 pub fn report(hub: &Hub, side: &str, page: &str, question: Option<String>, report: &Report) -> bool {
-    let due = Due::new(side, Cause::Report(vec![report.task.clone()]), question);
+    let due = Due::new(side, Cause::Report(vec![report.clone()]), question);
     wake(hub, page, &Levels::of_others(report.access()), due)
 }
 

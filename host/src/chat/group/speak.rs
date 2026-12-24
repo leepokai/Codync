@@ -247,12 +247,8 @@ fn settled(hub: &Hub, group: &str, speak: &Speak, outcome: Outcome) -> bool {
             ended_line(hub, &speak.member, group, report);
         }
     }
-    work::reported(hub, &speak.member, &task_ids(reports));
+    work::reported(hub, &speak.member, reports);
     false
-}
-
-pub(in crate::chat) fn task_ids(reports: &[Report]) -> Vec<String> {
-    reports.iter().map(|r| r.task.clone()).collect()
 }
 
 /// The members `speaker`'s words since `since` (a `seq`) @-mention answer once each, held to the group's limits; their

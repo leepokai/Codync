@@ -94,6 +94,7 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
         if page.due.iter().any(|due| due.side == side && matches!(due.left, Some(Left::Running(..)))) {
             return;
         }
+        page.has_read(side, &running.why);
         if session && !running.cut {
             // What came in while it ran waits for it.
             let due = Due::new(side, running.why.clone(), running.question.clone());

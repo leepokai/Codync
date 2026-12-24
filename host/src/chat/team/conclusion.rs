@@ -35,7 +35,7 @@ fn pending_key(side: &str, round: i64, last: i64) -> String {
 }
 
 /// Where a report or answer that came home without its conversation waits ([`comes_home`]): `bot`'s chat itself, then
-/// the task or question and when (`at`), so the chat's turn on one never clears the next one of the same task.
+/// the task or question and when it came (`at`), so the chat's turn on one never clears the next one of the same task.
 fn report_key(bot: &str, of: &str, at: i64) -> String {
     format!("{PENDING}{bot}#{of}#{at}")
 }
@@ -261,8 +261,8 @@ pub fn report_home(hub: &Hub, bot: &str, conversation: Option<&str>, report: &wo
         failed: report.failed(),
         hops: report.hops,
     };
-    if comes_home(hub, bot, &report.task, &conclusion) {
-        work::reported(hub, bot, std::slice::from_ref(&report.task));
+    if comes_home(hub, bot, (&report.task, report.at), &conclusion) {
+        work::reported(hub, bot, std::slice::from_ref(report));
     }
 }
 
@@ -279,12 +279,12 @@ pub fn answer_home(hub: &Hub, bot: &str, conversation: &str, reply: &BotReply) -
         failed: false,
         hops: reply.hops(),
     };
-    comes_home(hub, bot, reply.id(), &conclusion)
+    comes_home(hub, bot, (reply.id(), crate::store::now_ms()), &conclusion)
 }
 
-/// Keeps `conclusion` for `bot`'s chat, and wakes it. `of`: the task or question it came of.
-fn comes_home(hub: &Hub, bot: &str, of: &str, conclusion: &Conclusion) -> bool {
-    if let Err(error) = hub.store.kv_set_json(&report_key(bot, of, crate::store::now_ms()), conclusion) {
+/// Keeps `conclusion` for `bot`'s chat, and wakes it. `of`, `at`: the task or question it came of, and when.
+fn comes_home(hub: &Hub, bot: &str, (of, at): (&str, i64), conclusion: &Conclusion) -> bool {
+    if let Err(error) = hub.store.kv_set_json(&report_key(bot, of, at), conclusion) {
         tracing::warn!(bot, of, error = format!("{error:#}"), "couldn't keep what came home by itself");
         return false;
     }
@@ -598,6 +598,7 @@ mod tests {
             told: Vec::new(),
             level: Some(crate::access::Level::Ask),
             stayed_done: false,
+            at: 0,
         };
         report_home(&hub, "b1", None, &report);
         let shown = hub.store.history("b1", i64::MAX, 10).expect("read");
@@ -612,9 +613,8 @@ mod tests {
         assert!(read_as.contains("that party's words"), "framed below Allow: {read_as}");
         assert!(take(&hub, "b1").is_some(), "kept until a turn read it");
         // The same task's next report, while the chat still reads this one: it stays for a turn of its own.
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         let words = format!("done after all {}", "word ".repeat(300));
-        let next = work::Report { outcome: Ok(words.clone()), ..report };
+        let next = work::Report { outcome: Ok(words.clone()), at: 1, ..report };
         report_home(&hub, "b1", None, &next);
         let long = hub.store.history("b1", i64::MAX, 1).expect("read").remove(0).data;
         assert!(

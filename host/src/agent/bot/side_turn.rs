@@ -6,13 +6,12 @@ use crate::agent::shim::Unkept;
 use crate::chat::group::{GroupTurn, chats};
 use crate::chat::rounds;
 use crate::chat::team::{Hold, conversation};
-use crate::store::rounds::Cause;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct SideTurn {
-    /// What it is for: its round has the rest.
-    pub why: Cause,
+    /// What it is for, by its word (`Cause::word`): its round has the rest.
+    pub why: String,
     pub page: String,
     /// What holds it: what it read there, all of that together with its conversation's rules, and this computer's own
     /// row.
@@ -49,7 +48,7 @@ impl Actor {
         let page = turn.page.as_ref().filter(|page| page.has_begun())?;
         let held = self.hub.ceilings.held(&self.cfg.id);
         Some(SideTurn {
-            why: page.cause().clone(),
+            why: page.cause().word().to_owned(),
             page: turn.lane.chat.clone(),
             read: Level::of(turn.asked.hold.without_row()),
             carried: Level::of(held.without_row()),

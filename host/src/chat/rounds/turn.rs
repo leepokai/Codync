@@ -137,7 +137,7 @@ fn side_of(hub: &Hub, talk: &BotConfig, side: &str) -> Result<BotConfig> {
 /// unless a report answered it there ([`hand_home`]).
 fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
     let_go(hub, page, &due.side, &due.why, due.question.as_deref(), false);
-    if let Some(id) = due.question.as_ref().filter(|_| due.why.tasks().is_empty()) {
+    if let Some(id) = due.question.as_ref().filter(|_| due.why.reports().is_empty()) {
         ask::end(hub, id, &End::failed(Reason::NotStarted, team::no_reply::not_started(format!("{error:#}"))));
     }
 }
@@ -147,7 +147,7 @@ fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
 /// answers. A follow-up that hadn't begun is cancelled.
 pub(super) fn let_go(hub: &Hub, page: &str, side: &str, why: &Cause, question: Option<&str>, begun: bool) {
     match why {
-        Cause::Report(tasks) => hand_home(hub, side, page, question, &reports(hub, side, tasks)),
+        Cause::Report(reports) => hand_home(hub, side, page, question, &standing(hub, side, reports)),
         Cause::Answers if !begun => home_with_answers(hub, page, side, question),
         Cause::FollowUp(id) if !begun => hub.routines.drop_group_follow_up(hub, id),
         Cause::User | Cause::Question | Cause::Answers | Cause::FollowUp(_) | Cause::Background => {}
@@ -163,9 +163,9 @@ pub(super) fn home_with_answers(hub: &Hub, page: &str, side: &str, question: Opt
     }
 }
 
-/// The reports of `side`'s `tasks` that haven't been told yet.
-fn reports(hub: &Hub, side: &str, tasks: &[String]) -> Vec<Report> {
-    tasks.iter().filter_map(|task| work::report_of(&hub.store, side, task)).collect()
+/// Those of `reports` on `side`'s work that weren't taken back since.
+fn standing(hub: &Hub, side: &str, reports: &[Report]) -> Vec<Report> {
+    reports.iter().filter(|report| !work::taken_back(&hub.store, side, report)).cloned().collect()
 }
 
 /// `reports` go to `side`'s chat ([`speak::hand_home`]), and `question` ends with them when nothing else is left for it.
@@ -216,7 +216,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole };
     // Asked in an earlier round maybe, its question's words hold this one too.
     let mut brings = question.filter(|q| q.place() != page).map(|q| q.asked.clone()).unwrap_or_default();
-    let (lead, hops, hold) = match &of.why {
+    let (lead, hops, hold) = match &mut of.why {
         Cause::User => (opening::Lead::User, 0, Hold::FREE),
         Cause::Question => {
             let Some(question) = question else {
@@ -246,15 +246,15 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             }
             (opening::Lead::Answers { replies, question }, hops, hold)
         }
-        Cause::Report(tasks) => {
-            let reports = reports(hub, side, tasks);
+        Cause::Report(reports) => {
+            *reports = standing(hub, side, reports);
             if reports.is_empty() {
                 return Ok(Ready::Over);
             }
             let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
-            brings.join(&Levels::of_others(strictest(&reports)));
+            brings.join(&Levels::of_others(strictest(reports)));
             of.reported = reports.last().map(|r| Reported { title: r.title.clone(), failed: r.failed() });
-            (opening::Lead::Work { prompt: work::report_prompt(&reports), question }, hops, Hold::FREE)
+            (opening::Lead::Work { prompt: work::report_prompt(reports), question }, hops, Hold::FREE)
         }
         Cause::FollowUp(id) => {
             let Some(begun) = hub.routines.read_follow_up(id) else { return Ok(Ready::Over) };
@@ -407,8 +407,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     let page = &turn.lane.chat;
     // What came into its round meanwhile counts too, whether its agent read it or not.
     let heard = Heard::on(hub, page, side);
-    let read = of.why.tasks();
-    let reports = reports(hub, side, read);
+    let reports = standing(hub, side, of.why.reports());
 
     let mut pages = hub.rounds.locked();
     let over = pages.all.get_mut(page).map(|state| state.turn_over(side, turn, result, left));
@@ -417,7 +416,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     let question = of.question.as_ref().and_then(|id| open.iter().find(|q| q.id == *id && q.waits()));
     let fate = question.map(|question| {
         let held = heard.besides(question);
-        let said = Outcome { result, read, reports: &reports, begun: of.begun, held };
+        let said = Outcome { result, reports: &reports, begun: of.begun, held };
         said.fate(hub, &pages, &open, question)
     });
     let line = question.zip(fate.as_ref()).and_then(|(question, fate)| match fate {
@@ -481,7 +480,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         hub.routines.end_follow_up(&chats::id(page, side));
     }
     if told {
-        work::reported(hub, side, &speak::task_ids(&reports));
+        work::reported(hub, side, &reports);
     } else {
         // It couldn't read them, or a Stop closed its round first.
         let_go(hub, page, side, &of.why, of.question.as_deref(), of.begun);
@@ -614,8 +613,7 @@ fn strictest(reports: &[Report]) -> Access {
 /// What a side's turn came to.
 struct Outcome<'a> {
     result: &'a Result<Option<String>>,
-    /// The tasks whose reports it was to read, and those reports.
-    read: &'a [String],
+    /// The reports it was to read.
     reports: &'a [Report],
     begun: bool,
     /// What others than whoever asked had said on the way to it ([`Question::held`]).
@@ -632,7 +630,7 @@ impl Outcome<'_> {
             Ok(Some(text)) => Some(conclusion::outward(text)),
             Ok(None) | Err(_) => None,
         };
-        match pages.coming(hub, open, question, self.read) {
+        match pages.coming(hub, open, question, self.reports) {
             Coming::Turn => return Fate::Waits,
             // A thread waits for its bot's word on its question, not for work that word led to.
             Coming::Work if question.via != Via::AskChat => return Fate::UnderWay,
@@ -675,6 +673,7 @@ pub fn taken_over(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
     let turn = Turn { round: round.n, begun: true, ..turn };
     let (turn, ends) = turn.on(page, running.hops);
     let on = pages.page(page);
+    on.has_read(side, &running.why);
     let handles = Some(Handled::of(hub, &talk, side, &round, &Levels::default()));
     on.speaking.push(Speaking { token, side: side.to_owned(), question: running.question.clone(), handles });
     // It has the floor already: whatever else is due waits for it.

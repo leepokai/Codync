@@ -1007,6 +1007,7 @@ async fn a_report_the_fork_says_nothing_to_comes_home() {
         told: Vec::new(),
         level: None,
         stayed_done: false,
+        at: 0,
     };
     let mut tasks: Value = serde_json::from_str(&f.hub.store.kv_get("work.a").unwrap()).unwrap();
     tasks[0]["status"] = json!("done");
@@ -1048,6 +1049,7 @@ async fn a_report_comes_home_though_its_thread_works_on() {
             told: Vec::new(),
             level: None,
             stayed_done: false,
+            at: 0,
         };
         let tasks = [&[task(id, "done", Some(&report))], others].concat();
         f.hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();

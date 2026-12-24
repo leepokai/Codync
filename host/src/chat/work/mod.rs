@@ -117,7 +117,8 @@ pub const CUT_OFF: &str = "the computer's Codync restarted while it worked";
 /// Why a task whose thread's turn never began didn't finish; the error follows.
 const NOT_STARTED: &str = "it could not start: ";
 
-/// What a task came to, for its bot.
+/// What a task came to, for its bot. Equal to another when it is the same one (its task and `at`), whatever that says: a
+/// task that is told to go on has the next.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
@@ -141,7 +142,18 @@ pub struct Report {
     /// `outcome` is `Err(why)` telling whoever sent the words, without turning the task or its capsule red.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stayed_done: bool,
+    /// When it was made (ms).
+    #[serde(default)]
+    pub at: i64,
 }
+
+impl PartialEq for Report {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.task, self.at) == (&other.task, other.at)
+    }
+}
+
+impl Eq for Report {}
 
 impl Report {
     /// The last turn of `thread` wrote it: the ceiling that carried holds the turn that reads it, which goes on as far
@@ -316,21 +328,29 @@ enum Brake {
     Rounds(String),
 }
 
-/// The report of `bot`'s task `id` that hasn't reached it yet, with where the work is, as its worktree stands now.
+/// The report of `bot`'s task `id` that hasn't reached it yet.
+#[cfg(test)]
 pub fn report_of(store: &Store, bot: &str, id: &str) -> Option<Report> {
     tasks::load(store, bot).iter().find(|task| task.id == id).and_then(report)
 }
 
+/// `task`'s report that hasn't reached its bot yet, with where the work is, as its worktree stands now.
 fn report(task: &Task) -> Option<Report> {
     task.report.clone().map(|report| Report { worktree: task.worktree.clone(), ..report })
 }
 
+/// Whether `report` on `bot`'s work was taken back: the user had its task start over since (`steer::retry`).
+pub fn taken_back(store: &Store, bot: &str, report: &Report) -> bool {
+    let again = |task: &Task| task.id == report.task && task.report.is_none() && !task.status.ended();
+    tasks::load(store, bot).iter().any(again)
+}
+
 /// Whether work `bot` handed out for `question` still owes a report: one a thread is at work on, or one on its way,
-/// beside those of the tasks in `read`, which the turn that asks has in hand. Once the user took a thread over, what it
-/// does for them owes none.
-pub fn works_for(store: &Store, bot: &str, question: &str, read: &[String]) -> bool {
+/// beside those in `read`, which the turn that asks has in hand. Once the user took a thread over, what it does for them
+/// owes none.
+pub fn works_for(store: &Store, bot: &str, question: &str, read: &[Report]) -> bool {
     let owes = |task: &Task| !task.status.ended() && task.reply_to == tasks::ReplyTo::Source;
-    let unread = |task: &Task| task.report.is_some() && !read.contains(&task.id);
+    let unread = |task: &Task| task.report.as_ref().is_some_and(|report| !read.contains(report));
     let of = |task: &&Task| task.question.as_deref() == Some(question);
     tasks::load(store, bot).iter().filter(of).any(|task| unread(task) || owes(task))
 }
@@ -1089,6 +1109,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
                 told: std::mem::take(&mut task.told),
                 level: None,
                 stayed_done: true,
+                at: now_ms(),
             });
             return Some(task.clone());
         }
@@ -1151,6 +1172,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
         told: std::mem::take(&mut task.told),
         level: None,
         stayed_done: false,
+        at: now_ms(),
     });
     Some(task.clone())
 }
@@ -1235,9 +1257,11 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
 /// report that can't be handed on stays on its task for the next host start.
 fn deliver(hub: &Hub, bot: &str, task: &Task) {
     if !task.source.is_bot() && !sources::run_over(task) {
-        if sources::deliver(hub, bot, task) && task.report.is_some() {
+        if sources::deliver(hub, bot, task)
+            && let Some(report) = &task.report
+        {
             // Nothing of the bot's takes a turn for it: it has arrived.
-            reported(hub, bot, std::slice::from_ref(&task.id));
+            reported(hub, bot, std::slice::from_ref(report));
         }
         return;
     }
@@ -1395,12 +1419,12 @@ fn age(hub: &Hub, bot: &str) {
     }
 }
 
-/// The reports of these tasks of `bot` arrived: the bot's turn for them is over (they reached the user, from the
-/// bot or as the chat's own notice), or they went where a routine's go.
-pub fn reported(hub: &Hub, bot: &str, delivered: &[String]) {
+/// These reports on `bot`'s work arrived: the bot's turn for them is over (they reached the user, from the bot or as the
+/// chat's own notice), or they went where a routine's go. One that came from the same task since is still to be read.
+pub fn reported(hub: &Hub, bot: &str, delivered: &[Report]) {
     let cleared = tasks::change(hub, bot, |tasks| {
-        for task in tasks.iter_mut().filter(|i| delivered.contains(&i.id)) {
-            task.report = None;
+        for task in tasks {
+            task.report = task.report.take().filter(|report| !delivered.contains(report));
         }
         Ok(())
     });
@@ -1637,14 +1661,19 @@ mod tests {
         assert!(waits("q") && !waits("other"));
         save(json!({"status": "working", "replyTo": "thread"}));
         assert!(!waits("q"), "it answers the user in its thread");
-        let report = json!({"task": "a", "title": "a", "outcome": {"Ok": "done"}, "hops": 0});
-        save(json!({"status": "working", "replyTo": "thread", "report": report}));
+        let report = |at: i64| json!({"task": "a", "title": "a", "outcome": {"Ok": "done"}, "hops": 0, "at": at});
+        save(json!({"status": "working", "replyTo": "thread", "report": report(1)}));
         assert!(waits("q"), "the report from before they did is still on its way");
-        save(json!({"status": "done", "report": report}));
+        save(json!({"status": "done", "report": report(1)}));
         assert!(waits("q"));
-        assert!(!works_for(&hub.store, "b1", "q", &["a".into()]), "the turn that reads it waits for nothing else");
-        assert_eq!(report_of(&hub.store, "b1", "a").expect("a report").outcome, Ok("done".into()));
-        save(json!({"status": "done"}));
+        let read = [report_of(&hub.store, "b1", "a").expect("a report")];
+        assert!(!works_for(&hub.store, "b1", "q", &read), "the turn that reads it waits for nothing else");
+        // Told to go on, the thread is done again before that turn is over.
+        save(json!({"status": "done", "report": report(2)}));
+        assert!(works_for(&hub.store, "b1", "q", &read), "its next report is still to be read, whatever it says");
+        reported(&hub, "b1", &read);
+        let next = [report_of(&hub.store, "b1", "a").expect("nobody read that one yet")];
+        reported(&hub, "b1", &next);
         assert!(!waits("q") && report_of(&hub.store, "b1", "a").is_none(), "it was read");
     }
 

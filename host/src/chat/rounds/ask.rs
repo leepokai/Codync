@@ -685,7 +685,7 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Val
     let gone = || anyhow!("request {id} already ended");
     // Its turn has the reports it reads in hand.
     let turn = hub.store.open_round(&question.page)?.and_then(|round| round.side(&question.recipient).turn);
-    let read = turn.as_ref().map(|turn| turn.why.tasks()).unwrap_or_default();
+    let read = turn.as_ref().map(|turn| turn.why.reports()).unwrap_or_default();
     let held = Heard::on(hub, &question.page, &question.recipient).besides(question);
     if !named && left_for(hub, &hub.store.open_questions()?, question, read) {
         let end = End::Answered { text: text.to_owned(), held: held.clone(), shown: false };
@@ -711,8 +711,8 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Val
 
 /// Whether something started for `question` still stands between it and its answer: something asked for it in turn that
 /// is open or on its way back (`open`: every open question), a task its recipient handed out for it (or its report on
-/// the way, unless its turn has it in hand: `read`, by task), or a follow-up it set.
-pub(super) fn left_for(hub: &Hub, open: &[Question], question: &Question, read: &[String]) -> bool {
+/// the way, unless its turn has it in hand: `read`), or a follow-up it set.
+pub(super) fn left_for(hub: &Hub, open: &[Question], question: &Question, read: &[work::Report]) -> bool {
     open.iter().any(|q| q.serves.as_deref() == Some(&question.id))
         || work::works_for(&hub.store, &question.recipient, &question.id, read)
         || hub.routines.follow_up_for(&question.id)

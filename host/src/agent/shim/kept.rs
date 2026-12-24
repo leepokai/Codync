@@ -141,7 +141,7 @@ impl Durable for Kept {
                     let why = if side["delivery"].get("Request").is_some() { Cause::Question } else { Cause::Answers };
                     let kept = |key: &str| side.get(key).cloned().unwrap_or(Value::Null);
                     value["side"] = json!({
-                        "why": why, "page": kept("group"), "read": kept("read"), "carried": kept("carried"),
+                        "why": why.word(), "page": kept("group"), "read": kept("read"), "carried": kept("carried"),
                         "row": kept("row"), "started": kept("started"),
                     });
                 }
@@ -285,7 +285,7 @@ pub(crate) fn report_turn(
     };
     let mut props = Map::from_iter([("outcome".to_owned(), outcome.into()), ("idle".to_owned(), idle.into())]);
     if let Some(side) = side {
-        props.insert("delivery".into(), side.why.word().into());
+        props.insert("delivery".into(), side.why.as_str().into());
     }
     if let Some(backend) = backend {
         props.insert("backend".to_owned(), backend.into());
@@ -562,7 +562,7 @@ mod tests {
 
         let v6 = stored(include_str!("../../../tests/fixtures/durable/actor/v6.json"));
         let side = upgrade(6, v6).side.expect("a side's turn");
-        assert_eq!((side.why, side.page.as_str()), (Cause::Question, "talk"));
+        assert_eq!((side.why.as_str(), side.page.as_str()), ("question", "talk"));
 
         let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v7.json"));
         let read: Kept = serde_json::from_value(sample.clone()).unwrap();

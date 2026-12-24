@@ -1093,8 +1093,13 @@ async fn a_report_its_fork_didnt_finish_reading_comes_home_once() {
         ends(&talk, &side, &turn);
         assert!(talk.settles(page), "{case}");
         let heard = talk.homes_hear();
+        // Told twice, it would wait there once and show in the chat twice.
+        let chat = talk.hub.store.history("a", i64::MAX, 50).unwrap();
+        let shown: Vec<_> = chat.iter().filter_map(|line| line.data["conclusion"]["text"].as_str()).collect();
         for report in ["It builds.", "It ships."] {
-            assert_eq!(heard.iter().filter(|told| told.contains(report)).count(), 1, "{case}: {report}: {heard:?}");
+            let once = heard.iter().filter(|told| told.contains(report)).count() == 1;
+            let once = once && shown.iter().filter(|told| told.contains(report)).count() == 1;
+            assert!(once, "{case}: {report}: {heard:?}, {shown:?}");
         }
     }
 }

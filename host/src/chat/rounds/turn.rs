@@ -427,7 +427,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
             told &= question.is_some() || round.state == RoundState::Open;
             state.turn = runs;
             if told && let Some(owed) = owed {
-                state.owe(round.n, &[], owed);
+                state.owe_report(round.n, owed);
             }
         })?;
         // What an earlier turn left running ended during this one, whose words are the last on it.

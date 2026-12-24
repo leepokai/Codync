@@ -407,6 +407,38 @@ async fn an_answer_its_fork_asks_nothing_on_about_goes_home_whatever_else_waits(
     assert_eq!(heard.iter().filter(|told| told.contains("Since May.")).count(), 1, "once: {heard:?}");
 }
 
+/// Ada's fork reads what a session answered her chat and a report on work, one after the other, and asks the session
+/// on. Her chat hears the report as the round ends, and the answer with what comes of that.
+#[tokio::test]
+async fn an_answer_waits_for_what_its_fork_asked_on_about_also_beside_a_report() {
+    for report_first in [true, false] {
+        let talk = Talk::new();
+        let to = session(&talk.hub, "codex-1").address;
+        let asked = talk.sends("a", "a", 0, &to, "Is it fixed?").await.unwrap();
+        let page = talk.question(&asked).page;
+        talk.works("a", "task", None, Some(Ok("It builds.")));
+        let comes = |report: bool| {
+            if report { talk.reports("a", &page, "task", None) } else { talk.answered(&asked, "One is missing.") }
+        };
+        comes(report_first);
+        let (side, turn) = talk.begins(&page);
+        comes(!report_first);
+        talk.ends(&side, &turn, Ok(None), false);
+        let (side, turn) = talk.begins(&page);
+        let on = talk.fork_sends(&page, &side, &to, "Which one?").await.unwrap();
+        talk.ends(&side, &turn, Ok(None), false);
+        assert!(talk.settles(&page));
+        assert_eq!(talk.homes_hear(), ["a: It builds."], "report first: {report_first}");
+
+        talk.answered(&on, "The first.");
+        talk.runs(&page, Ok(None));
+        assert!(talk.settles(&page));
+        let heard = talk.homes_hear();
+        let both = |told: &&String| told.contains("One is missing.") && told.contains("The first.");
+        assert!(heard.len() == 2 && heard.iter().filter(both).count() == 1, "{report_first}: {heard:?}");
+    }
+}
+
 /// A report goes home as the round it was read in ends, whatever its fork asked then.
 #[tokio::test]
 async fn a_report_waits_for_nothing_its_fork_asks() {

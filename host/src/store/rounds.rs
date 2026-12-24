@@ -136,14 +136,19 @@ impl SideState {
     }
 
     /// Whether its home is owed an answer read in round `n`, which waits for what its fork asks on about it
-    /// ([`Self::asks_on`]). A report never waits.
+    /// ([`Self::asks_on`]).
     pub fn owes_answer(&self, n: i64) -> bool {
-        self.reported.is_none() && self.owed.iter().any(|owed| owed.round == n)
+        self.owed.iter().any(|owed| owed.is_answer(n))
+    }
+
+    /// Its home is owed `said`, a report's words that a turn in round `n` read.
+    pub fn owe_report(&mut self, n: i64, said: Said) {
+        self.owed.push(Owed { said, round: n, report: true, asked_on: Vec::new() });
     }
 
     /// Its home is owed `said`, which a turn in round `n` read as the answers to `questions`, with what waited for these.
     pub fn owe(&mut self, n: i64, questions: &[String], said: Said) {
-        let mut owed = Owed { said, round: n, asked_on: Vec::new() };
+        let mut owed = Owed { said, round: n, report: false, asked_on: Vec::new() };
         let mut before = None;
         for waited in self.owed.extract_if(.., |owed| owed.asked_on.iter().any(|id| questions.contains(id))) {
             owed.asked_on.extend(waited.asked_on.into_iter().filter(|id| !questions.contains(id)));
@@ -155,7 +160,7 @@ impl SideState {
 
     /// Its fork asked `question` on about the last answer it read for its home in round `n`.
     pub fn asks_on(&mut self, n: i64, question: &str) {
-        if let Some(owed) = self.owed.iter_mut().rev().find(|owed| owed.round == n) {
+        if let Some(owed) = self.owed.iter_mut().rev().find(|owed| owed.is_answer(n)) {
             owed.asked_on.push(question.to_owned());
         }
     }
@@ -168,9 +173,19 @@ pub struct Owed {
     pub said: Said,
     /// The round it was read in.
     pub round: i64,
-    /// What its fork asked on about it: the home hears both at once.
+    /// It is a report, which waits for nothing its fork asks. Else an answer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub report: bool,
+    /// What its fork asked on about that answer: the home hears both at once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asked_on: Vec<String>,
+}
+
+impl Owed {
+    /// Whether it is an answer that was read in round `n`.
+    fn is_answer(&self, n: i64) -> bool {
+        self.round == n && !self.report
+    }
 }
 
 /// A report as a side read it: what its home hears goes by that task's name, and says when it didn't finish.

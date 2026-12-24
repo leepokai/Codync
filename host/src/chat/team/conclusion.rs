@@ -673,7 +673,7 @@ mod tests {
         let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b)).expect("made");
         let last = hub.add_entry(&Lane::main(&talk.id), EntryKind::User, 1, &json!({"text": "hi"})).expect("said");
         let said = |text: &str, level| Said::of(text.into(), level, 2).expect("words");
-        let owed = Owed { said: said("the report", Access::Allow), round: 1, asked_on: vec![] };
+        let owed = Owed { said: said("the report", Access::Allow), round: 1, report: true, asked_on: vec![] };
         let state = SideState {
             said: vec![said("it builds", Access::Allow), said("ship it", Access::Auto)],
             owed: vec![owed],

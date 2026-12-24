@@ -1310,13 +1310,12 @@ fn ended_with(hub: &Hub, bot: &str, task: &Task, close_thread: bool) {
         return;
     }
     deliver(hub, bot, task);
-    // Started from a group with no report for its bot to tell the room: the room still sees it end.
+    // Started from a group and stopped, with no report for its bot to tell the room: the room still sees it end.
     if let (Some(group), Some(line), None) =
         (task.chat.group(), crate::chat::group::work::line_of(task.status), &task.report)
         && task.source.is_bot()
     {
-        let result = task.result.as_deref();
-        crate::chat::group::work::ended(hub, bot, group, &task.id, &task.title, line, result);
+        crate::chat::group::work::ended(hub, bot, group, &task.id, &task.title, line, None);
         let stopped = Err(format!("its thread \"{}\" was stopped", task.title));
         crate::chat::team::conversation::work_over(hub, bot, &group.id, &stopped, codync_network::Access::Allow);
     }

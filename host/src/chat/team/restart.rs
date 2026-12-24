@@ -26,9 +26,12 @@ const RECIPIENT_GONE: &str = "The recipient was deleted or hidden before it coul
 const CLOSED: &str = "The user closed messages between this computer's bots before it was sent.";
 
 /// Why a request failed, where the reason itself may quote the recipient's agent and this computer's own row limits what
-/// its bots say to each other ([`super::under_row`]).
+/// its bots say to each other, or what that had read was held ([`super::under_row`]).
 pub(super) const WITHHELD: &str =
     "It did not finish; partial work may have happened. The user sees why in the conversation.";
+/// [`WITHHELD`] as an agent on another computer hears it: only the conversation here says why.
+pub(super) const WITHHELD_ELSEWHERE: &str =
+    "It did not finish; partial work may have happened. The user sees why in the conversation on that computer.";
 
 /// What a thread that told another hears instead of its answer, where the user closed the way back between them
 /// (`conversation::closed_to`).

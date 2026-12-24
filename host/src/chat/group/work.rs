@@ -5,9 +5,10 @@
 //! room turn.
 
 use crate::analytics::errors::host_error;
-use crate::chat::work::FromGroup;
+use crate::chat::work::{FromGroup, level};
 use crate::hub::Hub;
 use crate::store::{EntryKind, Lane};
+use codync_network::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -49,14 +50,23 @@ pub fn started(hub: &Hub, bot: &str, group: &FromGroup, task: &str, title: &str)
     }
 }
 
-/// Member `bot`'s task from `group` ended (`line`, `result`) and the member said nothing of it there (its report's
-/// turn passed or failed, the report went to its own chat, or there was none): the group's line with how, unless the
-/// group or the member's place in it is gone.
-pub fn ended(hub: &Hub, bot: &str, group: &FromGroup, task: &str, title: &str, line: Line, result: Option<&str>) {
+/// Member `bot`'s task from `group` ended (`line`) and the member said nothing of it there (its report's turn passed or
+/// failed, the report went to its own chat, or there was none): the group's line with how, unless the group or the
+/// member's place in it is gone. `came`: what its report says, and what that is held to, as the line then is.
+pub fn ended(
+    hub: &Hub,
+    bot: &str,
+    group: &FromGroup,
+    task: &str,
+    title: &str,
+    line: Line,
+    came: Option<(&str, Access)>,
+) {
     if !super::chats::member_of(hub, &group.id, bot) {
         return;
     }
-    post(hub, bot, group, task, title, line, result.and_then(summary));
+    let came = came.and_then(|(words, level)| Some((summary(words)?, level)));
+    post(hub, bot, group, task, title, line, came);
 }
 
 /// The first line of a task's result, short enough for the group.
@@ -71,17 +81,17 @@ fn summary(result: &str) -> Option<String> {
 }
 
 /// Writes member `bot`'s line about `task` in `group`, as its message there: a room line members read too, which
-/// starts no room turn.
-fn post(hub: &Hub, bot: &str, group: &FromGroup, task: &str, title: &str, line: Line, summary: Option<String>) {
-    let text = match &summary {
-        Some(summary) => format!("{}\n\n{summary}", line.text(title)),
-        None => line.text(title),
-    };
-    let mut marker = json!({"bot": bot, "task": task, "title": title, "status": line});
-    if let Some(summary) = summary {
-        marker["summary"] = summary.into();
+/// starts no room turn. `came`: the short form of its report that it carries, and what holds that.
+fn post(hub: &Hub, bot: &str, group: &FromGroup, task: &str, title: &str, line: Line, came: Option<(String, Access)>) {
+    let marker = json!({"bot": bot, "task": task, "title": title, "status": line});
+    let mut data = json!({"text": line.text(title), "final": true, "author": bot, "groupTask": marker});
+    if let Some((summary, held)) = came {
+        data["text"] = format!("{}\n\n{summary}", line.text(title)).into();
+        data["groupTask"]["summary"] = summary.into();
+        if held.is_ceiling() {
+            level::stamp(&mut data, held);
+        }
     }
-    let data = json!({"text": text, "final": true, "author": bot, "groupTask": marker});
     let lane = Lane::main(&group.id);
     if hub.add_entry(&lane, EntryKind::Agent, hub.store.max_turn(&group.id), &data).is_none() {
         host_error!(hub, "couldn't post a group task's line", group = group.id, bot, line = format!("{line:?}"));

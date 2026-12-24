@@ -9,7 +9,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::super::app::{App, Editor, Overlay};
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::{Fields, Input, Reply, Submit};
 
 /// The key form's inputs for a variable the user names: no variable is called that.
@@ -39,7 +39,10 @@ fn key_vars(mut vars: serde_json::Map<String, Value>) -> (serde_json::Map<String
             None
         }
         (None, None) => None,
-        (name, _) => Some(format!("{} is required.", tr(if name.is_some() { "Value" } else { "Variable name" }))),
+        (name, _) => {
+            let missing = tr(if name.is_some() { "Value" } else { "Variable name" });
+            Some(fill(&tr("{name} is required."), &[("name", &missing)]))
+        }
     };
     (vars, missing)
 }
@@ -73,7 +76,7 @@ impl App {
         inputs.push(input(NEW_VALUE, "Value", "Value", true));
         let f = Fields {
             title: profile["name"].as_str().unwrap_or("API key").to_owned(),
-            note: format!("Values are kept on {} only and never shown again.", self.host),
+            note: fill(&tr("Values are kept on {name} only and never shown again."), &[("name", &self.host)]),
             choices: vec![],
             choice: 0,
             inputs,

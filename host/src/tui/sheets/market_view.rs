@@ -4,7 +4,7 @@ use super::{
     App, Buffer, Rect, centered, failed, frame_box, keys_foot, put, put_text, row, rput, s, tabs, theme, u, w, window,
 };
 use crate::tui::app::setups::{setup_live, setup_status};
-use crate::tui::l10n::tr;
+use crate::tui::l10n::{keys, tr};
 use crate::tui::manage::{Market, Row, TABS, Tab};
 use crate::tui::view::field_line;
 
@@ -37,13 +37,13 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
     };
     let source = source.replace("{name}", &app.host);
     let rows = app.market_rows(m);
-    let keys = match m.tab {
-        Tab::Agents => tr("tab switch · ↵ install / sign in · ^r refresh · esc close"),
+    let foot = match m.tab {
+        Tab::Agents => "tab switch · ↵ set up · ^r refresh · esc close",
         Tab::Connectors if app.has_connector_page() => {
-            tr("tab switch · ↵ open / add · ^e reconnect · ^x remove · ^r refresh · esc")
+            "tab switch · ↵ open · ^e reconnect · ^x remove · ^r refresh · esc close"
         }
-        Tab::Connectors => tr("tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc"),
-        Tab::Skills => tr("tab switch · ↵ details · ^x remove · esc close"),
+        Tab::Connectors => "tab switch · ↵ add · ^x remove · ^r refresh · esc close",
+        Tab::Skills => "tab switch · ↵ details · ^x remove · esc close",
     };
     let loading = m.loading && m.tab == Tab::Connectors && !rows.is_empty();
     let note = failed(m.error.as_deref().or(loading.then_some("Loading the registry…")));
@@ -54,14 +54,14 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
         let whole = whole.collect::<Vec<_>>().join(" · ");
         (w(&whole) + 4 > usize::from(inner.width)).then(|| (whole.into(), t.secondary))
     };
-    let body = keys_foot(buf, inner, note.or_else(picked), &keys);
+    let body = keys_foot(buf, inner, note.or_else(picked), foot);
     // Tabs, where these come from (with room for a list under it), then the list.
     let mut y = search.y + 1;
     if body.height >= 12 {
         y = put_text(buf, Rect::new(inner.x, y, inner.width, body.height / 2), &source, t.dim.patch(t.panel));
     }
     if App::market_stale(m) {
-        put(buf, inner.x, y, inner.width, &tr("↵ searches the registry"), t.secondary.patch(t.panel));
+        put(buf, inner.x, y, inner.width, &keys("↵ search"), t.secondary.patch(t.panel));
         y += 1;
     }
     let list_h = usize::from(body.bottom().saturating_sub(y));
@@ -128,23 +128,24 @@ fn words(app: &App, item: &Row) -> (&'static str, String, String, String) {
         }
         // An older host's connectors keep their ↵ sign-in: it has no page to open.
         Row::Installed(c) if !app.has_connector_page() => {
-            let right = match s(c, "auth") {
-                "signedOut" => tr("↵ sign in"),
-                _ if c["canSignIn"] == true => tr("↵ sign in instead of the token"),
-                _ if c["kind"] == "composio" => std::borrow::Cow::Borrowed("Composio"),
-                _ => tr("installed"),
+            let right = if s(c, "auth") == "signedOut" || c["canSignIn"] == true {
+                keys("↵ sign in")
+            } else if c["kind"] == "composio" {
+                "Composio".to_owned()
+            } else {
+                tr("installed").into_owned()
             };
             let detail = c["command"].as_str().or(c["url"].as_str()).unwrap_or(s(c, "description"));
-            ("✓", s(c, "name").into(), detail.into(), right.into_owned())
+            ("✓", s(c, "name").into(), detail.into(), right)
         }
         Row::Installed(c) => {
             let detail = c["command"].as_str().or(c["url"].as_str()).unwrap_or(s(c, "description"));
             if c["needsReconnect"] == true {
-                let right = format!("^e {}", tr("Reconnect"));
+                let right = keys("^e reconnect");
                 ("!", s(c, "name").into(), tr("Reconnect so bots can use it").into_owned(), right)
             } else {
                 let right = if c["canSignIn"] == true {
-                    format!("^e {}", tr("Sign in"))
+                    keys("^e sign in")
                 } else if c["kind"] == "composio" {
                     "Composio".to_owned()
                 } else {

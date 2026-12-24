@@ -48,9 +48,7 @@ fn list(buf: &mut Buffer, area: Rect, app: &App, sheet: &DevServersSheet) {
     let server = servers.get(selected);
     // Anywhere else its addresses stay on screen: a hint fades and cuts them off, and this device may reach only some.
     let addresses = server.filter(|_| !app.on_this_computer).map(DevServer::reachable).unwrap_or_default();
-    let keys: Vec<String> =
-        server.map(DevServer::key_hints).unwrap_or_default().into_iter().map(|key| tr(key).into_owned()).collect();
-    let keys = keys.join(" · ");
+    let keys = server.map(DevServer::key_hints).unwrap_or_default().join(" · ");
     let width = centered(area, WIDTH, 0).width.saturating_sub(4);
     // Under the servers: the picked one's addresses, then what it is or how it ended.
     let about = Rect::new(0, 0, width.saturating_sub(2), 0);
@@ -93,14 +91,14 @@ fn log_view(buf: &mut Buffer, area: Rect, logs: &LogsView) {
     let t = theme();
     let r = centered(area, WIDTH, area.height.saturating_sub(4));
     let inner = frame_box(buf, r, t.text, t.panel, Some((&logs.name, t.text)));
-    let inner = ruled_foot(buf, inner, None, " ↑↓ scroll · r refresh · esc back");
+    let inner = ruled_foot(buf, inner, None, "↑↓ scroll · r refresh · esc back");
     let end = put_text(buf, Rect { height: inner.height / 3, ..inner }, &logs.detail, t.dim.patch(t.panel));
     hline(buf, inner.x, end, inner.width, t.dim.patch(t.panel));
     let body = Rect { y: end + 1, height: inner.bottom().saturating_sub(end + 1), ..inner };
     match (&logs.error, logs.text.as_deref()) {
         (Some(error), text) => {
             let mut y = body.y;
-            wrapped(buf, body, &mut y, error, t.red);
+            wrapped(buf, body, &mut y, &tr(error), t.red);
             let below = Rect::new(body.x, y, body.width, body.bottom().saturating_sub(y));
             log_lines(buf, below, text.unwrap_or_default(), logs.scroll);
         }

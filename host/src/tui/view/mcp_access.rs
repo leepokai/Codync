@@ -58,16 +58,20 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
     let picked = lines.iter().find(|line| line.row == Some(s.cursor)).and_then(|line| line.cut(inner.width));
     let body = match &s.step {
         McpStep::List | McpStep::Revoke(_) if s.data.is_none() => {
-            let text = s.error.clone().unwrap_or_else(|| tr("Loading").into_owned());
-            let body = ruled_foot(buf, inner, None, "esc closes");
+            let text = tr(s.error.as_deref().unwrap_or("Loading…"));
+            let body = ruled_foot(buf, inner, None, "esc close");
             put_text(buf, body, &text, t.secondary.patch(t.panel));
             return;
         }
         step => {
             // What went wrong with the list, else what the picked row has no room for.
-            let listed = matches!(step, McpStep::List | McpStep::Revoke(_));
             let said = s.error.as_deref().map(|e| (tr(e), t.red)).or(picked.map(|cut| (cut.into(), t.secondary)));
-            ruled_foot(buf, inner, said.filter(|_| listed), step_keys(step))
+            let note = match step {
+                McpStep::List => said,
+                McpStep::Revoke(_) => Some((tr("Its token stops working right away."), t.amber)),
+                _ => None,
+            };
+            ruled_foot(buf, inner, note, step_keys(step))
         }
     };
     paged(buf, body, &s.scroll, |buf, all| {
@@ -122,11 +126,11 @@ fn token_step(buf: &mut Buffer, body: Rect, y: &mut u16, command: &str) {
 /// The keys of a step of the sheet.
 fn step_keys(step: &McpStep) -> &'static str {
     match step {
-        McpStep::Name(_) => "enter creates · esc back",
-        McpStep::Token(_) => "y copies · enter done",
-        McpStep::NewRule(_) => "↵ add · tab next field · ←→ change · esc back",
-        McpStep::Revoke(_) => "x again revokes it: its token stops working right away · any other key keeps it",
-        McpStep::List => "←/→ level · d default · a add · x delete · s routines · n new app · r renew · esc closes",
+        McpStep::Name(_) => "↵ create · esc back",
+        McpStep::Token(_) => "y copy · ↵ done",
+        McpStep::NewRule(_) => "↵ add · tab next · ←→ change · esc back",
+        McpStep::Revoke(_) => "x revoke · esc cancel",
+        McpStep::List => "←→ change · d default · a add · x delete · s routines · n new app · r renew · esc close",
     }
 }
 

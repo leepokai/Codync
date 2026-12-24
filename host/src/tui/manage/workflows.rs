@@ -5,6 +5,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::super::app::{App, Confirm, ConfirmAct, Editor, Overlay};
+use super::super::l10n::tr;
 use super::workflow_sync::{
     delete_confirm, detail_snapshot, edit_from_detail, open_status, run_snapshot, selected, selected_id, text,
 };
@@ -376,7 +377,7 @@ impl App {
                 if let Some(id) = snap.approval.clone() {
                     self.overlays.push(Overlay::Workflows(Box::new(sheet)));
                     self.overlays.push(Overlay::Confirm(Confirm {
-                        title: "Reject this step?".into(),
+                        title: tr("Reject this step?").into_owned(),
                         detail: snap.question,
                         note: String::new(),
                         button: "Reject",

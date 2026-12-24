@@ -29,11 +29,11 @@ pub(super) fn pair(buf: &mut Buffer, area: Rect, app: &App, code: &PairCode) {
         }
         // Only for a moment: the sheet closes with the last question.
         PairCode::QuestionOnly => return,
-        PairCode::Loading => ("Getting the pairing code…", t.secondary),
-        PairCode::Failed(e) => (e.as_str(), t.red),
+        PairCode::Loading => (tr("Loading…"), t.secondary),
+        PairCode::Failed(e) => (tr(e), t.red),
     };
     let keys = if matches!(code, PairCode::Failed(_)) { "r try again · esc close" } else { "esc close" };
-    said(buf, area, |width| note(tr(text).into_owned(), width, style.patch(t.panel)), keys);
+    said(buf, area, |width| note(text.into_owned(), width, style.patch(t.panel)), keys);
 }
 
 /// The sheet with `text`'s lines and `keys`, as tall as both take.
@@ -51,7 +51,7 @@ fn said(buf: &mut Buffer, area: Rect, text: impl FnOnce(usize) -> Vec<Line<'stat
 /// A phone waits for this computer: `y` lets it in and joins its account when it can, `w` keeps the computer out of one.
 fn ask(buf: &mut Buffer, area: Rect, request: &Value) {
     let t = theme();
-    let name = request["deviceName"].as_str().unwrap_or("A phone");
+    let name = request["deviceName"].as_str().map_or_else(|| tr("A phone"), Cow::Borrowed);
     let email =
         request["email"].as_str().filter(|e| !e.is_empty()).map_or_else(|| tr("A Codync account"), Cow::Borrowed);
     let code = request["code"].as_str().unwrap_or_default();
@@ -75,7 +75,7 @@ fn ask(buf: &mut Buffer, area: Rect, request: &Value) {
             "y let in · n don't allow",
         ),
     };
-    let text = fill(&tr(question), &[("email", &email), ("code", &code), ("name", name)]);
+    let text = fill(&tr(question), &[("email", &email), ("code", &code), ("name", &name)]);
     let removes: Vec<&str> = request["removes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let lost = fill(&tr("These phones lose access and must pair again: {names}."), &[("names", &removes.join(", "))]);
     let lines = |width: usize| {

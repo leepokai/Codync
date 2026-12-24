@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 
+use super::super::l10n::tr;
 use super::{After, App, Overlay};
 use crate::analytics::reported::{App as Reporter, Reported, Screen, Track};
 
@@ -88,11 +89,8 @@ impl App {
 
     pub(super) fn analytics_set(&mut self, v: &Value) {
         self.analytics = v["enabled"].as_bool();
-        self.flash(if self.analytics == Some(true) {
-            "Sharing usage analytics"
-        } else {
-            "Not sharing usage analytics"
-        });
+        let shared = tr(if self.analytics == Some(true) { "On" } else { "Off" });
+        self.flash(&format!("{}: {shared}", tr("Share usage analytics")));
     }
 }
 

@@ -4,7 +4,7 @@ use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 
 use super::super::app::{App, Bot, Click, Entry, tilde};
-use super::super::l10n::{fill, tr};
+use super::super::l10n::{self, fill, tr};
 use super::super::md::{self, truncate, width as w};
 use super::buffer::u;
 use super::style::{spin, theme};
@@ -174,7 +174,7 @@ pub(super) fn chosen_line(out: &mut Built, e: &Entry) {
     ]));
     if e.answer_waits() {
         let sends = out.sends_now.as_ref() == Some(&e.id);
-        let key = if sends { format!(" · {}", tr("S sends now")) } else { String::new() };
+        let key = if sends { format!(" · {}", l10n::keys("S send now")) } else { String::new() };
         let waits = format!("   ↳ {}{key}", tr("The bot reads it once this turn ends"));
         out.lines.push(Line::from(Span::styled(waits, t.dim)));
     }
@@ -311,7 +311,7 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
             out.buttons.push((li, 3, u(inner), Click::Option { entry: e.id.clone(), option: id.clone() }));
         }
     }
-    card_row(out, vec![Span::styled(tr("N reject + say why").into_owned(), t.dim)], inner);
+    card_row(out, vec![Span::styled(l10n::keys("N reject and say why"), t.dim)], inner);
     card_foot(out, bw);
 }
 
@@ -484,7 +484,7 @@ mod tests {
         };
         assert_eq!(lines(json!({}), Some("d")).len(), 1, "the agent has it");
         let waits = lines(json!({"answerWaits": "agent"}), Some("d"));
-        assert_eq!(waits[1], "   ↳ The bot reads it once this turn ends · S sends now");
+        assert_eq!(waits[1], "   ↳ The bot reads it once this turn ends · S send now");
         let behind = lines(json!({"answerWaits": "agent"}), Some("a queued message"));
         assert_eq!(behind[1], "   ↳ The bot reads it once this turn ends", "S sends that message first");
     }

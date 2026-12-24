@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
+use super::super::l10n::{fill, tr};
 use super::{After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, merge_toggles};
 
 /// An entry the mirror doesn't hold, below the floor its bot's loaded chat had when this
@@ -94,7 +95,8 @@ impl App {
             }
             Msg::FileDownload { id, status, done } => {
                 if self.download.as_ref().is_some_and(|job| job.id == id) {
-                    self.flash(&status.unwrap_or_else(|error| format!("Download failed: {error}")));
+                    let failed = |error: String| fill(&tr("Download failed: {error}"), &[("error", &error)]);
+                    self.flash(&status.unwrap_or_else(failed));
                     if done {
                         self.download = None;
                     }
@@ -538,7 +540,7 @@ impl App {
                     super::kofi::sent();
                     self.entries.entry(bot).or_default().entry(e.seq).or_insert(e);
                 }
-                self.flash("Sent");
+                self.flash("Message sent.");
             }
             Err(error) => self.flash(&format!("{error} Draft kept; Enter retries, Ctrl+C clears text.")),
         }

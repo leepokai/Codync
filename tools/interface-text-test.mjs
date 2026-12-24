@@ -1,5 +1,5 @@
-// The check for untranslated interface text on the phones: node tools/interface-text-test.mjs. Each case is an app of a few
-// lines, held only in memory, and what the check says about it.
+// The check for untranslated interface text on the phones and in the terminal: node tools/interface-text-test.mjs. Each case
+// is an app of a few lines, held only in memory, and what the check says about it.
 import assert from 'node:assert/strict'
 import { matchesGlob } from 'node:path'
 import { test } from 'node:test'
@@ -8,7 +8,7 @@ import { CATALOG } from './phrases.mjs'
 
 const PHRASES = ['New bot', 'No bots yet', 'Working', 'Offline', 'Try again', '{name} is {status}.', 'Connect {host} first.', '{count} bots', 'Its status: {status}', "Couldn't open the file."]
 const catalog = JSON.stringify(Object.fromEntries(PHRASES.map((phrase) => [phrase, phrase])))
-const FOLDERS = { kt: 'apps/android/app/src/main/kotlin/com/codync/android/', swift: 'apps/ios/Views/', xml: 'apps/android/app/src/main/' }
+const FOLDERS = { kt: 'apps/android/app/src/main/kotlin/com/codync/android/', swift: 'apps/ios/Views/', rs: 'host/src/tui/', xml: 'apps/android/app/src/main/' }
 
 /** What the check says about an app of `files` (`{ 'Screen.kt': text }`): `Screen.kt:2: …`. */
 function said(files, changed) {
@@ -26,6 +26,9 @@ function said(files, changed) {
 }
 const kotlin = (text) => said({ 'Screen.kt': text })
 const swift = (text) => said({ 'Screen.swift': text })
+const rust = (text) => said({ 'screen.rs': text })
+/** A page of the terminal that draws `text`. */
+const page = (text, before = '') => rust(`${before}fn page(buf: &mut Buffer, on: bool) {\n    buf.set_string(0, 0, ${text}, Style::new());\n}`)
 const passes = (found) => assert.deepEqual(found, [])
 
 test('a text shown without the translator fails where it is written, and one given to it passes', () => {
@@ -189,6 +192,90 @@ test('a reason lets a text stay, beside it or beside the place that shows it; a 
   assert.equal(kotlin('@Composable fun Screen() {\n    // interface-text-ok:\n    Text("New bot")\n}').length, 1)
   // One at the end of a line is for that line.
   assert.equal(kotlin('@Composable fun Screen() {\n    val size = 1 // interface-text-ok: a sample\n    Text("New bot")\n}').length, 1)
+})
+
+test('the terminal shows a text through a match, a loop, a closure and a value further up', () => {
+  const one = (found) => assert.deepEqual(found.map((line) => /"(.*?)"/.exec(line)[1]), ['Working'], found.join('\n'))
+  assert.deepEqual(page('"New bot"'), ['screen.rs:2: "New bot" is shown untranslated (set_string, screen.rs:2)'])
+  passes(page('tr("New bot")'))
+  one(page('match on { true => "Working", false => "" }'))
+  one(page('state(on).as_deref().unwrap_or("")', 'fn state(on: bool) -> Option<String> {\n    let words = if on { "Working" } else { return None };\n    Some(words.to_owned())\n}\n'))
+  one(rust('const ROWS: [(&str, char); 1] = [("Working", \'w\')];\nfn page(buf: &mut Buffer) {\n    for (y, (label, key)) in ROWS.iter().enumerate() {\n        buf.set_string(key, y, label, Style::new());\n    }\n}'))
+  one(rust('fn page(buf: &mut Buffer) {\n    let rows = ["Working"].iter().map(|label| Line::from(*label));\n}'))
+  // A second `let` hides the first.
+  one(rust('fn page(buf: &mut Buffer) {\n    let text = "Working";\n    buf.set_string(0, 0, text, Style::new());\n    let text = tr("Offline");\n    buf.set_string(0, 1, text, Style::new());\n}'))
+})
+
+test('what a format! fills in is a text of its own, unless the whole is something to type', () => {
+  assert.deepEqual(page('format!("{} · {name}", "Working")'), ['screen.rs:2: "Working" is shown untranslated (set_string, screen.rs:2)'])
+  assert.deepEqual(page('format!("{state:<9}·")', 'fn unused() {}\n').length, 0)
+  assert.deepEqual(rust('fn page(buf: &mut Buffer, on: bool) {\n    let state = if on { "Working" } else { "" };\n    buf.set_string(0, 0, format!("{state:<9}·"), Style::new());\n}'), ['screen.rs:2: "Working" is shown untranslated (set_string, screen.rs:3)'])
+  passes(page('format!("/{}", "plan")'))
+  passes(page('fill(&tr("Connect {host} first."), &[("host", name)])'))
+})
+
+test('in the terminal every text of words is a phrase, but for a log or to look for in another', () => {
+  assert.deepEqual(rust('fn title() -> &\'static str {\n    "Nothing here"\n}'), ['screen.rs:2: "Nothing here" is in no catalog'])
+  assert.deepEqual(rust('fn title(on: bool) -> &\'static str {\n    match on {\n        true => "Nothing here",\n        false => "New bot",\n    }\n}'), ['screen.rs:3: "Nothing here" is in no catalog'])
+  for (const code of ['tracing::warn!("Nothing here")', 'read().expect("Nothing here")', 'line.contains("Nothing here")', 'line == "Nothing here"', 'matches!(line, "Nothing here" | "Nobody there")', 'unreachable!("Nothing here")']) {
+    passes(rust(`fn read(line: &str) { ${code}; }`))
+  }
+  passes(rust('fn read(line: &str) -> bool {\n    match line {\n        "Nothing here" => true,\n        _ => false,\n    }\n}'))
+})
+
+test('what only the tests of a Rust crate read is left out, in a file or folder of its own too', () => {
+  const says = 'const LINE: &str = "Nothing here";'
+  passes(rust(`fn read() {}\n\n#[cfg(test)]\nmod tests {\n    ${says}\n}`))
+  passes(said({ 'mod.rs': '#[cfg(test)]\nmod story;\n#[cfg(all(test, unix))]\npub(super) mod fit;', 'story.rs': says, 'fit/cut.rs': says }))
+  passes(said({ 'view/pair.rs': '#[cfg(test)]\n#[path = "sizes.rs"]\nmod tests;', 'view/sizes.rs': says }))
+  const found = ['view/story.rs:1: "Nothing here" is in no catalog']
+  assert.deepEqual(said({ 'view/mod.rs': 'mod story;', 'view/story.rs': says }), found)
+  assert.deepEqual(said({ 'mod.rs': '#[cfg(test)]\nmod story;\nmod view;', 'view/story.rs': says }), found)
+  assert.deepEqual(rust(`#[cfg(test)]\nmod story;\n${says}`), ['screen.rs:3: "Nothing here" is in no catalog'])
+})
+
+test('each part of a line of keys is a phrase, or a key with what it does as its button says it', () => {
+  const line = (words) => rust(`fn page() -> String {\n    keys("${words}")\n}`)
+  passes(line('Try again · Offline'))
+  passes(line('↵ try again · tab/⇧tab offline · ^k try again · esc'))
+  assert.deepEqual(line('Try again · Nothing here · Offline'), ['screen.rs:2: "Nothing here" is in no catalog'])
+  assert.deepEqual(line('j/k nothing here · esc try again'), ['screen.rs:2: "Nothing here" is in no catalog'])
+  assert.deepEqual(line('space up/down · esc try again'), ['screen.rs:2: "Up/down" is in no catalog'], 'what a key does is no path')
+  const drawn = (words) => page(`&tr("${words}")`)
+  assert.deepEqual(drawn('esc try again'), ['screen.rs:2: "esc try again" is a line of keys: draw it with `keys`'], 'also with a phrase of its own')
+  assert.deepEqual(line('Still offline'), ['screen.rs:2: "Still offline" is in no catalog'], 'a word is no key')
+})
+
+test('a name in the terminal means what stands nearest, or what its file imports', () => {
+  const list = { 'list.rs': 'pub fn label() -> &\'static str { "Working" }', 'page.rs': 'fn page(buf: &mut Buffer, label: &str) { buf.set_string(0, 0, label, Style::new()); }' }
+  passes(said(list))
+  const imported = { ...list, 'page.rs': 'use super::list::label;\nfn page(buf: &mut Buffer) { buf.set_string(0, 0, label(), Style::new()); }' }
+  assert.deepEqual(said(imported), ['list.rs:1: "Working" is shown untranslated (set_string, page.rs:2)'])
+  // Two enums may have a kind of one name.
+  const kinds = (name) => rust(`enum Row { Note(String) }\nenum Step { Note(String) }\nfn rows() -> (Row, Step) { (Row::Note(tr("Offline")), Step::Note("Working".into())) }\nfn page(buf: &mut Buffer, one: ${name}) {\n    match one {\n        ${name}::Note(text) => buf.set_string(0, 0, text, Style::new()),\n    }\n}`)
+  passes(kinds('Row'))
+  assert.deepEqual(kinds('Step'), ['screen.rs:3: "Working" is shown untranslated (set_string, screen.rs:6)'])
+  // So may two files a struct.
+  const rows = (file) => said({
+    'list.rs': 'pub struct Row { pub label: String }\nfn first() -> Row { Row { label: tr("Offline") } }',
+    'other.rs': 'pub struct Row { pub label: String }\nfn first() -> Row { Row { label: "Working".into() } }',
+    'page.rs': `use super::${file}::Row;\nfn page(buf: &mut Buffer, row: &Row) { buf.set_string(0, 0, row.label, Style::new()); }`,
+  })
+  passes(rows('list'))
+  assert.deepEqual(rows('other'), ['other.rs:2: "Working" is shown untranslated (set_string, page.rs:2)'])
+})
+
+test('the terminal shows a part of what a kind of an enum holds', () => {
+  const dialog = (note) => rust(`enum Overlay {\n    Confirm(Box<Confirm>),\n    Help,\n}\nstruct Confirm { note: String }\nfn ask() -> Overlay { Overlay::Confirm(Box::new(Confirm { note: "esc try again".into() })) }\nfn page(buf: &mut Buffer, top: &Overlay) {\n    match top {\n        Overlay::Confirm(c) => buf.set_string(0, 0, ${note}, Style::new()),\n        Overlay::Help => {}\n    }\n}`)
+  assert.deepEqual(dialog('&c.note'), ['screen.rs:6: "esc try again" is shown untranslated (set_string, screen.rs:9)'])
+  assert.deepEqual(dialog('&tr(&c.note)'), ['screen.rs:6: "esc try again" is a line of keys: draw it with `keys`'])
+  passes(dialog('&keys(&c.note)'))
+})
+
+test('what a failure says is told once in the terminal, where it is read', () => {
+  const sheet = (text) => rust(`struct Sheet { error: Option<String> }\nfn page(buf: &mut Buffer, sheet: &Sheet) {\n    if let Some(error) = &sheet.error {\n        buf.set_string(0, 0, ${text}, Style::new());\n    }\n}`)
+  assert.deepEqual(sheet('error').length, 1)
+  passes(sheet('tr(error)'))
 })
 
 test("a text of Android's own files is a string of a catalog's phrase", () => {

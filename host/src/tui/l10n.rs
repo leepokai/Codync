@@ -6,6 +6,8 @@ use std::sync::LazyLock;
 #[cfg(not(test))]
 use std::sync::Mutex;
 
+use chrono::Locale;
+
 #[cfg(not(test))]
 use crate::LockExt;
 
@@ -222,8 +224,30 @@ fn resolved_language(preference: AppLanguage, locale: &str) -> AppLanguage {
     }
 }
 
+fn language() -> AppLanguage {
+    resolved_language(preference(), &system_locale().unwrap_or_default())
+}
+
+/// How the terminal's language writes a day of the year and one of the week, for chrono: "Oct 20" and "Tue", "10月20日"
+/// and "週二".
+pub(in crate::tui) fn day_formats() -> (Locale, &'static str, &'static str) {
+    match language() {
+        AppLanguage::En | AppLanguage::System => (Locale::en_US, "%b %-d", "%a"),
+        AppLanguage::Zh => (Locale::zh_CN, "%-m月%-d日", "周%a"),
+        AppLanguage::ZhHant => (Locale::zh_TW, "%-m月%-d日", "週%a"),
+        AppLanguage::Ja => (Locale::ja_JP, "%-m月%-d日", "%a"),
+        AppLanguage::Ko => (Locale::ko_KR, "%-m월 %-d일", "%a"),
+        AppLanguage::De => (Locale::de_DE, "%-d. %b", "%a"),
+        AppLanguage::Fr => (Locale::fr_FR, "%-d %b", "%a"),
+        AppLanguage::Es => (Locale::es_ES, "%-d %b", "%a"),
+        AppLanguage::PtBr => (Locale::pt_BR, "%-d %b", "%a"),
+        AppLanguage::Ru => (Locale::ru_RU, "%-d %b", "%a"),
+        AppLanguage::It => (Locale::it_IT, "%-d %b", "%a"),
+    }
+}
+
 fn active_phrases() -> Option<&'static HashMap<String, String>> {
-    match resolved_language(preference(), &system_locale().unwrap_or_default()) {
+    match language() {
         AppLanguage::Zh => Some(&HANS),
         AppLanguage::ZhHant => Some(&HANT),
         AppLanguage::Ja => Some(&JA),
@@ -306,10 +330,50 @@ pub(in crate::tui) fn tr(text: &str) -> Cow<'_, str> {
     }
 }
 
-/// Whether `text` is a phrase of this app's own in any of its languages, with a number in each of its gaps: "2 connected"
-/// is "%d connected".
+/// The keys a page takes, "↑↓ scroll · esc close", in the terminal's language. A key stands for itself and what it does is
+/// a phrase, the apps' own button label where there is one: `esc close` says `Close`. A part without a key ("type a
+/// name") is a phrase of its own.
+pub(in crate::tui) fn keys(line: &str) -> String {
+    let Some(table) = active_phrases() else { return line.to_owned() };
+    line.split(" · ").map(|part| key_hint(part, table)).collect::<Vec<_>>().join(" · ")
+}
+
+fn key_hint(part: &str, table: &HashMap<String, String>) -> String {
+    if let Some(phrase) = phrase_of(table, part) {
+        return phrase.clone();
+    }
+    let Some((key, action)) = part.split_once(' ') else { return part.to_owned() };
+    let label = first_letter(action, char::to_uppercase);
+    match phrase_of(table, &label) {
+        Some(phrase) if label != action => format!("{key} {}", as_action(phrase)),
+        Some(phrase) => format!("{key} {phrase}"),
+        None => part.to_owned(),
+    }
+}
+
+/// A button's label after its key: "Fermer" is "fermer" there. German keeps its capitals, and where words have none a
+/// letter that leads is a name's.
+fn as_action(label: &str) -> String {
+    let small =
+        matches!(language(), AppLanguage::Fr | AppLanguage::Es | AppLanguage::PtBr | AppLanguage::Ru | AppLanguage::It);
+    if small && !label.chars().nth(1).is_some_and(char::is_uppercase) {
+        first_letter(label, char::to_lowercase)
+    } else {
+        label.to_owned()
+    }
+}
+
+/// `text` with its first letter changed.
+pub(in crate::tui) fn first_letter<I: Iterator<Item = char>>(text: &str, change: impl Fn(char) -> I) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| change(first).chain(letters).collect())
+}
+
+/// Whether `text` is this app's own, in any of its languages: a phrase with a number in each of its gaps ("2 connected"
+/// is "%d connected"), or a line of keys with what each does. Phrases that only stand side by side (a command's name
+/// before what it does) are not: the last of them may be cut.
 #[cfg(test)]
-pub(in crate::tui) fn is_phrase(text: &str) -> bool {
+pub(in crate::tui) fn is_own(text: &str) -> bool {
     /// `words` with each number in them as 0, and a phrase's gaps too.
     fn counted(words: &str) -> Cow<'_, str> {
         static GAP: LazyLock<regex::Regex> =
@@ -320,7 +384,20 @@ pub(in crate::tui) fn is_phrase(text: &str) -> bool {
         let tables = [&*HANS, &*HANT, &*JA, &*KO, &*FR, &*DE, &*ES, &*PT_BR, &*RU, &*IT];
         tables.into_iter().flatten().flat_map(|(key, phrase)| [counted(key), counted(phrase)]).collect()
     });
-    PHRASES.contains(&counted(text))
+    let phrase = |words: &str| PHRASES.contains(&counted(words));
+    // One letter of another alphabet is a word: "새 세션" is "New session".
+    let letter = |key: &str| key.chars().count() < 2 && key.chars().all(|c| c.is_ascii() || !c.is_alphanumeric());
+    let one = |key: &str| {
+        let key = key.trim_start_matches(['^', '⇧']);
+        matches!(key, "esc" | "tab" | "space") || (key != "·" && letter(key)) || key.chars().all(|c| "←→↑↓".contains(c))
+    };
+    let mut keys = phrase(text);
+    text.split(" · ").all(|part| {
+        let does = part.split(' ').skip_while(|word| word.split(['/', '–']).all(one)).collect::<Vec<_>>().join(" ");
+        let label = (does.len() < part.len()).then(|| first_letter(&does, char::to_uppercase));
+        keys |= label.is_some();
+        phrase(part) || label.is_some_and(|label| label.is_empty() || phrase(&label))
+    }) && keys
 }
 
 /// One piece of a phrase key such as "Runs the official installer on {name}."
@@ -437,6 +514,11 @@ fn substitute(phrase: &str, values: &HashMap<String, String>) -> String {
     result
 }
 
+/// A count holds only a number, so "…the host service isn't installed" never fills "{count} installed".
+fn number_shaped(value: &str) -> bool {
+    value.bytes().all(|b| b.is_ascii_digit() || b == b',' || b == b'.')
+}
+
 /// A version slot holds only a version ("2.47.0", "2.47.0-dev"), so "You have reached your limit."
 /// never fills "You have {version}.".
 fn version_shaped(value: &str) -> bool {
@@ -469,10 +551,13 @@ fn captures(text: &str, pieces: &[Piece]) -> Option<Vec<(String, String)>> {
         } else {
             text.len()
         };
-        if token == "{version}" && !version_shaped(&text[pos..end]) {
+        let value = &text[pos..end];
+        if (token == "{version}" && !version_shaped(value))
+            || (matches!(token, "{count}" | "{unread}" | "{cap}") && !number_shaped(value))
+        {
             return None;
         }
-        caps.push((token.to_owned(), text[pos..end].to_owned()));
+        caps.push((token.to_owned(), value.to_owned()));
         pos = end;
     }
     (pos == text.len()).then_some(caps)
@@ -499,7 +584,7 @@ pub(in crate::tui) fn language_title() -> Cow<'static, str> {
     match preference() {
         AppLanguage::Zh => Cow::Borrowed("简体中文"),
         AppLanguage::ZhHant => Cow::Borrowed("繁體中文"),
-        AppLanguage::En => Cow::Borrowed("English"),
+        AppLanguage::En => Cow::Borrowed("English"), // interface-text-ok: the language's own name
         AppLanguage::Ja => Cow::Borrowed("日本語"),
         AppLanguage::Ko => Cow::Borrowed("한국어"),
         AppLanguage::Fr => Cow::Borrowed("Français"),

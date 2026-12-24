@@ -741,7 +741,7 @@ mod tests {
         app.thread_fetched("thread-1", Err("the computer is unreachable".into()));
         assert_eq!(fetched(&app), "failed");
         key(&mut app, 'r');
-        assert_eq!(fetched(&app), "loading", "r tries again");
+        assert_eq!(fetched(&app), "loading", "r try again");
         app.thread_fetched("thread-1", Ok(&json!({"entries": []})));
         app.thread_fetched("thread-1", Err("offline".into()));
         assert_eq!(fetched(&app), "loaded", "a failed reload keeps what it shows");
@@ -1145,10 +1145,11 @@ mod tests {
         // A picked file saves; a picked artifact opens in the browser.
         pick(&mut app, "file");
         app.on_key(KeyEvent::from(KeyCode::Char('f')));
-        assert!(hint(&app).starts_with("Downloading"), "{}", hint(&app));
+        assert!(hint(&app).starts_with("Loading…"), "{}", hint(&app));
+        app.hint = None;
         pick(&mut app, "art");
         app.on_key(KeyEvent::from(KeyCode::Char('o')));
-        assert!(hint(&app).starts_with("Opening the artifact"), "{}", hint(&app));
+        assert!(hint(&app).starts_with("Loading…"), "{}", hint(&app));
         assert!(matches!(app.overlays.last(), Some(Overlay::Thread(_))), "it stays open");
     }
 

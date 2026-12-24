@@ -15,7 +15,7 @@ use super::buffer::{centered, frame_box, put_line, scroll_lines, u, window};
 use super::filled;
 use super::foot::{keys_foot, keys_height};
 use super::style::theme;
-use super::time::{DAYS, MONTHS, clock, local, month_day, now_ms};
+use super::time::{clock, date, local, now_ms, weekday};
 
 /// The cells of a window's bar.
 const BAR: usize = 16;
@@ -41,7 +41,7 @@ impl Columns {
 }
 
 fn label(win: &Value) -> String {
-    truncate(win["label"].as_str().unwrap_or_default(), 30)
+    truncate(&tr(win["label"].as_str().unwrap_or_default()), 30)
 }
 
 fn percent(win: &Value) -> f64 {
@@ -54,10 +54,10 @@ fn reading(win: &Value) -> String {
 }
 
 fn reset(win: &Value) -> String {
-    let at = win["resetsAt"].as_i64().map(|ms| format!("resets {}", when_future(ms)));
+    let at = win["resetsAt"].as_i64().map(|ms| fill(&tr("Resets {time}"), &[("time", &when_future(ms))]));
     // "Sep 26 at 11:59am (Asia/Taipei)": the zone is this computer's own.
-    let said = || win["resetsText"].as_str().map(|s| truncate(s.split(" (").next().unwrap_or(s), 24));
-    reset_line(&at.or_else(said).unwrap_or_default())
+    let said = || win["resetsText"].as_str().map(|s| reset_line(&truncate(s.split(" (").next().unwrap_or(s), 24)));
+    at.or_else(said).unwrap_or_default()
 }
 
 /// The sheet's lines in `width` cells: each provider's name, its windows and a gap. One with login profiles lists each
@@ -167,17 +167,18 @@ pub(super) fn usage(buf: &mut Buffer, area: Rect, app: &App, scroll: &Scroll) {
     let width = centered(area, u(columns.one_line() + 4).max(78), 0).width;
     let inner = width.saturating_sub(4);
     let lines = if providers.is_empty() {
-        vec![Line::from(Span::styled("No usage numbers yet.", t.secondary)), Line::default()]
+        vec![Line::from(Span::styled(tr("No usage yet."), t.secondary)), Line::default()]
     } else {
         lines(providers, &columns, usize::from(inner))
     };
     let from = Some((tr("Read from the agents on this computer."), t.dim));
-    let choose = if usage_services(app).is_empty() { "" } else { "s choose · " };
+    let choose = (!usage_services(app).is_empty()).then_some("s choose");
+    let line = |scroll| [choose, scroll, Some("esc close")].into_iter().flatten().collect::<Vec<_>>().join(" · ");
     // The frame, a blank line on top and the foot.
     let height = |keys: &str| u(lines.len()) + 3 + keys_height(inner, from.clone(), keys);
-    let mut keys = format!("{choose}esc close");
+    let mut keys = line(None);
     if height(&keys) > centered(area, width, u16::MAX).height {
-        keys = format!("{choose}↑↓ scroll · esc close");
+        keys = line(Some("↑↓ scroll"));
     }
     let r = centered(area, width, height(&keys));
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Usage").as_ref(), t.text)));
@@ -215,7 +216,7 @@ pub(super) fn usage_chooser(buf: &mut Buffer, area: Rect, app: &App, row: usize)
         }
     }
     let note = Some((tr("On by default for the agents your bots run."), t.dim));
-    let keys = "↑↓ select · J K arrange · space toggle · esc close";
+    let keys = "↑↓ select · J/K move · space on/off · esc close";
     let r = centered(area, 60, u(lines.len()) + 4 + keys_height(width, note.clone(), keys));
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Show usage for").as_ref(), t.text)));
     let body = keys_foot(buf, inner, note, keys);
@@ -233,10 +234,9 @@ pub(in crate::tui) fn when_future(ms: i64) -> String {
     if day == today {
         clock(ms)
     } else if day - today < 7 {
-        format!("{} {}", DAYS[usize::try_from(day.rem_euclid(7)).unwrap_or(0)], clock(ms))
+        format!("{} {}", weekday(day), clock(ms))
     } else {
-        let (m, d) = month_day(day);
-        format!("{} {d}", MONTHS[m])
+        date(day)
     }
 }
 

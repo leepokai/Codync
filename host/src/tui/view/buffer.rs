@@ -1,5 +1,6 @@
 //! Buffer helpers: text, lines, boxes, fills and scrolled sheets.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use ratatui::buffer::Buffer;
@@ -280,7 +281,10 @@ pub(in crate::tui) fn frame_box(
     }
     put(buf, r.x, r.bottom() - 1, r.width, &format!("╰{}╯", "─".repeat(inner)), b);
     if let Some((t, s)) = title {
-        put(buf, r.x + 2, r.y, r.width.saturating_sub(4), &format!(" {t} "), s.patch(bg).add_modifier(Modifier::BOLD));
+        let room = r.width.saturating_sub(4);
+        // A title as wide as the frame does without the cell on each side.
+        let title = if w(t) + 2 > usize::from(room) { Cow::Borrowed(t) } else { format!(" {t} ").into() };
+        put(buf, r.x + 2, r.y, room, &title, s.patch(bg).add_modifier(Modifier::BOLD));
     }
     Rect::new(r.x + 2, r.y + 1, r.width.saturating_sub(4), r.height.saturating_sub(2))
 }

@@ -5,6 +5,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::super::app::{App, BotWork, Confirm, ConfirmAct, Editor, Overlay};
+use super::super::l10n::{fill, tr};
 use super::when::{complete_zone, parse_when, when_text};
 use super::{DetailRow, DetailsPage, Page, Reply, RoutineField, RoutineForm, Scroll, ctrl, newline, s};
 use crate::routines::local_zone;
@@ -111,7 +112,7 @@ impl App {
             }
             (KeyCode::Char('r'), Some(DetailRow::Routine(r))) => {
                 self.sheet("runRoutine", json!({"botId": bot, "id": r["id"]}), Reply::Routines(bot.clone()));
-                self.flash(&format!("Running {} now", s(r, "name")));
+                self.flash(&format!("{}: {}", tr("Running"), s(r, "name")));
             }
             (KeyCode::Char('w' | 'W'), Some(DetailRow::Routine(r))) if !has_webhook(r) => {
                 self.flash("Only a routine that runs on a webhook has a URL and key");
@@ -121,10 +122,10 @@ impl App {
             }
             (KeyCode::Char('W'), Some(DetailRow::Routine(r))) => {
                 let c = Confirm {
-                    title: format!("Replace the webhook key of {}?", s(r, "name")),
+                    title: format!("{}: {}", s(r, "name"), tr("Replace the key?")),
                     detail: "Senders using the current key stop working.".into(),
                     note: "The new one is copied in a curl command.".into(),
-                    button: "Replace",
+                    button: "Replace key",
                     act: ConfirmAct::RotateRoutineKey(bot, s(r, "id")),
                     scroll: Scroll::default(),
                 };
@@ -134,7 +135,7 @@ impl App {
             }
             (KeyCode::Char('x'), Some(DetailRow::Routine(r))) => {
                 let c = Confirm {
-                    title: format!("Delete the routine {}?", s(r, "name")),
+                    title: fill(&tr("Delete {name}?"), &[("name", &s(r, "name"))]),
                     detail: "It stops running.".into(),
                     note: "What it already posted stays in the chat.".into(),
                     button: "Delete",
@@ -182,7 +183,7 @@ impl App {
         }
         let (name, instruction) = (f.name.text.trim(), f.instruction.text.trim());
         if name.is_empty() || instruction.is_empty() {
-            f.error = Some("A routine needs a name and what to do.".into());
+            f.error = Some("Enter a name and instruction above to save.".into());
             return;
         }
         let triggers = if f.when.text.trim().is_empty() && !f.original.is_null() {

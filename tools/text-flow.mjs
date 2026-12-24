@@ -1,30 +1,42 @@
-// What a text in Kotlin or Swift can say: the strings an expression comes down to, through an `if`, a `val`, a list,
+// What a text in Kotlin, Swift or Rust can say: the strings an expression comes down to, through an `if`, a `val`, a list,
 // a function's result, a property and, for a parameter, what each caller gives it. For `interface-text.mjs`.
 import { KEEPS_FAILURE, REWORDED, sentence } from './phrases.mjs'
-import { argument, enclosing, GIVES_BLOCK, HANDS_ON, lastSaid, lastStep, Names, unlabelled, unmarked } from './source-names.mjs'
+import { argument, enclosing, GIVES_BLOCK, HANDS_ON, kindName, lastSaid, lastStep, Names, unlabelled, unmarked } from './source-names.mjs'
 import { HOLE, itemsOf, receiver } from './source-tree.mjs'
 
-const CHOICES = new Set(['when', 'switch'])
+const CHOICES = new Set(['when', 'switch', 'match'])
 /** Calls that give the text they are called on back, or one like it. */
 const KEEPS = new Set([
   'trim', 'uppercase', 'uppercased', 'lowercase', 'lowercased', 'capitalized', 'replaceFirstChar', 'replace', 'replacingOccurrences', 'take', 'takeIf',
   'orEmpty', 'ifBlank', 'ifEmpty', 'getOrDefault', 'joinToString', 'joined', 'filter', 'filterNotNull', 'firstOrNull', 'toString',
   'entries', 'chunked',
+  'into', 'to_owned', 'to_string', 'into_owned', 'clone', 'cloned', 'as_ref', 'as_deref', 'as_str', 'unwrap', 'expect', 'unwrap_or', 'unwrap_or_else',
+  'unwrap_or_default', 'or', 'or_else', 'iter', 'into_iter', 'collect', 'join', 'concat', 'chain', 'flatten', 'last', 'first', 'get', 'pop',
 ])
 /** Calls that hold what they are given. */
-const HOLDS = new Set(['listOf', 'listOfNotNull', 'mutableListOf', 'setOf', 'mapOf', 'linkedMapOf', 'mutableStateOf'])
+const HOLDS = new Set(['listOf', 'listOfNotNull', 'mutableListOf', 'setOf', 'mapOf', 'linkedMapOf', 'mutableStateOf', 'Some', 'Ok', 'Err', 'Borrowed', 'Owned', 'vec!', 'truncate'])
 /** Calls whose text is what their block appends. */
 const BUILDS = new Set(['buildAnnotatedString', 'buildString'])
 /** What reads the message of a caught failure. */
 const FAILED = { kotlin: new Set(['message', 'localizedMessage']), swift: new Set(['localizedDescription']) }
-const FAILURE = { node: {}, words: HOLE, unwritten: 'what a failure says' }
+const FAILURE = 'what a failure says'
 /** Calls that make a word to read of an id: `status.replaceFirstChar(Char::uppercase)`. */
 const CAPITALIZES = new Set(['replaceFirstChar', 'capitalized', 'localizedCapitalized'])
 /** Words before an expression that change nothing about it, and what makes one a yes or a no. */
-const IDLE = new Set(['return', 'await', 'try', '&', '*'])
+const IDLE = new Set(['return', 'await', 'try', 'move', 'mut', '&', '*'])
 const LEAVES = new Set(['return', 'throw', 'continue', 'break'])
+/** Rust's macros whose texts are for whoever works on the code, or to compare one with. */
+const MACROS = new Set([
+  'trace', 'debug', 'info', 'warn', 'error', 'panic', 'unreachable', 'todo', 'assert', 'assert_eq', 'assert_ne', 'debug_assert', 'debug_assert_eq',
+  'matches', 'include_str', 'env', 'concat',
+])
+/** What a Rust text is compared by, and the calls that look for one in another. */
+const EQUAL = new Set(['==', '!='])
+const SEEKS = new Set(['contains', 'starts_with', 'ends_with', 'strip_prefix', 'strip_suffix', 'split_once', 'trim_start_matches', 'trim_end_matches'])
+/** What a Rust template fills in, or a brace it writes. */
+const PLACE = /(\{\{|\}\}|\{[^{}]*\})/
 const COMPARES = new Set(['==', '!=', '===', '!==', '<', '>', '<=', '>=', '&&', '||', 'is', 'in', '='])
-const BRANCHES = new Set(['if', 'else', 'when', 'switch', 'for', 'while', 'do', 'try', 'catch', 'guard'])
+const BRANCHES = new Set(['if', 'else', 'when', 'switch', 'match', 'for', 'while', 'loop', 'do', 'try', 'catch', 'guard'])
 
 /**
  * What the texts of an app can say. `client` tells how it is written: its `language`, and by name the calls that translate
@@ -36,11 +48,13 @@ export class TextFlow extends Names {
     this.client = client
     this.translators = new Set([...client.translators, ...client.speaks])
     this.known = new Map()
+    /** What no source writes, by the place that reads it. */
+    this.unwritten = new Map()
   }
 
   /**
    * The strings an expression can come down to with nothing translating them, as `[{ node, words, sentence? }]`. What no
-   * source writes, such as a caught failure's message, is told in `unwritten`, with no place of its own in `node` for that one.
+   * source writes, such as a caught failure's message, is told in `unwritten`, with the place that reads it for `node`.
    */
   texts(scope, tokens) {
     return this.whole(this.said(scope, tokens))
@@ -60,6 +74,9 @@ export class TextFlow extends Names {
     if (tokens[0]?.text === 'try' && tokens[1]?.node?.kind === '{') return tokens.flatMap(({ node }) => (node?.kind === '{' ? this.bracket(node, slot) : []))
     let from = 0
     while (IDLE.has(tokens[from]?.text) && from < tokens.length - 1) from++
+    // What a Rust closure gives back: `|bot| bot.name`, `|| "own folder".into()`.
+    if (tokens[from]?.text === '||' && tokens.length > from + 1) from++
+    else if (tokens[from]?.text === '|') from = tokens.findIndex(({ text }, i) => i > from && text === '|') + 1
     const words = tokens.slice(from)
     if (!words.length) return []
     const each = (parts) => this.chosen(parts).flatMap((part) => (part.length ? this.said(scope, part, slot) : []))
@@ -105,12 +122,12 @@ export class TextFlow extends Names {
     return [{ node: parts[first][0].node, words: whole(written) }, ...said.flatMap((some, i) => some.map((one) => placed(one, (words) => whole(written.with(i, words)))))]
   }
 
-  /** Each value of a `when` or a `switch`. */
+  /** Each value of a `when`, `switch` or `match`. */
   arms(block, slot) {
     if (!block) return []
     const { source, tokens } = block
     const swift = this.language === 'swift'
-    const starts = tokens.flatMap(({ text, fresh }, i) => ((swift ? (text === 'case' || text === 'default') && (!i || fresh) : text === '->') ? [i] : []))
+    const starts = tokens.flatMap(({ text, fresh }, i) => ((swift ? (text === 'case' || text === 'default') && (!i || fresh) : text === '->' || text === '=>') ? [i] : []))
     const values = starts.map((start, i) => {
       const from = swift ? tokens.findIndex(({ text }, at) => at > start && text === ':') + 1 : start + 1
       return (swift ? source.split(tokens.slice(from, starts[i + 1])).at(-1) : tokens[from]?.node?.kind === '{' ? [tokens[from]] : source.split(tokens.slice(from))[0]) ?? []
@@ -123,32 +140,39 @@ export class TextFlow extends Names {
     const list = unmarked(tokens)
     // One of a map is the second of its pairs.
     if (slot === undefined && list.length > 1 && list.at(-1).node?.kind === '[') return [undefined, 1].flatMap((part) => this.chain(scope, list.slice(0, -1), part))
-    const { node, name, args, block, on } = lastStep(tokens)
+    const { node, name, at, args, block, on } = lastStep(tokens)
     if (node) return this.bracket(node, slot)
     if (!name) return []
     if (args || block) return this.called(scope, { name, args, block, on }, slot)
-    return [...(KEEPS_FAILURE.test(name) ? [FAILURE] : []), ...this.valued(scope, name, on, slot)]
+    const said = this.valued(scope, name, on, slot, at)
+    if (!KEEPS_FAILURE.test(name)) return said
+    // What a failure says is told here, not again where it comes from.
+    return [this.read(scope, at, FAILURE), ...told(said).map((one) => (one.param ? { ...one, told: true } : one))]
   }
 
   /** What a name says, or a member of what it is read off (`on`). */
-  valued(scope, name, on, slot) {
-    if (!on) return this.named(scope, name, slot)
+  valued(scope, name, on, slot, at) {
+    if (!on) return this.named(scope, name, slot, at)
     const part = ['first', 'second', 'third'].indexOf(name)
     if (part >= 0 && slot === undefined) return this.said(scope, on, part)
     const owner = this.ownerOf(scope, on)
     if (owner && this.members(owner, name).length) return this.property(owner, name, slot)
     if (name === 'rawValue') return this.raw(scope, owner, on)
-    if (FAILED[this.language]?.has(name)) return [FAILURE]
+    if (FAILED[this.language]?.has(name)) return [this.read(scope, at, FAILURE)]
     if (CAPITALIZES.has(name)) return this.capitals(scope, on, slot)
     return KEEPS.has(name) ? this.said(scope, on, slot) : []
   }
 
-  /** The sentences written in the sources, but for a log, those a `+` puts together as the parts they are written in (`part`). */
-  sentences() {
+  /**
+   * The texts written in the sources that are for a person wherever they go (`meant`), but for a log, those a `+` puts
+   * together as the parts they are written in (`part`).
+   */
+  sentences(meant = sentence) {
     const written = ({ tokens }) => tokens.flatMap(({ node }, i) => {
       if (!node || logged(tokens, i)) return []
       const part = [tokens[i - 1], tokens[i + 1]].some((token) => token?.text === '+')
-      return [...(node.kind === 'string' && sentence(node.words) ? [{ node, words: node.words, part }] : []), ...written(node)]
+      const words = node.kind === 'string' && (templated(node) ? filled(node.words) : node.words)
+      return [...(words && meant(words) ? [{ node, words, part }] : []), ...written(node)]
     })
     return this.sources.flatMap(({ root }) => written(root))
   }
@@ -179,12 +203,14 @@ export class TextFlow extends Names {
     const answer = () => (block ? this.said({ level: block }, lastSaid(block), slot) : [])
     if (BUILDS.has(name)) return block ? this.appended(block) : []
     if (name === 'Pair' || name === 'Triple') return slot === undefined ? [] : item(items[slot] ?? [])
-    if (name === 'withIndex') return slot === 1 ? this.said(scope, on) : []
+    if (name === 'withIndex' || name === 'enumerate') return slot === 1 ? this.said(scope, on) : []
+    if (name === 'zip' && on) return slot === undefined ? [] : slot ? given() : this.said(scope, on)
     if (CAPITALIZES.has(name) && on && /upper|title/i.test(written(args ?? block))) return this.capitals(scope, on, slot)
     if (HANDS_ON.has(name) && (block || !KEEPS.has(name))) return block ? answer() : given()
     if (GIVES_BLOCK.has(name)) return answer()
-    if (KEEPS.has(name) && on) return [...this.said(scope, on, slot), ...given(), ...(name.startsWith('if') ? answer() : [])]
-    if (HOLDS.has(name)) return given()
+    if (KEEPS.has(name) && on) return [...this.said(scope, on, slot), ...(name === 'expect' ? [] : given()), ...(name.startsWith('if') ? answer() : [])]
+    if (HOLDS.has(name) || (name === 'from' && this.language === 'rust')) return given()
+    if (name === 'format!') return this.formatted(args, items, slot)
     const call = { level: scope.level, made: scope.made, name, on, node: args }
     if (this.client.fills.has(name) || this.client.fills.has(`${on?.at(-1)?.text}.${name}`)) return items.flatMap((tokens, i) => item(tokens, i ? 1 : slot))
     return this.resolve(call).flatMap((made) => {
@@ -192,20 +218,46 @@ export class TextFlow extends Names {
       if (made.kind !== 'function' || made.makes) return []
       const said = this.rewords(made) ? [{ of: made, param: made.params[0], slot }, ...this.returned(made, slot)] : this.returned(made, slot)
       // What it returns of its own parameters is what this call gives it.
-      return said.flatMap((one) => (one.of !== made ? [one] : this.passed(call, made, one)))
+      return said.flatMap((one) => (one.of !== made ? [one] : one.told ? told(this.passed(call, made, one)) : this.passed(call, made, one)))
     })
+  }
+
+  /** What a Rust `format!` says: its template, and what each `{…}` in it is filled with. */
+  formatted(args, [template, ...values], slot) {
+    const string = template?.[0].node
+    if (string?.kind !== 'string') return []
+    const named = (tokens) => tokens[1]?.text === '='
+    const listed = values.filter((tokens) => !named(tokens))
+    const parts = string.words.split(PLACE)
+    const texts = parts.map((part, i) => (i % 2 ? filled(part) : part))
+    let next = 0
+    const fills = parts.flatMap((part, i) => {
+      if (texts[i] !== HOLE) return []
+      const [name] = part.slice(1, -1).split(':')
+      const value = !name ? listed[next++] : /^\d+$/.test(name) ? listed[Number(name)]
+        : (values.find((tokens) => named(tokens) && tokens[0].text === name)?.slice(2) ?? [{ text: name, start: string.start, end: string.end }])
+      return value ? this.said({ level: args }, value, slot).map((one) => placed(one, (words) => texts.with(i, words).join(''))) : []
+    })
+    return [{ node: string, words: texts.join('') }, ...fills]
   }
 
   /** The words made of the ids `on` can be, or that some are where the sources don't say which. */
   capitals(scope, on, slot) {
     const ids = this.said(scope, on, slot).filter(({ param, unwritten }) => !param && !unwritten)
     if (ids.length) return ids.map(({ node, words }) => ({ node, words: words.charAt(0).toUpperCase() + words.slice(1) }))
-    return [{ node: { source: scope.level.source, start: on[0].start }, words: HOLE, unwritten: 'an id with a capital' }]
+    return [this.read(scope, on[0].start, 'an id with a capital')]
+  }
+
+  /** What no source writes, where the code reads it: the same for each who asks. */
+  read({ level: { source } }, start, unwritten) {
+    const place = `${source.file}:${start}`
+    if (!this.unwritten.has(place)) this.unwritten.set(place, { node: { source, start }, words: HOLE, unwritten })
+    return this.unwritten.get(place)
   }
 
   /** What a Swift `enum` writes its cases as (`case inline = "Inline"`, else its name), or that a raw value is, where the sources don't say which. */
   raw(scope, owner, on) {
-    if (!owner?.enumerated) return [{ node: { source: scope.level.source, start: on[0].start }, words: HOLE, unwritten: 'a raw value' }]
+    if (!owner?.enumerated) return [this.read(scope, on[0].start, 'a raw value')]
     const { source, tokens } = owner.block
     const cases = source.split(tokens).filter(([first]) => first.text === 'case').flatMap((line) => source.split(line.slice(1), true))
     return cases.map((one) => {
@@ -277,7 +329,12 @@ export class TextFlow extends Names {
   }
 
   /** What the values of a Swift `enum` hold at a place: `.failed("…")`, `Phase.failed("…")`. */
-  carried({ by, place }, slot) {
+  carried({ by, of, place, field }, slot) {
+    if (field) return this.literal(field, slot)
+    if (this.language === 'rust') {
+      return (this.calls.get(by) ?? []).filter(({ level, on }) => kindName(level, on) === of)
+        .flatMap(({ node }) => this.said({ level: node }, itemsOf(node)[place] ?? [], slot))
+    }
     const has = ({ enumerated, block }) => enumerated && block.source.split(block.tokens).some((tokens) => tokens[0].text === 'case' && tokens.some(({ text }) => text === by))
     return (this.calls.get(by) ?? []).filter(({ on }) => on && (!on.length || this.types.get(on.at(-1).text)?.some(has))).flatMap(({ node }) => {
       const tokens = itemsOf(node)[place]
@@ -286,14 +343,15 @@ export class TextFlow extends Names {
   }
 
   /** The strings the callers of a function, or of a type's constructor, give it for one parameter. */
-  given({ of, param, slot }) {
-    return this.once(param, slot, () => this.whole(this.callers(of).flatMap((call) => this.passed(call, of, { param, slot }))))
+  given({ of, param, slot, told: known }) {
+    const said = this.once(param, slot, () => this.whole(this.callers(of).flatMap((call) => this.passed(call, of, { param, slot }))))
+    return known ? told(said) : said
   }
 
   /** What a name says where it stands. */
-  named(scope, name, slot) {
-    const found = this.find(scope, name)
-    if (!found) return []
+  named(scope, name, slot, at) {
+    const found = this.find(scope, name, at)
+    if (!found) return this.language === 'rust' ? this.called(scope, { name }, slot) : []
     if (found.param) return [{ ...found, slot }]
     if (found.values) return found.values.flatMap((one) => this.held(one, slot))
     return found.type ? this.property(found.type, name, slot) : this.said(found.scope, found.tokens, found.slot ?? slot)
@@ -304,7 +362,7 @@ export class TextFlow extends Names {
     return this.once(`${type.source.file}:${type.name}.${name}`, slot, () => {
       const members = this.members(type, name)
       const set = (this.assignments.get(name) ?? []).filter((one) => {
-        if (one.on && !['self', 'this'].includes(one.on[0]?.text)) return false
+        if (one.on && !['self', 'this'].includes(one.on[0]?.text)) return this.language === 'rust' && this.ownerOf({ level: one.level }, one.on)?.name === type.name
         return enclosing(one.level, 'type')?.name === type.name && !members.some(({ level }) => level && !one.on && within(one, level))
       })
       const made = this.language === 'swift' && !(this.functions.get(type.name) ?? []).some((one) => one.makes) && members.some((one) => !one.param && !one.block)
@@ -313,6 +371,7 @@ export class TextFlow extends Names {
         ...set.flatMap((one) => this.said({ level: one.level }, one.value, slot)),
         ...(made ? this.memberwise(type, name, slot) : []),
         ...(this.language === 'kotlin' ? this.copied(type, name, slot) : []),
+        ...this.literal(`${type.name}.${name}`, slot, type),
       ]
     })
   }
@@ -329,6 +388,12 @@ export class TextFlow extends Names {
     })
   }
 
+  /** What a Rust struct's literals give a field, `Fields.title`: those of `type`, when more than one has its name. */
+  literal(field, slot, type) {
+    const its = (this.literals.get(field) ?? []).filter(({ level }) => !type || this.typeNamed([type.name], level.source) === type)
+    return its.flatMap(({ level, value }) => this.said({ level }, value, slot))
+  }
+
   /** What a Swift struct without an `init` of its own is made with. */
   memberwise(type, name, slot) {
     return (this.calls.get(type.name) ?? []).flatMap(({ node }) => {
@@ -338,8 +403,25 @@ export class TextFlow extends Names {
   }
 }
 
-/** Whether what `tokens[i]` holds is given to a log: `Log.w(TAG, "…")`, `Logger(…).error("…")`. */
-const logged = (tokens, i) => tokens[i - 2]?.text === '.' && receiver(tokens, i - 2).some(({ text }) => /^(?:log(?:ger)?|\w+Log)$/i.test(text))
+/**
+ * Whether what `tokens[i]` holds is given to a log: `Log.w(TAG, "…")`, `Logger(…).error("…")`, or in Rust `tracing::warn!(…)`,
+ * `panic!(…)`, `.expect("…")` and an attribute's `reason`; or only looked for in another text, `line.contains("…")`.
+ */
+function logged(tokens, i) {
+  const [before, name] = [tokens[i - 1]?.text, tokens[i - 2]?.text]
+  const after = tokens[i + 1]?.text
+  if (tokens[i].text === 'string' && (EQUAL.has(before) || EQUAL.has(after) || after === '=>' || (after === '|' && before !== '=>'))) return true
+  if (name === '.' && SEEKS.has(before)) return true
+  if (before === '!') return MACROS.has(name)
+  if (before === '#' || (before === 'expect' && name === '.')) return true
+  return name === '.' && receiver(tokens, i - 2).some(({ text }) => /^(?:log(?:ger)?|\w+Log)$/i.test(text))
+}
+
+/** Whether a Rust string is a macro's template, with values in its `{…}`. */
+const templated = ({ source, parent, start }) => source.language === 'rust' && /\b(?!json)\w+!$/.test(source.bare.slice(Math.max(0, parent.start - 20), parent.start)) && start >= parent.from
+
+/** What was said without what no source writes: a place on the way tells that. */
+const told = (said) => said.filter(({ unwritten }) => !unwritten)
 
 /** What is said at a place of a sentence, with the `sentence` it makes there. */
 const placed = (one, fill) => (one.param ? one : { ...one, sentence: fill(one.sentence ?? one.words) })
@@ -371,6 +453,9 @@ function sides(words) {
   })
   return [words.slice(from + 1, to), words.slice(to + 1)]
 }
+
+/** The template of a Rust `format!` with its `{…}` as holes. */
+const filled = (words) => words.split(PLACE).map((part, i) => (i % 2 ? ({ '{{': '{', '}}': '}' })[part] ?? HOLE : part)).join('')
 
 /** What an item of a list says at `slot`: the value of a Swift `key: value` for 1. */
 function entry(tokens, slot) {

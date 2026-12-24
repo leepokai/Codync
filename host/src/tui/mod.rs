@@ -82,11 +82,12 @@ pub async fn run(url: Option<String>, port: u16, token: Option<String>) -> Resul
             Some(saved)
         }
         Err(error) => {
-            app.flash(&format!("Couldn't restore drafts: {error}"));
+            app.flash(&l10n::fill(&l10n::tr("Couldn't restore drafts: {error}"), &[("error", &error.to_string())]));
             None
         }
     };
 
+    // interface-text-ok: the command says it, in English as everything it prints
     terminal::enable_raw_mode().context("this needs an interactive terminal")?;
     let mut out = std::io::stdout();
     execute!(out, EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste, EnableFocusChange)?;
@@ -117,7 +118,8 @@ pub async fn run(url: Option<String>, port: u16, token: Option<String>) -> Resul
             let out = term.backend_mut();
             if in_shell {
                 execute!(out, DisableMouseCapture, LeaveAlternateScreen)?;
-                write!(out, "\x1b[2J\x1b[H\x1b[2m^] closes the terminal and goes back to Codync\x1b[0m\r\n")?;
+                let keys = l10n::tr("Press ^] to close the terminal and go back to Codync.");
+                write!(out, "\x1b[2J\x1b[H\x1b[2m{keys}\x1b[0m\r\n")?;
             } else {
                 execute!(out, EnterAlternateScreen, EnableMouseCapture)?;
                 term.clear()?;
@@ -165,7 +167,7 @@ pub async fn run(url: Option<String>, port: u16, token: Option<String>) -> Resul
         if let Some(saved) = drafts.as_mut()
             && let Err(error) = saved.save(&app.drafts, &app.files).await
         {
-            app.flash(&format!("Couldn't save drafts: {error}. Text stays in this session."));
+            app.flash(&format!("{} {error}", l10n::tr("Couldn't save this draft. Keep the app open and retry.")));
         }
         if app.quit {
             break;

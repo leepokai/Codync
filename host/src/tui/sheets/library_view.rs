@@ -15,7 +15,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &Library) {
     let title = name_of(app, &l.bot);
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let inner = page_tabs(buf, inner, Page::Library);
-    let inner = keys_foot(buf, inner, None, "↵ open an artifact in the browser · f save to Downloads · r rename · esc");
+    let inner = keys_foot(buf, inner, None, "↵ open in browser · f download · r rename · esc close");
     match l.items.as_deref() {
         None => {
             put(buf, inner.x, inner.y, inner.width, &tr("Loading…"), t.dim.patch(t.panel));

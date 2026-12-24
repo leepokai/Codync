@@ -23,8 +23,8 @@ pub(super) fn new_bot_view(buf: &mut Buffer, area: Rect, n: &NewBot) {
     let tall = area.height >= 22 && face.iter().all(|row| row.width() <= usize::from(width));
     let r = centered(area, 56, if tall { 20 } else { 18 });
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("New bot").as_ref(), t.text)));
-    let hint = if n.field == NewBotField::Name { "tab color and shape" } else { "←→ change · tab next" };
-    let action = if n.saving { "… Saving" } else { "↵ Create" };
+    let hint = if n.field == NewBotField::Name { "tab next" } else { "←→ change · tab next" };
+    let action = if n.saving { "Saving…" } else { "↵ Create" };
     let body = buttons_foot(buf, inner, action, hint, n.error.as_deref().map(|e| (tr(e), t.red)));
     let below = if tall { 2 } else { 0 };
     let focus = match n.field {
@@ -59,9 +59,9 @@ fn rows(buf: &mut Buffer, inner: Rect, n: &NewBot, tall: Option<Vec<Line<'static
     // ‹ › mark the row the arrows change.
     let label = |f: NewBotField| if n.field == f { t.bold } else { t.secondary }.patch(t.panel);
     let on_color = n.field == NewBotField::Color;
-    // The label column holds "Color" in any language, and at least "Shape ".
-    let color = tr("Color");
-    let label_w = u((w(&color) + 1).max(6));
+    // The label column holds both labels in any language, and at least the English ones.
+    let (color, shape_label) = (tr("Color"), tr("Shape"));
+    let label_w = u(w(&color).max(w(&shape_label)).max("Shape".len()) + 1);
     // Label, "‹ ", the swatches (2 cells each, a gap between them where the row has room), then "›".
     let row = |gap: u16| label_w + 2 + u(COLORS.len()) * (2 + gap) + 1;
     let gap = u16::from(row(1) <= inner.width);
@@ -76,9 +76,9 @@ fn rows(buf: &mut Buffer, inner: Rect, n: &NewBot, tall: Option<Vec<Line<'static
         x = put(buf, x, y, 2, mark, s.fg(t.on_color)) + gap;
     }
     put(buf, x, y, 1, if on_color { "›" } else { " " }, label(NewBotField::Color));
-    let shape = SHAPES[n.shape];
+    let shape = tr(SHAPES[n.shape]);
     let shape = if n.field == NewBotField::Shape { format!("‹ {shape} ›") } else { format!("  {shape}") };
-    put(buf, x0, y + 1, label_w, "Shape", label(NewBotField::Shape));
+    put(buf, x0, y + 1, label_w, &shape_label, label(NewBotField::Shape));
     let x = x0 + label_w;
     put(buf, x, y + 1, u(w(&shape)), &shape, label(NewBotField::Shape));
 }

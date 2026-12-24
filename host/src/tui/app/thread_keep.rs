@@ -6,7 +6,7 @@ use std::borrow::Cow;
 
 use serde_json::{Value, json};
 
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::{Action, After, App};
 
 /// The choice as the palette and the flash say it; empty before `hello` (or from a host without it).
@@ -14,18 +14,19 @@ fn keep_label(days: Option<u32>) -> String {
     match days {
         None => String::new(),
         Some(0) => tr("Keep forever").into_owned(),
-        Some(days) => tr("After {count} days").replace("{count}", &days.to_string()),
+        Some(days) => fill(&tr("After {count} days"), &[("count", &days.to_string())]),
     }
 }
 
-/// A palette row's words: a "Delete old threads" or "Notifications" choice from the phrases the apps translate, any
-/// other row its own.
+/// A palette row's words: its label, and for a row that is one choice of a setting, that choice.
 pub fn palette_label(label: &str, action: Action) -> Cow<'_, str> {
-    match action {
-        Action::ThreadKeep(days) => Cow::Owned(format!("{}: {}", tr("Delete old threads"), keep_label(Some(days)))),
-        Action::NotifyLevel(level) => super::notify_level::palette_label(level),
-        _ => tr(label),
-    }
+    let choice = match action {
+        Action::ThreadKeep(days) => keep_label(Some(days)),
+        Action::NotifyLevel(level) => tr(super::notify_level::name(level)).into_owned(),
+        Action::Appearance(mode) => tr(mode.name()).into_owned(),
+        _ => return tr(label),
+    };
+    Cow::Owned(format!("{}: {choice}", tr(label)))
 }
 
 impl App {
@@ -52,6 +53,13 @@ pub(super) fn days(v: &Value) -> Option<u32> {
 mod tests {
     use super::super::ACTIONS;
     use super::*;
+    use crate::tui::{appearance::Appearance, l10n::set_language};
+
+    #[test]
+    fn a_row_that_is_a_choice_names_it_in_the_terminals_language() {
+        set_language("zh-Hant");
+        assert_eq!(palette_label("Appearance", Action::Appearance(Appearance::Dark)), "外觀: 深色");
+    }
 
     #[test]
     fn the_palette_offers_each_choice_as_its_own_row() {

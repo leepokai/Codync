@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
 use super::super::app::{ACTIONS, Action, App, Click, FILTERS, GotoItem, Mark, palette_label};
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::super::md::width as w;
 use super::avatar::avatar;
 use super::buffer::{centered, frame_box, hline, put, put_line, restyle, rput, tabs, text_lines, u, window};
@@ -28,7 +28,7 @@ pub(super) fn goto(buf: &mut Buffer, area: Rect, app: &mut App, g: &super::super
     let meta = Some((meta.map_or(" ".into(), Into::into), t.secondary));
     let body = keys_foot(buf, inner, meta, "↵ open · tab filter · ↑↓ move · esc close");
     let nbots = items.iter().filter(|i| matches!(i, GotoItem::Bot(_))).count();
-    let found = format!("{nbots} of {}", app.bots.len());
+    let found = format!("{nbots}/{}", app.bots.len());
     let x = rput(buf, inner.x, inner.right(), inner.y, &found, t.dim.patch(t.panel));
     field_line(buf, Rect::new(inner.x, inner.y, x - inner.x - 1, 1), inner.y, &g.query, "search bots", true);
     // Filter chips.
@@ -41,7 +41,7 @@ pub(super) fn goto(buf: &mut Buffer, area: Rect, app: &mut App, g: &super::super
             Some(Mark::Error) => format!(" {}", counts[3]),
             _ => String::new(),
         };
-        (format!(" {label}{n} "), if i == g.filter { t.btn_primary } else { t.secondary.patch(t.btn) })
+        (format!(" {}{n} ", tr(label)), if i == g.filter { t.btn_primary } else { t.secondary.patch(t.btn) })
     };
     let chips: Vec<(String, Style)> = FILTERS.iter().enumerate().map(chip).collect();
     // A short window has no line to leave free around them.
@@ -108,10 +108,15 @@ pub(super) fn goto(buf: &mut Buffer, area: Rect, app: &mut App, g: &super::super
                 put_line(buf, inner.x + 2, y, 2, &avatar(app, b));
                 put(buf, inner.x + 5, y, if wide { 10 } else { inner.width - 5 }, &b.name, t.bold.patch(base));
                 if wide {
-                    put(buf, inner.x + 16, y, 10, if b.group { "group" } else { &b.backend }, t.secondary.patch(base));
-                    let cwd = if b.group { format!("{} bots", b.members.len()) } else { b.folder(&app.home) };
-                    let room = if previews { 19 } else { inner.width - 27 };
-                    put(buf, inner.x + 27, y, room, &cwd, t.secondary.patch(base));
+                    let kind = if b.group { tr("Group") } else { app.agent_name(&b.backend).into() };
+                    put(buf, inner.x + 16, y, 11, &kind, t.secondary.patch(base));
+                    let cwd = if b.group {
+                        fill(&tr("{count} bots"), &[("count", &b.members.len().to_string())])
+                    } else {
+                        b.folder(&app.home)
+                    };
+                    let room = if previews { 18 } else { inner.width - 28 };
+                    put(buf, inner.x + 28, y, room, &cwd, t.secondary.patch(base));
                 }
                 if previews {
                     let (pv, ps) = preview(b);
@@ -143,16 +148,16 @@ fn action_words(app: &App, item: &GotoItem, width: u16) -> Vec<String> {
 fn action_hint<'a>(app: &'a App, item: &GotoItem) -> Cow<'a, str> {
     let GotoItem::Action(a) = item else { return "".into() };
     match a {
-        Action::Analytics => on_off(app.analytics).into(),
-        Action::AutoOrder => on_off(app.auto_order).into(),
-        Action::AutoResend => on_off(app.auto_resend).into(),
+        Action::Analytics => on_off(app.analytics),
+        Action::AutoOrder => on_off(app.auto_order),
+        Action::AutoResend => on_off(app.auto_resend),
         // The computer's choice now.
         Action::ThreadKeep(days) if app.thread_keep_days == Some(*days) => "✓".into(),
         Action::NotifyLevel(level) if app.notification_level == *level => "✓".into(),
         Action::ComputerName => app.host.as_str().into(),
         Action::Language => super::super::l10n::language_title(),
-        Action::ThinkingDetails => on_off(Some(super::super::details::enabled())).into(),
-        Action::RoutineRuns => on_off(Some(super::super::routine_runs::shown())).into(),
+        Action::ThinkingDetails => on_off(Some(super::super::details::enabled())),
+        Action::RoutineRuns => on_off(Some(super::super::routine_runs::shown())),
         _ => ACTIONS.iter().find(|x| x.2 == *a).map_or("", |x| x.1).into(),
     }
 }
@@ -163,16 +168,16 @@ fn picked(app: &App, item: &GotoItem) -> Option<String> {
     let b = app.bots.get(id)?;
     if b.group {
         let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
-        return Some(format!("{} · group · {}", b.name, names.join(", ")));
+        return Some(format!("{} · {} · {}", b.name, tr("Group chat"), names.join(", ")));
     }
-    Some(format!("{} · {} · {}", b.name, b.backend, b.folder(&app.home)))
+    Some(format!("{} · {} · {}", b.name, app.agent_name(&b.backend), b.folder(&app.home)))
 }
 
 /// A switch's hint in the palette: blank until the host says where it stands.
-fn on_off(v: Option<bool>) -> &'static str {
+fn on_off(v: Option<bool>) -> Cow<'static, str> {
     match v {
-        Some(true) => "on",
-        Some(false) => "off",
-        None => "",
+        Some(true) => tr("On"),
+        Some(false) => tr("Off"),
+        None => "".into(),
     }
 }

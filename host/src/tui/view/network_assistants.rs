@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 use serde_json::Value;
 
 use super::super::app::Editor;
-use super::super::l10n::{fill, tr};
+use super::super::l10n::{fill, keys, tr};
 use super::super::manage::NetworkSheet;
 use super::super::md::width as w;
 use super::buffer::{entries, put, u};
@@ -72,7 +72,7 @@ pub(super) fn summary(buf: &mut Buffer, body: Rect, y: u16, n: &NetworkSheet) {
     let names: Vec<String> =
         n.cloud_assistants().iter().map(|a| format!("{}@cloud", a["address"].as_str().unwrap_or_default())).collect();
     // The key that opens them stays whole beside as many of them as fit.
-    let keys = format!("({})", tr("g shows them"));
+    let keys = format!("({})", keys("g show"));
     let text = format!("{}: {}", tr("Cloud assistants"), names.join(", "));
     let room = body.width.saturating_sub(u(w(&keys)) + 2);
     let x = put(buf, body.x, y, room, &text, t.secondary.patch(t.panel)) + 2;

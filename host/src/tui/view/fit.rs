@@ -77,13 +77,12 @@ pub(super) fn check(buf: &Buffer, x: u16, y: u16, room: u16, line: &Line<'_>) {
     }
 }
 
-/// `words` are about to be cut short; a button's stand behind its key, a choice's between its arrows.
+/// `words` are about to be cut short; a choice's stand between its arrows.
 pub(super) fn check_whole(words: &str) {
     let words = words.trim();
     let choice = words.strip_prefix("‹ ").and_then(|w| w.strip_suffix(" ›"));
-    let own = choice.or(words.strip_prefix("↵ ")).or(words.strip_prefix("esc ")).unwrap_or(words);
-    if l10n::is_phrase(own) {
-        tell(&format!("\"{words}\" is a sentence of this app's own, cut short"));
+    if l10n::is_own(choice.unwrap_or(words)) {
+        tell(&format!("\"{words}\" is this app's own, cut short"));
     }
 }
 

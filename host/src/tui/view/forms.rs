@@ -7,22 +7,24 @@ use ratatui::text::{Line, Span};
 use std::borrow::Cow;
 
 use super::super::app::{
-    AgentSwitch, App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, IdlePart, ModelOption, SHAPES,
-    SandboxFolder, Scope, Threads, Toggle, network_label, tilde,
+    AgentSwitch, App, Bot, COLOR_NAMES, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, IdlePart,
+    ModelOption, SHAPES, SandboxFolder, Scope, Threads, Toggle, network_label, tilde,
 };
-use super::super::l10n::{fill, tr};
+use super::super::l10n::{fill, keys, tr};
 use super::super::manage::Page;
 use super::super::md::{truncate, width as w, wrap};
 use super::super::sheets::page_tabs;
 use super::avatar::{Mood, avatar, large};
-use super::buffer::{centered, frame_box, put, put_line, restyle, rput, scrolled, side_by_side, text_lines, u};
+use super::buffer::{
+    centered, frame_box, put, put_line, put_text, restyle, rput, scrolled, side_by_side, text_lines, u,
+};
 use super::chat::composer_lines;
-use super::foot::{buttons_foot, buttons_height, holds_note};
+use super::foot::{FIELD, buttons_foot, buttons_height, holds_note};
 use super::overlay::input_line;
 use super::project_settings;
 use super::set_cursor;
 use super::style::{bot_color, theme};
-use super::time::{MONTHS, local, month_day};
+use super::time::{date, local};
 use crate::store::{Limit, LimitKey, WorktreeMode};
 use codync_mem::compaction::Threshold;
 
@@ -45,8 +47,9 @@ pub(super) fn folder_name(path: &str) -> String {
 }
 
 /// A switch field's value.
-fn switch(on: bool) -> &'static str {
-    if on { "◉ On   ○ Off" } else { "○ On   ◉ Off" }
+fn switch(on: bool) -> String {
+    let [yes, no] = if on { ["◉", "○"] } else { ["○", "◉"] };
+    format!("{yes} {}   {no} {}", tr("On"), tr("Off"))
 }
 
 /// What a field says of itself: its value, and a note to it: whose it is, or what keeps it from working.
@@ -75,7 +78,7 @@ impl Said {
     fn agent_switch(s: Option<AgentSwitch>) -> Self {
         match s {
             Some(AgentSwitch::Agent(on)) => {
-                Self::new(on.map_or("—", switch)).noted(Some(tr("From your agent's settings")))
+                Self::new(on.map_or_else(|| "—".to_owned(), switch)).noted(Some(tr("From your agent's settings")))
             }
             s => Self::new(switch(s.and_then(AgentSwitch::on) == Some(true))),
         }
@@ -127,7 +130,7 @@ fn brake_value(brake: Option<super::super::app::Brake>) -> String {
         Some(super::super::app::Brake { on: true, percent: Some(p) }) => {
             format!("{}   {} ‹ {p}% ›", switch(true), tr("Starts at"))
         }
-        b => switch(b.is_some_and(|b| b.on)).to_owned(),
+        b => switch(b.is_some_and(|b| b.on)),
     }
 }
 
@@ -182,7 +185,7 @@ pub(super) fn limit_text(key: LimitKey) -> (&'static str, &'static str) {
 /// A limit's value: the switch, then its number while it's on (a percent, minutes, or a count).
 pub(super) fn limit_value(key: LimitKey, l: Limit) -> String {
     if !l.on {
-        return switch(false).to_owned();
+        return switch(false);
     }
     let (label, n) = match key {
         LimitKey::BackgroundNearLimit => (tr("Starts at"), format!("{}%", l.at)),
@@ -205,12 +208,11 @@ pub(in crate::tui) fn compaction_label(at: Threshold, own: Option<u64>) -> Strin
     }
 }
 
-/// "created by Lead · Oct 20" for a bot another bot created (`chat::manage`).
+/// "Created by Lead · Oct 20" for a bot another bot created (`chat::manage`).
 fn created_by(app: &App, id: &str) -> Option<String> {
     let bot = app.bots.get(id)?;
-    let creator = app.bots.get(bot.created_by.as_deref()?).map_or("a bot", |b| b.name.as_str());
-    let (month, day) = month_day(local(bot.created_at).0);
-    Some(format!("created by {creator} · {} {day}", MONTHS[month]))
+    let creator = app.bots.get(bot.created_by.as_deref()?).map_or_else(|| tr("A bot").into_owned(), |b| b.name.clone());
+    Some(format!("{} {creator} · {}", tr("Created by"), date(local(bot.created_at).0)))
 }
 
 /// What a field is called.
@@ -225,7 +227,7 @@ fn field_label(f: &Form, field: Field) -> &'static str {
         Field::Fast(Scope::Chat) => "Fast mode",
         Field::Fast(Scope::Threads) => "Threads' Fast mode",
         Field::Fallbacks => "Fallbacks",
-        Field::SelfFallbacks => "Bot edits",
+        Field::SelfFallbacks => "Let the bot change its fallbacks",
         Field::ThreadSettings => "Thread settings",
         Field::ThreadAgent => "Threads' agent",
         Field::ThreadFallbacks => "Threads' fallbacks",
@@ -255,7 +257,7 @@ fn field_label(f: &Form, field: Field) -> &'static str {
         Field::Idle(IdlePart::Time) => "Idle time",
         Field::Idle(IdlePart::Size) => "Chat size",
         Field::CacheWarming => "Keep the cache warm",
-        Field::Notify => "Notify",
+        Field::Notify => "Notifications",
         Field::NotifyLevel => "Notification level",
         Field::Computer => "Use computer",
         Field::Team => "Manage team",
@@ -330,10 +332,11 @@ fn fallback_items(app: &App, f: &Form, field: Field) -> Vec<String> {
     let add = app.can_add_fallback(f, chat).then(|| {
         // The bot's own agent on another login first: it resumes the same session.
         let suggested = app.suggested_step(f).filter(|_| f.current() == field);
-        suggested.map_or_else(
-            || "+ add".to_owned(),
-            |step| format!("+ add {} · {}", super::fallbacks::step_label(app, &step), tr("suggested · same session")),
-        )
+        suggested.map_or_else(add_item, |step| {
+            let step = super::fallbacks::step_label(app, &step);
+            let add = fill(&tr("Add {name}"), &[("name", &step)]);
+            format!("+ {add} · {}", tr("suggested · same session"))
+        })
     });
     steps.chain(add).collect()
 }
@@ -383,7 +386,7 @@ fn said(app: &App, f: &Form, field: Field) -> Option<Said> {
     let bot = app.bots.get(&f.bot_id);
     let sandbox = bot.and_then(|b| b.sandbox.as_ref());
     let resting = |agent: &str, login: Option<&str>| bot.and_then(|b| super::fallbacks::rest_note(b, agent, login));
-    let newer = "Needs a newer Codync host";
+    let newer = || update_host(app);
     Some(match field {
         Field::Agent => {
             Said::choice(&app.agent_name(&f.backend)).warned(resting(&f.backend, f.login_profile.as_deref()))
@@ -413,8 +416,8 @@ fn said(app: &App, f: &Form, field: Field) -> Option<Said> {
                 return None;
             }
             let models = app.models_for(&f.backend, login).and_then(Option::as_ref);
-            let error = models.and_then(|models| models.iter().find(|m| m.id == model)?.options_error.clone());
-            Said::none(error.unwrap_or_else(|| "none for this model".to_owned()))
+            let error = models.and_then(|models| models.iter().find(|m| m.id == model)?.options_error.as_deref());
+            Said::none(tr(error.unwrap_or("None")).into_owned())
         }
         Field::Fast(scope) => {
             let (backend, login_profile) = f.agent_of(scope);
@@ -423,7 +426,7 @@ fn said(app: &App, f: &Form, field: Field) -> Option<Said> {
             let missing = !shown
                 && matches!(app.models_for(backend, login_profile), Some(Some(_)))
                 && !app.has_fast_mode(backend, login_profile);
-            Said::new(switch(f.runs(scope).fast)).noted(missing.then_some("not offered by this agent"))
+            Said::new(switch(f.runs(scope).fast)).noted(missing.then(|| tr("not offered by this agent")))
         }
         Field::SelfFallbacks => Said::new(switch(f.self_fallbacks)),
         Field::ThreadSettings => Said::new(switch(f.thread_agent.is_some())),
@@ -460,24 +463,22 @@ fn said(app: &App, f: &Form, field: Field) -> Option<Said> {
         Field::Computer => {
             Said::new(switch(f.computer)).noted(Some(super::computer_access::status(&app.screen, app.online)))
         }
-        Field::Team => Said::new(f.manage_team.map_or(newer, switch)),
+        Field::Team => Said::new(f.manage_team.map_or_else(newer, switch)),
         Field::Network => {
             let apart = f.offered_to_network.is_some() && app.network["joined"] != true;
-            Said::new(f.offered_to_network.map_or(newer, switch))
+            Said::new(f.offered_to_network.map_or_else(newer, switch))
                 .noted(apart.then(|| tr("this computer isn't in a network")))
         }
         Field::Assistants => {
             let off = f.reachable_by_assistants.is_some() && app.network["assistants"] != true;
-            Said::new(f.reachable_by_assistants.map_or(newer, switch))
+            Said::new(f.reachable_by_assistants.map_or_else(newer, switch))
                 .noted(off.then(|| tr("cloud assistants are off here")))
         }
-        Field::Notify => {
-            Said::new(if f.notify { "◉ Done and needs-you   ○ Off" } else { "○ Done and needs-you   ◉ Off" })
-        }
+        Field::Notify => Said::new(switch(f.notify)),
         Field::NotifyLevel => Said::choice(&tr(super::super::app::bot_level_name(f.notification_level))),
-        Field::Shape => Said::choice(SHAPES[f.shape]),
-        Field::Connectors if f.connectors.is_empty() => Said::none("none installed"),
-        Field::Skills if f.skills.is_empty() => Said::none("none installed"),
+        Field::Shape => Said::choice(&tr(SHAPES[f.shape])),
+        Field::Connectors if f.connectors.is_empty() => Said::none(tr("Nothing installed")),
+        Field::Skills if f.skills.is_empty() => Said::none(tr("Nothing installed")),
         Field::Name
         | Field::Instructions
         | Field::Model
@@ -499,12 +500,12 @@ fn said(app: &App, f: &Form, field: Field) -> Option<Said> {
 fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> {
     let t = theme();
     if let Some(e) = &f.error {
-        return Some((e.clone(), t.red));
+        return Some((tr(e).into_owned(), t.red));
     }
     let line = match f.current() {
         Field::Agent => {
             let using = app.bots.get(&f.bot_id).and_then(|b| super::fallbacks::using_line(app, b))?;
-            return Some((format!("{using} · b switches back"), t.amber));
+            return Some((format!("{using} · {}", keys("b switch back")), t.amber));
         }
         Field::Fast(scope) => match app.bots.get(&f.bot_id).and_then(Bot::fast_refusal).filter(|_| scope == Scope::Chat) {
             Some(why) => return Some((why, t.amber)),
@@ -591,6 +592,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
         Field::Team => {
             tr("Let this bot create bots and change any bot's setup, its own included. The bots it creates can too.").into_owned()
         }
+        Field::Notify => tr("Get notified when this bot finishes or needs you").into_owned(),
         Field::Network => tr("Offered to the network: bots on your other computers can see and message this bot.").into_owned(),
         Field::Assistants => {
             tr("Reachable by cloud assistants: ChatGPT or Claude in your Codync account can see and message this bot.")
@@ -599,6 +601,16 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
         _ => return None,
     };
     Some((line, t.dim))
+}
+
+/// What stands in the place of a setting this computer's Codync is too old for.
+fn update_host(app: &App) -> String {
+    fill(&tr("Update Codync on {host}"), &[("host", &app.host)])
+}
+
+/// What stands after a list's items, for one more.
+fn add_item() -> String {
+    format!("+ {}", tr("Add"))
 }
 
 /// A list the user types into: its items, the one at `picked` marked (none: the field isn't the focused one), then what
@@ -623,9 +635,10 @@ fn typed_list(
         .map(|(j, item)| (item.clone(), if picked == Some(j) { picked_style() } else { t.text }.patch(base)))
         .collect();
     if active || items.is_empty() {
+        let add = add_item();
         let (text, style) = match (typed.text.as_str(), items.is_empty()) {
             ("", true) => (example, t.dim),
-            ("", false) => ("+ add", t.dim),
+            ("", false) => (add.as_str(), t.dim),
             (typed, _) => (typed, t.bold),
         };
         row.push((text.to_owned(), style.patch(base)));
@@ -646,39 +659,44 @@ fn picked_style() -> Style {
 /// The settings form's keys: what the focused field takes, then moving on.
 fn form_keys(f: &Form) -> &'static str {
     match f.current() {
-        Field::Folder if f.projects.is_some() => "c copy · tab next field",
-        Field::Folder => "↵ project folder · backspace own folder · tab next field",
-        Field::Projects => "←→ pick · ↵ add · d make default · x remove · tab next",
-        Field::SandboxFolders => "←→ pick · ↵ add · x remove · tab next",
-        Field::SharedFolders | Field::SandboxDomains => "type a name ↵ add · ←→ pick · ⌫ remove · tab next",
-        Field::SandboxPorts => "type digits ↵ add · ←→ pick · ⌫ remove · tab next",
-        Field::Connectors => "←→ move · space toggle · tab next",
+        Field::Folder if f.projects.is_some() => "c copy · tab next",
+        Field::Folder => "↵ choose a folder · ⌫ own folder · tab next",
+        Field::Projects => "←→ select · ↵ add · d make default · x remove · tab next",
+        Field::SandboxFolders => "←→ select · ↵ add · x remove · tab next",
+        Field::SharedFolders | Field::SandboxDomains => "type a name · ↵ add · ←→ select · ⌫ remove · tab next",
+        Field::SandboxPorts => "type a number · ↵ add · ←→ select · ⌫ remove · tab next",
+        Field::Connectors => "←→ move · space on/off · tab next",
         Field::ModelOptions => "←→ move · space change · tab next",
         Field::SlowNearLimit | Field::PauseNearLimit if f.brake(f.current()).is_some_and(|b| b.on) => {
-            "space on / off · ←→ starts at · tab next"
+            "space on/off · ←→ starts at · tab next"
         }
-        Field::Limit(_) if f.limit(f.current()).is_some_and(|l| l.on) => "space on / off · ←→ change · tab next",
+        Field::Limit(_) if f.limit(f.current()).is_some_and(|l| l.on) => "space on/off · ←→ change · tab next",
         Field::MaxThreads if matches!(f.max_threads, Some(Threads::AtMost(_))) => {
-            "←→ unlimited / a number · type digits · tab next"
+            "←→ change · type a number · tab next"
         }
         Field::IdleCompaction | Field::CacheWarming
             if f.agent_switch(f.current()).is_some_and(|s| s.own().is_none()) =>
         {
-            "tab next field"
+            "tab next"
         }
         Field::SlowNearLimit
         | Field::PauseNearLimit
         | Field::Limit(_)
         | Field::AgentMessaging
         | Field::IdleCompaction
-        | Field::CacheWarming => "space on / off · tab next",
-        Field::Idle(IdlePart::Time) => "←→ change · type minutes · tab next",
-        Field::Skills => "←→ move · space toggle · i details · tab next",
-        Field::Agent => "←→ change · ↵ install / sign in · tab next",
+        | Field::CacheWarming => "space on/off · tab next",
+        Field::Idle(IdlePart::Time) => "←→ change · type a number · tab next",
+        Field::Skills => "←→ move · space on/off · i details · tab next",
+        Field::Agent => "←→ change · ↵ set up · tab next",
         Field::LoginProfile => "←→ change · ↵ add login profile · tab next",
-        Field::Model => "←→ pick a model · or type its id",
+        Field::Model => "←→ select · or type its id",
         Field::Fallbacks | Field::ThreadFallbacks => {
-            "←→ pick · space add / model · a agent · c login profile · [ ] move · x remove"
+            let steps = if f.current() == Field::Fallbacks { &f.fallbacks } else { &f.thread_fallbacks };
+            if f.sub < steps.len() {
+                "←→ select · space model · a agent · c login profile · [/] move · x remove"
+            } else {
+                "←→ select · space add · tab next"
+            }
         }
         Field::ThreadAgent => "←→ agent · space model · c login profile · tab next",
         Field::Fast(_)
@@ -700,10 +718,10 @@ fn form_keys(f: &Form) -> &'static str {
         | Field::Computer
         | Field::Team
         | Field::Network
-        | Field::Assistants => "←→ change · tab next field",
-        Field::ProjectSettings => "←→ change · ↵ files · tab next field",
-        Field::Instructions => "⇧↵ new line · tab next field",
-        Field::Name => "tab next field · ^s save",
+        | Field::Assistants => "←→ change · tab next",
+        Field::ProjectSettings => "←→ change · ↵ files · tab next",
+        Field::Instructions => "⇧↵ new line · tab next",
+        Field::Name => "tab next · ^s save",
     }
 }
 
@@ -715,40 +733,40 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
     let inner = page_tabs(buf, inner, Page::Settings);
     let agent_name = app.agent_name(&f.backend);
     let help = field_help(app, f, &agent_name);
-    let save = if f.saving {
-        "… Saving"
-    } else if app.custom_icons {
-        "↵ Save · ^O Icon"
-    } else {
-        "↵ Save"
-    };
+    let save = if f.saving { "Saving…" } else { "↵ Save" };
+    let hint = form_keys(f);
+    let hint = if app.custom_icons { format!("^O custom icon · {hint}") } else { hint.to_owned() };
+    let columns = Columns::of(inner);
+    // A short window has no line to leave free over the first field.
+    let free = u16::from(inner.height > 8);
+    // Beside its label a field ends in a free line, which the focused one needs no room for; under them there is none.
+    let spare = u16::from(!columns.under);
     // In a window too short for all of it, what a field does isn't said; what went wrong always is.
-    let help = help.filter(|(line, _)| f.error.is_some() || holds_note(inner, save, form_keys(f), line));
+    let field = free + columns.height(app, f, f.current()) - spare;
+    let help = help.filter(|(line, _)| f.error.is_some() || holds_note(inner, field, save, &hint, line));
     let help = help.map(|(line, style)| (line.into(), style));
-    let body = buttons_foot(buf, inner, save, form_keys(f), help);
+    let body = buttons_foot(buf, inner, save, &hint, help);
     // The fields keep their places while the help under them is of the usual length.
     let bottom = body.bottom().min(inner.bottom().saturating_sub(FOOTER));
-    let columns = Columns::of(inner);
     let Columns { fx, label_w, vx, vw, under } = columns;
     if fx > inner.x {
         // The face and its captions stay above the footer in a short terminal.
         for (y, row) in (inner.y + 1..bottom).zip(large(SHAPES[f.shape], COLORS[f.color], Mood::Idle)) {
             put_line(buf, inner.x + 1, y, 17, &row.patch_style(t.panel));
         }
-        for (dy, caption, style) in [(11, COLORS[f.color], t.secondary), (12, SHAPES[f.shape], t.dim)] {
-            if inner.y + dy < bottom {
-                put(buf, inner.x + 1, inner.y + dy, 18, caption, style.patch(t.panel));
+        let mut y = inner.y + 11;
+        for (caption, style) in [(COLOR_NAMES[f.color], t.secondary), (SHAPES[f.shape], t.dim)] {
+            let lines = text_lines(&tr(caption), 18, usize::MAX);
+            if y + u(lines.len()) <= bottom {
+                y = put_text(buf, Rect::new(inner.x + 1, y, 18, u(lines.len())), &tr(caption), style.patch(t.panel));
             }
         }
     }
-    // A short window has no line to leave free over the first field.
-    let mut y = inner.y + u16::from(inner.height > 8);
+    let mut y = inner.y + free;
     // The form can outgrow the terminal: it starts as far down as keeps the focused field, all its rows, in sight.
     let room = bottom.saturating_sub(y);
     let shown = |field: &Field| app.field_shown(f, *field);
     let height = |fields: &[Field]| fields.iter().filter(|x| shown(x)).map(|x| columns.height(app, f, *x)).sum::<u16>();
-    // Beside its label a field ends in a free line, which the focused one needs no room for; under them there is none.
-    let spare = u16::from(!under);
     let mut first = 0;
     while first < f.field && height(&FIELDS[first..=f.field]) > room + spare {
         first += 1;
@@ -825,18 +843,18 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 text_field(buf, &f.instructions, &hint, y);
             }
             Field::Model => {
-                text_field(buf, &f.model, "default", y);
+                text_field(buf, &f.model, &tr("Default"), y);
                 let hint = match app.models_for(&f.backend, f.login_profile.as_deref()) {
-                    Some(None) => "loading models…".to_owned(),
+                    Some(None) => tr("Loading available models").into_owned(),
                     Some(Some(list)) if !list.is_empty() => {
                         let id = f.model.text.trim();
                         list.iter()
                             .find(|m| m.id == id)
-                            .map_or_else(|| format!("‹ › {} models", list.len()), |m| format!("‹ {} ›", m.name))
+                            .map_or_else(|| format!("‹ › {}", list.len()), |m| format!("‹ {} ›", m.title()))
                     }
                     _ => String::new(),
                 };
-                if !hint.is_empty() && w(&f.model.text).max(w("default")) + w(&hint) + 2 < usize::from(vw) {
+                if !hint.is_empty() && w(&f.model.text).max(w(&tr("Default"))) + w(&hint) + 2 < usize::from(vw) {
                     rput(buf, vx, inner.right(), y, &hint, t.dim.patch(base));
                 }
             }
@@ -846,19 +864,19 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                     let picked = f.model_options().and_then(|p| p.get(&o.id));
                     let value = if o.reasoning && !o.values.is_empty() {
                         // The effort names the level in use, never "default".
-                        o.values[o.shown_level(picked.map(String::as_str))].1.clone()
+                        tr(&o.values[o.shown_level(picked.map(String::as_str))].1)
                     } else {
                         let chosen = picked.or(o.default.as_ref());
                         let name = chosen.map(|v| {
                             o.values.iter().find(|(id, _)| id == v).map_or(v.as_str(), |(_, name)| name.as_str())
                         });
                         match (picked, name) {
-                            (None, Some(name)) => format!("default · {name}"),
-                            (_, Some(name)) => name.to_owned(),
-                            _ => "default".to_owned(),
+                            (None, Some(name)) => fill(&tr("Default · {name}"), &[("name", &tr(name))]).into(),
+                            (_, Some(name)) => tr(name),
+                            _ => tr("Default"),
                         }
                     };
-                    (format!("{} ‹{value}›", o.name), t.text)
+                    (format!("{} ‹{value}›", tr(&o.name)), t.text)
                 };
                 show_items(buf, &offered.iter().map(option).collect::<Vec<_>>());
             }
@@ -872,7 +890,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 if let Some(first) = items.first_mut() {
                     *first = format!("{first} · {}", tr("Default"));
                 }
-                items.push("+ add".to_owned());
+                items.push(add_item());
                 show_items(buf, &items.into_iter().map(|item| (item, t.text)).collect::<Vec<_>>());
             }
             Field::SandboxFolders => {
@@ -973,17 +991,17 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
     let limits: Vec<(LimitKey, Limit)> = g.limits.iter().map(|(k, l)| (*k, *l)).collect();
     let title = tr(if about { "Group chat" } else { "New group chat" });
     let save = if g.saving {
-        "… Saving"
+        "Saving…"
     } else if about {
         "↵ Save"
     } else {
         "↵ Create"
     };
     let keys = match g.field {
-        GroupField::Bots => "↑↓ move · space pick · tab name",
-        GroupField::Limit(key) if g.limits.get(&key).is_some_and(|l| l.on) => "space on / off · ←→ change · tab next",
-        GroupField::Limit(_) => "space on / off · tab next",
-        _ => "tab next field",
+        GroupField::Bots => "↑↓ move · space select · tab next",
+        GroupField::Limit(key) if g.limits.get(&key).is_some_and(|l| l.on) => "space on/off · ←→ change · tab next",
+        GroupField::Limit(_) => "space on/off · tab next",
+        _ => "tab next",
     };
     let help = match (&g.error, g.field) {
         (Some(e), _) => (tr(e), t.red),
@@ -999,7 +1017,7 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
     let rows = top + 1 + u(bots.len().max(1));
     let r = centered(area, 74, (rows + buttons_height(width, save, keys, Some(help.clone())) + 3).max(16));
     let inner = frame_box(buf, r, t.text, t.panel, Some((title.as_ref(), t.text)));
-    let help = Some(help).filter(|(line, _)| g.error.is_some() || holds_note(inner, save, keys, line));
+    let help = Some(help).filter(|(line, _)| g.error.is_some() || holds_note(inner, FIELD, save, keys, line));
     let body = buttons_foot(buf, inner, save, keys, help);
     let focus = match g.field {
         GroupField::Name => 0,
@@ -1026,13 +1044,13 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
             false,
         );
         if about {
-            put(buf, inner.x, inner.y + 2, 8, "About", label(g.field == GroupField::About));
+            put(buf, inner.x, inner.y + 2, 8, &tr("About"), label(g.field == GroupField::About));
             input_line(
                 buf,
                 Rect::new(inner.x + 8, inner.y + 2, inner.width.saturating_sub(8), 1),
                 inner.y + 2,
                 &g.about,
-                "What this group works on (optional)",
+                &format!("{}{}", tr("What this group works on"), tr(" (optional)")),
                 g.field == GroupField::About,
                 false,
             );
@@ -1047,7 +1065,8 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
             let value = limit_value(*key, *l);
             put(buf, x, y + limit_rows - 1, inner.right().saturating_sub(x), &value, t.text.patch(t.panel));
         }
-        put(buf, inner.x, inner.y + top, inner.width, &format!("Bots · {}", g.members.len()), label(on_bots));
+        let picked = format!("{} · {}", tr("Bots"), g.members.len());
+        put(buf, inner.x, inner.y + top, inner.width, &picked, label(on_bots));
         if bots.is_empty() {
             put(
                 buf,
@@ -1067,7 +1086,7 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
             let on = g.members.contains(&b.id);
             put(buf, inner.x, y, 2, if on { "☑" } else { "☐" }, if on { t.bold } else { t.dim }.patch(base));
             put_line(buf, inner.x + 2, y, 2, &avatar(app, b));
-            let folder = b.work_folder().map_or_else(|| "own folder".to_owned(), folder_name);
+            let folder = b.work_folder().map_or_else(|| tr("Own folder").into_owned(), folder_name);
             let x = rput(buf, inner.right() - inner.width / 3, inner.right(), y, &folder, t.dim.patch(base)) - 1;
             put(buf, inner.x + 5, y, x - inner.x - 5, &b.name, if sel { t.bold } else { t.text }.patch(base));
         }
@@ -1088,7 +1107,7 @@ mod tests {
         let off = AgentSwitch::Agent(Some(false));
         assert_eq!(said(off, 60), [format!("{}  · {theirs}", switch(false))]);
         assert_eq!(said(AgentSwitch::Agent(None), 60), [format!("—  · {theirs}")]);
-        assert_eq!(said(off, 30), [switch(false), &*theirs], "under it where both don't fit on a line");
+        assert_eq!(said(off, 30), [switch(false), theirs.into_owned()], "under it where both don't fit on a line");
     }
 
     #[test]

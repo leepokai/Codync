@@ -9,10 +9,11 @@ use ratatui::text::Span;
 use super::super::app::{
     App, Bot, Click, Focus, Mark, RosterLine, Status, WorkStatus, counts, cursor_line, roster_lines, stops,
 };
-use super::super::l10n::tr;
+use super::super::l10n::{keys, tr};
 use super::super::md::{self, truncate, width as w};
 use super::avatar::{avatar, avatar_large};
 use super::buffer::{fill, hline, put, put_line, restyle, rput, u};
+use super::foot::key_lines;
 use super::style::{glyph, theme};
 use super::time::{elapsed, when};
 
@@ -27,7 +28,8 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     if narrow {
         fill(buf, Rect::new(r.x, r.y, r.width, 1), t.panel);
     }
-    let chats = format!("{} chat{}", bots.len(), if bots.len() == 1 { "" } else { "s" });
+    let chats = if bots.len() == 1 { tr("1 chat") } else { tr("{count} chats") };
+    let chats = chats.replace("{count}", &bots.len().to_string());
     let end = rput(buf, x0 + 1, r.right() - 1, r.y, &chats, t.dim).saturating_sub(1);
     let host = if app.host.is_empty() { "codync" } else { &app.host };
     put(buf, x0 + 1, r.y, end.saturating_sub(x0 + 1), host, t.bold);
@@ -35,22 +37,23 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         hline(buf, x0, r.y + 1, wd, t.line);
     }
     let top = r.y + if narrow { 1 } else { 2 };
-    let bottom = r.bottom().saturating_sub(1);
+    let hints = if narrow { vec![] } else { key_lines(&keys("n new bot · m group · ^k go to"), wd - 1) };
+    let bottom = r.bottom().saturating_sub(u(hints.len().max(1)));
     if bots.is_empty() && hidden.is_empty() {
         let msg: Vec<(String, Style)> = if let Some(e) = &app.error {
-            let mut m = vec![(e.clone(), t.amber)];
+            let mut m = vec![(tr(e).into_owned(), t.amber)];
             if app.offers_install() {
-                m.push(("Press I to install and start it here.".into(), t.bold));
+                m.push((tr("Press I to install and start it here.").into_owned(), t.bold));
             }
             m
         } else if !app.online {
-            vec![("Connecting…".into(), t.secondary)]
+            vec![(tr("Connecting…").into_owned(), t.secondary)]
         } else {
-            vec![("No bots yet.".into(), t.text), ("n creates one.".into(), t.dim)]
+            vec![(tr("No bots yet").into_owned(), t.text), (keys("n create your first bot"), t.dim)]
         };
         let mut y = top + 1;
-        for (m, s) in &msg {
-            for l in md::wrap(&[Span::styled(m.clone(), *s)], usize::from(wd.saturating_sub(2)), &[], &[]) {
+        for (m, s) in msg {
+            for l in md::wrap(&[Span::styled(m, s)], usize::from(wd.saturating_sub(2)), &[], &[]) {
                 put_line(buf, x0 + 1, y, wd - 2, &l);
                 y += 1;
             }
@@ -79,7 +82,7 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         let cursor_bar = (cursor == Some(i)).then_some(bar);
         match line {
             RosterLine::Label(l) => {
-                put(buf, x0 + 1, yy, wd, l, t.dim.add_modifier(Modifier::BOLD));
+                put(buf, x0 + 1, yy, wd, &tr(l).to_uppercase(), t.dim.add_modifier(Modifier::BOLD));
             }
             RosterLine::Section { name, bots: count, dot, folded, .. } => {
                 let dot = dot.filter(|_| *folded);
@@ -91,14 +94,8 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
             RosterLine::Bot(b) => bot_row(buf, Rect::new(x0, yy, wd, 2), app, b, cursor_bar),
         }
     }
-    if !narrow {
-        let hy = r.bottom() - 1;
-        let mut x = put(buf, x0 + 1, hy, 2, "n", t.secondary.add_modifier(Modifier::BOLD)) + 1;
-        x = put(buf, x, hy, 10, "new bot", t.dim) + 2;
-        x = put(buf, x, hy, 2, "m", t.secondary.add_modifier(Modifier::BOLD)) + 1;
-        x = put(buf, x, hy, 10, "group", t.dim) + 2;
-        x = put(buf, x, hy, 3, "^k", t.secondary.add_modifier(Modifier::BOLD)) + 1;
-        put(buf, x, hy, 8, "go to", t.dim);
+    for (y, line) in (bottom..).zip(&hints) {
+        put(buf, x0 + 1, y, wd - 1, line, t.dim);
     }
 }
 

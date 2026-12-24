@@ -7,6 +7,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::super::app::{After, App, Editor, Overlay};
+use super::super::l10n::{fill, tr};
 use super::other_computers::{self, AddFolder, ComputerPage, Grant, Line};
 use super::{Page, Reply};
 use crate::tui::view::computer_access;
@@ -22,7 +23,8 @@ impl App {
         if crate::compat::at_least(&self.host_version, OTHERS_SINCE) {
             self.list_computers(&mut page);
         } else {
-            page.error = Some(format!("Other computers need Codync {OTHERS_SINCE} on this computer"));
+            let needs = tr("{host} needs Codync {version} or newer.");
+            page.error = Some(fill(&needs, &[("host", &self.host), ("version", OTHERS_SINCE)]));
         }
         self.overlays.push(Overlay::Computer(Box::new(page)));
     }
@@ -106,17 +108,24 @@ impl App {
                 return self.set_computer(page, other_computers::sandbox_flipped(&bot, &other));
             }
             KeyCode::Char('b') if other.wanted().shell => {
-                return self.flash(&format!("{name} has no sandbox switch: its Codync can't run one or is too old"));
+                let why = tr(if other.row.sandbox_support.is_some() {
+                    "{computer} can't run the sandbox: its commands run as its user, without one."
+                } else {
+                    "Codync on {computer} is too old for this"
+                });
+                return self.flash(&fill(&why, &[("computer", &name)]));
             }
-            KeyCode::Char('b') => return self.flash(&format!("Turn Shell on {name} on first")),
+            KeyCode::Char('b') => {
+                return self.flash(&fill(&tr("Turn on Shell on {computer} first."), &[("computer", &name)]));
+            }
             KeyCode::Char('f') => Grant::Files,
             KeyCode::Char('s') => Grant::Shell,
             _ => Grant::Screen,
         };
         if !other.on() {
-            self.flash(&format!("Space turns {name} on first, with a folder"));
+            self.flash(&fill(&tr("Turn on {computer} first: Space, then a folder."), &[("computer", &name)]));
         } else if grant == Grant::Screen && !other.row.computer_use && !other.wanted().screen {
-            self.flash(&format!("Set up Computer access on {name} first"));
+            self.flash(&fill(&tr("Set up Computer access on {computer} first."), &[("computer", &name)]));
         } else {
             self.set_computer(page, other_computers::toggled(&bot, &other, grant));
         }
@@ -138,7 +147,7 @@ impl App {
                 let body = json!({"botId": page.bot, "computer": other.name(), "id": job.job});
                 self.sheet("stopRemoteWork", body, Reply::RemoteJobStopped(page.bot.clone()));
             }
-            Line::Own | Line::Computer(_) => self.flash("x removes a folder or stops a job: pick one first"),
+            Line::Own | Line::Computer(_) => self.flash("Select a folder or a job first"),
         }
     }
 
@@ -179,7 +188,7 @@ impl App {
             KeyCode::Enter => {
                 let folder = picked.unwrap_or_else(|| add.path.text.trim().to_owned());
                 if folder.is_empty() {
-                    add.error = Some("Type a folder's full path, or pick one".into());
+                    add.error = Some("Enter folder path".into());
                     return Some(add);
                 }
                 let other = page.others.as_ref().and_then(|o| o.computers.iter().find(|c| c.name() == add.computer))?;

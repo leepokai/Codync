@@ -77,7 +77,7 @@ pub(super) fn new_note_fields(bot: &str, shared: bool) -> Fields {
     let inputs = vec![
         input("file", "Name", false, "my-app/decisions.md", ""),
         input("description", "Description", false, "When the bot should read it", ""),
-        input("body", "Note", true, "", ""),
+        input("body", "Text", true, "", ""),
     ];
     let edit = MemoryEdit { bot: bot.into(), shared, op: EditOp::NewNote };
     fields(tr("New note").into_owned(), "⇧↵ new line, ↵ saves.", inputs, edit)
@@ -97,7 +97,7 @@ fn content_fields(bot: &str, detail: &Value) -> Fields {
         "⇧↵ new line, ↵ saves."
     };
     let content = detail["content"].as_str().unwrap_or_default();
-    fields(file, note, vec![input("body", "Content", true, "", content)], edit)
+    fields(file, note, vec![input("body", "Text", true, "", content)], edit)
 }
 
 /// A note's new name.

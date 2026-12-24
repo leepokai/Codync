@@ -1,6 +1,7 @@
 //! Rewind in the terminal, as in the apps: `z` on one of the user's picked messages in a bot's own chat asks to take
 //! the chat back to it (Enter: the chat; `f`: the bot's folder too), and its text comes back to the message box.
 
+use super::super::l10n::{fill, tr};
 use super::super::manage::Scroll;
 use super::{After, App, Confirm, ConfirmAct, Kind, Overlay};
 use serde_json::{Value, json};
@@ -12,7 +13,8 @@ impl App {
     /// `z` on a picked message: one of the user's own asks to rewind the chat to it.
     pub(super) fn ask_rewind(&mut self, bot: &str, entry: &super::Entry) {
         if !crate::compat::at_least(&self.host_version, REWIND_SINCE) {
-            self.flash(&format!("Rewinding needs Codync {REWIND_SINCE} on the computer"));
+            let needs = tr("{host} needs Codync {version} or newer.");
+            self.flash(&fill(&needs, &[("host", &self.host), ("version", REWIND_SINCE)]));
             return;
         }
         if self.bot().is_some_and(|b| b.group) {
@@ -24,11 +26,11 @@ impl App {
             return;
         }
         self.overlays.push(Overlay::Confirm(Confirm {
-            title: "Rewind to this message?".into(),
+            title: tr("Rewind to this message?").into_owned(),
             detail: "It and everything after it leave the chat, and its text comes back to your message box. Messages \
                      to other bots, tasks, routines and files made since stay."
                 .into(),
-            note: "↵ the chat · f the chat and the bot's folder · esc cancel".into(),
+            note: "↵ rewind · f rewind with folder · esc cancel".into(),
             button: "Rewind",
             act: ConfirmAct::Rewind { bot: bot.to_owned(), entry: entry.id.clone() },
             scroll: Scroll::default(),

@@ -14,6 +14,7 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::app::{After, Msg};
+use super::l10n::{fill, tr};
 use super::manage::Reply;
 
 /// Methods that start an agent or download something: they can take minutes.
@@ -33,22 +34,19 @@ const SLOW: [&str; 10] = [
 ];
 
 pub const NOT_INSTALLED: &str = "The Codync host isn't set up on this computer yet.";
-/// Opens the message of a host that answers on the port but refuses this user's token file (`token_refused`).
-const TOKEN_REFUSED: &str = "The Codync host on this port isn't yours";
+/// What a host that answers on the port but refuses this user's token file means (`token_refused`).
+const TOKEN_REFUSED: &str = "The Codync host on this port isn't yours: it refuses your token ({path}), so it belongs to another user or install. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.";
 
 /// A host answers on the port but refuses this user's token file: it is another user's or another install's,
 /// so installing again here can't help (the new service can't take the port).
 pub(in crate::tui) fn token_refused() -> String {
-    let file = crate::service::data_dir().join("token");
-    format!(
-        "{TOKEN_REFUSED}: it refuses your token ({}), so it belongs to another user or install. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.",
-        file.display()
-    )
+    let file = crate::service::data_dir().join("token").display().to_string();
+    fill(TOKEN_REFUSED, &[("path", &file)])
 }
 
 /// Whether `error` is `call`'s answer from a host that refuses this user's token.
 pub fn is_token_refused(error: &str) -> bool {
-    error.starts_with(TOKEN_REFUSED)
+    TOKEN_REFUSED.split_once('{').is_some_and(|(start, _)| error.starts_with(start))
 }
 
 /// How long a command keeps trying while the host can't be reached (it is restarting, say).
@@ -125,8 +123,12 @@ impl Client {
                 Err(e) if e.is_connect() && method != "hello" && started.elapsed() < PATIENCE => {
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
-                Err(e) if e.is_timeout() => return Err("The host took too long to answer.".to_owned()),
-                Err(_) => return Err(format!("Can't reach codync-host at {}. Is it running?", self.base)),
+                Err(e) if e.is_timeout() => {
+                    return Err("The computer didn't respond in time. Check the result before retrying.".to_owned());
+                }
+                Err(_) => {
+                    return Err(fill(&tr("Can't reach {address}."), &[("address", &self.base)]));
+                }
             }
         };
         let status = res.status();
@@ -135,7 +137,7 @@ impl Client {
         }
         let ok = status.is_success();
         let v: Value = res.json().await.unwrap_or(Value::Null);
-        if ok { Ok(v) } else { Err(v["error"].as_str().unwrap_or("The host refused that.").to_owned()) }
+        if ok { Ok(v) } else { Err(v["error"].as_str().unwrap_or("Refused.").to_owned()) }
     }
 
     /// Sends a panic of this terminal UI to the host (`reportError`) before the process ends:
@@ -176,9 +178,11 @@ impl Client {
                 let mut ids = Vec::new();
                 for path in &files {
                     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let data = tokio::fs::read(path).await.map_err(|e| format!("Can't read {name}: {e}"))?;
+                    let data = tokio::fs::read(path).await.map_err(|e| {
+                        format!("{} {name}: {e}", tr("The selected file is no longer available. Choose it again."))
+                    })?;
                     if data.len() as u64 > MAX {
-                        return Err(format!("{name} is over 100 MB."));
+                        return Err(fill(&tr("{name} is larger than 100 MB."), &[("name", &name)]));
                     }
                     let id = uuid::Uuid::new_v4().to_string();
                     let mut offset = 0;
@@ -251,7 +255,7 @@ impl Client {
         let c = self.clone();
         tokio::spawn(async move {
             let save = async {
-                let dir = dirs::download_dir().or_else(dirs::home_dir).ok_or("No Downloads folder")?;
+                let dir = dirs::download_dir().or_else(dirs::home_dir).ok_or("Couldn't prepare the download.")?;
                 let mut paths = vec![];
                 for (id, name) in files {
                     let mut data = Vec::new();
@@ -267,7 +271,9 @@ impl Client {
                         }
                     }
                     let path = free_path(&dir, &name);
-                    tokio::fs::write(&path, data).await.map_err(|e| format!("Can't save {name}: {e}"))?;
+                    tokio::fs::write(&path, data)
+                        .await
+                        .map_err(|e| format!("{} {name}: {e}", tr("Couldn't save the file to Downloads.")))?;
                     paths.push(path.to_string_lossy().into_owned());
                 }
                 Ok(json!({"paths": paths}))
@@ -335,6 +341,7 @@ impl std::fmt::Display for SseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Read(e) => write!(f, "{e}"),
+            // interface-text-ok: `codync-host send` prints it, and the command line speaks English
             Self::Json(e) => write!(f, "an event that isn't JSON ({e})"),
         }
     }

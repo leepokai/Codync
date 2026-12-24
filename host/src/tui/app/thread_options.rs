@@ -45,7 +45,7 @@ impl App {
     /// `v`: Fast mode on or off.
     pub(in crate::tui) fn toggle_thread_fast(&mut self, bot: &str, task: &str, p: &Permissions) {
         self.set_thread_options(bot, task, json!({"fastMode": !p.fast}));
-        self.flash(if p.fast { "Fast mode off" } else { "Fast mode on" });
+        self.flash(&format!("{}: {}", tr("Fast mode"), tr(if p.fast { "Off" } else { "On" })));
     }
 
     /// `c`: the next summarize setting, the sizes of the bot's window too where the thread runs on its agent.

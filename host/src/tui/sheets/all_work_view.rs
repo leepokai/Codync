@@ -10,11 +10,11 @@ use crate::tui::view::work_row;
 /// The keys of the picked row, for the page's last line.
 fn keys(picked: Option<&AllWorkRow<'_>>) -> String {
     let own = match picked {
-        Some(AllWorkRow::Bot(_)) => vec![tr("↵ opens").into_owned()],
+        Some(AllWorkRow::Bot(_)) => vec!["↵ open"],
         Some(AllWorkRow::Task(bot, row)) => WorkAct::keys(row, Offers::of(Some(bot))),
         None => vec![],
     };
-    own.into_iter().chain(["esc".into()]).collect::<Vec<_>>().join(" · ")
+    own.into_iter().chain(["esc close"]).collect::<Vec<_>>().join(" · ")
 }
 
 pub fn draw(buf: &mut Buffer, area: Rect, app: &App, p: &AllWork) {
@@ -117,18 +117,18 @@ mod tests {
         assert_eq!(at("MIKA  1 waiting"), ada + 6, "a gap, then the next bot of the roster");
         assert_eq!(at("1 Deploy · Next up"), ada + 7);
         assert!(!lines.iter().any(|l| l.contains("IDLE") || l.contains("Old") || l.contains("Over")), "{lines:?}");
-        assert!(lines.iter().any(|l| l.contains("↵ opens · esc")), "a heading's key");
+        assert!(lines.iter().any(|l| l.contains("↵ open · esc")), "a heading's key");
 
         // The picked row's keys are its Details page's.
         let foot = |p: &AllWork| page(&app, p).into_iter().rev().find(|l| l.contains("esc")).unwrap_or_default();
         p.on = Some("w".into());
-        assert!(foot(&p).contains("↵ opens · X stops · esc"));
+        assert!(foot(&p).contains("↵ open · X stop · esc"));
         p.on = Some("q1".into());
-        assert!(foot(&p).contains("C Cut in · D Drop · esc"), "its one place is taken, and its own work gives way");
+        assert!(foot(&p).contains("C cut in · D drop · esc"), "its one place is taken, and its own work gives way");
         p.on = Some("q2".into());
-        assert!(foot(&p).contains("F First · D Drop · esc"));
+        assert!(foot(&p).contains("F first · D drop · esc"));
         p.on = Some("m1".into());
-        assert!(foot(&p).contains("D Drop · esc") && !foot(&p).contains("Cut in"), "nothing of that bot's works");
+        assert!(foot(&p).contains("D drop · esc") && !foot(&p).contains("cut in"), "nothing of that bot's works");
     }
 
     #[tokio::test]

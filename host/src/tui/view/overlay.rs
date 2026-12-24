@@ -7,6 +7,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::super::app::{App, Editor, Overlay, tilde};
+use super::super::l10n::{keys, tr};
 use super::super::md::{truncate, truncate_path, width as w, wrap};
 use super::buffer::{centered, dim_all, frame_box, put, put_text, restyle, rput, scroll_lines, u, window};
 use super::foot::keys_foot;
@@ -47,16 +48,14 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             let t = theme();
             // The title already includes a bot or device name. Translating it
             // here would also translate a name that is itself a phrase.
-            let detail = super::super::l10n::tr(&c.detail);
-            let note = super::super::l10n::tr(&c.note);
-            let action = super::super::l10n::tr(c.button);
-            let cancel = super::super::l10n::tr("Cancel");
+            let detail = tr(&c.detail);
+            let note = keys(&c.note);
             // All of it shows, over as many lines as it takes, and the box grows with it: this can't be undone.
             let width = centered(area, 62, 0).width.saturating_sub(4);
             let texts = [
                 (c.title.as_str(), t.red.add_modifier(Modifier::BOLD)),
                 (detail.as_ref(), t.text),
-                (note.as_ref(), t.secondary),
+                (note.as_str(), t.secondary),
             ];
             let lines: Vec<Line<'static>> = texts
                 .into_iter()
@@ -83,8 +82,8 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
                 }
                 at.x = put(buf, at.x, at.y, inner.right().saturating_sub(at.x), words, style) + 1;
             };
-            button(&format!(" ↵ {action} "), danger);
-            button(&format!(" esc {cancel} "), t.text.patch(t.btn).add_modifier(Modifier::BOLD));
+            button(&format!(" ↵ {} ", tr(c.button)), danger);
+            button(&format!(" esc {} ", tr("Cancel")), t.text.patch(t.btn).add_modifier(Modifier::BOLD));
             if c.scroll.max.get() > 0 {
                 button("↑↓", t.dim.patch(t.panel));
             }
@@ -94,34 +93,38 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             let t = theme();
             let matches = App::folder_matches(p);
             let r = centered(area, 74, 22);
-            let inner = frame_box(buf, r, t.text, t.panel, Some(("Choose workspace", t.text)));
+            let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Choose workspace").as_ref(), t.text)));
             let shown = tilde(&p.path, &app.home);
             let chosen = matches.get(p.cursor).map_or(shown.clone(), |d| tilde(&d.path, &app.home));
-            let keys = "→ open · ← up · . use current · ^R recent · ^B browse · ^L path";
-            let body = keys_foot(buf, inner, Some((format!("↵ use {chosen}").into(), t.text)), keys);
+            let picks = format!("{}: {chosen}", keys("↵ use this folder"));
+            let foot = "→ open · ← back · . current folder · ^R recent · ^B browse · ^L path";
+            let body = keys_foot(buf, inner, Some((picks.into(), t.text)), foot);
             // A free line over the rows and one under them, where the window has any to spare.
             let free = u16::from(body.height > 5);
             let bottom = body.bottom().saturating_sub(free);
             let no_recent = p.mode == crate::tui::app::FolderMode::Recent && !p.busy && p.recent.is_empty();
             let path = match p.mode {
-                crate::tui::app::FolderMode::Recent if no_recent => "^B Browse other folders".to_owned(),
-                crate::tui::app::FolderMode::Recent => "Recent workspaces".to_owned(),
-                crate::tui::app::FolderMode::Path => "Enter folder path".to_owned(),
-                crate::tui::app::FolderMode::Browse => shown.clone(),
+                crate::tui::app::FolderMode::Recent if no_recent => keys("^B browse other folders"),
+                crate::tui::app::FolderMode::Recent => tr("Recent workspaces").into_owned() + " ",
+                crate::tui::app::FolderMode::Path => tr("Enter folder path").into_owned() + " ",
+                crate::tui::app::FolderMode::Browse => truncate_path(&shown, usize::from(inner.width / 2)),
             };
-            let room = if no_recent { inner.width } else { inner.width / 2 };
-            let path = truncate_path(&path, usize::from(room));
-            let x = put(buf, inner.x, inner.y, room, &path, t.secondary.patch(t.panel));
-            if !no_recent {
-                field_line(buf, Rect::new(x, inner.y, inner.right().saturating_sub(x), 1), inner.y, &p.query, "", true);
-            }
+            let x = put(buf, inner.x, inner.y, inner.width, &path, t.secondary.patch(t.panel));
             let mut y = inner.y + 1 + free;
+            if !no_recent {
+                // On a line of its own where the words before it take more than half of theirs.
+                let beside = Rect { x, width: inner.right().saturating_sub(x), height: 1, ..inner };
+                let under = Rect { y: inner.y + 1, height: 1, ..inner };
+                let field = if beside.width >= inner.width / 2 { beside } else { under };
+                field_line(buf, field, field.y, &p.query, "", true);
+                y = y.max(field.bottom());
+            }
             if let Some(e) = &p.error {
                 let above = Rect { y, height: (bottom.saturating_sub(y) / 2).max(1), ..inner };
-                y = put_text(buf, above, e, t.red.patch(t.panel));
+                y = put_text(buf, above, &tr(e), t.red.patch(t.panel));
             }
             if p.busy {
-                put(buf, inner.x, y, inner.width, "Loading…", t.dim.patch(t.panel));
+                put(buf, inner.x, y, inner.width, &tr("Loading…"), t.dim.patch(t.panel));
                 y += 1;
             }
             // The rows fill what the error and loading lines leave above the footer, never past it.
@@ -133,8 +136,8 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
                     restyle(buf, Rect::new(inner.x - 1, y, inner.width + 2, 1), t.sel);
                 }
                 put(buf, inner.x, y, 2, "▸", t.secondary.patch(base));
-                let git = if d.git { "git" } else { "" };
-                let end = rput(buf, inner.x + 2, inner.right(), y, git, t.dim.patch(base)) - u16::from(d.git);
+                let mark = if d.git { tr("Git repository") } else { "".into() };
+                let end = rput(buf, inner.x + 2, inner.right(), y, &mark, t.dim.patch(base)) - u16::from(d.git);
                 let name = if sel { t.bold } else { t.text }.patch(base);
                 put(buf, inner.x + 2, y, end - inner.x - 2, &format!("{}/", d.name), name);
                 y += 1;
@@ -195,7 +198,7 @@ pub(in crate::tui) fn input_line(
         }
         // The one sentence of this app's own that may end in `…`: it goes with the first letter typed.
         let room = r.right().saturating_sub(x);
-        put(buf, x, y, room, &truncate(&super::super::l10n::tr(placeholder), usize::from(room)), t.dim.patch(t.panel));
+        put(buf, x, y, room, &truncate(&tr(placeholder), usize::from(room)), t.dim.patch(t.panel));
     } else {
         let room = usize::from(r.right().saturating_sub(x + 1));
         let text = e.text.replace('\n', " ");

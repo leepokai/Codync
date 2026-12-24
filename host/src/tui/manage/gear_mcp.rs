@@ -94,16 +94,6 @@ impl Mcp {
     }
 }
 
-/// "2 min ago" for something read at `at`, as of `now` (both ms).
-pub fn ago(at: i64, now: i64) -> String {
-    let minutes = (now - at).max(0) / 60_000;
-    match minutes {
-        0 => "just now".to_owned(),
-        1..=59 => format!("{minutes} min ago"),
-        _ => format!("{} h ago", minutes / 60),
-    }
-}
-
 impl Gear {
     /// The login whose MCP servers the sheet shows: `None` is the computer's default login.
     pub fn login(&self) -> Option<&str> {
@@ -189,13 +179,6 @@ mod tests {
         assert_eq!((checked_at, servers.len()), (7, 2));
         assert!(servers[0].account && !servers[1].account);
         assert_eq!(servers[1].state, McpState::NeedsAuth);
-    }
-
-    #[test]
-    fn the_time_since_a_read_is_in_minutes_then_hours() {
-        assert_eq!(ago(0, 30_000), "just now");
-        assert_eq!(ago(0, 120_000), "2 min ago");
-        assert_eq!(ago(0, 3 * 3_600_000), "3 h ago");
     }
 
     #[test]

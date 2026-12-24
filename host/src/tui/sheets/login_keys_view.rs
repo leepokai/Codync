@@ -12,7 +12,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, i: &KeyImport) {
     let inner = frame_box(buf, frame, t.text, t.panel, Some((&tr("Import from login shell"), t.text)));
     let hint = tr("Pick the variables this login profile should use. Their values are copied now and kept on {name}.");
     let hint = fill(&hint, &[("name", &app.host)]);
-    let keys = if i.importing { "Working…" } else { "↑↓ move · space pick · ↵ import · esc back" };
+    let keys = if i.importing { "Working…" } else { "↑↓ move · space select · ↵ import · esc back" };
     // A name longer than its row shows whole over the keys while it is picked.
     let picked = i.names.as_deref().and_then(|names| names.get(i.cursor));
     let picked = picked.filter(|name| w(name) + 4 > usize::from(inner.width));

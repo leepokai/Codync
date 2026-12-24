@@ -1,7 +1,7 @@
 //! Import from Claude Code: its notes grouped by type, each with a box to pick it.
 
 use super::{Buffer, Rect, paged, put, put_text, theme};
-use crate::tui::l10n::tr;
+use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{IMPORT_TYPES, Import, ImportNote, Scroll};
 use crate::tui::view::entries;
 
@@ -42,5 +42,6 @@ pub fn draw(buf: &mut Buffer, body: Rect, import: &Import) {
 fn entry(note: &ImportNote) -> (String, String) {
     let done = if note.imported { format!(" · {}", tr("Imported")) } else { String::new() };
     let mark = if note.picked { "[x] " } else { "[ ] " };
-    (mark.to_owned(), format!("{} · {} tokens · → {}{done}", note.description, note.tokens, note.to))
+    let tokens = fill(&tr("{tokens} tokens"), &[("tokens", &note.tokens.to_string())]);
+    (mark.to_owned(), format!("{} · {tokens} · → {}{done}", note.description, note.to))
 }

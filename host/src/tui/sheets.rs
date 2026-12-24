@@ -5,7 +5,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 
-use crate::tui::l10n::{fill, tr};
+use crate::tui::l10n::{self, fill, tr};
 use serde_json::Value;
 
 mod all_work_view;
@@ -79,7 +79,7 @@ fn name_of(app: &App, bot: &str) -> String {
 /// Returns the area under it.
 pub fn page_tabs(buf: &mut Buffer, inner: Rect, current: Page) -> Rect {
     let t = theme();
-    let keys = rput(buf, inner.x, inner.right(), inner.y, "⇧←→ page", t.dim.patch(t.panel));
+    let keys = rput(buf, inner.x, inner.right(), inner.y, &l10n::keys("⇧←→ switch"), t.dim.patch(t.panel));
     let labels = Page::ALL.map(|page| {
         let style = if page == current { t.text.patch(t.sel) } else { t.secondary.patch(t.panel) };
         (format!(" {} ", tr(page.label())), style)
@@ -92,63 +92,70 @@ pub fn page_tabs(buf: &mut Buffer, inner: Rect, current: Page) -> Rect {
 }
 
 /// Ways to write when a routine runs.
+// interface-text-ok: the words this field takes, the same in every language
 const TIMES: &str = "daily 09:00 · weekdays 09:00 · every 2h · 0 9 * * 1-5 · webhook";
+// interface-text-ok: the words this field takes, the same in every language
+const MORE_TIMES: &str = "hourly :30 · weekly mon 09:00 · 2026-10-01 09:00";
 
 pub fn routine(buf: &mut Buffer, area: Rect, f: &RoutineForm) {
     let t = theme();
+    let names = [tr("Name"), tr("Instruction"), tr("Folder"), tr("Schedule")];
+    let label_w = u(names.iter().map(|name| w(name)).max().unwrap_or(0) + 2);
+    let [name, instruction, place, schedule] = &names;
     // The folder row and its hint push the schedule down.
     let hint = tr("Each run works here in a thread of its own.");
     let width = centered(area, 84, 0).width.saturating_sub(4);
-    let vw = width.saturating_sub(9);
+    let vw = width.saturating_sub(label_w);
     let hint_h = u(text_lines(&hint, vw, usize::MAX).len());
     let d = if f.folder.is_some() { 2 + hint_h } else { 0 };
-    let (zone, zone_style) = match super::manage::complete_zone(&f.when.text, crate::store::now_ms()) {
-        Some(done) => (format!("tab → {done}"), t.secondary),
-        None => (format!("times in {}; end with a zone to change it", crate::routines::local_zone()), t.dim),
+    let done = super::manage::complete_zone(&f.when.text, crate::store::now_ms());
+    let (zone, zone_style) = if let Some(done) = done {
+        (format!("tab → {done}"), t.secondary)
+    } else {
+        let zone = crate::routines::local_zone();
+        (fill(&tr("Times are in {zone}; end with a zone to change it"), &[("zone", &zone)]), t.dim)
     };
     // The ways to write it stand in the empty field, or under it where they don't fit there.
     let inside = w(TIMES) <= usize::from(vw);
-    let hints: Vec<(String, Style)> = [
-        (TIMES, t.dim),
-        ("or hourly :30 · weekly mon 09:00 · 2026-10-01 09:00 (once)", t.dim),
-        ("every = from now on · webhook = when called", t.dim),
-        (&zone, zone_style),
-    ]
-    .into_iter()
-    .skip(usize::from(inside))
-    .flat_map(|(hint, style)| text_lines(hint, vw, usize::MAX).into_iter().map(move |line| (line, style)))
-    .collect();
+    let meanings = tr("every = from now on · webhook = when called");
+    let hints: Vec<(String, Style)> =
+        [(TIMES, t.dim), (MORE_TIMES, t.dim), (meanings.as_ref(), t.dim), (zone.as_str(), zone_style)]
+            .into_iter()
+            .skip(usize::from(inside))
+            .flat_map(|(hint, style)| text_lines(hint, vw, usize::MAX).into_iter().map(move |line| (line, style)))
+            .collect();
     let rows = 8 + d + u(hints.len());
     let r = centered(area, 84, rows + 4);
-    let title = if f.id.is_some() { "Edit routine" } else { "New routine" };
-    let inner = frame_box(buf, r, t.text, t.panel, Some((title, t.text)));
-    let action = if f.saving { "… Saving" } else { "↵ Save" };
-    let body = buttons_foot(buf, inner, action, "tab next field · ⇧↵ new line", failed(f.error.as_deref()));
+    let title = tr(if f.id.is_some() { "Edit routine" } else { "Set up a routine" });
+    let inner = frame_box(buf, r, t.text, t.panel, Some((title.as_ref(), t.text)));
+    let action = if f.saving { "Saving…" } else { "↵ Save" };
+    let body = buttons_foot(buf, inner, action, "tab next · ⇧↵ new line", failed(f.error.as_deref()));
     // Each field has the text cursor while it is the focused one: that part of the form shows.
     scrolled(buf, body, rows, 0, |buf, inner| {
         let label = |on: bool| if on { t.bold } else { t.secondary }.patch(t.panel);
-        let vx = inner.x + 9;
+        let vx = inner.x + label_w;
         let at = |y: u16| Rect::new(vx, y, vw, 1);
-        put(buf, inner.x, inner.y, 9, tr("Name").as_ref(), label(f.field == RoutineField::Name));
-        input_line(buf, at(inner.y), inner.y, &f.name, "Morning summary", f.field == RoutineField::Name, false);
-        put(buf, inner.x, inner.y + 2, 9, "Do", label(f.field == RoutineField::Instruction));
+        put(buf, inner.x, inner.y, label_w, name, label(f.field == RoutineField::Name));
+        input_line(buf, at(inner.y), inner.y, &f.name, "e.g. Morning summary", f.field == RoutineField::Name, false);
+        put(buf, inner.x, inner.y + 2, label_w, instruction, label(f.field == RoutineField::Instruction));
         multiline(
             buf,
             Rect::new(vx, inner.y + 2, vw, 4),
             &f.instruction,
-            "What the bot does each time",
+            "Describe what this bot should do each time it runs.",
             f.field == RoutineField::Instruction,
         );
         if let Some(folder) = &f.folder {
             let on = f.field == RoutineField::Folder;
-            put(buf, inner.x, inner.y + 7, 9, tr("Folder").as_ref(), label(on));
+            put(buf, inner.x, inner.y + 7, label_w, place, label(on));
             input_line(buf, at(inner.y + 7), inner.y + 7, folder, "Bot's folder", on, false);
             put_text(buf, Rect::new(vx, inner.y + 8, vw, hint_h), &hint, t.dim.patch(t.panel));
         }
         let y = inner.y + 7 + d;
-        put(buf, inner.x, y, 9, "When", label(f.field == RoutineField::When));
+        put(buf, inner.x, y, label_w, schedule, label(f.field == RoutineField::When));
         let placeholder = match f.original_text.as_str() {
             "" if inside => TIMES,
+            // interface-text-ok: the words this field takes, the same in every language
             "" => "daily 09:00",
             text => text,
         };
@@ -163,7 +170,7 @@ pub fn routine(buf: &mut Buffer, area: Rect, f: &RoutineForm) {
 fn multiline(buf: &mut Buffer, r: Rect, e: &Editor, placeholder: &str, active: bool) {
     let t = theme();
     if e.text.is_empty() {
-        put_text(buf, r, placeholder, t.dim.patch(t.panel));
+        put_text(buf, r, &tr(placeholder), t.dim.patch(t.panel));
         if active {
             set_cursor(Position::new(r.x, r.y));
         }
@@ -319,7 +326,7 @@ fn setup_row<'a>(
             let vars: Vec<&str> =
                 login_profile["vars"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             let keys = if vars.is_empty() { tr("No key yet").into_owned() } else { vars.join(", ") };
-            let state = format!("{keys} · ↵ {}", tr("Edit keys"));
+            let state = format!("{keys} · {}", l10n::keys("↵ edit keys"));
             let detail = login_profile_detail(Some(&tr("API key")), login_profile, Some(&state));
             ("⚿", login_profile["name"].as_str().unwrap_or("New login profile").to_owned(), detail)
         }
@@ -329,7 +336,7 @@ fn setup_row<'a>(
             } else if a.signing_in.as_deref() == login_profile["id"].as_str() {
                 tr("Finish signing in in the browser on {name}…").replace("{name}", &app.host)
             } else {
-                format!("{} · ↵ {}", tr("Not signed in"), tr("Sign in"))
+                format!("{} · {}", tr("Not signed in"), l10n::keys("↵ sign in"))
             };
             let detail = login_profile_detail(None, login_profile, Some(&state));
             ("◎", login_profile["name"].as_str().unwrap_or("New login profile").to_owned(), detail)
@@ -352,15 +359,13 @@ fn setup_row<'a>(
 
 /// The keys under an agent's setup: what the picked row adds to moving and running it.
 fn agent_keys(app: &App, a: &AgentSetup, picked: Option<&SetupRow>) -> String {
-    let keys = tr("↑↓ move · ↵ run · esc back");
-    match picked {
-        Some(SetupRow::DefaultLoginProfile) => format!("{keys} · r {}", tr("Rename login profile")),
-        Some(SetupRow::LoginProfile(_)) => {
-            format!("{keys} · r {} · x {}", tr("Rename login profile"), tr("Remove login profile"))
-        }
-        row if app.failed_setup(&a.backend, row).is_some() => format!("{keys} · t {}", tr("Try again")),
-        _ => keys.into_owned(),
-    }
+    let more = match picked {
+        Some(SetupRow::DefaultLoginProfile) => " · r rename login profile",
+        Some(SetupRow::LoginProfile(_)) => " · r rename login profile · x remove login profile",
+        row if app.failed_setup(&a.backend, row).is_some() => " · t try again",
+        _ => "",
+    };
+    format!("↑↓ move · ↵ run{more} · esc back")
 }
 
 /// Whether the agent is signed in, by the last check, else by what the host said; none when nobody knows.
@@ -393,20 +398,20 @@ pub fn fields(buf: &mut Buffer, area: Rect, f: &Fields) {
     let title = tr(&f.title);
     let inner = frame_box(buf, r, t.text, t.panel, Some((title.as_ref(), t.text)));
     let action = match (&f.submit, f.saving) {
-        (Submit::Connector(_), true) => "… Connecting",
-        (_, true) => "… Saving",
+        (Submit::Connector(_), true) => "Connecting…",
+        (_, true) => "Saving…",
         (Submit::Connection(_), false) => "↵ Continue",
         (Submit::Connector(_), false) => "↵ Connect",
         (_, false) => "↵ Save",
     };
     let keys = if matches!(f.submit, Submit::Connection(_)) {
-        "tab next · esc close"
+        "tab next"
     } else if tall {
-        "⇧↵ new line · paste works"
+        "⇧↵ new line"
     } else if matches!(f.submit, Submit::LoginProfileKeys { .. }) {
-        "tab next field · ^x remove · ^l import"
+        "tab next · ^x remove · ^l import"
     } else {
-        "tab next field"
+        "tab next"
     };
     let foot = buttons_foot(buf, inner, action, keys, failed(f.error.as_deref()));
     let body = Rect { height: foot.height.saturating_sub(1), ..foot };
@@ -422,7 +427,7 @@ pub fn fields(buf: &mut Buffer, area: Rect, f: &Fields) {
             let on = f.cursor == 0;
             put(buf, inner.x, y, label_w - 1, &tr("Runs"), if on { t.bold } else { t.secondary }.patch(t.panel));
             let base = if on { t.sel } else { t.panel };
-            put(buf, vx, y, vw, &format!("‹ {} ›", f.choices[f.choice]), t.text.patch(base));
+            put(buf, vx, y, vw, &format!("‹ {} ›", tr(&f.choices[f.choice])), t.text.patch(base));
             y += 2;
         }
         for (i, input) in f.inputs.iter().enumerate() {

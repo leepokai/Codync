@@ -8,6 +8,7 @@ use crate::remote_work::computers::SandboxSupport;
 use crate::remote_work::grants::Sandbox;
 use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{AddFolder, ComputerLine, ComputerPage, ComputerState, Other};
+use crate::tui::md::width as w;
 use crate::tui::view::{input_line, spin};
 
 /// One line of the page: what it says on the left and right, and the line the cursor stops on there, if any.
@@ -32,11 +33,15 @@ impl Shown {
         Self { right, right_style, ..self }
     }
 
-    /// The lines it takes at `width`: what a switch allows and why something can't be used show whole, while a row (the
-    /// cursor stops on it, or it has a state on its right) stays one line.
+    /// The lines it takes at `width`: what a switch allows and why something can't be used show whole, a state under
+    /// words that leave it no room, while a row the cursor stops on stays one line.
     pub fn whole(self, width: u16) -> Vec<Self> {
-        if self.line.is_some() || !self.right.is_empty() {
+        if self.line.is_some() || !self.right.is_empty() && w(&self.left) + 2 + w(&self.right) <= usize::from(width) {
             return vec![self];
+        }
+        if !self.right.is_empty() {
+            let state = Self::text(String::new(), self.style).right(self.right, self.right_style);
+            return Self::text(self.left, self.style).whole(width).into_iter().chain([state]).collect();
         }
         let words = self.left.trim_start_matches(' ');
         let indent = " ".repeat(self.left.len() - words.len());
@@ -197,8 +202,8 @@ pub fn add_folder(buf: &mut Buffer, area: Rect, app: &App, add: &AddFolder) {
     let title = format!("{} · {}", tr("Add folder"), add.computer);
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let field = Rect::new(inner.x, inner.y, inner.width, 1);
-    input_line(buf, field, inner.y, &add.path, "The folder's full path there", add.cursor.is_none(), false);
-    let keys = "↵ add · ↓ pick a listed folder · → open it · esc back";
+    input_line(buf, field, inner.y, &add.path, "Folder path", add.cursor.is_none(), false);
+    let keys = "↵ add · ↓ select · → open · esc back";
     let body = keys_foot(buf, inner, failed(add.error.as_deref()), keys);
     let top = inner.y + 2;
     let h = usize::from(body.bottom().saturating_sub(top));

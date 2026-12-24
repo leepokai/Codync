@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 
 use super::super::app::{App, Background, Bot, GroupChat, Origin, Source, WorkStatus, WorkTask, word};
-use super::super::l10n::{fill, tr};
+use super::super::l10n::{fill, keys, tr};
 use super::super::manage::{CutIn, DetailRow, giving_way};
 use super::super::md::{truncate, width as w};
 use super::buffer::{centered, frame_box, put, put_text, restyle, rput, text_lines, u, window};
@@ -46,9 +46,8 @@ pub(super) fn mark(needs_you: bool) -> (&'static str, Style) {
 
 /// The band's keys; typing, they wait for esc. `X` stops the one task a thread has.
 fn band_keys(typing: bool, stops: bool) -> String {
-    let keys = [Some(tr("B opens")), stops.then(|| tr("X stops"))];
-    let esc = typing.then_some("esc".into());
-    esc.into_iter().chain(keys.into_iter().flatten()).collect::<Vec<_>>().join(" · ")
+    let line = [typing.then_some("esc"), Some("B open"), stops.then_some("X stop")];
+    keys(&line.into_iter().flatten().collect::<Vec<_>>().join(" · "))
 }
 
 /// `Work · <what> · <time>` in `room` cells: the middle part gives way, and where nothing would be left of it the word
@@ -223,16 +222,16 @@ pub(super) fn cut_in(buf: &mut Buffer, area: Rect, app: &App, c: &CutIn) {
     let threads = giving_way(work);
     let why =
         tr("Every thread is busy. Pick the task that gives way: its thread closes and the task starts again later.");
-    let keys = format!("↵ {} · esc {}", tr("Cut in"), tr("Cancel"));
+    let keys = "↵ cut in · esc cancel";
     let width = centered(area, 76, 0).width.saturating_sub(4);
-    let height = u(text_lines(&why, width, usize::MAX).len() + 1 + threads.len()) + keys_height(width, None, &keys);
+    let height = u(text_lines(&why, width, usize::MAX).len() + 1 + threads.len()) + keys_height(width, None, keys);
     let r = centered(area, 76, height + 2);
     let cutting = work.iter().find(|i| i.id == c.task).map_or("", |i| i.title.as_str());
     let title = tr("Let \"{title}\" cut in");
     let room = usize::from(width).saturating_sub(w(&title) - w("{title}") + 2);
     let title = fill(&title, &[("title", &truncate(cutting, room))]);
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
-    let body = keys_foot(buf, inner, None, &keys);
+    let body = keys_foot(buf, inner, None, keys);
     // Its first thread shows in the shortest window.
     let above = Rect { height: body.height.saturating_sub(2), ..body };
     let first = put_text(buf, above, &why, t.secondary.patch(t.panel)) + 1;
@@ -265,9 +264,9 @@ mod tests {
         assert_eq!(band_text("Needs you · 2 working", "", 60), "Work · Needs you · 2 working");
         assert_eq!(band_text("Reading the whole repository", "12s", 36), "Work · Reading the whole repo… · 12s");
         assert_eq!(band_text("Reading the whole repository", "12s", 20), "Reading the w… · 12s", "a narrow window");
-        assert_eq!(band_keys(false, true), "B opens · X stops");
-        assert_eq!(band_keys(false, false), "B opens", "several tasks, or none a thread has: the page stops them");
-        assert_eq!(band_keys(true, true), "esc · B opens · X stops", "typing: the keys wait for esc");
+        assert_eq!(band_keys(false, true), "B open · X stop");
+        assert_eq!(band_keys(false, false), "B open", "several tasks, or none a thread has: the page stops them");
+        assert_eq!(band_keys(true, true), "esc · B open · X stop", "typing: the keys wait for esc");
     }
 
     #[tokio::test]
@@ -291,7 +290,7 @@ mod tests {
         assert_eq!(top, 2, "one row each");
         assert!(rows[2].starts_with(" › and the tests"), "{rows:?}");
         assert!(rows[3].starts_with(" ◆ Work · Needs you · 1 waiting"), "{rows:?}");
-        assert!(rows[3].ends_with("B opens · X stops "), "{rows:?}");
+        assert!(rows[3].ends_with("B open · X stop "), "{rows:?}");
 
         // Nothing live or waiting, and never in a group: no row.
         let idle =
@@ -424,7 +423,7 @@ mod tests {
         assert!(at("Every thread is busy. Pick the task that gives way:").is_some(), "{lines:?}");
         let first = at("◆ Fix login · Needs you").expect("what needs you first");
         assert_eq!(at("⠋ Write docs · Reading files"), Some(first + 1));
-        assert!(at("↵ Cut in · esc Cancel").is_some());
+        assert!(at("↵ cut in · esc cancel").is_some());
 
         // A routine's run is stopped, never set aside: the dialog doesn't list it.
         bot(

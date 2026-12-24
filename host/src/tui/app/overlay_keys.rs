@@ -5,6 +5,7 @@ use serde_json::json;
 
 use crate::analytics::reported::{Reported, UnhideSource};
 
+use super::super::l10n::tr;
 use super::super::manage::{AnalyticsSheet, Reply, Scroll};
 use super::{
     ACTIONS, Action, After, App, Bot, ConfirmAct, Dir, Editor, FILTERS, Field, FolderMode, FolderPicker, Goto,
@@ -32,7 +33,7 @@ impl App {
         let mut items: Vec<GotoItem> = bots.into_iter().map(|b| GotoItem::Bot(b.id.clone())).collect();
         if want.is_none() {
             // First among the actions, so they show without scrolling past the long list.
-            let unhide = super::super::l10n::tr("Unhide");
+            let unhide = tr("Unhide");
             let hidden = self.hidden_bots().into_iter().filter(|b| fuzzy(q, &[&b.name, "Unhide", unhide.as_ref()]));
             items.extend(hidden.map(|b| GotoItem::Unhide(b.id.clone())));
             items.extend(
@@ -75,8 +76,8 @@ impl App {
             Action::ResetCredentials => self.ask_reset_credentials(),
             Action::AboutAnalytics => self.overlays.push(Overlay::Analytics(AnalyticsSheet::default())),
             Action::Appearance(mode) => match super::super::appearance::select(mode) {
-                Ok(()) => self.flash(&format!("Appearance: {}", mode.name())),
-                Err(error) => self.flash(&format!("Couldn't save appearance: {error}")),
+                Ok(()) => self.flash(&format!("{}: {}", tr("Appearance"), tr(mode.name()))),
+                Err(error) => self.flash(&format!("{} {error}", tr("Couldn't save the changes."))),
             },
             Action::Language => {
                 let title = super::super::l10n::cycle_language();

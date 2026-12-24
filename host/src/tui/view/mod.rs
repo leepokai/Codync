@@ -72,6 +72,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 
 use super::app::{App, Click, Focus, Width, WorkStatus};
+use super::l10n::{self, tr};
 use super::md::{truncate, width as w};
 
 use buffer::{fill, vline};
@@ -92,7 +93,7 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
     buf.set_style(area, theme().text);
     if area.width < 40 || area.height < 12 {
         let c = app.counts();
-        put(buf, 0, 0, area.width, "Make the window bigger", theme().bold);
+        put(buf, 0, 0, area.width, &tr("Make the window bigger"), theme().bold);
         put(buf, 0, 1, area.width, &format!("◆{} ⠹{} ●{} ×{}", c[0], c[1], c[2], c[3]), theme().secondary);
         return;
     }
@@ -176,26 +177,29 @@ fn status_line(buf: &mut Buffer, r: Rect, app: &mut App) -> Rect {
     let t = theme();
     fill(buf, r, t.panel);
     let insert = app.typing && app.overlays.is_empty();
-    let pill = if insert { " INSERT " } else { " NAV " };
+    let pill = format!(" {} ", if insert { tr("INSERT") } else { tr("NAV") });
     let pill_style = if insert {
         Style::default().fg(t.on_color).bg(rgb(0xF0A030)).add_modifier(Modifier::BOLD)
     } else {
         t.btn_primary
     };
     let pill_style = if t.color { pill_style } else { t.sel };
-    let mut x = put(buf, r.x, r.y, r.width, pill, pill_style) + 1;
+    let mut x = put(buf, r.x, r.y, r.width, &pill, pill_style) + 1;
     let c = app.counts();
     let state = match (app.online, app.mismatch.is_some()) {
-        (false, _) => Some(("offline", t.amber)),
-        (true, true) => Some(("needs update", t.red)),
+        (false, _) => Some((tr("Offline"), t.amber)),
+        (true, true) => Some((tr("Needs update"), t.red)),
         _ => None,
     };
     let counts = c.iter().filter(|n| **n > 0).map(|n| 4 + w(&n.to_string())).sum::<usize>();
-    let fixed = u(counts + state.map_or(0, |(word, _)| w(word) + 2));
+    let fixed = u(counts + state.as_ref().map_or(0, |(word, _)| w(word) + 2));
     // The longest of the keys' forms that leaves the counts their place.
     let room = r.right().saturating_sub(1 + x + fixed);
-    let hints =
-        if insert { ["↵ send · esc nav".to_owned(), "esc nav".into()] } else { [nav_hint(app), "? keys".into()] };
+    let hints = if insert {
+        [l10n::keys("↵ send · esc NAV"), l10n::keys("esc NAV")]
+    } else {
+        [nav_hint(app), l10n::keys("? keys")]
+    };
     let hint = hints.into_iter().find(|hint| w(hint) <= usize::from(room)).unwrap_or_default();
     let right = rput(buf, x, r.right() - 1, r.y, &hint, t.dim.patch(t.panel)).saturating_sub(3);
     let host = if app.host.is_empty() { "codync" } else { &app.host };
@@ -204,8 +208,10 @@ fn status_line(buf: &mut Buffer, r: Rect, app: &mut App) -> Rect {
         x = put(buf, x, r.y, room, host, t.bold.patch(t.panel)) + 2;
     }
     let marks = [("◆", t.amber, 1), ("⠹", t.secondary, 2), ("●", t.bold, 3), ("×", t.red, 4)];
+    // How the computer stands is said whole, before a count that leaves it no room.
+    let word = state.as_ref().map_or(0, |(word, _)| u(w(word)) + 2);
     for (i, (g, s, filter)) in marks.into_iter().enumerate() {
-        if c[i] == 0 {
+        if c[i] == 0 || x + 2 + u(w(&c[i].to_string())) + word > r.right() {
             continue;
         }
         let start = x;
@@ -214,7 +220,7 @@ fn status_line(buf: &mut Buffer, r: Rect, app: &mut App) -> Rect {
         app.hits.clicks.push((Rect::new(start, r.y, x - start, 1), Click::Filter(filter)));
     }
     if let Some((word, style)) = state {
-        x = put(buf, x, r.y, r.right().saturating_sub(x), word, style.patch(t.panel)) + 2;
+        x = put(buf, x, r.y, r.right().saturating_sub(x), &word, style.patch(t.panel)) + 2;
     }
     let free = Rect::new(x, r.y, right.saturating_sub(x), 1);
     match app.hint.as_ref().map(|(flash, _)| flash.clone()).or_else(|| standing(app)) {
@@ -257,12 +263,12 @@ fn usage_bars(buf: &mut Buffer, r: Rect, app: &App) {
 /// only while some bot has work (`App::any_work`: a live or waiting task, or an open plan).
 fn nav_hint(app: &App) -> String {
     if !app.any_work() {
-        return "? keys".into();
+        return l10n::keys("? keys");
     }
     let shown = app.bots.values().filter(|b| !b.hidden);
     let working = shown.flat_map(|b| &b.work).filter(|i| i.status == WorkStatus::Working).count();
     let count = if working == 0 { String::new() } else { format!(" {working}") };
-    format!("E {}{count} · ? keys", super::l10n::tr("Work"))
+    format!("{}{count} · {}", l10n::keys("E work"), l10n::keys("? keys"))
 }
 
 /// How many of `n` bar cells a percentage fills (rounded).
@@ -286,11 +292,11 @@ fn toasts(buf: &mut Buffer, area: Rect, app: &App) {
     let mut y = area.y + 1;
     for toast in &app.toasts {
         let text = format!("{}  {}", if toast.need { "◆" } else { "●" }, toast.text);
-        let hint = if toast.need { "! jump" } else { "u jump" };
-        let bw = u(w(&text) + w(hint) + 7).min(area.width.saturating_sub(2));
+        let hint = l10n::keys(if toast.need { "! open" } else { "u open" });
+        let bw = u(w(&text) + w(&hint) + 7).min(area.width.saturating_sub(2));
         let r = Rect::new(area.right().saturating_sub(bw + 1), y, bw, 3);
         let inner = frame_box(buf, r, if toast.need { t.amber } else { t.line }, t.panel, None);
-        let end = rput(buf, inner.x, inner.right(), inner.y, hint, t.dim.patch(t.panel)).saturating_sub(2);
+        let end = rput(buf, inner.x, inner.right(), inner.y, &hint, t.dim.patch(t.panel)).saturating_sub(2);
         put(buf, inner.x, inner.y, end.saturating_sub(inner.x), &text, t.bold.patch(t.panel));
         if toast.need {
             put(buf, inner.x, inner.y, 1, "◆", t.amber.patch(t.panel));
@@ -317,13 +323,13 @@ mod tests {
         };
         bot(&mut app, &["done", "failed"]);
         assert_eq!(nav_hint(&app), "? keys");
-        assert!(!keys(&app).contains("work: every bot's tasks"));
-        assert!(keys(&app).contains("rename / remove section"), "the section's key stays");
+        assert!(!keys(&app).contains("Every bot's work"));
+        assert!(keys(&app).contains("Rename / remove section"), "the section's key stays");
 
         bot(&mut app, &["waiting"]);
-        assert_eq!(nav_hint(&app), "E Work · ? keys", "nothing worked on yet: no count");
+        assert_eq!(nav_hint(&app), "E work · ? keys", "nothing worked on yet: no count");
         bot(&mut app, &["working", "needsYou", "waiting"]);
-        assert_eq!(nav_hint(&app), "E Work 1 · ? keys", "how many tasks are worked on");
-        assert!(keys(&app).contains("work: every bot's tasks"));
+        assert_eq!(nav_hint(&app), "E work 1 · ? keys", "how many tasks are worked on");
+        assert!(keys(&app).contains("Every bot's work"));
     }
 }

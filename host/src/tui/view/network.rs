@@ -9,8 +9,8 @@ use ratatui::style::Style;
 use serde_json::Value;
 
 use super::super::app::Editor;
-use super::super::l10n::{fill, tr};
-use super::super::manage::{CONNECTORS, NetworkSheet, Recovery, Setup, SetupField, Step};
+use super::super::l10n::{self, fill, tr};
+use super::super::manage::{CONNECTORS, NetworkSheet, Recovery, Setup, SetupField, Step, connector_name};
 use super::super::md::{self, width as w};
 use super::buffer::{centered, frame_box, paged, put, put_text, restyle, rput, tabs, text_lines, u};
 use super::foot::ruled_foot;
@@ -73,14 +73,14 @@ fn keys(n: &NetworkSheet) -> &'static str {
             (true, true, true) => "i invite · x remove · o recover · w rules · c new · J join · L leave · esc",
             (true, false, _) => "o recover ownership · w rules · c new · J join · L leave · esc",
         },
-        Step::Create(_) | Step::Join(_) => "↵ done · tab next field · ←→ connector · esc back",
+        Step::Create(_) | Step::Join(_) => "↵ done · tab next · ←→ connector · esc back",
         Step::Recovery(_) => "y copy · s I saved it",
         Step::Invite(_) => "y copy · n new invite · esc back",
         Step::Recover(_) => "↵ recover · esc back",
-        Step::Remove { .. } => "↵ remove · c switches · esc cancel",
+        Step::Remove { .. } => "↵ remove · c on/off · esc cancel",
         Step::Leave => "↵ leave · esc cancel",
         Step::Rules(at) => network_rules::keys(n, *at),
-        Step::NewRule(_) => "↵ add · tab next field · ←→ change · esc back",
+        Step::NewRule(_) => "↵ add · tab next · ←→ change · esc back",
         Step::Assistants(_) => "n rename · x forget · esc back",
         Step::RenameAssistant { .. } => "↵ save · esc back",
         Step::ForgetAssistant { .. } => "↵ forget · esc cancel",
@@ -161,7 +161,7 @@ fn list(buf: &mut Buffer, body: Rect, n: &NetworkSheet, window: u16) -> (Range<u
         y = networks_line(buf, body, y, n);
         let me = n.computer();
         let role = role_name(n.role());
-        let connector = current["connector"].as_str().unwrap_or("public");
+        let connector = current["connector"].as_str().map_or_else(|| tr(CONNECTORS[0].0), connector_name);
         wrapped(buf, body, &mut y, &format!("{me} · {role} · {connector}"), t.secondary);
         y += 1;
         let computers: Vec<[String; 4]> = n.computers().iter().map(computer_words).collect();
@@ -181,7 +181,7 @@ fn list(buf: &mut Buffer, body: Rect, n: &NetworkSheet, window: u16) -> (Range<u
                 wrapped(buf, under, &mut y, &n.rule_text(rule), t.secondary);
             }
             if n.rules().len() > RULES {
-                line(buf, under, &mut y, &tr("w shows them all"), t.dim);
+                line(buf, under, &mut y, &l10n::keys("w show"), t.dim);
             }
         }
     } else {
@@ -215,7 +215,7 @@ fn networks_line(buf: &mut Buffer, body: Rect, y: u16, n: &NetworkSheet) -> u16 
     let t = theme();
     let several = n.networks().len() > 1;
     let end = if several {
-        rput(buf, body.x + 12, body.right(), y, &tr("←→ network"), t.dim.patch(t.panel)) - 1
+        rput(buf, body.x + 12, body.right(), y, &l10n::keys("←→ network"), t.dim.patch(t.panel)) - 1
     } else {
         body.right()
     };
@@ -299,8 +299,8 @@ fn sessions(buf: &mut Buffer, body: Rect, mut y: u16, room: u16, n: &NetworkShee
     y
 }
 
-/// A switch of the list: how it stands and its keys beside its label, or under it where they have no room; then what
-/// it does.
+/// A switch of the list: how it stands and its keys beside its label, or under it where they have no room, each on a line
+/// of its own if need be; then what it does.
 struct Switch {
     label: Cow<'static, str>,
     on: bool,
@@ -310,12 +310,15 @@ struct Switch {
 }
 
 impl Switch {
-    fn beside(&self, width: u16) -> bool {
-        w(&self.label) + 2 + w(&self.state) + 2 + w(&self.keys) <= usize::from(width)
+    /// The lines its state and its keys take under its label in `width` cells: none, one or two.
+    fn under(&self, width: u16) -> u16 {
+        let both = w(&self.state) + 2 + w(&self.keys);
+        let fits = |before: usize| before + both <= usize::from(width);
+        if fits(w(&self.label) + 2) { 0 } else { 2 - u16::from(fits(2)) }
     }
 
     fn height(&self, width: u16) -> u16 {
-        1 + u16::from(!self.beside(width)) + u(text_lines(&self.about, width, usize::MAX).len())
+        1 + self.under(width) + u(text_lines(&self.about, width, usize::MAX).len())
     }
 
     /// Draws it from row `y` on; returns the row after it.
@@ -326,13 +329,15 @@ impl Switch {
         }
         put(buf, body.x, y, body.width, &self.label, t.text.patch(t.panel));
         let state = if self.on { t.text } else { t.secondary }.patch(t.panel);
-        if self.beside(body.width) {
-            let x = rput(buf, body.x, body.right(), y, &self.keys, t.dim.patch(t.panel));
+        let (keys, under) = (t.dim.patch(t.panel), self.under(body.width));
+        if under == 0 {
+            let x = rput(buf, body.x, body.right(), y, &self.keys, keys);
             rput(buf, body.x, x - 2, y, &self.state, state);
-        } else if y + 1 < body.bottom() {
-            y += 1;
-            let x = put(buf, body.x + 2, y, body.width - 2, &self.state, state) + 2;
-            put(buf, x, y, body.right().saturating_sub(x), &self.keys, t.dim.patch(t.panel));
+        } else if y + under < body.bottom() {
+            y += under;
+            let x = put(buf, body.x + 2, y + 1 - under, body.width - 2, &self.state, state) + 2;
+            let x = if under > 1 { body.x + 2 } else { x };
+            put(buf, x, y, body.right().saturating_sub(x), &self.keys, keys);
         }
         y += 1;
         wrapped(buf, body, &mut y, &self.about, t.secondary);
@@ -363,7 +368,7 @@ fn assistants(on: bool) -> Switch {
         label: tr("Cloud assistants"),
         on,
         state: if on { format!("◉ {}", tr("On")) } else { format!("○ {}", tr("Off")) },
-        keys: tr("a switches"),
+        keys: l10n::keys("a on/off").into(),
         about: if on {
             tr(
                 "ChatGPT or Claude in your Codync account can message this computer's bots. Codync's cloud can read these calls.",
@@ -461,6 +466,7 @@ fn setup(buf: &mut Buffer, body: Rect, y: &mut u16, s: &Setup, join: bool) -> Ra
                 input_line(buf, r, r.y, &s.invite, "Paste the invite from the other computer.", active, false);
             }
             SetupField::Network => {
+                // interface-text-ok: a sample name
                 let hint = if join { "From the invite" } else { "home" };
                 input_line(buf, r, r.y, &s.network, hint, active, false);
             }

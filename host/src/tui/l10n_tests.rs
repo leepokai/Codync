@@ -1,5 +1,6 @@
 use super::{
-    AppLanguage, HANS, fill, is_phrase, language_title, resolved_language, set_language, tr, translate, translate_with,
+    AppLanguage, HANS, fill, is_own, keys, language_title, resolved_language, set_language, tr, translate,
+    translate_with,
 };
 use std::borrow::Cow;
 use unicode_width::UnicodeWidthStr;
@@ -11,6 +12,53 @@ fn what_fill_puts_in_stays_as_written() {
         "Build {other} and Reviewer"
     );
     assert_eq!(fill("{name} and {missing} {", &[("name", "Build")]), "Build and {missing} {");
+}
+
+#[test]
+fn a_line_of_keys_says_what_each_does_and_keeps_the_key() {
+    let line = "↑↓ scroll · esc close · Shipped · f fetch it";
+    assert_eq!(keys(line), line, "English is as written");
+    for (language, shown) in [
+        ("zh-Hant", "↑↓ 捲動 · esc 關閉 · Shipped · f fetch it"),
+        ("fr", "↑↓ faire défiler · esc fermer · Shipped · f fetch it"),
+        ("de", "↑↓ Scrollen · esc Schließen · Shipped · f fetch it"),
+    ] {
+        set_language(language);
+        assert_eq!(keys(line), shown, "a label follows its key as the language writes one; the rest stays");
+        assert_eq!(tr("esc close"), "esc close", "a line of keys is no phrase");
+    }
+}
+
+/// What `view/fit.rs` asks about a text that is cut.
+#[test]
+fn a_phrase_and_a_line_of_keys_are_known_as_this_apps_own_in_every_language() {
+    for language in ["en", "zh", "zh-Hant", "ja", "ko", "fr", "de", "es", "pt-BR", "ru", "it"] {
+        set_language(language);
+        for line in ["↑↓ scroll · esc close", "tab/⇧tab next · ^s save", "↵ send · esc NAV", "y copy"] {
+            assert!(is_own(&keys(line)), "{language}: {}", keys(line));
+        }
+        for text in ["No usage yet.", "2 connected", "1/3 connected"] {
+            assert!(is_own(&tr(text)), "{language}: {}", tr(text));
+        }
+    }
+    for theirs in [
+        "Ada · Crew",
+        "~/code/shop · main",
+        "f fetch it · esc close",
+        "·  · Ask me",
+        "New session · Settings",
+        "새 세션 · 설정",
+        "Pacer connected",
+    ] {
+        assert!(!is_own(theirs), "{theirs}");
+    }
+}
+
+#[test]
+fn a_count_in_a_phrase_is_a_number() {
+    assert_eq!(translate_with("3 installed", &HANS), "已安装 3 个");
+    let sentence = "The agent isn't installed";
+    assert_eq!(translate_with(sentence, &HANS), sentence, "words before “installed” are no count");
 }
 
 #[test]
@@ -320,9 +368,6 @@ fn event_box_words_read_in_traditional_chinese() {
         ("Done", "完成"),
         ("Failed", "失敗"),
         ("Stopped", "已停止"),
-        ("B opens", "B 開啟"),
-        ("X stops", "X 停止"),
-        ("↵ opens", "↵ 開啟"),
     ] {
         assert_eq!(translate_with(english, &super::HANT), chinese);
     }
@@ -384,10 +429,4 @@ fn the_update_check_that_keeps_work_reads_translated() {
         ),
         "已有 2.57.0：请运行 codync-host update。机器人和 thread 不会中断。"
     );
-}
-
-#[test]
-fn a_phrase_is_this_apps_own_whatever_number_it_holds() {
-    assert!(is_phrase("Settings") && is_phrase("2 connected") && is_phrase("1/3 connected"));
-    assert!(!is_phrase("Pacer connected"));
 }

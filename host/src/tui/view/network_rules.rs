@@ -37,9 +37,9 @@ fn footer(n: &NetworkSheet) -> String {
 /// The keys of the rules' list, the row `at` picked.
 pub(super) fn keys(n: &NetworkSheet, at: usize) -> &'static str {
     match n.rules().len() {
-        rules if at >= rules && n.network_default().is_some() => "←/→ level · d default · n add rule · esc back",
+        rules if at >= rules && n.network_default().is_some() => "←→ change · d default · n add rule · esc back",
         0 => "n add rule · esc back",
-        _ => "n add rule · x delete · K J move · esc back",
+        _ => "n add rule · x delete · K/J move · esc back",
     }
 }
 

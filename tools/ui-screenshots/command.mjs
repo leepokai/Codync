@@ -2,6 +2,7 @@
 // group and wait for its pipes to close before the caller removes the checkout the driver was writing to.
 import { spawn } from 'node:child_process'
 
+/** Runs it and returns what it printed; one that fails throws with that as `output`. */
 export async function command(file, args, { cwd, signal, env, maxBuffer = 1 << 26 }) {
   signal?.throwIfAborted()
   const group = process.platform !== 'win32'
@@ -36,6 +37,7 @@ export async function command(file, args, { cwd, signal, env, maxBuffer = 1 << 2
     const status = await new Promise((done) => child.once('close', done))
     signal?.throwIfAborted()
     if (failure || status !== 0) throw Object.assign(failure ?? new Error(`${file} exited with ${status}`), { output })
+    return output
   } finally {
     clearTimeout(escalation)
     signal?.removeEventListener('abort', stop)

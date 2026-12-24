@@ -131,28 +131,39 @@ async fn a_report_no_turn_could_read_answers_held_as_it_was() {
     assert_eq!((q.answer.as_deref(), q.others()), (Some("Built: 42."), Levels::of_others(Access::Ask)));
 }
 
-/// How a task ended stands on its page held as its report is: a later turn there reads it where it is held as strictly,
-/// else only that there is a message.
+/// How a task ended stands on its page held as its report is: it holds the round it is said in. Later, only a turn that
+/// may read an earlier round's held words does, such as one on the user's words that is held as strictly.
 #[tokio::test]
 async fn how_a_task_ended_is_held_on_its_page_as_its_report_is() {
-    for (held, level, reads) in [(true, Access::Allow, false), (true, Access::Ask, true), (false, Access::Allow, true)]
-    {
+    for held in [Access::Ask, Access::Allow] {
         let talk = Talk::new();
         let page = &talk.page;
         talk.works("b", "task", None, Some(Ok("Built: 42.")));
-        if held {
+        if held == Access::Ask {
             talk.holds_report("b");
         }
         talk.reports("b", page, "task");
         talk.runs(page, Err("the agent crashed"));
         let line = talk.hub.store.messages_after(&Lane::main(page), 0, 9).unwrap().pop().expect("how it ended");
         assert_eq!(line.data["text"], "Finished: Build\n\nBuilt: 42.");
-        assert_eq!(work::level::of(&line.data), if held { Access::Ask } else { Access::Allow });
-        assert!(talk.settles(page));
+        assert_eq!(work::level::of(&line.data), held);
 
-        talk.asks("q", "a", "b", &With { level: Some(level), ..With::default() });
-        let (_, turn) = talk.begins(page);
-        let shown = [turn.prompt.contains("Built: 42."), turn.prompt.contains(group::WITHHELD)];
-        assert_eq!(shown, [reads, !reads], "{held} {level:?}: {}", turn.prompt);
+        // Whether a prompt has the line's words, and whether it only says that something is there.
+        let shows = |prompt: &str| (prompt.contains("Built: 42."), prompt.contains(group::WITHHELD));
+        for (id, reads, level) in [("same", true, held), ("next", held == Access::Allow, Access::Allow)] {
+            talk.asks(id, "b", "a", &With::default());
+            let (side, turn) = talk.begins(page);
+            assert_eq!((shows(&turn.prompt), turn.asked.hold.access()), ((reads, !reads), level), "{id} {held:?}");
+            talk.ends(&side, &turn, Ok(Some("Yes.")), false);
+            if level == Access::Ask {
+                // Bo's fork reads the held answer.
+                talk.runs(page, Ok(None));
+            }
+            assert!(talk.settles(page));
+        }
+        crate::access::set_local(&talk.hub.store, Level::Ask).unwrap();
+        let row = conversation::get(&talk.hub.store, page).unwrap();
+        user_says(&talk.hub, &row, &json!({"text": "What came of it?"})).unwrap();
+        assert_eq!(shows(&talk.begins(page).1.prompt), (true, false), "the user asks {held:?}");
     }
 }

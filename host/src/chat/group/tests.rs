@@ -733,19 +733,11 @@ async fn a_member_starts_its_own_task_from_its_group_chat_and_the_room_hears_it_
     crate::chat::work::drop_task(&hub, "a", &task).expect("dropped");
     assert_eq!(last_line(), (before + 1, Some(json!("stopped"))));
 
-    // The host's end line, when the member said nothing: with the result's first line.
-    let crew = crate::chat::work::FromGroup { id: "g".into(), name: "Crew".into() };
-    let result = "\nPatched the redirect in auth.rs; tests pass.\n\nDetails…";
-    work::ended(&hub, "a", &crew, &task, "Ship the fix", work::Line::Done, Some((result, Access::Allow)));
-    let lines = hub.store.messages_after(&Lane::main("g"), 0, 20).unwrap();
-    let line = lines.last().unwrap();
-    assert_eq!(line.data["text"], "Finished: Ship the fix\n\nPatched the redirect in auth.rs; tests pass.");
-    assert_eq!(line.data["groupTask"]["summary"], "Patched the redirect in auth.rs; tests pass.");
-
     // A member that left the group: the room hears nothing.
     hub.store.save_bot(&BotConfig { members: vec![], ..group }).unwrap();
+    let crew = crate::chat::work::FromGroup { id: "g".into(), name: "Crew".into() };
     work::ended(&hub, "a", &crew, &task, "Ship the fix", work::Line::Failed, None);
-    assert_eq!(hub.store.messages_after(&Lane::main("g"), 0, 20).unwrap().len(), lines.len());
+    assert_eq!(last_line().0, before + 1);
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -782,8 +774,8 @@ async fn a_report_comes_back_to_the_group_and_who_it_names_answers_once() {
     room.shutdown().await;
 }
 
-/// The host's line on how a task ended is held as its report is, whether the report's turn passed or failed: a turn
-/// held as strictly reads it, a freer one only that there is a message. Any turn reads that of a report nothing holds.
+/// The host's line on how a task ended has its report's first line and is held as that report is, whether the report's
+/// turn passed or failed: a turn held as strictly reads it, a freer one only that there is a message.
 #[tokio::test]
 async fn the_rooms_line_on_how_a_task_ended_is_held_as_its_report_is() {
     let ask = Some(crate::access::Level::Ask);
@@ -796,12 +788,13 @@ async fn the_rooms_line_on_how_a_task_ended_is_held_as_its_report_is() {
             std::fs::write(room.dir.join(bot).join("modes.json"), modes.to_string()).unwrap();
         }
         let came = |level, task: &str, text: &str| crate::chat::work::Report { level, ..report(task, text) };
-        room.reports("a", came(level, "t1", "SPEAK_SILENT found it"));
+        room.reports("a", came(level, "t1", "\nSPEAK_SILENT found it.\n\nDetails…"));
         room.until(|| !room.task_lines("t1").is_empty(), "the host's line").await;
         room.settle().await;
         let line = room.hub.store.messages_after(&Lane::main(&room.group), 0, 9).unwrap().pop().unwrap();
-        let text = "Finished: Ship the fix\n\nSPEAK_SILENT found it";
+        let text = "Finished: Ship the fix\n\nSPEAK_SILENT found it.";
         assert_eq!((line.data["text"].as_str(), line.data["level"].as_str()), (Some(text), level.map(|_| "ask")));
+        assert_eq!(line.data["groupTask"]["summary"], "SPEAK_SILENT found it.");
         let home = room.hub.store.messages_after(&Lane::main("a"), 0, 9).unwrap();
         assert_eq!(home.is_empty(), passes, "a report whose turn failed goes home: {home:?}");
 

@@ -73,6 +73,9 @@ onFlowComplete:
       - assertVisible: "Second:"
       - assertVisible: "Dictate"
       - takeScreenshot: on-device-speech-discarded
+      # An empty box again, whose button calls.
+      - eraseText: 10
+      - assertVisible: "Ask ${output.bot.name}"
       # A call sends what's said: the reply is read aloud, and the call's conversation has the words.
       - launchApp:
           appId: com.pokai.Codync.ios.dev

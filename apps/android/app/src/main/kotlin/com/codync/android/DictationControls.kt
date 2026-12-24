@@ -1,6 +1,7 @@
 package com.codync.android
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.icu.text.MeasureFormat
 import android.icu.util.Measure
@@ -45,9 +46,10 @@ import com.kyant.shapes.Capsule
 import kotlinx.coroutines.delay
 
 /** Dictation beside send / call (iOS `Composer.micButton`): the mic and its engine menu in one light capsule. */
-@Composable internal fun DictationButton(dictation: Dictation, store: AppStore, height: Dp, draft: () -> String, edit: ((String) -> String) -> Unit) {
+@Composable internal fun DictationButton(dictation: Dictation, store: AppStore, service: (Context) -> DictationService, height: Dp, draft: () -> String,
+    edit: ((String) -> String) -> Unit) {
     val context = LocalContext.current
-    val start = { dictation.start(draft(), store.dictationService(context), edit) }
+    val start = { dictation.start(draft(), service(context), edit) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) start() else dictation.failure = "Allow microphone access in Settings to dictate."
     }
@@ -117,11 +119,11 @@ import kotlinx.coroutines.delay
     return semantics { contentDescription = listening; stateDescription = time }
 }
 
-/** One of the bar's round buttons, on the + button's fill. */
+/** One of the bar's round buttons, on a fill that shows in the dark too. */
 @Composable private fun BarButton(symbol: String, label: String, height: Dp, action: () -> Unit) {
     val (source, pressed) = rememberPress()
     val spoken = tr(label)
-    Box(Modifier.size(height).pressScale(pressed).clip(Capsule()).background(Palette.bubbleAgent)
+    Box(Modifier.size(height).pressScale(pressed).clip(Capsule()).background(Palette.fieldStrong)
         .clickable(source, null, role = Role.Button, onClick = action).semantics { contentDescription = spoken }, contentAlignment = Alignment.Center) {
         Symbol(symbol, size = 14.dp, tint = Palette.text)
     }

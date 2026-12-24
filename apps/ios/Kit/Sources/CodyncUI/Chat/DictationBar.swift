@@ -59,7 +59,7 @@ struct DictationBar: View {
                 .font(.system(size: size, weight: .bold))
                 .foregroundStyle(Palette.text)
                 .frame(width: height, height: height)
-                .background(Palette.bubbleAgent, in: Circle())
+                .background(Palette.fieldStrong, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(PressScale())

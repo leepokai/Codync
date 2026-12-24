@@ -2,6 +2,7 @@ package com.codync.android
 
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -94,12 +95,14 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
  * trailing button morphs between call, send, stop and interrupt. `onInterrupt` cuts the bot off
  * while it speaks in a voice call. `replyTo` is the message the next send quotes, shown on top. `about`: the box over an
  * artifact's page, which `replyTo` is then the card of; `draftKey` is then the artifact's draft, apart from the chat's.
- * `queued`: the user's messages waiting behind the bot's work, shown on top ([QueuedMessages]).
+ * `queued`: the user's messages waiting behind the bot's work, shown on top ([QueuedMessages]). `dictationService`: what
+ * dictation asks of the computer and the phone, a test's own in a test.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun MessageComposer(bot: Bot, state: AppState, store: AppStore, onCall: (() -> Unit)?,
     onInterrupt: (() -> Unit)? = null, replyTo: ReplyQuote? = null, cancelReply: () -> Unit = {}, about: ArtifactBox? = null,
-    draftKey: String = bot.id, queued: List<Entry> = emptyList(), restoreReply: (ReplyQuote) -> Unit = {}) {
+    draftKey: String = bot.id, queued: List<Entry> = emptyList(), restoreReply: (ReplyQuote) -> Unit = {},
+    dictationService: (Context) -> DictationService = store::dictationService) {
     val draft = state.drafts[draftKey]
     val text = rememberTextFieldState(initialText = draft?.text.orEmpty())
     // The commands a `/<name>` word in the box stands for, drawn as capsules in the text, which stays the draft as typed.
@@ -250,7 +253,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
                 plan = fillPlan, planHeldBack = bot.planUnavailable != null) }, accessory = {
             // A bot's own chat: a group's bots each run on their own.
             if (bot.kind != "group") Box(Modifier.weight(1f, fill = false)) { ModelChip(bot, state, store) }
-            DictationButton(dictation, store, 34.dp, { current() }) { change -> show(change(current())) }
+            DictationButton(dictation, store, dictationService, 34.dp, { current() }) { change -> show(change(current())) }
         }) {
             when (trailing) {
                 Trailing.Interrupt -> onInterrupt?.invoke()

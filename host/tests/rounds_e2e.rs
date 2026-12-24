@@ -198,10 +198,14 @@ async fn what_a_side_runs_in_the_background_is_part_of_its_answer() {
         let name = request.split([':', ' ']).nth(1).expect("the command's name");
         std::fs::write(host.workspace(&mika).join(format!("release-{name}")), "").expect("write the test file");
         hears(&host, &talk, answer).await;
+        let replies = || -> Vec<String> {
+            let taken = host.log(&ada, "prompts.jsonl");
+            let replies = taken.iter().filter_map(|p| p["text"].as_str()).filter(|t| t.contains("<bot_reply"));
+            replies.map(str::to_owned).collect()
+        };
+        common::eventually("whoever asked has the answer", FLOW, async || replies().len() > nth).await;
         all_settled(&host).await;
-        let replies = host.log(&ada, "prompts.jsonl");
-        let replies = replies.iter().filter_map(|p| p["text"].as_str()).filter(|t| t.contains("<bot_reply"));
-        let replies: Vec<&str> = replies.collect();
+        let replies = replies();
         assert_eq!(replies.len(), nth + 1, "one answer each");
         assert!(replies[nth].contains(answer), "{}", replies[nth]);
         // The next round's fork says it again.

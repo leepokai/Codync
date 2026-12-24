@@ -226,7 +226,7 @@ impl Acp {
         let pending = Pending::default();
         let answer = adopt.filter(|id| hello.pending.contains(id)).map(|id| {
             let (tx, rx) = oneshot::channel();
-            pending.locked().insert(id, Waiter::new(tx));
+            pending.locked().insert(id, Waiter { answer: tx, compaction: None });
             Answer { id, pending: pending.clone(), rx: Some(rx), _turn: None }
         });
         let writer = Arc::new(Writer(tokio::sync::Mutex::new(Some(Sink::Shim(write)))));

@@ -574,10 +574,10 @@ fn tell_waiting(host: &Host, bot: &str, next: &str) {
     std::fs::write(host.workspace(bot).join(next), "").expect("tell the agent");
 }
 
-/// Waits until the bot's chat has an entry with just this text.
-async fn says(host: &Host, bot: &str, text: &str) {
+/// Waits until `chat` (a bot's own or a thread's) has an entry with just this text.
+async fn says(host: &Host, chat: &str, text: &str) {
     common::eventually(text, Duration::from_secs(30), async || {
-        common::steer::entries(host, bot).await.iter().any(|e| e["data"]["text"] == text)
+        common::steer::entries(host, chat).await.iter().any(|e| e["data"]["text"] == text)
     })
     .await;
 }
@@ -674,9 +674,9 @@ async fn a_thread_that_waits_for_its_work_is_compacted_beside_it_and_then_report
     never_stopped(&host, &bot);
 }
 
-/// How often the chat says that it was summarized.
-async fn summarized(host: &Host, bot: &str) -> usize {
-    common::steer::entries(host, bot).await.iter().filter(|e| e["data"]["compaction"].is_object()).count()
+/// How often `chat` (a bot's own or a thread's) says that it was summarized.
+async fn summarized(host: &Host, chat: &str) -> usize {
+    common::steer::entries(host, chat).await.iter().filter(|e| e["data"]["compaction"].is_object()).count()
 }
 
 /// What the bot's agent answered, oldest first.
@@ -754,16 +754,9 @@ async fn a_thread_its_user_compacts_goes_on_once_kimi_has() {
     write("where were we?").await;
     tell_waiting(&host, &bot, "compacted");
 
-    let thread = work().await["thread"].clone();
-    let read = async || host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await["entries"].clone();
-    common::eventually("the thread goes on", Duration::from_secs(30), async || {
-        let entries = read().await;
-        entries.as_array().is_some_and(|e| e.iter().any(|e| e["data"]["text"] == "Heard after 1 compactions."))
-    })
-    .await;
-    let entries = read().await;
-    let told = entries.as_array().expect("entries is a list").iter();
-    assert_eq!(told.filter(|e| e["data"]["compaction"].is_object()).count(), 1, "{entries}");
+    let thread = work().await["thread"].as_str().expect("the task's thread").to_owned();
+    says(&host, &thread, "Heard after 1 compactions.").await;
+    assert_eq!(summarized(&host, &thread).await, 1);
 }
 
 /// One that Kimi fails leaves the chat as it was, and what waited goes out in it. Nothing says that it was summarized;

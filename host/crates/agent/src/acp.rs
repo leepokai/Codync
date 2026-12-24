@@ -176,12 +176,6 @@ struct Waiter {
     compaction: Option<kimi::Asked>,
 }
 
-impl Waiter {
-    fn new(answer: oneshot::Sender<Result<Value, Value>>) -> Self {
-        Self { answer, compaction: None }
-    }
-}
-
 /// What the reader of an agent's output remembers from one line to the next.
 #[derive(Default)]
 struct Heard {

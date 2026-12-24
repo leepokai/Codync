@@ -421,16 +421,12 @@ impl Actor {
         stopped: bool,
     ) -> bool {
         let cancelled = stopped || done.as_ref().is_ok_and(|answer| StopReason::of(answer) == StopReason::Cancelled);
+        let answers_early = !codync_agent::compaction::done_when_answered(&self.cfg.backend);
         let failure = match done {
             _ if cancelled => Some(CompactionFailure::Cancelled),
             Err(_) => Some(CompactionFailure::TurnFailed),
             Ok(_) if told == Some(CompactionState::Failed) => Some(CompactionFailure::Failed),
-            Ok(_)
-                if told != Some(CompactionState::Done)
-                    && !codync_agent::compaction::done_when_answered(&self.cfg.backend) =>
-            {
-                Some(CompactionFailure::Unfinished)
-            }
+            Ok(_) if answers_early && told != Some(CompactionState::Done) => Some(CompactionFailure::Unfinished),
             Ok(_) if self.compaction_notice.is_none() && self.conn.as_ref().is_some_and(|c| !c.reports_compaction) => {
                 Some(CompactionFailure::Unconfirmed)
             }
@@ -465,8 +461,8 @@ impl Actor {
     /// The user's own compaction, in the chat or a thread, came to nothing and the agent ended its turn without a word:
     /// the chat says so.
     pub(super) fn tell_not_compacted(&mut self) {
-        let asked = self.turn_text.as_deref().is_some_and(|text| self.is_compact(text));
-        if let Some(line) = self.not_compacted.take().filter(|_| asked) {
+        let Some(line) = self.not_compacted.take() else { return };
+        if self.turn_text.as_deref().is_some_and(|text| self.is_compact(text)) {
             self.notice(&line, NoticeStyle::Error);
         }
     }

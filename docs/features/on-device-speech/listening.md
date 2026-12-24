@@ -18,7 +18,8 @@ last ones may still change), `said` (all of them) and `failed`.
 - **Last words that don't come** (the network goes while Apple's servers hear) are given up once the recognizer has said
   nothing for 3 s after the sound's end, and what was heard is said: at the end, and after each pause of a call.
 - **A long one.** Apple's servers hear a minute in one go ([the older recognizer](mac-helper.md#the-older-recognizer)), so
-  what's said for longer goes to them in stretches of 45 to 55 s, cut at the first quiet moment. It stays one text.
+  what's said for longer goes to them in stretches of 45 to 55 s, cut at the first quiet moment. It stays one text, but a
+  word said a second or so after a cut can go missing: on macOS 15, two or three characters after 3 of 6 cuts in Chinese.
 - **A recognition that stops by itself** starts again and keeps its words. Three in a row that stop within 2 s end it
   (`recognition`).
 - **Another microphone** (AirPods) or an interruption: the engine starts again on the new one with the words kept.

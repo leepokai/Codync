@@ -109,7 +109,7 @@ fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Resu
             let cwd = thread.as_ref().map_or("", |row| row.config.cwd.as_str());
             let (folder, at) = (std::path::Path::new(cwd), crate::chat::work::plan::At::Switch);
             crate::chat::work::plan::available(hub, &run.backend, run.login_profile.as_deref(), folder, at)
-                .map_err(|e| anyhow::anyhow!("{e} Pick another agent for this plan thread."))?;
+                .map_err(|e| anyhow::anyhow!("{e}\nPick another agent for this plan thread."))?;
         }
         let switched = if let Some(row) = thread {
             switch(hub, &owner, &chain, row, &setup, agents, task)?

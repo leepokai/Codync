@@ -114,7 +114,7 @@ const HELP: [(&str, &str, &str); 92] = [
 pub(super) fn help(buf: &mut Buffer, area: Rect, filter: &Editor, work: bool) {
     let t = theme();
     // Two columns fit everything from 43 rows up; shorter windows get a third.
-    let r = centered(area, if area.height >= 43 { 80 } else { 120 }, 41);
+    let r = centered(area, if area.height >= 43 { 82 } else { 122 }, 41);
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Keys").as_ref(), t.text)));
     field_line(buf, inner, inner.y, filter, "Search", true);
     let q = filter.text.to_lowercase();
@@ -185,8 +185,15 @@ mod tests {
     fn every_row_fits_its_column_in_every_language() {
         for language in ["en", "zh", "zh-Hant", "ja", "ko", "fr", "de", "es", "pt-BR", "ru", "it"] {
             set_language(language);
-            for (_, key, what) in HELP {
-                assert!(tr(key).width() < 12 && tr(what).width() <= 26, "{language}: {} {}", tr(key), tr(what));
+            for (_, key, _) in HELP {
+                assert!(tr(key).width() < 12, "{language}: {}", tr(key));
+            }
+            for (width, height) in [(84, 43), (124, 30)] {
+                let area = Rect::new(0, 0, width, height);
+                let lines = screen(area, |buf| help(buf, area, &Editor::default(), true));
+                // Not the one of a range of keys, "1…9".
+                let cut: Vec<_> = lines.iter().filter(|line| line.replace("1…", "").contains('…')).collect();
+                assert!(cut.is_empty(), "{language}, {width} wide: {cut:#?}");
             }
         }
     }

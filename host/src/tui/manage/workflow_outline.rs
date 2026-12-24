@@ -390,7 +390,7 @@ pub(in crate::tui) fn kind_name(kind: NodeKind) -> &'static str {
         NodeKind::Approval => "Approval",
         NodeKind::Prompt => "Prompt",
         NodeKind::Output => "Output",
-        NodeKind::Trigger => "Manual",
+        NodeKind::Trigger => "Trigger",
         _ => "Note",
     }
 }

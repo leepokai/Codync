@@ -196,7 +196,7 @@ private struct WindowLimit: View {
             HStack(spacing: Space.s8) {
                 Text(L10n.tr(window.title)).foregroundStyle(Palette.text).lineLimit(1).layoutPriority(window.text == nil ? 0 : 1)
                 if let note = window.text {
-                    Text(note).foregroundStyle(Palette.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
+                    Text(L10n.tr(note)).foregroundStyle(Palette.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
                     Text(window.resetsShort().map(L10n.resetLine) ?? "")
                         .foregroundStyle(Palette.secondary)

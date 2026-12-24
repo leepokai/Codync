@@ -296,6 +296,7 @@ fn is_cloud(computer: &str) -> bool {
 }
 
 /// `computer.network`: a computer named with its network, while this computer is in several.
+// interface-text-ok: an address
 fn qualified(computer: &str, network: &str) -> String {
     format!("{computer}.{network}")
 }

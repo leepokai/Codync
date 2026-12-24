@@ -1,9 +1,11 @@
 //! The host owns editor hydration, cron generation, validation and preview.
 use super::Trigger;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+
+const WHOLE_NUMBER: &str = "Enter a whole number for the interval.";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -133,9 +135,9 @@ impl ScheduleDraft {
         Ok(match self.kind.as_str() {
             "keep" => self.original.clone(),
             "interval" => {
-                let amount = self.amount.parse::<i64>().context("enter a whole number for the interval")?;
+                let amount = self.amount.parse::<i64>().map_err(|_| anyhow!(WHOLE_NUMBER))?;
                 if amount <= 0 || ![1, 60, 3600, 86400].contains(&self.unit) {
-                    bail!("invalid interval");
+                    bail!(WHOLE_NUMBER);
                 }
                 vec![Trigger::Interval { seconds: amount.checked_mul(self.unit).context("interval overflow")? }]
             }
@@ -169,7 +171,7 @@ impl ScheduleDraft {
             }
             "days" => {
                 if self.selected_days.is_empty() || self.selected_days.iter().any(|day| *day > 6) {
-                    bail!("choose at least one valid weekday");
+                    bail!("Choose at least one weekday.");
                 }
                 format!(
                     "{minute} {hour} * * {}",
@@ -178,7 +180,7 @@ impl ScheduleDraft {
             }
             "monthly" => {
                 if !(1..=31).contains(&self.month_day) {
-                    bail!("choose a day from 1 to 31");
+                    bail!("Choose a day from 1 to 31.");
                 }
                 format!("{minute} {hour} {} * *", self.month_day)
             }
@@ -201,7 +203,7 @@ pub fn preview(body: &Value, now: i64) -> Result<Value> {
     };
     let triggers = draft.triggers()?;
     if triggers.is_empty() || triggers.len() > 20 {
-        bail!("a routine requires 1 to 20 triggers");
+        bail!("A routine takes 1 to 20 triggers.");
     }
     for trigger in &triggers {
         // Existing expired one-shots may be edited without changing their date.

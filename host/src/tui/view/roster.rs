@@ -219,13 +219,12 @@ fn preview_raw(b: &Bot) -> (String, Style) {
             t.secondary,
         ),
         _ if !background.is_empty() => (background, t.secondary),
-        Mark::Error => (
-            if b.last_message.is_empty() { tr("Something went wrong").into_owned() } else { b.last_message.clone() },
-            t.red,
-        ),
-        Mark::Unread => (b.last_message.clone(), t.text),
+        Mark::Error => {
+            (if b.last_message.is_empty() { tr("Something went wrong").into_owned() } else { b.last_line() }, t.red)
+        }
+        Mark::Unread => (b.last_line(), t.text),
         Mark::Idle if b.last_message.is_empty() => (tr("No messages yet.").into_owned(), t.dim),
-        Mark::Idle => (b.last_message.clone(), t.secondary),
+        Mark::Idle => (b.last_line(), t.secondary),
     }
 }
 

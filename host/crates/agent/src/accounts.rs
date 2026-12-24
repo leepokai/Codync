@@ -107,7 +107,7 @@ impl std::fmt::Display for Error {
         match self {
             Self::NoAccounts(agent) => write!(f, "{agent} can't have more than one account"),
             Self::InvalidId => f.write_str("that account's id isn't valid"),
-            Self::LongName => write!(f, "an account's name is at most {LABEL_MAX} characters"),
+            Self::LongName => write!(f, "A login profile's name can be at most {LABEL_MAX} characters."),
             Self::Slot { doing, path, source } => write!(f, "{doing} {}: {source}", path.display()),
         }
     }

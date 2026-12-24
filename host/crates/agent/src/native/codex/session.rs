@@ -247,7 +247,7 @@ impl Session {
     /// Runs one turn on `prompt` and answers as `session/prompt` does; `/compact` compacts the thread instead.
     pub async fn prompt(&self, prompt: &Value) -> Result<Value, RpcError> {
         if self.ended.load(Ordering::Acquire) {
-            return Err(RpcError::new(INTERNAL_ERROR, "The Codex session has ended"));
+            return Err(RpcError::new(INTERNAL_ERROR, "The Codex session has ended."));
         }
         if self.early_cancel.lock().await.take().is_some_and(|at| at.elapsed() < CANCEL_CROSSING) {
             return Ok(json!({"stopReason": "cancelled"}));
@@ -293,7 +293,7 @@ impl Session {
                 })
             }
             Ok(Ended::Exited(why)) => Err(RpcError::new(INTERNAL_ERROR, format!("The Codex session has ended: {why}"))),
-            Err(_) => Err(RpcError::new(INTERNAL_ERROR, "The Codex session has ended")),
+            Err(_) => Err(RpcError::new(INTERNAL_ERROR, "The Codex session has ended.")),
         }
     }
 
@@ -635,6 +635,7 @@ impl Session {
         let meta = &params["_meta"];
         let (server, tool, arguments) = (&params["serverName"], &meta["tool_name"], &meta["tool_params"]);
         // Titled as other agents title an MCP call, so a plan thread's gate knows Codync's own tools.
+        // interface-text-ok: the names of a tool and its server
         let title = format!("{} ({} MCP Server)", tool.as_str().unwrap_or("a tool"), server.as_str().unwrap_or("an"));
         // A request with no thread is the session's own.
         let thread = params["threadId"].as_str().unwrap_or(&self.id);

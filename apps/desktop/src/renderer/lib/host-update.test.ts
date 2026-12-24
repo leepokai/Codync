@@ -99,6 +99,8 @@ test('the Chinese notice names which side has to update', (t) => {
   const stalled = hostVersionLine('2.28.0', '2.29.0', null, { kind: 'available', last: { kind: 'requested', at: 0 } }, 'Mac', 'macos')
   assert.equal(stalled.detail[0], 'Mac 没有完成更新。请再试一次，或在那台电脑上更新 Codync。')
   assert.deepEqual(stalled.accessory, { kind: 'button', title: '再试一次' })
+  const refused = { kind: 'failed', message: 'An update is already starting.' } as const
+  assert.equal(updateNeededText.notUpdated(refused, 'Mac'), '更新已经在启动了。')
 })
 
 test('how to update a computer this app cannot update is in the app language', (t) => {

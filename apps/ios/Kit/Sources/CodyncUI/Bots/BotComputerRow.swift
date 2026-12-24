@@ -129,7 +129,7 @@ struct BotComputerRow: View {
                 .disabled(!row.editable || busy)
                 .transition(.opacity)
             if on, row.sandboxSupport == .partial, !row.sandboxGaps.isEmpty {
-                Text(L10n.fill(L10n.tr("Not held on {computer}: {reason}"), ["computer": row.computer, "reason": row.sandboxGaps]))
+                Text(L10n.tr(L10n.fill("Not held on {computer}: {reason}", ["computer": row.computer, "reason": row.sandboxGaps])))
                     .font(.caption).foregroundStyle(Palette.secondary)
             }
         } else if row.runsUnsandboxed {

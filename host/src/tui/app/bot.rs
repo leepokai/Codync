@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use crate::agent::bot::CommandSource;
 use crate::agent::fallback::Reason;
 
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::model::{Mark, Status};
 use super::project_settings::ProjectSettings;
 use super::sandbox::BotSandbox;
@@ -158,6 +158,8 @@ pub struct Bot {
     /// The one mark its row shows: amber while a card waits, else white while something is unread.
     pub dot: Option<Dot>,
     pub last_message: String,
+    /// The user wrote it: it begins with "You: ".
+    pub last_mine: bool,
     pub last_at: i64,
     /// A group chat: several bots and the user, no agent of its own.
     pub group: bool,
@@ -506,6 +508,7 @@ impl Bot {
             waiting: v["waiting"].as_i64().unwrap_or(0),
             dot: chat_dot(v),
             last_message: s("lastMessage"),
+            last_mine: v["lastMine"] == true,
             last_at: v["lastAt"].as_i64().unwrap_or(0),
             group: v["kind"] == "group",
             conversation: v["conversation"].is_object(),
@@ -577,6 +580,14 @@ impl Bot {
     /// The other chat (a group) the running turn talks in, if it isn't this bot's own.
     pub fn away(&self) -> Option<&str> {
         self.working_chat.as_deref().filter(|c| *c != self.id)
+    }
+
+    /// Its newest message as the roster shows it: the user's own says so in the terminal's language.
+    pub fn last_line(&self) -> String {
+        match self.last_message.strip_prefix("You: ").filter(|_| self.last_mine) {
+            Some(text) => fill(&tr("You: {text}"), &[("text", text)]),
+            None => self.last_message.clone(),
+        }
     }
 
     /// What its chat shows: the chat's own status.
@@ -713,5 +724,14 @@ mod tests {
         assert_eq!([read("needsYou"), read("needsInput")], [Some(Status::NeedsYou); 2]);
         assert_eq!([read("failed"), read("error")], [Some(Status::Failed); 2]);
         assert_eq!([read("idle"), read("working"), read("napping")], [Some(Status::Idle), Some(Status::Working), None]);
+    }
+
+    #[test]
+    fn the_roster_says_who_wrote_the_last_message_in_the_terminals_language() {
+        crate::tui::l10n::set_language("zh-Hant");
+        let line = |bot: Value| Bot::parse(&bot).unwrap().last_line();
+        let mine = json!({"id": "b", "name": "Ada", "lastMessage": "You: Fix {text}", "lastMine": true});
+        assert_eq!(line(mine), "你：Fix {text}");
+        assert_eq!(line(json!({"id": "b", "name": "Ada", "lastMessage": "You: hi"})), "You: hi", "a bot's own words");
     }
 }

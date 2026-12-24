@@ -7,7 +7,7 @@ use super::model::{Branch, Graph, Node, NodeKind, OutputTarget, RunSource, RunSt
 use super::store;
 use super::walk::{self, Action, Recorded};
 use crate::hub::Hub;
-use crate::remote::push::{AlertKind, WorkflowLink};
+use crate::remote::push::{AlertKind, Words, WorkflowLink};
 use crate::store::{EntryKind, Lane, Store, now_ms, run_session_key};
 use anyhow::{Result, bail};
 use rusqlite::{OptionalExtension, params};
@@ -23,6 +23,8 @@ pub struct Push {
     pub bot: String,
     pub title: String,
     pub body: String,
+    /// Codync says `body`, not a bot or the person who made the workflow.
+    pub ours: bool,
     pub kind: AlertKind,
     pub workflow: String,
     pub run: Option<String>,
@@ -459,6 +461,7 @@ fn finish_output(
             bot,
             title: run.title.clone(),
             body: clip(&shown),
+            ours: false,
             kind: AlertKind::Done,
             workflow: run.workflow.clone(),
             run: Some(run.id.clone()),
@@ -483,6 +486,7 @@ fn approval_push(hub: &Hub, run: &RunRow, node: &Node, step: &str, input: &str) 
         bot: anchor(hub, run, None)?,
         title: run.title.clone(),
         body: body.to_owned(),
+        ours: question.is_empty(),
         kind: AlertKind::NeedsInput,
         workflow: run.workflow.clone(),
         run: Some(run.id.clone()),
@@ -566,6 +570,7 @@ fn settle_run(hub: &Hub, run: &RunRow, steps: &[StepRow], effects: &mut Effects)
             bot,
             title: run.title.clone(),
             body: clip(&error),
+            ours: true,
             kind: AlertKind::Failed,
             workflow: run.workflow.clone(),
             run: Some(run.id.clone()),
@@ -763,6 +768,11 @@ fn step_json(step: &StepRow, graph: &Graph) -> Value {
     })
 }
 
+/// What a step without words of its own is called ([`step_title`]): a phrase in every app, while a prompt's first line or an
+/// approval's question stays as written. The three apps have the same list (`STEP_TITLES`, the iPhone's `shownTitle`).
+pub const STEP_NAMES: [&str; 10] =
+    ["Agent", "Approval", "Chat", "Condition", "Manual", "Note", "Notification", "Prompt", "Schedule", "Webhook"];
+
 pub fn step_title(node: &Node) -> String {
     match node.kind {
         NodeKind::Trigger => match field_str(&node.fields, "trigger") {
@@ -945,8 +955,8 @@ pub fn dispatch_pushes(hub: &Hub, effects: &Effects) {
             hub,
             &bot.config,
             None,
-            &push.title,
-            &push.body,
+            Words::Theirs(&push.title),
+            if push.ours { Words::Ours(&push.body) } else { Words::Theirs(&push.body) },
             push.kind,
             // Its Notification node is something the user asked to hear; a review card or a failure sounds anyway.
             crate::remote::push::AlertSource::Workflow,
@@ -1021,7 +1031,7 @@ pub fn run_solo(hub: &Hub, workflow: &str, node_id: &str, request: &str) -> Resu
         bail!("A run is already in progress");
     }
     if summary["source"].as_str() == Some("script") {
-        bail!("This workflow decides its steps when it runs");
+        bail!("This workflow decides its steps when it runs.");
     }
     let Some(node) = graph.nodes.iter().find(|n| n.id == node_id).cloned() else {
         bail!("That step is not in this workflow");
@@ -1091,6 +1101,7 @@ pub fn run_solo(hub: &Hub, workflow: &str, node_id: &str, request: &str) -> Resu
                             bot,
                             title: title.clone(),
                             body: body.to_owned(),
+                            ours: question.is_empty(),
                             kind: AlertKind::NeedsInput,
                             workflow: workflow.to_owned(),
                             run: None,
@@ -1142,6 +1153,7 @@ fn finish_solo_output(hub: &Hub, title: &str, node: &Node, solo: NewStep<'_>) ->
                     bot,
                     title: title.to_owned(),
                     body: clip(&shown),
+                    ours: false,
                     kind: AlertKind::Done,
                     workflow: workflow.to_owned(),
                     run: None,
@@ -1446,6 +1458,22 @@ mod tests {
             json!({"id": "w", "kind": "trigger", "at": {"x": 80, "y": 300}, "fields": {"trigger": "webhook"}}),
         ]
         .map(|node| serde_json::from_value(node).unwrap())
+    }
+
+    #[test]
+    fn a_step_without_words_of_its_own_has_a_name_the_apps_translate() {
+        let kinds = ["trigger", "prompt", "agent", "condition", "approval", "output", "text", "note", "shape"];
+        let bare = kinds.map(|kind| (kind, json!({})));
+        let said = [
+            ("trigger", json!({"trigger": "schedule"})),
+            ("trigger", json!({"trigger": "webhook"})),
+            ("output", json!({"target": "chat"})),
+        ];
+        for (kind, fields) in bare.into_iter().chain(said) {
+            let node = json!({"id": "n", "kind": kind, "at": {"x": 0, "y": 0}, "fields": fields});
+            let name = step_title(&serde_json::from_value(node).unwrap());
+            assert!(STEP_NAMES.contains(&name.as_str()), "{kind}: {name}");
+        }
     }
 
     /// Creates a workflow whose steps can call the bot `a`, and gives its id.

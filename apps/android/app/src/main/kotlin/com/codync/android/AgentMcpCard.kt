@@ -129,7 +129,7 @@ private fun CardRows.serverRow(server: McpServer, key: String, revealed: String?
                 Text(tr(label), style = Type.footnote, color = color, maxLines = 1)
             }
             if (server.detail.isNotBlank()) Text(server.detail, style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (hasReason && revealed == key) Text(server.reason, style = Type.caption, color = Palette.secondary)
+            if (hasReason && revealed == key) Text(tr(server.reason), style = Type.caption, color = Palette.secondary)
         }
     }
 }

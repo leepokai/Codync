@@ -15,12 +15,8 @@ pub struct Prepared {
 }
 
 /// What a run's record says of how it ended.
-pub const TIMED_OUT: &str = "Routine exceeded its execution time limit; its agent process was stopped";
+pub const TIMED_OUT: &str = "The routine ran past its time limit, so its agent was stopped.";
 pub const STOPPED_BY_USER: &str = "Stopped by user";
-
-pub fn did_not_finish(why: &str) -> String {
-    format!("Routine did not finish ({why}); inspect the run conversation")
-}
 
 pub fn could_not_start(why: impl std::fmt::Display) -> String {
     format!("Could not start routine: {why}")
@@ -372,6 +368,7 @@ fn tick(hub: &Arc<Hub>) -> Result<()> {
 
 /// A run's prompt: a `<routine>` with its saved instruction, its progress note, the event that started it (a
 /// `<trigger_data>` guarded by a nonce: an email or a webhook's body is anyone's words) and how a run ends.
+// interface-text-ok: the agent reads it
 fn run_prompt(routine: &Routine, event: &str) -> String {
     let instruction = Element::new(Tag::RoutineInstruction).data(&routine.instruction);
     let run = Element::new(Tag::Routine).attr("name", &routine.name).child(&instruction);

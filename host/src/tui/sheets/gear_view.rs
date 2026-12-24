@@ -90,7 +90,7 @@ fn draw_row(buf: &mut Buffer, inner: Rect, y: u16, gear: &Gear, line: &GearRow, 
         }
         GearRow::McpReason(index) => {
             let Some(reason) = gear.server(*index).and_then(|s| s.reason.as_deref()) else { return false };
-            let text = format!("  {reason}");
+            let text = format!("  {}", tr(reason));
             put(buf, inner.x, y, inner.width, &truncate(&text, width), t.secondary.patch(base));
         }
         GearRow::Item(section, index) => {

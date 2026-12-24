@@ -179,14 +179,16 @@ fn message_text(out: &mut Built, e: &Entry, width: usize) {
 }
 
 /// A member's line in a group about a task it started there (`data.groupTask`), in the user's language: how it
-/// stands, its title, and the first line of its result.
+/// stands, its title, and the first line of its result, or the computer's words for why it didn't finish.
 fn group_task_text(e: &Entry) -> Option<String> {
+    use crate::chat::group::work::Line;
     use serde::Deserialize;
     let marker = &e.data["groupTask"];
-    let status = crate::chat::group::work::Line::deserialize(&marker["status"]).ok()?;
+    let status = Line::deserialize(&marker["status"]).ok()?;
     let line = fill(&tr(status.template()), &[("title", marker["title"].as_str()?)]);
     Some(match marker["summary"].as_str().filter(|s| !s.is_empty()) {
-        Some(summary) => format!("{line}\n\n{summary}"),
+        Some(summary) if status == Line::Done => format!("{line}\n\n{summary}"),
+        Some(why) => format!("{line}\n\n{}", tr(why)),
         None => line,
     })
 }
@@ -239,12 +241,13 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
             }
             out.lines.push(Line::from(head));
             out.lines.extend(quote_line(e, width));
-            let mut body = if e.text().is_empty() {
+            let text = e.sent_text();
+            let mut body = if text.is_empty() {
                 vec![]
             } else {
                 // The commands it named stand out as the composer drew them (the apps' capsules).
                 let spans: Vec<Span> = app
-                    .capsule_pieces(e.text(), crate::market::Words::of(&e.data))
+                    .capsule_pieces(&text, crate::market::Words::of(&e.data))
                     .into_iter()
                     .map(|(capsule, s)| Span::styled(s.to_owned(), if capsule { t.chip() } else { t.text }))
                     .collect();

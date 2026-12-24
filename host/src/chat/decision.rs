@@ -18,6 +18,7 @@ const MAX_OPTIONS: usize = 12;
 /// The longest question a card asks, in characters.
 pub(crate) const MAX_QUESTION: usize = 2000;
 
+// interface-text-ok: the agent reads it
 pub const INSTRUCTIONS: &str = "When the user should pick among a few ways forward, use request_decision(question, \
 options, recommended?) instead of repeating the question in a message. The call puts the card up and returns at \
 once; it never waits for the answer. The user's button, typed choice or own words come back later as their next \
@@ -26,11 +27,13 @@ with what doesn't depend on the choice, or end your turn. Do not ask again or ch
 user's behalf.";
 
 /// What the call returns: the card is up, and the choice comes later (`agent::bot::decisions`).
+// interface-text-ok: the agent reads it
 const ASKED: &str = "The card is up. When the user chooses, their choice comes to you as a message of its own, \
 quoting this question. Don't ask it again or choose for them; go on with what doesn't depend on it, or end your \
 turn.";
 
 /// What a thread's call returns: its task waits for the choice if its turn ends first.
+// interface-text-ok: the agent reads it
 const ASKED_THREAD: &str = "The card is up in your chat. When the user chooses, their choice comes to you as a \
 message of its own, quoting this question. Don't ask it again or choose for them; go on with what doesn't depend on \
 it, or end your turn: your task waits for the choice and goes on with it.";
@@ -74,6 +77,7 @@ pub enum AnswerWait {
     Missed,
 }
 
+// interface-text-ok: what the agent reads of the tool
 pub fn tool() -> Value {
     json!({
         "name": TOOL,
@@ -152,6 +156,7 @@ impl Answers {
 
 /// A pending card's data: the question, its numbered options and the suggested one, and how to answer it in a
 /// message, for clients that show only its text.
+// interface-text-ok: every app since the card draws its question and choices, not this text
 pub(crate) fn card(question: &str, choices: &[String], recommended: Option<usize>, answers: Answers) -> Value {
     let mut text = question.to_owned();
     for (i, choice) in choices.iter().enumerate() {
@@ -170,9 +175,12 @@ pub(crate) fn card(question: &str, choices: &[String], recommended: Option<usize
 }
 
 /// How a card's text tells a client without buttons to answer it: options or own words, own words alone, options alone.
+// interface-text-ok: every app since the card draws its question and choices, not this text
 const TYPED_HINT: &str =
     "\n\nReply with the full option, its number or your own answer. Exact option text takes priority over a number.";
+// interface-text-ok: every app since the card draws its question and choices, not this text
 const OWN_WORDS_HINT: &str = "\n\nReply with your answer.";
+// interface-text-ok: every app since the card draws its question and choices, not this text
 const OPTIONS_HINT: &str = "\n\nReply with the full option or its number.";
 
 /// A card's data for a card only a press answers (a thread's, in its bot's chat): its text doesn't ask for a typed
@@ -462,11 +470,13 @@ fn answered_line(choice: &str) -> String {
 }
 
 /// Marks a card's data expired, saying why in the text older clients show.
+// interface-text-ok: every app since the card says how it ended in its own words, not in this text
 pub fn mark_expired(data: &mut Value, why: &str) {
     data["status"] = json!(Status::Expired);
     append_text(data, &format!("\n\nNo answer — {why}."));
 }
 
+// interface-text-ok: every app since the card says how it ended in its own words, not in this text
 fn append_text(data: &mut Value, line: &str) {
     let text = data["text"].as_str().unwrap_or_default();
     data["text"] = format!("{text}{line}").into();

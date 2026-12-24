@@ -68,6 +68,7 @@ pub(super) fn rows(old: &Old) -> Vec<Row> {
     for (id, level) in &old.apps {
         let level = (*level).min(old.max);
         if level != Level::Auto {
+            // interface-text-ok: an app's id
             rows.push(Row::new(format!("app:{id}"), ANY, level));
         }
     }

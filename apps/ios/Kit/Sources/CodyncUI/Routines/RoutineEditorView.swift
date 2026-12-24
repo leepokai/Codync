@@ -291,7 +291,7 @@ struct RoutineEditorView: View {
                     Text(scheduleNextLine(next)).font(.caption).monospacedDigit().foregroundStyle(Palette.tertiary)
                 }
                 if let warning = preview.warning {
-                    Text(warning).font(.caption).foregroundStyle(Palette.secondary)
+                    Text(L10n.tr(warning)).font(.caption).foregroundStyle(Palette.secondary)
                 }
             }
             .accessibilityElement(children: .combine)

@@ -437,6 +437,7 @@ pub(super) fn status_fields(store: &Store, task: &Task, row: &mut Value) {
 
 /// The bot's open plan threads among `shown` (working, waiting on the user, or open between turns), for its box
 /// summary: they take no seat, so they are named apart from its work.
+// interface-text-ok: the agent reads it
 pub(super) fn summary_line(shown: &[tasks::Shown]) -> Option<String> {
     let open: Vec<String> = shown
         .iter()

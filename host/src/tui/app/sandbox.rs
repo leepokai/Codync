@@ -126,7 +126,7 @@ impl BotSandbox {
             return Some(fill(&tr(line), &[("agent", agent)]));
         }
         let unavailable = self.unavailable.as_ref().filter(|_| self.hold == Holder::Off)?;
-        Some(fill(&tr("Not available here: {reason}"), &[("reason", &unavailable.text)]))
+        Some(tr(&fill("Not available here: {reason}", &[("reason", &unavailable.text)])).into_owned())
     }
 
     /// What the one in effect does.
@@ -135,7 +135,7 @@ impl BotSandbox {
         match self.in_effect {
             Holder::Off => tr("Can change every file your account can.").into_owned(),
             Holder::Codync => match &self.unavailable {
-                Some(u) => fill(&tr("Not available here: {reason}"), &[("reason", &u.text)]),
+                Some(u) => tr(&fill("Not available here: {reason}", &[("reason", &u.text)])).into_owned(),
                 None => tr("Holds the whole agent, its edit tools and MCP servers included. It can change only the folders below.")
                     .into_owned(),
             },
@@ -158,7 +158,9 @@ impl BotSandbox {
             return tr("They can read every file your account can, Codync's sign-in files included.").into_owned();
         }
         match &self.apps_unavailable {
-            Some(why) => fill(&tr("Threads at Auto ask before every action instead: {reason}"), &[("reason", why)]),
+            Some(why) => {
+                tr(&fill("Threads at Auto ask before every action instead: {reason}", &[("reason", why)])).into_owned()
+            }
             None => tr("At levels below Allow, they can change only their own folder.").into_owned(),
         }
     }
@@ -166,7 +168,7 @@ impl BotSandbox {
     /// What its network setting means, or why this computer can't limit it.
     pub fn network_about(&self) -> String {
         if let Some(why) = &self.network_unavailable {
-            return fill(&tr("Not available here: {reason}"), &[("reason", why)]);
+            return tr(&fill("Not available here: {reason}", &[("reason", why)])).into_owned();
         }
         tr(match self.network.unwrap_or_default() {
             Network::Open => "It can connect anywhere.",
@@ -575,7 +577,7 @@ mod tests {
         assert_eq!(f.sandbox_item.text, "", "room for the next one");
         app.overlays.push(Overlay::Form(f));
         let refused = After::SandboxItem(Field::SandboxDomains, "b com".into());
-        app.on_msg(Msg::Reply(refused, Err("“b com” isn't a domain".into())));
+        app.on_msg(Msg::Reply(refused, Err("“b com” isn't a domain.".into())));
         let Some(Overlay::Form(back)) = app.overlays.pop() else { panic!("it stays") };
         assert_eq!(back.sandbox_item.text, "b com", "one the host refused comes back to be fixed");
         f = back;

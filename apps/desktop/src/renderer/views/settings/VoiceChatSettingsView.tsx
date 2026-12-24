@@ -188,7 +188,7 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
       } catch (e) {
         if (cancelled) return
         setSaved(false)
-        return setResult({ ok: false, text: errorText(e) })
+        return setResult({ ok: false, text: tr(errorText(e)) })
       }
       if (cancelled) return
       setSaved(configured)
@@ -217,7 +217,7 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
       await work(client)
       return true
     } catch (e) {
-      setResult({ ok: false, text: errorText(e) })
+      setResult({ ok: false, text: tr(errorText(e)) })
       return false
     } finally {
       busyRef.current = false

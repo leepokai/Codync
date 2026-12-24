@@ -281,21 +281,18 @@ pub(super) fn run_snapshot(sheet: &WorkflowSheet) -> Option<RunSnap> {
     let WorkflowPage::Run(page) = &sheet.page else { return None };
     let steps = page.run.as_ref().and_then(|r| r["steps"].as_array());
     let current = steps.and_then(|s| s.get(page.cursor));
-    let approval = if current.is_some_and(|s| s["status"] == "approval") {
-        current.and_then(|s| s["id"].as_str().map(str::to_owned))
-    } else {
-        steps
-            .and_then(|s| s.iter().find(|step| step["status"] == "approval"))
-            .and_then(|s| s["id"].as_str().map(str::to_owned))
-    };
+    let waits = |step: &&Value| step["status"] == "approval";
+    // The picked step where it waits for an answer, else the first that does.
+    let approval = current.filter(waits).or_else(|| steps.and_then(|s| s.iter().find(waits)));
+    let id = |v: &Value| v["id"].as_str().map(str::to_owned);
     Some(RunSnap {
         workflow: page.workflow.clone(),
         steps: steps.map_or(0, Vec::len),
-        run_id: page.run.as_ref().and_then(|r| r["id"].as_str().map(str::to_owned)),
-        step_id: current.and_then(|s| s["id"].as_str().map(str::to_owned)),
-        approval,
+        run_id: page.run.as_ref().and_then(id),
+        step_id: current.and_then(id),
+        approval: approval.and_then(id),
         failed: current.is_some_and(|s| s["status"] == "failed"),
-        question: current.and_then(|s| s["title"].as_str()).unwrap_or("Approve this step?").to_owned(),
+        question: approval.and_then(|s| s["title"].as_str()).unwrap_or("Approve this step?").to_owned(),
     })
 }
 
@@ -388,5 +385,34 @@ pub(super) fn delete_confirm(id: &str, title: &str) -> Confirm {
         note: String::new(),
         button: "Delete workflow",
         act: ConfirmAct::DeleteWorkflow(id.to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::app::test_app;
+    use crossterm::event::KeyCode;
+
+    #[tokio::test]
+    async fn rejecting_a_step_names_the_one_that_waits_not_the_picked_one() {
+        let mut app = test_app();
+        app.host_version = "1".into();
+        app.workflows = true;
+        app.open_workflows();
+        let steps = json!([
+            {"id": "a", "title": "Schedule", "status": "done"},
+            {"id": "b", "title": "Send the report?", "status": "approval"},
+        ]);
+        let Some(Overlay::Workflows(sheet)) = app.overlays.last_mut() else { panic!("the workflows are open") };
+        sheet.page = WorkflowPage::Run(Box::new(WorkflowRun {
+            workflow: "w".into(),
+            run: Some(json!({"id": "r", "number": 1, "status": "approval", "steps": steps})),
+            cursor: 0,
+            output: false,
+        }));
+        app.on_key(KeyCode::Char('u').into());
+        let Some(Overlay::Confirm(asks)) = app.overlays.last() else { panic!("it asks before it rejects") };
+        assert_eq!(asks.detail, "Send the report?");
     }
 }

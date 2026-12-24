@@ -2425,6 +2425,7 @@
       "waiting": 1,
       "dot": "needsYou",
       "lastMessage": "You: Fix the isoWeek New Year bug you mentioned.",
+      "lastMine": true,
       "lastAt": 1781688720000
      }
     },
@@ -2702,6 +2703,7 @@
       "waiting": 0,
       "dot": "unread",
       "lastMessage": "I added `weeklyTotals(runs)` to `src/pace.js`. It takes runs shaped like `{ date, distance, time }`, groups them by ISO week in UTC (keys like `\"2026-W53\"`) and sums distance and time. The new test covers the week that crosses into 2027. All 4 tests pass and nothing is committed yet.",
+      "lastMine": false,
       "lastAt": 1781685960000
      }
     },
@@ -2921,6 +2923,7 @@
       "waiting": 0,
       "dot": "unread",
       "lastMessage": "I found no blockers. The ISO week math is right, including the New Year edge.\n\nTwo small things:\n- A bad date becomes a `\"NaN-WNaN\"` bucket instead of an error.\n- Weeks are grouped in UTC, so a late evening run west of UTC can land in the next week.",
+      "lastMine": false,
       "lastAt": 1781686380000
      }
     },
@@ -3160,6 +3163,7 @@
       "waiting": 0,
       "dot": "unread",
       "lastMessage": "The 1.4 notes are drafted in `docs/release-1.4.md`: weekly totals first, then the New Year week fix.",
+      "lastMine": false,
       "lastAt": 1781687400000
      }
     },
@@ -3319,6 +3323,7 @@
       "waiting": 0,
       "dot": null,
       "lastMessage": "Pacer: Ship it once my `isoWeek` New Year fix lands. Dec 30, 2024 still comes out as 2024-W01 instead of 2025-W01.",
+      "lastMine": false,
       "lastAt": 1781688360000
      }
     },
@@ -3485,6 +3490,7 @@
       "waiting": 0,
       "dot": null,
       "lastMessage": "Pacer: Checked: it matches mine. It reuses `isoWeek`, so my New Year fix covers it too.",
+      "lastMine": false,
       "lastAt": 1781685960000
      }
     },
@@ -3659,6 +3665,7 @@
       "waiting": 0,
       "dot": null,
       "lastMessage": "A bot: The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.",
+      "lastMine": false,
       "lastAt": 1781687400000
      }
     },
@@ -3839,6 +3846,7 @@
       "waiting": 0,
       "dot": null,
       "lastMessage": "A bot: No, sync only sends raw runs. Go ahead.",
+      "lastMine": false,
       "lastAt": 1781687100000
      }
     },
@@ -4022,6 +4030,7 @@
       "waiting": 0,
       "dot": null,
       "lastMessage": "You: Add that to the page.",
+      "lastMine": true,
       "lastAt": 1781689080000
      }
     },
@@ -4216,6 +4225,7 @@
       "waiting": 6,
       "dot": "needsYou",
       "lastMessage": "You: Show me every card you have.",
+      "lastMine": true,
       "lastAt": 1781685720000
      }
     },
@@ -4506,6 +4516,7 @@
       "waiting": 0,
       "dot": null,
       "lastMessage": "You: And tell Relay.",
+      "lastMine": true,
       "lastAt": 1781689200000
      }
     }
@@ -5687,6 +5698,7 @@
        "waiting": 1,
        "dot": "needsYou",
        "lastMessage": "You: Fix the isoWeek New Year bug you mentioned.",
+       "lastMine": true,
        "lastAt": 1781688720000
       }
      }
@@ -6037,6 +6049,7 @@
        "waiting": 0,
        "dot": "unread",
        "lastMessage": "I added `weeklyTotals(runs)` to `src/pace.js`. It takes runs shaped like `{ date, distance, time }`, groups them by ISO week in UTC (keys like `\"2026-W53\"`) and sums distance and time. The new test covers the week that crosses into 2027. All 4 tests pass and nothing is committed yet.",
+       "lastMine": false,
        "lastAt": 1781685960000
       }
      }
@@ -6422,6 +6435,7 @@
        "waiting": 0,
        "dot": "unread",
        "lastMessage": "I found no blockers. The ISO week math is right, including the New Year edge.\n\nTwo small things:\n- A bad date becomes a `\"NaN-WNaN\"` bucket instead of an error.\n- Weeks are grouped in UTC, so a late evening run west of UTC can land in the next week.",
+       "lastMine": false,
        "lastAt": 1781686380000
       }
      }
@@ -6734,6 +6748,7 @@
        "waiting": 0,
        "dot": "unread",
        "lastMessage": "The 1.4 notes are drafted in `docs/release-1.4.md`: weekly totals first, then the New Year week fix.",
+       "lastMine": false,
        "lastAt": 1781687400000
       }
      }
@@ -6990,6 +7005,7 @@
        "waiting": 0,
        "dot": null,
        "lastMessage": "You: Add that to the page.",
+       "lastMine": true,
        "lastAt": 1781689080000
       }
      }
@@ -7257,6 +7273,7 @@
        "waiting": 6,
        "dot": "needsYou",
        "lastMessage": "You: Show me every card you have.",
+       "lastMine": true,
        "lastAt": 1781685720000
       }
      }
@@ -7672,6 +7689,7 @@
        "waiting": 0,
        "dot": null,
        "lastMessage": "You: And tell Relay.",
+       "lastMine": true,
        "lastAt": 1781689200000
       }
      }
@@ -10259,6 +10277,7 @@
       "waiting": 0,
       "dot": "unread",
       "lastMessage": "212 of 213 pass. `sync › uploads a run recorded offline` timed out after 30 s, then passed when I ran it alone, so it looks flaky rather than broken. Nothing else failed.",
+      "lastMine": false,
       "lastAt": 1781684100000
      }
     },
@@ -10425,6 +10444,7 @@
       "waiting": 0,
       "dot": null,
       "lastMessage": "Tester: All 213 pass with it in.",
+      "lastMine": false,
       "lastAt": 1781686260000
      }
     },
@@ -10609,6 +10629,7 @@
       "waiting": 0,
       "dot": "unread",
       "lastMessage": "Will do. I'm watching main: when the fix lands I'll build, deploy to staging and check `/health` before I tell you.",
+      "lastMine": false,
       "lastAt": 1781687520000
      }
     }
@@ -11721,6 +11742,7 @@
        "waiting": 0,
        "dot": "unread",
        "lastMessage": "212 of 213 pass. `sync › uploads a run recorded offline` timed out after 30 s, then passed when I ran it alone, so it looks flaky rather than broken. Nothing else failed.",
+       "lastMine": false,
        "lastAt": 1781684100000
       }
      }
@@ -11978,6 +12000,7 @@
        "waiting": 0,
        "dot": "unread",
        "lastMessage": "Will do. I'm watching main: when the fix lands I'll build, deploy to staging and check `/health` before I tell you.",
+       "lastMine": false,
        "lastAt": 1781687520000
       }
      }

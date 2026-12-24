@@ -187,7 +187,7 @@ function SandboxRow({ model, row, ready }: { model: BotComputersModel; row: Comp
   const detail = on
     ? tr("Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.")
     : tr("Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.")
-  const gaps = row.sandboxSupport === 'partial' && on && row.sandboxGaps ? fill(tr('Not held on {computer}: {reason}'), { ...name, reason: row.sandboxGaps }) : ''
+  const gaps = row.sandboxSupport === 'partial' && on && row.sandboxGaps ? tr(fill('Not held on {computer}: {reason}', { ...name, reason: row.sandboxGaps })) : ''
   return (
     <>
       <Reveal show={hasSandboxSwitch(row)}>

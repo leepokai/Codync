@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.WorkflowRunDetail
 import com.codync.android.core.WorkflowStep
+import com.codync.android.core.shownTitle
 import com.codync.android.core.stepStatusLabel
 import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
@@ -104,7 +105,7 @@ import kotlinx.coroutines.launch
                 val names = state::workflowBotName
                 for (step in shown.steps) {
                     val node = shown.graph.nodes.firstOrNull { it.id == step.nodeId }
-                    val title = node?.let { stepHeading(it, names) } ?: stepTitle(step)
+                    val title = node?.let { stepHeading(it, names) } ?: step.shownTitle(translator())
                     RunStep(step, title, step.id in openOutput, step.id in openInput, busy, onToggle = {
                         openOutput = if (step.id in openOutput) openOutput - step.id else openOutput + step.id
                     }, onToggleInput = {
@@ -137,19 +138,17 @@ import kotlinx.coroutines.launch
         catch (failure: Exception) { if (step == null) error = failure.message }
     }
     val shown = step
-    WorkflowScreen(shown?.let { stepTitle(it) } ?: "", back) {
+    WorkflowScreen(shown?.shownTitle(translator()).orEmpty(), back) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) { if (error == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary) }
-            else RunStep(shown, stepTitle(shown), outputOpen, inputOpen, busy, onToggle = { outputOpen = !outputOpen },
+            else RunStep(shown, shown.shownTitle(translator()), outputOpen, inputOpen, busy, onToggle = { outputOpen = !outputOpen },
                 onToggleInput = { inputOpen = !inputOpen }, onDecide = { approved ->
                     scope.decideStep(store, shown.id, approved, { busy = it }, { error = it }) { step = store.fetchWorkflowStep(stepId) }
                 })
         }
     }
 }
-
-@Composable private fun stepTitle(step: WorkflowStep) = tr(step.title.ifBlank { step.kind })
 
 /** Answers an approval, busy while it goes, then [after] (the screen reading the step again). */
 private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved: Boolean, busy: (Boolean) -> Unit, error: (String?) -> Unit,

@@ -234,7 +234,7 @@ impl Session {
     /// Runs one turn on `prompt` (ACP content blocks) and answers as `session/prompt` does.
     pub async fn prompt(&self, prompt: &Value) -> Result<Value, RpcError> {
         if self.ended.load(Ordering::Acquire) {
-            return Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended"));
+            return Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended."));
         }
         let uuid = uuid::Uuid::new_v4().to_string();
         let (tx, rx) = oneshot::channel();
@@ -260,7 +260,7 @@ impl Session {
             Ok(Ended::Exited(why)) => {
                 Err(RpcError::new(INTERNAL_ERROR, format!("The Claude Code session has ended: {why}")))
             }
-            Err(_) => Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended")),
+            Err(_) => Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended.")),
         }
     }
 
@@ -573,6 +573,7 @@ impl Session {
         let answer = match request["subtype"].as_str() {
             Some("can_use_tool") => self.permission(request).await,
             Some("elicitation") => self.elicitation(request).await,
+            // interface-text-ok: Claude Code reads it
             other => Err(format!("{} is not supported", other.unwrap_or("this request"))),
         };
         if let Err(e) = self.process.answer(request_id, answer).await {
@@ -804,6 +805,7 @@ fn permission_options(tool: &str, request: &Value) -> Vec<Value> {
 }
 
 /// Claude Code's answer to `can_use_tool` for the option picked (`None`: the request was cancelled).
+// interface-text-ok: Claude Code reads it
 fn permission_answer(picked: Option<&str>, input: &Value, request: &Value) -> Value {
     let allow = |updates: Option<Value>| {
         let mut answer = json!({"behavior": "allow", "updatedInput": input});

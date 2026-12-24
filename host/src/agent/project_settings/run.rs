@@ -3,6 +3,7 @@
 //! When it can't start, or ends before it ever answered, the host is told (`projectMcpFailed`) and the chat says so:
 //! a project server never just goes missing.
 
+use crate::agent::server_notice;
 use crate::mcp::stderr;
 use anyhow::{Context as _, Result};
 use codync_agent::project_mcp::expand;
@@ -47,7 +48,7 @@ pub async fn serve(args: Args) -> Result<()> {
     let mut child = match spawned {
         Ok(child) => child,
         Err(error) => {
-            report(&args, Stage::Start, &format!("couldn't start {program}: {error}")).await;
+            report(&args, Stage::Start, &server_notice::not_started(&program, &error)).await;
             return Err(error).context("starting the project's MCP server");
         }
     };
@@ -119,7 +120,7 @@ async fn pump_stdout(
 /// ending it), worked.
 fn failure(code: Option<i32>, answered: bool, tail: &str) -> Option<String> {
     let code = code.filter(|_| !answered)?;
-    Some(stderr::reason(format!("it exited with code {code}"), tail))
+    Some(stderr::reason(server_notice::exited(code), tail))
 }
 
 /// Tells the host, which puts it in the chat. A host that can't be reached leaves it in the log.

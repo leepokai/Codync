@@ -51,6 +51,7 @@ export function nestedSteps(steps: Entry[]): { entry: Entry; depth: number }[] {
  * runs in the background. Nothing while a foreground one runs. */
 export function subagentLine(s: Subagent | undefined, tr: (key: string) => string): string | null {
   if (!s || (!s.background && s.tokens === undefined)) return null
+  // eslint-disable-next-line interface/text -- the agent's own name for its kind of subagent
   const parts = s.kind ? [s.kind] : []
   if (s.background) parts.push(tr('in background'))
   if (s.tokens !== undefined) parts.push(tr('{tokens} tokens').replaceAll('{tokens}', () => compactCount(s.tokens!)))

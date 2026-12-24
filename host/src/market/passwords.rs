@@ -39,11 +39,11 @@ pub async fn resolve(store: &Store, value: &str) -> Result<String> {
         return Ok(value.to_owned());
     }
     if value.len() > 2048 || value.contains(['\n', '\r']) {
-        bail!("Invalid 1Password reference");
+        bail!("This isn't a valid 1Password reference.");
     }
     let token = super::vault::read(store, "credential.1password")?
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| anyhow!("Connect 1Password in Credentials first"))?;
+        .ok_or_else(|| anyhow!("Connect 1Password in Credentials first."))?;
     let result = tokio::time::timeout(
         Duration::from_secs(20),
         tokio::process::Command::new("op")
@@ -55,12 +55,12 @@ pub async fn resolve(store: &Store, value: &str) -> Result<String> {
             .output(),
     )
     .await
-    .map_err(|_| anyhow!("1Password timed out"))?
-    .map_err(|_| anyhow!("Install the 1Password CLI on this computer"))?;
+    .map_err(|_| anyhow!("1Password timed out."))?
+    .map_err(|_| anyhow!("Install the 1Password CLI on this computer."))?;
     if !result.status.success() {
         bail!("Could not read the 1Password reference. Check shared vault access.");
     }
-    String::from_utf8(result.stdout).map_err(|_| anyhow!("Invalid credential encoding"))
+    String::from_utf8(result.stdout).map_err(|_| anyhow!("invalid credential encoding"))
 }
 
 #[cfg(test)]

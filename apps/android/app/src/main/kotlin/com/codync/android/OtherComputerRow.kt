@@ -146,7 +146,7 @@ private fun shown(row: OtherComputer): RemoteGrant = row.shown ?: RemoteGrant()
                 else "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold."),
                 on, { send(BotComputerChange.sandbox(it)) }, enabled = editable)
             if (on && row.sandboxSupport == SandboxSupport.Partial && row.sandboxGaps.isNotEmpty()) {
-                Text(fill(tr("Not held on {computer}: {reason}"), "computer" to row.computer, "reason" to row.sandboxGaps),
+                Text(tr(fill("Not held on {computer}: {reason}", "computer" to row.computer, "reason" to row.sandboxGaps)),
                     style = Type.caption, color = Palette.secondary)
             }
         }

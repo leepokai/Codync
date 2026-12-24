@@ -88,10 +88,8 @@ fn dedupe(projects: &mut Vec<String>) {
 
 /// A project the user adds: the full path of a folder that exists.
 fn check(project: &str) -> Result<()> {
-    ensure!(
-        crate::agent::workspace::is_existing_folder(project),
-        "project folder does not exist or isn't a full path: {project}"
-    );
+    ensure!(Path::new(project).is_absolute(), "Enter the full path of a folder.");
+    ensure!(crate::agent::workspace::is_existing_folder(project), "There's no folder {project} on this computer.");
     Ok(())
 }
 
@@ -183,7 +181,7 @@ mod tests {
         let gone =
             std::env::temp_dir().join(format!("codync-gone-{}", uuid::Uuid::new_v4())).to_string_lossy().into_owned();
         let mut cfg = bot(&json!({"projects": [gone]}));
-        assert!(settle(&mut cfg, None).unwrap_err().to_string().contains("does not exist"));
+        assert!(settle(&mut cfg, None).unwrap_err().to_string().contains("There's no folder"));
         let mut relative = bot(&json!({"projects": ["projects/x"]}));
         assert!(settle(&mut relative, None).unwrap_err().to_string().contains("full path"));
 

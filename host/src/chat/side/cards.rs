@@ -6,11 +6,13 @@
 //! `respondPermission` hands a press on one to [`answer`].
 
 use crate::LockExt;
+use crate::agent::bot::tool_label::ToolLabel;
 use crate::hub::Hub;
-use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{Permission, Request};
+use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
@@ -141,11 +143,15 @@ impl Waiting {
     /// Shows the side agent's `request` (asking `permission`) as an approval card in `cfg`'s chat, in the turn the
     /// chat is on, and tells the user it needs them.
     pub(crate) fn ask(&mut self, cfg: &BotConfig, request: Request, permission: &Permission) -> Result<()> {
-        let title = permission.tool.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| "Use a tool".into());
+        let named = permission.tool.title.as_deref().filter(|t| !t.is_empty());
+        let title = named.unwrap_or(ToolLabel::UNNAMED).to_owned();
         let held = self.hub.ceilings.access(&cfg.id);
         let (mut data, cut) = crate::agent::bot::approval_card(permission, &title, &cfg.cwd, held);
         if cut {
             crate::analytics::approval_cut(&self.hub, &cfg.backend);
+        }
+        if named.is_none() {
+            data["tool"] = json!(ToolLabel::unnamed());
         }
         data["side"] = true.into();
         let turn = self.hub.store.live_turn(&cfg.id);
@@ -158,8 +164,8 @@ impl Waiting {
             &self.hub,
             cfg,
             None,
-            &format!("{} needs you", cfg.name),
-            &title,
+            Words::Ours(&format!("{} needs you", cfg.name)),
+            if named.is_some() { Words::Theirs(&title) } else { Words::Ours(&title) },
             AlertKind::NeedsInput,
             AlertSource::Card,
             None,

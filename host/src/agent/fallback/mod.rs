@@ -332,6 +332,7 @@ pub fn check(cfg: &BotConfig) -> Result<()> {
 
 /// What the chat calls agent `backend` on `login_profile` (the computer's own login: none): its name, with the login
 /// profile ("Claude Code (Work)").
+// interface-text-ok: the names of an agent and a login
 pub(crate) fn named(store: &Store, backend: &str, login_profile: Option<&str>) -> String {
     let agent = name(backend);
     match crate::agent::login_profiles::name_of(store, backend, login_profile) {
@@ -359,6 +360,7 @@ pub(crate) fn called(store: &Store, chain: &BotConfig, cfg: &BotConfig) -> Strin
 /// What the user calls agent `backend`.
 pub fn name(backend: &str) -> String {
     if backend == "custom" {
+        // interface-text-ok: what an agent of the user's own is called, among the agents' names
         return "Custom command".into();
     }
     if let Some(h) = codync_agent::backends::harness(backend) {

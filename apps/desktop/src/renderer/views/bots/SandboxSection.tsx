@@ -25,7 +25,7 @@ export function SandboxSection({ bot, sandbox }: { bot: Bot; sandbox: BotSandbox
     if (online) store.refreshBotSandbox(bot)
     // Not for each new `bot`, which every answer is.
   }, [store, online, bot.id, bot.backend, bot.mode, bot.loginProfile])
-  const phrase = ({ text, values }: Phrase) => (values ? fill(tr(text), values) : tr(text))
+  const phrase = ({ text, values }: Phrase) => tr(values ? fill(text, values) : text)
   return (
     <CardSection title={<HStack gap={6}>{tr('Sandbox')}<BetaTag /></HStack>} fold="bot.sandbox">
       <VStack gap={10}>

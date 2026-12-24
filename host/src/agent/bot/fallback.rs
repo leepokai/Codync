@@ -36,8 +36,10 @@ const LINE_CARRIED: usize = 8_000;
 /// Chat messages read for a recap or a catch-up.
 const READ: i64 = 120;
 /// What a thread's next agent hears when the one before failed in a turn it began by itself.
+// interface-text-ok: the agent reads it
 const OWN_TURN_NOTE: &str = "The work run in the background ended, and the agent before you stopped while answering it. Check what it left and finish the task; your last message is the report.";
 /// The same in a bot's own chat, whose agent also begins one for a message of another of the user's sessions.
+// interface-text-ok: the agent reads it
 const CHAT_OWN_TURN_NOTE: &str = "The agent before you began a turn by itself, about work it had left in the background or a message from another session, and stopped during it. Check what came of it and tell the user; your last message is the reply. If there is nothing worth telling them, return exactly (pass).";
 
 /// The context window the agent on `login` last reported in `bot`'s own chat, in tokens (`note_agent_window`).
@@ -417,6 +419,7 @@ impl Actor {
             crate::analytics::fallback_reason_missing(&self.hub, from);
         }
         let label = if back { "Switched back" } else { reason.map_or("Can't answer", Reason::switch_label) };
+        // interface-text-ok: only an app from before `agentSwitch` shows it, the others word the switch themselves
         let text = if back {
             format!("Back on {to_name}.")
         } else {
@@ -827,24 +830,24 @@ impl Actor {
         }
     }
 
-    /// How each agent of the chain is: "No agent in this bot's list could answer: Claude Code reached its usage
-    /// limit (resets in 2 h); Codex is rate limited (back in 4 min)."
+    /// How each agent of the chain is, on a line of its own, for the apps translate line by line: "No agent in this
+    /// bot's list could answer:", "Claude Code: Usage limit (resets in 2 hours)", "Codex: Rate limited (back in 4 min)".
     fn chain_note(&self) -> String {
         let now = now_ms();
-        let parts: Vec<String> = (0..fallback::steps(&self.base))
-            .map(|s| {
-                let agent = self.called(&fallback::effective(&self.base, s));
-                match fallback::step_rest(&self.hub.store, &self.base, s, now) {
-                    Some(r) => {
-                        let when = if r.reason == Reason::UsageLimit { "resets" } else { "back" };
-                        let wait = carry::in_words(r.until - now);
-                        format!("{agent} {} ({when} {wait})", r.reason.phrase())
-                    }
-                    None => format!("{agent} couldn't answer"),
-                }
-            })
-            .collect();
-        format!("No agent in this bot's list could answer: {}.", parts.join("; "))
+        let mut lines = vec!["No agent in this bot's list could answer:".to_owned()];
+        lines.extend((0..fallback::steps(&self.base)).map(|s| {
+            let agent = self.called(&fallback::effective(&self.base, s));
+            let Some(rest) = fallback::step_rest(&self.hub.store, &self.base, s, now) else {
+                return format!("{agent}: couldn't answer");
+            };
+            let (reason, when) = (rest.reason.switch_label(), carry::in_words(rest.until - now));
+            if rest.reason == Reason::UsageLimit {
+                format!("{agent}: {reason} (resets {when})")
+            } else {
+                format!("{agent}: {reason} (back {when})")
+            }
+        }));
+        lines.join("\n")
     }
 
     /// A turn that couldn't start: on the next agent if one can take it, otherwise the failure as usual.

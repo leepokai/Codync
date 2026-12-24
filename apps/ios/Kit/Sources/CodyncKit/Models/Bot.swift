@@ -213,7 +213,15 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// unread. A host before dots doesn't say: worked out from `unread` and `waiting` the same way.
     public var dot: NotificationDot?
     public var lastMessage: String?
+    /// The user wrote `lastMessage`: it begins with "You: ". False from an older host.
+    public var lastMine = false
     public var lastAt: Int64
+
+    /// `lastMessage` as a list shows it: the user's own says so in the app's language.
+    public func lastLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String? {
+        guard lastMine, let lastMessage, lastMessage.hasPrefix("You: ") else { return lastMessage }
+        return L10n.fill(tr("You: {text}"), ["text": String(lastMessage.dropFirst("You: ".count))])
+    }
 
     public var isGroup: Bool { kind == "group" }
     public var isConversation: Bool { conversation != nil }
@@ -431,6 +439,7 @@ extension Bot {
         dot = c.contains(.dot) ? (try? c.decodeIfPresent(NotificationDot.self, forKey: .dot)) ?? nil
             : .ofChat(unread: unread, waiting: waiting)
         lastMessage = try c.decodeIfPresent(String.self, forKey: .lastMessage)
+        lastMine = try c.decodeIfPresent(Bool.self, forKey: .lastMine) ?? false
         lastAt = try c.decodeIfPresent(Int64.self, forKey: .lastAt) ?? createdAt
     }
 }

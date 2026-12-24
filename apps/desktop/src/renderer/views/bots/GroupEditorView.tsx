@@ -5,17 +5,17 @@ import { isGroup, type Bot } from '@shared/models'
 import { BotAvatar, GroupAvatar } from '../../components/Avatar'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { Dialog, ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
+import { ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ScrollPage } from '../../components/PageFrame'
 import { useStore } from '../../store/context'
+import { DeleteBotDialog } from './DeleteBotDialog'
 import { errorText } from './drafts'
 import { GroupLimitsSection } from './Limits'
 import { AutoTextArea } from './parts'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
-import { fill } from '@shared/fill'
 
 /**
  * Change a group chat's name, what it's for and who's in it. Bots are added from a
@@ -119,31 +119,14 @@ export function GroupEditorView({ group }: { group: Bot }) {
           ) : null}
         </div>
       </ScrollPage>
-      <DeleteBotDialog bot={confirmDelete} onClose={() => setConfirmDelete(null)} onDeleted={dismiss} />
+      <DeleteBotDialog
+        bot={confirmDelete}
+        onDelete={(group) => {
+          store.delete(group)
+          dismiss()
+        }}
+        onClose={() => setConfirmDelete(null)}
+      />
     </SheetPage>
-  )
-}
-
-/** The one "Delete <bot>?" confirmation (kit `deleteBotConfirmation`). */
-function DeleteBotDialog({ bot, onClose, onDeleted }: { bot: Bot | null; onClose: () => void; onDeleted: () => void }) {
-  const store = useStore()
-  const tr = useTr()
-  return (
-    <Dialog
-      open={bot !== null}
-      title={fill(tr('Delete {name}?'), { name: bot?.name ?? 'bot' })}
-      message={tr(bot && isGroup(bot) ? 'Its bots and their own chats stay.' : 'Files it changed on your computer stay as they are.')}
-      actions={[
-        {
-          title: 'Delete bot and its conversation',
-          destructive: true,
-          action: () => {
-            if (bot) store.delete(bot)
-            onDeleted()
-          },
-        },
-      ]}
-      onClose={onClose}
-    />
   )
 }

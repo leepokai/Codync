@@ -936,7 +936,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::Instructions => "⇧↵ new line · tab next",
         Field::Name => "tab next · ^s save",
     };
-    let hint = match hint.rsplit_once(" · ").filter(|_| app.custom_icons) {
+    let hint = match hint.rsplit_once(" · ").filter(|(_, last)| app.custom_icons && !last.starts_with("or ")) {
         // Just before the last key: the first to go where the line is too long.
         Some((keys, last)) => format!("{keys} · ^o custom icon · {last}"),
         None if app.custom_icons => format!("^o custom icon · {hint}"),
@@ -1113,6 +1113,13 @@ mod tests {
             let own = keys("space on/off").replace(' ', "");
             assert!(lines.iter().any(|line| line.replace(' ', "").contains(&own)), "{language}: {lines:#?}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_icon_key_doesnt_part_what_the_model_field_takes() {
+        set_language("en");
+        let shown = settings(Field::Model, &json!({}), 100).concat();
+        assert!(shown.contains("←→ select · or type its id") && shown.contains("^o custom icon"), "{shown}");
     }
 
     #[tokio::test]

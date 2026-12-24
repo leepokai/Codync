@@ -79,6 +79,7 @@
     "event:bot.bot.kind": "string",
     "event:bot.bot.lastAt": "number",
     "event:bot.bot.lastMessage": "string",
+    "event:bot.bot.lastMine": "bool",
     "event:bot.bot.lead": "bool",
     "event:bot.bot.limits": "object",
     "event:bot.bot.limits.backgroundNearLimit": "object",

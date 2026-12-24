@@ -9,7 +9,7 @@ use super::super::manage::{
 };
 use super::super::md::{truncate, width as w};
 use super::{centered, frame_box, put, put_keys, restyle, rput, theme, u, when, when_future};
-use crate::workflows::{EditMode, Graph, Node, NodeKind, edit_mode, field_str, reading_order, step_ranks};
+use crate::workflows::{EditMode, Graph, Node, NodeKind, STEP_NAMES, edit_mode, field_str, reading_order, step_ranks};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
@@ -332,6 +332,11 @@ fn status_face(status: &str) -> ratatui::style::Style {
     }
 }
 
+/// A run step's title: the computer's own name for it in the terminal's language, someone's own words as they are.
+fn run_step_name(title: &str) -> Cow<'_, str> {
+    if STEP_NAMES.contains(&title) { tr(title) } else { title.into() }
+}
+
 fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::super::manage::WorkflowRun) {
     let t = theme();
     let number = page.run.as_ref().and_then(|r| r["number"].as_i64()).unwrap_or(0);
@@ -366,7 +371,7 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
             break;
         }
         let base = hilite(buf, inner, y, i == page.cursor);
-        let name = tr(step["title"].as_str().unwrap_or(""));
+        let name = run_step_name(step["title"].as_str().unwrap_or(""));
         put(buf, inner.x, y, inner.width.saturating_sub(14), &name, t.text.patch(base));
         let face = status_face(step["status"].as_str().unwrap_or(""));
         rput(buf, inner.right(), y, &tr(status_word(step["status"].as_str().unwrap_or(""))), face.patch(base));
@@ -389,14 +394,15 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
             y += 1;
         }
         if open {
-            let body = step["output"].as_str().or(step["error"].as_str()).unwrap_or("");
+            let output = step["output"].as_str().map(Cow::Borrowed);
+            let body = output.or_else(|| step["error"].as_str().map(tr)).unwrap_or_default();
             if !body.is_empty() && y < inner.bottom().saturating_sub(1) {
                 put(
                     buf,
                     inner.x + 2,
                     y,
                     inner.width.saturating_sub(2),
-                    &truncate(body, usize::from(inner.width.saturating_sub(2))),
+                    &truncate(&body, usize::from(inner.width.saturating_sub(2))),
                     t.secondary.patch(t.panel),
                 );
                 y += 1;
@@ -585,9 +591,22 @@ fn progress(run: &serde_json::Value) -> Option<String> {
 mod tests {
     use super::super::super::app::{Overlay, screen, test_app};
     use super::super::super::l10n::set_language;
-    use super::super::super::manage::WorkflowRun;
+    use super::super::super::manage::{WorkflowDetail, WorkflowRun};
     use super::*;
     use crate::routines::Trigger;
+    use crate::workflows::default_graph;
+
+    /// What a window shows of the page, a wide letter's second cell left out.
+    fn shown(page: WorkflowPage) -> String {
+        let mut app = test_app();
+        app.host_version = "1".into();
+        app.workflows = true;
+        app.open_workflows();
+        let Some(Overlay::Workflows(mut sheet)) = app.overlays.pop() else { panic!("the workflows are open") };
+        sheet.page = page;
+        let area = Rect::new(0, 0, 90, 24);
+        screen(area, |buf| workflows(buf, area, &app, &sheet)).concat().replace(' ', "")
+    }
 
     #[test]
     fn a_schedule_says_when_it_runs_next() {
@@ -600,27 +619,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_step_that_starts_on_a_schedule_is_not_called_manual() {
+        let mut graph = default_graph();
+        graph.nodes[0].fields.insert("trigger".into(), "schedule".into());
+        let detail = WorkflowDetail { graph: Some(graph), ..WorkflowDetail::pending("w".into()) };
+        let shown = shown(WorkflowPage::Detail(Box::new(detail)));
+        assert!(shown.contains("Trigger") && shown.contains("Schedule"), "{shown}");
+        assert!(!shown.contains("Manual"), "{shown}");
+    }
+
+    #[tokio::test]
     async fn a_run_names_its_steps_in_the_terminals_language() {
         set_language("zh-Hant");
-        let mut app = test_app();
-        app.host_version = "1".into();
-        app.workflows = true;
-        app.open_workflows();
-        let Some(Overlay::Workflows(mut sheet)) = app.overlays.pop() else { panic!("the workflows are open") };
         let steps = serde_json::json!([
             {"title": "Schedule", "status": "done"},
+            {"title": "Settings", "status": "done"},
             {"title": "Send the report?", "status": "approval"},
         ]);
-        sheet.page = WorkflowPage::Run(Box::new(WorkflowRun {
+        let shown = shown(WorkflowPage::Run(Box::new(WorkflowRun {
             workflow: "w".into(),
             run: Some(serde_json::json!({"number": 1, "status": "approval", "steps": steps})),
             cursor: 0,
             output: false,
-        }));
-        let area = Rect::new(0, 0, 90, 24);
-        // A wide letter takes two cells, the second a space.
-        let text = screen(area, |buf| workflows(buf, area, &app, &sheet)).concat().replace(' ', "");
-        assert!(text.contains("日程"), "{text}");
-        assert!(text.contains("Sendthereport?"), "the user's own words stay as written: {text}");
+        })));
+        assert!(shown.contains("日程"), "{shown}");
+        let own = shown.contains("Settings") && shown.contains("Sendthereport?");
+        assert!(own, "someone's own words stay as written, also where a phrase says the same: {shown}");
     }
 }

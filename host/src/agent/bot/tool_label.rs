@@ -52,6 +52,22 @@ pub struct ToolLabel {
     pub site: Option<String>,
 }
 
+impl ToolLabel {
+    /// What a request is called when its agent gives it no title.
+    pub const UNNAMED: &str = "Use a tool";
+
+    /// [`Self::UNNAMED`] as a label, for every app to say it in its language.
+    pub fn unnamed() -> Self {
+        Self {
+            server: String::new(),
+            name: String::new(),
+            title: Self::UNNAMED.into(),
+            icon: ToolIcon::Mcp,
+            site: None,
+        }
+    }
+}
+
 /// Why a call is shown by its tool's own name rather than a sentence of Codync's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fallback {

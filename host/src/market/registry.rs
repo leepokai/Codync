@@ -213,7 +213,8 @@ async fn later_page(search: &str, cursor: &str) -> Result<Page> {
 
 pub async fn connector_info(store: &crate::store::Store, name: &str) -> Result<Value> {
     let server = registry_server(name).await?;
-    listing(&server, &connectors(store)?).ok_or_else(|| anyhow!("No supported installation option"))
+    listing(&server, &connectors(store)?)
+        .ok_or_else(|| anyhow!("Codync can't install this connector: it has no supported way to run."))
 }
 
 #[cfg(test)]

@@ -160,10 +160,12 @@ pub(super) fn usage_chooser(buf: &mut Buffer, area: Rect, app: &App, row: usize)
 /// One limit: its label, a bar with the percent and when it resets; or its note.
 fn window(buf: &mut Buffer, inner: Rect, y: u16, win: &Value) {
     let t = theme();
-    let label = truncate(&tr(win["label"].as_str().unwrap_or_default()), 18);
+    // "Weekly · Opus": the week is a phrase, the model a name.
+    let label = win["label"].as_str().unwrap_or_default().split(" · ").map(tr).collect::<Vec<_>>().join(" · ");
+    let label = truncate(&label, 18);
     put(buf, inner.x + 2, y, 18, &label, t.secondary.patch(t.panel));
     if let Some(text) = win["text"].as_str().filter(|text| !text.is_empty()) {
-        put(buf, inner.x + 21, y, inner.width.saturating_sub(23), &truncate(text, 40), t.text.patch(t.panel));
+        put(buf, inner.x + 21, y, inner.width.saturating_sub(23), &truncate(&tr(text), 40), t.text.patch(t.panel));
         return;
     }
     let pct = win["percent"].as_f64().unwrap_or(0.0).clamp(0.0, 100.0);
@@ -258,6 +260,25 @@ mod tests {
         assert!(at("Default login profile") < at("10% used") && at("10% used") < at("Work"), "{text}");
         assert!(at("Work") < at("90% used") && at("90% used") < at("Side") && at("Side") < at("No reading yet"));
         assert!(!text.contains("Out of date"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn a_models_week_and_what_is_left_of_a_balance_are_in_the_terminals_language() {
+        crate::tui::l10n::set_language("zh-Hant");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new("http://127.0.0.1:1", None), tx, String::new());
+        app.usage = json!({"providers": [{"id": "claude", "name": "Claude", "windows": [
+            {"label": "Weekly · Opus", "percent": 10},
+            {"label": "Individual credits", "percent": 0, "text": "$4.20 remaining"},
+        ]}]});
+        let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        super::usage(&mut buf, area, &app, 0);
+        // A wide letter takes two cells, the second a space.
+        let text: String = buf.content().iter().map(ratatui::buffer::Cell::symbol).collect::<String>().replace(' ', "");
+        for said in ["每週·Opus", "個人額度", "剩餘$4.20"] {
+            assert!(text.contains(said), "{said} in {text}");
+        }
     }
 
     #[tokio::test]

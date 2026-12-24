@@ -264,7 +264,8 @@ fn default_login(agent: &Value) -> bool {
 pub async fn add(store: &Store, backend: &str, kind: Kind) -> Result<Value> {
     let agent = agent_id(backend).to_owned();
     if kind == Kind::Account && accounts_of(backend).is_none() {
-        let why = format!("{backend} keeps one sign-in: add an API key instead");
+        let name = crate::agent::fallback::name(backend);
+        let why = format!("{name} keeps one sign-in. Add an API key instead.");
         return Err(Refused::error("unsupported", why));
     }
     let profile = change(store, |profiles| {

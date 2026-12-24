@@ -121,7 +121,7 @@ async fn output(dir: &Path, args: &[&str], stoppable: bool) -> Result<String> {
 }
 
 async fn raw(dir: &Path, args: &[&str], stoppable: bool) -> Result<String> {
-    let git = program().await.ok_or_else(|| anyhow!("git isn't installed"))?;
+    let git = program().await.ok_or_else(|| anyhow!("Git isn't installed on this computer"))?;
     let out = command(&git, dir).kill_on_drop(stoppable).args(args).output().await.context("starting git")?;
     if !out.status.success() {
         return Err(Failed {

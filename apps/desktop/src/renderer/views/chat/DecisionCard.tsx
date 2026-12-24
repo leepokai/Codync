@@ -5,8 +5,9 @@ import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { trNow } from '../../lib/tr-now.ts'
+import { useTr } from '../../lib/use-language'
 import { ThreadLine } from './PermissionCard'
+import { decisionChoice, decisionQuestion } from './requests'
 import './permission-card.css'
 
 /** The card a bot's `request_decision` puts in the chat: its question, a numbered row per option (the suggested one
@@ -24,6 +25,7 @@ export function DecisionCard({ entry, answering, respond, reply, sendNow }: {
   reply: (text: string) => void
   sendNow: () => void
 }) {
+  const tr = useTr()
   const d = entry.data
   const status = d.status as DecisionStatus | undefined
   const question = useRef<HTMLElement>(null)
@@ -31,7 +33,7 @@ export function DecisionCard({ entry, answering, respond, reply, sendNow }: {
   const clamped = useClamped(question, expanded)
   const pending = status === 'pending'
   const choices = d.choices ?? []
-  const chosen = d.selected ?? null
+  const chosen = d.selected ? decisionChoice(d, d.selected, tr) : null
   const suggested = d.recommended ?? null
   return (
     // The task's row on the bot's Details finds its card by this.
@@ -40,7 +42,7 @@ export function DecisionCard({ entry, answering, respond, reply, sendNow }: {
         <HStack gap={8} align="flex-start">
           <div className="decision-card-question-box" style={{ maxHeight: height ?? undefined }} onTransitionEnd={settle}>
             <Text ref={question} as="div" size="headline" weight="semibold" tone="text" lines={expanded ? undefined : 4} className="selectable permission-card-title decision-card-question">
-              {d.question ?? ''}
+              {decisionQuestion(d, tr)}
             </Text>
           </div>
           {expanded || clamped ? (
@@ -58,8 +60,8 @@ export function DecisionCard({ entry, answering, respond, reply, sendNow }: {
                 onClick={() => respond(choice)}
               >
                 <OptionBadge>{answering === choice ? <Spinner size={12} /> : i + 1}</OptionBadge>
-                <Text size="body" weight={suggested === i ? 'semibold' : 'regular'} tone="text" className="decision-option-label">{choice}</Text>
-                {suggested === i ? <Text size="caption" tone="tertiary">{trNow('Suggested')}</Text> : null}
+                <Text size="body" weight={suggested === i ? 'semibold' : 'regular'} tone="text" className="decision-option-label">{decisionChoice(d, choice, tr)}</Text>
+                {suggested === i ? <Text size="caption" tone="tertiary">{tr('Suggested')}</Text> : null}
               </Action>
             ))}
             {/* A plan's start card is answered in words by the plan thread's own message box. */}
@@ -72,11 +74,11 @@ export function DecisionCard({ entry, answering, respond, reply, sendNow }: {
                 <Icon name={status === 'answered' ? 'checkmark' : 'clock'} size={10} color="var(--secondary)" />
                 <Text as="div" size="caption" weight="medium" tone="secondary" className="decision-outcome">
                   {status === 'answered' && chosen
-                    ? (d.forUser ? `${chosen} · ${trNow('Answered for you')}` : chosen)
-                    : d.askedAgain ? trNow('Asked again below') : trNow('No answer — the bot moved on')}
+                    ? (d.forUser ? `${chosen} · ${tr('Answered for you')}` : chosen)
+                    : d.askedAgain ? tr('Asked again below') : tr('No answer — the bot moved on')}
                 </Text>
               </HStack>
-              {d.answerWaits ? <Text as="div" size="caption" tone="tertiary">{trNow('The bot reads it once this turn ends')}</Text> : null}
+              {d.answerWaits ? <Text as="div" size="caption" tone="tertiary">{tr('The bot reads it once this turn ends')}</Text> : null}
             </VStack>
             {d.answerWaits ? <IconButton title="Send now" icon="arrow.turn.down.right" disabled={answering !== null} onClick={sendNow} /> : null}
           </HStack>
@@ -99,13 +101,14 @@ export function OptionBadge({ children }: { children: React.ReactNode }) {
 /** The last row: the user's own answer, sent with Return or the send button. A pencil marks it, not a number: a typed
  *  number only ever picks an option. */
 function OwnAnswer({ disabled, reply }: { disabled: boolean; reply: (text: string) => void }) {
+  const tr = useTr()
   const [text, setText] = useState('')
   const send = () => {
     if (!text.trim() || disabled) return
     reply(text.trim())
     setText('')
   }
-  const prompt = trNow('Something else')
+  const prompt = tr('Something else')
   return (
     <div className={disabled ? 'decision-option decision-own dimmed' : 'decision-option decision-own'}>
       <OptionBadge><Icon name="pencil" size={11} /></OptionBadge>

@@ -123,7 +123,7 @@ struct AgentModelPicker: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Palette.text)
                 if let restLine { Text(restLine).font(.caption).foregroundStyle(Palette.secondary) }
-                if let installHint { Text(installHint).font(.caption).foregroundStyle(Palette.warning) }
+                if let installHint { Text(L10n.tr(installHint)).font(.caption).foregroundStyle(Palette.warning) }
                 if backend == "custom", let command {
                     TextField(L10n.tr("ACP command, e.g. my-agent --acp"), text: Binding(get: { command.wrappedValue ?? "" }, set: { command.wrappedValue = $0.isEmpty ? nil : $0 }))
                         .plainTextInput().fieldBox()

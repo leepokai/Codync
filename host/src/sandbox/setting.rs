@@ -88,7 +88,7 @@ impl Sandbox {
     /// not keep the user from taking out another.
     pub(crate) fn checked(mut self, kept: &[String]) -> Result<Self> {
         if self.writable.len() > MAX_FOLDERS {
-            bail!("a bot's sandbox takes {MAX_FOLDERS} folders at most");
+            bail!("A bot's sandbox takes {MAX_FOLDERS} folders at most.");
         }
         let guarded = LazyCell::new(Guarded::here);
         let mut folders = Vec::with_capacity(self.writable.len());
@@ -117,7 +117,7 @@ impl Sandbox {
     /// added doesn't keep a domain from being taken off.
     fn network_checked(mut self) -> Result<Self> {
         if self.domains.len() > MAX_DOMAINS {
-            bail!("a bot's sandbox takes {MAX_DOMAINS} domains at most");
+            bail!("A bot's sandbox takes {MAX_DOMAINS} domains at most.");
         }
         let mut domains = Vec::with_capacity(self.domains.len());
         for domain in &self.domains {
@@ -130,11 +130,11 @@ impl Sandbox {
         self.local_ports.sort_unstable();
         self.local_ports.dedup();
         if self.local_ports.len() > MAX_PORTS {
-            bail!("a bot's sandbox takes {MAX_PORTS} local ports at most");
+            bail!("A bot's sandbox takes {MAX_PORTS} local ports at most.");
         }
         // Linux's sandbox can't listen on a lower one in the agent's place.
         if let Some(port) = self.local_ports.iter().find(|port| **port < 1024) {
-            bail!("local ports start at 1024, so {port} can't be added");
+            bail!("Local ports start at 1024, so {port} can't be added.");
         }
         Ok(self)
     }
@@ -616,24 +616,24 @@ impl Guarded {
     pub(crate) fn check(&self, folder: &Path) -> Result<PathBuf> {
         let named = folder.display();
         if !folder.is_absolute() || folder.components().any(|part| part == Component::ParentDir) {
-            bail!("{named} must be a full path without ..");
+            bail!("{named} must be a full path without “..”.");
         }
         let Some(real) = folder.canonicalize().ok().filter(|real| real.is_dir()) else {
-            bail!("{named} isn't a folder on this computer");
+            bail!("{named} isn't a folder on this computer.");
         };
         if real.parent().is_none() {
-            bail!("{named} is a whole disk: pick a folder in it");
+            bail!("{named} is a whole disk: pick a folder in it.");
         }
         if self.home.starts_with(&real) {
-            bail!("{named} holds your whole home folder: pick a folder in it");
+            bail!("{named} holds your whole home folder: pick a folder in it.");
         }
         // Resolved too: a canonical Windows path starts with `\\?\`, which the plain one never matches.
         let system = |system: &&str| real.starts_with(system) || real.starts_with(super::canonical(Path::new(system)));
         if SYSTEM.iter().any(system) {
-            bail!("{named} is a system folder");
+            bail!("{named} is a system folder.");
         }
         if self.private.iter().any(|private| real.starts_with(private) || private.starts_with(&real)) {
-            bail!("{named} holds Codync's, an agent's or sign-in files, which the sandbox protects");
+            bail!("{named} holds Codync's, an agent's or sign-in files, which the sandbox protects.");
         }
         Ok(real)
     }

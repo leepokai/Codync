@@ -112,6 +112,7 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
 
 /// Asks for a script step again whose `reply` didn't match its `schema`, and `why`. It says all of it, whoever answers:
 /// the agent that gave that reply may have run out since, and the next one in the bot's list never saw the step.
+// interface-text-ok: the agent reads it
 fn ask_again(step: &str, reply: &str, why: &str, schema: &str) -> String {
     let short: String = reply.chars().take(MAX_REPLY_AGAIN).collect();
     let cut = if short.len() < reply.len() { "\n[…]" } else { "" };
@@ -122,6 +123,7 @@ fn ask_again(step: &str, reply: &str, why: &str, schema: &str) -> String {
 
 /// A step prompt names another bot when this workflow belongs to one, and treats the trigger
 /// text as data. The saved task stays the instruction.
+// interface-text-ok: the agent reads it
 fn frame_prompt(
     hub: &Hub,
     owner: &str,

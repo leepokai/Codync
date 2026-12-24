@@ -87,7 +87,7 @@ export function UsageView({ model }: { model: IslandModel }) {
             <div key={w.id} className="island-usage-row">
               <span className="island-usage-title">{tr(windowTitle(w))}</span>
               {w.text ? (
-                <span className="island-usage-note">{w.text}</span>
+                <span className="island-usage-note">{tr(w.text)}</span>
               ) : (
                 <>
                   <UsageBar percent={w.percent} tint={providerTintCSS(provider.id)} />

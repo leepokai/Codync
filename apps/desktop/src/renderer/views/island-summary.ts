@@ -8,7 +8,7 @@ import type { AppModel, RosterItem } from '../store/app-model'
 import type { BotStore } from '../store/bot-store'
 import { botDetail } from './tray-summary'
 import { permissionHeadline, sortedOptions } from './chat/PermissionCard'
-import { networkTitle, permissionOptionLabel, saysMore } from './chat/requests'
+import { decisionChoice, decisionQuestion, networkTitle, permissionOptionLabel, saysMore } from './chat/requests'
 import { toolTitle } from './chat/tool-labels'
 import { trNow } from '../lib/tr-now.ts'
 
@@ -90,10 +90,10 @@ function pendingCards({ ref, bot, store }: RosterItem): IslandPermission[] {
         entryId: e.id,
         bot: { customIcon: author.customIcon, name: author.name, shape: author.avatarShape, color: author.avatarColor, backend: store.backendName(author.backend) },
         headline: e.data.decision ? trNow('Asks you to choose') : permissionHeadline(e.data.toolKind),
-        title: e.data.decision ? (e.data.question ?? '') : (networkTitle(e.data, trNow) ?? toolTitle(e.data, trNow) ?? e.data.title ?? ''),
+        title: e.data.decision ? decisionQuestion(e.data, trNow) : (networkTitle(e.data, trNow) ?? toolTitle(e.data, trNow) ?? e.data.title ?? ''),
         more: e.kind === 'permission' && saysMore(e.data),
         options: e.data.decision
-          ? (e.data.choices ?? []).map((c) => ({ id: c, label: c, kind: 'choice' }))
+          ? (e.data.choices ?? []).map((c) => ({ id: c, label: decisionChoice(e.data, c, trNow), kind: 'choice' }))
           : sortedOptions(e.data.options ?? []).map((o) => ({ id: o.optionId, label: permissionOptionLabel(o, trNow), kind: o.kind })),
         answering: store.answering.get(e.id) ?? null,
       }

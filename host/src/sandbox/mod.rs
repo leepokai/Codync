@@ -271,19 +271,18 @@ const NAMED: usize = 5;
 fn notices(restored: &codync_sandbox::Restored, home: Option<&Path>, ran: Ran) -> Vec<serde_json::Value> {
     use crate::agent::bot::NoticeStyle;
     let back = (!restored.put_back.is_empty()).then(|| {
-        let files = if restored.put_back.len() == 1 { "a settings file" } else { "settings files" };
+        let files = named(&restored.put_back, home);
         let text = format!(
-            "The sandbox put back {files} the agent changed, which runs outside the sandbox later: {}. A change you \
-             or another agent made to them while it ran was undone too.",
-            named(&restored.put_back, home)
+            "The agent changed settings that run outside the sandbox later, so the sandbox put them back: {files}. \
+             What you or another agent changed there while it ran was undone too."
         );
         (text, NoticeStyle::Info)
     });
     let failed = (!restored.failed.is_empty()).then(|| {
+        let files = named(&restored.failed, home);
         let text = format!(
-            "The sandbox couldn't put back what the agent changed in {}, which runs outside the sandbox later. Check \
-             them before the agent or another program reads them.",
-            named(&restored.failed, home)
+            "The agent changed settings that run outside the sandbox later, and the sandbox couldn't put them back: \
+             {files}. Check them before the agent or another program reads them."
         );
         (text, NoticeStyle::Error)
     });
@@ -307,7 +306,7 @@ fn named(paths: &[PathBuf], home: Option<&Path>) -> String {
     };
     let mut names: Vec<String> = paths.iter().take(NAMED).map(name).collect();
     if paths.len() > NAMED {
-        names.push(format!("{} more", paths.len() - NAMED));
+        names.push(format!("+{}", paths.len() - NAMED));
     }
     names.join(", ")
 }
@@ -485,6 +484,7 @@ pub(crate) fn support_wire() -> serde_json::Value {
 
 fn probe_support() -> Support {
     if cfg!(test) || std::env::var_os(SWITCH).is_some_and(|v| v == "off") {
+        // interface-text-ok: a switch only tests turn
         return Support::Unsupported(format!("turned off on this host ({SWITCH}=off)"));
     }
     // Without a signed-in desktop (a service, SSH) agents' Node or PowerShell can't start in the container: no plan mode
@@ -946,13 +946,13 @@ mod tests {
         let one = codync_sandbox::Restored { put_back: vec![home.join(".claude/settings.json")], failed: vec![] };
         let [notice] = &notices(&one, Some(home), Ran::Thread)[..] else { panic!("one notice") };
         let text = notice["text"].as_str().unwrap();
-        assert!(text.starts_with("The sandbox put back a settings file"), "{text}");
-        assert!(text.contains("~/.claude/settings.json") && text.contains("undone too"), "{text}");
+        assert!(text.contains("so the sandbox put them back: ~/.claude/settings.json. "), "{text}");
+        assert!(text.ends_with("undone too."), "{text}");
         assert_eq!(notice["style"], "info");
         assert!(notice.get("side").is_none(), "a thread's notice is in its session");
         let many: Vec<_> = (0..7).map(|i| PathBuf::from(format!("/etc/x{i}"))).collect();
         let text = named(&many, Some(home));
-        assert!(text.ends_with("/etc/x4, 2 more") && !text.contains("/etc/x5"), "{text}");
+        assert!(text.ends_with("/etc/x4, +2") && !text.contains("/etc/x5"), "{text}");
     }
 
     #[test]
@@ -965,7 +965,7 @@ mod tests {
         let [back, failed] = &notices(&restored, Some(home), Ran::Side)[..] else { panic!("two notices") };
         assert!(!back["text"].as_str().unwrap().contains("config.toml"), "{back}");
         let text = failed["text"].as_str().unwrap();
-        assert!(text.starts_with("The sandbox couldn't put back") && text.contains("~/.codex/config.toml"), "{text}");
+        assert!(text.contains("the sandbox couldn't put them back: ~/.codex/config.toml. "), "{text}");
         assert_eq!(failed["style"], "error");
         assert!(back["side"] == true && failed["side"] == true, "a side question's notices stay out of sessions");
     }

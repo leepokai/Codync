@@ -89,8 +89,8 @@ public final class CallActivity {
     func heard(_ cue: CallCue) {
         switch cue.kind {
         case .progress:
-            progress = cue.text
-            show(activity: cue.text)
+            progress = cue.activity ?? cue.text
+            show(activity: progress)
         case .reply: progress = nil
         case .notice: break
         }

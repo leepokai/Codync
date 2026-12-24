@@ -1,5 +1,5 @@
 ---
-description: Read before you add or change a text people see, or a language, in any client.
+description: Read before you add or change a text people see (in any client, or what the host says to them), or a language.
 ---
 
 # Interface languages
@@ -27,6 +27,7 @@ is not translated.
 ## Contents
 
 - [Writing a text](#writing-a-text)
+- [What the computer says](#what-the-computer-says)
 - [What is checked](#what-is-checked)
 - [Limits](#limits)
 - [Filling in](#filling-in)
@@ -59,6 +60,29 @@ A new one goes in all ten catalogs in the same change. Then give it to the clien
   (`translateStrings` in `apps/android/app/build.gradle.kts`): never add a `values-<language>` folder. These texts follow
   the phone's language, not the one chosen in the app.
 
+## What the computer says
+
+The host never translates: it writes English, and each client looks a text up as it shows it. So what the host says to a
+person is a phrase of the catalogs too, written so that it is found:
+
+- **Filled in**: `format!("Couldn't start {name}.")` is found by `Couldn't start {name}.`, so a phrase has words of its own
+  around each place, and two places never touch. What fills a place [the app owns](#filling-in) is looked up the same way,
+  two deep: a reason in its sentence, a setup hint in that reason.
+- **Line by line**: each of the first 40 lines of a text is looked up by itself, so a line is a phrase (`Name: {name}`, then
+  `Model: {model}`), never every combination of them. A phrase of several lines (`Instructions:\n{text}`) takes all that is
+  left as it is: a bot's or a person's words come last, under one.
+- **Item by item**: a list in a place the app owns, when every item is a phrase and `, ` or `; ` parts them
+  (`Updated {bot}: Name, Model`).
+- **Whose words**: a bot's or a person's are shown as they wrote them and never given to the translator, for a message “The user
+  wants to use pnpm” fits `{name} wants to use {other}`. So the host says which words are its own. An alert's `ours` names
+  its title, its body or both (`Words::Ours` in `host/src/remote/push.rs`). A choice card with `ours` has the host's
+  choices, and its question up to the first blank line; a message in the user's place with `ours`, its text.
+  An approval card of the host's own is labeled by `Kind::tool` (`host/src/actions/exec.rs`), and every client then
+  translates its title and details.
+- **An error a person can meet is a sentence**, with a capital letter, its period and what to do. One that only whoever works
+  on the code meets starts in lower case, has no period and stays English. `.context("…")` on a failure is shown as
+  `context: cause`: a person's sentence goes in `map_err`.
+
 ## What is checked
 
 - **The catalogs**, by the desktop's unit test `apps/desktop/src/renderer/lib/catalogs.test.ts`: every one has the same keys,
@@ -66,8 +90,8 @@ A new one goes in all ten catalogs in the same change. Then give it to the clien
   a translation keeps no English words; a Russian, Japanese, Korean or Chinese one in Latin letters alone was left in English
   (or put in the wrong file), so it is translated, or listed in the test as a name; and one that quotes a control
   (`“Reach from anywhere”`) calls it what the app shows on it in that language.
-- **The apps' texts**, by one rule in two places: `interface-text` in `tools/repo-lint.mjs` for the iPhone, Android and the
-  terminal (`tools/interface-text.mjs`, on every commit and in CI) and the ESLint rule `interface/text` for the desktop
+- **The texts**, by one rule in two places: `interface-text` in `tools/repo-lint.mjs` for the iPhone, Android, the terminal
+  and the host (`tools/interface-text.mjs`, on every commit and in CI) and the ESLint rule `interface/text` for the desktop
   (`apps/desktop/tools/interface-text.mjs`, which asks TypeScript what a name stands for). Their tests stand beside them
   (`tools/interface-text-test.mjs`, `apps/desktop/tools/interface-text.test.mjs`). The rule fails on
   1. a text that reaches the screen, a screen reader, a notification, a shortcut or a system menu without the translator;
@@ -75,20 +99,29 @@ A new one goes in all ten catalogs in the same change. Then give it to the clien
      finding stands on the line that writes it and names the one that shows it;
   2. a text given to the translator that no catalog has, looked up whole, with what fills it in (`tr("Default" + " ✓")`);
   3. a sentence that is in no catalog, wherever it is written, except in a call to a logger; in the terminal, any text of
-     words, with a period or not, each act of a line of keys, and such a line given to `tr` instead of `keys`;
-  4. a value named `error` or `failure` (or `…Error`, `…Failure`) shown without the translator;
-  5. in Android's package, a label or a string that isn't a phrase.
+     words, with a period or not, each act of a line of keys, and such a line given to `tr` instead of `keys`; in the host,
+     also an error that starts with a capital letter, what its own alerts, notices and failed steps say, and a line of its own
+     below someone's words;
+  4. what went wrong or what the computer says shown without the translator, told by its name: `error`, `failure`, `reason`,
+     `warning`, `gaps` (or `…Error`, `loadFailure`), `…Issue`, `…Unavailable`, `activity`, `setup`, `installHint`. Filled into
+     a sentence, it is looked up with it: `tr(fill('Not held on {computer}: {reason}', …))`, not `fill(tr(…), …)`;
+  5. the computer's own word for something, read off what it sent and shown as it is: `status`, `state`, `kind`, `phase`,
+     `role` (`run.status` is `approval`; its phrase is `Needs you`);
+  6. in Android's package, a label or a string that isn't a phrase.
 - **Texts outside the apps' own screens**, by a test each: `PackageTextTest` reads what Android takes from the package on phones set to
   other languages (an instrumented test, so [CI's Android e2e](test-stack/phones-in-ci.md) runs it), and `RoundWidgetWordsTests` draws the
   iPhone's round Lock Screen widget in every language and fails when a word leaves its circle.
 
-A text that must stay as it is (each language's own name in the language menu, sample data) says why: `// interface-text-ok: <reason>` on
-its line or the line above on the phones and in the terminal, `// eslint-disable-next-line interface/text -- <reason>` on the desktop. Names of
-products and agents, addresses, paths and commands need none; a new product's name is added to `NAMES` in `tools/phrases.mjs`.
+A text that must stay as it is (each language's own name in the language menu, sample data, what only an agent reads) says
+why: `// interface-text-ok: <reason>` on its line or the line above on the phones, in the terminal and in the host, where one
+above a function, a list, a `match` arm or a statement holds for all in it, and
+`// eslint-disable-next-line interface/text -- <reason>` on the desktop. Names of products and agents, addresses, paths and
+commands need none; a new product's name is added to `NAMES` in `tools/phrases.mjs`. A host file whose every text is for
+agents, or printed by a terminal command, is on the `except` list in `tools/interface-text.mjs`.
 
-It can't see what the computer says (the host writes English, and a client translates it when the catalogs have it), a word
-without a period that goes through a callback or an object without a type, and a value whose name says it holds
-someone's name. So look at a new screen once in another language too: the iPhone takes it as a launch argument
+It can't see a word without a period that goes through a callback or an object without a type, and a value whose name says it
+holds someone's name; nor in the host what `.context(…)` adds, and a piece that goes into another text without a word of its
+own around it. So look at a new screen once in another language too: the iPhone takes it as a launch argument
 (`-appLanguage zh-Hant`), a debug build of the Android app as the launch intent's extra `appLanguage`, the desktop in
 Settings, the terminal from its palette (`^k`, *App language…*).
 
@@ -105,16 +138,11 @@ Settings, the terminal from its palette (`^k`, *App language…*).
   (`INFOPLIST_KEY_NS…UsageDescription` in `apps/project.yml`, `extendInfo` in `apps/desktop/electron-builder.yml`) and, on the iPhone,
   the actions in Shortcuts (`BotShortcuts.swift`) and the options under Edit Widget (`CodyncWidgets.swift`). The catalogs have nearly
   all of the iPhone's phrases, but iOS doesn't look there.
-- **What the computer says** (its notices, cards and errors) is in English where the catalogs don't have it.
-- **Someone's own words are translated where they are given to the translator** and are a phrase, or fit one with places: a message
-  “The user wants to use pnpm” fits `{name} wants to use {other}`. Four known places do that: a quoted message (`ChatRows.swift`) and what
-  dreaming added or archived (`MemoryView.swift`) on the iPhone, a workflow step's line on Android, such as the name of a bot called
-  Reviewer (`WorkflowDetailView.kt`), and an idle bot's last message in the desktop's tray menu (`tray.ts`).
+- **What the computer says** is in English where it isn't Codync's: what an agent, a command or a server answered, and what a
+  failed update of the host tells. So is an error only whoever works on the code meets, a schedule no phrase fits, and the page a
+  browser shows after a sign-in.
 - **The iPhone's round Lock Screen widget** gives a long word a second line or smaller letters (`RoundWidgetCount`), since iOS cuts the
-  widget to a circle. With one bot waiting it still says the plural *Need you*, while the rectangular one uses the singular
-  (`AccessoryWidgetCard.swift`). It hasn't been looked at on a real Lock Screen.
-- **A choice card on the desktop** (`DecisionCard.tsx`) uses `trNow`, so after a language switch it keeps the old words until the chat
-  draws it again.
+  widget to a circle. It hasn't been looked at on a real Lock Screen.
 
 ## Filling in
 

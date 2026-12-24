@@ -120,7 +120,7 @@ function SchedulePreview({ preview, error }: { preview: RoutineSchedulePreview |
               {tr('Next {when}').replaceAll('{when}', () => new Date(nextRunAt).toLocaleString(dateLocale, { dateStyle: 'medium', timeStyle: 'short' }))}
             </Text>
           ) : null}
-          {preview.warning ? <Text size="callout" tone="secondary">{preview.warning}</Text> : null}
+          {preview.warning ? <Text size="callout" tone="secondary">{tr(preview.warning)}</Text> : null}
         </>
       ) : null}
     </VStack>

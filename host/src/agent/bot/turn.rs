@@ -11,7 +11,7 @@ use crate::chat::team::{Hold, conversation};
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
 use crate::prompt::{Element, NoteKind, PatchKind, Tag, note};
-use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{self, Incoming, StopReason};
@@ -20,6 +20,7 @@ use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
 
 /// Leads a `<bot_profile>` sent again after a compaction, so the agent drops an older copy it may still hold.
+// interface-text-ok: the agent reads it
 const PROFILE_AGAIN: &str = "Your context was summarized. This is your profile and memory again; it replaces any earlier bot profile in this conversation.";
 
 impl Actor {
@@ -675,7 +676,7 @@ impl Actor {
                 let tail = self.exit_tail.take().filter(|t| !t.is_empty());
                 if !self.invite_folder_trust(e) && (asked || !self.invite_sign_in(e)) {
                     let detail = tail.map(|t| format!("\n\n{}", acp::truncate(&t, 1200))).unwrap_or_default();
-                    self.failure_notice(e, &format!("The agent failed: {e}{detail}"), "error");
+                    self.failure_notice(e, &(format!("The agent failed: {e}") + &detail), "error");
                 }
             }
             // Stopped by Send now: the message going out next is what the user sees, not a line drawn under it (a
@@ -814,6 +815,7 @@ impl Actor {
                 analytics::alert_skipped(&self.hub, kind, AlertSkip::Compaction);
                 return waits;
             }
+            let ours = final_text.is_none();
             let body = final_text.unwrap_or_else(|| match (kind, reacted) {
                 (AlertKind::Done, Reacted::With(emoji)) => format!("Reacted {emoji} to your message"),
                 (AlertKind::Done, _) => "Finished.".into(),
@@ -825,16 +827,17 @@ impl Actor {
                     _ => self.card_waits(started_at),
                 })
                 .flatten();
-            let (kind, source, body) = match waiting {
+            let (kind, source, body, ours) = match waiting {
                 Some(WaitingCard::Alerted) => {
                     analytics::alert_skipped(&self.hub, kind, AlertSkip::CardWaits);
                     return waits;
                 }
                 // A login, app or key request sends no alert of its own: this one says the user is needed.
-                Some(WaitingCard::Silent(asks)) => (AlertKind::NeedsInput, AlertSource::Card, asks),
-                None => (kind, alert_source(host_turn), body),
+                Some(WaitingCard::Silent(asks)) => (AlertKind::NeedsInput, AlertSource::Card, asks, true),
+                None => (kind, alert_source(host_turn), body, ours),
             };
-            push::notify(&self.hub, &self.cfg, None, &self.cfg.name, &body, kind, source, None);
+            let body = if ours { Words::Ours(&body) } else { Words::Theirs(&body) };
+            push::notify(&self.hub, &self.cfg, None, Words::Theirs(&self.cfg.name), body, kind, source, None);
         }
         waits
     }

@@ -251,5 +251,5 @@ async fn a_stored_cron_croner_5_rejects_is_paused_at_host_start_with_a_notice() 
     let notices = hub.store.entries_since(0, 100).unwrap();
     let notice = notices.iter().find(|e| e.kind == "notice" && e.data["routineId"] == "routine").expect("a notice");
     assert_eq!(notice.bot_id, "bot");
-    assert_eq!(notice.data["text"], format!("Paused routine: Check · {UNREADABLE_SCHEDULE}"));
+    assert_eq!(notice.data["text"], format!("Paused routine: Check\n{UNREADABLE_SCHEDULE}"));
 }

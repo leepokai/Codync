@@ -160,8 +160,8 @@ struct MemoryCard: View {
                 Text("\(Date(milliseconds: run.at).formatted(.relative(presentation: .named)))\(run.undone ? L10n.tr(" · undone") : "")")
                     .fontWeight(.semibold)
                 let limit = lines(run.id)
-                ForEach(run.added, id: \.id) { Text(L10n.tr("+ \($0.text)")).foregroundStyle(Palette.added).lineLimit(limit) }
-                ForEach(run.archived, id: \.id) { Text(L10n.tr("− \($0.text)")).foregroundStyle(Palette.removed).lineLimit(limit) }
+                ForEach(run.added, id: \.id) { Text(verbatim: "+ \($0.text)").foregroundStyle(Palette.added).lineLimit(limit) }
+                ForEach(run.archived, id: \.id) { Text(verbatim: "− \($0.text)").foregroundStyle(Palette.removed).lineLimit(limit) }
                 ForEach(run.files ?? [], id: \.version) { Label(L10n.fill(L10n.tr("Added to {name}"), ["name": $0.name]), systemImage: "doc.text").foregroundStyle(Palette.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

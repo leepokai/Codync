@@ -188,16 +188,24 @@ public enum L10n {
         var token: String?
     }
 
+    /// A phrase with slots.
+    private struct Template {
+        let key: String
+        let pieces: [Piece]
+        /// How much text it has of its own.
+        let literal: Int
+        /// Whether that text has several lines.
+        let several: Bool
+    }
+
     /// Phrase keys that already contain `{token}` slots, longest fixed text first.
-    private static let templates: [(key: String, pieces: [Piece])] = {
-        hans.compactMap { key, _ -> (Int, String, [Piece])? in
+    private static let templates: [Template] = {
+        hans.keys.compactMap { key -> Template? in
             guard let pieces = parseTemplate(key) else { return nil }
             let literal = pieces.reduce(0) { $0 + ($1.literal?.count ?? 0) }
-            guard literal >= 6 else { return nil }
-            return (literal, key, pieces)
+            return literal < 6 ? nil : Template(key: key, pieces: pieces, literal: literal, several: key.contains("\n"))
         }
-        .sorted { $0.0 == $1.0 ? $0.1.count > $1.1.count : $0.0 > $1.0 }
-        .map { ($0.1, $0.2) }
+        .sorted { $0.literal == $1.literal ? $0.key.count > $1.key.count : $0.literal > $1.literal }
     }()
 
     /// `{name}` and the same shape. A `{` that is not a slot makes the key unusable as a template.
@@ -219,15 +227,52 @@ public enum L10n {
         return pieces.contains(where: { $0.token != nil }) ? pieces : nil
     }
 
-    /// A sentence the host or a view already filled in, matched back to its `{token}` phrase.
-    private static func phrase(_ key: String, primary: [String: String], fallback: [String: String]) -> String? {
-        if let hit = primary[key] ?? fallback[key] { return hit }
-        for template in templates {
+    /// A text's own phrase, or the `{token}` phrase the host or a view filled in to make it. Only a phrase of several lines
+    /// makes a text of several: what follows any other on the next line is another sentence.
+    private static func whole(_ text: String, primary: [String: String], fallback: [String: String], depth: Int) -> String? {
+        if let hit = primary[text] ?? fallback[text] { return hit }
+        guard depth < 3 else { return nil }
+        let several = text.contains("\n")
+        for template in templates where template.several == several {
             guard let phrase = primary[template.key] ?? fallback[template.key],
-                  let filled = fill(key, pieces: template.pieces, phrase: phrase, primary: primary, fallback: fallback, depth: 0) else { continue }
+                  let filled = fill(text, pieces: template.pieces, phrase: phrase, primary: primary, fallback: fallback, depth: depth)
+            else { continue }
             return filled
         }
         return nil
+    }
+
+    /// How many lines of a text are looked up one by one: what has more is an agent's words or a program's output.
+    private static let maxLines = 40
+
+    /// The phrase of a text: its own, or its lines' one by one, until a phrase of several lines has all that is left
+    /// (`Instructions:\n{text}`). What fills an app-owned slot is looked up the same way, two slots deep (`depth`).
+    private static func phrase(_ text: String, primary: [String: String], fallback: [String: String], depth: Int = 0) -> String? {
+        var shown: [String] = []
+        var known = false
+        var rest = text
+        while true {
+            let left = whole(rest, primary: primary, fallback: fallback, depth: depth)
+            guard left == nil, shown.count < maxLines, let end = rest.firstIndex(of: "\n") else {
+                shown.append(left ?? rest)
+                return known || left != nil ? shown.joined(separator: "\n") : nil
+            }
+            let line = String(rest[..<end])
+            let said = whole(line, primary: primary, fallback: fallback, depth: depth)
+            known = known || said != nil
+            shown.append(said ?? line)
+            rest = String(rest[rest.index(after: end)...])
+        }
+    }
+
+    /// What fills an app-owned slot: a list of phrases is translated item by item ("Name, Model"), anything else as a text.
+    private static func slot(_ value: String, primary: [String: String], fallback: [String: String], depth: Int) -> String? {
+        for separator in ["; ", ", "] {
+            let items = value.components(separatedBy: separator)
+            let said = items.compactMap { whole($0, primary: primary, fallback: fallback, depth: depth) }
+            if items.count > 1, said.count == items.count { return said.joined(separator: separator) }
+        }
+        return phrase(value, primary: primary, fallback: fallback, depth: depth)
     }
 
     private static let localizableSlots: Set<String> = [
@@ -274,22 +319,11 @@ public enum L10n {
         for (token, value) in caps {
             // Only app-owned UI slots translate recursively; names and free text stay verbatim.
             let localizable = localizableSlots.contains(token)
-            let inner = localizable ? (primary[value] ?? fallback[value] ?? (depth == 0 ? nested(value, primary: primary, fallback: fallback) : nil) ?? value) : value
-            values[token] = inner
+            values[token] = localizable ? slot(value, primary: primary, fallback: fallback, depth: depth + 1) ?? value : value
         }
         return phrase.replacing(#/\{[A-Za-z0-9]+\}/#) { match in
             values[String(match.output)] ?? String(match.output)
         }
-    }
-
-    /// One more template pass, for a setup hint inside an error. It does not look inside its own slots.
-    private static func nested(_ text: String, primary: [String: String], fallback: [String: String]) -> String? {
-        for template in templates {
-            guard let phrase = primary[template.key] ?? fallback[template.key],
-                  let filled = fill(text, pieces: template.pieces, phrase: phrase, primary: primary, fallback: fallback, depth: 1) else { continue }
-            return filled
-        }
-        return nil
     }
 
     /// "resets 3h 20m" / "resets in 2d 6h". Compact times become "3小时20分后重置".

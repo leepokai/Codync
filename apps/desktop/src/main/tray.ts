@@ -133,7 +133,7 @@ export class Tray {
         } else {
           for (const bot of s.bots) {
             const submenu: Electron.MenuItemConstructorOptions[] = [
-              { label: this.tr(bot.detail), enabled: false },
+              { label: bot.detail, enabled: false },
               { label: this.tr('Open conversation'), click: () => send({ kind: 'openBot', ref: bot.ref }) },
             ]
             if (bot.working) submenu.push({ label: this.tr('Stop'), click: () => send({ kind: 'stopBot', ref: bot.ref }, false) })

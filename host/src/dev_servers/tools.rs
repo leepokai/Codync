@@ -126,9 +126,9 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
         .unwrap_or_else(|| "dev server".to_owned());
     let ask = Ask {
         kind: Kind::DevServer,
-        detail: format!("{command}\n{folder}"),
+        detail: format!("Folder: {folder}\nCommand:\n{command}"),
+        title: format!("Start dev server: {name}"),
         payload: json!({"bot": bot, "name": name, "command": command, "folder": folder}),
-        title: "Start a dev server".to_owned(),
         gate: Gate::Own(OwnAction::DevServer, &cfg),
         deadline: actions::deadline(),
     };

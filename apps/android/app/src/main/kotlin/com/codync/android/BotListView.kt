@@ -589,12 +589,20 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
             }
             Text(line.text, style = Type.subheadline, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        bot.status == "failed" -> Text(messagePreview(bot.lastMessage ?: tr("Something went wrong")), style = Type.subheadline, color = Palette.danger,
+        bot.status == "failed" -> Text(messagePreview(bot.lastLine() ?: tr("Something went wrong")), style = Type.subheadline, color = Palette.danger,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        else -> Text(messagePreview(bot.lastMessage ?: if (bot.kind == "group") fill(tr("{count} bots"), "count" to "${bot.members.size}")
+        else -> Text(messagePreview(bot.lastLine() ?: if (bot.kind == "group") fill(tr("{count} bots"), "count" to "${bot.members.size}")
             else "${backendName(state, bot.backend)} · ${bot.folderName ?: tr("Own folder")}"),
             style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** The bot's newest message as the list shows it: the user's own says so in the app's language. */
+@Composable private fun Bot.lastLine(): String? = lastLine(translator())
+
+internal fun Bot.lastLine(translate: (String) -> String): String? {
+    val mine = lastMessage?.takeIf { lastMine && it.startsWith("You: ") } ?: return lastMessage
+    return fill(translate("You: {text}"), "text" to mine.removePrefix("You: "))
 }
 
 /** The first non-empty line, without Markdown markers (CodyncKit `MessagePreview`). */

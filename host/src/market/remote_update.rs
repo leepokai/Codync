@@ -78,7 +78,7 @@ async fn save_remote(store: &crate::store::Store, before: &Connector, b: &Value)
         for (key, value) in &edited.headers {
             headers.insert(key.clone(), passwords::resolve(store, value).await?);
         }
-        if oauth::required(edited.url.as_deref().ok_or_else(|| anyhow!("Missing remote URL"))?, &headers).await {
+        if oauth::required(edited.url.as_deref().ok_or_else(|| anyhow!("missing remote URL"))?, &headers).await {
             edited.oauth = Some(oauth::OAuth::default());
         }
     }
@@ -104,7 +104,7 @@ async fn save_remote(store: &crate::store::Store, before: &Connector, b: &Value)
 
 fn prepare(before: &Connector, b: &Value) -> Result<Connector> {
     if ["command", "args", "env"].iter().any(|key| b.get(key).is_some()) {
-        bail!("A remote connector accepts URL and headers, not command, args or env");
+        bail!("a remote connector accepts URL and headers, not command, args or env");
     }
     let mut edited = before.clone();
     if let Some(name) = connector_update::text(b, "name")?.filter(|s| !s.is_empty()) {
@@ -120,7 +120,7 @@ fn prepare(before: &Connector, b: &Value) -> Result<Connector> {
     let moved = edited.url != before.url;
     if moved {
         if b.get("headers").is_none() {
-            bail!("A changed URL requires replacement `headers`; use {{}} to send no saved headers");
+            bail!("a changed URL requires replacement `headers`; use {{}} to send no saved headers");
         }
         edited.headers.clear();
         edited.oauth = None;
@@ -139,17 +139,17 @@ fn merge_headers(c: &mut Connector, value: &Value) -> Result<()> {
     let mut seen = std::collections::BTreeSet::new();
     for (key, value) in fields {
         let name =
-            reqwest::header::HeaderName::from_bytes(key.as_bytes()).map_err(|_| anyhow!("Invalid header name"))?;
+            reqwest::header::HeaderName::from_bytes(key.as_bytes()).map_err(|_| anyhow!("invalid header name"))?;
         if !seen.insert(name.as_str().to_owned()) {
-            bail!("Header names must be unique ignoring case");
+            bail!("header names must be unique ignoring case");
         }
         if name == reqwest::header::AUTHORIZATION && c.oauth.is_some() {
-            bail!("OAuth manages Authorization for this connector; use connectorSignIn to renew it");
+            bail!("this connector's sign-in manages Authorization; use connectorSignIn to renew it");
         }
         let replacement = match value {
             Value::Null => None,
             Value::String(s) if s.len() <= super::MAX_CREDENTIAL_BYTES => {
-                reqwest::header::HeaderValue::from_str(s).map_err(|_| anyhow!("Invalid header value"))?;
+                reqwest::header::HeaderValue::from_str(s).map_err(|_| anyhow!("invalid header value"))?;
                 Some(s.clone())
             }
             _ => bail!("`headers` values are strings, or null to remove one"),

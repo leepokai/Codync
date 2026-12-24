@@ -68,7 +68,8 @@ fn keys(picked: Option<&DetailRow<'_>>, offers: Offers) -> String {
     match picked {
         Some(DetailRow::FollowUp(_)) => "x cancel follow-up · esc close".into(),
         Some(DetailRow::Routine(r)) if has_webhook(r) => {
-            "n new · ↵ edit · x delete · space on/off · r run now · w copy command · W replace key · esc close".into()
+            // What a line too long for the page drops goes last: the keys every routine shows.
+            "↵ edit · x delete · space on/off · w copy command · W replace key · r run now · n new · esc close".into()
         }
         Some(DetailRow::Routine(_)) => "n new · ↵ edit · x delete · space on/off · r run now · esc close".into(),
         Some(row) => WorkAct::keys(row, offers).into_iter().chain(["esc close"]).collect::<Vec<_>>().join(" · "),
@@ -252,7 +253,7 @@ mod tests {
         };
         let [scheduled, hooked] = ["schedule", "webhook"].map(keys);
         assert!(scheduled.contains("x delete") && !scheduled.contains("copy command"), "{scheduled}");
-        assert!(hooked.contains("x delete") && hooked.contains("w copy command"), "{hooked}");
+        assert!(["x delete", "w copy command", "W replace key"].iter().all(|key| hooked.contains(key)), "{hooked}");
     }
 
     #[tokio::test]

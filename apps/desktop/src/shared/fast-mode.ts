@@ -22,5 +22,5 @@ export function fastModeState(bot: Bot): FastModeState {
 /** Why it isn't in effect, when the agent turned it off itself, looked up with `tr`. */
 export function fastModeRefusal(bot: Bot, tr: (text: string) => string): string | null {
   if (fastModeState(bot) !== 'refused') return null
-  return fill(tr('The agent turned it off: {reason}. Switch it off and on to try again.'), { reason: bot.fastModeIssue ?? tr('not available') })
+  return tr(fill('The agent turned it off: {reason}. Switch it off and on to try again.', { reason: bot.fastModeIssue ?? 'not available' }))
 }

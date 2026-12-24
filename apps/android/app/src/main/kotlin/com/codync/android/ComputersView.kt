@@ -213,7 +213,7 @@ private val ROW_ICON = 26.dp
     val online = link is LinkState.Ready
     val detail = if (link is LinkState.Ready) {
         val count = state.bots.count { !it.deleted && it.kind != "group" }
-        fill(tr(if (count == 1) "{count} bot" else "{count} bots"), "count" to "$count") + " · " + tr(routeLabel(link.route, computer.cloud))
+        fill(tr(if (count == 1) "1 bot" else "{count} bots"), "count" to "$count") + " · " + tr(routeLabel(link.route, computer.cloud))
     } else tr(computerStatusText(state, stale))
     Column(Modifier.fillMaxWidth().contextActions(items = {
         listOfNotNull(

@@ -26,8 +26,9 @@ struct ConnectionRequestCard: View {
                 VStack(alignment: .leading, spacing: Space.s2) {
                     Text(request.title).font(.body.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
                     if let text = entry.data.text {
-                        // A folder trust card's text explains the risk, so it is shown whole.
-                        Text(text).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(folderTrust ? nil : 2)
+                        // An agent's sign-in and a folder's trust are the computer's own cards; on another the bot says
+                        // why it asks. A folder trust card's text explains the risk, so it is shown whole.
+                        Text(folderTrust || request.kind == "agent" ? L10n.tr(text) : text).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(folderTrust ? nil : 2)
                     }
                 }
                 Spacer(minLength: Space.s8)

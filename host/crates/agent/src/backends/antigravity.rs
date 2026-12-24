@@ -73,7 +73,7 @@ pub(crate) struct RegistrySignIn;
 impl std::fmt::Display for RegistrySignIn {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(
-            "this login was signed in through the Antigravity registry build, which `agy` can't read: sign it in again",
+            "This login was signed in through the Antigravity registry build, which `agy` can't read. Sign it in again.",
         )
     }
 }

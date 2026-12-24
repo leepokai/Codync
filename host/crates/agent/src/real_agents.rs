@@ -45,6 +45,7 @@ async fn refuse_noting_in(file: Option<&Path>, agent: &str, what: &str) -> Error
             tracing::warn!(agent, file = %file.display(), error = format!("{error:#}"), "couldn't note a refused agent");
         }
     }
+    // interface-text-ok: for whoever runs the e2e sandbox
     anyhow!(
         "{agent}: {what} refused, the e2e sandbox starts no real agent ({VAR}). Give the bot a stand-in's command \
          (docs/guides/test-stack.md#agents-on-this-computer)."

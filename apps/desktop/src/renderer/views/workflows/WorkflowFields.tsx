@@ -62,10 +62,11 @@ function Area({ label, value, placeholder, rows = 3, readOnly, onChange }: { lab
 }
 
 function Tones({ value, readOnly, onChange }: { value: string; readOnly: boolean; onChange: (tone: string) => void }) {
+  const tr = useTr()
   return (
     <HStack gap={6}>
       {NOTE_TONES.map((tone) => (
-        <ToggleAction key={tone} type="button" className={`workflow-swatch tone-${tone} ${value === tone ? 'on' : ''}`} aria-label={tone} pressed={value === tone} disabled={readOnly} onClick={() => onChange(tone)} />
+        <ToggleAction key={tone} type="button" className={`workflow-swatch tone-${tone} ${value === tone ? 'on' : ''}`} aria-label={tr(tone[0].toUpperCase() + tone.slice(1))} pressed={value === tone} disabled={readOnly} onClick={() => onChange(tone)} />
       ))}
     </HStack>
   )

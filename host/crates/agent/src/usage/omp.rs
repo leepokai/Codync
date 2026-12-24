@@ -116,6 +116,7 @@ fn discriminator(report: &Value, index: usize) -> String {
     report["metadata"]["accountId"].as_str().map_or_else(|| format!("#{}", index + 1), |s| s.chars().take(8).collect())
 }
 
+// interface-text-ok: what each provider is called
 fn provider_name(id: &str) -> String {
     match id {
         "anthropic" => "Claude",

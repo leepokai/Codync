@@ -173,6 +173,7 @@ export class FakeHost {
     if (!last) return
     const text = last.data.text ?? ''
     b.lastAt = last.createdAt
+    b.lastMine = last.kind === 'user'
     b.lastMessage = last.kind === 'user' ? `You: ${text}` : b.kind === 'group' ? `${this.bots.get(last.data.author ?? '')?.name ?? 'A bot'}: ${text}` : text
   }
 

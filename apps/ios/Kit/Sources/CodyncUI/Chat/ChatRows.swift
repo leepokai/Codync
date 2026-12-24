@@ -201,7 +201,7 @@ struct QuoteLine: View {
 
     private var line: some View {
         Label {
-            Text(L10n.tr("“\(MessagePreview.text(text))”")).lineLimit(1)
+            Text(verbatim: "“\(MessagePreview.text(text))”").lineLimit(1)
         } icon: {
             Image(systemName: "text.bubble")
         }
@@ -238,7 +238,7 @@ struct UserBubble: View {
     private var text: some View {
             VStack(alignment: .leading, spacing: Space.s4) {
                 if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }) }
-                if let text = entry.data.text, !text.isEmpty {
+                if let text = entry.data.sentText(), !text.isEmpty {
                     let commands = SlashCommands.sent(entry, in: thread, model: model)
                     words(text, marks: SlashCommands.capsuleWords(text, commands: commands, later: entry.data.userWrote), commands: commands)
                 }

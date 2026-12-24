@@ -301,8 +301,7 @@ struct WorkflowNodeLine: View {
     var body: some View {
         let heading = WorkflowCopy.heading(node, botName: botName)
         let summary = WorkflowCopy.summary(node, botName: botName, schedule: schedule)
-        let detail = L10n.tr(summary)
-        let showsDetail = !summary.isEmpty && detail != heading
+        let showsDetail = !summary.isEmpty && summary != heading
         HStack(alignment: .center, spacing: Space.s10) {
             if let number {
                 Text("\(number)")
@@ -321,7 +320,7 @@ struct WorkflowNodeLine: View {
                     .foregroundStyle(showsDetail ? Palette.secondary : Palette.text)
                     .lineLimit(1)
                 if showsDetail {
-                    Text(detail)
+                    Text(summary)
                         .font(.body)
                         .foregroundStyle(Palette.text)
                         .lineLimit(2)

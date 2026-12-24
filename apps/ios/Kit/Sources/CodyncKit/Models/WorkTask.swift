@@ -511,12 +511,14 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// The capsule over its thread's composer while its agent runs work in the background: what the one piece does,
-    /// or the names of several, since the oldest began. Nil while nothing runs there.
-    public var backgroundLabel: (text: String, since: Int64)? {
+    /// or the names of several, since the oldest began. Nil while nothing runs there. Work its agent gives no name has
+    /// the host's words for one.
+    public func backgroundLabel(_ tr: (String) -> String = { L10n.tr($0) }) -> (text: String, since: Int64)? {
         guard let first = background.first else { return nil }
         let text = background.count == 1
-            ? [first.name, first.activity].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
-            : background.map(\.name).joined(separator: ", ")
+            // interface-text-ok: the activity is the agent's own words
+            ? [tr(first.name), first.activity ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+            : background.map { tr($0.name) }.joined(separator: ", ")
         return (text, first.startedAt)
     }
 
@@ -616,7 +618,7 @@ public extension WorkTask {
     /// How an ended task ended: what it reported, else the status in words.
     func endLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
         if planOpen { return tr(Self.planOpenLine) }
-        return status == .done || result.isEmpty ? tr(status.word) : result
+        return tr(status == .done || result.isEmpty ? status.word : result)
     }
 
     /// A task's second line: why it waits, what its thread does, or how it ended.

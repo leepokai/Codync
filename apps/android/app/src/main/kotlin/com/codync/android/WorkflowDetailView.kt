@@ -136,7 +136,7 @@ private fun stepCount(graph: Graph): Int = readingOrder(graph).count { id ->
 @Composable internal fun StepLine(node: WorkflowNode, names: (String) -> String?, number: Int? = null, parents: List<Int> = emptyList()) {
     val schedule = node.schedule?.field("expression")
     val heading = stepHeading(node, names)
-    val summary = tr(node.stepSummary(names, schedule))
+    val summary = node.stepSummary(names, schedule, translator())
     val showsDetail = summary.isNotBlank() && summary != heading
     Row(horizontalArrangement = Arrangement.spacedBy(Space.s10), verticalAlignment = Alignment.CenterVertically) {
         if (number != null) Text(number.toString(), style = Type.body.semibold, color = Palette.text)

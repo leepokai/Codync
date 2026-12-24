@@ -155,7 +155,7 @@ fn sandbox_rows(rows: &mut Vec<Shown>, other: &Other) {
             say(fill(&tr(text), &name), t.dim);
             if support == SandboxSupport::Partial && !other.row.sandbox_gaps.is_empty() {
                 let gaps = [name[0], ("reason", other.row.sandbox_gaps.as_str())];
-                say(fill(&tr("Not held on {computer}: {reason}"), &gaps), t.dim);
+                say(tr(&fill("Not held on {computer}: {reason}", &gaps)).into_owned(), t.dim);
             }
         }
     }

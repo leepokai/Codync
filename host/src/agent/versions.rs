@@ -184,6 +184,7 @@ async fn current(dir: &Path) -> Option<String> {
 /// A rewind of the folder (`agent::bot::rewind`): saves it as it is now (so the rewind can be undone with git), then
 /// brings it back to version `to` (files added since go, changed ones come back; what versions leave out stays as
 /// it is), and saves that as a version named after where it went.
+// interface-text-ok: names of versions in git, and errors for the log
 pub async fn restore(dir: &Path, to: &str, title_of: &str) -> Result<()> {
     anyhow::ensure!(kept(dir), "the folder keeps no versions");
     let lock = lock(dir);
@@ -290,6 +291,7 @@ async fn commit(dir: &Path, message: &str) -> Result<Saved, (Stage, anyhow::Erro
     if !dir.join(".git").exists() {
         // Its own repository, even inside another (a home folder kept in git): `add` stays in this one.
         git(dir, &["init", "-q"]).await.map_err(|e| (Stage::Init, e))?;
+        // interface-text-ok: a file in the repository
         let mark = "Codync made this repository to keep versions of the folder.\n";
         tokio::fs::write(dir.join(".git").join(MARK), mark).await.map_err(|e| (Stage::Init, e.into()))?;
         let ignore = dir.join(".gitignore");

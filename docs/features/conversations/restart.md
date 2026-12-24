@@ -19,6 +19,7 @@ run:
 | A conclusion its home hadn't read | Hands it on |
 
 - No page runs before every side that was left running was taken over or let go.
+- What goes on is held by the rules as they are now, also by those of a network that still comes up (`network::prepare`).
 - **Nobody waits for good.** After the start, and on the watchdog's beat, `rounds::sweep` ends every question nothing is
   left to come for, and closes rounds nobody has a turn left in. `question_ended` with `lost` counts them and should
   stay at zero.

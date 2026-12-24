@@ -184,9 +184,10 @@ impl Return {
     }
 }
 
-/// What the last host left on the network `slot`: the answers to its letters still come past the rules there, and what it
-/// couldn't hand to a computer (questions never taken, answers never got) is returned, to go again ([`listen`]). Before
-/// the network is up here, so nothing of this host's own is among it.
+/// What is left to send on the network `slot` as it comes up here: the answers to the last host's letters still come past
+/// the rules there, and what no computer was handed (questions never taken, answers never got or given before now) is
+/// returned, to go ([`listen`]). Nothing this host sent itself is among it: it is read in the step that brings the network
+/// up.
 pub(crate) fn left(hub: &Hub, slot: &Slot) -> Vec<Question> {
     let mut again = Vec::new();
     for question in rounds::open_questions(hub) {

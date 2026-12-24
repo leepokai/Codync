@@ -200,11 +200,12 @@ fn peer_rule(hub: &Hub, rule: &PeerRule, bot: &str) -> Level {
     let handle = hub.network.handle_of(&cfg.id);
     match rule {
         PeerRule::Computer { network, computer, agent, cloud } => {
-            let Ok(slot) = hub.network.slot(Some(network)) else { return Level::Ask };
+            // As saved, so they hold what goes on from the last host before the network is up again.
+            let saved = crate::network::saved::load(&hub.store).into_iter().find(|saved| saved.id == *network);
+            let Some(saved) = saved else { return Level::Ask };
             let rules = crate::access::network_rules(&hub.store, network);
             let to = handle.as_deref().unwrap_or(&cfg.id);
-            let level =
-                Level::of(codync_network::rules::access(&rules, slot.node.default_access(), computer, agent, to));
+            let level = Level::of(codync_network::rules::access(&rules, saved.default_now(), computer, agent, to));
             match cloud {
                 Some(client) => {
                     let names = [to];
@@ -842,5 +843,31 @@ mod tests {
             peer.rule = None;
         }
         assert_eq!(level(&hub, &old, "a"), Access::Ask);
+    }
+
+    /// What goes on from the last host starts while a network still comes up: its rules hold that already, one that names
+    /// a bot by its address too.
+    #[tokio::test]
+    async fn a_computers_rules_hold_before_its_network_is_up() {
+        use crate::network::saved::{Saved, save};
+        use codync_network::{Connector, Rule};
+        let hub = hub();
+        let rule =
+            PeerRule::Computer { network: "home".into(), computer: "laptop".into(), agent: "rev".into(), cloud: None };
+        let page = |id: &str, name: &str| {
+            let cfg = bot(id, name, "/tmp");
+            hub.store.save_bot(&cfg).expect("saved");
+            between(&hub, &cfg, Side::Peer { id: "rev@laptop", name: "Rev", rule: &rule }).expect("made")
+        };
+        let (ada, bo) = (page("a", "Ada"), page("b", "Bo"));
+        let levels = || (level(&hub, &ada, "a"), level(&hub, &bo, "b"));
+        assert_eq!(levels(), (Access::Ask, Access::Ask), "this computer isn't in that network");
+        save(&hub.store, &[Saved::new("home".into(), "home".into(), Connector::Private)]).expect("saved");
+        assert_eq!(levels(), (Access::Auto, Access::Auto), "its default");
+        let rules = [(Access::Ask, "bo"), (Access::Allow, "*")];
+        let rules = rules.map(|(access, to)| Rule::new(access, "*@laptop", to).expect("a rule"));
+        crate::access::set_network(&hub.store, "home", &rules).expect("ruled");
+        crate::network::prepare(&hub);
+        assert_eq!(levels(), (Access::Allow, Access::Ask));
     }
 }

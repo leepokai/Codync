@@ -345,6 +345,7 @@ impl Hub {
         let paused = self.routines.restore(&self.store)?;
         crate::routines::report_paused(self, paused);
         crate::market::turn_on_installed_once(&self.store)?;
+        crate::network::prepare(self);
         for row in self.store.bots()? {
             if row.deleted {
                 for _ in 0..self.routines.disable_bot(&self.store, &row.config.id)? {

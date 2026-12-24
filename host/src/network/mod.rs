@@ -324,16 +324,23 @@ fn list(names: &[impl AsRef<str>]) -> String {
 /// ([ceilings](../../../docs/features/codync-network.md#ceilings-auto-and-ask)).
 pub const DEFAULT_ACCESS: codync_network::Access = codync_network::Access::Auto;
 
-/// Starts the node of every network this computer is in.
-pub async fn start(hub: &Arc<Hub>) {
-    api::follow_live(hub);
+/// Before any bot runs: what goes on from the last host is held by the networks' rules as they are now, which name this
+/// computer's bots by their address names. A network may take a while to come up ([`start`]).
+pub fn prepare(hub: &Hub) {
     if let Err(error) = saved::migrate(&hub.store, &crate::service::data_dir()) {
         tracing::warn!(error = format!("{error:#}"), "couldn't keep the network this computer was in");
     }
-    // Before any node takes its rules from the table.
     if let Err(error) = crate::access::migrate::run(hub) {
         tracing::warn!(error = format!("{error:#}"), "couldn't make the access rules from the settings before them");
     }
+    if !saved::load(&hub.store).is_empty() {
+        drop(offered_bots(hub));
+    }
+}
+
+/// Starts the node of every network this computer is in.
+pub async fn start(hub: &Arc<Hub>) {
+    api::follow_live(hub);
     for saved in saved::load(&hub.store) {
         let id = saved.id.clone();
         match boot(hub, &saved).await {
@@ -386,15 +393,19 @@ fn take_in(
     node: Node,
     inbox: tokio::sync::mpsc::Receiver<codync_network::Message>,
 ) -> Slot {
-    node.set_default_access(saved.default_access.unwrap_or(DEFAULT_ACCESS));
+    node.set_default_access(saved.default_now());
     if let Err(error) = node.set_rules(crate::access::network_rules(&hub.store, &saved.id)) {
         tracing::warn!(error = format!("{error:#}"), "couldn't apply the network's rules; none apply");
     }
     node.set_network_name(Some(saved.name.clone()));
     let (id, name, connector) = (saved.id.clone(), saved.name.clone(), saved.connector.clone());
     let slot = Slot { id, name, connector, node: Arc::new(node) };
-    let left = crate::chat::team::remote::left(hub, &slot);
-    hub.network.slots.locked().push(slot.clone());
+    let left = {
+        // In one step: an answer given before goes with what is left, one given after finds its network.
+        let mut slots = hub.network.slots.locked();
+        slots.push(slot.clone());
+        crate::chat::team::remote::left(hub, &slot)
+    };
     tokio::spawn(watch(hub.clone(), slot.id.clone(), slot.node.changes()));
     publish(hub);
     tokio::spawn(crate::chat::team::remote::listen(hub.clone(), slot.id.clone(), left, inbox));

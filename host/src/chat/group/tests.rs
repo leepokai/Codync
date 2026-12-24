@@ -782,6 +782,27 @@ async fn a_report_comes_back_to_the_group_and_who_it_names_answers_once() {
     room.shutdown().await;
 }
 
+/// The host's line on how a task ended is held as its report is: a turn that isn't reads only that there is a message.
+#[tokio::test]
+async fn the_rooms_line_on_how_a_task_ended_is_held_as_its_report_is() {
+    let room = Room::new();
+    let level = Some(crate::access::Level::Ask);
+    room.reports("a", crate::chat::work::Report { level, ..report("t1", "SPEAK_SILENT") });
+    room.until(|| !room.task_lines("t1").is_empty(), "the host's line").await;
+    room.settle().await;
+    let line = room.hub.store.messages_after(&Lane::main(&room.group), 0, 9).unwrap().pop().unwrap();
+    assert_eq!(
+        (line.data["text"].as_str(), held_at(&line)),
+        (Some("Finished: Ship the fix\n\nSPEAK_SILENT"), Access::Ask)
+    );
+    room.send("@b hello", None).await;
+    room.until(|| room.asked("b"), "b is asked").await;
+    let prompts = std::fs::read_to_string(room.dir.join("b").join("prompts.jsonl")).unwrap();
+    assert!(prompts.contains(&room_line("a", WITHHELD)) && !prompts.contains("SPEAK_SILENT"), "{prompts}");
+    room.settle().await;
+    room.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_report_waits_for_the_running_room_turn_and_the_users_next_message_sends_it_home() {
     let room = Room::new();

@@ -1385,10 +1385,10 @@ fn ended_with(hub: &Hub, bot: &str, task: &Task, close_thread: bool) {
     if task.report.is_some() || !task.source.is_bot() {
         return;
     }
-    // With no report for its bot to tell, whoever is in the chat it was started from still sees it end, and what it was
-    // for ends too.
+    // Stopped, with nothing for its bot to tell: whoever is in the chat it was started from still sees it end, and what
+    // it was for ends too.
     if let (Some(from), Some(line)) = (task.chat.group(), group::work::line_of(task.status)) {
-        group::work::ended(hub, bot, from, &task.id, &task.title, line, task.result.as_deref());
+        group::work::ended(hub, bot, from, &task.id, &task.title, line, None);
     }
     let stopped = format!("its thread \"{}\" was stopped", task.title);
     called_off(hub, task, stopped);

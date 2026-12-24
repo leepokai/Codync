@@ -184,6 +184,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
+          [ -z "$RUNNER_TEMP" ] || exit 1
           # name, token, model: 0 usable; 1 unusable (unset, refused, out of usage), with why; 2 any other failure.
           usable() {
             [ -n "$2" ] || { echo "$1: secret not set"; return 1; }

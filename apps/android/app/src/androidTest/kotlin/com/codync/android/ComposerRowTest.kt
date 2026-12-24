@@ -3,12 +3,15 @@ package com.codync.android
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
+import com.codync.android.design.Space
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,6 +56,16 @@ class ComposerRowTest {
         onInterrupt = null
         onCall = {}
         stayWhileItBecomes("Call")
+    }
+
+    /** The menu is drawn as the capsule's end, a gap of [Space.s8] before the button: a tap there opens it, as on the iPhone. */
+    @Test fun aTapAtTheCapsulesEndOpensTheMenu() {
+        bot = bot.copy(status = "idle")
+        open()
+        val call = bounds("Call")
+        compose.onRoot().performTouchInput { click(Offset(call.left - (Space.s8 + 2.dp).toPx(), call.center.y)) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("On device").assertIsDisplayed()
     }
 
     /** The box over an artifact never calls: its Send is as near the menu as the chat's Call is. */

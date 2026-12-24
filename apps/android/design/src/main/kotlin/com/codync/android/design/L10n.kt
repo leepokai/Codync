@@ -120,8 +120,9 @@ private fun phrase(text: String, phrases: Map<String, String>, depth: Int = 0): 
 private fun slot(value: String, phrases: Map<String, String>, depth: Int): String? {
     for (separator in listOf("; ", ", ").filter { it in value }) {
         val items = value.split(separator)
-        val said = items.mapNotNull { whole(it, phrases, depth) }
-        if (said.size == items.size) return said.joinToString(separator)
+        val said = mutableListOf<String>()
+        // The first that is no phrase ends it: a long text of someone's is no list.
+        if (items.all { item -> whole(item, phrases, depth)?.let(said::add) == true }) return said.joinToString(separator)
     }
     return phrase(value, phrases, depth)
 }

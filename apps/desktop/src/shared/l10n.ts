@@ -176,8 +176,13 @@ function phrase(text: string, primary: Record<string, string>, fallback: Record<
 function slot(value: string, primary: Record<string, string>, fallback: Record<string, string>, depth: number): string | undefined {
   for (const separator of ['; ', ', ']) {
     if (!value.includes(separator)) continue
-    const said = value.split(separator).map((item) => whole(item, primary, fallback, depth))
-    if (!said.includes(undefined)) return said.join(separator)
+    const said: string[] = []
+    // The first that is no phrase ends it: a long text of someone's is no list.
+    const all = value.split(separator).every((item) => {
+      const phrase = whole(item, primary, fallback, depth)
+      return phrase !== undefined && said.push(phrase)
+    })
+    if (all) return said.join(separator)
   }
   return phrase(value, primary, fallback, depth)
 }

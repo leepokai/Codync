@@ -45,6 +45,16 @@ function untested(files) {
   return kept.filter(({ file }) => !apart.some((path) => file === path || file === `${path}.rs` || file.startsWith(`${path}/`)))
 }
 
+/** Where a `match` arm that ends without a comma does: after its `{ … }`, or that of an `if … else …`, a `match` or the like. */
+function blockEnd(tokens, start) {
+  const brace = (from) => tokens.findIndex(({ node }, i) => i >= from && node?.kind === '{')
+  if (tokens[start]?.node?.kind === '{') return start + 1
+  if (!['if', 'match', 'unsafe', 'loop', 'while', 'for'].includes(tokens[start]?.text)) return 0
+  let end = brace(start) + 1
+  while (end && tokens[end]?.text === 'else') end = brace(end) + 1
+  return end && !['.', '?'].includes(tokens[end]?.text) ? end : 0
+}
+
 /**
  * The definitions in an app's sources, by name. A function is `{ params, value | block, types, owner?, makes? }` (`makes`:
  * it is an `init`), a type `{ params?, block?, enumerated?, extends? }`, a value `{ value?, block?, types, slot? }`; each
@@ -118,7 +128,8 @@ export class Names {
     if (this.language === 'rust') this.declareLoop(level, tokens)
     if (this.language === 'rust' && level.role?.type?.fields) return this.declareField(level, tokens)
     const use = this.language === 'rust' ? tokens.findIndex(({ text }) => text === 'use') : -1
-    if (use >= 0) return this.declareUse(level.source, tokens.slice(use + 1))
+    // Not the `use<'_>` of a type, `impl Iterator + use<'_>`.
+    if (use >= 0 && (named(tokens[use + 1]) || tokens[use + 1]?.text === ':' || tokens[use + 1]?.node?.kind === '{')) return this.declareUse(level.source, tokens.slice(use + 1))
     const defines = (i) => tokens[i]?.text === 'init' || (DEFINING.has(tokens[i]?.text) && (named(tokens[i + 1]) || tokens[i + 1]?.text === '<' || VALUE_WORDS.has(tokens[i].text)))
     // The last of `static func` and `enum class` is the one that tells.
     const key = tokens.findIndex((_, i) => defines(i) && !defines(i + 1))
@@ -342,8 +353,10 @@ export class Names {
     level.patterns = []
     tokens.forEach(({ text }, i) => {
       if (text !== '=>') return
+      if (from >= i) return
       const comma = tokens.findIndex((token, j) => j > i && token.text === ',')
-      const next = tokens[i + 1]?.node?.kind === '{' ? i + 2 + (tokens[i + 2]?.text === ',') : comma < 0 ? tokens.length : comma + 1
+      const block = blockEnd(tokens, i + 1)
+      const next = block ? block + (tokens[block]?.text === ',') : comma < 0 ? tokens.length : comma + 1
       level.patterns.push([from, i])
       this.declarePattern(level, tokens.slice(from, i), { at: tokens[from].start, until: tokens[next]?.start ?? level.end, level: level.parent, value: around.slice(word + 1, at), types: [] })
       from = next

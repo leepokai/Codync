@@ -7,7 +7,10 @@ export const HOLE = '\u0001'
 
 /** The words of a string with its escapes read. */
 const unescaped = (words) => words
-  .replace(/\\(?:u\{?([0-9A-Fa-f]{1,6})\}?|x([0-9A-Fa-f]{2}))/g, (_, code, byte) => String.fromCodePoint(parseInt(code ?? byte, 16)))
+  .replace(/\\(?:u\{([0-9A-Fa-f]{1,6})\}|u([0-9A-Fa-f]{4})|x([0-9A-Fa-f]{2}))/g, (written, braced, four, byte) => {
+    const code = parseInt(braced ?? four ?? byte, 16)
+    return code > 0x10ffff ? written : String.fromCodePoint(code)
+  })
   .replace(/\\\n\s*/g, '')
   .replace(/\\(.)/g, (_, char) => ({ n: '\n', r: '\r', t: '\t' })[char] ?? char)
 

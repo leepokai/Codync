@@ -127,7 +127,29 @@ public enum L10n {
 
     private static let hans = load("zh-Hans")
     private static let hant = load("zh-Hant")
-    private static let catalogs = Dictionary(uniqueKeysWithValues: [AppLanguage.ja, .ko, .fr, .de, .es, .ptBR, .ru, .it].map { ($0, load($0.catalogName)) })
+    private static let ja = load("ja")
+    private static let ko = load("ko")
+    private static let fr = load("fr")
+    private static let de = load("de")
+    private static let es = load("es")
+    private static let ptBR = load("pt-BR")
+    private static let ru = load("ru")
+    private static let it = load("it")
+
+    /// A language's own phrases, read when it is first asked for: the notifications' extension has little memory.
+    private static func catalog(_ language: AppLanguage) -> [String: String]? {
+        switch language {
+        case .ja: ja
+        case .ko: ko
+        case .fr: fr
+        case .de: de
+        case .es: es
+        case .ptBR: ptBR
+        case .ru: ru
+        case .it: it
+        case .zh, .zhHant, .en, .system: nil
+        }
+    }
 
     #if DEBUG
     /// Every phrase of the app's own in English, `counted`.
@@ -182,11 +204,11 @@ public enum L10n {
         case .zh: return (hans, [:])
         case .zhHant: return (hant, hans)
         case .en: return nil
-        case .ja, .ko, .fr, .de, .es, .ptBR, .ru, .it: return (catalogs[preference] ?? [:], [:])
+        case .ja, .ko, .fr, .de, .es, .ptBR, .ru, .it: return (catalog(preference) ?? [:], [:])
         case .system:
             if !systemIsChinese {
                 let resolved = AppLanguage.resolved(preference: .system, languages: systemLanguages)
-                return catalogs[resolved].map { ($0, [:]) }
+                return catalog(resolved).map { ($0, [:]) }
             }
             return AppLanguage.systemScript(languages: systemLanguages) == .hant ? (hant, hans) : (hans, [:])
         }
@@ -278,9 +300,13 @@ public enum L10n {
     /// What fills an app-owned slot: a list of phrases is translated item by item ("Name, Model"), anything else as a text.
     private static func slot(_ value: String, primary: [String: String], fallback: [String: String], depth: Int) -> String? {
         for separator in ["; ", ", "] where value.contains(separator) {
-            let items = value.components(separatedBy: separator)
-            let said = items.compactMap { whole($0, primary: primary, fallback: fallback, depth: depth) }
-            if said.count == items.count { return said.joined(separator: separator) }
+            var said: [String] = []
+            let allSaid = value.components(separatedBy: separator).allSatisfy { item in
+                guard let phrase = whole(item, primary: primary, fallback: fallback, depth: depth) else { return false }
+                said.append(phrase)
+                return true
+            }
+            if allSaid { return said.joined(separator: separator) }
         }
         return phrase(value, primary: primary, fallback: fallback, depth: depth)
     }

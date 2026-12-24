@@ -456,6 +456,14 @@ test('what an approval card asks is for a person, also in a file only agents rea
   passes(tools('fn save(name: &str) -> String { format!("Save it: {name}") }'))
 })
 
+test('Rust the parser once stopped at: an arm without a comma, `use<…>` of a type, an escape that is no character', () => {
+  const after = '\nfn told() -> Value { json!({"text": "Nothing here."}) }'
+  for (const code of ['fn f(x: E) { match x { E::A(y) => if y { b() } else { c() }\n E::B => {} } }', "trait T { fn a(&self) -> impl Iterator<Item = u8> + use<'_, Self>; }", 'const X: &str = "\\u{FFFFFF}";']) {
+    assert.deepEqual(host(code + after).map((line) => /"(.*?)"/.exec(line)[1]), ['Nothing here.'], code)
+  }
+  assert.deepEqual(kotlin('Text("New bot\\u2026added")'), kotlin('Text("New bot…added")'), 'four digits, then letters')
+})
+
 test('an error a person can meet starts with a capital letter; one for whoever works on the code does not', () => {
   for (const code of ['bail!("Nothing here")', 'ensure!(on, "Nothing here")', 'return Err(problem("gone", anyhow!("Nothing here")))']) assert.deepEqual(host(`fn read(on: bool) -> Result<()> { ${code}; }`), ['card.rs:1: "Nothing here" is in no catalog'], code)
   assert.deepEqual(host('fn read() -> Result<()> { bail!("Couldn\'t read it: {error}") }'), ['card.rs:1: "Couldn\'t read it: …" is in no catalog'])

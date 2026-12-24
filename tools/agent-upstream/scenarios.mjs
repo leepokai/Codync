@@ -1002,19 +1002,19 @@ const testHost = {
 
 /** Instructions of many lines, longer than any Windows command line (32,767 characters), reach the model whole: Claude
  * Code reads them from a file (`native/claude/launch_files.rs`), as `claude.cmd` takes no argument with a line break. */
-const INSTRUCTION = (n) => `Rule ${n}: answer "briefly", at 100% & with <care>.`;
 const instructions = {
   name: "instructions",
   agents: ["claude"],
   model: () => ({ content: "ok" }),
   async run(t, mark) {
-    const lines = Array.from({ length: 900 }, (_, n) => INSTRUCTION(n));
-    const bot = await t.bot({ description: lines.join("\n") });
+    const lines = Array.from({ length: 900 }, (_, n) => `Rule ${n}: answer "briefly", at 100% & with <care>.`);
+    const description = lines.join("\n");
+    const bot = await t.bot({ description });
     completed(await t.send(bot.id, `${mark}: hello`).done, await t.history(bot.id));
     const sent = t.requests(mark).map((r) => r.raw).join("\n");
     const missing = lines.filter((line) => !sent.includes(JSON.stringify(line).slice(1, -1)));
     if (missing.length) throw new Error(`${missing.length} of ${lines.length} lines never reached the model, the first: ${missing[0]}`);
-    return `${lines.join("\n").length} characters in ${lines.length} lines`;
+    return `${description.length} characters in ${lines.length} lines`;
   },
 };
 

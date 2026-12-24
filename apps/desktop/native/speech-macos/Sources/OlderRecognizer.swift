@@ -17,7 +17,7 @@ enum OlderRecognizer {
         }
     }
 
-    /// Apple's servers hear a minute of sound in one go, and nothing after it: a stretch for them, with the quiet before it
+    /// Apple's servers hear a minute of sound in one go, and nothing after it: a stretch for them, with the quiet around it
     /// (`feed`), stays below that.
     static func longest(in locale: Locale) -> TimeInterval {
         SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition == true ? .infinity : 56
@@ -27,11 +27,13 @@ enum OlderRecognizer {
         { sound in recognize(sound, in: locale) }
     }
 
-    /// Gives the recognizer 2.5 s of quiet, then `sound`: it misses words where a voice starts right with the sound, as when
-    /// someone speaks at once, or goes on after a cut.
+    /// Gives the recognizer `sound` with 2.5 s of quiet before it and 0.5 s after. It misses words where a voice starts right
+    /// with the sound, as when someone speaks at once or goes on after a cut, and the end of the last one where it stops with it.
     static func feed(_ sound: AsyncStream<Data>, to append: (AVAudioPCMBuffer) -> Void) async {
-        MicTap.buffer(Data(count: MicTap.bytesPerSecond * 5 / 2)).map(append)
-        for await pcm in sound { MicTap.buffer(pcm).map(append) }
+        func hear(_ pcm: Data) { MicTap.buffer(pcm).map(append) }
+        hear(Data(count: MicTap.bytesPerSecond * 5 / 2))
+        for await pcm in sound { hear(pcm) }
+        hear(Data(count: MicTap.bytesPerSecond / 2))
     }
 
     private static func recognize(_ sound: AsyncStream<Data>, in locale: Locale) -> AsyncThrowingStream<SpeechResult, any Error> {

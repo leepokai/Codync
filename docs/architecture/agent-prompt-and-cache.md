@@ -189,7 +189,8 @@ writes its new front (tools + instructions + a ~5k summary) once. Reload first: 
 
 Compaction and rebase are one operation: every compaction Codync triggers runs the sequence above, whoever starts it:
 the user's manual one (`/compact`, typed or picked from the commands), the *Summarize long chats* threshold at a turn's end, and the idle
-one ([section 7](#7-when-the-rebase-runs-one-condition)). There is no "compact without rebuilding" state.
+one ([section 7](#7-when-the-rebase-runs-one-condition)). Only a chat or thread whose agent still runs work is compacted
+without rebuilding, [beside it](../features/context-and-memory/compact-beside-work.md): the stop would end that work.
 
 *Why*: the extra over a plain compaction is writing tools and system once more, a few thousand tokens, small next to
 the compaction, and it folds every pending warm patch. *Example*: the user compacts a 100k chat by hand. The summary
@@ -215,8 +216,8 @@ the first moment all three hold, and before the turn when a message or another t
 
 1. **At rest**: no turn running, nothing queued, no open approval or question card, no background work in the agent,
    none of the bot's threads working, no agent taken over from the last host still to replace, no compaction the agent
-   runs by itself. Held, it is reported once (`rebase` with `outcome: skipped` and what `held` it). A stopped agent
-   doesn't hold it: it is started for it.
+   runs by itself. Held, it is reported once (`rebase`, `outcome: skipped`, `held`), or
+   [only compacts, beside the work](#every-compaction-is-a-rebase). A stopped agent is started for it.
 2. **Something to fold**: a warm patch other than memory, or a context past the idle-compaction size
    ([section 8](#8-idle-compaction-is-the-rebase)).
 3. **Its time has come**, each by its own clock:
@@ -335,7 +336,7 @@ costs 2× instead of 1.25×, on every turn, to save a write only after idle gaps
    away is a safety boundary and always applies now.
 2. **One action, one condition**: the rebase above, run by the condition above, the same for every agent.
 3. *Dropped.* It separated a rebase from a compaction that keeps the old prompt. Now every compaction Codync
-   triggers is a rebase ([section 6](#every-compaction-is-a-rebase)), so there is nothing left to decide.
+   triggers is a rebase, but for one [beside running work](#every-compaction-is-a-rebase).
 4. **Two per-bot switches**: *Compact while idle* on by default, with its time and size recommended until the user
    picks their own; keep-warm pings off by default; the user's own agent config wins.
 

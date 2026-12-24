@@ -14,9 +14,12 @@ const turn = join(host, 'crates/agent/src/native/fixtures/claude-2.1.337-backgro
 const launch = () => join(sandbox().home, 'launch')
 const mode = (path: string) => (statSync(path).mode & 0o777).toString(8)
 
-/** The folders in `dir` that hold one start's files. */
-const starts = (dir: string) =>
-  existsSync(dir) ? readdirSync(dir).map((name) => join(dir, name)).filter((start) => existsSync(join(start, 'lock'))) : []
+/** The folders in `dir` of starts with `instructions`: other bots' Claude Code may be starting there too. */
+const starts = (dir: string, instructions: string) =>
+  (existsSync(dir) ? readdirSync(dir) : []).map((name) => join(dir, name)).filter((start) => {
+    const file = join(start, 'instructions.md')
+    return existsSync(file) && readFileSync(file, 'utf8').includes(instructions)
+  })
 
 /** Sends `text` and waits for the scripted answer, the chat's `count`th. */
 async function answered(page: Page, bot: { cwd: string }, text: string, count: number) {
@@ -25,13 +28,12 @@ async function answered(page: Page, bot: { cwd: string }, text: string, count: n
   return jsonLines<string[]>(join(bot.cwd, 'launches.jsonl'))
 }
 
-/** One start's folder holds `instructions` in its file, all of it closed to other users. */
-function holdsPrivately(start: string, instructions: string) {
+/** One start's folder and the files in it are closed to other users. */
+function isPrivate(start: string) {
   expect(mode(start)).toBe('700')
   const files = readdirSync(start)
   expect(files).toEqual(expect.arrayContaining(['instructions.md', 'mcp.json', 'settings.json']))
   expect(files.map((file) => mode(join(start, file)))).toEqual(files.map(() => '600'))
-  expect(readFileSync(join(start, 'instructions.md'), 'utf8')).toContain(instructions)
 }
 
 test('a Claude bot answers with long instructions of many lines, in private files that go when it ends', async () => {
@@ -39,8 +41,7 @@ test('a Claude bot answers with long instructions of many lines, in private file
   test.setTimeout(120_000)
   const { browser, page } = await attach()
   const name = `Claude files ${Date.now()}`
-  const instructions = Array.from({ length: 900 }, (_, line) => `Line ${line}: be "kind" & brief, 100%.`).join('\n')
-  const before = starts(launch())
+  const instructions = [name, ...Array.from({ length: 900 }, (_, line) => `Line ${line}: be "kind" & brief, 100%.`)].join('\n')
   let botId: string | undefined
   try {
     const { bot } = await api<{ bot: { id: string; cwd: string; sandbox: { unavailable: { text: string } | null } } }>(page, 'createBot', {
@@ -53,9 +54,10 @@ test('a Claude bot answers with long instructions of many lines, in private file
 
     const first = await answered(page, bot, 'hello', 1)
     expect(given(first.at(-1)!)).toContain(instructions)
-    const open = starts(launch()).filter((start) => !before.includes(start))
+    const open = starts(launch(), instructions)
     expect(open).toHaveLength(1)
-    holdsPrivately(open[0]!, instructions)
+    isPrivate(open[0]!)
+    const made = [...open]
 
     if (!bot.sandbox.unavailable) {
       // The sandboxed Claude Code takes the first one's place, with a folder of its bot's own.
@@ -64,14 +66,15 @@ test('a Claude bot answers with long instructions of many lines, in private file
       expect(second.length).toBeGreaterThan(first.length)
       expect(given(second.at(-1)!)).toContain(instructions)
       await expect.poll(() => existsSync(open[0]!)).toBe(false)
-      const own = starts(join(launch(), bot.id))
+      const own = starts(join(launch(), bot.id), instructions)
       expect(own).toHaveLength(1)
-      holdsPrivately(own[0]!, instructions)
+      isPrivate(own[0]!)
+      made.push(...own)
     }
 
     await api(page, 'deleteBot', { botId })
     botId = undefined
-    await expect.poll(() => [...starts(launch()), ...starts(join(launch(), bot.id))].filter((start) => !before.includes(start))).toEqual([])
+    await expect.poll(() => made.filter((start) => existsSync(start))).toEqual([])
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

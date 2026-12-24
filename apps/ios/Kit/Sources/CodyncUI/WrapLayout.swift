@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// Lays its views out in rows that wrap when the width runs out.
-struct WrapLayout: Layout {
+public struct WrapLayout: Layout {
     /// How items are shared between rows and where a row starts.
-    enum Fill {
+    public enum Fill: Sendable {
         /// Rows split evenly and centered (8 shapes are two rows of 4, not 7 and 1): avatars, swatches, member tiles.
         // ponytail: even split assumes same-width items; mixed widths could overflow a row.
         case balanced
@@ -11,25 +11,33 @@ struct WrapLayout: Layout {
         case greedy
     }
 
-    var spacing: CGFloat
-    var fill: Fill = .balanced
+    private let spacing: CGFloat
+    /// Between its rows, where that isn't what stands between two views of one row.
+    private let between: CGFloat
+    private let fill: Fill
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    public init(spacing: CGFloat, lineSpacing: CGFloat? = nil, fill: Fill = .balanced) {
+        self.spacing = spacing
+        between = lineSpacing ?? spacing
+        self.fill = fill
+    }
+
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         let rows = rows(subviews, width: proposal.width ?? .infinity)
-        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
+        let height = rows.map(\.height).reduce(0, +) + between * CGFloat(max(rows.count - 1, 0))
         return CGSize(width: rows.map(\.width).max() ?? 0, height: height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    public func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         var y = bounds.minY
         for row in rows(subviews, width: bounds.width) {
             var x = fill == .balanced ? bounds.midX - row.width / 2 : bounds.minX
             for i in row.items {
                 let size = row.sizes[i]
-                subviews[i].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: .unspecified)
+                subviews[i].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: Self.room(subviews[i], width: bounds.width))
                 x += size.width + spacing
             }
-            y += row.height + spacing
+            y += row.height + between
         }
     }
 
@@ -40,8 +48,13 @@ struct WrapLayout: Layout {
         var height: CGFloat
     }
 
+    /// As wide as a view likes to be, up to a whole row: a longer text wraps or ends in "…" there.
+    private static func room(_ view: LayoutSubview, width: CGFloat) -> ProposedViewSize {
+        view.sizeThatFits(.unspecified).width <= width ? .unspecified : ProposedViewSize(width: width, height: nil)
+    }
+
     private func rows(_ subviews: Subviews, width: CGFloat) -> [Row] {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let sizes = subviews.map { $0.sizeThatFits(Self.room($0, width: width)) }
         let widths = sizes.map(\.width)
         let lines = fill == .balanced
             ? Self.split(widths, spacing: spacing, width: width)

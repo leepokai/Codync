@@ -61,7 +61,6 @@ public struct WorkflowsView: View {
         .background(Palette.background)
         // The Bots tab's top edge: the list fades softly under the bar.
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .navigationTitle(L10n.tr("Workflows"))
         .navigationDestination(item: $opened) { item in
             WorkflowDetailView(workflowId: item.id, pendingRunId: item.runId, pendingStepId: item.stepId)
                 .environment(model)

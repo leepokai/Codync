@@ -103,15 +103,17 @@ struct WorkflowRunView: View {
                     .foregroundStyle(Palette.text)
                     .frame(width: 32, height: 32)
                     .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
-                Text(shownTitle(step))
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(2)
-                Spacer(minLength: Space.s8)
-                RunStatusPill(status: step.status)
+                WordsRow {
+                    Text(shownTitle(step))
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(2)
+                } beside: {
+                    RunStatusPill(status: step.status)
+                }
             }
             if step.status == "approval" {
-                HStack(spacing: Space.s10) {
+                WrapLayout(spacing: Space.s10, lineSpacing: Space.s8, fill: .greedy) {
                     Button(L10n.tr("Approve")) { Task { await decide(step, approved: true) } }
                         .buttonStyle(.primary)
                     Button(L10n.tr("Reject")) { Task { await decide(step, approved: false) } }
@@ -304,7 +306,6 @@ private struct RunStatusPill: View {
             }
             Text(L10n.tr(WorkflowCopy.status(status) ?? status))
                 .font(.caption.weight(.medium))
-                .lineLimit(1)
         }
         .foregroundStyle(ink)
         .padding(.horizontal, Space.s8)

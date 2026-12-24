@@ -167,17 +167,18 @@ struct WholeBoxLayout: Layout {
     static let limit: CGFloat = 320
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
-        let whole = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-        let note = whole.height > Self.limit ? subviews[1].sizeThatFits(.unspecified).height : 0
+        let room = ProposedViewSize(width: proposal.width, height: nil)
+        let whole = subviews[0].sizeThatFits(room)
+        let note = whole.height > Self.limit ? subviews[1].sizeThatFits(room).height : 0
         return CGSize(width: proposal.width ?? whole.width, height: min(whole.height, Self.limit) + note)
     }
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
-        let whole = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
-        let shown = min(whole, Self.limit)
+        let room = ProposedViewSize(width: bounds.width, height: nil)
+        let shown = min(subviews[0].sizeThatFits(room).height, Self.limit)
         subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: shown))
         // When all of it shows, the note lies past the box's edge, clipped.
-        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + shown), proposal: .unspecified)
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + shown), proposal: room)
     }
 }
 
@@ -202,10 +203,12 @@ struct DiffView: View {
         VStack(alignment: .leading, spacing: Space.s4) {
             HStack(alignment: .firstTextBaseline, spacing: Space.s6) {
                 Image(systemName: diff.isNew ? "doc.badge.plus" : "doc.text")
-                Text(diff.path)
-                Spacer()
-                Text(L10n.tr("+\(diff.added)")).foregroundStyle(Palette.added)
-                Text(L10n.tr("−\(diff.removed)")).foregroundStyle(Palette.removed)
+                WordsRow(spacing: Space.s6) {
+                    Text(diff.path)
+                } beside: {
+                    Text(L10n.tr("+\(diff.added)")).foregroundStyle(Palette.added)
+                    Text(L10n.tr("−\(diff.removed)")).foregroundStyle(Palette.removed)
+                }
             }
             .font(.caption.monospaced())
             .foregroundStyle(Palette.secondary)

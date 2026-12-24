@@ -94,7 +94,7 @@ struct BotDetailsView: View {
                 Section {
                     page.padding(.top, Space.s12)
                         .environment(\.cardStyle, .outlined)
-                        .environment(\.noteLines, 2)
+                        .environment(\.pluginNoteLines, 2)
                 } header: {
                     // The tabs are pinned, so out of view the sheet is blank: its scroll sits past the page's end. The
                     // frame between picking a page and the scroll back is blank too, so only one that stays counts.

@@ -57,18 +57,24 @@ export async function processTable() {
 }
 
 async function windowsTable() {
-  const script = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress";
+  const script = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,@{n='Started';e={$_.CreationDate.Ticks}} | ConvertTo-Json -Compress";
   const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], PS);
-  return JSON.parse(stdout).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, command: p.CommandLine ?? "" }));
+  return JSON.parse(stdout).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, command: p.CommandLine ?? "", started: p.Started ?? 0 }));
 }
 
-/** Every process under `root` in `table`. */
-function descendants(table, root) {
-  const found = [];
-  for (let parents = new Set([root]); parents.size; ) {
-    const children = table.filter((p) => parents.has(p.ppid));
-    found.push(...children);
-    parents = new Set(children.map((c) => c.pid));
-  }
-  return found;
+/**
+ * Every process under `root` in `table`. Windows keeps a dead parent's pid on its children and gives the pid out again,
+ * so there (`started`) a process older than its parent isn't its child: the table could otherwise go round in circles.
+ */
+export function descendants(table, root) {
+  const found = new Set();
+  const under = (parent) => {
+    for (const p of table) {
+      if (p.ppid !== parent.pid || p.pid === root || found.has(p) || p.started < parent.started) continue;
+      found.add(p);
+      under(p);
+    }
+  };
+  under(table.find((p) => p.pid === root) ?? { pid: root });
+  return [...found];
 }

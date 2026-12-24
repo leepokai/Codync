@@ -109,6 +109,7 @@ A deferred workflow runs one short job, `final / decide` (`.github/workflows/fin
 | Opened as a light change | No review. If a later push makes it more than light, that push gets the one review, of the whole diff |
 | A push, reopened, marked ready again, after its review | Nothing: a job of a few seconds that finds the pull request reviewed |
 | The review couldn't be made (no usable token, or its run failed) | The pull request gets the comment `Claude did not review …`, nothing is held, and [the local reviewer](after-code-change/reviewers.md#the-local-reviewer) reads the change. A push doesn't try again; running that run again, or closing and reopening the pull request, does |
+| The answer couldn't be posted (it was empty or held something shaped like a credential, or GitHub refused the post) | Only the red `post` job says so, and it holds the merge: there is no comment, so the local reviewer isn't started. The next push tries the review again, and may repeat a thread that was already posted (they are matched per commit) |
 
 One run per pull request at a time, so a push made while the review runs waits for it and then finds it posted.
 

@@ -282,11 +282,7 @@ impl Host {
 
     /// The JSON lines a fixture agent logged to `file` in a bot's workspace (none before it started).
     pub fn log(&self, bot: &str, file: &str) -> Vec<Value> {
-        let log = std::fs::read_to_string(self.workspace(bot).join(file));
-        log.unwrap_or_default()
-            .lines()
-            .map(|l| serde_json::from_str::<Value>(l).expect("a fixture agent logs JSON lines"))
-            .collect()
+        super::json_lines(&self.workspace(bot).join(file))
     }
 
     /// The requests a fixture agent (`instructions_agent.py`, `steer_agent.py`) logged in a bot's workspace.

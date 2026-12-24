@@ -178,9 +178,8 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   When the side session's turn on the newest question is stopped (Stop in the conversation), fails, passes or never
   runs, the question closes and its thread is told to go on without it (`ask_chat::unheard`). Counted in `chat_asked`
   and `chat_answered`. The answers and the report all go into the conversation: what the side session submits on a
-  question waits for the report, so the bot's chat gets one [conclusion](conversations.md#conclusions) with both, not
-  one a question. When no report follows, it goes home by itself: the thread was stopped, or an outside app started it
-  and it reports nothing there (then as the thread's turn ends, framed at the question's level). A message to a thread
+  question [reaches the bot's chat](conversations/conclusion-while-thread-works.md) once no question is open there, and
+  the report comes later without it. A message to a thread
   waiting on the user's card still queues its words, and its note says they don't answer the card: only the user does.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
@@ -546,6 +545,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   end), never kept: a server starts listening after the turn or stops before the command beside it.
   A thread whose task ended doesn't stay for what still runs. A long wait has the thread
   [compacted beside its work](context-and-memory/compact-beside-work.md).
+- **Waiting for something outside**: [how a thread keeps its task open](work/waiting-outside.md).
 - **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). With no turn of
   the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message

@@ -20,6 +20,14 @@ fn test_cloud_key() -> String {
 /// PATH): a stub CLI goes in a folder named here, or a real one of the same name on the computer wins over it.
 pub const PATH_FIRST: &str = "CODYNC_PATH_FIRST";
 
+/// The JSON lines a fixture agent finished writing to its log `file` (none before it started). It may be writing the
+/// next one right now, and a read can see a part of it: that line isn't logged until its newline is there.
+pub fn json_lines(file: &Path) -> Vec<serde_json::Value> {
+    let log = std::fs::read_to_string(file).unwrap_or_default();
+    let whole = log.split_inclusive('\n').filter(|line| line.ends_with('\n'));
+    whole.map(|line| serde_json::from_str(line).expect("a fixture agent logs JSON lines")).collect()
+}
+
 /// The `codync-host` binary under test: Cargo and nextest name it at run time for the host's integration tests.
 pub fn host_binary() -> std::ffi::OsString {
     std::env::var_os("CARGO_BIN_EXE_codync-host").expect("run under cargo test or nextest, which name the host binary")
@@ -297,4 +305,23 @@ pub fn folder(home: &Path, name: &str) -> std::path::PathBuf {
 /// Bot `id` in a [`snapshot`] (which also holds the lead bot every host makes).
 pub fn bot<'a>(sync: &'a serde_json::Value, id: &str) -> &'a serde_json::Value {
     sync["bots"].as_array().and_then(|bots| bots.iter().find(|b| b["id"] == id)).expect("the bot is in the snapshot")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::json_lines;
+    use serde_json::json;
+
+    #[test]
+    fn a_line_a_fixture_agent_is_still_writing_is_not_read_yet() {
+        let file = std::env::temp_dir().join(format!("codync-json-lines-{}.jsonl", uuid::Uuid::new_v4()));
+        assert!(json_lines(&file).is_empty(), "no log yet");
+        std::fs::write(&file, "{\"text\": \"first\"}\n{\"text\": \"sec").expect("write the log");
+        let halfway = json_lines(&file);
+        std::fs::write(&file, "{\"text\": \"first\"}\n{\"text\": \"second\"}\n").expect("write the log");
+        let whole = json_lines(&file);
+        std::fs::remove_file(&file).expect("remove the log");
+        assert_eq!(halfway, [json!({"text": "first"})]);
+        assert_eq!(whole, [json!({"text": "first"}), json!({"text": "second"})]);
+    }
 }

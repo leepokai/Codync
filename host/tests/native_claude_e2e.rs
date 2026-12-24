@@ -277,13 +277,20 @@ fn claude_exiting_loses_its_background_work_and_fails_its_own_turn() {
     assert!(updates.contains(&("bdf785tf1".into(), "async_task_state_update:lost".into())), "{updates:?}");
     let mut adapter =
         replaying(&capture(UNHEARD), &[("FAKE_CLAUDE_FIRST", UNHEARD_TO_RESULT), ("FAKE_CLAUDE_EXIT", "1")]);
-    let updates = task_updates(&adapter.prompt());
+    let mut lines = adapter.prompt();
+    let updates = task_updates(&lines);
     let own = updates.iter().find(|(_, u)| u == "async_task_spawned:turn").map(|(id, _)| id.clone());
     let own = own.unwrap_or_else(|| panic!("Claude's own turn is announced: {updates:?}"));
-    let after = adapter.read_until(Duration::from_secs(5), |l| l["params"]["update"]["asyncTaskId"] == own.as_str());
-    assert_eq!(task_updates(&after).pop(), Some((own, "async_task_state_update:failed".into())));
+    // The exit can be told before the prompt's answer: two tasks write them.
+    let ends = |l: &Value| {
+        let update = &l["params"]["update"];
+        update["asyncTaskId"] == own.as_str() && update["state"] == "failed"
+    };
+    if !lines.iter().any(ends) {
+        lines.extend(adapter.read_until(Duration::from_secs(5), ends));
+    }
     // Said why, so the host doesn't count the exit as a turn that failed with no reason.
-    let end = after.last().expect("the own turn's end");
+    let end = lines.iter().rfind(|l| ends(l)).expect("the own turn's end");
     assert_eq!(end["params"]["update"]["error"]["message"], "Claude Code exited", "{end:#}");
 }
 

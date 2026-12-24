@@ -867,6 +867,59 @@ async fn a_turn_pi_ended_in_an_error_says_so() {
     assert!(notice["data"]["text"].as_str().unwrap().contains("upstream busy"), "{notice}");
 }
 
+/// #1592: pi streams a mid-response provider error as ordinary reply text and ends with `end_turn`. The partial reply
+/// above it stays; the turn fails with the error, and the thread's working indicator and clock end with it.
+#[tokio::test]
+async fn a_pi_mid_response_error_keeps_the_partial_reply_and_closes_the_turn() {
+    let host = Host::start().await;
+    let bot = json!({"name": "Pi", "backend": "pi", "command": agent("primary"), "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let folder = host.workspace(&bot);
+    std::fs::write(folder.join("primary.mid_response"), "").unwrap();
+
+    // A thread of a pi bot: `startThread` gives it its own box row (`work[]`) and a working indicator.
+    let started = host.call("startThread", json!({"botId": bot, "text": "Fix the login tests"})).await;
+    let task_id = started["taskId"].as_str().expect("the new task's id");
+    common::eventually("the thread's task to fail", Duration::from_secs(30), async || {
+        common::bot(&host.snapshot().await, &bot)["work"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|r| r["id"] == task_id && r["status"] == "failed"))
+    })
+    .await;
+    let failed = common::bot(&host.snapshot().await, &bot)["work"]
+        .as_array()
+        .expect("work is a list")
+        .iter()
+        .find(|r| r["id"] == task_id)
+        .expect("the failed task")
+        .clone();
+    let thread = failed["thread"].as_str().expect("the failed task names its thread");
+    assert_eq!(failed["activity"], "", "no stale activity on the wire: {failed}");
+    assert!(failed.get("turnStartedAt").is_none(), "no stale thinking timer: {failed}");
+
+    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await["entries"].clone();
+    let texts: Vec<&str> = entries
+        .as_array()
+        .expect("entries is a list")
+        .iter()
+        .filter(|e| e["kind"] == "agent" || e["kind"] == "notice")
+        .map(|e| e["data"]["text"].as_str().unwrap_or_default())
+        .collect();
+    assert!(texts.iter().any(|t| t.contains("Partial reply before the drop.")), "kept the partial reply: {texts:?}");
+    assert!(texts.iter().any(|t| t.contains("Server error mid-response")), "said the error: {texts:?}");
+    assert!(!texts.iter().any(|t| t.contains("API Error: Server error mid-response")), "not as a reply: {texts:?}");
+
+    // A real next turn (the user writes again) starts its own clock, and normal replies work again.
+    std::fs::remove_file(folder.join("primary.mid_response")).unwrap();
+    host.call("send", json!({"botId": bot, "taskId": task_id, "text": "Try again", "clientNonce": "n-1592"})).await;
+    common::eventually("the thread answers again", Duration::from_secs(30), async || {
+        host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await["entries"]
+            .as_array()
+            .is_some_and(|e| e.iter().any(|e| e["kind"] == "agent" && e["data"]["text"] == "primary answered"))
+    })
+    .await;
+}
+
 /// #1313: pi runs with none of Codync's tools. The chat says so once, and the extension's words stay out of the reply.
 #[tokio::test]
 async fn a_pi_without_codyncs_tools_says_so_once() {

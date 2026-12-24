@@ -908,6 +908,9 @@ pub(super) struct Shown {
     pub dot: Option<crate::hub::Dot>,
     /// What its thread does, and so whose move it is, while it works ([`phase::of`]).
     pub phase: Option<phase::Phase>,
+    /// When the running turn began, if one still runs. A turn that ended keeps the task working until its outcome
+    /// is saved; its old start must not set the clients' thinking timer.
+    pub turn_started_at: Option<i64>,
 }
 
 /// `cfg`'s tasks worth showing: the working ones (oldest first), the waiting in dispatch order, then the ones ended
@@ -957,21 +960,26 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
             // A thread that reads as needing the user when nothing of its waits on them any more (`thread_asks_user`)
             // doesn't show what it asked either.
             let stale = rt.as_ref().is_some_and(|rt| rt.status == BotStatus::NeedsYou) && status != Status::NeedsYou;
-            let (activity, background) = rt.map(now_doing).unwrap_or_default();
+            let (activity, background, turn_started_at) = rt.map(now_doing).unwrap_or_default();
             let activity = if stale { String::new() } else { activity };
             let dot = super::seen::dot(&hub.store, since, &task, status);
             let phase = phase::of(hub, &task);
-            Shown { task, status, activity, wait, background, dot, phase }
+            Shown { task, status, activity, wait, background, dot, phase, turn_started_at }
         })
         .collect()
 }
 
-/// What a working task's thread does (`rt`: its runtime): its turn's activity, else between turns what its agent runs
-/// in the background, which then is the task's work; and that work.
-fn now_doing(rt: crate::hub::Runtime) -> (String, Vec<crate::hub::BackgroundTask>) {
+/// What a working task's thread does (`rt`: its runtime): its turn's activity and start, else between turns what its
+/// agent runs in the background, which then is the task's work; and that work. A turn whose `ended` stamp matches
+/// `started_at` has finished (including a turn that failed mid-response), so neither its activity nor its clock
+/// outlives the turn on the wire.
+fn now_doing(rt: crate::hub::Runtime) -> (String, Vec<crate::hub::BackgroundTask>, Option<i64>) {
     let between = || rt.background.first().map(|t| t.activity.clone().unwrap_or_else(|| t.name.clone()));
+    if rt.turn_ended() {
+        return (between().unwrap_or_default(), rt.background, None);
+    }
     let activity = Some(rt.activity.clone()).filter(|a| !a.is_empty()).or_else(between).unwrap_or_default();
-    (activity, rt.background)
+    (activity, rt.background, rt.started_at)
 }
 
 /// What the bot sees of its box: [`shown`] without the threads the user started, which are theirs
@@ -1009,7 +1017,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     let mut keys = Vec::new();
     let mut rows: Vec<Value> = shown
         .into_iter()
-        .map(|Shown { task, status, activity, wait, background, dot, phase }| {
+        .map(|Shown { task, status, activity, wait, background, dot, phase, turn_started_at }| {
             let task_id = task.id.clone();
             let own_approval = keeps_own(&task, &own);
             // It takes one of the bot's seats, waiting on the user too.
@@ -1048,6 +1056,11 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             }
             if let Some(phase) = phase {
                 phase.put(&mut row);
+            }
+            // A running turn's clock, not the task's: the task began hours before this turn and keeps its start
+            // through a failed turn until its outcome is saved.
+            if let Some(at) = turn_started_at {
+                row["turnStartedAt"] = at.into();
             }
             if !background.is_empty() {
                 row["background"] = json!(background);
@@ -1934,5 +1947,77 @@ mod tests {
                 .map(|s| json!(s))
                 .collect();
         assert_eq!(words, ["waiting", "working", "needsYou", "done", "failed", "stopped"]);
+    }
+
+    #[test]
+    fn a_turn_that_ended_does_not_leave_its_thinking_activity_on_the_wire() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = crate::chat::calls::context::tests::bot("b-1592", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let task = json!({"id": "t", "title": "Work", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 1, "startedAt": 1, "thread": "thread-1592"});
+        hub.store.kv_set(&key(&cfg.id), &json!([task]).to_string()).expect("saved");
+        let live = |label: &str| {
+            let row = wire(&hub, &cfg)[0].clone();
+            assert_eq!(row["phase"], "turn", "{label}: a turn still runs");
+            assert_eq!(row["activity"], "Thinking…", "{label}: the running turn's activity");
+            assert_eq!(row["turnStartedAt"], 1, "{label}: the turn's start is the timer's origin");
+        };
+        hub.set_runtime("thread-1592", |r| {
+            r.status = BotStatus::Working;
+            r.activity = "Thinking…".into();
+            r.started_at = Some(1);
+        });
+        live("before the error");
+
+        // A mid-response error ends the turn (`Hub::mark_turn_ended`), keeping the task working until its outcome
+        // is recorded; the task's earlier start must not inherit the last turn's "Thinking…" or its clock.
+        hub.mark_turn_ended("thread-1592");
+        // `finish_turn` clears the runtime status to Failed (or Idle) before `turn_over` marks the turn ended.
+        hub.set_runtime("thread-1592", |r| r.status = BotStatus::Failed);
+        let row = wire(&hub, &cfg)[0].clone();
+        assert_eq!(row["activity"], "", "a finished turn does not show Thinking…");
+        assert!(row.get("turnStartedAt").is_none(), "a finished turn has no timer");
+        assert_eq!(row["startedAt"], 1, "the task keeps its own start for history");
+        assert!(row.get("phase").is_none(), "no turn runs any more");
+
+        // A real retry starts a new turn with its own origin, not the failed turn's one.
+        hub.set_runtime("thread-1592", |r| {
+            r.status = BotStatus::Working;
+            r.activity = "Thinking…".into();
+            r.started_at = Some(500);
+        });
+        let row = wire(&hub, &cfg)[0].clone();
+        assert_eq!(row["activity"], "Thinking…", "the retry shows its own activity");
+        assert_eq!(row["turnStartedAt"], 500, "the retry's own start is the timer's origin");
+    }
+
+    #[test]
+    fn background_work_keeps_its_activity_after_a_turn_ends() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = crate::chat::calls::context::tests::bot("b-1592-bg", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let task = json!({"id": "t", "title": "Work", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 1, "startedAt": 1, "thread": "thread-1592-bg"});
+        hub.store.kv_set(&key(&cfg.id), &json!([task]).to_string()).expect("saved");
+        hub.set_runtime("thread-1592-bg", |r| {
+            r.status = BotStatus::Working;
+            r.activity = "Thinking…".into();
+            r.started_at = Some(1);
+            r.background = vec![crate::hub::BackgroundTask {
+                id: "w1".into(),
+                kind: crate::hub::BackgroundKind::Workflow,
+                name: "code-change".into(),
+                activity: Some("Review: diff".into()),
+                started_at: 5,
+            }];
+        });
+        assert_eq!(wire(&hub, &cfg)[0]["activity"], "Thinking…", "the turn comes first");
+        hub.mark_turn_ended("thread-1592-bg");
+        let row = wire(&hub, &cfg)[0].clone();
+        assert_eq!(row["activity"], "Review: diff", "real background work is still shown");
+        // Phase is derived from the runtime status, which this unit test keeps `Working` for the ongoing work;
+        // what matters here is that the turn's activity and clock gave way to the background work.
+        assert!(row.get("turnStartedAt").is_none(), "no finished turn's timer is left");
     }
 }

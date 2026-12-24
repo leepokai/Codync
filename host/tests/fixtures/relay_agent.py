@@ -13,6 +13,8 @@ exists, it streams the same chunk in the middle of a reply discussing the bug an
 While `<name>.error.json` exists, prompts return the JSON-RPC error object in that file.
 While `<name>.errored` exists, every prompt ends the way pi-acp (0.0.33, 0.0.34) ends a turn whose model request
 failed: `end_turn` with no reply, with pi's error only in the notification Codync's pi extension sends.
+While `<name>.mid_response` exists, every prompt streams a partial reply, pi's `API Error: Server error mid-response`
+as an ordinary text chunk, and an empty thought chunk, then `end_turn` (#1592).
 While `<name>.toolless` exists, every reply is followed by that extension's notification that pi's MCP support is off.
 Sessions load (`<name>-s<n>`) unless `<name>.noload` exists; while `<name>.commands` exists, a new session lists the
 agent's `/review` command. It takes any model but `missing` (`session/set_model`); while `<name>.limit.<model>`
@@ -140,6 +142,11 @@ for line in sys.stdin:
             update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": error}, **notify})
             update(sid, {"sessionUpdate": "usage_update", "used": 7611, "size": 128000})
             update(sid, {"sessionUpdate": "session_info_update", "_meta": {"piAcp": {"queueDepth": 0, "running": False}}})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        elif os.path.exists(f"{NAME}.mid_response"):
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Partial reply before the drop."}})
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "API Error: Server error mid-response. The response above may be incomplete."}})
+            update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": ""}})
             send({"id": message["id"], "result": {"stopReason": "end_turn"}})
         elif os.path.exists(f"{NAME}.toolless"):
             update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"{NAME} answered"}})

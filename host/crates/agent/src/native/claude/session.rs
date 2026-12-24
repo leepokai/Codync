@@ -755,8 +755,7 @@ async fn start_error(start: Start<'_>, id: &str, e: &anyhow::Error, rx: &mut mps
 /// refused (a line break in an argument to a `.cmd`, or more than it takes), which no user can fix.
 fn not_started(e: anyhow::Error) -> RpcError {
     use std::io::ErrorKind::{ArgumentListTooLong, InvalidFilename, InvalidInput};
-    let refused = e.downcast_ref::<std::io::Error>().map(std::io::Error::kind);
-    match refused {
+    match e.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
         // `InvalidFilename` is what Windows answers to a command line past its limit.
         Some(ArgumentListTooLong | InvalidFilename | InvalidInput) => {
             RpcError::kind("launch_arguments", format!("Claude Code didn't start: {e:#}"))

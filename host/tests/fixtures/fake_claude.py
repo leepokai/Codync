@@ -12,8 +12,8 @@ as the end of the turn it stopped. `FAKE_CLAUDE_MODELS`: `initialize` answers wi
 `set_model` takes a model the list names by value or `resolvedModel`, or an alias of `FAKE_CLAUDE_ALIASES` (JSON, alias
 to model id), answering with the model it runs, and refuses any other as Claude Code does; `FAKE_CLAUDE_QUITS_ON`: it
 exits at `set_model` of that model, unanswered. `FAKE_CLAUDE_LAUNCHES`: each start adds its arguments to that file in the
-folder it starts in, a JSON line each, with the text of each file it was given in place of the file's path. `claude auth status` says signed out. Every other control request is answered with
-an empty success.
+folder it starts in, a JSON line each, with the text of each file it was given in place of the file's path. `claude auth
+status` says signed out. Every other control request is answered with an empty success.
 """
 
 import json

@@ -109,9 +109,13 @@ impl Adapter {
     /// [`send_prompt`](Self::send_prompt) of `text`, with an `initialize` whose `_meta` is `asks`.
     pub fn send_prompt_asking(&mut self, asks: &Value, text: &str) -> (Value, u64) {
         let session = self.open_session(asks);
-        let id =
-            self.send("session/prompt", &json!({"sessionId": session, "prompt": [{"type": "text", "text": text}]}));
+        let id = self.send_text(&session, text);
         (session, id)
+    }
+
+    /// `text` sent to `session`: the prompt's request id.
+    pub fn send_text(&mut self, session: &Value, text: &str) -> u64 {
+        self.send("session/prompt", &json!({"sessionId": session, "prompt": [{"type": "text", "text": text}]}))
     }
 
     /// `initialize` with `asks` as its `_meta`, then a session: the session's id.

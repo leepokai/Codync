@@ -5,12 +5,10 @@
 //! Each start gets a folder of its own, readable by this user only, removed once its Claude Code ended. The adapter
 //! holds a lock in it while it runs, so what one that crashed left is told apart and removed by [`sweep`].
 
-use crate::LockExt;
 use anyhow::{Context, Result, anyhow};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::Duration;
 
 /// Where the folders go when the app names a place of its own (its sandbox hides the data folder from the agent and
@@ -48,7 +46,7 @@ pub(super) fn dir() -> PathBuf {
 pub struct Files {
     dir: PathBuf,
     /// Held while Claude Code may read them; closed before the folder goes, as Windows keeps a folder with an open file.
-    lock: Mutex<Option<File>>,
+    lock: Option<File>,
 }
 
 impl Files {
@@ -57,10 +55,10 @@ impl Files {
         sweep(root);
         let dir = root.join(uuid::Uuid::new_v4().simple().to_string());
         create_private_dir(&dir).with_context(|| format!("creating {}", dir.display()))?;
-        let made = Self { dir, lock: Mutex::new(None) };
+        let mut made = Self { dir, lock: None };
         let lock = create_private(&made.dir.join(LOCK))?;
         lock.try_lock().context("locking Claude Code's files")?;
-        *made.lock.locked() = Some(lock);
+        made.lock = Some(lock);
         let mut args = Vec::with_capacity(files.len() * 2);
         for file in files {
             let path = made.dir.join(file.name);
@@ -74,7 +72,7 @@ impl Files {
 
 impl Drop for Files {
     fn drop(&mut self) {
-        drop(self.lock.locked().take());
+        drop(self.lock.take());
         if let Err(error) = std::fs::remove_dir_all(&self.dir) {
             // `sweep` tries again.
             tracing::debug!(target: "agent", %error, "couldn't remove Claude Code's launch files");
@@ -173,9 +171,9 @@ mod tests {
         let root = root();
         let (running, args) = Files::write(&root, &[prompt("in use")]).unwrap();
         aged(&running.dir, SETTLING * 2);
-        let (crashed, _) = Files::write(&root, &[prompt("left")]).unwrap();
+        let (mut crashed, _) = Files::write(&root, &[prompt("left")]).unwrap();
         // A process that dies lets go of its lock and removes nothing.
-        drop(crashed.lock.locked().take());
+        drop(crashed.lock.take());
         let left = crashed.dir.clone();
         std::mem::forget(crashed);
         sweep(&root);

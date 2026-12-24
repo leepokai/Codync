@@ -66,8 +66,7 @@ fn claude_from_npm_starts_with_instructions_of_any_length_and_lines() {
     );
     let session = &answer["result"]["sessionId"];
     assert!(session.is_string(), "{answer}");
-    let prompt = json!({"sessionId": session, "prompt": [{"type": "text", "text": "go"}]});
-    let id = adapter.send("session/prompt", &prompt);
+    let id = adapter.send_text(session, "go");
     let turn = adapter.read_until(Duration::from_secs(10), |l| l["id"] == id);
     assert_eq!(turn.last().expect("answered")["result"]["stopReason"], "end_turn");
 

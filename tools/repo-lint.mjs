@@ -61,7 +61,7 @@ export const CHECKS = [
     // The flags that take a prompt itself; their file forms (`…-prompt-file`) are the fix.
     pattern: '"--(append-)?(subagent-)?system-prompt(=|")',
     paths: ['host/*.rs'],
-    message: 'Give Claude Code a prompt in a file (`launch::files`, `--append-system-prompt-file`), never as an argument: Windows starts no `.cmd` with a line break in one, no command line past 32,767 characters, and other processes read it (docs/architecture/native-adapters.md#launch-files).',
+    message: 'Give Claude Code a prompt in a file (`launch::files`, `--append-system-prompt-file`), never as an argument: Windows starts no `.cmd` with a line break in one and no command line past 32,767 characters (docs/architecture/native-adapters.md#launch-files).',
   },
   {
     name: 'screen-linux-crates-stand-alone',

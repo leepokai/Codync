@@ -748,8 +748,8 @@ impl Store {
     /// how many. These stay open: Codync's own actions' (rows of theirs, `crate::actions::restore`), `request_decision`'s
     /// (its answer is the bot's next message, `Actor::reopen_card`), a plan's start (the host answers it alone) and the
     /// `kept` cards of an agent the next host takes over, whose requests come again to them. The user's queued messages
-    /// stay queued ([`Self::queued_at_start`]); requests between bots are left to `chat::team::restart`, which sends
-    /// them again or tells their senders.
+    /// stay queued ([`Self::queued_at_start`]); what one side of a conversation asked another is left to
+    /// `chat::rounds::restore`, which asks it again or tells whoever asked.
     pub fn expire_pending_but(&self, kept: &std::collections::HashSet<String>) -> Result<Expired> {
         let ids: Vec<String> = {
             let c = self.db.locked();

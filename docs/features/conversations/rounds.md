@@ -20,6 +20,22 @@ next side speaks, and the long turn goes on beside it.
 
 ## When a round is over
 
+Two bots of one computer talk only through their forks. Once the round is over, what each fork handed on goes back to
+the home session it was forked from:
+
+```text
+       Bot A home session                  Bot B home session
+               ↓ fork                              ↓ fork
+┌──────────────────────────── One round ──────────────────────────┐
+│         Fork Chat A         ←─────→         Fork Chat B         │
+│        (side session)                      (side session)       │
+└─────────────────────────────────────────────────────────────────┘
+               ↓                                   ↓
+          Conclusion A                        Conclusion B
+               ↓                                   ↓
+       Bot A home session                  Bot B home session
+```
+
 A round settles when nobody has a turn left to take, on its page or for a question asked from it. Then, in one write,
 its record is kept and what its sides handed on waits for their homes ([conclusions](../conversations.md#conclusions)).
 An answer a home is owed and its fork asked on about stays with the page [until that is

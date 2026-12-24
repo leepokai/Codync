@@ -340,6 +340,7 @@ lists without either (`notes`, `relayed`), and a stop doesn't say whose it was.
 |---|---|
 | A page held to a floor | Each of its messages keeps that level itself: the stricter of its own and the page's. One that can't be read counts as Ask. The user's own words get none |
 | Several pages of one pair | One: the page a side still speaks on, else one without a floor, else the oldest, takes in the others and what led to them, in order |
+| What others had told a side or whoever asked | Holds what goes on there |
 | A conclusion its home hasn't read | In the record of a settled round. It still wakes its home |
 | What a side had ready but not settled | In an open round, which hands it home at the first start |
 | A request that hadn't started | Asked again |

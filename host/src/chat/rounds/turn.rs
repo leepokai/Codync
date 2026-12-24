@@ -178,7 +178,8 @@ pub(super) fn home_with_answers(hub: &Hub, page: &str, side: &str, question: Opt
 }
 
 /// `reports` that no turn of `side`'s on `page` tells of end `question` as they came, when nothing else is left for it.
-/// Else they go to `side`'s chat ([`speak::hand_home`]).
+/// Else they go to `side`'s chat ([`speak::hand_home`]). Only their own level holds them: no fork hands out work once it
+/// read held words.
 fn hand_home(hub: &Hub, side: &str, page: &str, question: Option<&str>, reports: &[Report]) {
     let came = came_to(reports).map(|came| End::of_work(&came, Levels::of_others(strictest(reports))));
     if let Some((question, end)) = question.zip(came)

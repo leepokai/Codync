@@ -79,6 +79,8 @@ struct Page {
     made: i64,
     /// A side of it is in a turn its agent's shim runs on with.
     speaks: bool,
+    /// How far the exchange that goes on there is held by what no message of it says ([`unsaid`]).
+    unsaid: Access,
 }
 
 struct Peer {
@@ -122,16 +124,41 @@ fn pages(c: &Connection) -> Result<Vec<Page>> {
         let mut members: Vec<String> = serde_json::from_value(config["members"].clone()).unwrap_or_default();
         members.sort();
         let speaks = !speaking(c, &id, &members)?.is_empty();
+        let floor = talk["floor"].as_str().map(|word| level(Some(word)));
+        let unsaid = unsaid(c, &id, &members)?;
         Ok(Page {
             id,
             members,
             peer,
-            floor: talk["floor"].as_str().map(|word| level(Some(word))),
             made: config["createdAt"].as_i64().unwrap_or_default(),
             speaks,
+            // Its messages say its floor from now on ([`hold_messages`]). A turn that runs on may be on none of them.
+            unsaid: floor.filter(|_| speaks).map_or(unsaid, |floor| stricter(unsaid, floor)),
+            floor,
         })
     };
     rows.into_iter().map(page).collect()
+}
+
+/// The strictest of what others had told those who talk on page `id` in the exchange that goes on there: its `members`'
+/// sessions, in earlier turns of theirs, and whoever asked something there. A session starts over with each exchange,
+/// and one ends at the page's boundary.
+fn unsaid(c: &Connection, id: &str, members: &[String]) -> Result<Access> {
+    let ended = kept_at(c, &format!("conversation.boundary.{id}"))?;
+    let mut held = Access::Allow;
+    for fork in members.iter().map(|member| fork_of(id, member)) {
+        if kept_at(c, &format!("conversation.started.{fork}"))? == ended {
+            held = stricter(held, level(kept_at(c, &format!("conversation.others.{fork}"))?.as_deref()));
+        }
+    }
+    let since: i64 = ended.and_then(|seq| seq.parse().ok()).unwrap_or_default();
+    let asked = pairs(
+        c,
+        "SELECT id, CAST(json_extract(data, '$.request.others') AS TEXT) FROM entries
+           WHERE bot_id = ?1 AND seq > ?2 AND json_valid(data) AND json_extract(data, '$.request.others') IS NOT NULL",
+        params![id, since],
+    )?;
+    Ok(asked.iter().map(|(_, word)| level(Some(word))).fold(held, stricter))
 }
 
 /// Moves every page of two sides of the database to rounds. Answers the pages that went into others with all their files,
@@ -194,8 +221,9 @@ fn merge(c: &Connection, pages: Vec<Page>) -> Result<(Vec<Page>, Vec<String>)> {
     let (mut kept, mut moved) = (Vec::new(), Vec::new());
     for mut set in sets {
         set.sort_by_key(|page| (!page.speaks, page.floor.is_some(), page.made));
-        let main = set.remove(0);
+        let mut main = set.remove(0);
         for other in set {
+            main.unsaid = stricter(main.unsaid, other.unsaid);
             if bring_files(c, &other.id, &main.id)? {
                 moved.push(other.id.clone());
             }
@@ -310,8 +338,14 @@ struct Request {
     relaying: bool,
     #[serde(default)]
     detail: Option<String>,
+    /// How far its outcome is held, and what others had said on the way to it, until whoever asked has heard it.
     #[serde(default)]
-    held: Option<Access>,
+    held: Access,
+    #[serde(default)]
+    held_others: Access,
+    /// How far what others had told whoever asked is held.
+    #[serde(default)]
+    others: Access,
     /// The routine run that asked, from a host before 2.64.3.
     #[serde(default)]
     run: Option<String>,
@@ -460,8 +494,9 @@ fn go_on(tx: &Transaction<'_>, page: &Page) -> Result<Vec<String>> {
         params![page.id, since],
     )?;
     let held = held.iter().map(|(_, word)| level(Some(word))).chain(speaking.values().map(|turn| turn.read.ceiling()));
+    let held = held.chain(asked.iter().map(|(_, request)| request.others));
     // The host before didn't keep whose words held a page: they all count as others'.
-    let levels = Levels::of_others(held.fold(Access::Allow, stricter));
+    let levels = Levels::of_others(held.fold(page.unsaid, stricter));
     let (mut round, _) = c.join(&page.id, opener.map_or("", String::as_str), &levels)?;
     // The host before gave whoever the user wrote to their turns. Only a side in a turn has what came in since to read.
     for member in &page.members {
@@ -489,7 +524,10 @@ fn go_on(tx: &Transaction<'_>, page: &Page) -> Result<Vec<String>> {
                 // A letter is gone with the host that waited for it, and so is the session a sibling thread answers from.
                 question.via != Via::ToThread && !page.is_peer(&question.recipient)
             };
-            if !goes_on {
+            if goes_on {
+                // Whoever works on it had been told that, and may repeat it in a later round too.
+                question.asked.join(&Levels::of_others(page.unsaid));
+            } else {
                 interrupted(&mut c, &mut question)?;
             }
         }
@@ -638,11 +676,11 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         links: request.links.clone(),
         waiter: asker.as_ref().map(|asker| waiting_thread(c, asker)).transpose()?.flatten(),
         back: asker.map_or_else(|| Back::Bot { bot: request.from.clone() }, Back::Thread),
-        asked: Levels::of_others(level(entry.data[FIELD].as_str())),
+        asked: Levels::of_others(stricter(level(entry.data[FIELD].as_str()), request.others)),
         begun: request.status != RequestStatus::Queued,
         under_way: None,
         answer: answer.map(|text| outward(&text)),
-        held: request.held.map(Levels::of_others).unwrap_or_default(),
+        held: Levels::of_others(stricter(request.held, request.held_others)),
         heard: false,
         letter: None,
         asked_at: entry.created_at,
@@ -1134,6 +1172,85 @@ mod tests {
         assert_eq!(levels, [("free", None), ("asks", Some("auto"))], "each held as it was");
     }
 
+    /// A side's session, or work it handed out, may repeat what others told it in an earlier turn of the exchange. The
+    /// next exchange starts a new session, which was told nothing.
+    #[test]
+    fn what_a_side_had_been_told_holds_what_goes_on_there() {
+        for (ended, began, holds) in
+            [(None, None, true), (Some("1"), Some("1"), true), (Some("1"), None, false), (Some("1"), Some("0"), false)]
+        {
+            let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
+            db.say("hi", PAGE, ("agent", 1), &said("hi"));
+            db.say("works", PAGE, ("agent", 2), &asked("works", "sent", &json!({})));
+            let task = json!({"id": "t", "status": "working", "createdAt": 9000, "chat": {"group": {"id": PAGE}}});
+            db.keep("work.b", &json!([task]));
+            let side = fork_of(PAGE, "b");
+            db.keep(&format!("conversation.others.{side}"), &json!("auto"));
+            for (key, exchange) in [(format!("boundary.{PAGE}"), ended), (format!("started.{side}"), began)] {
+                if let Some(exchange) = exchange {
+                    db.keep(&format!("conversation.{key}"), &json!(exchange));
+                }
+            }
+            let store = db.opened();
+            let held = if holds { Access::Auto } else { Access::Allow };
+            let works = store.question("works").expect("read").expect("asked");
+            assert!(works.waits() && works.under_way.is_some());
+            assert_eq!(works.level(), held, "{ended:?} {began:?}: what its work comes to, in whatever round");
+            assert_eq!(store.open_round(PAGE).expect("read").expect("open").level(), held, "{ended:?} {began:?}");
+        }
+    }
+
+    /// Whoever asked may have repeated what others had told them, and their question holds whoever answers and whoever
+    /// reads the answer. One of the same exchange holds what goes on there too, also once its own answer was read.
+    #[test]
+    fn a_question_is_held_as_what_others_had_told_whoever_asked_it() {
+        for (ended, held) in [(None, Access::Ask), (Some("1"), Access::Auto)] {
+            let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
+            db.say("over", PAGE, ("agent", 1), &asked("over", "completed", &json!({"others": "ask"})));
+            db.say("fresh", PAGE, ("agent", 2), &asked("fresh", "queued", &json!({"others": "auto"})));
+            if let Some(entry) = ended {
+                db.keep(&format!("conversation.boundary.{PAGE}"), &json!(entry));
+            }
+            let store = db.opened();
+            assert_eq!(store.question("fresh").expect("read").expect("asked").level(), held, "{ended:?}");
+            assert_eq!(store.open_round(PAGE).expect("read").expect("open").level(), held, "{ended:?}");
+        }
+    }
+
+    /// Whoever asked reads an answer on its way to them as strictly as what others said on the way to it, and why none
+    /// comes only where that holds nobody.
+    #[test]
+    fn an_outcome_on_its_way_is_held_as_what_others_said_in_it() {
+        for (level, held) in [("auto", Access::Auto), ("allow", Access::Allow)] {
+            let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
+            let outcome = json!({"relaying": true, "held": "allow", "heldOthers": level, "detail": "It broke."});
+            db.say("told", PAGE, ("agent", 1), &asked("told", "completed", &outcome))
+                .say("failed", PAGE, ("agent", 2), &asked("failed", "failed", &outcome))
+                .keep(&format!("{RELAYING}told"), &json!("Green."));
+            let store = db.opened();
+            let question = |id: &str| store.question(id).expect("read").expect("asked");
+            assert_eq!((question("told").level(), question("told").answer.as_deref()), (held, Some("Green.")));
+            assert_eq!(question("failed").why(), (level == "allow").then_some("It broke."));
+        }
+    }
+
+    /// Nothing may have been said since such a turn began, on a page that was held, or that takes one in whose side had
+    /// been told something.
+    #[test]
+    fn a_turn_that_runs_on_is_held_as_its_page_was() {
+        for (floor, told) in [(json!({"floor": "ask"}), None), (json!({}), Some("ask"))] {
+            let db = Before::new().page(PAGE, 1, &["a", "b"], &floor);
+            let db = db.page(HELD, 2, &["a", "b"], &json!({"floor": "auto"}));
+            db.speaks(PAGE, "a", &json!({"Reply": "elsewhere"}));
+            if let Some(told) = told {
+                db.keep(&format!("conversation.others.{}", fork_of(HELD, "b")), &json!(told));
+            }
+            let round = db.opened().open_round(PAGE).expect("read").expect("open");
+            assert!(round.side("a").turn.is_some());
+            assert_eq!(round.level(), Access::Ask, "{floor}");
+        }
+    }
+
     /// `codync-host install` opens the database while the host before still serves: what that one writes until it stops
     /// is moved too.
     #[test]
@@ -1206,7 +1323,7 @@ mod tests {
             db.keep(&format!("conversation.fork.{fork}"), &json!("sid"))
                 .keep(&format!("group.chat.turns.{fork}"), &json!("2"));
         }
-        for old in ["started", "settled", "boundary", "ceiling", "draft"] {
+        for old in ["started", "settled", "boundary", "ceiling", "draft", "others"] {
             db.keep(&format!("conversation.{old}.x"), &json!("1"));
         }
         db.keep(&format!("context.{rests}.sid"), &json!("told"))

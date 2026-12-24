@@ -26,6 +26,7 @@ run:
 - **The first start of 2.66.0** moves the pages into rounds (`store/schema/into_rounds.rs`, schema 22), in one
   transaction. Installing it doesn't, since the older host may still run then (`Store::take_over`). A page that was held
   as a whole gives each of its messages that level, a word it can't read counting as Ask, and a pair's pages become one,
-  in the order things were said, with the files sent there. A conclusion on its way still reaches its home, and one a
-  side had ready goes home at that start. What was asked is asked again or waits for its work by the rules above;
-  otherwise it ends, and whoever asked hears so. Older messages belong to no round, and nobody answers them again.
+  in the order things were said, with the files sent there. What others had told a side or whoever asked, in a talk that
+  goes on, holds the rest of it. A conclusion on its way still reaches its home, and one a side had ready goes home at
+  that start. What was asked is asked again or waits for its work by the rules above; otherwise it ends, and whoever
+  asked hears so. Older messages belong to no round, and nobody answers them again.

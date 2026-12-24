@@ -22,7 +22,6 @@ use crate::hub::Hub;
 use crate::store::BotConfig;
 use crate::store::rounds::{Back, Lead, Question, State, Via};
 use anyhow::Result;
-use codync_network::Access;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -167,12 +166,11 @@ fn level(hub: &Hub, thread: &str, owner: &BotConfig, task: &Task) -> Result<Hold
     Ok(hold)
 }
 
-/// What this computer's own row holds the bot's turn on `thread`'s question to; free for an outside app's thread, which
-/// that app's own rules hold ([`level`]).
-pub fn row(hub: &Hub, thread: &str) -> Access {
+/// Whether this computer's own row holds the bot's turn on what `thread` asks. Not an outside app's thread, which that
+/// app's own rules hold ([`level`]).
+pub fn is_under_own_row(hub: &Hub, thread: &str) -> bool {
     let cfg = hub.store.bot(thread).ok().flatten().map(|row| row.config);
-    let by = cfg.and_then(|cfg| external::of_thread(&hub.store, &cfg));
-    msg_level::own_row(hub, &[by.as_ref()]).ceiling()
+    cfg.and_then(|cfg| external::of_thread(&hub.store, &cfg)).is_none()
 }
 
 /// Why [`told`] tells a thread nothing: the question isn't the one it waits for any more.
@@ -233,6 +231,7 @@ mod tests {
     use crate::chat::team::control::clients;
     use crate::store::Lane;
     use crate::store::rounds::Reason;
+    use codync_network::Access;
 
     /// `b1`, its threads and their tasks. No fork takes its turn: only what a question leaves behind is under test.
     fn boxed(hub: &Hub) {

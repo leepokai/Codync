@@ -39,8 +39,9 @@ go with every later answer there.
   sides' own page). The name tells that computer's questions apart and decides nothing about where an answer goes. A
   2.65.0 host also says how others' words in it are held (`meta.others`), which joins its level.
 - **An answer** goes at what it carries, and says so (`meta.others`). One that names no level comes from an agent that
-  can't: a coding agent's session, or a computer from before 2.65.0. Neither is ever told held words from here (the first
-  is refused them, the second never takes them), so it has none to repeat and nothing is guessed for it.
+  can't: a coding agent's session, or a computer from before 2.65.0. Neither is ever told others' held words from here
+  (the first gets [only its own](agents-nothing-can-hold.md) back, the second takes none), so it has none to repeat and
+  nothing is guessed for it.
 
 ## Where the level can't go along
 

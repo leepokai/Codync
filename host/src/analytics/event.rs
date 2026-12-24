@@ -355,6 +355,10 @@ pub enum Event {
     ChainContinued,
     /// `send_message` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
     BotMessageSent,
+    /// A turn held by somebody's words sent `send_message` to an agent nothing can hold to a level (`to`: `session`,
+    /// `cloud`, `elsewhere`): it went, since they were that agent's own (`outcome` `asked_back`), or it didn't
+    /// (`refused`). `agent`: the sending bot's agent.
+    BotMessageHeld,
     /// What one side of a conversation asked another ended (`state`: `answered`, `passed`, `failed`; `reason`: why it
     /// failed, `store::rounds::Reason`, of which `lost` must stay zero (Bug fixes dashboard); `underWay`: work was left
     /// between it and its answer for a while) (`chat::rounds`).
@@ -1024,6 +1028,7 @@ impl Event {
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",
+            Self::BotMessageHeld => "bot_message_held",
             Self::QuestionEnded => "question_ended",
             Self::BotRequestStoppedStarting => "bot_request_stopped_starting",
             Self::ConversationRoundsLimited => "conversation_rounds_limited",

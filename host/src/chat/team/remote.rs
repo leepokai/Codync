@@ -17,7 +17,7 @@ use crate::chat::work::thread_reply;
 use crate::hub::Hub;
 use crate::network::sessions::{Mail, Session};
 use crate::network::{Recipient, Slot, Target};
-use crate::store::rounds::{Back, Lead, Letter as Carrier, Question, Reason, State, ToSession, Via};
+use crate::store::rounds::{Back, ForHome, Lead, Letter as Carrier, Question, Reason, State, ToSession, Via};
 use crate::store::{BotConfig, EntryKind, Lane, PeerRule, now_ms};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::truncate;
@@ -355,7 +355,8 @@ fn replied(hub: &Hub, id: &str, m: &Message) -> Result<bool> {
         Some(RequestStatus::Failed) => End::failed(Reason::Error, &m.body),
         // An answer, also from an agent that isn't a Codync bot (it sends no `meta`), at the level others' words in it
         // have there. One that names none was told none from here either: words held to a level go only to who can be held
-        // to it. What the rules let that computer do holds whoever reads it, as they are then (`team::heard`).
+        // to it, or said them (`conversation::carried_to`). What the rules let that computer do holds whoever reads it, as
+        // they are then (`team::heard`).
         _ => End::Answered { text: truncate(&m.body, MAX_MESSAGE_BYTES), held: m.level, shown: false },
     };
     if rounds::end_after(hub, id, &end, m.hops) {
@@ -366,7 +367,10 @@ fn replied(hub: &Hub, id: &str, m: &Message) -> Result<bool> {
         crate::analytics::network_failed(hub, NetworkStage::TakenBackAnswered);
     }
     // What it has already, sent again by a host that couldn't tell.
-    Ok(matches!(question.state, State::Answered | State::Passed))
+    Ok(match &end {
+        End::Failed { why, .. } if question.detail.as_ref() == Some(why) => true,
+        _ => matches!(question.state, State::Answered | State::Passed),
+    })
 }
 
 fn meta<'a>(m: &'a Message, key: &str) -> Option<&'a Value> {
@@ -474,7 +478,33 @@ fn open(hub: &Hub, source: &BotConfig, turn: &str, asked: Asked<'_>) -> Result<Q
     super::asked(hub, source, &ask)
 }
 
-/// One of this computer's bots asks a bot on another computer.
+/// What a fork that asks on for its chat hears beside where its message went: no answer may ever come.
+const CHAT_WAITS: &str = " Your own chat hears nothing of this talk before that answer: if it should know something \
+    now, hand it on with report_conclusion.";
+
+/// [`CHAT_WAITS`], where it is so for `question`.
+fn chat_waits(question: &Question) -> &'static str {
+    if question.for_home == ForHome::AskedOn { CHAT_WAITS } else { "" }
+}
+
+/// `bot_message_held`: a turn held by somebody's words wrote `to` an agent that nothing can hold to a level, which
+/// `outcome` says how it went.
+fn count_held(hub: &Hub, source: &BotConfig, to: &str, outcome: &str) {
+    let properties = json!({"to": to, "outcome": outcome, "agent": source.backend});
+    let properties = properties.as_object().cloned().unwrap_or_default();
+    crate::analytics::capture(hub, crate::analytics::Event::BotMessageHeld, properties);
+}
+
+/// How far into its chain a message from `turn`'s running turn, on `source` or a thread of its, to an agent that is no
+/// bot is. That one has no brake on rounds, and its answer comes back to `source`: this bot's counts
+/// ([`super::limit::rounds`]).
+fn hops_to_agent(hub: &Hub, source: &BotConfig, turn: &str) -> Result<u8> {
+    let hops = super::hops(hub, source, turn, None)?;
+    super::limit::rounds(hub, source, hops).map_err(|why| anyhow!(why))?;
+    Ok(hops)
+}
+
+/// One of this computer's bots asks an agent on another computer.
 pub(super) async fn message(
     hub: &Arc<Hub>,
     source: &BotConfig,
@@ -485,19 +515,24 @@ pub(super) async fn message(
     super::check_message(message)?;
     let node = hub.network.slot(Some(&to.network))?.node;
     let from = hub.network.handle_of(&source.id).ok_or_else(|| anyhow!("this bot isn't on the network"))?;
-    let hops = super::hops(hub, source, turn, None)?;
+    let rule = computer_rule(&to.network, &to.address, None);
+    let a_bot = offers_bot(hub, to);
     // The level this turn is held to travels with the letter: the other computer holds its fork to the stricter of it
-    // and its own rule for this bot (docs/features/conversations.md#sending-on-from-a-held-side-session).
-    let level = hub.ceilings.carried(turn);
+    // and its own rule for this bot (docs/features/conversations.md#sending-on-from-a-held-side-session). An agent there
+    // that is no bot can't be held, so that computer refuses it what carries one: anybody's held words but its own.
+    let (hops, level) = if a_bot {
+        (super::hops(hub, source, turn, None)?, hub.ceilings.carried(turn))
+    } else {
+        (hops_to_agent(hub, source, turn)?, conversation::carried_to(hub, turn, &rule))
+    };
     let letter = Letter::new(from.clone(), to.address.clone(), message).hops(hops);
     let (id, address, computer) = (letter.id.clone(), hub.network.address_text(to), letter.to.computer.clone());
     let peer = peer_name(hub, &to.network, &letter.to);
     expire(hub);
-    let rule = computer_rule(&to.network, &letter.to, None);
     let to_peer = Side::Peer { id: &address, name: &peer, rule: &rule };
-    let a_bot = offers_bot(hub, to);
     let asked = Asked { id: &id, to: to_peer, text: message, hops, level, signed: &from, session: None, a_bot };
     let question = open(hub, source, turn, asked)?;
+    let held = hub.ceilings.carried(turn);
     let said = match hand_over(hub, &to.network, &node, carries(letter, &question)).await {
         Ok(Sent::Delivered) => format!("Queued on {computer}."),
         Ok(Sent::Queued) => format!("{computer} is away; it gets this when it's back (within a day)."),
@@ -506,9 +541,15 @@ pub(super) async fn message(
             return Err(error);
         }
     };
+    if held != level {
+        count_held(hub, source, "elsewhere", "asked_back");
+    }
+    let waits = if a_bot { "" } else { chat_waits(&question) };
     Ok(json!({
         "requestId": id, "botId": address, "name": peer, "status": RequestStatus::Queued,
-        "note": format!("{said} The reply comes back to you as a new turn where you asked: don't wait or poll for it."),
+        "note": format!(
+            "{said} The reply comes back to you as a new turn where you asked: don't wait or poll for it.{waits}"
+        ),
     }))
 }
 
@@ -527,41 +568,60 @@ fn take_back(hub: &Hub, id: &str) {
     }
 }
 
-/// One of this computer's bots asks a coding agent's session here: the letter waits in its mailbox,
-/// and the session's answer (`replyTo` = the request's id) comes back as the bot's reply turn.
-pub(super) fn to_local_session(
-    hub: &Arc<Hub>,
-    source: &BotConfig,
-    turn: &str,
-    to: &Session,
-    message: &str,
-) -> Result<Value> {
+/// One of this computer's bots asks a coding agent's session here, or a cloud assistant in its mailbox here: the letter
+/// waits there, and the answer (`replyTo` = the request's id) comes back as the bot's reply turn. Nothing can hold either
+/// to a level, so none of anybody's held words but its own go to it.
+pub(super) fn to_mailbox(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &Session, message: &str) -> Result<Value> {
     super::check_message(message)?;
+    // Its row says how its answer is read.
+    let rule = PeerRule::Sender { from: to.sender().word() };
+    let kind = if to.kind == AgentKind::Cloud { "cloud" } else { "session" };
+    let held = hub.ceilings.carried(turn).is_ceiling();
+    if conversation::carried_to(hub, turn, &rule).is_ceiling() {
+        count_held(hub, source, kind, "refused");
+        bail!(
+            "the user's access rules hold this turn to a lower level because of words that aren't {to}'s own, and {to} \
+             can't be held to it: nothing was sent",
+            to = super::cloud_mail::shown(to)
+        );
+    }
     // Checked like any request (turn, usage brake).
-    let hops = super::hops(hub, source, turn, None)?;
+    let hops = hops_to_agent(hub, source, turn)?;
     let id = uuid::Uuid::new_v4().to_string();
     // Signed with the bot's id, which no rename or restart changes, so an answer always finds it.
     let from = source.id.clone();
     let session = Some(ToSession { key: to.key.clone(), kind: to.kind });
-    // Its row says how its answer is read.
-    let rule = PeerRule::Sender { from: to.sender().word() };
     let peer = Side::Peer { id: &to.address, name: &to.address, rule: &rule };
     // Either failure is the store refusing a write: one category, `ask_failed`.
     let failed = || crate::analytics::network_session(hub, SessionAction::AskFailed, to.kind);
     let level = Access::Allow;
     let asked = Asked { id: &id, to: peer, text: message, hops, level, signed: &from, session, a_bot: false };
-    open(hub, source, turn, asked).inspect_err(|_| failed())?;
+    let question = open(hub, source, turn, asked).inspect_err(|_| failed())?;
     if let Err(error) = super::mailbox::post(hub, to, Mail::new(Some(&id), &from, message, None)) {
         failed();
         rounds::refused(hub, &id, &error);
         return Err(error);
     }
     crate::analytics::network_session(hub, SessionAction::Asked, to.kind);
+    if held {
+        count_held(hub, source, kind, "asked_back");
+    }
     rounds::took(hub, &id, false);
-    Ok(json!({
-        "requestId": id, "botId": to.address, "status": RequestStatus::Queued,
-        "note": "Left in that coding agent's inbox: it reads its mail itself, so an answer may take a while or not come. If it answers, the reply comes back to you as a new turn where you asked: don't wait or poll for it.",
-    }))
+    let waits = chat_waits(&question);
+    let note = if to.kind == AgentKind::Cloud {
+        let goes = super::cloud_mail::note(to);
+        format!(
+            "{goes} If it answers, the reply comes back to you as a new turn where you asked: don't wait or poll for \
+             it.{waits}"
+        )
+    } else {
+        format!(
+            "Left in that coding agent's inbox: it reads its mail itself, so an answer may take a while or not come. If \
+             it answers, the reply comes back to you as a new turn where you asked: don't wait or poll for it.{waits}"
+        )
+    };
+    let to = super::cloud_mail::shown(to);
+    Ok(json!({"requestId": id, "botId": to, "status": RequestStatus::Queued, "note": note}))
 }
 
 /// A session here answers `reply_to`: when that is a bot's request to it, the bot gets the answer
@@ -585,7 +645,7 @@ pub(super) fn session_replied(hub: &Hub, session: &Session, reply_to: &str, to: 
     }
     // Still there, hidden or not: a hidden bot still runs and takes its replies.
     let there = hub.store.bot(asker)?.is_some_and(|row| !row.deleted);
-    // It was told no words held to a level (`team::send_message`), so it repeats none.
+    // It was told no words held to a level but its own ([`to_mailbox`]), so it repeats no others'.
     let answer = End::Answered { text: truncate(body, MAX_MESSAGE_BYTES), held: Access::Allow, shown: false };
     if there && rounds::end(hub, reply_to, &answer) {
         crate::analytics::network_session(hub, SessionAction::Answered, session.kind);
@@ -982,6 +1042,40 @@ mod tests {
         assert_eq!(state(&hub, "q1"), (State::Answered, None));
         assert!(answers(&mine, "q1", "ada").expect("a retry is delivered already"));
         assert!(answers(&mine, "q1", "bo").is_err(), "a retry naming another bot isn't confirmed");
+    }
+
+    #[tokio::test]
+    async fn what_came_of_a_question_is_taken_once_however_often_it_is_sent() {
+        let hub = hub();
+        let comes = |id: &str, status: RequestStatus, body: &str| {
+            let letter = Message {
+                id: format!("re-{id}"),
+                from: "rev@laptop".parse().expect("an address"),
+                to: "ada".into(),
+                body: body.into(),
+                wake: true,
+                reply_to: Some(id.into()),
+                hops: 1,
+                meta: Some(json!({"codync": status})),
+                access: Access::Auto,
+                level: Access::Allow,
+            };
+            replied(&hub, id, &letter).expect("read")
+        };
+        let said = [
+            ("answered", RequestStatus::Completed, "done", (State::Answered, None)),
+            ("failed", RequestStatus::Failed, "Couldn't finish: tests fail", (State::Failed, Some(Reason::Error))),
+            ("stopped", RequestStatus::Cancelled, "", (State::Failed, Some(Reason::Stopped))),
+        ];
+        for (id, status, body, ended) in said {
+            asks(&hub, id, None);
+            assert!(comes(id, status, body), "{id} ends it");
+            assert_eq!(state(&hub, id), ended);
+            assert!(comes(id, status, body), "{id} is there already");
+        }
+        let given_up = asks(&hub, "given up", None);
+        rounds::stop(&hub, &given_up.page);
+        assert!(!comes("given up", RequestStatus::Failed, "Couldn't finish"), "its chat hears that as a note");
     }
 
     /// The rules hold the other side: its words are read at their level, and why it failed isn't quoted. That it never

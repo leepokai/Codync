@@ -44,7 +44,12 @@ impl Levels {
 
     /// The strictest of it that didn't come from `place`.
     pub fn besides(&self, place: &str) -> Access {
-        self.0.iter().filter(|(from, _)| *from != place).map(|(_, level)| *level).fold(Access::Allow, stricter)
+        self.others_than(|from| from == place)
+    }
+
+    /// The strictest of it that came from none of the places that are `theirs`.
+    pub fn others_than(&self, theirs: impl Fn(&str) -> bool) -> Access {
+        self.0.iter().filter(|(from, _)| !theirs(from)).map(|(_, level)| *level).fold(Access::Allow, stricter)
     }
 
     /// As much of it as a turn held to `level` may read.
@@ -80,6 +85,20 @@ mod tests {
             (Access::Ask, Access::Ask, Access::Ask)
         );
         assert_eq!(Levels::of_others(Access::Allow), Levels::default(), "what is free holds nothing");
+    }
+
+    #[test]
+    fn words_of_several_places_may_be_one_partys() {
+        let mut round = Levels::from("asked them", Access::Ask);
+        round.join(&Levels::from("they asked", Access::Auto));
+        let theirs = |place: &str| place.contains("the");
+        assert_eq!(round.others_than(theirs), Access::Allow);
+        round.join(&Levels::from("somebody else", Access::Auto));
+        assert_eq!(round.others_than(theirs), Access::Auto);
+        // What goes back nowhere is nobody's in particular.
+        let mut round = Levels::from("they asked", Access::Auto);
+        round.join(&Levels::of_others(Access::Ask));
+        assert_eq!(round.others_than(theirs), Access::Ask);
     }
 
     #[test]

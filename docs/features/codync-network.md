@@ -282,7 +282,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   offer as a Codync bot) doesn't hold one of the asker's 16 slots for requests waiting to start. A request to one, or to another computer, stops waiting after a week, as failed. An answer to a session's own request
   always gets in.
 - **Bots**: a bot's `list_bots` lists the sessions here too, and its `send_message` to a session's address leaves a
-  letter under the request's id, from the bot's id, which no rename or restart changes (`remote::to_local_session`); the request
+  letter under the request's id, from the bot's id, which no rename or restart changes (`remote::to_mailbox`); the request
   waits in the bot's conversation with that session. When the session answers with `replyTo` = that id, the answer ends it and comes back
   as from another computer: read at the session's row (`auto` by default), carrying the chain's hops. Only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
   (100) drops unread ends its request as failed. A bot's id or address name wins over a session's saved address that
@@ -484,8 +484,9 @@ the round the letter joins to it (`Message::level`, `remote::requested`), so its
 its own rule for the sender and the level the letter carries, which can only make it stricter. Such a letter goes as its own request
 (`deliverHeld`, codync-network 0.6), which one from before 2.65.0 can't read: it waits in the outbox, as for one that is
 away, until that one updates, never unheld. [An answer](../architecture/permissions/answers-between-computers.md)
-carries only others' levels, or says why none comes. A held turn's message to a
-coding agent's session or a cloud assistant is refused, here and on another computer: neither can be held to a level.
+carries only others' levels, or says why none comes. Nothing can
+hold a coding agent's session or a cloud assistant: a held turn's message to one is refused, unless it is held by [that
+agent's own words](../architecture/permissions/agents-nothing-can-hold.md).
 When the round is over, what the side session handed on wakes the chat at the chat's own mode, marked as the sender's
 words ([conclusions](conversations.md#conclusions)).
 

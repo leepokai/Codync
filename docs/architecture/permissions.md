@@ -129,7 +129,8 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   level on what that turn reads or quotes there (`group::raised`), the user's own turn too, or the round was held to
   before (`Round::level`). Of earlier rounds it reads
   [what its hold covers](../features/conversations/questions.md#what-a-fork-reads). This computer's own row holds each
-  of its turns again, so what a turn says there carries every level but the row.
+  of its turns again, elsewhere from the first in a round that reads something under it (`SideState::own_row`), so what a
+  turn says there carries every level but the row.
 - An answer goes back at the level of its question and of what others than whoever asked had said in the round by then
   (`rounds::Heard`), a thread's as much as a side session's. To another computer it carries only the second:
   [answers between computers](permissions/answers-between-computers.md).
@@ -175,10 +176,10 @@ Every way another party's words reach a turn, and what holds the turn for them:
 ## Host tools under a ceiling
 
 A turn under a ceiling calls only the host tools in `UNDER_CEILING` (`host/src/chat/team/ceilings.rs`):
-`send_message`, `send_file`, `request_decision`, `react`, `publish_artifact`, and tools that only read (`list_*`,
-`work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`), and the messaging tools
-`send_message` to `coordinator` and `send_message` to `bot:<id>`: their own rules check them, and they carry the turn's level on (it
-holds the round the words join or open). Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
+`send_file`, `request_decision`, `react`, `publish_artifact`, tools that only read (`list_*`,
+`work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`), and `send_message`: its
+own rules check it, and it carries the turn's level on (it holds the round the words join or open; [some agents nothing
+can hold](permissions/agents-nothing-can-hold.md)). Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
 refused, and so is any tool added later until it is listed. The check runs on every bot tool call
 (`api::bots::call`, `Ceilings::check_tool`). A thread's own `send_message` to `thread:<taskId>` and `work_status` carry the sender's level
 rather than being blocked by `Ceilings::check_tool`.

@@ -35,7 +35,7 @@ use crate::LockExt;
 use crate::analytics::{self, Event};
 use crate::chat::group::{self, chats};
 use crate::chat::team::conversation;
-use crate::chat::work::Report;
+use crate::chat::work::{self, Report};
 use crate::hub::Hub;
 use crate::store::rounds::{Cause, Levels, Question, Reported, Round, Said, USER};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
@@ -126,6 +126,8 @@ struct Speaking {
     token: u64,
     side: String,
     question: Option<String>,
+    /// The levels of the words it handles, by where they came from ([`conversation::handled`]), once its prompt is made.
+    handles: Option<Levels>,
 }
 
 /// A side's turn on a page as its actor takes it up (`group::GroupTurn::page`).
@@ -146,6 +148,8 @@ pub struct Turn {
     reported: Option<Reported>,
     /// What it reads there beside what its round has, which holds the rest of that round.
     brings: Levels,
+    /// Whether some of that comes under this computer's own row (`SideState::own_row`).
+    own_row: bool,
     /// It began ([`started`]).
     begun: bool,
 }
@@ -274,6 +278,23 @@ impl Rounds {
         self.locked().all.get(page)?.speaking.iter().find(|s| s.side == side)?.question.clone()
     }
 
+    /// The levels of the words the running turn of `chat`, a side's chat for a page, handles, by where they came from.
+    /// None for any other turn.
+    pub fn handled(&self, chat: &str) -> Option<Levels> {
+        let (page, side) = chats::place(chat)?;
+        // The side's next turn may wait with its actor already, its prompt not made yet.
+        self.locked().all.get(page)?.speaking.iter().filter(|s| s.side == side).find_map(|s| s.handles.clone())
+    }
+
+    /// The prompt of turn `token` on `page` is made: words at `levels` are what it handles then.
+    fn handles(&self, page: &str, token: u64, levels: Levels) {
+        let mut pages = self.locked();
+        let turn = pages.all.get_mut(page).and_then(|page| page.speaking.iter_mut().find(|s| s.token == token));
+        if let Some(turn) = turn {
+            turn.handles = Some(levels);
+        }
+    }
+
     /// Whether `side` has a turn under way or coming on `page`.
     #[cfg(test)]
     pub fn has_turn(&self, page: &str, side: &str) -> bool {
@@ -298,7 +319,8 @@ impl Rounds {
             // It speaks already ([`turn::taken_over`]).
             return Some((token, due));
         }
-        state.speaking.push(Speaking { token: next, side: due.side.clone(), question: due.question.clone() });
+        let (side, question) = (due.side.clone(), due.question.clone());
+        state.speaking.push(Speaking { token: next, side, question, handles: None });
         Some((next, due))
     }
 
@@ -367,10 +389,20 @@ fn opened_by(hub: &Hub, round: &Round, by: &str) {
     analytics::capture(hub, Event::RoundOpened, properties.as_object().cloned().unwrap_or_default());
 }
 
-/// The user writes `data` on `page`: the message, in the round it opens or joins, and a turn coming for whom it names or
-/// answers, else for every side. They speak once [`user_wrote`] says so.
+/// The sides of `page` that the user's `words` there are for: those they name, by what the page calls them, or answer,
+/// else every side.
+fn meant(hub: &Hub, page: &BotConfig, words: &Entry) -> Vec<String> {
+    let mut sides = group::members(hub, page);
+    for side in &mut sides {
+        // A thread goes by its task there, not by its bot's name.
+        side.name = work::side_name(&hub.store, side);
+    }
+    group::responders(&sides, std::slice::from_ref(words)).into_iter().map(|side| side.id.clone()).collect()
+}
+
+/// The user writes `data` on `page`: the message, in the round it opens or joins, and a turn coming for whom it is meant
+/// ([`meant`]). They speak once [`user_wrote`] says so.
 pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value) -> anyhow::Result<Entry> {
-    let members = group::members(hub, page);
     let mut pages = hub.rounds.locked();
     let (id, round) = hub.change_rounds(|c| {
         let (round, opened) = c.join(&page.id, USER, &Levels::default())?;
@@ -379,8 +411,8 @@ pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value) -> anyhow::Result<En
     })?;
     let entry = hub.store.entry(&id).ok_or_else(|| anyhow!("couldn't save the message"))?;
     let state = pages.page(&page.id);
-    for side in group::responders(&members, std::slice::from_ref(&entry)) {
-        state.add(Due::new(&side.id, Cause::User, None));
+    for side in meant(hub, page, &entry) {
+        state.add(Due::new(&side, Cause::User, None));
     }
     drop(pages);
     if let Some(round) = round {

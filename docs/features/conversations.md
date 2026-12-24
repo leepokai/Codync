@@ -249,9 +249,9 @@ reads](conversations/questions.md#what-a-fork-reads)).
 To another computer the level travels in the letter: `Letter::level` (`Envelope.level`, left out at `allow`) is the turn's carried level
 (`Ceilings::carried`, what holds a round here). The receiving computer holds the round the letter joins or opens to it
 (`Message::level`, `remote::requested`), so its side session is held to the stricter of its rule for the sender now and
-that level; `deny` read off a letter counts as `ask`, and a letter carrying a level to a coding agent's session there is
-refused like one under a ceiling. A held turn's `send_message` to `bot:<id>` to a session or a cloud assistant on this computer is
-refused too: neither can be held. A letter that carries a level goes as its own request, `deliverHeld`, which a host
+that level; `deny` read off a letter counts as `ask`. Nothing can hold a coding agent's session or a cloud assistant,
+here or there: none of anybody's held words go to one [but its
+own](../architecture/permissions/agents-nothing-can-hold.md). A letter that carries a level goes as its own request, `deliverHeld`, which a host
 from before codync-network 0.6 can't read: it never takes such a letter unheld, and the letter waits in the outbox as
 for a computer that is away until that host updates (a day at most). An answer doesn't wait: its asker there hears why
 it can't come. Both are refusals, not compatibility code.
@@ -302,7 +302,8 @@ private chat, or a thread's own session.
   record, and the tool says so.
 - **What a home gets when nothing was handed on.** Ordinary messages stay messages. The home that handed out work still
   gets the report once, in its own words and at its level, without a card. So does the one that asked: about its thread's
-  finished work, or another bot below Allow, whose answer its fork reads for it. What somebody else asked for goes to
+  finished work, or anybody whose answer is below Allow, which its fork reads for it, with [what that asked on about
+  it](../architecture/permissions/agents-nothing-can-hold.md#when-the-chat-hears-of-it). What somebody else asked for goes to
   them alone. No other turn runs to get a summary. Direct thread input stays local.
 - **What its home gets.** At Allow: the conclusion **wakes** the home session, a turn of its own, as a task's report
   wakes the chat today (`Cmd::TaskReport`): an idle coordinator that handed out a task hears it finished and goes on

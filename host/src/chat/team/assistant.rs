@@ -46,7 +46,7 @@ pub(crate) const HANDLE: &str = "cloud-assistant";
 
 /// An assistant app's id in a bot's chat (`sourceBotId`) and whose replies are whose: short, and without the URL its
 /// client id is.
-fn cloud_id(client: &str) -> String {
+pub(super) fn cloud_id(client: &str) -> String {
     use sha2::{Digest, Sha256};
     let hex = crate::chat::files::digest_hex(&Sha256::digest(client.as_bytes()));
     format!("cloud:{}", &hex[..16])

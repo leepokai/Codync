@@ -701,8 +701,7 @@ async fn deleting_either_bot_closes_their_conversation() {
     let queued = f.message("queued message").unwrap();
     let ids = [running["requestId"].as_str().unwrap().to_owned(), queued["requestId"].as_str().unwrap().to_owned()];
     f.hub.delete_bot("b").unwrap();
-    assert!(f.hub.store.open_questions().unwrap().is_empty());
-    // Deleting the recipient wakes the sender with both requests' end (#534).
+    // Deleting the recipient wakes the sender with both requests' end (#534), and nothing is left of them then.
     f.until(|| {
         let prompts = f.prompts_of("a").join("\n");
         f.idle("a")
@@ -710,6 +709,7 @@ async fn deleting_either_bot_closes_their_conversation() {
             && prompts.matches("couldn't finish your send_message request").count() == 2
     })
     .await;
+    assert!(f.hub.store.open_questions().unwrap().is_empty());
     f.shutdown().await;
 
     // Deleting the conversation itself ends them the same way.
@@ -823,9 +823,9 @@ fn a_failures_reason_from_the_other_bots_agent_stays_out_of_an_unheld_turn() {
     }
     assert_eq!(under_row(quoted(), Hold::FREE), (quoted(), Hold::FREE));
     // A turn on it at Allow goes by the row as it is after a restart; one on the host's own words doesn't.
-    let reply = |outcome| BotReply { outcome, elsewhere: false, ..BotReply::with_access(Access::Allow) };
-    assert!(reply(quoted()).is_from_here());
-    assert!(!reply(withheld()).is_from_here());
+    let reply = |outcome| BotReply { outcome, own_row: true, ..BotReply::with_access(Access::Allow) };
+    assert!(reply(quoted()).is_under_own_row());
+    assert!(!reply(withheld()).is_under_own_row());
 }
 
 /// A bot whose agent can't be held to this computer's own row couldn't read the answer: it is told when it sends, before
@@ -939,7 +939,6 @@ async fn an_answer_to_a_threads_question_carries_what_its_turn_read() {
     f.hub.change_rounds(|c| c.join(&talk.id, "thread-u", &Levels::default())).unwrap();
     let held = json!({"text": "from outside", "final": true, "author": "thread-u", "level": "ask"});
     f.hub.add_entry(&lane, EntryKind::Agent, 1, &held).unwrap();
-    f.hub.add_entry(&lane, EntryKind::User, 1, &json!({"text": "go on"})).unwrap();
     crate::chat::work::ask_chat::ask(&f.hub, "thread-u", &json!({"question": "which one?"})).await.unwrap();
     f.until(|| !told(&f, "thread-u").is_empty()).await;
     let answer = told(&f, "thread-u").remove(0);
@@ -1121,8 +1120,9 @@ async fn an_answer_goes_back_only_as_far_as_the_row_that_way_lets_it() {
 
     let question = f.question(&json!({"requestId": id}));
     let talk = conversation::get(&f.hub.store, &question.page).unwrap();
-    let hears = || heard(&f.hub, &question, "a", Came::Answered("SECRET".into()));
-    let failed = || heard(&f.hub, &question, "a", Came::Failed("SECRET".into()));
+    let asked = || asking_side(&f.hub, &question, "a");
+    let hears = || heard(&f.hub, &question, asked(), Came::Answered("SECRET".into()));
+    let failed = || heard(&f.hub, &question, asked(), Came::Failed("SECRET".into()));
     let secret = || Came::Answered("SECRET".into());
     assert_eq!((hears().0, hears().1.access()), (secret(), Access::Allow));
     rule("ask");

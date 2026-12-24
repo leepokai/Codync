@@ -106,13 +106,18 @@ pub struct SideState {
     /// What it handed its home, each time it did: the home hears all of it once the round is over.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub said: Vec<Said>,
-    /// What its home is owed if it hands on nothing: a report's own words, or the answer to what the home asked. Not
-    /// what somebody else asked for, which goes to them.
+    /// What its home is owed if it hands on nothing: a report's own words, or the answer to what the home asked and to
+    /// what its fork asked on for it ([`ForHome`]). Not what somebody else asked for, which goes to them. In a round that
+    /// is over: what waits for such an answer still, which the next round takes along.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owed: Option<Said>,
     /// The newest report it read there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reported: Option<Reported>,
+    /// It read something there that came under this computer's own row, which holds each turn of it from then on, as the
+    /// row is by then.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own_row: bool,
     /// The turn it is in, or what its agent still runs in the background after one ([`Cause::Background`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<Running>,
@@ -123,6 +128,11 @@ impl SideState {
     pub fn for_home(&self) -> Option<Said> {
         let said = self.said.iter().cloned().fold(None, |before, next| Some(next.after(before)));
         said.or_else(|| self.owed.clone())
+    }
+
+    /// Whether its home is owed an answer, which may wait for what its fork asks on about it. A report never waits.
+    pub fn owes_answer(&self) -> bool {
+        self.owed.is_some() && self.reported.is_none()
     }
 }
 
@@ -240,9 +250,8 @@ pub struct Question {
     /// Where it was asked from, whose fork there reads the answer; none: the asker's home did, or an outside party.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<Place>,
-    /// The asker's home did, but its answer is held, so the fork on its page reads that: the home is owed it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub for_home: bool,
+    #[serde(default)]
+    pub for_home: ForHome,
     pub recipient: String,
     /// What whoever asked calls the recipient.
     pub name: String,
@@ -292,6 +301,20 @@ pub struct Question {
     pub asked_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<i64>,
+}
+
+/// What the home of whoever asked a question has to do with it, where a fork reads the answer.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ForHome {
+    /// Nothing: it hears of it what its fork hands on.
+    #[default]
+    No,
+    /// It asked the question, but the answer is held, so the fork on its page reads that: the home is owed it.
+    Asked,
+    /// Its fork asked it while the home was owed an answer that fork had read: the home is owed this one too, and hears
+    /// both once it is there, unless its fork hands something on before.
+    AskedOn,
 }
 
 /// A round of a page.
@@ -477,7 +500,7 @@ impl Question {
 
     /// Where it was asked from, as its round tells its askers apart ([`Levels`]).
     pub fn place(&self) -> String {
-        let from = self.from.as_ref().filter(|_| !self.for_home);
+        let from = self.from.as_ref().filter(|_| self.for_home != ForHome::Asked);
         place(from.map(|from| from.page.as_str()), &self.back, &self.asker)
     }
 
@@ -545,6 +568,18 @@ impl Round {
     /// The strictest anything said or read in it was held to.
     pub fn level(&self) -> Access {
         self.levels.strictest()
+    }
+
+    /// Its sides whose homes are owed something still, with just that.
+    fn owing(&self) -> BTreeMap<String, SideState> {
+        let owing = self.sides.iter().filter(|(_, state)| state.owed.is_some());
+        let just = |state: &SideState| SideState { owed: state.owed.clone(), ..SideState::default() };
+        owing.map(|(side, state)| (side.clone(), just(state))).collect()
+    }
+
+    /// Whether a home is owed something of it still.
+    pub fn owes(&self) -> bool {
+        self.sides.values().any(|state| state.owed.is_some())
     }
 }
 
@@ -673,7 +708,7 @@ impl Change<'_> {
     }
 
     /// The page's open round, which `opener` opens when none is, held by `levels` too; and whether it was opened here,
-    /// from what is said on the page next.
+    /// from what is said on the page next. It takes along what the last one still owes a home.
     pub fn join(&mut self, page: &str, opener: &str, levels: &Levels) -> Result<(Round, bool)> {
         if let Some(round) = self.open_round(page)? {
             return Ok((self.hold(round, levels)?, false));
@@ -689,7 +724,7 @@ impl Change<'_> {
             since: self.last_seq(page)?,
             topic: None,
             conclusions: Vec::new(),
-            sides: BTreeMap::new(),
+            sides: self.newest_round(page)?.map(|last| last.owing()).unwrap_or_default(),
         };
         self.save_round(&round)?;
         Ok((round, true))
@@ -717,7 +752,8 @@ impl Change<'_> {
     }
 
     pub fn save_round(&mut self, round: &Round) -> Result<()> {
-        let held = |c: &Self| anyhow::Ok(c.open_round(&round.page)?.map_or(Access::Allow, |open| open.level()));
+        let of = |open: &Round| (open.level(), open.sides.values().any(|side| side.own_row));
+        let held = |c: &Self| anyhow::Ok(c.open_round(&round.page)?.as_ref().map(of).unwrap_or_default());
         let before = held(self)?;
         self.tx.execute(
             "INSERT INTO rounds(page, n, state, data) VALUES(?1, ?2, ?3, ?4)
@@ -753,8 +789,13 @@ impl Change<'_> {
         open_questions(self.tx)
     }
 
-    /// Saves `question`, and shows where it stands on its message and its capsules.
+    /// Saves `question`, and shows where it stands on its message and its capsules. One whose page was deleted goes once
+    /// nothing is to come of it ([`Self::forget`]).
     pub fn save(&mut self, question: &Question) -> Result<()> {
+        if !question.is_open() && self.is_gone(&question.page)? {
+            self.tx.execute("DELETE FROM questions WHERE id = ?1", [&question.id])?;
+            return Ok(());
+        }
         self.tx.execute(
             "INSERT INTO questions(id, page, round, asked_at, open, data) VALUES(?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(id) DO UPDATE SET open = ?5, data = ?6",
@@ -833,11 +874,17 @@ impl Change<'_> {
         Store::write_entries_kv(self.tx, &[], delete, set, put).map(drop)
     }
 
-    /// The page is gone: its rounds and what was asked there go with it.
+    /// The page was deleted: its rounds go with it, and so does what was asked there, once whoever asked heard that no
+    /// answer comes.
     pub fn forget(&self, page: &str) -> Result<()> {
         self.tx.execute("DELETE FROM rounds WHERE page = ?1", [page])?;
-        self.tx.execute("DELETE FROM questions WHERE page = ?1", [page])?;
+        self.tx.execute("DELETE FROM questions WHERE page = ?1 AND open = 0", [page])?;
         Ok(())
+    }
+
+    fn is_gone(&self, page: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM bots WHERE id = ?1 AND deleted = 1)";
+        Ok(self.tx.query_row(sql, [page], |r| r.get(0))?)
     }
 }
 
@@ -857,7 +904,7 @@ mod tests {
                 entry: String::new(),
                 asker: "asker".to_owned(),
                 from: None,
-                for_home: false,
+                for_home: ForHome::No,
                 recipient: recipient.to_owned(),
                 name: recipient.to_owned(),
                 state: State::Waiting,

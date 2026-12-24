@@ -575,7 +575,7 @@ impl Actor {
                     }
                     let hold = replies.first().map_or(crate::chat::team::Hold::FREE, crate::chat::team::BotReply::hold);
                     self.turn_carried = Some(hold);
-                    self.own_row = replies.iter().any(crate::chat::team::BotReply::is_from_here);
+                    self.own_row = replies.iter().any(crate::chat::team::BotReply::is_under_own_row);
                     self.reply_hops = replies.iter().map(crate::chat::team::BotReply::hops).max();
                     let prompt = crate::chat::team::reply_prompt(&replies, hold.access());
                     let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await;

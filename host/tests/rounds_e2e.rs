@@ -275,6 +275,42 @@ async fn stop_ends_a_round_and_the_work_it_handed_out_goes_on() {
     assert_eq!(finals(&host, &lead).await, ["Message queued", "Relayed: failed"], "nobody asks for it any more");
 }
 
+/// A coding agent's session here, `t1` of Codex's, calls `tool` as its own MCP server does.
+async fn session(host: &Host, tool: &str, arguments: Value) -> Value {
+    let agent = json!({"kind": "codex", "session": "t1", "process": "1-e2e", "cwd": "/work/api"});
+    host.call("agentCall", json!({"agent": agent, "name": tool, "arguments": arguments})).await
+}
+
+/// The session reads that somebody asks it `text`, and answers `answer`.
+async fn session_answers(host: &Host, text: &str, answer: &str) {
+    let inbox = session(host, "check_inbox", json!({"waitSecs": 20})).await;
+    session(host, "ack_inbox", json!({"cursor": inbox["cursor"]})).await;
+    let letters = inbox["letters"].as_str().expect("letters is a string");
+    assert!(letters.contains(text) && inbox["count"] == 1, "{inbox}");
+    let attr = |name: &str| letters.split(&format!(" {name}=\"")).nth(1).and_then(|rest| rest.split('"').next());
+    let (from, id) = (attr("from").expect("who asks"), attr("id").expect("the letter's id"));
+    session(host, "send_message", json!({"to": format!("bot:{from}"), "text": answer, "replyTo": id})).await;
+}
+
+/// A session's answer leaves something open. Nothing can hold that agent to a level and its words hold Ada's fork, but
+/// they are its own: the fork asks it on, and Ada's chat hears both answers at once.
+#[tokio::test]
+async fn a_fork_asks_a_session_on_about_its_answer_and_the_chat_that_asked_hears_once() {
+    let host = Host::start().await;
+    let ada = host.able_bot("Ada").await;
+    let codex = session(&host, "whoami", json!({})).await["address"].as_str().expect("an address").to_owned();
+    let asks_on = json!({"when": "One is missing.", "calls": [asks(&codex, "Which one?")], "say": "I asked which."});
+    script(&host, &ada, &json!([asks_on]));
+    say(&host, &ada, &format!("DELEGATE {codex} Is it fixed?")).await;
+    session_answers(&host, "Is it fixed?", "One is missing.").await;
+    session_answers(&host, "Which one?", "The first.").await;
+    hears(&host, &ada, "Noted").await;
+    all_settled(&host).await;
+    let heard: Vec<String> = prompts(&host, &ada).into_iter().filter(|p| p.starts_with("<conclusion")).collect();
+    assert_eq!(heard.len(), 1, "{heard:#?}");
+    assert!(heard[0].contains("One is missing.") && heard[0].contains("The first."), "{heard:#?}");
+}
+
 /// What [`every_question_is_answered_after`] waits for: `chat` says `answer`.
 struct Awaits {
     chat: String,

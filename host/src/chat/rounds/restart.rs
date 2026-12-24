@@ -5,9 +5,9 @@
 //! nobody waits for good: the same look ([`sweep`]) runs with the watchdog's.
 
 use super::ask::{self, End};
-use super::{Coming, Due, Left, go, settle, turn};
+use super::{Coming, Due, Left, go, meant, settle, turn};
 use crate::analytics::errors::host_error;
-use crate::chat::group::{self, chats};
+use crate::chat::group::chats;
 use crate::chat::team::conversation;
 use crate::chat::work;
 use crate::hub::Hub;
@@ -110,13 +110,12 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
 /// The user's words in `round` that a side they were for never read get its turn.
 fn unread_words(hub: &Hub, round: &Round) -> Result<()> {
     let Some(talk) = conversation::get(&hub.store, &round.page) else { return Ok(()) };
-    let members = group::members(hub, &talk);
     let said = hub.store.messages_after(&Lane::main(&round.page), round.since, LOOK_BACK)?;
     let mut pages = hub.rounds.locked();
     for words in said.iter().filter(|e| e.kind == EntryKind::User.as_str()) {
-        for side in group::responders(&members, std::slice::from_ref(words)) {
-            if round.side(&side.id).read < words.seq {
-                pages.page(&round.page).add(Due::new(&side.id, Cause::User, None));
+        for side in meant(hub, &talk, words) {
+            if round.side(&side).read < words.seq {
+                pages.page(&round.page).add(Due::new(&side, Cause::User, None));
             }
         }
     }

@@ -13,7 +13,7 @@ use crate::chat::group::chats;
 use crate::chat::rounds::Ask;
 use crate::chat::work::{self, external::StartedBy};
 use crate::hub::Hub;
-use crate::store::rounds::{Back, Via};
+use crate::store::rounds::{Back, Levels, Via};
 use crate::store::{BotConfig, BotKind, Conversation, EntryKind, Lane, Peer, PeerRule, Store};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::truncate;
@@ -25,9 +25,21 @@ use serde_json::{Value, json};
 const LINK_BYTES: usize = 200;
 
 /// What holds `bot`'s fork in `conversation` now (docs/features/conversations.md#the-one-rule): the strictest of what the
-/// rules say now ([`rules`]) and what its open round is held to ([`round_level`]).
+/// rules say now ([`rules`]), what was said in its open round, and this computer's own row, once it read something there
+/// that came under that (`SideState::own_row`). A round that can't be read holds as Ask.
 pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
-    rules(hub, conversation, bot).joined(super::Hold::message(round_level(hub, conversation)))
+    let round = match hub.store.open_round(&conversation.id) {
+        Ok(None) => super::Hold::FREE,
+        Ok(Some(round)) => {
+            let row = if round.side(bot).own_row { own_row(hub) } else { Access::Allow };
+            super::Hold::message(round.level()).with_row(row)
+        }
+        Err(error) => {
+            tracing::warn!(chat = %conversation.id, error = format!("{error:#}"), "couldn't read what holds a round");
+            super::Hold::message(Access::Ask)
+        }
+    };
+    rules(hub, conversation, bot).joined(round)
 }
 
 /// What the rules hold `bot`'s side of `conversation` to now: what this computer's let the other side do with it, read
@@ -37,32 +49,59 @@ pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
 /// ([`super::Hold::row`]); all the rest goes on with it.
 pub(super) fn rules(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
     let Some(c) = &conversation.conversation else { return super::Hold::FREE };
-    let held = threads_act_as(hub, conversation, bot);
-    match &c.peer {
-        Some(peer) => {
-            let rule = peer.rule.as_ref().map_or(Level::Ask, |rule| peer_rule(hub, rule, bot));
-            super::Hold::message(crate::access::stricter(held, rule.ceiling()))
+    let rule = |peer: &Peer| peer.rule.as_ref().map_or(Level::Ask, |rule| peer_rule(hub, rule, bot));
+    let rule = c.peer.as_ref().map_or(Level::Allow, rule).ceiling();
+    let hold = super::Hold::message(crate::access::stricter(threads_act_as(hub, conversation, bot), rule));
+    if is_under_own_row(hub, conversation) { hold.with_row(own_row(hub)) } else { hold }
+}
+
+/// This computer's own row, as it holds a turn now.
+pub fn own_row(hub: &Hub) -> Access {
+    crate::access::local_level(&hub.store).ceiling()
+}
+
+/// Whether what `conversation`'s sides say to each other comes under this computer's own row: both are the user's own,
+/// and not a bot and its thread ([`own_work`]).
+pub(super) fn is_under_own_row(hub: &Hub, conversation: &BotConfig) -> bool {
+    conversation.conversation.as_ref().is_some_and(|c| c.peer.is_none()) && !own_work(hub, conversation)
+}
+
+/// The levels of the words `bot`'s fork in `conversation` handles in a round held by `round`, by where they came from:
+/// the rules hold what is said on that page itself, as they are now.
+pub fn handled(hub: &Hub, conversation: &BotConfig, bot: &str, round: &Levels) -> Levels {
+    let mut levels = round.clone();
+    levels.join(&Levels::from(&conversation.id, rules(hub, conversation, bot).without_row()));
+    levels
+}
+
+/// The level a message from `turn`'s running turn carries to `agent`, which nothing can hold to one: that of the words
+/// the turn handles that aren't `agent`'s own, all it handled there and not only what it reads now
+/// (docs/architecture/permissions/agents-nothing-can-hold.md). Whose words they are is only told apart in a
+/// fork's turn on a page ([`crate::chat::rounds::Rounds::handled`]).
+pub fn carried_to(hub: &Hub, turn: &str, agent: &PeerRule) -> Access {
+    let carried = hub.ceilings.carried(turn);
+    let Some(handled) = hub.rounds.handled(turn).filter(|_| carried.is_ceiling()) else { return carried };
+    let its_own = |place: &str| get(&hub.store, place).is_some_and(|page| is_with(&hub.store, &page, agent));
+    carried.min(handled.others_than(its_own))
+}
+
+/// Whether `agent` is the other side of `conversation`, whatever address it had when it last wrote or was written to
+/// there.
+fn is_with(store: &Store, conversation: &BotConfig, agent: &PeerRule) -> bool {
+    let peer = conversation.conversation.as_ref().and_then(|c| c.peer.as_ref()).and_then(|peer| peer.rule.as_ref());
+    match (peer, agent) {
+        (Some(PeerRule::Sender { from }), PeerRule::Sender { from: agent }) => {
+            let agent = Sender::parse(store, agent);
+            agent.is_some() && Sender::parse(store, from) == agent
         }
-        None if own_work(hub, conversation) => super::Hold::message(held),
-        None => super::Hold::message(held).with_row(crate::access::local_level(&hub.store).ceiling()),
+        (Some(peer), agent) => peer == agent,
+        (None, _) => false,
     }
 }
 
 /// The level `bot`'s fork in `conversation` runs at now ([`hold`]).
 pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
     hold(hub, conversation, bot).access()
-}
-
-/// The strictest anything said in `conversation`'s open round was held to (`store::rounds::Round::level`), which holds
-/// the rest of it; free between rounds. One that can't be read holds as Ask.
-fn round_level(hub: &Hub, conversation: &BotConfig) -> Access {
-    hub.store.open_round(&conversation.id).map_or_else(
-        |error| {
-            tracing::warn!(chat = %conversation.id, error = format!("{error:#}"), "couldn't read a round's level");
-            Access::Ask
-        },
-        |round| round.map_or(Access::Allow, |round| round.level()),
-    )
 }
 
 /// `conversation` as its capsule draws it (docs/features/conversations.md#capsule): beside what is kept, the level its
@@ -809,7 +848,7 @@ mod tests {
         assert_eq!(level(&hub, &here, "b"), Access::Ask, "closed holds as Ask, never free");
         crate::access::set_local(&hub.store, Level::Allow).expect("set");
         // Something held joins the round: the rest of it is held as far, both ways, in the same conversation.
-        let held = crate::store::rounds::Levels::of_others(Access::Ask);
+        let held = Levels::of_others(Access::Ask);
         let (mut round, _) = hub.change_rounds(|c| c.join(&here.id, "a", &held)).expect("opened");
         for side in ["a", "b"] {
             assert_eq!(level(&hub, &here, side), Access::Ask, "the rule is Allow, the round is Ask");

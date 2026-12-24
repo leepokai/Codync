@@ -12,8 +12,8 @@
 use super::super::bots::drop_kept;
 use super::super::entries::{ENTRY_COLS, row_entry};
 use super::super::rounds::{
-    Back, Cause, Change, Concluded, Lead, Levels, Place, Question, Reason, Reported, Round, RoundState, Running, Said,
-    SideState, State, UnderWay, Via,
+    Back, Cause, Change, Concluded, ForHome, Lead, Levels, Place, Question, Reason, Reported, Round, RoundState,
+    Running, Said, SideState, State, UnderWay, Via,
 };
 use super::super::{Entry, EntryKind, INTERRUPTED, Lane, group_chat_member, is_side_id, next_rev, now_ms};
 use crate::access::{Level, holding, stricter};
@@ -556,7 +556,7 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
             .origin
             .as_ref()
             .map(|origin| Place { page: origin.clone(), round: if *origin == page.id { n } else { 0 } }),
-        for_home: false,
+        for_home: ForHome::No,
         recipient: request.to.clone(),
         name: called.unwrap_or_else(|| name(to.as_ref(), &request.to)),
         state,

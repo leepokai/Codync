@@ -18,7 +18,7 @@ use crate::store::rounds::{Back, Lead, Levels, Question, Reason, State, Via};
 use crate::store::{BotConfig, BotRow, Entry, Store};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::truncate;
-use codync_network::{Access, AgentKind};
+use codync_network::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
@@ -124,8 +124,8 @@ pub struct BotReply {
     /// What of that holds a round the reply is read in, which has the question's own words: the answer's, by the page it
     /// was given on, and what others had said on the way to it.
     levels: Levels,
-    /// An agent elsewhere answered: this computer's own row doesn't apply.
-    elsewhere: bool,
+    /// What its page's sides say to each other comes under this computer's own row.
+    own_row: bool,
     via: Via,
 }
 
@@ -154,7 +154,9 @@ impl BotReply {
             State::Failed if question.reason.is_none_or(Reason::quotes) => Came::Failed(detail()),
             State::Failed => Came::NoAnswer(detail()),
         };
-        let (outcome, hold, levels) = heard(hub, question, sender, came);
+        let asked = asking_side(hub, question, sender);
+        let own_row = asked.as_ref().is_some_and(|(talk, _)| conversation::is_under_own_row(hub, talk));
+        let (outcome, hold, levels) = heard(hub, question, asked, came);
         Self {
             id: question.id.clone(),
             quote: truncate(&question.text(&hub.store), REQUEST_QUOTE_BYTES),
@@ -164,7 +166,7 @@ impl BotReply {
             hops: question.hops,
             hold,
             levels,
-            elsewhere: question.letter.is_some(),
+            own_row,
             via: question.via,
         }
     }
@@ -181,7 +183,7 @@ impl BotReply {
             hops: 0,
             hold: Hold::message(access),
             levels: Levels::of_others(access),
-            elsewhere: true,
+            own_row: false,
             via: Via::ToBot,
         }
     }
@@ -204,10 +206,10 @@ impl BotReply {
         self.hops
     }
 
-    /// Whether one of this computer's own bots answered, so its own access row holds the turn that reads it. Not the
-    /// host's own word that no answer comes ([`under_row`]).
-    pub const fn is_from_here(&self) -> bool {
-        !self.elsewhere && matches!(self.outcome, Came::Answered(_) | Came::Failed(_))
+    /// Whether this computer's own row holds the turn that reads it: the words of another of its bots or threads. Not
+    /// the host's own word that no answer comes ([`under_row`]).
+    pub const fn is_under_own_row(&self) -> bool {
+        self.own_row && matches!(self.outcome, Came::Answered(_) | Came::UnderWay(Some(_)) | Came::Failed(_))
     }
 
     /// The reply's words, as a thread that asked shows them and hears them in its `<bot_reply>`
@@ -350,8 +352,8 @@ fn asking_side(hub: &Hub, question: &Question, sender: &str) -> Option<(BotConfi
 /// rules let the other side do with the side that asked now and the level of what it says ([`under_row`]); and what of
 /// that holds a round it is read in ([`BotReply::levels`]). Where the user closed the way back, only that no answer
 /// comes.
-fn heard(hub: &Hub, question: &Question, sender: &str, came: Came) -> (Came, Hold, Levels) {
-    let rules = match asking_side(hub, question, sender) {
+fn heard(hub: &Hub, question: &Question, asked: Option<(BotConfig, String)>, came: Came) -> (Came, Hold, Levels) {
+    let rules = match asked {
         Some((talk, side)) if conversation::closed_to(hub, &talk, &side) => {
             return (Came::NoAnswer(NO_WAY_BACK.into()), Hold::FREE, Levels::default());
         }
@@ -479,20 +481,7 @@ pub async fn send(hub: &Arc<Hub>, from: &str, turn: &str, message: Message<'_>) 
     }
     // A mailbox here: a cloud assistant's or a coding agent's session's.
     if let Some(mailbox) = cloud_mail::mailbox_named(hub, to)? {
-        // Codync can't hold that session to a level, so a held turn's words don't go to it (another computer's
-        // network refuses such a letter the same way).
-        if hub.ceilings.carried(turn).is_ceiling() {
-            bail!(
-                "the user's access rules hold this turn to a lower level, and {to} can't be held to it: \
-                 nothing was sent"
-            );
-        }
-        let source = visible_bot(hub, from)?;
-        return if mailbox.kind == AgentKind::Cloud {
-            cloud_mail::from_bot(hub, &source, turn, &mailbox, text)
-        } else {
-            remote::to_local_session(hub, &source, turn, &mailbox, text)
-        };
+        return remote::to_mailbox(hub, &visible_bot(hub, from)?, turn, &mailbox, text);
     }
     match hub.network.recipient(to)? {
         Recipient::There(target) => remote::message(hub, &visible_bot(hub, from)?, turn, &target, text).await,

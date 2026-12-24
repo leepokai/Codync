@@ -13,7 +13,7 @@ use crate::chat::team::{self, BotReply};
 use crate::chat::work::{self, thread_reply};
 use crate::hub::Hub;
 use crate::store::rounds::{
-    self, Back, Cause, Change, Lead, Letter, Levels, Place, Question, Reason, State, UnderWay, Via,
+    self, Back, Cause, Change, ForHome, Lead, Letter, Levels, Place, Question, Reason, Round, State, UnderWay, Via,
 };
 use crate::store::{EntryKind, Lane, Put, now_ms};
 use anyhow::{Result, anyhow, bail, ensure};
@@ -69,19 +69,19 @@ fn message(hub: &Hub, author: &str, text: &str, level: Access) -> Value {
 /// Asks `ask` on its page, in the round that is open there or a new one: its message, a capsule in each side's chat or
 /// thread, and the recipient's turn, unless a letter carries it.
 pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
-    // Said on its own page, it is held by nothing new there: by what the round has, and by the rules, which are read each
-    // turn.
-    let own = ask.place == Some(ask.page);
-    let level = if own { Heard::on(hub, ask.page, ask.from.id()).level() } else { ask.level };
+    let capsules = conversation::capsules(hub, ask);
+    let mut pages = hub.rounds.locked();
+    // Said in the round that is open on its own page, it is held by nothing new there: by what the round has, and by the
+    // rules, which are read each turn.
+    let joins = if ask.place == Some(ask.page) { hub.store.open_round(ask.page)? } else { None };
+    let (level, levels) = match &joins {
+        Some(round) => (Heard::in_round(hub, round, ask.from.id()).level(), Levels::default()),
+        None => (ask.level, Levels::from(&rounds::place(ask.place, &ask.back, ask.from.id()), ask.level)),
+    };
     let mut data = message(hub, ask.from.id(), ask.text, level);
     if let Back::Thread(asker) = &ask.back {
         data[work::peer::FROM] = serde_json::to_value(asker)?;
     }
-    let capsules = conversation::capsules(hub, ask);
-    let place = rounds::place(ask.place, &ask.back, ask.from.id());
-    let levels = if own { Levels::default() } else { Levels::from(&place, level) };
-
-    let mut pages = hub.rounds.locked();
     // The id of a letter from another computer is that computer's choice.
     ensure!(hub.store.question(ask.id)?.is_none(), "that request was already taken");
     let open = hub.store.open_questions()?;
@@ -100,10 +100,12 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
             links.push(c.add(&Lane::main(&capsule.chat), EntryKind::Notice, turn, &capsule.data)?);
         }
         let from = match ask.place {
-            Some(page) if page == ask.page => Some(Place { page: page.to_owned(), round: round.n }),
-            Some(page) => c.open_round(page)?.map(|r| Place { page: r.page, round: r.n }),
+            Some(page) if page == ask.page => Some(round.clone()),
+            Some(page) => c.open_round(page)?,
             None => None,
         };
+        let owes_home = |from: &Round| ask.back.bot().is_some_and(|bot| from.side(bot).owes_answer());
+        let asks_on = ask.serves.is_none() && from.as_ref().is_some_and(owes_home);
         // A thread waits for the newest question it asked its bot; an earlier one's answer still reaches it.
         if ask.via == Via::AskChat {
             for mut earlier in c.open_questions()? {
@@ -119,8 +121,8 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
             round: round.n,
             entry,
             asker: ask.from.id().to_owned(),
-            from,
-            for_home: false,
+            from: from.map(|from| Place { page: from.page, round: from.n }),
+            for_home: if asks_on { ForHome::AskedOn } else { ForHome::No },
             recipient: ask.to.id().to_owned(),
             name: ask.name.to_owned(),
             state: State::Waiting,
@@ -176,24 +178,32 @@ pub fn count_waiting(hub: &Hub, bot: &str) -> usize {
 
 /// What a side of a page may repeat in whatever it says there now.
 pub struct Heard {
-    /// What was said in the page's newest round.
+    /// What was said in its round.
     said: Levels,
     /// The level the page's threads act at, whose words are never freer.
     acts_as: Access,
 }
 
 impl Heard {
-    /// By `side` of `page`. What can't be read holds as Ask.
+    /// By `side` of `page`, in its newest round: a Stop may have closed the one its turn is in. What can't be read holds
+    /// as Ask.
     pub fn on(hub: &Hub, page: &str, side: &str) -> Self {
         let said = hub.store.newest_round(page).map(|round| round.map(|round| round.levels).unwrap_or_default());
+        let said = said.unwrap_or_else(|error| {
+            tracing::warn!(page, error = format!("{error:#}"), "couldn't read what a round is held to");
+            Levels::of_others(Access::Ask)
+        });
+        Self { said, acts_as: Self::acts_as(hub, page, side) }
+    }
+
+    /// By `side` in `round` of its page.
+    fn in_round(hub: &Hub, round: &Round, side: &str) -> Self {
+        Self { said: round.levels.clone(), acts_as: Self::acts_as(hub, &round.page, side) }
+    }
+
+    fn acts_as(hub: &Hub, page: &str, side: &str) -> Access {
         let talk = conversation::get(&hub.store, page);
-        Self {
-            said: said.unwrap_or_else(|error| {
-                tracing::warn!(page, error = format!("{error:#}"), "couldn't read what a round is held to");
-                Levels::of_others(Access::Ask)
-            }),
-            acts_as: talk.map_or(Access::Ask, |talk| conversation::threads_act_as(hub, &talk, side)),
-        }
+        talk.map_or(Access::Ask, |talk| conversation::threads_act_as(hub, &talk, side))
     }
 
     /// The level of all of it.
@@ -431,7 +441,7 @@ pub(super) fn tell(hub: &Hub, question: &Question) {
         _ if question.waits() => {}
         Back::Thread(asker) => {
             let reply = BotReply::of(hub, question, &asker.bot_id);
-            let (words, here) = (reply.words(), reply.is_from_here());
+            let (words, here) = (reply.words(), reply.is_under_own_row());
             // The page has the question and its answer, not that no answer comes.
             let message = (!reply.is_closed()).then_some(question.entry.as_str());
             let (hops, hold) = (reply.hops(), reply.hold());
@@ -507,12 +517,16 @@ fn to_fork(hub: &Hub, bot: &str, page: &str, question: &Question, reply: &BotRep
         let asked_in =
             question.from.as_ref().filter(|_| question.page != page).map_or(question.round, |from| from.round);
         let round = c.came_back(round, asked_in, question.asked)?;
+        // Given here, maybe in a round that is over.
+        if question.page == page {
+            says(c, question, question.others())?;
+        }
         // Asked from the chat, which doesn't read it: from here on it was asked here, for that chat.
         if question.from.is_none()
             && let Some(mut kept) = c.question(&question.id)?
         {
             kept.from = Some(Place { page: page.to_owned(), round: round.n });
-            kept.for_home = true;
+            kept.for_home = ForHome::Asked;
             c.save(&kept)?;
         }
         Ok((c.open_questions()?, opened.then_some(round)))
@@ -535,7 +549,8 @@ fn to_fork(hub: &Hub, bot: &str, page: &str, question: &Question, reply: &BotRep
     }
 }
 
-/// What `bot`'s fork on `page` asked from there for `question`, and hasn't heard the end of.
+/// What `bot`'s fork on `page` asked from there for `question`, and hasn't heard the end of. A thread's question is one
+/// of them once its own task couldn't take the answer ([`to_fork`]).
 fn asked_with<'a>(
     open: &'a [Question],
     bot: &'a str,
@@ -543,7 +558,7 @@ fn asked_with<'a>(
     question: Option<&'a str>,
 ) -> impl Iterator<Item = &'a Question> {
     open.iter().filter(move |q| {
-        matches!(&q.back, Back::Bot { bot: asked } if asked == bot)
+        q.back.bot() == Some(bot)
             && q.from.as_ref().is_some_and(|from| from.page == page)
             && q.serves.as_deref() == question
             && !q.heard

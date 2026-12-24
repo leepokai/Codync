@@ -2,9 +2,9 @@
 //! on during it ([`submit`]) goes to its home then, its record keeps all of it, and its forks end: the next round starts
 //! new ones.
 
-use super::Pages;
 use super::ask::{self, End};
 use super::turn;
+use super::{Pages, opened_by};
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
 use crate::chat::group::{self, chats};
@@ -14,7 +14,9 @@ use crate::chat::work;
 use crate::hub::Hub;
 use crate::remote::push::AlertSource;
 use crate::store::BotConfig;
-use crate::store::rounds::{Change, Concluded, Question, Reason, Round, RoundState, Said};
+use crate::store::rounds::{
+    Cause, Change, Concluded, ForHome, Levels, Question, Reason, Round, RoundState, Said, USER,
+};
 use anyhow::{Result, anyhow, ensure};
 use serde_json::json;
 
@@ -45,7 +47,7 @@ pub(super) fn settle(hub: &Hub, page: &str) {
             return;
         }
         pages.all.remove(page);
-        close(hub, round, RoundState::Settled, |_| Ok(()))
+        close(hub, round, RoundState::Settled, &open, |_| Ok(()))
     };
     if let Some(closed) = closed {
         closed.go_home(hub);
@@ -68,19 +70,31 @@ struct Closed {
 }
 
 /// Writes that `round` is over: its record, with what its sides handed on, and what waits for their homes, in one write
-/// with `also`. Under the pages' lock.
+/// with `also`. `open`: the questions that may still bring a home more ([`ForHome::AskedOn`]). Under the pages' lock.
 fn close(
     hub: &Hub,
     mut round: Round,
     how: RoundState,
+    open: &[Question],
     also: impl FnOnce(&mut Change<'_>) -> Result<()>,
 ) -> Option<Closed> {
     let talk = conversation::get(&hub.store, &round.page)?;
-    let mut sides: Vec<_> = round.sides.iter().collect();
+    let from_here = |q: &&Question| q.from.as_ref().is_some_and(|from| from.page == round.page);
+    let asked_on = open.iter().filter(from_here).filter(|q| q.waits() && q.for_home == ForHome::AskedOn);
+    let asked_on: Vec<&str> = asked_on.filter_map(|q| q.back.bot()).collect();
+    let mut sides: Vec<_> = round.sides.iter_mut().collect();
     // Its card has them, and its topic comes, in the order the page names its sides in, not in that of their ids.
     sides.sort_by_key(|(side, _)| talk.members.iter().position(|member| member == *side));
-    let handed: Vec<Handed> =
-        sides.into_iter().filter_map(|(side, state)| conclusion::handed(hub, &talk, side, state, round.n)).collect();
+    let mut handed: Vec<Handed> = Vec::new();
+    for (side, state) in sides {
+        // One matter reaches a home at once: an answer its fork asked on about waits for what comes of that, unless the
+        // fork handed something on.
+        let waits = state.said.is_empty() && state.owes_answer() && asked_on.contains(&side.as_str());
+        if !waits {
+            handed.extend(conclusion::handed(hub, &talk, side, state, round.n));
+            state.owed = None;
+        }
+    }
     round.state = how;
     round.topic = handed.iter().find_map(|h| h.conclusion.topic.clone());
     round.conclusions = handed
@@ -145,7 +159,8 @@ pub fn stop(hub: &Hub, page: &str) {
         });
         let waits_here = |q: &Question| q.waits() && q.page == page;
         // Not what a chat itself asked, whose fork here would have read the answer for it.
-        let from_here = |q: &Question| !q.for_home && q.from.as_ref().is_some_and(|from| from.page == page);
+        let from_here =
+            |q: &Question| q.for_home != ForHome::Asked && q.from.as_ref().is_some_and(|from| from.page == page);
         let (mut ended, elsewhere): (Vec<Question>, Vec<Question>) =
             ask::open_questions(hub).into_iter().filter(|q| waits_here(q) || from_here(q)).partition(waits_here);
         let ends: Vec<_> = ended
@@ -168,8 +183,9 @@ pub fn stop(hub: &Hub, page: &str) {
             }
             Ok(())
         };
-        let closed = if let Ok(Some(round)) = hub.store.open_round(page) {
-            close(hub, round, RoundState::Stopped, write)
+        let round = hub.store.open_round(page).ok().flatten().or_else(|| last_owes(hub, page));
+        let closed = if let Some(round) = round {
+            close(hub, round, RoundState::Stopped, &[], write)
         } else {
             if let Err(error) = hub.change_rounds(write) {
                 tracing::warn!(page, error = format!("{error:#}"), "couldn't end what waits on a stopped page");
@@ -193,6 +209,14 @@ pub fn stop(hub: &Hub, page: &str) {
     if let Some(closed) = closed {
         closed.go_home(hub);
     }
+}
+
+/// A round of `page` that has what the last one still owes a home, where it does.
+fn last_owes(hub: &Hub, page: &str) -> Option<Round> {
+    hub.store.newest_round(page).ok().flatten().filter(Round::owes)?;
+    let (round, _) = hub.change_rounds(|c| c.join(page, USER, &Levels::default())).ok()?;
+    opened_by(hub, &round, Cause::User.word());
+    Some(round)
 }
 
 /// The page is deleted: its rounds go with it.

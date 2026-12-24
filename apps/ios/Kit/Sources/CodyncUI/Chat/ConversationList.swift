@@ -376,6 +376,8 @@ private struct ConversationCell: View {
 
     var body: some View {
         content
+            // Never less than its words take: given just their height, a rounding error was enough for a text to give up a line.
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Space.s16)
             .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -286,7 +286,7 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   waits, needing the user (its row's `wait: {kind: "limitReset", at}`), until then or until Cancel or Stop ends it
   (stopping the task lets the resend go; one whose task ended by then doesn't go out). A turn a thread's agent
   began by itself waits too, the host's request to go on with it in place of messages (`Turn::own_turn`). One the host
-  started in the bot's chat (a report, a follow-up), or its agent began there, ends as failed. A later turn of the same chat that waits too takes in the
+  started in the bot's chat (a report, a follow-up), or its agent began there, ends as failed, offline too. A later turn of the same chat that waits too takes in the
   earlier one's messages, sent first, and every notice of them follows the one resend. A
   rewind withdraws the messages it takes back (`resend::withdraw`): the resend is let go when none of its messages (or,
   for a wait for a time, none of its notices) remain, and goes out without the removed ones otherwise. No push.

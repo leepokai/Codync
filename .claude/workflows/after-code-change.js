@@ -378,6 +378,8 @@ const ship = async (result) => {
   // How many code-changing passes the last walk again and docs step covered: a later fix gets both once more.
   let covered = planned.code ? -1 : 0
   const rounds = () => fixes.filter((f) => f.applied.length).length
+  // How many of those the local reviewer has read, when it has read the change.
+  let readRounds = 0
   for (let wait = 1; ; wait++) {
     gate = await waitForGate(result, wait, final)
     if (gate?.status === 'timed_out' && ++waits < MAX_WAITS) continue
@@ -393,12 +395,15 @@ const ship = async (result) => {
       break
     }
     // The Claude review failed on this head or had no usable token, or a sensitive path or a bot's change merges without Greptile's score
-    // while it is out of credits: the local reviewer reads it instead, once per run. Its
+    // while it is out of credits: the local reviewer reads it instead, once, and again when a later head has fixes it
+    // hasn't read and Claude couldn't review that one either. Its
     // commits are pushed and gated by the next wait; the Claude review check itself is left as it is.
     // planned.code first: a diff of docs alone ships before `review` and the reviewer are defined (readDocs is its own).
-    if ((gate.claudeSkipped === true || gate.needsReader === true) && planned.code && !theirs && !review) {
+    if ((gate.claudeSkipped === true || gate.needsReader === true) && planned.code && !theirs
+      && (!review || (gate.claudeSkipped === true && rounds() > readRounds))) {
       log(`${gate.claudeSkipped === true ? 'The Claude review could not review this head' : 'Greptile is out of credits and gives no score'}: the local reviewer reads the change instead`)
       await runLocalReview()
+      readRounds = rounds()
       result = { ...result, review, e2e: { checks, fixes: e2eFixes }, blocked: blocker(), unfinished: stuck() }
       if (!review || stuck().length || checks.some((c) => c.result === 'fail')) {
         stopped = result.blocked ?? 'the local review did not finish'

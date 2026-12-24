@@ -73,7 +73,7 @@ pub(super) fn rules(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) -
     }
     y += 1;
     wrapped(buf, body, &mut y, &footer(n), t.secondary);
-    if n.rules().is_empty() { "n add rule · esc back" } else { "n add rule · x delete · K/J move · esc back" }
+    if n.rules().is_empty() { "n add rule · esc back" } else { "n add rule · x delete · K/J reorder · esc back" }
 }
 
 pub(super) fn rule_form(buf: &mut Buffer, body: Rect, n: &NetworkSheet, form: &RuleForm) -> &'static str {

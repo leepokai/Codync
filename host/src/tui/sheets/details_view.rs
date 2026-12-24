@@ -8,7 +8,7 @@ use super::{
 };
 
 use crate::tui::l10n::{fill, tr};
-use crate::tui::manage::{DetailRow, DetailSection, DetailsPage, Offers, Page, WorkAct};
+use crate::tui::manage::{DetailRow, DetailSection, DetailsPage, Offers, Page, WorkAct, has_webhook};
 use crate::tui::md::truncate;
 use crate::tui::view::{reply_row, when_future, work_row};
 
@@ -67,9 +67,10 @@ fn parts<'a>(l: &DetailsPage, sections: &'a [DetailSection<'a>]) -> Vec<Part<'a>
 fn keys(picked: Option<&DetailRow<'_>>, offers: Offers) -> String {
     match picked {
         Some(DetailRow::FollowUp(_)) => "x cancel follow-up · esc close".into(),
-        Some(DetailRow::Routine(_)) => {
-            "n new · ↵ edit · space on/off · r run now · w copy command · W replace key · x delete · esc close".into()
+        Some(DetailRow::Routine(r)) if has_webhook(r) => {
+            "n new · ↵ edit · x delete · space on/off · r run now · w copy command · W replace key · esc close".into()
         }
+        Some(DetailRow::Routine(_)) => "n new · ↵ edit · x delete · space on/off · r run now · esc close".into(),
         Some(row) => WorkAct::keys(row, offers).into_iter().chain(["esc close"]).collect::<Vec<_>>().join(" · "),
         None => "n new · esc close".into(),
     }
@@ -238,6 +239,20 @@ mod tests {
         let lines = page(&app, &list);
         assert!(lines.iter().any(|line| line.contains("Waiting for Claude Code sign-in")), "{lines:#?}");
         assert!(!lines.iter().any(|line| line.contains("Every day at 09:00")));
+    }
+
+    #[tokio::test]
+    async fn a_routines_keys_say_how_to_delete_it_and_name_a_webhook_only_where_it_has_one() {
+        let app = test_app();
+        let keys = |trigger: &str| {
+            let routine =
+                json!({"id": "r", "name": "Morning summary", "enabled": true, "triggers": [{"type": trigger}]});
+            let list = DetailsPage { bot: "b".into(), routines: Some(vec![routine]), ..Default::default() };
+            page(&app, &list).concat()
+        };
+        let [scheduled, hooked] = ["schedule", "webhook"].map(keys);
+        assert!(scheduled.contains("x delete") && !scheduled.contains("copy command"), "{scheduled}");
+        assert!(hooked.contains("x delete") && hooked.contains("w copy command"), "{hooked}");
     }
 
     #[tokio::test]

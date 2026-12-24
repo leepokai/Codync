@@ -17,7 +17,7 @@ fn tool_label(kind: &str) -> &'static str {
         "read" => "Read",
         "edit" => "Edit",
         "delete" => "Delete",
-        "move" => "Move",
+        "move" => "Move file",
         "search" => "Search",
         "think" => "Thinking",
         "fetch" => "Fetch",

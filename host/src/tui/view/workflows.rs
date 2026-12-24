@@ -294,7 +294,7 @@ fn edit_page(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet, edi
         }
     }
     let keys = match mode {
-        EditMode::Outline => "j/k step · space next · [/] move · a add · x delete · ←→ change · esc back",
+        EditMode::Outline => "j/k step · space next · [/] reorder · a add · x delete · ←→ change · esc back",
         EditMode::Fields => "j/k step · space next · ←→ change · esc back",
         EditMode::ReadOnly => "j/k step · esc back",
         EditMode::Script => "space next · esc back",

@@ -81,7 +81,7 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             let shown = tilde(&p.path, &app.home);
             let no_recent = p.mode == crate::tui::app::FolderMode::Recent && !p.busy && p.recent.is_empty();
             let path = match p.mode {
-                crate::tui::app::FolderMode::Recent if no_recent => keys("^B browse other folders"),
+                crate::tui::app::FolderMode::Recent if no_recent => keys("^b browse other folders"),
                 crate::tui::app::FolderMode::Recent => tr("Recent workspaces").into_owned(),
                 crate::tui::app::FolderMode::Path => tr("Enter folder path").into_owned(),
                 crate::tui::app::FolderMode::Browse => shown.clone(),
@@ -126,7 +126,7 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             let picks = format!("{}: ", keys("↵ use this folder"));
             let picks = format!("{picks}{}", truncate(&chosen, usize::from(inner.width).saturating_sub(w(&picks))));
             put(buf, inner.x, inner.bottom() - 2, inner.width, &picks, t.text.patch(t.panel));
-            let keys = "→ open · ← back · . current folder · ^R recent · ^B browse · ^L path";
+            let keys = "→ open · ← back · . current folder · ^r recent · ^b browse · ^l path";
             put_keys(buf, inner.x, inner.bottom() - 1, inner.width, keys, t.dim.patch(t.panel));
         }
         Overlay::Form(form) => form_view(buf, area, app, form),

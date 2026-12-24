@@ -48,6 +48,12 @@ fn switch(on: bool) -> String {
     format!("{yes} {}   {no} {}", tr("On"), tr("Off"))
 }
 
+/// A switch that is on and the number it holds at. It leaves out the switch's other half, for a language's longer words
+/// would push the number out of the form.
+fn on_at(label: &str, number: &str) -> String {
+    format!("◉ {}   {label} ‹ {number} ›", tr("On"))
+}
+
 /// A switch the user's agent settings may decide: the bot's own, or theirs read only with a note ("—" where they don't
 /// say).
 fn agent_switch_value(s: Option<AgentSwitch>) -> String {
@@ -84,9 +90,7 @@ fn idle_detail(s: Option<AgentSwitch>, via: Option<&str>, agent: &str) -> String
 /// A usage brake's value: the switch, then the percent it starts at while it's on.
 fn brake_value(brake: Option<super::super::app::Brake>) -> String {
     match brake {
-        Some(super::super::app::Brake { on: true, percent: Some(p) }) => {
-            format!("{}   {} ‹ {p}% ›", switch(true), tr("Starts at"))
-        }
+        Some(super::super::app::Brake { on: true, percent: Some(p) }) => on_at(&tr("Starts at"), &format!("{p}%")),
         b => switch(b.is_some_and(|b| b.on)),
     }
 }
@@ -149,7 +153,7 @@ pub(super) fn limit_value(key: LimitKey, l: Limit) -> String {
         LimitKey::WatchdogWakes => (tr("Every"), fill(&tr("{count} min"), &[("count", &l.at.to_string())])),
         _ => (tr("At most"), l.at.to_string()),
     };
-    format!("{}   {label} ‹ {n} ›", switch(true))
+    on_at(&label, &n)
 }
 
 /// A compaction threshold as the apps name it: a choice, or the size as "120K"; Auto with `own`, the size the agent
@@ -429,7 +433,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::Connectors => "Connectors",
             Field::Skills => "Skills",
         };
-        let label = tr(lab);
+        let label = truncate(&tr(lab), usize::from(label_w) - 1);
         put(buf, fx, y, label_w, &label, if active { t.bold } else { t.secondary }.patch(t.panel));
         let rows = field_rows(app, f, *field);
         let bottom = inner.bottom().saturating_sub(FOOTER);
@@ -704,7 +708,8 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 if let Some(s) = app.bots.get(&f.bot_id).and_then(|b| b.sandbox.as_ref()) {
                     let x = put(buf, vx, y, vw, &switch(s.apps_isolated()), t.text.patch(base));
                     if !s.apps_isolated() {
-                        put(buf, x + 2, y, vw, &tr("Not isolated"), t.amber.patch(base));
+                        let room = inner.right().saturating_sub(x + 2);
+                        put(buf, x + 2, y, room, &tr("Not isolated"), t.amber.patch(base));
                     }
                 }
             }
@@ -901,7 +906,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::Fallbacks | Field::ThreadFallbacks => {
             let steps = if f.current() == Field::Fallbacks { &f.fallbacks } else { &f.thread_fallbacks };
             if f.sub < steps.len() {
-                "←→ select · space model · a agent · c login profile · [/] move · x remove"
+                "←→ select · space model · a agent · c login profile · [/] reorder · x remove"
             } else {
                 "←→ select · space add · tab next"
             }
@@ -931,7 +936,12 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::Instructions => "⇧↵ new line · tab next",
         Field::Name => "tab next · ^s save",
     };
-    let hint = if app.custom_icons { format!("^O custom icon · {hint}") } else { hint.to_owned() };
+    let hint = match hint.rsplit_once(" · ").filter(|_| app.custom_icons) {
+        // Just before the last key: the first to go where the line is too long.
+        Some((keys, last)) => format!("{keys} · ^o custom icon · {last}"),
+        None if app.custom_icons => format!("^o custom icon · {hint}"),
+        None => hint.to_owned(),
+    };
     form_footer(buf, inner, &save, &hint);
 }
 
@@ -1053,7 +1063,69 @@ fn first_shown(items: &[String], focus: usize, room: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use super::*;
+    use crate::tui::app::{Overlay, screen, test_app};
+    use crate::tui::l10n::set_language;
+
+    const LANGUAGES: [&str; 11] = ["en", "zh-Hans", "zh-Hant", "ja", "ko", "fr", "de", "es", "pt-BR", "ru", "it"];
+
+    /// The settings of a bot with `more` set, `field` picked, as a window of `width` columns shows them on a host that
+    /// takes custom icons.
+    fn settings(field: Field, more: &Value, width: u16) -> Vec<String> {
+        let mut app = test_app();
+        app.custom_icons = true;
+        let mut bot = json!({"id": "b", "name": "B", "backend": "claude"});
+        bot.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.edit_bot_of("b");
+        let Some(Overlay::Form(mut form)) = app.overlays.pop() else { panic!("the editor opens") };
+        form.field = FIELDS.iter().position(|f| *f == field).expect("a field of the form");
+        let area = Rect::new(0, 0, width, 44);
+        screen(area, |buf| form_view(buf, area, &app, &form))
+    }
+
+    #[tokio::test]
+    async fn a_limits_number_shows_beside_its_switch_in_every_language() {
+        let limits = FIELDS.iter().filter_map(|field| {
+            let Field::Limit(key) = field else { return None };
+            let most = key.scale().max;
+            Some((*field, json!({"limits": {key.as_str(): {"on": true, "at": most}}}), most))
+        });
+        let brakes = [(Field::SlowNearLimit, "slowNearLimit"), (Field::PauseNearLimit, "pauseNearLimit")];
+        let brakes = brakes.map(|(field, key)| (field, json!({key: true, format!("{key}Percent"): 95}), 95));
+        for (field, more, number) in limits.chain(brakes) {
+            for language in LANGUAGES {
+                set_language(language);
+                let lines = settings(field, &more, 80);
+                assert!(lines.iter().any(|line| line.contains(&format!("‹ {number}"))), "{language}: {lines:#?}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_icon_key_gives_way_to_the_picked_fields_own_keys() {
+        for language in LANGUAGES {
+            set_language(language);
+            let lines = settings(Field::Skills, &json!({}), 100);
+            // A wide letter's second cell reads as a space.
+            let own = keys("space on/off").replace(' ', "");
+            assert!(lines.iter().any(|line| line.replace(' ', "").contains(&own)), "{language}: {lines:#?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn what_a_field_says_stays_inside_the_forms_frame() {
+        let open = json!({"sandbox": {"hold": "off", "isolateApps": false, "inEffect": "off"}});
+        for language in LANGUAGES {
+            set_language(language);
+            for line in settings(Field::AppThreads, &open, 80) {
+                let line = line.trim_end();
+                assert!(line.is_empty() || line.ends_with(['╮', '│', '╯']), "{language}: {line}");
+            }
+        }
+    }
 
     #[test]
     fn a_long_chain_starts_where_its_focused_item_fits() {

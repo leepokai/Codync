@@ -44,7 +44,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, memory: &MemorySheet) {
                 if !app.edits_memory() {
                     "←→ switch · ↑↓ move · ↵ open · esc close"
                 } else if memory.view.as_ref().is_some_and(|v| v["shared"] == true) {
-                    "←→ ↑↓ · ↵ open · n new · N new shared note · e edit · R rename · x delete · h history · esc close"
+                    "↵ open · n new · N new shared note · e edit · R rename · x delete · h history · esc close"
                 } else {
                     "←→ switch · ↑↓ move · ↵ open · n new · e edit · R rename · x delete · h history · esc close"
                 }
@@ -586,6 +586,31 @@ mod tests {
         assert_eq!((line(&buf, 5).trim_end(), line(&buf, 6).trim_end()), ("## codync", "- Uses dev"));
         let bold = |y: u16| buf[(0, y)].modifier.contains(ratatui::style::Modifier::BOLD);
         assert!(bold(5) && !bold(6), "only the heading is bold");
+    }
+
+    #[test]
+    fn notes_say_every_key_they_take_with_shared_memory_too() {
+        let mut app = crate::tui::app::test_app();
+        app.host_version = "2.65.0".into();
+        let area = Rect::new(0, 0, 100, 32);
+        for shared in [false, true] {
+            let memory = MemorySheet {
+                bot: "b".into(),
+                view: Some(serde_json::json!({"shared": shared})),
+                section: Section::Notes,
+                main: [None, None],
+                cursor: 0,
+                scroll: Scroll::default(),
+                mode: MemoryMode::Browse,
+                error: None,
+                busy: false,
+            };
+            let shown = crate::tui::app::screen(area, |buf| draw(buf, area, &app, &memory)).concat();
+            for key in ["↵ open", "n new", "e edit", "R rename", "x delete", "h history", "esc close"] {
+                assert!(shown.contains(key), "{shared}: {key}: {shown}");
+            }
+            assert_eq!(shown.contains("N new shared note"), shared);
+        }
     }
 
     #[test]

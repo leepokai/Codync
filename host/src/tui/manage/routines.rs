@@ -247,7 +247,7 @@ impl RoutineForm {
 }
 
 /// A routine with a webhook (or event) trigger, which has a URL and key.
-fn has_webhook(r: &Value) -> bool {
+pub(in crate::tui) fn has_webhook(r: &Value) -> bool {
     r["triggers"].as_array().into_iter().flatten().any(|t| matches!(t["type"].as_str(), Some("webhook" | "event")))
 }
 

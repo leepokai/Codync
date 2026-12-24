@@ -380,8 +380,8 @@ async fn title(hub: &Arc<Hub>, cfg: &BotConfig, line: &Entry) -> Result<()> {
     let body = lines.join("\n");
     let raw = {
         let call = Element::new(Tag::CallTranscript).ours("The call, oldest first:").data(&body).to_string();
-        let jobs = crate::agent::fallback::jobs::Jobs::of(cfg);
-        crate::chat::oneshot::one_shot(hub, &jobs, "title", TITLE_PROMPT, &call).await?.text
+        let jobs = crate::agent::fallback::jobs::Jobs::titling(cfg);
+        crate::chat::oneshot::one_shot(hub, &jobs, TITLE_PROMPT, &call).await?.text
     };
     let Some(name) = parse_title(&raw) else { return Ok(()) };
     let Some(mut e) = hub.store.entry(&line.id) else { return Ok(()) };

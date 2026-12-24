@@ -427,13 +427,10 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         material = format!("{line}\n\n{material}");
     }
     report["inputChars"] = (system.chars().count() + material.chars().count()).into();
-    let answer = match oneshot::one_shot(hub, &jobs, "dream", &system, &material).await {
+    let answer = match oneshot::one_shot(hub, &jobs, &system, &material).await {
         Ok(answer) => answer,
-        // They began to rest while it read.
-        Err(error) => match error.downcast_ref::<Waits>() {
-            Some(waits) => return Ok(waited(hub, report, *waits)),
-            None => return Err(error),
-        },
+        // `Waits`: they began to rest while it read.
+        Err(error) => return error.downcast().map(|waits| waited(hub, report, waits)),
     };
     runs_on(report, &answer.on, answer.model);
     let plan = dream::parse(&answer.text).ok_or(NoPlan)?;

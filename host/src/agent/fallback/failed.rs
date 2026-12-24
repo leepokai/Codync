@@ -48,8 +48,8 @@ impl Failing<'_> {
         let backend = &self.on.backend;
         // With another model of the chain on this login, the login rests until its own windows reset, and the model's
         // own used-up window (Opus's weekly one) rests that model alone: the next model there comes back first.
-        let shared = self.shares_login();
-        if let Some(until) = shared.then(|| self.model_window_reset()).flatten() {
+        let shared = super::on_shared_login(self.chain, self.on);
+        if shared && let Some(until) = self.model_window_reset() {
             self.rest_model(reason, now, Some(until));
         }
         let family = if shared { None } else { self.family() };
@@ -111,17 +111,12 @@ impl Failing<'_> {
         Family::of(&self.on.backend, self.on.model.as_deref())
     }
 
-    /// Whether another step of the chain is on this login.
-    fn shares_login(&self) -> bool {
-        super::step_of(self.chain, &super::key_of(self.on)).is_some_and(|s| super::shares_login(self.chain, s))
-    }
-
     /// Whether Claude Code's next models (`Family::next`) has one that isn't resting on this login, for a login the
     /// chain has one step on (`fallback::model_for`).
     fn next_family_free(&self, now: i64) -> bool {
         let Some(family) = self.family() else { return false };
         let login = login::of(self.on);
-        !self.shares_login()
+        !super::on_shared_login(self.chain, self.on)
             && family.next().iter().any(|m| rest::model_resting(&self.hub.store, &login, m.as_str(), now).is_none())
     }
 

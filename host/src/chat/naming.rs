@@ -48,7 +48,7 @@ pub async fn observe(hub: &Arc<Hub>, bot_id: &str, turn: Turn) -> Result<()> {
     if turns.len() < NAME_AFTER {
         return Ok(());
     }
-    let raw = crate::chat::oneshot::one_shot(hub, &Jobs::of(&cfg), "name", SYSTEM_PROMPT, &user_prompt(&turns)).await?;
+    let raw = crate::chat::oneshot::one_shot(hub, &Jobs::naming(&cfg), SYSTEM_PROMPT, &user_prompt(&turns)).await?;
     let Some(name) = parse(&raw.text) else {
         tracing::info!(bot = %bot_id, "purpose not clear yet; naming later");
         return Ok(());

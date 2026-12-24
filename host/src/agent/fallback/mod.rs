@@ -118,10 +118,14 @@ fn remaining(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> 
     })
 }
 
-/// The first step, in order, that `passed` doesn't pass over (`remaining`) and that isn't resting at `now`
-/// (`step_rest`).
+/// The steps, in order, that `passed` doesn't pass over (`remaining`) and that aren't resting at `now` (`step_rest`).
+fn free_steps(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> impl Iterator<Item = usize> {
+    remaining(store, cfg, now, passed).filter(move |&s| step_rest(store, cfg, s, now).is_none())
+}
+
+/// The first of the steps that are free at `now` (`free_steps`).
 pub fn first_step(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> Option<usize> {
-    remaining(store, cfg, now, passed).find(|&s| step_rest(store, cfg, s, now).is_none())
+    free_steps(store, cfg, now, passed).next()
 }
 
 /// Of the steps `passed` doesn't pass over (`remaining`), the one whose rest ends first: where what the user asked for
@@ -334,14 +338,17 @@ pub(crate) fn named(store: &Store, backend: &str, login_profile: Option<&str>) -
     }
 }
 
+/// Whether `chain` has another step on the login that `on`, the bot as it runs a step of it, is on.
+fn on_shared_login(chain: &BotConfig, on: &BotConfig) -> bool {
+    step_of(chain, &key_of(on)).is_some_and(|s| shares_login(chain, s))
+}
+
 /// What the chat calls the agent `cfg` runs, a step of `chain`: its name, with the login profile it runs on ("Claude
 /// Code (Work)"), and its model when the chain has another step on that login ("Claude Code · Opus"): what tells two
 /// steps on one agent apart.
 pub(crate) fn called(store: &Store, chain: &BotConfig, cfg: &BotConfig) -> String {
     let name = named(store, &cfg.backend, cfg.login_profile.as_deref());
-    let on = login::of(cfg);
-    let shared = (0..steps(chain)).filter(|&s| login(chain, s) == on).count() > 1;
-    match cfg.model.as_deref().filter(|_| shared) {
+    match cfg.model.as_deref().filter(|_| on_shared_login(chain, cfg)) {
         Some(model) => format!("{name} · {}", Family::of(&cfg.backend, Some(model)).map_or(model, |f| f.name())),
         None => name,
     }

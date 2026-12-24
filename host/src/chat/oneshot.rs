@@ -41,10 +41,10 @@ enum Job {
 ///
 /// It runs down `jobs`, the bot's fallback chain for it, as every agent Codync starts does
 /// (`docs/features/agent-fallback.md`), on each agent the same way: nothing it asks for is allowed, nothing is kept,
-/// and it runs in the bot's sandbox. `work` names the job for analytics.
-pub async fn one_shot(hub: &Arc<Hub>, jobs: &Jobs, work: &'static str, system: &str, user: &str) -> Result<Answer> {
+/// and it runs in the bot's sandbox.
+pub async fn one_shot(hub: &Arc<Hub>, jobs: &Jobs, system: &str, user: &str) -> Result<Answer> {
     let attempt = |cfg, model| async move { job(hub, &cfg, system, user, Job::Background(model)).await };
-    jobs.run(hub, work, attempt).await
+    jobs.run(hub, attempt).await
 }
 
 /// A side question (`chat::side`) on the first of `jobs` that can answer: in the bot's folder and its own permission
@@ -63,7 +63,7 @@ pub async fn side(
         let profile = profile(&cfg);
         async move { job(hub, &cfg, system, user, Job::Side(profile?, ceiling)).await }
     };
-    jobs.run(hub, "side", attempt).await
+    jobs.run(hub, attempt).await
 }
 
 /// How a job ended without an answer from its agent, for analytics' `failure` (`analytics::turns::failure_kind`).

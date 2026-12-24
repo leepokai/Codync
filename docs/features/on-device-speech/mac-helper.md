@@ -26,8 +26,13 @@ Nothing outside the helper can tell which one hears, except by `engine` in the a
 - has no model to download;
 - may say "No" in US English when it's stopped after a few seconds with no sound at all: a dictation shows that, a call
   drops what comes after its stop;
-- hears a language on the Mac itself only where macOS has it there (on macOS 15, US English and three close to it), the
-  others at Apple's servers, which behave otherwise.
+- misses words where a voice starts right with the sound, as when someone speaks at once or goes on after
+  [a cut](listening.md), so it hears 2.5 s of quiet first. Of 40 people who read Chinese from the first moment, it lost
+  the first words of 5 without that, of 3 with 0.5 s, of 2 with 1.5 s and of 1 with 2.5 s; after a cut it lost words 21
+  times in 88 without, and none in 19 with 2.5 s;
+- hears a language on the Mac itself only where macOS has it there, the others at Apple's servers, which behave otherwise.
+  macOS 15 has US English from the start, and fetched German and Japanese once they were used, but not Chinese or Dutch;
+  macOS 14 had none.
 
 | | On the Mac | At Apple's servers |
 | --- | --- | --- |

@@ -5,9 +5,9 @@ import Speech
 struct Recognizers: Sendable {
     let catalog: SpeechCatalog
     /// Whether the user lets the app use the one that hears a language.
-    var allowed: @Sendable (SpeechLanguage) async -> Bool = { _ in true }
+    let allowed: @Sendable (SpeechLanguage) async -> Bool
     /// Gets a language's model onto the Mac, telling how much of it is here as it comes.
-    var prepare: @Sendable (SpeechLanguage, @escaping @MainActor (Double?) -> Void) async throws -> Void = { _, _ in }
+    let prepare: @Sendable (SpeechLanguage, @escaping @MainActor (Double?) -> Void) async throws -> Void
     let recognize: @Sendable (SpeechLanguage) -> SpeechListener.Recognize
     /// How much sound the one that hears a language takes in one go.
     let longest: @Sendable (SpeechLanguage) -> TimeInterval

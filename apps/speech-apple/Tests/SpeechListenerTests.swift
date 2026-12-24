@@ -135,7 +135,7 @@ import Testing
 
 /// What's too long for the recognizer (Apple's servers hear a minute in one go) is heard in more of them, cut at a quiet
 /// moment where there is one: no sound is lost, and it stays one text.
-@MainActor @Test(arguments: [(voice: 3.0, cut: 3.25), (voice: 13, cut: 12)])
+@MainActor @Test(arguments: [(voice: 7.0, cut: 7.25), (voice: 13, cut: 12)])
 func aLongDictationIsHeardInMoreGoes(voice: TimeInterval, cut: TimeInterval) async throws {
     let client = Client(longest: 12)
     client.hear(0, 0.25)

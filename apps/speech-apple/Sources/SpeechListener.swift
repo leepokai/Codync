@@ -27,7 +27,7 @@ public final class SpeechListener {
     public typealias Recognize = @Sendable (AsyncStream<Data>) -> AsyncThrowingStream<SpeechResult, any Error>
 
     /// This long before a stretch is too long for the recognizer, it's cut at the first quiet moment: not within a word.
-    private static let looksForQuiet: TimeInterval = 10
+    private static let looksForQuiet: TimeInterval = 6
 
     private let recognize: Recognize
     private let longest: TimeInterval

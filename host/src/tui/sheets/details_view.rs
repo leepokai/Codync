@@ -8,7 +8,7 @@ use super::{
 };
 
 use crate::tui::l10n::{fill, tr};
-use crate::tui::manage::{DetailRow, DetailSection, DetailsPage, Offers, Page, WorkAct};
+use crate::tui::manage::{DetailRow, DetailSection, DetailsPage, Offers, Page, WorkAct, has_webhook};
 use crate::tui::md::truncate;
 use crate::tui::view::{reply_row, when_future, work_row};
 
@@ -66,12 +66,13 @@ fn parts<'a>(l: &DetailsPage, sections: &'a [DetailSection<'a>]) -> Vec<Part<'a>
 /// The keys of the picked row, for the page's last line.
 fn keys(picked: Option<&DetailRow<'_>>, offers: Offers) -> String {
     match picked {
-        Some(DetailRow::FollowUp(_)) => "x cancel follow-up · esc".into(),
-        Some(DetailRow::Routine(_)) => {
-            "n new · ↵ edit · space on/off · r run now · w copy webhook · W new key · x delete · esc".into()
+        Some(DetailRow::FollowUp(_)) => "x cancel follow-up · esc close".into(),
+        Some(DetailRow::Routine(r)) if has_webhook(r) => {
+            "n new · ↵ edit · x delete · space on/off · r run now · w copy command · W replace key · esc close".into()
         }
-        Some(row) => WorkAct::keys(row, offers).into_iter().chain(["esc".into()]).collect::<Vec<_>>().join(" · "),
-        None => "n new · esc".into(),
+        Some(DetailRow::Routine(_)) => "n new · ↵ edit · x delete · space on/off · r run now · esc close".into(),
+        Some(row) => WorkAct::keys(row, offers).into_iter().chain(["esc close"]).collect::<Vec<_>>().join(" · "),
+        None => "n new · esc close".into(),
     }
 }
 
@@ -162,15 +163,10 @@ fn routine_row(buf: &mut Buffer, inner: Rect, y: u16, selected: bool, it: &Value
         .find(|r| r["routineId"] == it["id"] && r["status"] == "pending")
         .and_then(|r| r["notBefore"].as_i64());
     let next = retry
-        .map(|ms| format!("retry {}", when_future(ms)))
-        .or_else(|| it["nextRunAt"].as_i64().map(|ms| format!("next {}", when_future(ms))));
-    rput(
-        buf,
-        inner.right(),
-        y,
-        &next.unwrap_or_else(|| if on { String::new() } else { "off".into() }),
-        t.dim.patch(base),
-    );
+        .map(|ms| fill(&tr("Retrying at {time}"), &[("time", &when_future(ms))]))
+        .or_else(|| it["nextRunAt"].as_i64().map(|ms| fill(&tr("Next {when}"), &[("when", &when_future(ms))])))
+        .unwrap_or_else(|| if on { String::new() } else { tr("Off").into_owned() });
+    rput(buf, inner.right(), y, &next, t.dim.patch(base));
     let when: Vec<String> = it["triggerDescriptions"]
         .as_array()
         .into_iter()
@@ -180,7 +176,7 @@ fn routine_row(buf: &mut Buffer, inner: Rect, y: u16, selected: bool, it: &Value
         .collect();
     let (line, style) = match (waiting_for(it), it["lastError"].as_str()) {
         (Some(waiting), _) => (waiting, t.red),
-        (None, Some(e)) => (format!("{} · {e}", when.join(" · ")), t.red),
+        (None, Some(e)) => (format!("{} · {}", when.join(" · "), tr(e)), t.red),
         (None, None) => (when.join(" · "), t.secondary),
     };
     let room = usize::from(inner.width.saturating_sub(2));
@@ -246,6 +242,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_routines_keys_say_how_to_delete_it_and_name_a_webhook_only_where_it_has_one() {
+        let app = test_app();
+        let keys = |trigger: &str| {
+            let routine =
+                json!({"id": "r", "name": "Morning summary", "enabled": true, "triggers": [{"type": trigger}]});
+            let list = DetailsPage { bot: "b".into(), routines: Some(vec![routine]), ..Default::default() };
+            page(&app, &list).concat()
+        };
+        let [scheduled, hooked] = ["schedule", "webhook"].map(keys);
+        assert!(scheduled.contains("x delete") && !scheduled.contains("copy command"), "{scheduled}");
+        assert!(hooked.contains("x delete") && hooked.contains("w copy command"), "{hooked}");
+    }
+
+    #[tokio::test]
     async fn the_page_is_the_timeline_of_what_the_bot_does() {
         let mut app = test_app();
         let work = json!([
@@ -276,21 +286,21 @@ mod tests {
         assert!(recent > routines);
         assert_eq!(at("○ Old · Done"), recent + 1);
         assert_eq!(at("! Broken · it could not start"), recent + 2);
-        assert!(lines.iter().any(|line| line.contains("↵ opens · X stops · esc")), "a thread's keys");
+        assert!(lines.iter().any(|line| line.contains("↵ open · X stop · esc")), "a thread's keys");
 
         // The picked row's keys: the first in line cuts in only while every place is taken.
         list.cursor = 2;
-        assert!(page(&app, &list).iter().any(|line| line.contains("D Drop · esc") && !line.contains("Cut in")));
+        assert!(page(&app, &list).iter().any(|line| line.contains("D drop · esc") && !line.contains("cut in")));
         list.cursor = 3;
-        assert!(page(&app, &list).iter().any(|line| line.contains("F First · D Drop · esc")));
+        assert!(page(&app, &list).iter().any(|line| line.contains("F first · D drop · esc")));
         list.cursor = 6;
-        assert!(page(&app, &list).iter().any(|line| line.contains("D Drop · A Try again · esc")));
+        assert!(page(&app, &list).iter().any(|line| line.contains("D drop · A try again · esc")));
         let mut full = app.bots["b"].clone();
         full.max_threads = Some(Threads::AtMost(2));
         app.bots.insert("b".into(), full);
         list.cursor = 2;
         let lines = page(&app, &list);
-        assert!(lines.iter().any(|line| line.contains("C Cut in · D Drop · esc")), "{lines:?}");
+        assert!(lines.iter().any(|line| line.contains("C cut in · D drop · esc")), "{lines:?}");
         assert!(
             lines.iter().any(|line| line.contains("Threads  2 / 2")) && !lines.iter().any(|line| line.contains("Free"))
         );
@@ -329,7 +339,7 @@ mod tests {
         let lines = page(&app, &list);
         let note = at(&lines, "ⓘ Outside the limit: It doesn't take one of the bot's seats");
         assert!(lines[note + 1].contains("beside the threads that do."), "the whole note: {lines:?}");
-        assert_eq!(at(&lines, "↵ opens · X stops · esc"), note + 2, "over the keys");
+        assert_eq!(at(&lines, "↵ open · X stop · esc"), note + 2, "over the keys");
     }
 
     #[tokio::test]

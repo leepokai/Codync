@@ -7,10 +7,10 @@ use ratatui::text::Span;
 use serde_json::Value;
 
 use super::super::app::Editor;
-use super::super::l10n::{fill, tr};
-use super::super::manage::{CONNECTORS, NetworkSheet, Recovery, Setup, SetupField, Step};
+use super::super::l10n::{self, fill, tr};
+use super::super::manage::{CONNECTORS, NetworkSheet, Recovery, Setup, SetupField, Step, connector_name};
 use super::super::md;
-use super::buffer::{centered, frame_box, hline, put, put_line, restyle, rput};
+use super::buffer::{centered, frame_box, hline, put, put_keys, put_line, restyle, rput};
 use super::network_assistants;
 use super::network_rules::{rule_form, rules};
 use super::overlay::input_line;
@@ -42,11 +42,11 @@ pub(super) fn network(buf: &mut Buffer, area: Rect, n: &NetworkSheet) {
         Step::ForgetAssistant { client, .. } => network_assistants::forget(buf, body, n, client),
     };
     if let Some(e) = &n.error {
-        put(buf, inner.x, inner.bottom() - 3, inner.width, e, t.red.patch(t.panel));
+        put(buf, inner.x, inner.bottom() - 3, inner.width, &tr(e), t.red.patch(t.panel));
     } else if n.busy {
         put(buf, inner.x, inner.bottom() - 3, inner.width, &tr("Working…"), t.dim.patch(t.panel));
     }
-    put(buf, inner.x, inner.bottom() - 1, inner.width, &format!(" {}", tr(keys)), t.dim.patch(t.panel));
+    put_keys(buf, inner.x + 1, inner.bottom() - 1, inner.width - 1, keys, t.dim.patch(t.panel));
 }
 
 fn recovery(buf: &mut Buffer, body: Rect, r: &Recovery) -> &'static str {
@@ -115,7 +115,7 @@ fn remove(buf: &mut Buffer, body: Rect, computer: &str, cascade: bool) -> &'stat
     let mark = if cascade { "◉" } else { "○" };
     line(buf, body, &mut y, &format!("{mark} {}", tr("Also remove the computers it invited")), t.text);
     line(buf, body, &mut y, &format!("  {}", tr("For a stolen computer.")), t.secondary);
-    "↵ remove · c switches · esc cancel"
+    "↵ remove · c on/off · esc cancel"
 }
 
 /// The computers, or how to start; then the cloud assistants switch. Returns the key hints.
@@ -130,7 +130,7 @@ fn list(buf: &mut Buffer, body: Rect, n: &NetworkSheet) -> &'static str {
         y = networks_line(buf, body, y, n);
         let me = n.computer();
         let role = role_name(n.role());
-        let connector = current["connector"].as_str().unwrap_or("public");
+        let connector = current["connector"].as_str().map_or_else(|| tr(CONNECTORS[0].0), connector_name);
         put(buf, body.x, y, body.width, &format!("{me} · {role} · {connector}"), t.secondary.patch(t.panel));
         y += 2;
         let rule_rows = n.rules().len().min(3);
@@ -154,7 +154,7 @@ fn list(buf: &mut Buffer, body: Rect, n: &NetworkSheet) -> &'static str {
                 line(buf, body, &mut y, &format!("  {}", n.rule_text(rule)), t.secondary);
             }
             if n.rules().len() > rule_rows {
-                line(buf, body, &mut y, &format!("  {}", tr("w shows them all")), t.dim);
+                line(buf, body, &mut y, &format!("  {}", l10n::keys("w show")), t.dim);
             }
         }
     } else {
@@ -200,7 +200,7 @@ fn networks_line(buf: &mut Buffer, body: Rect, y: u16, n: &NetworkSheet) -> u16 
         x = put(buf, x, y, body.right().saturating_sub(x), &text, style.patch(t.panel));
     }
     if n.networks().len() > 1 {
-        rput(buf, body.right(), y, &tr("←→ network"), t.dim.patch(t.panel));
+        rput(buf, body.right(), y, &l10n::keys("←→ network"), t.dim.patch(t.panel));
     }
     y + 1
 }
@@ -305,7 +305,7 @@ fn assistants(buf: &mut Buffer, body: Rect, mut y: u16, on: bool) {
         return;
     }
     put(buf, body.x, y, body.width, &tr("Cloud assistants"), t.text.patch(t.panel));
-    let x = rput(buf, body.right(), y, &format!("  {}", tr("a switches")), t.dim.patch(t.panel));
+    let x = rput(buf, body.right(), y, &format!("  {}", l10n::keys("a on/off")), t.dim.patch(t.panel));
     let state = if on { format!("◉ {}", tr("On")) } else { format!("○ {}", tr("Off")) };
     rput(buf, x, y, &state, if on { t.text } else { t.secondary }.patch(t.panel));
     y += 1;
@@ -374,6 +374,7 @@ fn setup(buf: &mut Buffer, body: Rect, s: &Setup, join: bool) -> &'static str {
                 input_line(buf, r, y, &s.invite, "Paste the invite from the other computer.", active, false);
             }
             SetupField::Network => {
+                // interface-text-ok: a sample name
                 let hint = if join { "From the invite" } else { "home" };
                 input_line(buf, r, y, &s.network, hint, active, false);
             }
@@ -388,7 +389,7 @@ fn setup(buf: &mut Buffer, body: Rect, s: &Setup, join: bool) -> &'static str {
     }
     y += 1;
     wrapped(buf, body, &mut y, &tr(CONNECTORS[s.connector].2), t.secondary);
-    "↵ done · tab next field · ←→ connector · esc back"
+    "↵ done · tab next · ←→ connector · esc back"
 }
 
 pub(super) fn line(buf: &mut Buffer, body: Rect, y: &mut u16, text: &str, style: Style) {

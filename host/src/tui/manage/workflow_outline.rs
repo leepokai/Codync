@@ -1,8 +1,11 @@
 //! Step settings and outline changes. Edges come from `graph_from_outline`.
 
+use std::borrow::Cow;
+
 use serde_json::{Map, json};
 
 use super::super::app::App;
+use super::super::l10n::tr;
 use super::WorkflowEdit;
 use super::workflow_edit::{ADD, Setting};
 use crate::routines::{ScheduleDraft, Trigger, local_zone, schedule_preview};
@@ -251,13 +254,13 @@ pub(in crate::tui) fn field_rows(app: &App, edit: &WorkflowEdit) -> Vec<(String,
 fn field_row(app: &App, graph: &Graph, node: &Node, setting: Setting) -> (String, String) {
     let show = |key: &str| field_str(&node.fields, key).unwrap_or("").to_owned();
     match setting {
-        Setting::Trigger => ("Start".into(), show("trigger")),
-        Setting::Schedule => ("When".into(), style_name(&style_of(node))),
+        Setting::Trigger => ("Start".into(), trigger_name(node).into_owned()),
+        Setting::Schedule => ("Schedule".into(), tr(style_name(&style_of(node))).into_owned()),
         Setting::Cron => ("Cron".into(), show_cron(node)),
         Setting::Text(key) => (text_label(key).into(), show(key)),
         Setting::Bot => ("Bot".into(), bot_label(app, field_str(&node.fields, "botId"))),
-        Setting::Op => ("Match".into(), show("op")),
-        Setting::Target => ("Send".into(), show("target")),
+        Setting::Op => ("Match".into(), tr(op_name(&show("op"))).into_owned()),
+        Setting::Target => ("Send".into(), tr(target_name(&show("target"))).into_owned()),
         Setting::Source => ("Source".into(), source_label(graph, node)),
     }
 }
@@ -286,20 +289,17 @@ fn source_label(graph: &Graph, node: &Node) -> String {
     let kinds = graph.nodes.iter().map(|item| (item.id.as_str(), item.kind)).collect();
     let Some(target) = source_target(&outline, &kinds, &node.id) else { return String::new() };
     match target {
-        SourceTarget::Yes => branch_label(graph, outline.condition.as_deref(), "Yes"),
-        SourceTarget::No => branch_label(graph, outline.condition.as_deref(), "No"),
-        SourceTarget::Both => "Both branches".into(),
-        SourceTarget::Node(id) if id == outline.trigger => field_str(
-            &graph.nodes.iter().find(|item| item.id == id).map(|item| &item.fields).cloned().unwrap_or_default(),
-            "trigger",
-        )
-        .unwrap_or("manual")
-        .to_owned(),
-        SourceTarget::Node(id) => match (step_number(graph, &id), graph.nodes.iter().find(|item| item.id == id)) {
-            (Some(number), Some(item)) => format!("{number} · {}", kind_name(item.kind)),
-            (_, Some(item)) => kind_name(item.kind).to_owned(),
-            _ => String::new(),
-        },
+        SourceTarget::Yes => branch_label(graph, outline.condition.as_deref(), &tr("Yes")),
+        SourceTarget::No => branch_label(graph, outline.condition.as_deref(), &tr("No")),
+        SourceTarget::Both => tr("Both branches").into_owned(),
+        SourceTarget::Node(id) => {
+            let Some(item) = graph.nodes.iter().find(|item| item.id == id) else { return String::new() };
+            match step_number(graph, &id) {
+                _ if id == outline.trigger => trigger_name(item).into_owned(),
+                Some(number) => format!("{number} · {}", tr(kind_name(item.kind))),
+                None => tr(kind_name(item.kind)).into_owned(),
+            }
+        }
     }
 }
 
@@ -334,7 +334,16 @@ fn text_label(key: &str) -> &'static str {
     }
 }
 
-fn style_name(style: &str) -> String {
+/// How the workflow starts, in words.
+pub(in crate::tui) fn trigger_name(node: &Node) -> Cow<'static, str> {
+    match field_str(&node.fields, "trigger") {
+        Some("schedule") => tr("Schedule"),
+        Some("webhook") => tr("Webhook"),
+        _ => tr("Manual"),
+    }
+}
+
+fn style_name(style: &str) -> &'static str {
     match style {
         "hourly" => "Hourly",
         "weekdays" => "Weekdays",
@@ -342,7 +351,22 @@ fn style_name(style: &str) -> String {
         "custom" => "Custom",
         _ => "Daily",
     }
-    .into()
+}
+
+fn op_name(op: &str) -> &'static str {
+    match op {
+        "equals" => "Equals",
+        "regex" => "Regex",
+        "empty" => "Empty",
+        _ => "Contains",
+    }
+}
+
+fn target_name(target: &str) -> &'static str {
+    match target {
+        "chat" => "Chat",
+        _ => "Notification",
+    }
 }
 
 fn show_cron(node: &Node) -> String {
@@ -355,7 +379,7 @@ fn show_cron(node: &Node) -> String {
 fn bot_label(app: &App, id: Option<&str>) -> String {
     match id.and_then(|id| app.bots.get(id)) {
         Some(bot) => bot.name.clone(),
-        None => "Choose a bot".into(),
+        None => tr("Choose a bot").into_owned(),
     }
 }
 

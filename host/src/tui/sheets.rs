@@ -6,7 +6,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
-use crate::tui::l10n::{fill, tr};
+use crate::tui::l10n::{self, fill, tr};
 use serde_json::Value;
 
 mod all_work_view;
@@ -30,9 +30,10 @@ pub use memory_view::draw as memory;
 
 use super::app::{App, Editor};
 use super::manage::{AgentSetup, DetailRow, Fields, Page, RoutineField, RoutineForm, SetupRow, Submit};
-use super::md::{truncate, wrap};
+use super::md::{truncate, width as w, wrap};
 use super::view::{
-    centered, composer_lines, frame_box, hline, input_line, put, restyle, rput, set_cursor, theme, u, window,
+    centered, composer_lines, form_footer, frame_box, hline, input_line, put, put_keys, restyle, rput, set_cursor,
+    theme, u, window,
 };
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -64,8 +65,7 @@ fn footer(buf: &mut Buffer, inner: Rect, error: Option<&str>, keys: &str) {
             t.red.patch(t.panel),
         );
     }
-    let keys = tr(keys);
-    put(buf, inner.x, by, inner.width, keys.as_ref(), t.dim.patch(t.panel));
+    put_keys(buf, inner.x, by, inner.width, keys, t.dim.patch(t.panel));
 }
 
 /// What a row outside the thread limit is, in the apps' words.
@@ -111,7 +111,10 @@ pub fn page_tabs(buf: &mut Buffer, inner: Rect, current: Page) -> Rect {
         let tab = tr(page.label());
         x = put(buf, x, inner.y, inner.right().saturating_sub(x), &format!(" {tab} "), style) + 1;
     }
-    rput(buf, inner.right(), inner.y, "⇧←→ page", t.dim.patch(t.panel));
+    let keys = l10n::keys("⇧←→ switch");
+    if usize::from(inner.right().saturating_sub(x)) >= w(&keys) {
+        rput(buf, inner.right(), inner.y, &keys, t.dim.patch(t.panel));
+    }
     Rect::new(inner.x, inner.y + 2, inner.width, inner.height.saturating_sub(2))
 }
 
@@ -120,64 +123,64 @@ pub fn routine(buf: &mut Buffer, area: Rect, f: &RoutineForm) {
     // The folder row and its hint push the schedule down.
     let d = if f.folder.is_some() { 3 } else { 0 };
     let r = centered(area, 84, 15 + d);
-    let title = if f.id.is_some() { "Edit routine" } else { "New routine" };
-    let inner = frame_box(buf, r, t.text, t.panel, Some((title, t.text)));
+    let title = tr(if f.id.is_some() { "Edit routine" } else { "Set up a routine" });
+    let inner = frame_box(buf, r, t.text, t.panel, Some((title.as_ref(), t.text)));
     let label = |on: bool| if on { t.bold } else { t.secondary }.patch(t.panel);
-    let vx = inner.x + 9;
-    let vw = inner.width.saturating_sub(9);
+    let (name, instruction, place, schedule) = (tr("Name"), tr("Instruction"), tr("Folder"), tr("Schedule"));
+    let label_w = u([&name, &instruction, &place, &schedule].map(|label| w(label)).into_iter().fold(0, usize::max) + 2);
+    let vx = inner.x + label_w;
+    let vw = inner.width.saturating_sub(label_w);
     let at = |y: u16| Rect::new(vx, y, vw, 1);
-    put(buf, inner.x, inner.y, 9, tr("Name").as_ref(), label(f.field == RoutineField::Name));
-    input_line(buf, at(inner.y), inner.y, &f.name, "Morning summary", f.field == RoutineField::Name, false);
-    put(buf, inner.x, inner.y + 2, 9, "Do", label(f.field == RoutineField::Instruction));
+    put(buf, inner.x, inner.y, label_w, &name, label(f.field == RoutineField::Name));
+    input_line(buf, at(inner.y), inner.y, &f.name, "e.g. Morning summary", f.field == RoutineField::Name, false);
+    put(buf, inner.x, inner.y + 2, label_w, &instruction, label(f.field == RoutineField::Instruction));
     multiline(
         buf,
         Rect::new(vx, inner.y + 2, vw, 4),
         &f.instruction,
-        "What the bot does each time",
+        "Describe what this bot should do each time it runs.",
         f.field == RoutineField::Instruction,
     );
     if let Some(folder) = &f.folder {
         let on = f.field == RoutineField::Folder;
-        put(buf, inner.x, inner.y + 7, 9, tr("Folder").as_ref(), label(on));
+        put(buf, inner.x, inner.y + 7, label_w, &place, label(on));
         input_line(buf, at(inner.y + 7), inner.y + 7, folder, "Bot's folder", on, false);
         let hint = tr("Each run works here in a thread of its own.");
         put(buf, vx, inner.y + 8, vw, hint.as_ref(), t.dim.patch(t.panel));
     }
-    put(buf, inner.x, inner.y + 7 + d, 9, "When", label(f.field == RoutineField::When));
+    put(buf, inner.x, inner.y + 7 + d, label_w, &schedule, label(f.field == RoutineField::When));
     let placeholder = if f.original_text.is_empty() {
+        // interface-text-ok: the words this field takes, the same in every language
         "daily 09:00 · weekdays 09:00 · every 2h · 0 9 * * 1-5 · webhook"
     } else {
         &f.original_text
     };
     input_line(buf, at(inner.y + 7 + d), inner.y + 7 + d, &f.when, placeholder, f.field == RoutineField::When, false);
-    put(
-        buf,
-        vx,
-        inner.y + 8 + d,
-        vw,
-        "or hourly :30 · weekly mon 09:00 · 2026-10-01 09:00 (once)",
-        t.dim.patch(t.panel),
-    );
-    put(buf, vx, inner.y + 9 + d, vw, "every = from now on · webhook = when called", t.dim.patch(t.panel));
-    let (zone_hint, zone_style) = match super::manage::complete_zone(&f.when.text, crate::store::now_ms()) {
-        Some(done) => (format!("tab → {done}"), t.secondary),
-        None => (format!("times in {}; end with a zone to change it", crate::routines::local_zone()), t.dim),
+    // interface-text-ok: the words this field takes, the same in every language
+    let more = "hourly :30 · weekly mon 09:00 · 2026-10-01 09:00";
+    put(buf, vx, inner.y + 8 + d, vw, more, t.dim.patch(t.panel));
+    let words = tr("every = from now on · webhook = when called");
+    put(buf, vx, inner.y + 9 + d, vw, &words, t.dim.patch(t.panel));
+    let done = super::manage::complete_zone(&f.when.text, crate::store::now_ms());
+    let (zone_hint, zone_style) = if let Some(done) = done {
+        (format!("tab → {done}"), t.secondary)
+    } else {
+        let zone = crate::routines::local_zone();
+        (fill(&tr("Times are in {zone}; end with a zone to change it"), &[("zone", &zone)]), t.dim)
     };
     put(buf, vx, inner.y + 10 + d, vw, &zone_hint, zone_style.patch(t.panel));
-    let by = inner.bottom() - 1;
     if let Some(e) = &f.error {
-        put(buf, inner.x, by - 1, inner.width, e, t.red.patch(t.panel));
+        put(buf, inner.x, inner.bottom() - 2, inner.width, &tr(e), t.red.patch(t.panel));
     }
-    let x = put(buf, inner.x, by, 14, if f.saving { " … Saving " } else { " ↵ Save " }, t.btn_primary) + 1;
-    put(buf, x, by, 12, " esc Cancel ", t.text.patch(t.btn).add_modifier(Modifier::BOLD));
-    rput(buf, inner.right(), by, "tab next field · ⇧↵ new line", t.dim.patch(t.panel));
+    let save = if f.saving { tr("Saving…").into_owned() } else { format!("↵ {}", tr("Save")) };
+    form_footer(buf, inner, &save, "tab next · ⇧↵ new line");
 }
 
 /// A text field over several lines, following its cursor.
 fn multiline(buf: &mut Buffer, r: Rect, e: &Editor, placeholder: &str, active: bool) {
     let t = theme();
     if e.text.is_empty() {
-        put(buf, r.x, r.y, r.width, placeholder, t.dim.patch(t.panel));
+        put(buf, r.x, r.y, r.width, &tr(placeholder), t.dim.patch(t.panel));
         if active {
             set_cursor(Position::new(r.x, r.y));
         }
@@ -298,7 +301,7 @@ pub fn agent(buf: &mut Buffer, area: Rect, app: &App, a: &AgentSetup) {
                 let vars: Vec<&str> =
                     login_profile["vars"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
                 let keys = if vars.is_empty() { tr("No key yet").into_owned() } else { vars.join(", ") };
-                let state = format!("{keys} · ↵ {}", tr("Edit keys"));
+                let state = format!("{keys} · {}", l10n::keys("↵ edit keys"));
                 let detail = login_profile_detail(Some(&tr("API key")), login_profile, Some(&state));
                 ("⚿", login_profile["name"].as_str().unwrap_or("New login profile").to_owned(), detail)
             }
@@ -308,7 +311,7 @@ pub fn agent(buf: &mut Buffer, area: Rect, app: &App, a: &AgentSetup) {
                 } else if a.signing_in.as_deref() == login_profile["id"].as_str() {
                     tr("Finish signing in in the browser on {name}…").replace("{name}", &app.host)
                 } else {
-                    format!("{} · ↵ {}", tr("Not signed in"), tr("Sign in"))
+                    format!("{} · {}", tr("Not signed in"), l10n::keys("↵ sign in"))
                 };
                 let detail = login_profile_detail(None, login_profile, Some(&state));
                 ("◎", login_profile["name"].as_str().unwrap_or("New login profile").to_owned(), detail)
@@ -340,16 +343,13 @@ pub fn agent(buf: &mut Buffer, area: Rect, app: &App, a: &AgentSetup) {
         );
         y += 1;
     }
-    let keys = tr("↑↓ move · ↵ run · esc back");
-    let keys = match rows.get(a.cursor) {
-        Some(SetupRow::DefaultLoginProfile) => format!("{keys} · r {}", tr("Rename login profile")),
-        Some(SetupRow::LoginProfile(_)) => {
-            format!("{keys} · r {} · x {}", tr("Rename login profile"), tr("Remove login profile"))
-        }
-        row if app.failed_setup(&a.backend, row).is_some() => format!("{keys} · t {}", tr("Try again")),
-        _ => keys.into_owned(),
+    let more = match rows.get(a.cursor) {
+        Some(SetupRow::DefaultLoginProfile) => " · r rename login profile",
+        Some(SetupRow::LoginProfile(_)) => " · r rename login profile · x remove login profile",
+        row if app.failed_setup(&a.backend, row).is_some() => " · t try again",
+        _ => "",
     };
-    footer(buf, inner, a.error.as_deref(), &keys);
+    footer(buf, inner, a.error.as_deref(), &format!("↑↓ move · ↵ run{more} · esc back"));
 }
 
 /// A login profile row's detail: `lead`, who it signs in (under a name the user gave it; otherwise that is its title),
@@ -379,7 +379,7 @@ pub fn fields(buf: &mut Buffer, area: Rect, f: &Fields) {
         let runs = tr("Runs");
         put(buf, inner.x, y, label_w, runs.as_ref(), if on { t.bold } else { t.secondary }.patch(t.panel));
         let base = if on { t.sel } else { t.panel };
-        put(buf, vx, y, vw, &format!("‹ {} ›", f.choices[f.choice]), t.text.patch(base));
+        put(buf, vx, y, vw, &format!("‹ {} ›", tr(&f.choices[f.choice])), t.text.patch(base));
         y += 2;
         row_i = 1;
     }
@@ -418,32 +418,24 @@ pub fn fields(buf: &mut Buffer, area: Rect, f: &Fields) {
     }
     let by = inner.bottom() - 1;
     if let Some(e) = &f.error {
-        put(buf, inner.x, by - 1, inner.width, e, t.red.patch(t.panel));
+        put(buf, inner.x, by - 1, inner.width, &tr(e), t.red.patch(t.panel));
     }
     hline(buf, inner.x, by - 2, inner.width, t.line.patch(t.panel));
-    let x = put(
-        buf,
-        inner.x,
-        by,
-        14,
-        match (&f.submit, f.saving) {
-            (Submit::Connector(_), true) => " … Connecting ",
-            (_, true) => " … Saving ",
-            (Submit::Connection(_), false) => " ↵ Continue ",
-            (Submit::Connector(_), false) => " ↵ Connect ",
-            (_, false) => " ↵ Save ",
-        },
-        t.btn_primary,
-    ) + 1;
-    put(buf, x, by, 12, " esc Cancel ", t.text.patch(t.btn).add_modifier(Modifier::BOLD));
-    let hint = if matches!(f.submit, Submit::Connection(_)) {
-        "tab next · esc close"
-    } else if tall {
-        "⇧↵ new line · paste works"
-    } else if matches!(f.submit, Submit::LoginProfileKeys { .. }) {
-        "tab next field · ^x remove · ^l import"
-    } else {
-        "tab next field"
+    let button = match (&f.submit, f.saving) {
+        (Submit::Connector(_), true) => tr("Connecting…").into_owned(),
+        (_, true) => tr("Saving…").into_owned(),
+        (Submit::Connection(_), false) => format!("↵ {}", tr("Continue")),
+        (Submit::Connector(_), false) => format!("↵ {}", tr("Connect")),
+        (_, false) => format!("↵ {}", tr("Save")),
     };
-    rput(buf, inner.right(), by, &tr(hint), t.dim.patch(t.panel));
+    let keys = if matches!(f.submit, Submit::Connection(_)) {
+        "tab next"
+    } else if tall {
+        "⇧↵ new line"
+    } else if matches!(f.submit, Submit::LoginProfileKeys { .. }) {
+        "tab next · ^x remove · ^l import"
+    } else {
+        "tab next"
+    };
+    form_footer(buf, inner, &button, keys);
 }

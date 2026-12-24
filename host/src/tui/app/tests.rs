@@ -331,11 +331,11 @@ fn update_notices_name_the_side_that_needs_updating() {
     use crate::compat::Mismatch;
     assert_eq!(
         mismatch_text(&Mismatch::UpdateApp { minimum: "2.46.3".into() }, "Office Mac"),
-        "Update this app: the app on this computer needs Codync 2.46.3 or newer (Office Mac requires it)."
+        "Update this app: The app on this computer needs to be 2.46.3 or newer (Office Mac requires it)."
     );
     assert_eq!(
         mismatch_text(&Mismatch::UpdateHost { version: "2.20.0".into(), minimum: "2.46.3".into() }, "Office Mac"),
-        "Update Codync on Office Mac: it runs 2.20.0; that computer needs Codync 2.46.3 or newer. ^k → Check for updates."
+        "Update Codync: Codync on Office Mac is 2.20.0; that computer needs Codync 2.46.3 or newer. ^k → Check for updates"
     );
 }
 

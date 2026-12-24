@@ -6,7 +6,7 @@ use ratatui::layout::Rect;
 use super::super::l10n::{fill, tr};
 use super::super::manage::{MCP_GROUPS, McpDraftField, McpSheet, McpStep, RuleDraft, mcp_days_left};
 use super::super::md;
-use super::buffer::{centered, frame_box, hline, put, restyle, rput};
+use super::buffer::{centered, frame_box, hline, put, put_keys, restyle, rput};
 use super::network::wrapped;
 use super::overlay::field_line;
 use super::style::theme;
@@ -71,7 +71,7 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
                 t.secondary,
             );
             field_line(buf, body, y + 1, name, &tr("Name"), true);
-            tr("enter creates · esc back")
+            "↵ create · esc back"
         }
         McpStep::Token(command) => {
             put(buf, body.x, y, body.width, &tr("Copy its token now"), t.bold.patch(t.panel));
@@ -85,17 +85,18 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
             );
             y += 1;
             wrapped(buf, body, &mut y, command, t.text);
-            tr("y copies · enter done")
+            "y copy · ↵ done"
         }
         McpStep::NewRule(d) => {
             rule_form(buf, body, y, s, d);
-            tr("↵ add · tab next field · ←→ change · esc back")
+            "↵ add · tab next · ←→ change · esc back"
         }
         McpStep::List | McpStep::Revoke(_) => {
             if s.data.is_none() {
-                let text = s.error.clone().unwrap_or_else(|| tr("Loading").into_owned());
+                let text = tr(s.error.as_deref().unwrap_or("Loading…"));
                 put(buf, body.x, y, body.width, &text, t.secondary.patch(t.panel));
-                return keys_line(buf, inner, &tr("esc closes"));
+                put_keys(buf, inner.x, inner.bottom() - 1, inner.width, "esc close", t.dim.patch(t.panel));
+                return;
             }
             let lines = list_lines(s, body.width);
             // The rules and apps scroll as one list, the selected row in view, within the sheet.
@@ -118,16 +119,18 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
                 y += 1;
             }
             if let Some(error) = &s.error {
-                put(buf, body.x, body.bottom() - 1, body.width, error, t.red.patch(t.panel));
+                put(buf, body.x, body.bottom() - 1, body.width, &tr(error), t.red.patch(t.panel));
             }
             if matches!(s.step, McpStep::Revoke(_)) {
-                tr("x again revokes it: its token stops working right away · any other key keeps it")
-            } else {
-                tr("←/→ level · d default · a add · x delete · s routines · n new app · r renew · esc closes")
+                // A question more than a line of keys: it stays whole.
+                let asks = tr("x again revokes it: its token stops working right away · any other key keeps it");
+                put(buf, inner.x, inner.bottom() - 1, inner.width, &asks, t.dim.patch(t.panel));
+                return;
             }
+            "←→ change · d default · a add · x delete · s routines · n new app · r renew · esc close"
         }
     };
-    keys_line(buf, inner, &keys);
+    put_keys(buf, inner.x, inner.bottom() - 1, inner.width, keys, t.dim.patch(t.panel));
 }
 
 /// What a level lets its sender have a bot here do, as the desktop's picker says it.
@@ -301,11 +304,6 @@ fn list_lines(s: &McpSheet, width: u16) -> Vec<Line> {
 /// The first of `rows` lines shown so that the `selected` one (none: a row above the apps) is in view.
 fn first_shown(selected: Option<usize>, rows: usize) -> usize {
     selected.map_or(0, |i| (i + 1).saturating_sub(rows.max(1)))
-}
-
-fn keys_line(buf: &mut Buffer, inner: Rect, keys: &str) {
-    let t = theme();
-    put(buf, inner.x, inner.bottom() - 1, inner.width, keys, t.dim.patch(t.panel));
 }
 
 pub(super) fn row(buf: &mut Buffer, body: Rect, y: u16, label: &str, default: &str, level: &str, sel: bool) {

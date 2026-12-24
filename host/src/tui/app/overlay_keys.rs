@@ -5,6 +5,7 @@ use serde_json::json;
 
 use crate::analytics::reported::{Reported, UnhideSource};
 
+use super::super::l10n::tr;
 use super::super::manage::{AnalyticsSheet, Reply};
 use super::{
     ACTIONS, Action, After, App, Bot, ConfirmAct, Dir, Editor, FILTERS, Field, FolderMode, FolderPicker, Goto,
@@ -20,7 +21,10 @@ impl App {
             .values()
             .filter(|b| !b.conversation)
             .filter(|b| want.is_none_or(|m| b.roster_mark() == m))
-            .filter(|b| fuzzy(q, &[&b.name, &b.backend]) || contains(q, &[&b.cwd, &b.last_message]))
+            .filter(|b| {
+                fuzzy(q, &[&b.name, &b.backend, &self.agent_name(&b.backend)])
+                    || contains(q, &[&b.cwd, &b.last_message])
+            })
             .collect();
         bots.sort_by(|a, b| {
             b.roster_mark()
@@ -32,7 +36,7 @@ impl App {
         let mut items: Vec<GotoItem> = bots.into_iter().map(|b| GotoItem::Bot(b.id.clone())).collect();
         if want.is_none() {
             // First among the actions, so they show without scrolling past the long list.
-            let unhide = super::super::l10n::tr("Unhide");
+            let unhide = tr("Unhide");
             let hidden = self.hidden_bots().into_iter().filter(|b| fuzzy(q, &[&b.name, "Unhide", unhide.as_ref()]));
             items.extend(hidden.map(|b| GotoItem::Unhide(b.id.clone())));
             items.extend(
@@ -42,8 +46,7 @@ impl App {
                     .filter(|(_, _, a)| !matches!(a, Action::ThreadKeep(_)) || self.thread_keep_days.is_some())
                     .filter(|(_, _, a)| *a != Action::AutoResend || self.auto_resend.is_some())
                     .filter(|(label, _, a)| {
-                        let translated = super::palette_label(label, *a);
-                        fuzzy(q, &[label, translated.as_ref()])
+                        fuzzy(q, &[&super::palette_label(label, *a), &super::thread_keep::palette_english(label, *a)])
                     })
                     .map(|(_, _, a)| GotoItem::Action(*a)),
             );
@@ -75,8 +78,8 @@ impl App {
             Action::ResetCredentials => self.ask_reset_credentials(),
             Action::AboutAnalytics => self.overlays.push(Overlay::Analytics(AnalyticsSheet::default())),
             Action::Appearance(mode) => match super::super::appearance::select(mode) {
-                Ok(()) => self.flash(&format!("Appearance: {}", mode.name())),
-                Err(error) => self.flash(&format!("Couldn't save appearance: {error}")),
+                Ok(()) => self.flash(&format!("{}: {}", tr("Appearance"), tr(mode.name()))),
+                Err(error) => self.flash(&format!("{} {error}", tr("Couldn't save the changes."))),
             },
             Action::Language => {
                 let title = super::super::l10n::cycle_language();
@@ -423,8 +426,24 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Bot, Editor, Goto, GotoItem, test_app};
+    use super::super::{Action, Bot, Editor, Goto, GotoItem, test_app};
+    use crate::tui::{appearance::Appearance, l10n::set_language};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn the_finder_takes_the_words_it_shows_and_their_english() {
+        set_language("zh-Hant");
+        let mut app = test_app();
+        app.backends = vec![json!({"id": "claude", "name": "Claude Code"})];
+        let ada = json!({"id": "ada", "name": "Ada", "backend": "claude"});
+        app.bots.insert("ada".into(), Bot::parse(&ada).expect("a bot with an id parses"));
+        let found = |typed: &str| app.goto_items(&Goto { query: Editor::with(typed), filter: 0, cursor: 0 });
+        assert!(found("claude code").iter().any(|i| matches!(i, GotoItem::Bot(id) if id == "ada")));
+        for typed in ["外觀: 深色", "appearance: dark", "dark"] {
+            let dark = |i: &GotoItem| matches!(i, GotoItem::Action(Action::Appearance(Appearance::Dark)));
+            assert!(found(typed).iter().any(dark), "{typed}");
+        }
+    }
 
     #[tokio::test]
     async fn the_palette_offers_to_unhide_hidden_bots() {

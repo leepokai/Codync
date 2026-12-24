@@ -5,10 +5,11 @@ use ratatui::layout::Position;
 use serde_json::json;
 use std::time::Instant;
 
+use super::super::l10n::{fill, keys, tr};
 use super::editor::move_line;
 use super::{
     After, App, Click, Confirm, ConfirmAct, Editor, Field, Focus, Goto, GroupField, Kind, Mark, NewBotField, Overlay,
-    PendingSend, Status, Width, mismatch_text, page, tilde,
+    PendingSend, Status, Width, mismatch_text, page,
 };
 
 impl App {
@@ -217,7 +218,7 @@ impl App {
             return;
         }
         match k.code {
-            KeyCode::Char('c') if ctrl => self.flash("q quits"),
+            KeyCode::Char('c') if ctrl => self.flash(&keys("q quit")),
             KeyCode::Char('d') if ctrl => self.scroll_chat(-half),
             KeyCode::Char('u') if ctrl => self.scroll_chat(half),
             KeyCode::Char('q') => self.quit = true,
@@ -369,18 +370,15 @@ impl App {
                 // An older host keeps its lead.
                 let kept = self.bot().is_some_and(|b| b.lead) && !self.lead_choice_supported();
                 if let Some(b) = self.bot().filter(|_| !kept) {
-                    let (detail, note) = if b.group {
-                        ("Its conversation goes away.".into(), "Its bots stay.".into())
+                    let detail = if b.group {
+                        "Its bots and their own chats stay."
                     } else {
-                        (
-                            "Its conversation and settings go away.".into(),
-                            format!("Files in {} stay where they are.", tilde(&b.cwd, &self.home)),
-                        )
+                        "Files it changed on your computer stay as they are."
                     };
                     let c = Confirm {
-                        title: format!("Delete {}?", b.name),
-                        detail,
-                        note,
+                        title: fill(&tr("Delete {name}?"), &[("name", &b.name)]),
+                        detail: detail.into(),
+                        note: String::new(),
                         button: "Delete",
                         act: ConfirmAct::Delete(b.id.clone()),
                     };

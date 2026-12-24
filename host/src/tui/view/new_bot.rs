@@ -2,14 +2,13 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 
 use super::super::app::{COLORS, NewBot, NewBotField, SHAPES};
 use super::super::l10n::tr;
 use super::super::md::width as w;
 use super::avatar::{Mood, braille, large};
-use super::buffer::put_line;
-use super::buffer::{centered, frame_box, put, rput, u};
+use super::buffer::{centered, form_footer, frame_box, put, put_line, u};
 use super::overlay::input_line;
 use super::style::{bot_color, theme};
 
@@ -31,18 +30,18 @@ pub(super) fn new_bot_view(buf: &mut Buffer, area: Rect, n: &NewBot) {
     }
     let below = if tall { 2 } else { 0 };
     // Left empty, the host names the bot after its first conversations.
-    let placeholder = "Name your bot";
-    let shown = if n.name.text.is_empty() { placeholder } else { n.name.text.as_str() };
+    let placeholder = tr("Name your bot");
+    let shown = if n.name.text.is_empty() { &placeholder } else { n.name.text.as_str() };
     let name_w = u(w(shown) + 1).min(inner.width);
     let y = inner.y + 9 + below;
     let field = Rect::new(mid(usize::from(name_w)), y, name_w, 1);
-    input_line(buf, field, y, &n.name, placeholder, n.field == NewBotField::Name, false);
+    input_line(buf, field, y, &n.name, &placeholder, n.field == NewBotField::Name, false);
     // ‹ › mark the row the arrows change.
     let label = |f: NewBotField| if n.field == f { t.bold } else { t.secondary }.patch(t.panel);
     let on_color = n.field == NewBotField::Color;
-    // The label column holds "Color" in any language, and at least "Shape ".
-    let color = tr("Color");
-    let label_w = u((w(&color) + 1).max(6));
+    // The label column holds both labels in any language, and at least the English ones.
+    let (color, shape_label) = (tr("Color"), tr("Shape"));
+    let label_w = u(w(&color).max(w(&shape_label)).max("Shape".len()) + 1);
     // Label, "‹ ", the swatches (2 cells and a gap each), then "›".
     let x0 = mid(usize::from(label_w) + 2 + COLORS.len() * 3 + 1);
     let y = inner.y + 11 + below;
@@ -55,20 +54,17 @@ pub(super) fn new_bot_view(buf: &mut Buffer, area: Rect, n: &NewBot) {
         x = put(buf, x, y, 2, mark, s.fg(t.on_color)) + 1;
     }
     put(buf, x, y, 1, if on_color { "›" } else { " " }, label(NewBotField::Color));
-    let shape = SHAPES[n.shape];
+    let shape = tr(SHAPES[n.shape]);
     let shape = if n.field == NewBotField::Shape { format!("‹ {shape} ›") } else { format!("  {shape}") };
-    put(buf, x0, y + 1, label_w, "Shape", label(NewBotField::Shape));
+    put(buf, x0, y + 1, label_w, &shape_label, label(NewBotField::Shape));
     let x = x0 + label_w;
     put(buf, x, y + 1, u(w(&shape)), &shape, label(NewBotField::Shape));
-    let by = inner.bottom() - 1;
     if let Some(e) = &n.error {
-        put(buf, inner.x, by - 1, inner.width, e, t.red.patch(t.panel));
+        put(buf, inner.x, inner.bottom() - 2, inner.width, &tr(e), t.red.patch(t.panel));
     }
-    let create = if n.saving { " … Saving " } else { " ↵ Create " };
-    let x = put(buf, inner.x, by, 14, create, t.btn_primary) + 1;
-    put(buf, x, by, 12, " esc Cancel ", t.text.patch(t.btn).add_modifier(Modifier::BOLD));
-    let hint = if n.field == NewBotField::Name { "tab color and shape" } else { "←→ change · tab next" };
-    rput(buf, inner.right(), by, hint, t.dim.patch(t.panel));
+    let create = if n.saving { tr("Saving…").into_owned() } else { format!("↵ {}", tr("Create")) };
+    let keys = if n.field == NewBotField::Name { "tab next" } else { "←→ change · tab next" };
+    form_footer(buf, inner, &create, keys);
 }
 
 #[cfg(test)]

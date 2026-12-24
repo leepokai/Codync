@@ -5,9 +5,10 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 
 use super::super::app::App;
+use super::super::l10n::tr;
 use super::super::manage::SkillSheet;
 use super::super::md;
-use super::buffer::{centered, frame_box, hline, put, put_line, u};
+use super::buffer::{centered, frame_box, hline, put_keys, put_line, u};
 use super::style::theme;
 
 pub(super) fn skill(buf: &mut Buffer, area: Rect, app: &App, s: &SkillSheet) {
@@ -18,12 +19,12 @@ pub(super) fn skill(buf: &mut Buffer, area: Rect, app: &App, s: &SkillSheet) {
         return;
     }
     let keys = if app.skill_installed(s) {
-        " installed · ↑↓ scroll · esc close"
+        "Installed · ↑↓ scroll · esc close"
     } else {
-        " ↵ install · ↑↓ scroll · esc close"
+        "↵ install · ↑↓ scroll · esc close"
     };
     hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    put(buf, inner.x, inner.bottom() - 1, inner.width, keys, t.dim.patch(t.panel));
+    put_keys(buf, inner.x + 1, inner.bottom() - 1, inner.width - 1, keys, t.dim.patch(t.panel));
 
     let body = Rect::new(inner.x, inner.y, inner.width, inner.height - 2);
     let width = usize::from(body.width);
@@ -31,9 +32,11 @@ pub(super) fn skill(buf: &mut Buffer, area: Rect, app: &App, s: &SkillSheet) {
         md::wrap(&[Span::styled(s.description.clone(), t.secondary)], width, &[Span::raw(" ")], &[Span::raw(" ")]);
     lines.push(Line::default());
     match (&s.markdown, &s.error) {
-        (_, Some(e)) => lines.push(Line::from(Span::styled(format!(" {e}"), t.red))),
-        (None, None) => lines.push(Line::from(Span::styled(" Loading…", t.dim))),
-        (Some(m), None) if m.is_empty() => lines.push(Line::from(Span::styled(" No instructions.", t.dim))),
+        (_, Some(e)) => lines.push(Line::from(Span::styled(format!(" {}", tr(e)), t.red))),
+        (None, None) => lines.push(Line::from(Span::styled(format!(" {}", tr("Loading…")), t.dim))),
+        (Some(m), None) if m.is_empty() => {
+            lines.push(Line::from(Span::styled(format!(" {}", tr("No instructions.")), t.dim)));
+        }
         (Some(m), None) => lines.extend(md::render(m, width, 1)),
     }
     let h = usize::from(body.height);

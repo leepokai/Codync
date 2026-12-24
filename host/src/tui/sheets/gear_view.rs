@@ -2,7 +2,8 @@
 
 use super::{App, Buffer, Rect, Style, centered, fill, footer, frame_box, put, row, rput, theme, truncate, window};
 use crate::tui::l10n::tr;
-use crate::tui::manage::{Gear, GearRow, Mcp, McpState, ago};
+use crate::tui::manage::{Gear, GearRow, Mcp, McpState};
+use crate::tui::view::when;
 
 pub fn draw(buf: &mut Buffer, area: Rect, app: &App, gear: &Gear) {
     let t = theme();
@@ -105,10 +106,10 @@ fn draw_row(buf: &mut Buffer, inner: Rect, y: u16, gear: &Gear, line: &GearRow, 
 fn footer_keys(gear: &Gear) -> String {
     match &gear.mcp {
         Mcp::Loaded { checked_at, .. } if *checked_at > 0 => {
-            let checked = fill(&tr("Checked {time}"), &[("time", &ago(*checked_at, crate::store::now_ms()))]);
-            format!("{checked}  ←/→ {}  r {}  esc", tr("Login profile"), tr("Refresh"))
+            let checked = fill(&tr("Checked {time}"), &[("time", &when(*checked_at))]);
+            format!("{checked} · ←→ login profile · r refresh · esc close")
         }
-        Mcp::Unsupported => "esc".to_owned(),
-        _ => format!("←/→ {}  r {}  esc", tr("Login profile"), tr("Refresh")),
+        Mcp::Unsupported => "esc close".to_owned(),
+        _ => "←→ login profile · r refresh · esc close".to_owned(),
     }
 }

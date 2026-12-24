@@ -3,16 +3,17 @@
 // no catalog has. `text-flow.mjs` follows the values, so it is found where it is written: in a `when`, a constant, a
 // model's property, or a file far from the view that shows it.
 import { PHONES } from './phone-design-values.mjs'
-import { CATALOG, Phrases, quoted, worded } from './phrases.mjs'
+import { CATALOG, Phrases, keyLine, quoted, worded } from './phrases.mjs'
 import { enclosing, unlabelled } from './source-names.mjs'
 import { itemsOf } from './source-tree.mjs'
 import { TextFlow } from './text-flow.mjs'
 
 /**
- * How each app says things. `translators` look their argument up in the catalogs, `speaks` build a sentence of their own in
- * the app's language, `fills` put values into a template. `shows` are the
- * calls that put a text in front of someone, with the arguments that hold it, by place or by name; `Action.Builder` is the
- * `Builder` of `Action` only. `labels` are arguments and `sets` properties that hold one whatever they belong to.
+ * How each app says things. `translators` look their argument up in the catalogs, those of `lines` each part of it
+ * (`↵ open · esc close`), `speaks` build a sentence of their own in the app's language, `fills` put values into a template.
+ * `shows` are the calls that put a text in front of someone, with the arguments that hold it, by place or by name;
+ * `Action.Builder` is the `Builder` of `Action` only. `labels` are arguments and `sets` properties that hold one whatever
+ * they belong to. `meant` tells which words are a phrase wherever they are written, `sentence`s where it is left out.
  */
 const CLIENTS = [
   {
@@ -51,6 +52,22 @@ const CLIENTS = [
       'localizedReason', 'localizedCancelTitle', 'localizedFallbackTitle',
     ],
   },
+  {
+    language: 'rust',
+    files: ['host/src/tui/**/*.rs'],
+    translators: new Set(['tr', 'translate_with', 'keys', 'keys_in']),
+    lines: new Set(['keys', 'keys_in']),
+    speaks: new Set(['reset_line']),
+    // Every text of words is a phrase here, whether or not it ends a sentence.
+    meant: (words) => / |^[A-Z][a-z]/.test(words.trim()),
+    fills: new Set(['fill']),
+    shows: {
+      set_string: [2], set_stringn: [2], 'Span.raw': [0], 'Span.styled': [0], 'Span.from': [0],
+      'Line.from': [0], 'Line.raw': [0], 'Line.styled': [0], 'Text.from': [0], 'Text.raw': [0], 'Text.styled': [0],
+    },
+    labels: [],
+    sets: [],
+  },
 ]
 
 /**
@@ -79,17 +96,29 @@ function inSources(src, client, phrases) {
   if (!src.list([...client.files, CATALOG]).length) return []
   const flow = new TextFlow(src.readAll(src.tree(client.files).filter((file) => file !== PREVIEWS)), client)
   const found = new Map()
-  const add = (node, words, said) => {
-    if (!found.has(node) && worded(words) && !excused(node)) found.set(node, { file: node.source.file, line: node.source.line(node.start), said })
+  const add = (node, said) => {
+    if (!found.has(node) && !excused(node)) found.set(node, { file: node.source.file, line: node.source.line(node.start), said })
   }
-  const missing = (texts) => texts.flatMap((one) => phrases.missing(one)).forEach(({ node, said }) => add(node, said, `${quoted(said)} is in no catalog`))
+  const missing = (text, parts) => phrases.missing(text, parts).forEach(({ node, said }) => add(node, `${quoted(said)} is in no catalog`))
   for (const { by, call, texts } of shown(flow, client)) {
     if (!texts.length || excused(call)) continue
     const place = `${by}, ${call.source.file.split('/').at(-1)}:${call.source.line(call.start)}`
-    for (const { node, words, unwritten } of texts) add(node.source ? node : call, unwritten ?? words, `${unwritten ?? quoted(words)} is shown untranslated (${place})`)
+    // `/plan` is what someone types, though `plan` alone reads like a word.
+    for (const { node, words, sentence = words, unwritten } of texts) {
+      if (unwritten || (worded(sentence) && worded(words))) add(node, `${unwritten ?? quoted(words)} is shown untranslated (${place})`)
+    }
   }
-  for (const texts of translated(flow, client)) missing(texts.filter(({ unwritten }) => !unwritten))
-  missing(flow.sentences().filter(({ words, part }) => !part || !phrases.within(words)))
+  for (const { texts, parts } of translated(flow, client)) {
+    for (const text of texts.filter(({ unwritten }) => !unwritten)) {
+      if (client.lines && !parts && keyLine(text.words)) add(text.node, `${quoted(text.words)} is a line of keys: draw it with \`${[...client.lines][0]}\``)
+      else missing(text, parts)
+    }
+  }
+  for (const text of flow.sentences(client.meant)) {
+    if (text.part && phrases.within(text.words)) continue
+    // A line of parts can be a phrase, or each of them.
+    if (phrases.missing(text).length) missing(text, Boolean(client.lines))
+  }
   const lines = [...found.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line).map(({ file, line, said }) => `${file}:${line}: ${said}`)
   return [...new Set(lines)]
 }
@@ -143,12 +172,12 @@ function args({ node }, slots, language) {
 }
 
 /** What each call of a translator is given. One that builds its own sentence uses it for what it can't read. */
-function* translated(flow, { translators, speaks }) {
+function* translated(flow, { translators, lines, speaks }) {
   for (const name of translators) {
     for (const { node, level } of flow.calls.get(name) ?? []) {
       if (speaks.has(enclosing(level, 'function')?.name)) continue
       const [first] = itemsOf(node)
-      if (first) yield flow.texts({ level: node }, first)
+      if (first) yield { texts: flow.texts({ level: node }, first), parts: lines?.has(name) }
     }
   }
 }

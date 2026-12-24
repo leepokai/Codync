@@ -9,7 +9,7 @@ use crate::remote_work::grants::Sandbox;
 use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{AddFolder, ComputerLine, ComputerPage, ComputerState, Other};
 use crate::tui::md::truncate;
-use crate::tui::view::{input_line, spin};
+use crate::tui::view::{input_line, put_keys, spin};
 
 /// One line of the page: what it says on the left and right, and the line the cursor stops on there, if any.
 pub struct Shown {
@@ -184,7 +184,7 @@ pub fn add_folder(buf: &mut Buffer, area: Rect, app: &App, add: &AddFolder) {
     let title = format!("{} · {}", tr("Add folder"), add.computer);
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let field = Rect::new(inner.x, inner.y, inner.width, 1);
-    input_line(buf, field, inner.y, &add.path, "The folder's full path there", add.cursor.is_none(), false);
+    input_line(buf, field, inner.y, &add.path, "Folder path", add.cursor.is_none(), false);
     let top = inner.y + 2;
     let h = usize::from(inner.height.saturating_sub(5));
     match add.folders.as_deref() {
@@ -209,10 +209,10 @@ pub fn add_folder(buf: &mut Buffer, area: Rect, app: &App, add: &AddFolder) {
     }
     let by = inner.bottom() - 1;
     if let Some(e) = &add.error {
-        put(buf, inner.x, by - 1, inner.width, &truncate(e, usize::from(inner.width)), t.red.patch(t.panel));
+        put(buf, inner.x, by - 1, inner.width, &truncate(&tr(e), usize::from(inner.width)), t.red.patch(t.panel));
     }
-    let keys = tr("↵ add · ↓ pick a listed folder · → open it · esc back");
-    put(buf, inner.x, by, inner.width, &keys, t.dim.patch(t.panel));
+    let keys = "↵ add · ↓ select · → open · esc back";
+    put_keys(buf, inner.x, by, inner.width, keys, t.dim.patch(t.panel));
 }
 
 #[cfg(test)]

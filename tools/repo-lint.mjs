@@ -169,7 +169,7 @@ export const CHECKS = [
   {
     name: 'interface-text',
     run: (src) => interfaceText(src),
-    message: "Every text a person sees or hears in the phone apps goes through the translator, as a phrase of the ten catalogs in `CodyncKit/Resources/Languages/`: `tr(\"…\")` on Android (`translator()(\"…\")` where nothing is composed), `L10n.tr(\"…\")` on iPhone, and what is filled in after that (`fill(tr(\"… {host}\"), \"host\" to name)`, `L10n.fill(L10n.tr(\"… {host}\"), [\"host\": name])`). A new phrase goes in all ten. A name, a command or sample data says so with `// interface-text-ok: <reason>` on its line or the line above (docs/guides/localization.md#what-is-checked).",
+    message: "Every text a person sees or hears in the phone apps and the terminal goes through the translator, as a phrase of the ten catalogs in `CodyncKit/Resources/Languages/`: `tr(\"…\")` on Android (`translator()(\"…\")` where nothing is composed) and in the terminal (`keys(\"↵ open · esc close\")` for a line of keys), `L10n.tr(\"…\")` on iPhone, and what is filled in after that (`fill(tr(\"… {host}\"), \"host\" to name)`, `L10n.fill(L10n.tr(\"… {host}\"), [\"host\": name])`, `fill(&tr(\"… {host}\"), &[(\"host\", name)])`). A new phrase goes in all ten. A name, a command or sample data says so with `// interface-text-ok: <reason>` on its line or the line above (docs/guides/localization.md#what-is-checked).",
   },
   {
     name: 'prompt-format',

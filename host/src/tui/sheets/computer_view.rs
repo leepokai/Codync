@@ -57,8 +57,9 @@ fn own_rows(app: &App, bot: &str) -> Vec<Shown> {
         return rows;
     }
     let on = app.bots.get(bot).is_some_and(|b| b.computer);
-    let (mark, mark_style) = if on { ("◉ On", t.text) } else { ("○ Off", t.secondary) };
-    rows.push(Shown::text(format!("  {}", tr("Use the computer")), t.text).right(mark.to_owned(), mark_style));
+    let (mark, mark_style) =
+        if on { (format!("◉ {}", tr("On")), t.text) } else { (format!("○ {}", tr("Off")), t.secondary) };
+    rows.push(Shown::text(format!("  {}", tr("Use the computer")), t.text).right(mark, mark_style));
     for (feature, title) in [("computerUse", "Computer use"), ("remoteScreen", "Remote screen")] {
         let Some(line) = computer_access::line(&app.screen, feature) else { continue };
         rows.push(Shown::text(format!("  {}", tr(title)), t.text).right(line.value, t.secondary));
@@ -93,17 +94,15 @@ fn keys(app: &App, page: &ComputerPage) -> String {
         return String::new();
     }
     let keys = match page.line() {
-        ComputerLine::Own if app.screen.is_null() => "j/k move · esc close",
-        ComputerLine::Own if switchable(app, &page.bot) => "space use the computer · j/k move · esc close",
-        ComputerLine::Own => "j/k move · esc close",
-        ComputerLine::Computer(_) => {
-            "space switch · f files · s shell · b sandbox · u use the computer · a add folder · esc"
-        }
-        ComputerLine::Folder(..) => "x remove folder · a add folder · j/k move · esc",
-        ComputerLine::Job(..) => "x stop · j/k move · esc",
+        ComputerLine::Own if app.screen.is_null() => "j/k move",
+        ComputerLine::Own if switchable(app, &page.bot) => "space use the computer · j/k move",
+        ComputerLine::Own => "j/k move",
+        ComputerLine::Computer(_) => "space on/off · f files · s shell · b sandbox · u use the computer · a add folder",
+        ComputerLine::Folder(..) => "x remove folder · a add folder · j/k move",
+        ComputerLine::Job(..) => "x stop · j/k move",
     };
-    let network = page.others.as_ref().is_some_and(|o| !o.in_network);
-    tr(keys).into_owned() + if network { " · n network" } else { "" }
+    let network = if page.others.as_ref().is_some_and(|o| !o.in_network) { " · n network" } else { "" };
+    format!("{keys}{network} · esc close")
 }
 
 #[cfg(test)]

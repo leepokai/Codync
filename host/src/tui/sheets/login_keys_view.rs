@@ -29,6 +29,6 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, i: &KeyImport) {
         let line = format!("{tick} {name}");
         put(buf, inner.x, y, inner.width, &truncate(&line, usize::from(inner.width)), t.text.patch(base));
     }
-    let keys = if i.importing { "Working…" } else { "↑↓ move · space pick · ↵ import · esc back" };
+    let keys = if i.importing { "Working…" } else { "↑↓ move · space select · ↵ import · esc back" };
     footer(buf, inner, i.error.as_deref(), keys);
 }

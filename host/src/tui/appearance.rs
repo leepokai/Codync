@@ -13,7 +13,17 @@ pub enum Appearance {
 }
 
 impl Appearance {
+    /// What the choice is called.
     pub fn name(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+        }
+    }
+
+    /// What it is saved as.
+    fn stored(self) -> &'static str {
         match self {
             Self::System => "system",
             Self::Light => "light",
@@ -52,7 +62,7 @@ pub fn current() -> Appearance {
 }
 
 pub fn select(mode: Appearance) -> Result<()> {
-    super::choice::write(FILE, mode.name())?;
+    super::choice::write(FILE, mode.stored())?;
     SELECTED.store(mode as u8, Ordering::Relaxed);
     Ok(())
 }
@@ -71,7 +81,7 @@ mod tests {
     #[test]
     fn saved_choices_round_trip_and_unknown_values_are_rejected() {
         for mode in [Appearance::System, Appearance::Light, Appearance::Dark] {
-            assert_eq!(Appearance::parse(mode.name()), Some(mode));
+            assert_eq!(Appearance::parse(mode.stored()), Some(mode));
         }
         assert_eq!(Appearance::parse("unknown"), None);
     }

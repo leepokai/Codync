@@ -42,7 +42,7 @@ mod whats_new;
 mod work;
 mod workflows;
 
-pub(super) use buffer::{centered, frame_box, hline, put, restyle, rput, u, window};
+pub(super) use buffer::{centered, form_footer, frame_box, hline, put, put_keys, restyle, rput, u, window};
 pub(super) use chat::composer_lines;
 #[cfg(test)]
 pub(super) use fallbacks::{rest_note, step_item, step_label};
@@ -65,6 +65,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 
 use super::app::{App, Click, Focus, Width, WorkStatus};
+use super::l10n::{self, tr};
 use super::md::{truncate, width as w};
 
 use buffer::{fill, vline};
@@ -85,7 +86,7 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
     buf.set_style(area, theme().text);
     if area.width < 40 || area.height < 12 {
         let c = app.counts();
-        put(buf, 0, 0, area.width, "Make the window bigger", theme().bold);
+        put(buf, 0, 0, area.width, &tr("Make the window bigger"), theme().bold);
         put(buf, 0, 1, area.width, &format!("◆{} ⠹{} ●{} ×{}", c[0], c[1], c[2], c[3]), theme().secondary);
         return;
     }
@@ -135,14 +136,14 @@ fn status_line(buf: &mut Buffer, r: Rect, app: &mut App) {
     let t = theme();
     fill(buf, r, t.panel);
     let insert = app.typing && app.overlays.is_empty();
-    let pill = if insert { " INSERT " } else { " NAV " };
+    let pill = format!(" {} ", if insert { tr("INSERT") } else { tr("NAV") });
     let pill_style = if insert {
         Style::default().fg(t.on_color).bg(rgb(0xF0A030)).add_modifier(Modifier::BOLD)
     } else {
         t.btn_primary
     };
     let pill_style = if t.color { pill_style } else { t.sel };
-    let mut x = put(buf, r.x, r.y, r.width, pill, pill_style) + 1;
+    let mut x = put(buf, r.x, r.y, r.width, &pill, pill_style) + 1;
     let host = if app.host.is_empty() { "codync" } else { &app.host };
     x = put(buf, x, r.y, 24, host, t.bold.patch(t.panel)) + 2;
     let c = app.counts();
@@ -157,11 +158,11 @@ fn status_line(buf: &mut Buffer, r: Rect, app: &mut App) {
         app.hits.clicks.push((Rect::new(start, r.y, x - start, 1), Click::Filter(filter)));
     }
     if !app.online {
-        x = put(buf, x, r.y, 20, "offline", t.amber.patch(t.panel)) + 2;
+        x = put(buf, x, r.y, r.width, &tr("Offline"), t.amber.patch(t.panel)) + 2;
     } else if app.mismatch.is_some() {
-        x = put(buf, x, r.y, 20, "needs update", t.red.patch(t.panel)) + 2;
+        x = put(buf, x, r.y, r.width, &tr("Needs update"), t.red.patch(t.panel)) + 2;
     }
-    let hint = if insert { "↵ send · esc nav".to_owned() } else { nav_hint(app) };
+    let hint = if insert { l10n::keys("↵ send · esc NAV") } else { nav_hint(app) };
     let mut right = rput(buf, r.right() - 1, r.y, &hint, t.dim.patch(t.panel)).saturating_sub(3);
     let mut edge = right;
     // Usage: the first provider that has numbers, narrowest windows first.
@@ -200,12 +201,12 @@ fn status_line(buf: &mut Buffer, r: Rect, app: &mut App) {
 /// only while some bot has work (`App::any_work`: a live or waiting task, or an open plan).
 fn nav_hint(app: &App) -> String {
     if !app.any_work() {
-        return "? keys".into();
+        return l10n::keys("? keys");
     }
     let shown = app.bots.values().filter(|b| !b.hidden);
     let working = shown.flat_map(|b| &b.work).filter(|i| i.status == WorkStatus::Working).count();
     let count = if working == 0 { String::new() } else { format!(" {working}") };
-    format!("E {}{count} · ? keys", super::l10n::tr("Work"))
+    format!("{}{count} · {}", l10n::keys("E work"), l10n::keys("? keys"))
 }
 
 /// How many of `n` bar cells a percentage fills (rounded).
@@ -229,15 +230,15 @@ fn toasts(buf: &mut Buffer, area: Rect, app: &App) {
     let mut y = area.y + 1;
     for toast in &app.toasts {
         let text = format!("{}  {}", if toast.need { "◆" } else { "●" }, toast.text);
-        let hint = if toast.need { "! jump" } else { "u jump" };
-        let bw = u(w(&text) + w(hint) + 7).min(area.width.saturating_sub(2));
+        let hint = l10n::keys(if toast.need { "! open" } else { "u open" });
+        let bw = u(w(&text) + w(&hint) + 7).min(area.width.saturating_sub(2));
         let r = Rect::new(area.right().saturating_sub(bw + 1), y, bw, 3);
         let inner = frame_box(buf, r, if toast.need { t.amber } else { t.line }, t.panel, None);
         put(buf, inner.x, inner.y, inner.width, &text, t.bold.patch(t.panel));
         if toast.need {
             put(buf, inner.x, inner.y, 1, "◆", t.amber.patch(t.panel));
         }
-        rput(buf, inner.right(), inner.y, hint, t.dim.patch(t.panel));
+        rput(buf, inner.right(), inner.y, &hint, t.dim.patch(t.panel));
         y += 3;
     }
 }
@@ -259,13 +260,13 @@ mod tests {
         };
         bot(&mut app, &["done", "failed"]);
         assert_eq!(nav_hint(&app), "? keys");
-        assert!(!keys(&app).contains("work: every bot's tasks"));
-        assert!(keys(&app).contains("rename / remove section"), "the section's key stays");
+        assert!(!keys(&app).contains("Every bot's work"));
+        assert!(keys(&app).contains("Rename / remove section"), "the section's key stays");
 
         bot(&mut app, &["waiting"]);
-        assert_eq!(nav_hint(&app), "E Work · ? keys", "nothing worked on yet: no count");
+        assert_eq!(nav_hint(&app), "E work · ? keys", "nothing worked on yet: no count");
         bot(&mut app, &["working", "needsYou", "waiting"]);
-        assert_eq!(nav_hint(&app), "E Work 1 · ? keys", "how many tasks are worked on");
-        assert!(keys(&app).contains("work: every bot's tasks"));
+        assert_eq!(nav_hint(&app), "E work 1 · ? keys", "how many tasks are worked on");
+        assert!(keys(&app).contains("Every bot's work"));
     }
 }

@@ -49,7 +49,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &Library) {
             }
         }
     }
-    footer(buf, inner, None, "↵ open an artifact in the browser · f save to Downloads · r rename · esc");
+    footer(buf, inner, None, "↵ open in browser · f download · r rename · esc close");
 }
 
 /// A row as the chat shows it: `▤ <title>` for an artifact, `▤ name · size` for a file.

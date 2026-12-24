@@ -2,7 +2,7 @@
 
 use super::{App, Buffer, Rect, centered, footer, frame_box, name_of, page_tabs, put, row, s, theme, u, window};
 use crate::tui::app::OwnMemory;
-use crate::tui::l10n::tr;
+use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{MemoryMode, MemorySheet, Page, Scroll, Section};
 use crate::tui::md::{truncate, wrap};
 use crate::tui::view::when;
@@ -25,28 +25,28 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, memory: &MemorySheet) {
         MemoryMode::File { detail, history: None, .. } => {
             note(buf, body, detail.as_ref(), &memory.scroll);
             if app.edits_memory() {
-                "↑↓ scroll · e edit · R rename · x delete · h history · Esc back"
+                "↑↓ scroll · e edit · R rename · x delete · h history · esc back"
             } else {
-                "↑↓ scroll · Esc back"
+                "↑↓ scroll · esc back"
             }
         }
         MemoryMode::File { detail, history: Some(at), .. } => {
             history(buf, body, app, detail.as_ref(), *at);
-            "↑↓ move · ↵ bring back · Esc back"
+            "↑↓ move · ↵ bring back this version · esc back"
         }
         MemoryMode::Import(import) => {
             super::memory_import_view::draw(buf, body, import);
-            "↑↓ move · space pick · ↵ import · Esc back"
+            "↑↓ move · space select · ↵ import · esc back"
         }
         MemoryMode::Browse => match memory.section {
             Section::Notes => {
                 notes(buf, body, memory);
                 if !app.edits_memory() {
-                    "←→ section · ↑↓ move · ↵ open · Esc close"
+                    "←→ switch · ↑↓ move · ↵ open · esc close"
                 } else if memory.view.as_ref().is_some_and(|v| v["shared"] == true) {
-                    "←→ ↑↓ · ↵ open · n new · N new shared · e edit · R rename · x delete · h history · Esc close"
+                    "↵ open · n new · N new shared note · e edit · R rename · x delete · h history · esc close"
                 } else {
-                    "←→ section · ↑↓ move · ↵ open · n new · e edit · R rename · x delete · h history · Esc close"
+                    "←→ switch · ↑↓ move · ↵ open · n new · e edit · R rename · x delete · h history · esc close"
                 }
             }
             Section::Yours | Section::Bot => {
@@ -57,14 +57,14 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, memory: &MemorySheet) {
             Section::Dreams => {
                 dreams(buf, body, dream_settings(app, memory).as_deref(), memory);
                 if app.bots.get(&memory.bot).is_some_and(|b| b.codync_memory) {
-                    "←→ section · ↑↓ move · g agent · d model · e model for this agent · i quiet time · b messages · r refresh · Esc close"
+                    "←→ switch · ↑↓ move · g agent · d model · e per agent · i idle time · b messages · r refresh · esc close"
                 } else {
-                    "←→ section · ↑↓ move · r refresh · Esc close"
+                    "←→ switch · ↑↓ move · r refresh · esc close"
                 }
             }
             Section::Harness => {
                 harness(buf, body, memory);
-                "←→ section · ↑↓ scroll · r refresh · m turn off · Esc close · read-only"
+                "Read only · ←→ switch · ↑↓ scroll · r refresh · m turn off · esc close"
             }
         },
     };
@@ -174,14 +174,22 @@ fn caption_note(app: &App, memory: &MemorySheet, view: &Value) -> String {
     }
 }
 
-fn author(app: &App, e: &Value) -> String {
-    match s(e, "author") {
+/// Who made a note's version and how, as the iPhone and the desktop say it.
+fn made(app: &App, version: &Value) -> String {
+    let name = match s(version, "author") {
         // A note's versions name the app and the computer apart; the user wrote either.
-        "user" | "app" | "computer" => tr("You wrote it").into_owned(),
-        "bot" => tr("{name} remembered it").replace("{name}", &name_of(app, s(e, "authorBot"))),
+        "user" | "app" | "computer" => tr("You").into_owned(),
+        "bot" => app.bots.get(s(version, "authorBot")).map_or_else(|| tr("A bot").into_owned(), |b| b.name.clone()),
         "dream" => tr("Dreaming").into_owned(),
-        _ => tr("Moved from the old memory").into_owned(),
-    }
+        _ => tr("Imported").into_owned(),
+    };
+    let what = match s(version, "cause") {
+        "delete" => tr("{name} deleted it"),
+        "restore" => tr("{name} brought back a version"),
+        "undo" => tr("{name} undid a change"),
+        _ => tr("{name} changed it"),
+    };
+    fill(&what, &[("name", &name)])
 }
 
 /// The keys under a `MEMORY.md`: About you adds `p`, the bot's own import and its switches, each only where it does
@@ -197,15 +205,16 @@ fn main_keys(app: &App, memory: &MemorySheet) -> String {
                 keys.push_str(" · I import");
             }
             if let Some(OwnMemory::Switch(on)) = bot.harness_memory {
-                keys.push_str(" · m harness memory");
+                let own = fill(&tr("{name}'s own memory"), &[("name", &app.harness_name(&memory.bot))]);
+                keys.extend([" · m ", &own]);
                 if on {
-                    keys.push_str(" · c Codync's");
+                    keys.push_str(" · c Codync's memory");
                 }
             }
         }
         _ => {}
     }
-    keys + " · Esc close"
+    keys + " · esc close"
 }
 
 /// The bot's dreaming settings, one line: the agent and model it runs on, quiet time and messages a run.
@@ -256,11 +265,14 @@ fn dreams(buf: &mut Buffer, body: Rect, settings: Option<&str>, memory: &MemoryS
         }
         None => body,
     };
-    let about = "Between chats, and once memory is nearly full, the bot tidies its memory from what you typed, away \
-                 from the chat: + added, − taken out or moved word for word into a note, which keeps one line per \
-                 topic pointing to it. Pasted text and its replies never count. A record: to change a memory, edit \
-                 it here or tell the bot.";
-    let mut top = caption(buf, body, about);
+    let about = format!(
+        "{} {}",
+        tr("Between chats the bot tidies its memory from your own words."),
+        tr(
+            "What it adds quotes something you typed yourself; pasted text, the bot's replies and other bots don't count. It never rewrites what you wrote. It may also put a passed date in the past tense, and before memory fills up it moves detail, word for word, into notes by topic, keeping one line per topic that points to its note."
+        )
+    );
+    let mut top = caption(buf, body, &about);
     if let Some(failure) = memory.view.as_ref().map(|v| &v["dreamFailure"]).filter(|f| f.is_object()) {
         top +=
             dream_failure(buf, Rect::new(body.x, body.y + top, body.width, body.height.saturating_sub(top)), failure);
@@ -277,7 +289,7 @@ fn dreams(buf: &mut Buffer, body: Rect, settings: Option<&str>, memory: &MemoryS
         let base = row(buf, body, y, index == memory.cursor);
         let count = |k: &str| d[k].as_array().map_or(0, Vec::len);
         let head = format!(
-            "{} · added {} · taken out {}{}",
+            "{} · +{} −{}{}",
             when(d["at"].as_i64().unwrap_or(0)),
             count("added"),
             count("archived"),
@@ -292,7 +304,7 @@ fn dreams(buf: &mut Buffer, body: Rect, settings: Option<&str>, memory: &MemoryS
             }
         }
         for f in d["files"].as_array().into_iter().flatten() {
-            let note = format!("Added to {}  ", s(f, "name"));
+            let note = format!("{}  ", fill(&tr("Added to {name}"), &[("name", s(f, "name"))]));
             x = put(buf, x, y + 1, body.right().saturating_sub(x), &note, palette.secondary.patch(palette.panel));
         }
     }
@@ -311,7 +323,7 @@ fn dream_failure(buf: &mut Buffer, area: Rect, failure: &Value) -> u16 {
     let parts = [
         (head, palette.amber, usize::MAX),
         (tries, palette.secondary, usize::MAX),
-        (s(failure, "error").to_owned(), palette.dim, FAILURE_ERROR_ROWS),
+        (tr(s(failure, "error")).into_owned(), palette.dim, FAILURE_ERROR_ROWS),
     ];
     let lines: Vec<_> = parts
         .into_iter()
@@ -345,7 +357,7 @@ fn notes(buf: &mut Buffer, body: Rect, memory: &MemorySheet) {
     put(buf, body.x, body.y, body.width, &caption, palette.secondary.patch(palette.panel));
     let rows = memory.rows();
     if rows.is_empty() {
-        put(buf, body.x, body.y + 2, body.width, "No notes yet.", palette.secondary);
+        put(buf, body.x, body.y + 2, body.width, &tr("Nothing yet."), palette.secondary);
         return;
     }
     let cap = view["files"]["cap"].as_u64().unwrap_or(2_000);
@@ -401,12 +413,10 @@ fn tree(rows: &[Value], cap: u64) -> Vec<TreeLine> {
         let indent = "  ".repeat(folders.len() + 1);
         open = folders;
         let tokens = f["tokens"].as_u64().unwrap_or(0);
-        let over = if tokens > cap { format!(", over the recommended {cap}") } else { String::new() };
-        let detail = format!(
-            "{indent}  {} · {tokens} tokens{over} · {}",
-            s(f, "description"),
-            when(f["updatedAt"].as_i64().unwrap_or(0))
-        );
+        let size = tr(if tokens > cap { "{tokens} tokens, over the recommended {cap}" } else { "{tokens} tokens" });
+        let size = fill(&size, &[("tokens", &tokens.to_string()), ("cap", &cap.to_string())]);
+        let changed = when(f["updatedAt"].as_i64().unwrap_or(0));
+        let detail = format!("{indent}  {} · {size} · {changed}", s(f, "description"));
         lines.push(TreeLine { text: format!("{indent}{file}"), kind: TreeKind::Name, note: Some(index) });
         lines.push(TreeLine { text: detail, kind: TreeKind::Detail, note: Some(index) });
     }
@@ -420,8 +430,8 @@ fn note(buf: &mut Buffer, body: Rect, detail: Option<&Value>, scroll: &Scroll) {
         put(buf, body.x, body.y, body.width, tr("Loading…").as_ref(), palette.dim.patch(palette.panel));
         return;
     };
-    let content = detail["content"].as_str().unwrap_or("Deleted.");
-    read(buf, body, s(detail, "path"), &[Span::raw(content.to_owned())], scroll);
+    let content = detail["content"].as_str().map_or_else(|| tr("Deleted.").into_owned(), str::to_owned);
+    read(buf, body, s(detail, "path"), &[Span::raw(content)], scroll);
 }
 
 /// A note's versions, newest first, the picked one marked; one holding what the note holds now can't be brought
@@ -435,12 +445,13 @@ fn history(buf: &mut Buffer, body: Rect, app: &App, detail: Option<&Value>, at: 
     for (position, (index, v)) in versions.iter().enumerate().skip(window(at, height)).take(height).enumerate() {
         let y = body.y + 2 + u(position * 2);
         let base = row(buf, body, y, index == at);
-        let now = if v["content"] == detail["content"] { " · now" } else { "" };
-        let head = format!("{} · {} · {}{now}", when(v["at"].as_i64().unwrap_or(0)), author(app, v), s(v, "cause"));
+        let now = if v["content"] == detail["content"] { format!(" · {}", tr("In use")) } else { String::new() };
+        let head = format!("{} · {}{now}", when(v["at"].as_i64().unwrap_or(0)), made(app, v));
         put(buf, body.x, y, body.width, &head, palette.text.patch(base));
-        let first =
-            v["content"].as_str().map_or("Deleted.", |c| c.lines().find(|l| !l.trim().is_empty()).unwrap_or(""));
-        put(buf, body.x, y + 1, body.width, first, palette.dim.patch(palette.panel));
+        let first = v["content"]
+            .as_str()
+            .map_or_else(|| tr("Deleted."), |c| c.lines().find(|l| !l.trim().is_empty()).unwrap_or("").into());
+        put(buf, body.x, y + 1, body.width, &first, palette.dim.patch(palette.panel));
     }
 }
 
@@ -449,8 +460,8 @@ fn harness(buf: &mut Buffer, body: Rect, memory: &MemorySheet) {
     let text = s(project, "text");
     read(buf, body, s(project, "path"), &[Span::raw(text.to_owned())], &memory.scroll);
     if text.is_empty() {
-        let empty = "Nothing yet. Claude Code's notes show up here once it saves some.";
-        put(buf, body.x, body.y + 2, body.width, empty, theme().secondary);
+        let empty = tr("Nothing yet. Claude Code's notes show up here once it saves some.");
+        put(buf, body.x, body.y + 2, body.width, &empty, theme().secondary);
     }
 }
 
@@ -490,7 +501,7 @@ mod tests {
     #[test]
     fn dreams_paragraph_wraps_whole_and_the_log_starts_under_it() {
         // 80 and 60 columns leave the sheet's body 74 and 54 wide.
-        for (width, rows) in [(74, 5), (54, 6)] {
+        for (width, rows) in [(74, 6), (54, 8)] {
             let area = Rect::new(0, 0, width, 12);
             let mut buf = Buffer::empty(area);
             let memory = MemorySheet {
@@ -506,7 +517,7 @@ mod tests {
             };
             dreams(&mut buf, area, None, &memory);
             let line = |y: u16| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>();
-            assert!(line(rows - 1).trim_end().ends_with("tell the bot."), "{width}: {}", line(rows - 1));
+            assert!(line(rows - 1).trim_end().ends_with("points to its note."), "{width}: {}", line(rows - 1));
             assert_eq!(line(rows + 1).trim_end(), "No dreams yet.", "{width}");
         }
     }
@@ -531,12 +542,12 @@ mod tests {
         };
         dreams(&mut buf, area, None, &memory);
         let line = |y: u16| (0..area.width).map(|x| buf[(x, y)].symbol()).collect::<String>();
-        assert!(line(6).starts_with("⚠ Dreaming failed · "), "{}", line(6));
-        assert!(line(7).starts_with("Tried 3 times in a row."), "{}", line(7));
-        assert_eq!(line(8).trim_end(), "remembered.", "the end of the sentence wraps, not cut");
-        let shown = (9..11).map(line).map(|l| l.trim_end().to_owned()).collect::<Vec<_>>().join(" ");
+        assert!(line(7).starts_with("⚠ Dreaming failed · "), "{}", line(7));
+        assert!(line(8).starts_with("Tried 3 times in a row."), "{}", line(8));
+        assert_eq!(line(9).trim_end(), "remembered.", "the end of the sentence wraps, not cut");
+        let shown = (10..12).map(line).map(|l| l.trim_end().to_owned()).collect::<Vec<_>>().join(" ");
         assert_eq!(shown, error);
-        assert_eq!(line(12).trim_end(), "No dreams yet.");
+        assert_eq!(line(13).trim_end(), "No dreams yet.");
     }
 
     #[test]
@@ -575,6 +586,42 @@ mod tests {
         assert_eq!((line(&buf, 5).trim_end(), line(&buf, 6).trim_end()), ("## codync", "- Uses dev"));
         let bold = |y: u16| buf[(0, y)].modifier.contains(ratatui::style::Modifier::BOLD);
         assert!(bold(5) && !bold(6), "only the heading is bold");
+    }
+
+    #[test]
+    fn notes_say_every_key_they_take_with_shared_memory_too() {
+        let mut app = crate::tui::app::test_app();
+        app.host_version = "2.65.0".into();
+        let area = Rect::new(0, 0, 100, 32);
+        for shared in [false, true] {
+            let memory = MemorySheet {
+                bot: "b".into(),
+                view: Some(serde_json::json!({"shared": shared})),
+                section: Section::Notes,
+                main: [None, None],
+                cursor: 0,
+                scroll: Scroll::default(),
+                mode: MemoryMode::Browse,
+                error: None,
+                busy: false,
+            };
+            let shown = crate::tui::app::screen(area, |buf| draw(buf, area, &app, &memory)).concat();
+            for key in ["↵ open", "n new", "e edit", "R rename", "x delete", "h history", "esc close"] {
+                assert!(shown.contains(key), "{shared}: {key}: {shown}");
+            }
+            assert_eq!(shown.contains("N new shared note"), shared);
+        }
+    }
+
+    #[test]
+    fn a_notes_versions_say_who_made_them_and_how() {
+        let app = crate::tui::app::test_app();
+        let version = |author: &str, cause: &str| made(&app, &serde_json::json!({"author": author, "cause": cause}));
+        assert_eq!(version("computer", "edit"), "You changed it");
+        assert_eq!(version("bot", "delete"), "A bot deleted it", "the bot is gone");
+        assert_eq!(version("app", "restore"), "You brought back a version");
+        assert_eq!(version("dream", "dream"), "Dreaming changed it");
+        assert_eq!(version("imported", "undo"), "Imported undid a change");
     }
 
     #[test]

@@ -235,6 +235,40 @@ mod tests {
     }
 
     #[test]
+    fn pi_acp_can_forward_the_apps_servers_without_duplicating_project_servers() {
+        let script = extension("app").replace("export default function (pi)", "function load(pi)");
+        let test = r#"
+            const assert = require("node:assert/strict");
+            const events = new Map();
+            const seen = [];
+            const pi = {
+                on(key,fn) { events.set(key,fn) },
+                registerMcpServer(name, config) { seen.push([name,config]) },
+            };
+            for (const bridge of ["", "native"]) {
+                process.env.PI_ACP_MCP_SERVERS = bridge;
+                process.env.APP_PI_MCP_SERVERS = JSON.stringify({chat:{command:"app"}});
+                process.env.APP_PI_MCP_SERVERS_PROJECT = JSON.stringify({
+                    servers:{docs:{url:"https://example.invalid"}},
+                    skillPaths:["/project/skills"],promptPaths:["/project/review.md"]
+                });
+                load(pi);
+                assert.deepEqual(seen.splice(0).map(([name]) => name), bridge ? ["docs"] : ["docs","chat"]);
+                assert.equal(process.env.APP_PI_MCP_SERVERS_PROJECT,undefined);
+                assert.deepEqual(events.get("resources_discover")(), {
+                    skillPaths:["/project/skills"],promptPaths:["/project/review.md"]
+                });
+            }
+        "#;
+        let result = std::process::Command::new("node")
+            .arg("-e")
+            .arg(format!("{script}\n{test}"))
+            .output()
+            .expect("Node for the Pi extension");
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    }
+
+    #[test]
     fn the_extension_reads_the_apps_variable_and_says_its_notice() {
         let js = extension("codync");
         assert!(js.contains("process.env.CODYNC_PI_MCP_SERVERS || \"{}\""));

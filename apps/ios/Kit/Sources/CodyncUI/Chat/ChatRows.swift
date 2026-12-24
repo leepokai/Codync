@@ -207,7 +207,7 @@ struct QuoteLine: View {
         .font(.subheadline)
         .foregroundStyle(Palette.secondary)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Replying to \(text)")
+        .accessibilityLabel(L10n.fill(L10n.tr("Replying to {text}"), ["text": text]))
     }
 }
 
@@ -290,8 +290,8 @@ struct UserBubble: View {
                 Text(L10n.tr("Waiting for the computer to come online")).foregroundStyle(Palette.tertiary)
                 Button(L10n.tr("Cancel"), systemImage: "xmark.circle") { model.cancelQueued(entry) }
                     .labelStyle(.iconOnly)
-                    .help("Don't send")
-                    .accessibilityLabel("Don't send")
+                    .help(L10n.tr("Don't send"))
+                    .accessibilityLabel(L10n.tr("Don't send"))
             }
             .buttonStyle(.plain)
             .font(.caption2)
@@ -481,7 +481,7 @@ struct WorkingIndicator: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(L10n.tr(open ? "Hide steps" : "Show steps"))
-                .accessibilityValue(open ? "Expanded" : "Collapsed")
+                .accessibilityValue(L10n.tr(open ? "Expanded" : "Collapsed"))
             } else {
                 status
             }
@@ -576,8 +576,8 @@ struct ReactionsRow: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(PressScale())
-                    .help("Remove \(emoji)")
-                    .accessibilityLabel("Remove reaction \(emoji)")
+                    .help(L10n.fill(L10n.tr("Remove reaction {emoji}"), ["emoji": emoji]))
+                    .accessibilityLabel(L10n.fill(L10n.tr("Remove reaction {emoji}"), ["emoji": emoji]))
                     .transition(.scale.combined(with: .opacity))
                 }
                 ForEach(theirs, id: \.emoji) { group in
@@ -591,7 +591,8 @@ struct ReactionsRow: View {
                     .padding(.vertical, Space.s4)
                     .background(Palette.surface, in: Capsule())
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(group.bots.map(\.name).joined(separator: ", ")) reacted \(group.emoji)")
+                    .accessibilityLabel(L10n.fill(L10n.tr("{names} reacted {emoji}"),
+                                                   ["names": group.bots.map(\.name).joined(separator: ", "), "emoji": group.emoji]))
                     .transition(.scale.combined(with: .opacity))
                 }
             }

@@ -4,6 +4,7 @@ import type { UpdateState } from '@shared/ipc'
 import { updateAction } from '@shared/update-action'
 import { Button, ProgressRing, Spinner } from '../components/Controls'
 import { Icon } from '../components/Icon'
+import { useTr } from '../lib/use-language'
 
 /** The app's update state, kept live. */
 export function useUpdates() {
@@ -30,6 +31,7 @@ export function UpdateButton({ updates, kind = 'secondary' }: { updates: UpdateS
  * it downloads), then restarts into it.
  */
 export function UpdateBadge({ size }: { size: number }) {
+  const tr = useTr()
   const updates = useUpdates()
   if (!updates?.supported || !updates.availableVersion) return null
   const action = updateAction(updates)
@@ -37,8 +39,8 @@ export function UpdateBadge({ size }: { size: number }) {
     <Action
       className="update-badge"
       style={{ width: size, height: size }}
-      title={action.label}
-      aria-label={action.label}
+      title={tr(action.label)}
+      aria-label={tr(action.label)}
       aria-busy={updates.installing || updates.downloadPercent !== null}
       disabled={updates.installing}
       onClick={() => window.codync.updates.install()}

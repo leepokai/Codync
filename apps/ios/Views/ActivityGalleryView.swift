@@ -120,7 +120,7 @@ struct LockWidgetGalleryView: View {
                 Text(L10n.tr("Sample data")).font(.caption).foregroundStyle(Palette.secondary)
                 ForEach(AccessoryWidgetCard.Family.allCases, id: \.self) { family in
                     VStack(alignment: .leading, spacing: Space.s10) {
-                        Text(family.rawValue).font(.subheadline.weight(.medium))
+                        Text(L10n.tr(family.rawValue)).font(.subheadline.weight(.medium))
                         AccessoryWidgetCard(kind: kind == "bots" ? .bots : .usage, family: family,
                                             bots: Bot.widgetPreview, usage: .widgetPreview)
                             .frame(width: family == .circular ? 64 : family == .rectangular ? 160 : nil,

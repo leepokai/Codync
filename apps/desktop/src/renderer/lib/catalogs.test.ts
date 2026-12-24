@@ -52,6 +52,46 @@ test('all shipped catalogs have the same keys and preserve interpolation tokens'
   }
 })
 
+/** What the languages without Latin letters are written in. */
+const SCRIPTS: Record<string, RegExp> = { ja: /[\p{sc=Hira}\p{sc=Kana}\p{sc=Han}]/u, ko: /\p{sc=Hang}/u, ru: /\p{sc=Cyrl}/u, 'zh-Hans': /\p{sc=Han}/u, 'zh-Hant': /\p{sc=Han}/u }
+/** Names, units and what is typed, which a language may keep in Latin letters. */
+const KEPT = new Set([
+  'Apple', 'English', 'Google', 'Linux', 'Mac', 'Anthropic Console', 'Codync Cloud', 'Codync Screen', 'Dynamic Island', 'Live Activity', 'Secret Service',
+  'App', 'Artifact', 'Bot', 'CLI', 'Cron', 'Dev servers', 'Event box', 'Git repository', 'OK', 'Pull request #{number}, {status}', 'Regex', 'Shell', 'Threads', 'URL', 'Webhook',
+  'API_KEY=…', 'Authorization: Bearer …', 'Zero KB', '{count} tokens', '{count} / 2,000 tokens',
+])
+
+test('a translation is in its own language: none is left in English, or in the language of another catalog', () => {
+  const left = Object.entries(SCRIPTS).flatMap(([locale, script]) => Object.entries(read(locale))
+    .filter(([key, value]) => /[a-z]{2}/i.test(value.replace(/\{\w+\}/g, '')) && !script.test(value) && !KEPT.has(key))
+    .map(([key, value]) => `${locale}: ${key} → ${value}`))
+  assert.deepEqual(left, [], 'translate these, or add the phrase to KEPT when it is a name')
+})
+
+test('a translation keeps no English words, except a name and what is typed as it stands', () => {
+  // The message is sent to an assistant as it is, so every language quotes it in English.
+  const kept = new Set(['Send it: “Export my agents for Codync”'])
+  // Among Latin letters a word tells only when no other language has it; elsewhere three in a row do.
+  const latin = /\b(?:the|and|your|you|with|this|that|until|which|isn't|can't|couldn't)\b/
+  const others = /(?<![\w/.-])[a-z']+ [a-z']+ [a-z']+(?![\w/.-])/
+  const left = languages.flatMap((locale) => Object.entries(read(locale))
+    .filter(([key, value]) => !kept.has(key) && (locale in SCRIPTS ? others : latin).test(value.replace(/`[^`]*`|\{\w+\}/g, '·')))
+    .map(([key, value]) => `${locale}: ${key} → ${value}`))
+  assert.deepEqual(left, [], 'translate the words that are left in English')
+})
+
+test('a translation that names a control calls it what the app shows on it', () => {
+  const wrong = languages.flatMap((locale) => {
+    const catalog = read(locale)
+    const plain = (text: string): string => text.replace(/…$/, '').toLowerCase()
+    return Object.entries(catalog).flatMap(([key, value]) => [...key.matchAll(/[“"]([^“”"{}]+)[”"]/g)].flatMap(([, name]) => {
+      const shown = catalog[name] ?? catalog[`${name}…`]
+      return !shown || value.toLowerCase().includes(plain(shown)) ? [] : [`${locale}: ${key} → ${value} (the app shows “${shown}”)`]
+    }))
+  })
+  assert.deepEqual(wrong, [], 'use the name the app shows, so people find it')
+})
+
 test("every What's new phrase is translated in every catalog, and the clips beside the file are the ones it names, each under 300 KB", () => {
   const folder = new URL('../../../CodyncUI/Resources/Announcements/', directory)
   const clips = readdirSync(folder).filter((name) => name.endsWith('.mp4'))
@@ -64,91 +104,20 @@ test("every What's new phrase is translated in every catalog, and the clips besi
   }
 })
 
-test('every literal tr() / trNow() phrase in the desktop source has a catalog entry (#485)', () => {
-  const src = new URL('../../', import.meta.url)
-  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((path) => /\.tsx?$/.test(path) && !path.endsWith('.test.ts'))
-  const keys = new Set<string>()
-  for (const file of files) {
-    const text = readFileSync(new URL(file, src), 'utf8')
-    for (const [, , literal] of text.matchAll(/\b(?:tr|trNow|sshMessage)\((['"`])((?:\\.|(?!\1|\$\{)[^\\\n])+)\1[,)]/g)) {
-      keys.add(literal.replace(/\\(.)/g, (_, char: string) => (char === 'n' ? '\n' : char)))
-    }
-  }
-  for (const locale of languages) {
-    const catalog = read(locale)
-    assert.deepEqual([...keys].filter((key) => !Object.hasOwn(catalog, key)).sort(), [], locale)
-  }
-})
-
-test('every literal phrase the iPhone, Android and terminal apps translate has a catalog entry (#488)', () => {
-  const repo = new URL('../../../../../', import.meta.url)
-  const sources: [string, RegExp, RegExp][] = [
-    ['apps/ios', /\.swift$/, /\bL10n\.tr\("((?:\\.|[^"\\\n])+)"/g],
-    ['apps/android/app/src/main', /\.kt$/, /\btr\("((?:\\.|[^"\\\n])+)"\)/g],
-    ['host/src/tui', /\.rs$/, /\btr\("((?:\\.|[^"\\\n])+)"\)/g],
-  ]
+// The desktop's and the phones' own text is held to the catalogs by their lint rules: interface/text here,
+// interface-text in tools/repo-lint.mjs (docs/guides/localization.md#what-is-checked).
+test('every literal phrase the terminal app translates has a catalog entry (#488)', () => {
+  const root = new URL('../../../../../host/src/tui/', import.meta.url)
   const catalog = read('zh-Hans')
   const missing: string[] = []
-  for (const [folder, file, call] of sources) {
-    const root = new URL(`${folder}/`, repo)
-    for (const path of readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((path) => file.test(path) && !/Tests?\b|_tests\.rs$/.test(path))) {
-      for (const [, literal] of readFileSync(new URL(path, root), 'utf8').matchAll(call)) {
-        // Interpolated at run time, or no words to translate (a bullet, a cron line, the product name).
-        if (/\\\(|\$/.test(literal) || !/[a-z]/.test(literal) || literal === 'Codync') continue
-        const key = literal.replace(/\\(.)/g, (_, char: string) => (char === 'n' ? '\n' : char))
-        // Each client retries a miss trimmed.
-        if (!Object.hasOwn(catalog, key) && !Object.hasOwn(catalog, key.trim())) missing.push(`${folder}/${path}: ${key}`)
-      }
+  for (const path of readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((path) => path.endsWith('.rs') && !/Tests?\b|_tests\.rs$/.test(path))) {
+    for (const [, literal] of readFileSync(new URL(path, root), 'utf8').matchAll(/\btr\("((?:\\.|[^"\\\n])+)"\)/g)) {
+      // No words to translate: a bullet, a cron line, the product name.
+      if (!/[a-z]/.test(literal) || literal === 'Codync') continue
+      const key = literal.replace(/\\(.)/g, (_, char: string) => (char === 'n' ? '\n' : char))
+      // The terminal retries a miss trimmed.
+      if (!Object.hasOwn(catalog, key) && !Object.hasOwn(catalog, key.trim())) missing.push(`${path}: ${key}`)
     }
   }
   assert.deepEqual(missing.sort(), [])
-})
-
-// Interface text that has a catalog entry but reaches JSX as a bare string renders English in every
-// language: a text node, or a visible attribute (placeholder, tooltip, accessible name) of a DOM element.
-// Component props are not checked (the shared components pass their title / label / placeholder through
-// tr()); component text is, except for Button, Switch and AccessNotice, which translate their string children.
-const TRANSLATES_CHILDREN = new Set(['AccessNotice', 'Button', 'Switch'])
-/** An opening tag (attribute values nest braces two deep) and any text that follows it, even across lines. */
-const TAG = /<([A-Za-z][\w.]*)((?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*?)(\/?)>(?:([^<>{}]+)(?=<|$))?/g
-const DOM_TEXT_ATTRIBUTE = /(?<![\w-])(?:placeholder|title|aria-label|alt)="([^"]+)"/g
-
-function untranslated(source: string, phrases: Set<string>): { found: { label: string; line: number }[]; nodes: number } {
-  const found: { label: string; line: number }[] = []
-  let nodes = 0
-  for (const match of source.matchAll(TAG)) {
-    const [, name, attributes, selfClosing, text] = match
-    const labels = /^[a-z]/.test(name) ? [...attributes.matchAll(DOM_TEXT_ATTRIBUTE)].map((attribute) => attribute[1]) : []
-    if (text && !selfClosing) {
-      nodes += 1
-      if (!TRANSLATES_CHILDREN.has(name)) labels.push(text.replace(/\s+/g, ' ').trim())
-    }
-    const line = source.slice(0, match.index).split('\n').length
-    for (const label of labels) if (phrases.has(label)) found.push({ label, line })
-  }
-  return { found, nodes }
-}
-
-test('a bare catalog phrase in JSX is found across lines, in nested markup and in DOM attributes', () => {
-  const phrases = new Set(['Delete group chat', 'Search'])
-  const labels = (source: string) => untranslated(source, phrases).found.map((text) => text.label)
-  assert.deepEqual(labels('<button>\n  Delete group chat\n</button>'), ['Delete group chat'])
-  assert.deepEqual(labels('<div>\n  <span>Delete group chat</span>\n</div>'), ['Delete group chat'])
-  assert.deepEqual(labels('<input value={q} onChange={(e) => set({ q: e.target.value })} placeholder="Search" />'), ['Search'])
-  assert.deepEqual(labels('<IconButton title="Search" /><Button>Search</Button>'), [])
-})
-
-test('no desktop JSX text or DOM attribute shows a catalog phrase without tr()', () => {
-  const src = new URL('../../', import.meta.url)
-  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((path) => path.endsWith('.tsx'))
-  const phrases = new Set(Object.keys(read('zh-Hans')))
-  let nodes = 0
-  const missing: string[] = []
-  for (const file of files) {
-    const scan = untranslated(readFileSync(new URL(file, src), 'utf8'), phrases)
-    nodes += scan.nodes
-    for (const text of scan.found) missing.push(`${file}:${text.line} ${JSON.stringify(text.label)}`)
-  }
-  assert.ok(nodes > 500, `expected to scan JSX text nodes, scanned ${nodes}`)
-  assert.deepEqual(missing, [], 'wrap these in tr() or add a catalog entry')
 })

@@ -300,6 +300,27 @@ pub enum Reported {
         delay_ms: u64,
         pill_shown: bool,
     },
+    /// On-device speech ended, or couldn't start (macOS); without `engine` it didn't get as far as a language.
+    OnDeviceSpeech {
+        #[serde(rename = "use")]
+        used_in: SpeechUse,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        engine: Option<SpeechEngine>,
+        /// The recognizer never gave the last words of something said in it; left out when it gave them all.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        last_words_missing: bool,
+        outcome: SpeechOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<SpeechFailure>,
+    },
+    /// A language's speech model was downloaded, for the first dictation or call in it (macOS).
+    SpeechModelDownload {
+        engine: SpeechEngine,
+        outcome: SpeechModelOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<SpeechFailure>,
+        seconds: u64,
+    },
     FilePreviewOpened {
         kind: PreviewKind,
         outcome: PreviewOutcome,
@@ -328,6 +349,23 @@ pub enum Reported {
     /// (`selection` is new in 2.57.3: before #758's fix, Copy ignored the selection).
     MessageCopied {
         part: CopiedPart,
+    },
+    /// A row of a desktop text field's right-click menu was picked: which, and whether it took; never the text.
+    TextMenuUsed {
+        action: TextMenuAction,
+        outcome: TextMenuOutcome,
+    },
+    /// The desktop's spelling dictionary (Linux) couldn't be downloaded, or came on a later try. Before 2.65.0 there was
+    /// no later try until the app was opened again.
+    SpellingDictionaryDownload {
+        outcome: SpellingDictionaryOutcome,
+    },
+    /// The message box over an artifact opened out of its button on the desktop, or folded back into it.
+    ArtifactBoxToggled {
+        open: bool,
+        by: ArtifactBoxToggle,
+        /// It held an unsent message then, never which.
+        draft: bool,
     },
     /// `codync-host network setup` for one agent: what it did to that agent's config.
     NetworkSetup {
@@ -929,6 +967,55 @@ pub enum CopiedPart {
     Other,
 }
 
+/// How a spelling dictionary's download went (`Reported::SpellingDictionaryDownload`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpellingDictionaryOutcome {
+    Failed,
+    Recovered,
+    #[serde(other)]
+    Other,
+}
+
+/// A row of a text field's right-click menu (`Reported::TextMenuUsed`): a spelling suggestion, Add to dictionary, or an
+/// editing command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextMenuAction {
+    Suggestion,
+    Learn,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    #[serde(other)]
+    Other,
+}
+
+/// Whether a picked row took: `failed` when the field was gone, or the system's dictionary refused the word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextMenuOutcome {
+    Done,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// What opened the message box over an artifact (`Reported::ArtifactBoxToggled`: its button, a draft left in it, the voice
+/// input shortcut) or folded it away (the box's own button, Escape, a message sent).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactBoxToggle {
+    Button,
+    Draft,
+    VoiceKey,
+    Escape,
+    Sent,
+    #[serde(other)]
+    Other,
+}
+
 /// Who started the thread behind a folded heading's mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1047,6 +1134,68 @@ pub enum VoiceFailure {
     Microphone,
     Connection,
     Provider,
+    #[serde(other)]
+    Other,
+}
+
+/// What on-device speech was for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechUse {
+    Dictation,
+    Call,
+    #[serde(other)]
+    Other,
+}
+
+/// Which of Apple's recognizers hears the words (`apps/speech-apple`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechEngine {
+    SpeechTranscriber,
+    DictationTranscriber,
+    /// Before macOS 26.
+    SpeechRecognizer,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechOutcome {
+    Done,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// How a speech model's download ended; `Cancelled`: nobody waited for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechModelOutcome {
+    Installed,
+    Cancelled,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Why on-device speech couldn't start, or gave up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechFailure {
+    MicrophoneAccess,
+    Microphone,
+    Language,
+    Offline,
+    Download,
+    Recognition,
+    /// Before macOS 26: Speech Recognition isn't allowed.
+    SpeechAccess,
+    /// Before macOS 26: Siri and Dictation are both off.
+    DictationOff,
+    /// This build has no speech helper, or it can't run.
+    Unavailable,
     #[serde(other)]
     Other,
 }
@@ -1485,6 +1634,26 @@ mod tests {
                 Event::DictationSoundLate,
             ),
             (
+                json!({"event": "on_device_speech", "app": "desktop", "use": "call", "engine": "speech_transcriber", "outcome": "done"}),
+                Event::OnDeviceSpeech,
+            ),
+            (
+                json!({"event": "on_device_speech", "app": "desktop", "use": "call", "engine": "speech_recognizer", "last_words_missing": true, "outcome": "done"}),
+                Event::OnDeviceSpeech,
+            ),
+            (
+                json!({"event": "on_device_speech", "app": "desktop", "use": "dictation", "outcome": "failed", "error": "microphone_access"}),
+                Event::OnDeviceSpeech,
+            ),
+            (
+                json!({"event": "speech_model_download", "app": "desktop", "engine": "dictation_transcriber", "outcome": "installed", "seconds": 9}),
+                Event::SpeechModelDownload,
+            ),
+            (
+                json!({"event": "speech_model_download", "app": "desktop", "engine": "speech_transcriber", "outcome": "failed", "error": "download", "seconds": 30}),
+                Event::SpeechModelDownload,
+            ),
+            (
                 json!({"event": "file_preview_opened", "app": "desktop", "kind": "pdf", "outcome": "failed", "error": "content"}),
                 Event::FilePreviewOpened,
             ),
@@ -1587,6 +1756,26 @@ mod tests {
             (json!({"event": "settings_undo_preserved", "app": "desktop"}), Event::SettingsUndoPreserved),
             (json!({"event": "island_composition_reset", "app": "desktop"}), Event::IslandCompositionReset),
             (json!({"event": "message_copied", "app": "desktop", "part": "selection"}), Event::MessageCopied),
+            (
+                json!({"event": "text_menu_used", "app": "desktop", "action": "suggestion", "outcome": "done"}),
+                Event::TextMenuUsed,
+            ),
+            (
+                json!({"event": "text_menu_used", "app": "desktop", "action": "select_all", "outcome": "failed"}),
+                Event::TextMenuUsed,
+            ),
+            (
+                json!({"event": "spelling_dictionary_download", "app": "desktop", "outcome": "recovered"}),
+                Event::SpellingDictionaryDownload,
+            ),
+            (
+                json!({"event": "artifact_box_toggled", "app": "desktop", "open": true, "by": "voice_key", "draft": false}),
+                Event::ArtifactBoxToggled,
+            ),
+            (
+                json!({"event": "artifact_box_toggled", "app": "desktop", "open": false, "by": "escape", "draft": true}),
+                Event::ArtifactBoxToggled,
+            ),
             (
                 json!({"event": "network_setup", "app": "cli", "agent": "codex", "outcome": "added"}),
                 Event::NetworkSetup,

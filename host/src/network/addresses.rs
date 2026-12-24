@@ -3,7 +3,7 @@
 //! session started) means whom it was given to, also once they took another (`set_name`, a bot's new name).
 
 use super::{KV_HANDLES, handles, sessions};
-use crate::store::Store;
+use crate::store::{BotConfig, Store};
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 
@@ -61,6 +61,12 @@ impl<'a> Addresses<'a> {
         }
         let Some(id) = self.holder(address) else { return Ok(None) };
         let bot = self.store.bot(id)?.filter(|bot| !bot.deleted);
-        Ok(bot.map(|bot| handles::name_of(id, &bot.config.name, &self.given)))
+        Ok(bot.map(|bot| self.of_bot(&bot.config)))
+    }
+
+    /// The address `bot` goes by now, which a rule that names it is read with ([`Self::now`]), also while no network
+    /// offers it ([`super::Network::handle_of`]): it is hidden, or none is up yet.
+    pub fn of_bot(&self, bot: &BotConfig) -> String {
+        handles::name_of(&bot.id, &bot.name, &self.given)
     }
 }

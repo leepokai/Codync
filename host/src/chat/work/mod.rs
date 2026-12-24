@@ -549,13 +549,12 @@ pub fn side_name(store: &Store, cfg: &BotConfig) -> String {
 }
 
 /// Whether thread `cfg` keeps its conversation with its bot open: its turn runs (`running`), it works on a task, or the
-/// report of one is on its way there and takes along what waits. Not once a report is in hand (`report`): that
-/// ends what it was handed, though it may already work on the next task, whose report can be hours away.
-pub fn holds_conclusion(store: &Store, cfg: &BotConfig, running: bool, report: bool) -> bool {
+/// report of one is on its way there and takes along what waits.
+pub fn holds_conclusion(store: &Store, cfg: &BotConfig, running: bool) -> bool {
     let brings = |task: &Task| {
         task.thread.as_deref() == Some(&cfg.id) && (task.status == Status::Working || task.report.is_some())
     };
-    !report && (running || tasks::load(store, cfg.owner()).iter().any(brings))
+    running || tasks::load(store, cfg.owner()).iter().any(brings)
 }
 
 /// The task of thread `cfg` when it works in a folder on another computer: its id, its title and that folder.

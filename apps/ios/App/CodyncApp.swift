@@ -50,7 +50,10 @@ struct CodyncApp: App {
                 .environment(\.locale, AppLanguage.locale(
                     preference: AppLanguage(rawValue: appLanguageRaw) ?? .system,
                     systemIsChinese: AppLanguage.systemIsChinese()))
-                .onChange(of: appLanguageRaw) { _, _ in WidgetCenter.shared.reloadAllTimelines() }
+                .onChange(of: appLanguageRaw) { _, _ in
+                    WidgetCenter.shared.reloadAllTimelines()
+                    AppDelegate.registerNotificationActions()
+                }
                 // No scroll indicators anywhere in the app.
                 .scrollIndicators(.never)
                 .codyncSheet(isPresented: Binding(
@@ -108,6 +111,7 @@ struct CodyncApp: App {
                         app.open(url)
                     }
                     await LiveActivities.shared.previewIfRequested()
+                    await SpeechCheck.runIfRequested()
                     if ProcessInfo.processInfo.environment["CODYNC_OPEN_SCREEN"] != nil {
                         try? await Task.sleep(for: .seconds(2))
                         app.currentStore?.screenRequest = ScreenRequest()
@@ -452,17 +456,22 @@ final class AppStore {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
-        let open = UNNotificationAction(identifier: "openConversation", title: "Open conversation", options: [.foreground])
-        let review = UNNotificationAction(identifier: "reviewRequest", title: "Review request", options: [.foreground])
+        Self.registerNotificationActions()
+        #if DEBUG
+        PushRegistrar.shared.verifyDeliveryIfRequested()
+        #endif
+        return true
+    }
+
+    /// The buttons under a notification, in the app's language: registered again when that changes.
+    static func registerNotificationActions() {
+        let open = UNNotificationAction(identifier: "openConversation", title: L10n.tr("Open conversation"), options: [.foreground])
+        let review = UNNotificationAction(identifier: "reviewRequest", title: L10n.tr("Review request"), options: [.foreground])
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: "done", actions: [open], intentIdentifiers: []),
             UNNotificationCategory(identifier: "needsInput", actions: [review], intentIdentifiers: []),
             UNNotificationCategory(identifier: "failed", actions: [open], intentIdentifiers: []),
         ])
-        #if DEBUG
-        PushRegistrar.shared.verifyDeliveryIfRequested()
-        #endif
-        return true
     }
 
     /// Portrait, except while the screen viewer is open.

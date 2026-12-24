@@ -10,7 +10,8 @@ public struct VoiceChatSettingsView: View {
     @AppStorage(VoiceSettings.dictationEngineKey) private var dictationEngine = "device"
     @AppStorage(OnDeviceEngine.rateKey) private var rate = Double(AVSpeechUtteranceDefaultSpeechRate)
     @AppStorage(OnDeviceEngine.languageKey) private var language = ""
-    @State private var languages = OnDeviceEngine.languageOptions
+    /// The languages to pick from, and the one of them the saved language is heard as; nil until they're looked up.
+    @State private var languages: (options: [(id: String, label: String)], picked: String)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init() {}
@@ -33,7 +34,8 @@ public struct VoiceChatSettingsView: View {
                         ModeRows(provider: provider).id(provider)
                     } else {
                         ValueRow("Language", detail: "The language you speak in calls.") {
-                            ChoicePicker(selection: $language, options: languages)
+                            ChoicePicker(selection: Binding(get: { languages?.picked ?? language }, set: { languages?.picked = $0; language = $0 }),
+                                         options: languages?.options ?? [OnDeviceSpeech.option(language)])
                         }
                         ValueRow("Reading speed") {
                             ChoicePicker(selection: $rate, options: [
@@ -52,6 +54,7 @@ public struct VoiceChatSettingsView: View {
             }
         }
         .background(Palette.background)
+        .task { languages = await OnDeviceSpeech.languages(saved: language) }
         .tracked(.screenViewed(.voiceSettings))
     }
 
@@ -253,7 +256,7 @@ private struct ProviderVoiceSettings: View {
     private var keyEntry: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             HStack(spacing: Space.s8) {
-                SecureField("API key", text: $key, prompt: Text(provider.keyPrompt))
+                SecureField(L10n.tr("API key"), text: $key, prompt: Text(provider.keyPrompt))
                     .plainTextInput()
                     .textFieldStyle(.plain)
                     .onSubmit(test)

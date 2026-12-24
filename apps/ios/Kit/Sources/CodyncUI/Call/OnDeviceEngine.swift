@@ -1,9 +1,9 @@
 import AVFoundation
 import CodyncKit
+import CodyncSpeech
 import NaturalLanguage
 import Observation
 import os
-import Speech
 
 private let log = Logger(subsystem: "com.pokai.Codync", category: "Call")
 
@@ -18,12 +18,8 @@ final class OnDeviceEngine: VoiceEngine {
     var provider: VoiceProvider? { nil }
     /// Keep the transport attached while audio is active, even without a visible UI update.
     @ObservationIgnored var onActivityChanged: ((Bool) -> Void)?
-    /// What you're saying right now (live caption).
-    private(set) var heard = ""
-    /// The recognizer's results since listening started, as one transcript.
-    @ObservationIgnored private var segments = SpeechSegments()
-    /// The reply being read aloud.
-    private(set) var said = ""
+    /// The language's speech model on its way, the first time: the call starts once it's here.
+    private(set) var download: SpeechDownload?
     /// Microphone loudness, 0…1, while listening.
     private(set) var level: Float = 0
     var muted = false {
@@ -33,20 +29,21 @@ final class OnDeviceEngine: VoiceEngine {
         }
     }
 
+    private let speech: OnDeviceSpeech
+    private let microphone: Microphone
     private let send: (String) -> Void
-    private let recognizer = OnDeviceSpeech.recognizer()
-    /// Created when the microphone first opens: touching the audio system starts it.
+    /// Created when the call starts: touching the audio system starts it.
     @ObservationIgnored private lazy var engine = AVAudioEngine()
-    /// The microphone tap is on.
-    private var tapped = false
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var task: SFSpeechRecognitionTask?
-    /// Bumped per utterance so late callbacks from a cancelled recognition are dropped.
-    private var generation = 0
-    /// When the current recognition started, and its failures in a row.
-    private var listenedAt = Date.distantPast
-    private var failures = RecognitionFailures()
-    private var silence: Task<Void, Never>?
+    /// Gets the language ready; hanging up stops it.
+    private var preparing: Task<SpeechLanguage, any Error>?
+    /// The language being spoken, once it's ready.
+    private var language: SpeechLanguage?
+    /// Hears the open microphone.
+    private var listener: SpeechListener?
+    /// Why the call gave up.
+    private var failure: SpeechFailure?
+    /// Something was sent without its last words.
+    private var lastWordsMissing = false
     private let synthesizer = AVSpeechSynthesizer()
     private var speechDone: SpeechDone?
     private var ended = false
@@ -55,24 +52,31 @@ final class OnDeviceEngine: VoiceEngine {
     private var unsaid: [String] = []
 
     /// Call settings (the gear), kept across calls.
-    static let pauseKey = "callPause"
+    nonisolated static let pauseKey = "callPause"
     static let rateKey = "callRate"
     /// On-device recognition language (a locale identifier); empty follows the system.
     nonisolated static let languageKey = "callLanguage"
 
-    /// Settings options: the system's language, then every language the recognizer supports, by name.
-    static var languageOptions: [(String, String)] {
-        let named = SFSpeechRecognizer.supportedLocales().map { ($0.identifier, Locale.current.localizedString(forIdentifier: $0.identifier) ?? $0.identifier) }
-        return [("", "System")] + named.sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }
+    /// A pause this many seconds long ends what you're saying and sends it.
+    nonisolated static var pause: TimeInterval {
+        let seconds = UserDefaults.standard.double(forKey: pauseKey)
+        return seconds > 0 ? seconds : 1.5
     }
 
-    /// A pause this long ends what you're saying and sends it.
-    private var endOfUtterance: Duration {
-        let seconds = UserDefaults.standard.double(forKey: Self.pauseKey)
-        return .milliseconds(Int((seconds > 0 ? seconds : 1.5) * 1000))
+    /// The phone's microphone as a call uses it. Tests script their own.
+    struct Microphone {
+        /// Whether the user lets the app record.
+        var allowed: @MainActor () async -> Bool = { await AVAudioApplication.requestRecordPermission() }
+        /// Takes the phone's audio for the call.
+        var activate: @MainActor () throws -> Void = { try CallAudioSession.activate() }
+        var open: @MainActor (AVAudioEngine, @escaping @Sendable (Data, Float) -> Void) throws -> Void = {
+            try PhoneMicrophone.start(on: $0, $1)
+        }
     }
 
-    init(send: @escaping (String) -> Void) {
+    init(speech: OnDeviceSpeech = .live, microphone: Microphone = Microphone(), send: @escaping (String) -> Void) {
+        self.speech = speech
+        self.microphone = microphone
         self.send = send
         let done = SpeechDone { [weak self] in Task { @MainActor in self?.finishedSpeaking() } }
         synthesizer.delegate = done
@@ -80,24 +84,24 @@ final class OnDeviceEngine: VoiceEngine {
     }
 
     func start() async {
-        guard await AVAudioApplication.requestRecordPermission() else {
-            return fail("Allow the microphone for Codync in Settings to talk to your bots.", .microphone)
-        }
-        guard await OnDeviceSpeech.authorized() else {
-            return fail("Allow Speech Recognition for Codync in Settings to talk to your bots.", .microphone)
-        }
-        guard let recognizer, recognizer.isAvailable else { return fail(OnDeviceSpeech.unavailable, .provider) }
+        guard await microphone.allowed() else { return fail(.microphoneAccess) }
+        guard !ended else { return }
+        let preparing = Task { [speech] in try await speech.ready { [weak self] in self?.download = $0 } }
+        self.preparing = preparing
+        let ready = await preparing.result
+        download = nil
         guard !ended else { return }
         do {
-            try CallAudioSession.activate()
+            language = try ready.get()
+            try microphone.activate()
         } catch {
-            return fail("Couldn't start audio: \(error.localizedDescription)", .microphone)
+            return fail(error as? SpeechFailure ?? .microphone)
         }
-        // A route change (AirPods) stops the engine mid-utterance: listen again on the new microphone.
+        // A route change (AirPods) stops the microphone: it goes on with the new one, the words so far kept.
         events = AudioSessionEvents(engine: engine, interrupted: { [weak self] in self?.interrupted($0) },
                                     reconfigured: { [weak self] in
-            guard let self, !self.ended, self.phase == .listening, !self.engine.isRunning else { return }
-            self.listen()
+            guard let self, let listener = self.listener, !self.engine.isRunning else { return }
+            self.openMicrophone(for: listener)
         })
         listen()
     }
@@ -106,7 +110,7 @@ final class OnDeviceEngine: VoiceEngine {
     /// listening again.
     func resume() {
         guard !ended, phase == .interrupted else { return }
-        try? CallAudioSession.activate()
+        try? microphone.activate()
         listen()
         guard !unsaid.isEmpty else { return }
         let waiting = unsaid.joined(separator: "\n\n")
@@ -114,7 +118,7 @@ final class OnDeviceEngine: VoiceEngine {
         speak(reply: waiting)
     }
 
-    private func interrupted(_ change: AudioInterruption) {
+    func interrupted(_ change: AudioInterruption) {
         guard !ended else { return }
         switch change {
         case .began:
@@ -128,13 +132,18 @@ final class OnDeviceEngine: VoiceEngine {
     }
 
     func end() {
+        guard !ended else { return }
         ended = true
         onActivityChanged?(false)
+        preparing?.cancel()
         events?.stop()
         events = nil
         stopListening()
         synthesizer.stopSpeaking(at: .immediate)
         CallAudioSession.release()
+        if language != nil || failure != nil {
+            speech.ended(.call, by: language?.engine, failure, lastWordsMissing: lastWordsMissing)
+        }
     }
 
     /// Reads a reply aloud (the bot's final message), pausing the microphone meanwhile.
@@ -144,7 +153,6 @@ final class OnDeviceEngine: VoiceEngine {
         if phase == .interrupted { return unsaid.append(markdown) }
         guard phase.isActive else { return }
         stopListening()
-        said = text
         phase = .speaking
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.voice(for: text)
@@ -166,74 +174,38 @@ final class OnDeviceEngine: VoiceEngine {
 
     private func listen() {
         phase = .listening
-        heard = ""
-        segments = SpeechSegments()
-        guard !muted, !ended, let recognizer else { return }
-        generation += 1
-        let request = OnDeviceSpeech.request(for: recognizer)
-        self.request = request
-        let input = engine.inputNode
-        input.removeTap(onBus: 0)
+        guard !muted, !ended, let language else { return }
+        let listener = SpeechListener(language, recognize: speech.recognize(language), pause: { Self.pause }) { [weak self] in self?.heard($0) }
+        self.listener = listener
+        openMicrophone(for: listener)
+    }
+
+    private func openMicrophone(for listener: SpeechListener) {
         do {
-            let format = try MicTap.format(of: input)
-            input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(request) { [weak self] level in
-                Task { @MainActor in self?.level = level }
-            })
-            tapped = true
-            engine.prepare()
-            try engine.start()
+            try microphone.open(engine) { listener.hear($0, level: $1) }
         } catch {
-            log.error("audio engine: \(error.localizedDescription, privacy: .public)")
-            return fail("Couldn't use the microphone: \(error.localizedDescription)", .microphone)
+            log.error("microphone: \(error.localizedDescription, privacy: .public)")
+            fail(.microphone)
         }
-        listenedAt = .now
-        task = recognizer.recognitionTask(with: request, resultHandler: Self.results(self, generation: generation))
     }
 
     private func stopListening() {
-        if task != nil { failures.stopped(after: Date.now.timeIntervalSince(listenedAt)) }
-        silence?.cancel()
-        silence = nil
-        generation += 1
-        task?.cancel()
-        task = nil
-        request?.endAudio()
-        request = nil
-        if tapped {
-            if engine.isRunning { engine.stop() }
-            engine.inputNode.removeTap(onBus: 0)
-            tapped = false
-        }
+        guard let listener else { return }
+        self.listener = nil
+        listener.cancel()
+        engine.stopMicrophone()
         level = 0
     }
 
-    fileprivate func recognized(_ text: String, final: Bool, ends: Bool, generation: Int) {
-        guard generation == self.generation, phase == .listening else { return }
-        heard = segments.heard(text, ends: ends)
-        if !text.isEmpty { failures.reset() }
-        silence?.cancel()
-        if final { return submit() }
-        silence = Task {
-            try? await Task.sleep(for: endOfUtterance)
-            guard !Task.isCancelled else { return }
-            submit()
+    private func heard(_ event: SpeechListener.Event) {
+        switch event {
+        case .started, .heard: break
+        case .level(let level): self.level = level
+        // Listening goes on while the bot works: more messages fold into its next turn.
+        case .said(let words): send(words)
+        case .lastWordsMissing: lastWordsMissing = true
+        case .failed(let failure): fail(failure)
         }
-    }
-
-    private func submit() {
-        let text = heard.trimmingCharacters(in: .whitespacesAndNewlines)
-        stopListening()
-        if !text.isEmpty { send(text) }
-        // Keep listening while the bot works: more messages fold into its next turn.
-        listen()
-    }
-
-    /// The recognizer stopped with an error: what was heard goes and it listens again, unless it keeps failing right
-    /// away (otherwise the call would show listening and never hear anything).
-    fileprivate func recognitionFailed(generation: Int) {
-        guard generation == self.generation, phase == .listening else { return }
-        if failures.failed(after: Date.now.timeIntervalSince(listenedAt)) { return fail(OnDeviceSpeech.unheard, .provider) }
-        submit()
     }
 
     private func finishedSpeaking() {
@@ -241,39 +213,15 @@ final class OnDeviceEngine: VoiceEngine {
         listen()
     }
 
-    private func fail(_ message: String, _ kind: VoiceFailureKind) {
+    private func fail(_ failure: SpeechFailure) {
+        self.failure = failure
         stopListening()
-        phase = .failed(message, kind)
-    }
-
-    // MARK: audio-thread closures (built outside the main actor)
-
-    /// Feeds the recognizer and reports the microphone's level, 0…1 (dictation uses it too).
-    nonisolated static func tap(_ request: SFSpeechAudioBufferRecognitionRequest,
-                                        meter: @escaping @Sendable (Float) -> Void) -> AVAudioNodeTapBlock {
-        { buffer, _ in
-            request.append(buffer)
-            guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
-            let n = Int(buffer.frameLength)
-            var sum: Float = 0
-            for i in 0..<n { sum += samples[i] * samples[i] }
-            // -50 dB (quiet room) … 0 dB mapped to 0…1.
-            let db = 10 * log10(max(sum / Float(n), 1e-10))
-            meter(min(1, max(0, (db + 50) / 50)))
+        let kind: VoiceFailureKind = switch failure {
+        case .microphoneAccess, .microphone: .microphone
+        case .offline, .download: .connection
+        case .language, .recognition: .provider
         }
-    }
-
-    private nonisolated static func results(_ session: OnDeviceEngine, generation: Int) -> @Sendable (SFSpeechRecognitionResult?, (any Error)?) -> Void {
-        { result, error in
-            let text = result?.bestTranscription.formattedString
-            let final = result?.isFinal ?? false
-            let ends = result?.endsSegment ?? false
-            let failed = error != nil
-            Task { @MainActor in
-                if let text { session.recognized(text, final: final, ends: ends, generation: generation) }
-                if failed { session.recognitionFailed(generation: generation) }
-            }
-        }
+        phase = .failed(failure.message(in: .call), kind)
     }
 
     // MARK: voice

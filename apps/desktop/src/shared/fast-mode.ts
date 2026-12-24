@@ -1,5 +1,6 @@
 // Fast mode in the chat's run options and bot settings; the host reports what the agent
 // offers (`fastModeSupport`, `fastModeIssue`): docs/features/marketplace.md, "Fast mode".
+import { fill } from './fill.ts'
 import type { Bot } from './models'
 
 export type FastModeState = 'on' | 'off' | 'refused'
@@ -18,8 +19,8 @@ export function fastModeState(bot: Bot): FastModeState {
   return bot.fastModeSupport === 'refused' ? 'refused' : 'on'
 }
 
-/** Why it isn't in effect, when the agent turned it off itself. */
-export function fastModeRefusal(bot: Bot): string | null {
+/** Why it isn't in effect, when the agent turned it off itself, looked up with `tr`. */
+export function fastModeRefusal(bot: Bot, tr: (text: string) => string): string | null {
   if (fastModeState(bot) !== 'refused') return null
-  return `The agent turned it off: ${bot.fastModeIssue ?? 'not available'}. Switch it off and on to try again.`
+  return fill(tr('The agent turned it off: {reason}. Switch it off and on to try again.'), { reason: bot.fastModeIssue ?? tr('not available') })
 }

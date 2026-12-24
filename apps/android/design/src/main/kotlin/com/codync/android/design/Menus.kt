@@ -35,10 +35,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -108,9 +110,10 @@ class ReactionPick(val emoji: List<String>, val chosen: List<String>, val toggle
     label: String? = null, content: @Composable BoxScope.() -> Unit) {
     var anchor by remember { mutableStateOf(Rect.Zero) }
     var open by remember { mutableStateOf(false) }
+    val said = label?.let { tr(it) }
     Box(modifier.onGloballyPositioned { anchor = it.boundsInRoot() }
         .clickable(enabled = enabled, role = Role.Button, interactionSource = null, indication = null) { open = true }
-        .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
+        .then(if (said != null) Modifier.semantics { contentDescription = said } else Modifier),
         contentAlignment = Alignment.Center, content = content)
     MenuOverlay(open, { open = false }, anchor, items, cover = true)
 }
@@ -135,10 +138,11 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
         open = true
     }
     val longPress = LocalViewConfiguration.current.longPressTimeoutMillis
+    val actions = tr("Actions")
     // One gesture for tap, hold and drag: a click detector would swallow the move after the hold.
     // A message reads as one node with its actions, as a clickable would merge it; a row that reorders keeps its own.
     val gestures = Modifier.semantics(mergeDescendants = reorder == null) {
-        if (enabled) { onClick { tap?.invoke(); true }; onLongClick("Actions") { hold(); true } }
+        if (enabled) { onClick { tap?.invoke(); true }; onLongClick(actions) { hold(); true } }
     }.pointerInput(reorder, enabled) {
         if (!enabled) return@pointerInput
         awaitEachGesture {
@@ -213,8 +217,8 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
     leading: Boolean = false, content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val margin = with(density) { Space.s12.toPx() }
-    val bars = WindowInsets.systemBars
-    // Keep tall menus clear of the status and navigation bars so their first and last rows stay tappable.
+    val bars = WindowInsets.systemBars.union(WindowInsets.ime)
+    // Keep menus clear of the status and navigation bars and the keyboard so their first and last rows stay tappable.
     val topMargin = margin + bars.getTop(density)
     val bottomMargin = margin + bars.getBottom(density)
     val gap = with(density) { Space.s8.toPx() }

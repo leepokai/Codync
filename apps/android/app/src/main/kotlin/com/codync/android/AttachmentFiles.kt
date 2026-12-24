@@ -179,12 +179,12 @@ class AttachmentFiles(private val context: Context, private val directory: File)
         }
     }
 
-    /** The system share sheet for a file in a `shareFolder`. */
-    fun open(shared: File, name: String) {
+    /** The system share sheet for a file in a `shareFolder`. It shows the file itself and no title of ours. */
+    fun open(shared: File) {
         val uri = uri(shared)
         val type = mimeType(shared.name)
         val intent = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(Intent.createChooser(intent, "Share $name").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     companion object {
@@ -217,7 +217,7 @@ class AttachmentFiles(private val context: Context, private val directory: File)
 
         fun cleanName(value: String): String {
             val name = value.substringAfterLast('/').substringAfterLast('\\').trim().trimStart('.').filter { !it.isISOControl() }
-            val usable = name.ifBlank { "file" }
+            val usable = name.ifBlank { "file" } // interface-text-ok: the name the file is sent under
             require(usable.toByteArray(Charsets.UTF_8).size <= 200) { "The file name is too long." }
             return usable
         }

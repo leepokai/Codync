@@ -230,7 +230,7 @@ mark, `conversation::limited` (which read levels off messages to choose fork or 
 | app Cursor ⇄ Reviewer, Cursor's row is Auto | Reviewer's | Auto |
 | Cursor's thread ⇄ thread "Fix login" | "Fix login"'s side session | Auto; "Fix login" itself stays Bypass |
 | Pacer ⇄ its thread "Fix login" | Pacer's side session; "Fix login" itself | this computer's row (Allow) |
-| a coding agent's session ⇄ Reviewer | Reviewer's | the session's row |
+| a coding agent's session, or a cloud assistant ⇄ Reviewer | Reviewer's | the session's row, or the assistant's |
 
 Each computer holds its own sides to its own rule for the other: in Lead (laptop) ⇄ Reviewer (desk), the laptop holds
 Lead's side session to its rule for desk; desk holds Reviewer's to its rule for laptop.
@@ -263,8 +263,8 @@ floor)`; `deny` read off a letter counts as `ask`, and a letter carrying a level
 refused like one under a ceiling. A held turn's `send_message` to `bot:<id>` to a session or a cloud assistant on this computer is
 refused too: neither can be held. A letter that carries a level goes as its own request, `deliverHeld`, which a host
 from before codync-network 0.6 can't read: it never takes such a letter unheld, and the letter waits in the outbox as
-for a computer that is away until that host updates (a day at most). That is the one concession to older peers, and
-it is a refusal, not compatibility code.
+for a computer that is away until that host updates (a day at most). An answer doesn't wait: its asker there hears why
+it can't come. Both are refusals, not compatibility code.
 
 ### The private chat is never held
 
@@ -284,8 +284,8 @@ composer there says so under the box ("You type at Ask here") with a link to the
 
 A message in the conversation may itself be held further than the conversation is: its writer's turn had read a third
 party's words under Ask. It keeps that level, and the turn that reads or quotes it, the user's own included, is held to
-it and reads every word. An answer by `replyTo` carries the level of the turn that gave it, a thread's included, and so
-does the answer to a thread's question (`send_message` to `coordinator`): it goes back as that turn ends, however long the turn took.
+it and reads every word. An answer by `replyTo` carries the level of the turn that gave it, a thread's included ([to
+another computer](../architecture/permissions/answers-between-computers.md) only others' words'), and so does the answer to a thread's question (`send_message` to `coordinator`): it goes back as that turn ends, however long the turn took.
 
 ## Conclusions
 
@@ -295,7 +295,7 @@ its home session a conclusion: a bot's private chat, or a thread's own session.
 - **When it settles.** The host watches state, it imposes no step on the agents: a conversation settles when no
   request in it is open, no side session's turn runs and no card waits. A later message reopens it; it settles again
   and hands on a new conclusion. A delegated task's report settles the (bot, thread) conversation, though the thread may
-  already work on its next task. When the user writes directly
+  already work on its next task. [What the bot's side submits](conversations/conclusion-while-thread-works.md) goes home without waiting for it. When the user writes directly
   to an ended task, the answer stays in its thread. It creates no report or fallback conclusion. A new
   `send_message` with `intent:"resume"` from the bot delegates again.
 - **Who writes it.** A side calls `report_conclusion` with private `text` and an optional short public `topic`.
@@ -463,8 +463,8 @@ always breaks the run.
 
 Inside the conversation, the transcript follows the host's entry sequence (`seq`). Each message shows its
 time and sender, including a thread's source where available. The last message of each settled exchange anchors
-the local sides' conclusions, on **one card an exchange** ([its look](../design/visual-language.md#the-conclusion-card)).
-Another exchange continues below it. A remote side's home report stays on its computer.
+the local sides' conclusions, on **one card an exchange** ([its look](../design/visual-language.md#the-conclusion-card)), [or more](conversations/conclusion-while-thread-works.md).
+The next one is below it. A remote side's home report stays on its computer.
 
 - **Title**: what the exchange was about (`report_conclusion`'s `topic`; the first side that named one), **Conclusion**
   when neither did. A check, or in `danger` a warning mark when the task it reports failed: as its report came, even
@@ -551,7 +551,7 @@ taskId, title, botId}`: the sides that are threads, which no list shows) and, fo
 
 ## Analytics
 
-`conversation_turn.fresh` marks a turn prepared with recent history for a fresh session. `session_started` records how it actually opened, including a refused or unsupported fork.
+`conversation_turn.fresh` marks a turn prepared with recent history for a fresh session. `session_started` records how it actually opened, including a refused or unsupported fork, and what it knows of its home's chat ([a session that can't be a fork](agent-fallback/session-that-cant-fork.md)).
 
 Feature use only, never content; the fields are in [analytics events](../reference/analytics-events.md):
 `conversation_started`, `conversation_turn` (whether the guidance keeps conversations short now that nothing stops

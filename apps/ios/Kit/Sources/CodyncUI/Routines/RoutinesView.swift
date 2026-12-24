@@ -31,7 +31,7 @@ struct RoutinesView: View {
             }
             VStack(alignment: .leading, spacing: Space.s10) {
                 listing
-                if let loadError { Text(loadError).font(.caption).foregroundStyle(Palette.danger).padding(.horizontal, Space.s2) }
+                if let loadError { Text(L10n.tr(loadError)).font(.caption).foregroundStyle(Palette.danger).padding(.horizontal, Space.s2) }
                 if let error {
                     Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled).padding(.horizontal, Space.s2)
                 }

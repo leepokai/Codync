@@ -1,5 +1,6 @@
 import { Action, EntryForm, TextInput } from '../../components/Primitives'
 import { useRef } from 'react'
+import { fill } from '@shared/fill'
 import type { IslandBot, IslandPermission } from '@shared/island'
 import { CharacterAvatar } from '../../components/Avatar'
 import { Button, Spinner } from '../../components/Controls'
@@ -21,6 +22,7 @@ const veil = (color: string, alpha: number) => `radial-gradient(120% 90% at 50% 
  * right. With no notch to hide, the middle says what's going on.
  */
 export function Wings({ model, peek }: { model: IslandModel; peek: boolean }) {
+  const tr = useTr()
   const focus = model.focus
   const others = model.others(4)
   const swap = useSwap(focus?.ref)
@@ -28,7 +30,7 @@ export function Wings({ model, peek }: { model: IslandModel; peek: boolean }) {
   const cluster = useRef<HTMLSpanElement>(null)
   useFlip(cluster)
   if (!focus) return null
-  const label = focus.status === 'needsYou' ? 'Needs you' : `${model.activeCount} working`
+  const label = focus.status === 'needsYou' ? tr('Needs you') : fill(tr('{count} working'), { count: String(model.activeCount) })
   return (
     <div className={`island-wings ${peek ? 'peeking' : ''}`}>
       {model.screen.notch || peek ? null : <span className="island-wings-label">{label}</span>}
@@ -130,6 +132,7 @@ export function Empty({ model }: { model: IslandModel }) {
 const optionOrder = (kind: string) => ({ reject_always: 0, reject_once: 1, allow_always: 2, allow_conversation: 3, allow_once: 4 })[kind] ?? 1.5
 
 export function Approval({ model, card }: { model: IslandModel; card: IslandPermission }) {
+  const tr = useTr()
   const options = [...card.options].sort((a, b) => optionOrder(a.kind) - optionOrder(b.kind))
   const swap = useSwap(card.entryId)
   return (
@@ -141,6 +144,7 @@ export function Approval({ model, card }: { model: IslandModel; card: IslandPerm
             <AgentRow color={card.bot.color} name={card.bot.name} subtitle={`${card.bot.backend} ${card.headline.charAt(0).toLowerCase()}${card.headline.slice(1)}`} />
             {card.title ? <div className="island-code">{card.title}</div> : null}
             <div className="island-buttons">
+              {card.more ? <Button kind="secondary" onClick={() => model.openBot(card.ref)}>{tr('Open conversation')}</Button> : null}
               {options.map((o) => (
                 <Button key={o.id} kind={o.kind === 'allow_once' ? 'primary' : 'secondary'} disabled={card.answering !== null} onClick={() => model.respond(card, o.id)}>
                   {card.answering === o.id ? <Spinner size={12} /> : null}
@@ -171,7 +175,7 @@ export function Notice({ model, bot, failed }: { model: IslandModel; bot: Island
             {failed ? (
               <>
                 <div className="island-title">{tr('{name} stopped.').replaceAll('{name}', () => bot.name)}</div>
-                <div className="island-error">{bot.error ?? bot.detail}</div>
+                <div className="island-error">{bot.error ? tr(bot.error) : bot.detail}</div>
               </>
             ) : (
               <div className="island-title truncate">{bot.detail}</div>
@@ -237,8 +241,8 @@ export function Message({ model }: { model: IslandModel }) {
                 if (e.key === 'Escape') model.close()
               }}
             />
-            {dictation.listening ? (
-              <RecordingPill startedAt={dictation.startedAt} sample={() => dictation} onStop={() => dictation.finish()} color="#ffffff" />
+            {dictation.phase !== 'idle' ? (
+              <RecordingPill dictation={dictation} color="#ffffff" />
             ) : dictation.available ? (
               <Action type="button" className="island-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(model.draft)}>
                 <Icon name="mic" size={12} weight="medium" scaled={false} />

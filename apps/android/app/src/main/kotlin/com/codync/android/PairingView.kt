@@ -60,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -87,7 +88,8 @@ private enum class ComputerOS { Mac, Linux }
     BackHandler(step == Step.Scan) { step = Step.Install }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ScreenHeader({ if (step == Step.Scan) BackButton { step = Step.Install } else leading() }, {
-            Row(Modifier.semantics(mergeDescendants = true) { contentDescription = if (step == Step.Install) "Step 1 of 2" else "Step 2 of 2" },
+            val label = fill(tr("Step {count} of {total}"), "count" to if (step == Step.Install) "1" else "2", "total" to "2")
+            Row(Modifier.semantics(mergeDescendants = true) { contentDescription = label },
                 horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Box(Modifier.size(18.dp, 4.dp).clip(Capsule()).background(Palette.text))
                 Box(Modifier.size(18.dp, 4.dp).clip(Capsule()).background(if (step == Step.Scan) Palette.text else Palette.accentDim))
@@ -152,13 +154,16 @@ private enum class ComputerOS { Mac, Linux }
                 Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                     if (shown == ComputerOS.Mac) {
                         Hint("Install with Homebrew")
+                        // interface-text-ok: a command to copy
                         CommandBlock("brew install --cask leepokai/codync/codync", records = OutboundLink.InstallCommand)
                         Hint("or download the Mac app")
                         CommandBlock("https://github.com/leepokai/Codync/releases/latest/download/codync-macos.dmg", records = OutboundLink.InstallCommand)
                     } else {
                         Hint("Run the installer")
+                        // interface-text-ok: a command to copy
                         CommandBlock("curl -fsSL https://raw.githubusercontent.com/leepokai/Codync/main/packaging/install.sh | sh\ncodync-host install", records = OutboundLink.InstallCommand)
                         Hint("or install with Homebrew")
+                        // interface-text-ok: a command to copy
                         CommandBlock("brew install leepokai/codync/codync-host\ncodync-host install", records = OutboundLink.InstallCommand)
                     }
                     Text(tr(if (shown == ComputerOS.Mac) "Open Codync and it sets up the host on its own."
@@ -246,7 +251,7 @@ private enum class ComputerOS { Mac, Linux }
             Text(tr("Scan the pairing code"), style = PAGE_TITLE, color = Palette.text)
             Text(tr(if (os == ComputerOS.Mac) "On your Mac, click Codync in the menu bar, then Pair phone. The same code pairs this phone."
                 else "On your computer, run this in a terminal:"), style = Type.body, color = Palette.secondary)
-            if (os == ComputerOS.Linux) CommandBlock("codync-host pair")
+            if (os == ComputerOS.Linux) CommandBlock("codync-host pair") // interface-text-ok: a command to copy
         }
         // The camera, right on the page: no extra sheet between the instruction and the scan.
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedRectangle(Radius.xl))) {

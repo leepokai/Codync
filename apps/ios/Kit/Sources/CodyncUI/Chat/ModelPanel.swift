@@ -86,7 +86,7 @@ struct ModelPanel: View {
         // In the stack `.codyncSheet` gives it.
         content
             .background(Palette.background)
-            .navigationTitle(seat?.agent ?? backend)
+            .navigationTitle(seat?.agent ?? backend) // interface-text-ok: an agent's name, or its id
             .navigationSubtitle(seat?.account ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarTitleMenu { agentMenu }
@@ -243,7 +243,7 @@ struct ModelPanel: View {
                         }
                     }
                 }
-                if let error = selected?.optionsError { Text(error).font(.caption).foregroundStyle(Palette.warning) }
+                if let error = selected?.optionsError { Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.warning) }
                 if showsFast, let fast, locked != nil {
                     HStack {
                         Label(L10n.tr("Fast mode"), systemImage: "bolt").font(.subheadline).foregroundStyle(Palette.secondary)

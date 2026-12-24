@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { api, attach, echoBot, hostStore, rosterRow, useEnglish } from './sandbox.ts'
+import { api, artifactBot, attach, echoBot, hostStore, rosterRow, useEnglish } from './sandbox.ts'
 
 useEnglish()
 
@@ -49,6 +49,34 @@ test('a paste of text and an image attaches the image and keeps the text, marked
     // Sent, the text goes out marked as pasted, as a paste of text alone does.
     await field.press('Enter')
     await expect.poll(() => lastPasted(bot.id)).toEqual(['what is in this picture'])
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('text pasted over an artifact goes out marked as pasted, though its box was folded before it was sent', async () => {
+  const { browser, page } = await attach()
+  const name = `Paste artifact e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const bot = await artifactBot(page, name)
+    botId = bot.id
+    await api(page, 'send', { botId, text: 'make-artifact' })
+    await rosterRow(page, name).click()
+    await page.locator('.artifact-card').last().click()
+    const layer = page.locator('.artifact-layer')
+    const unfold = layer.getByRole('button', { name: 'Message about “Weekly report”', exact: true })
+    const field = layer.locator('.composer-input')
+    await unfold.click()
+    await paste(field, 'words from a page', false)
+    await expect(field).toHaveAttribute('data-value', 'words from a page')
+    await layer.getByRole('button', { name: 'Collapse', exact: true }).click()
+    await expect(field).toHaveCount(0)
+
+    await unfold.click()
+    await field.press('Enter')
+    await expect.poll(() => lastPasted(bot.id)).toEqual(['words from a page'])
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

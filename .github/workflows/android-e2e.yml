@@ -1,10 +1,10 @@
 name: Android e2e
 
-# The Android app's end-to-end tests on GitHub's machines (docs/guides/test-stack.md#phones-in-ci): the instrumented
+# The Android app's end-to-end tests on GitHub's machines (docs/guides/test-stack/phones-in-ci.md): the instrumented
 # suite and every Maestro flow CI can run (apps/maestro), on emulators each with a host of its own, for every pull
-# request and push to dev that touches the phones, their flows or the host, and every night. CI is where Android is
-# checked for a change developed on a Mac (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os); the iPhone's
-# side is ios-e2e.yml. A schedule only runs once this file is on `main`.
+# request and push to dev that touches the phones, their flows or the host. The nightly run is android-e2e-nightly.yml,
+# which calls this file. CI is where Android is checked for a change developed on a Mac
+# (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os); the iPhone's side is ios-e2e.yml.
 on:
   pull_request:
     # labeled: the ready-to-merge label starts a pull request's final run (final-run.yml).
@@ -17,7 +17,13 @@ on:
       - "apps/maestro/**"
       - "apps/shared/**"
       - "host/**"
-      - "tools/maestro-run.mjs"
+      - "tools/maestro*"
+      - "!tools/maestro*-test.mjs"
+      - "tools/android-emulator.mjs"
+      - "tools/sandbox-phones.mjs"
+      - "tools/test-phone.mjs"
+      - "tools/work-queue.mjs"
+      - "tools/until.mjs"
       - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
@@ -32,13 +38,26 @@ on:
       - "apps/maestro/**"
       - "apps/shared/**"
       - "host/**"
-      - "tools/maestro-run.mjs"
+      - "tools/maestro*"
+      - "!tools/maestro*-test.mjs"
+      - "tools/android-emulator.mjs"
+      - "tools/sandbox-phones.mjs"
+      - "tools/test-phone.mjs"
+      - "tools/work-queue.mjs"
+      - "tools/until.mjs"
       - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
       - "tools/ci-android-*"
-  schedule:
-    - cron: "0 21 * * *" # 05:00 in Taiwan, after the desktop suite has had its macOS runners
+  workflow_call:
+    inputs:
+      ref:
+        description: "The branch to test; empty is the one that started the run"
+        type: string
+        default: ""
+    secrets:
+      CODYNC_CLERK_SECRET_KEY:
+        required: false
   workflow_dispatch:
 
 # A newer push to the same pull request supersedes the run in progress; runs on dev each finish. Another label's run
@@ -51,9 +70,6 @@ permissions:
   contents: read
 
 env:
-  # The version the flows are written against, and its release archive's checksum.
-  MAESTRO_VERSION: 2.1.0
-  MAESTRO_SHA256: 973c34d5dfeb5e746cebf128df8a8003ff471b6146b23cbbac41c9aa36df1066
   # A month's last build: BtbN keeps those for two years and deletes the daily ones after two weeks.
   FFMPEG_BUILD: autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1
   FFMPEG_SHA256: 3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da
@@ -62,6 +78,7 @@ jobs:
   # The pull request's final run decides whether the jobs run now (final-run.yml,
   # docs/guides/pr-loops.md); a label other than ready-to-merge starts nothing.
   final:
+    # android-e2e-nightly.yml must grant whatever this asks for, or the nightly run never starts.
     uses: ./.github/workflows/final-run.yml
     permissions:
       statuses: write
@@ -82,16 +99,20 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2 # The merge commit's base, which the burn-in compares with.
-          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          ref: ${{ inputs.ref }}
       - id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Fetch the last runs' flow times
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci-e2e-times.sh android
       # The suite's shards (six, so each stays short: the long ones lost their runner more often), and on a pull
-      # request into dev that changes flows, jobs that burn those in (docs/guides/test-stack.md#burn-in).
+      # request into dev that changes flows, jobs that burn those in (docs/guides/test-stack/ci-jobs.md#burn-in).
       - name: Plan the shards and the burn-in
         id: jobs
         env:
           BURN_IN: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && '1' || '' }}
-        run: node tools/ci-burn-in.mjs android --shards 6 ${BURN_IN:+--burn-in}
+        run: node tools/ci-burn-in.mjs android --shards 6 --times flow-times.json ${BURN_IN:+--burn-in}
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -268,12 +289,9 @@ jobs:
         run: |
           chmod +x host/target/debug/codync-host
           tools/ci-e2e-host.sh
+      # The version and checksum in tools/maestro.json, where tools/maestro-run.mjs then finds it.
       - name: Install Maestro
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
-          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | sha256sum -c
-          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+        run: node tools/maestro-install.mjs
       - name: Let the runner use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -318,7 +336,7 @@ jobs:
           # over the app (tools/ci-android-no-error-dialog.sh closes one already up). The second keeps 128 MB
           # free: adb reaches this emulator over vsock, and the guest's kernel sends each 64 KB of it from one block of
           # 128 KB. Just after boot there often was none, so adb dropped while Maestro read the app's APK, and the first
-          # flow failed with "Unable to launch app" (docs/guides/test-stack.md#phones-in-ci).
+          # flow failed with "Unable to launch app" (docs/guides/test-stack/phones-in-ci.md#the-android-emulator-in-ci).
           script: |
             tools/ci-android-no-error-dialog.sh
             adb shell su 0 sysctl -w vm.min_free_kbytes=131072
@@ -329,6 +347,7 @@ jobs:
             if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then tools/ci-e2e-account.sh --results "$RUNNER_TEMP/maestro-results.jsonl"; fi
       # The failed flows on the checks page, without opening the log; also when the emulator died or the job timed out.
       - name: Summary
+        id: summary
         if: always()
         env:
           TITLE: Android emulator · ${{ matrix.name }}
@@ -343,16 +362,55 @@ jobs:
           CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
         run: |
           if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then node apps/desktop/tools/ci-account-cleanup.mjs "ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-android"; fi
+      # Also when a flow failed only its first try: nothing else shows what made it fail.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: ${{ failure() || steps.summary.outputs.failed == 'true' }}
         with:
           name: android-e2e-shard-${{ matrix.id }}
-          # Maestro's report per flow (its commands, the screen when one failed), the screenshots the flows took,
-          # the emulator's log and the host's.
+          # Maestro's folder per run (each flow's commands, its screenshots, the screen when it failed), the emulator's
+          # log and the host's.
           path: |
             ${{ runner.temp }}/logcat.txt
             ~/.maestro/tests
-            *.png
             ~/.codync-dev-*/host.log
           include-hidden-files: true
           retention-days: 14
+      # Each flow's outcome and time, for the `times` job; a shard run again replaces its own.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        with:
+          name: android-e2e-results-${{ matrix.id }}
+          path: ${{ runner.temp }}/maestro-results.jsonl
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  # What the next runs split by (docs/guides/test-stack/ci-jobs.md#phone-shards-that-end-together). Pull requests only read it.
+  times:
+    needs: [android-build, android]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.android-build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.android-build.outputs.sha }}
+      - name: Fetch the last runs' flow times
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci-e2e-times.sh android
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: android-e2e-results-*
+          path: ${{ runner.temp }}/results
+      - name: Record this run's times
+        run: |
+          shopt -s nullglob # No shard may have got as far as a result.
+          node tools/maestro-times.mjs record flow-times.json --run "$GITHUB_RUN_ID" "$RUNNER_TEMP"/results/*/maestro-results.jsonl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flow-times-android
+          path: flow-times.json
+          overwrite: true
+          retention-days: 30

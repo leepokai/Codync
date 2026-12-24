@@ -300,6 +300,8 @@ pub enum Event {
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
     ChatRewound,
     PermissionAnswered,
+    /// A request was too big for its approval card, which says how much it leaves out (`agent`).
+    ApprovalCut,
     /// An approval card stands alone: its agent didn't say which call it is about, and none could be told apart
     /// (`agent`, `reason`: `no_call`, `ambiguous`).
     ApprovalUnmatched,
@@ -344,6 +346,9 @@ pub enum Event {
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
+    /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
+    /// step failed).
+    WorkflowStepMismatched,
     /// A run of a canvas ended with no step but its trigger (`source`: `workflows::model::RunSource`).
     WorkflowRunEmpty,
     /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
@@ -614,6 +619,9 @@ pub enum Event {
     /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
     /// (`work`: `dream`, `check_in`; the watchdog's wait is `watchdog_flagged` with `reason: near_limit`).
     BackgroundWaited,
+    /// A one-shot job moved past the first agent of its bot's list (`work`, `agent`: that first one, `to`: who
+    /// answered, `outcome`).
+    JobFellBack,
     /// A bot's `start_dev_server` ended (`outcome`).
     DevServerStarted,
     /// A dev server ended (`by`).
@@ -675,6 +683,10 @@ pub enum Event {
     VoiceNotePlayed,
     /// Dictation's open microphone delivered its first sound late (`delay_ms`, `pill_shown`).
     DictationSoundLate,
+    /// On-device speech ended, or couldn't start, in a dictation or a call (`use`, `engine`, `outcome`, `error`).
+    OnDeviceSpeech,
+    /// A language's speech model was downloaded for it (`engine`, `outcome`, `error`, `seconds`).
+    SpeechModelDownload,
     /// A shared PDF or text file shown in the app, or why it couldn't be (`kind`, `outcome`).
     FilePreviewOpened,
     /// A bot's `send_message` or `send_file` with `reply_to` (`tool`), quoted or sent without it (`outcome`).
@@ -737,6 +749,11 @@ pub enum Event {
     IslandCompositionReset,
     /// A message's right-click or hover Copy on the desktop: the selected text or the whole message (#758).
     MessageCopied,
+    /// A row of a desktop text field's right-click menu was picked (#846).
+    TextMenuUsed,
+    SpellingDictionaryDownload,
+    /// The message box over an artifact opened out of its button on the desktop, or folded back into it.
+    ArtifactBoxToggled,
     /// The desktop's details panel was split into two panes or joined, and took the conversation's place or gave
     /// it back; a page was opened in its Browser tab.
     PanelSplit,
@@ -981,6 +998,7 @@ impl Event {
             Self::SessionReset => "session_reset",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
+            Self::ApprovalCut => "approval_cut",
             Self::ApprovalUnmatched => "approval_unmatched",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
@@ -1003,6 +1021,7 @@ impl Event {
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
+            Self::WorkflowStepMismatched => "workflow_step_mismatched",
             Self::WorkflowRunEmpty => "workflow_run_empty",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
@@ -1111,6 +1130,7 @@ impl Event {
             Self::RoomWordsWithheld => "room_words_withheld",
             Self::GroupMessageBotRefused => "group_message_bot_refused",
             Self::BackgroundWaited => "background_waited",
+            Self::JobFellBack => "job_fell_back",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",
             Self::DevServerAction => "dev_server_action",
@@ -1148,6 +1168,8 @@ impl Event {
             Self::FileShared => "file_shared",
             Self::VoiceNotePlayed => "voice_note_played",
             Self::DictationSoundLate => "dictation_sound_late",
+            Self::OnDeviceSpeech => "on_device_speech",
+            Self::SpeechModelDownload => "speech_model_download",
             Self::FilePreviewOpened => "file_preview_opened",
             Self::BotQuoted => "bot_quoted",
             Self::BotSendWithdrawn => "bot_send_withdrawn",
@@ -1179,6 +1201,9 @@ impl Event {
             Self::SettingsUndoPreserved => "settings_undo_preserved",
             Self::IslandCompositionReset => "island_composition_reset",
             Self::MessageCopied => "message_copied",
+            Self::TextMenuUsed => "text_menu_used",
+            Self::SpellingDictionaryDownload => "spelling_dictionary_download",
+            Self::ArtifactBoxToggled => "artifact_box_toggled",
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",
             Self::PreviewOpened => "preview_opened",

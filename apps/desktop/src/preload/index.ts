@@ -108,9 +108,10 @@ const bridge: CodyncBridge = {
   },
   speech: {
     available: ipcRenderer.sendSync('speech:available') as boolean,
-    locales: () => ipcRenderer.sendSync('speech:locales') as string[],
-    start: (locale) => ipcRenderer.send('speech:start', locale),
+    languages: (setting) => ipcRenderer.invoke('speech:languages', setting),
+    start: (locale, pause) => ipcRenderer.send('speech:start', locale, pause),
     stop: () => ipcRenderer.send('speech:stop'),
+    cancelDownload: () => ipcRenderer.send('speech:cancelDownload'),
     onEvent: (cb) => listen('speech:event', cb),
     shortcut: () => ipcRenderer.invoke('voice:shortcut'),
     setShortcut: (shortcut) => ipcRenderer.invoke('voice:setShortcut', shortcut),
@@ -171,6 +172,11 @@ const bridge: CodyncBridge = {
     write: (id, offset, data) => ipcRenderer.invoke('files:write', id, offset, data),
     finish: (id) => ipcRenderer.invoke('files:finish', id),
     cancel: (id) => ipcRenderer.invoke('files:cancel', id),
+  },
+  textMenu: {
+    onOpen: (cb) => listen('textMenu:open', cb),
+    edit: (command) => ipcRenderer.send('textMenu:edit', command),
+    learn: (word) => ipcRenderer.invoke('textMenu:learn', word),
   },
   app: {
     attended: () => ipcRenderer.invoke('app:attended'),

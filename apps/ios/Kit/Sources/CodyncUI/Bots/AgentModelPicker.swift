@@ -79,16 +79,16 @@ struct AgentModelPicker: View {
     }
 
     private var current: AgentLogin { AgentLogin(backend: backend, loginProfile: loginProfile) }
-    private var agentName: String { agents.first { $0.login == current }?.name ?? backend }
-    private var modelName: String { value.wrappedValue.isEmpty ? L10n.tr("Default") : modelChoices.first { $0.id == value.wrappedValue }?.label ?? value.wrappedValue }
+    private var agentName: String { agents.first { $0.login == current }?.name ?? BackendInfo.name(backend) }
+    private var modelName: String { value.wrappedValue.isEmpty ? L10n.tr("Default") : models.catalog?.chipName(value.wrappedValue) ?? value.wrappedValue }
     private var summary: String {
         let settings = modelOptions.compactMap { option in
             // The effort names the level in use, as its row does.
             option.isReasoning && !option.values.isEmpty ? option.values[option.restingLevel(options[option.id])].name
                 : option.values.first { $0.id == (options[option.id] ?? option.default) }?.name
-        }
+        }.map { L10n.tr($0) }
         let permissions = mode.map { ModeChoice.choices(mode: $0.wrappedValue, catalog: models.modeCatalog).selected.shownLabel }
-        return ([agentName, modelName] + settings + (fastMode?.wrappedValue == true ? ["Fast"] : []) + [permissions].compactMap(\.self))
+        return ([agentName, modelName] + settings + (fastMode?.wrappedValue == true ? [L10n.tr("Fast")] : []) + [permissions].compactMap(\.self))
             .joined(separator: " · ")
     }
 
@@ -110,7 +110,7 @@ struct AgentModelPicker: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(stage == .closed ? "Collapsed" : "Expanded")
+            .accessibilityValue(L10n.tr(stage == .closed ? "Collapsed" : "Expanded"))
             if stage != .closed {
                 HStack {
                     if onAgentChange != nil {
@@ -125,7 +125,7 @@ struct AgentModelPicker: View {
                 if let restLine { Text(restLine).font(.caption).foregroundStyle(Palette.secondary) }
                 if let installHint { Text(installHint).font(.caption).foregroundStyle(Palette.warning) }
                 if backend == "custom", let command {
-                    TextField("ACP command, e.g. my-agent --acp", text: Binding(get: { command.wrappedValue ?? "" }, set: { command.wrappedValue = $0.isEmpty ? nil : $0 }))
+                    TextField(L10n.tr("ACP command, e.g. my-agent --acp"), text: Binding(get: { command.wrappedValue ?? "" }, set: { command.wrappedValue = $0.isEmpty ? nil : $0 }))
                         .plainTextInput().fieldBox()
                 }
                 if stage == .agents || stage == .models { searchResults }
@@ -135,12 +135,12 @@ struct AgentModelPicker: View {
                     } else {
                     VStack(alignment: .leading, spacing: Space.s6) {
                         HStack {
-                            Text(option.name).foregroundStyle(Palette.secondary)
+                            Text(L10n.tr(option.name)).foregroundStyle(Palette.secondary)
                             Spacer(minLength: 0)
                             Button {
                                 withAnimation(Motion.reduced(Motion.fade, reduceMotion)) { options[option.id] = nil }
                             } label: {
-                                let fallback = option.values.first { $0.id == option.default }?.name
+                                let fallback = option.values.first { $0.id == option.default }.map { L10n.tr($0.name) }
                                 Text(L10n.tr("Default") + (fallback.map { " · \($0)" } ?? "") + (options[option.id] == nil ? " ✓" : ""))
                             }
                             .buttonStyle(.plain)
@@ -157,7 +157,7 @@ struct AgentModelPicker: View {
                     SwitchRow("Fast mode", detail: bot?.fastModeRefusal, isOn: fastMode)
                 }
                 PanelMenus(compaction: compaction, bot: bot, botSettings: botSettings, mode: mode, catalog: models.modeCatalog)
-                if let error = selectedModel?.optionsError { Text(error).font(.caption).foregroundStyle(Palette.warning) }
+                if let error = selectedModel?.optionsError { Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.warning) }
                 if let failure = models.failure { Text(L10n.tr(failure)).font(.caption).foregroundStyle(Palette.warning) }
                 if fastMode != nil {
                     Text(L10n.tr("Changing the model starts a new agent session. Chat history is kept."))
@@ -183,7 +183,7 @@ struct AgentModelPicker: View {
                 if stage == .models, onAgentChange != nil {
                     IconButton("Back", systemImage: "chevron.left") { open(.agents) }
                 }
-                TextField(stage == .agents ? "Search agents" : "Search models", text: $query).plainTextInput()
+                TextField(L10n.tr(stage == .agents ? "Search agents" : "Search models"), text: $query).plainTextInput()
                 refreshControl
             }
             let found = stage == .agents ? agentChoices.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
@@ -216,7 +216,7 @@ struct AgentModelPicker: View {
                 let typedKey = BotFallback.chainModel(typed) ?? ""
                 let currentKey = BotFallback.chainModel(value.wrappedValue) ?? ""
                 let blocked = typedKey != currentKey && taken.contains(typedKey)
-                TextField("Default", text: Binding(
+                TextField(L10n.tr("Default"), text: Binding(
                     get: { typed },
                     set: { next in
                         typed = next
@@ -270,7 +270,7 @@ struct AgentModelPicker: View {
             .accessibilityHidden(models.loading)
             if models.loading {
                 Spinner(size: 12)
-                    .accessibilityLabel("Loading available models")
+                    .accessibilityLabel(L10n.tr("Loading available models"))
                     .transition(.opacity)
             }
         }

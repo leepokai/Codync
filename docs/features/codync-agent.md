@@ -19,7 +19,7 @@ that already cover one part in depth are linked instead of repeated:
 | An agent that keeps working through a host restart | [agent shim](../architecture/agent-shim.md) |
 | Another agent taking a turn over | [agent fallbacks](agent-fallback.md) |
 | Each agent's bugs and what works around them | [upstream agent bugs](../upstream-agents/README.md) |
-| Releasing the crate | [crate releases](../guides/development.md#crate-releases) |
+| Releasing the crate | [crate releases](../guides/development/releases.md#crate-releases) |
 
 ## What the host gives it
 
@@ -294,6 +294,7 @@ a channel of `Incoming`:
 - **A Stop Kilo leaves unanswered** (`acp/late_stop.rs`): Kilo can stop a turn cancelled before its first word yet hold
   its prompt's answer for a minute. `Acp::end_late_stop` waits a second for that answer, then ends the prompt as
   `cancelled` once `session/list` shows Kilo took it: [Kilo](../upstream-agents/kilo.md).
+- **Kimi Code's compactions** (`acp/kimi.rs`), told in chat text, are read as `compaction_update`s: [Kimi Code](../upstream-agents/kimi-code.md).
 
 ### Stopping and the process tree
 
@@ -335,11 +336,11 @@ terms; defaults, filters and where it shows are the host's (`agent/bot/updates.r
 | `Plan` | `plan` | the plan's entries |
 | `Usage` | `usage_update` | tokens in the context, the window, Claude's rate-limit reading |
 | `ModelCall` | none: Copilot's own `assistant.usage` notification (`acp/copilot.rs`), sent to a client whose `initialize` asks for it (`events_meta`) | the tokens one model call sent, what the prompt cache gave and took of them, and how long the provider keeps it where it said so |
-| `Compaction` | `compaction_update` | under way or done, with the summary where the agent says it |
+| `Compaction` | `compaction_update` | under way, done or failed, with the summary or the reason where the agent says it |
 | `ConfigOptions` | `config_option_update` | the options as sent, which `Modes::from_session` reads |
 | `ModeChanged` | `current_mode_update` | the mode |
 | `Commands` | `available_commands_update` | the `/` commands offered |
-| `Task` | `async_task_*` (Claude's adapter) | background work that began, moved on or ended: a command, a workflow, a monitor, a turn the agent began by itself |
+| `Task` | `async_task_*` (Claude's adapter) | background work that began, moved on or ended: a command, a workflow, a subagent, a monitor, a turn the agent began by itself |
 | `HookFailed` | `hook_failed` (Codync's Claude Code adapter, when the session asks for `include-hook-events`) | a hook that failed, not one that refused a call (exit 2): the event it ran on, its exit code, the start of its stderr |
 | `Other` | anything else | the update as sent |
 
@@ -480,11 +481,11 @@ switch:
 | Cursor, Antigravity, Hermes Agent, pi | no switch that keeps the app's | all |
 
 Checked on the real CLI (macOS, December 2026) by the servers each session lists: Claude Code 2.1.354, Codex 0.167.0
-(its latest version again in every run of the [upstream check](../guides/test-stack.md#upstream-agents), `test-host`) and
+(its latest version again in every run of the [upstream check](../guides/test-stack/upstream-agents.md), `test-host`) and
 Copilot 1.0.129. OpenCode 1.19.5 and Kilo 7.8.40 list each server as disabled (`mcp list`) with the inline config a
 launch gets; no session was started on them. The other rows rest on each agent's documentation, Grok's and Mistral
 Vibe's launches checked on scripted stand-ins. The agents not in the table weren't looked at. Codync's use:
-[a test's host](../guides/test-stack.md#what-a-real-agent-on-a-test-host-reaches) (`agent/own_servers.rs` in the host).
+[a test's host](../guides/test-stack/real-agents.md#what-a-real-agent-on-a-test-host-reaches) (`agent/own_servers.rs` in the host).
 
 ## Accounts
 
@@ -607,5 +608,5 @@ The protocol, what the host leaves running and how the next host takes a turn ov
   --edition 2024 --test crates/agent/README.md` with `-L dependency=target/debug/deps` and an `--extern` for the
   crate and each crate an example uses).
   `tests/stop_all.rs` is its own binary, as `stop_all` closes the process-wide list for good.
-- The real agents are checked by the `agent-upstream` workflow, daily, on agent-code PRs and on every release branch ([test stack](../guides/test-stack.md#upstream-agents)),
+- The real agents are checked by the `agent-upstream` workflow, daily, on agent-code PRs and on every release branch ([test stack](../guides/test-stack/upstream-agents.md)),
   and each one's bugs are on its page under [upstream agent bugs](../upstream-agents/README.md).

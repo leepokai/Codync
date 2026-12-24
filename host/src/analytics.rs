@@ -41,10 +41,10 @@ pub use lifecycle::computer_use_turned_off;
 #[cfg(unix)]
 pub use lifecycle::screen_peer_refused;
 pub use lifecycle::{
-    DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed, alert_skipped,
-    cloud_keeper_checked, cloud_sleep_asked, computer_capability, computer_refused, device_paired, discovery_failed,
-    handshake_failed, host_started, host_update_finished, join_from_phone_answered, login_path_checked, login_typed,
-    phone_connected, push_trimmed, remote_screen_finished,
+    AlertSkip, DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed,
+    alert_skipped, cloud_keeper_checked, cloud_sleep_asked, computer_capability, computer_refused, device_paired,
+    discovery_failed, handshake_failed, host_started, host_update_finished, join_from_phone_answered,
+    login_path_checked, login_typed, phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
@@ -62,17 +62,17 @@ pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, si
 pub use skills::agent_skill_unlisted;
 pub use turbo::{TurboLaunch, TurboRefusal, TurboWork, turbo_launch};
 pub use turns::{
-    Carried, CompactionFailure, IdleBy, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait, ProjectWithheld, Rebase,
-    RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, SessionKind, SessionStart,
-    Steer, StepKind, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_build_installed,
-    agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned,
-    agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user, agent_tools_missing,
-    approval_unmatched, cache_warming_applied, chat_model_picked, context_compacted, context_compaction_failed,
-    context_rolled_over, decision_answer_waited, fallback_flapped, fallback_missed, fallback_reason_missing,
-    handoff_carried, memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported,
-    parting_pass_cut, plugin_skills_checked, project_folder_withheld, queued_message_recalled, rebase, resend,
-    session_started, skill_command_sent, stop_crossed_message, stop_forced, subagent_steps_closed,
-    thread_fallbacks_stale, thread_phase_invalid, turn_finished, warm_patch, work_started_late,
+    Carried, CompactionFailure, IdleBy, IdleHold, IdleStop, IdleTimer, Knows, Missed, NetworkWait, ProjectWithheld,
+    Rebase, RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, SessionKind,
+    SessionStart, Steer, StepKind, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource, WorkBeside,
+    agent_build_installed, agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired,
+    agent_returned, agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user,
+    agent_tools_missing, approval_cut, approval_unmatched, cache_warming_applied, chat_model_picked, context_compacted,
+    context_compaction_failed, context_rolled_over, decision_answer_waited, fallback_flapped, fallback_missed,
+    fallback_reason_missing, handoff_carried, job_fell_back, memory_notice, message_steered, model_fell_back,
+    network_wait, opencode_logins_imported, parting_pass_cut, plugin_skills_checked, project_folder_withheld,
+    queued_message_recalled, rebase, resend, session_started, skill_command_sent, stop_crossed_message, stop_forced,
+    subagent_steps_closed, thread_fallbacks_stale, thread_phase_invalid, turn_finished, warm_patch, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -103,6 +103,9 @@ pub enum NetworkStage {
     /// An answer came to a request whose letter Stop took back before it went to a computer that was away: it went
     /// after all.
     TakenBackAnswered,
+    /// An answer didn't go at the level it carries (a Codync too old to read one, an agent there nothing can hold to it):
+    /// whoever asked heard why instead.
+    LevelUnread,
     /// A turn or a side question under a rule's ceiling (`auto`, `ask`) didn't start: the bot's agent has no mode careful
     /// enough.
     Ceiling,
@@ -126,6 +129,7 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Reply => "reply",
         NetworkStage::Receive => "receive",
         NetworkStage::TakenBackAnswered => "taken_back_answered",
+        NetworkStage::LevelUnread => "level_unread",
         NetworkStage::Ceiling => "ceiling",
         NetworkStage::Migrate => "migrate",
         NetworkStage::CloudInvite => "cloud_invite",

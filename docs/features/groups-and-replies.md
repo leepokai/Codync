@@ -86,18 +86,16 @@ quotes itself.
   group); its session goes on across room turns so it remembers the room, and starts over after 60
   room turns (`MAX_TURNS`), between them (never under an overdue reply still running). A turn whose session is
   new (that one, or a reload that failed, or a new agent) reads the room's recent lines, not only those
-  since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it. In a two-bot conversation every new session of it is [a fork of the member's own
-  chat](bot-collaboration.md#how-a-conversations-session-begins).
+  since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it. Every new session of it, in a room or a two-bot conversation, is [a fork of the member's own
+  chat](bot-collaboration.md#how-a-conversations-session-begins), or is told that chat when it [can't be one](agent-fallback/session-that-cant-fork.md).
   It carries the bot's own chat instructions (`context::render_bot`) with the `GROUP` paragraph in place of the
   own chat's "Other conversations" one: it is the bot's chat in one group, beside its own chat; how turns read; who
   sees what; `(pass)`; @-mention, not `send_message` to `bot:<id>`; work and follow-ups come back here; and what to keep in memory
-  ([context and memory](context-and-memory.md#memory)). It runs on the bot's own agent and settings, copied from the bot
+  ([context and memory](context-and-memory.md#memory-hostsrcchatmemory-crate-hostcratesmemory)). It runs on the bot's own agent and settings, copied from the bot
   before each room turn and as soon as the bot's setup changes (an approval turned to Ask holds at once), with the
   `team` and `routines` servers mounted as in the own chat; it gets computer use and Manage the team when the bot has
-  them, under the computer lock and the team lock ([work](work.md)). Since it can't see the bot's
-  chat, each prompt opens with what was said there since the member last spoke in the room (the
-  newest 6 messages, 300 characters each, marked private; none in a two-bot conversation held to a
-  [ceiling](codync-network.md#ceilings-auto-and-ask)) and the work the bot has under way.
+  them, under the computer lock and the team lock ([work](work.md)). Each prompt opens with the work the bot has under
+  way (`chats::work`); what is said in the bot's own chat after the fork isn't told.
   The prompt goes on with who's in the room and what was said since it last spoke there, framed as a
   `<group_chat name="<name>" with="…">` tag holding a `<room_message>` per line. Each `send_message` posts in the room as the member; the room reads the
   messages it sent, or its final reply when it sent none (`cited()` scans every agent message of the turn for
@@ -166,7 +164,7 @@ recall any task of the box.
   written to and tried again), takes a seat under `maxThreads` and runs on the member's agent and settings, in its
   default project unless `folder` names another. It records the chat it came from (`Task::chat`: `Own`, or
   `Group({id, name})`, apart from `Source`, which decides steering); the wire's `work[].group` comes from it, and the
-  apps show it under the thread's title ("From group Crew"; terminal: in the thread's heading). It
+  apps show it after the thread's status ("From group Crew"; terminal: in the thread's heading). It
   starts as soon as a seat is free: it doesn't wait for the room turn or for the member's own chat,
   and the group's Stop doesn't drop it. Refused outside a room turn of the member's chat in that group
   (`add_task works only while you answer in this group chat`), and like any `add_task` past 20 waiting tasks, with a

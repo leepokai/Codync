@@ -71,13 +71,39 @@ fn usage_carries_claudes_rate_limit() {
 #[test]
 fn a_compaction_says_when_it_is_done_and_its_summary() {
     let going = event(json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "in_progress"}));
-    assert_eq!(going, Event::Compaction(Compaction { id: "c1".into(), done: false, summary: None }));
+    assert_eq!(
+        going,
+        Event::Compaction(Compaction { id: "c1".into(), state: CompactionState::Running, ..Compaction::default() })
+    );
     let done = event(json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed",
         "summary": [{"type": "text", "text": "the gist"}]}));
-    assert_eq!(done, Event::Compaction(Compaction { id: "c1".into(), done: true, summary: Some("the gist".into()) }));
+    assert_eq!(
+        done,
+        Event::Compaction(Compaction {
+            id: "c1".into(),
+            state: CompactionState::Done,
+            summary: Some("the gist".into()),
+            error: None
+        })
+    );
     let blank = event(json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed",
         "summary": {"type": "text", "text": " "}}));
-    assert_eq!(blank, Event::Compaction(Compaction { id: "c1".into(), done: true, summary: None }));
+    assert_eq!(
+        blank,
+        Event::Compaction(Compaction { id: "c1".into(), state: CompactionState::Done, ..Compaction::default() })
+    );
+}
+
+#[test]
+fn a_failed_compaction_says_why() {
+    let update = json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "failed", "summary": null,
+        "error": "fetch failed"});
+    let Event::Compaction(failed) = event(update) else { panic!("a compaction") };
+    assert_eq!((failed.state, failed.error.as_deref()), (CompactionState::Failed, Some("fetch failed")));
+    let cancelled = json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "cancelled",
+        "error": null});
+    let Event::Compaction(cancelled) = event(cancelled) else { panic!("a compaction") };
+    assert_eq!((cancelled.state, cancelled.error), (CompactionState::Failed, None));
 }
 
 #[test]

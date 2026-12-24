@@ -1,9 +1,4 @@
-/* A bot's dev servers: its port in the title, and one line each in the inspector, with its actions out of sight until the row is hovered. */
-.title-pill-port {
-  flex: none;
-  white-space: nowrap;
-}
-
+/* A bot's dev servers: one line each in the inspector, with its actions out of sight until the row is hovered. */
 .dev-server-row {
   padding-right: var(--space-8);
 }

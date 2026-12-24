@@ -22,6 +22,12 @@ enum Request {
         return ToolLabels.title(d).map { ($0, d.remoteComputer, false) } ?? name(d.title ?? "")
     }
 
+    /// The agent's own title for a request, on its card; nil when it only says the command again.
+    static func ownTitle(_ d: EntryData) -> String? {
+        let title = name(d.title ?? "").name
+        return title.isEmpty || title == d.command?.trimmingCharacters(in: .whitespaces) ? nil : title
+    }
+
     /// How a network card reads in a line; nil for any other request.
     static func networkTitle(_ d: EntryData) -> String? {
         d.network.map { L10n.fill(L10n.tr("Connect to {host}"), ["host": $0.host]) }
@@ -155,7 +161,7 @@ struct RequestLine: View {
         }
         .buttonStyle(RowStyle())
         .padding(.horizontal, -Space.s8)
-        .accessibilityValue(expanded.map { $0 ? "Expanded" : "Collapsed" } ?? "")
+        .accessibilityValue(expanded.map { L10n.tr($0 ? "Expanded" : "Collapsed") } ?? "")
     }
 }
 

@@ -43,7 +43,7 @@ test('the chat offers Fast mode until the agent says it has none, and while it i
   assert.equal(fastModeShown(normalizeBot({ id: 'g', kind: 'group', fastModeSupport: 'offered' })), false)
   const refused = normalizeBot({ id: 'b', fastMode: true, fastModeSupport: 'refused', fastModeIssue: 'requires extra usage' })
   assert.equal(fastModeState(refused), 'refused')
-  assert.match(fastModeRefusal(refused) ?? '', /requires extra usage/)
+  assert.match(fastModeRefusal(refused, (text) => text) ?? '', /requires extra usage/)
 })
 
 

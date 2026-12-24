@@ -224,7 +224,8 @@ fn dream_settings(app: &App, memory: &MemorySheet) -> Option<String> {
     })
 }
 
-/// The agent and model dreaming runs on, as `agent::fallback::dreaming` picks them, with the choice that picked them.
+/// The agent and model dreaming runs on first, as `fallback::jobs::Jobs::dreaming` picks them, with the choice that
+/// picked them.
 fn dream_runs_on(app: &App, b: &crate::tui::app::Bot) -> (String, String) {
     use crate::store::DreamModelRule::{Cheapest, PerAgent, Same};
     let default = || tr("Default").into_owned();

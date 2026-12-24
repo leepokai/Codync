@@ -416,7 +416,7 @@ export function ReactionsRow({ entry }: { entry: Entry }) {
         </Action>
       ))}
       {theirs.map(({ emoji, bots }) => {
-        const label = `${bots.map((b) => b.name).join(', ')} reacted ${emoji}`
+        const label = fill(tr('{names} reacted {emoji}'), { names: bots.map((b) => b.name).join(', '), emoji })
         return (
           <HStack key={`bots-${emoji}`} gap={4} className="reaction-chip" title={label} aria-label={label} role="img">
             <Text size="body">{emoji}</Text>

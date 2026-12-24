@@ -498,17 +498,23 @@ mod tests {
         assert_eq!(split_computer(&qualified("desk", "home")), ("desk", Some("home")));
     }
 
-    /// Bots take other names: what a rule says about one holds at the address it is offered under from then on, also a
-    /// numbered one, which only offering them gives.
-    #[tokio::test]
-    async fn a_renamed_bot_is_offered_under_the_rules_it_had() {
-        use codync_network::{Access, Rule};
+    /// A hub in the network `home`, with nothing offered there yet; its node, and the folder that keeps it.
+    async fn hub_at_home() -> (Arc<Hub>, Arc<Node>, std::path::PathBuf) {
         let hub = crate::chat::calls::context::tests::hub();
         let folder = std::env::temp_dir().join(format!("codync-rules-{}", uuid::Uuid::new_v4()));
         let node = Node::start(&folder, &Connector::Private).await.unwrap().0;
         node.create("desk").unwrap();
         let (id, connector, node) = ("home".to_owned(), Connector::Private, Arc::new(node));
         hub.network.slots.locked().push(Slot { name: id.clone(), id, connector, node: node.clone() });
+        (hub, node, folder)
+    }
+
+    /// Bots take other names: what a rule says about one holds at the address it is offered under from then on, also a
+    /// numbered one, which only offering them gives.
+    #[tokio::test]
+    async fn a_renamed_bot_is_offered_under_the_rules_it_had() {
+        use codync_network::{Access, Rule};
+        let (hub, node, folder) = hub_at_home().await;
         let named = |names: [&str; 2]| {
             for (id, name) in ["a", "b"].into_iter().zip(names) {
                 hub.store.save_bot(&crate::chat::calls::context::tests::bot(id, name, "/tmp")).unwrap();
@@ -527,6 +533,34 @@ mod tests {
         let (offered, ruled) = named(["Writer", "Writer"]);
         assert_eq!(offered, ["writer", "writer-2"]);
         assert_eq!(ruled.iter().collect::<BTreeSet<_>>().len(), 2, "each its own: {ruled:?}");
+        node.shutdown().await;
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// A rule names a bot by its address, which the bot has also while no network offers it: before the first is up, and
+    /// while it is hidden.
+    #[tokio::test]
+    async fn a_rule_that_names_a_bot_holds_it_also_while_no_network_offers_it() {
+        use crate::chat::team::conversation::{Side, between, level};
+        use crate::store::{BotConfig, PeerRule};
+        use codync_network::{Access, Rule};
+        let (hub, node, folder) = hub_at_home().await;
+        let bo = crate::chat::calls::context::tests::bot("b", "Bo", "/tmp");
+        hub.store.save_bot(&bo).unwrap();
+        let rules = [(Access::Ask, "bo"), (Access::Allow, "*")];
+        let rules = rules.map(|(access, to)| Rule::new(access, "*@laptop", to).unwrap());
+        crate::access::set_network(&hub.store, "home", &rules).unwrap();
+        let rule =
+            PeerRule::Computer { network: "home".into(), computer: "laptop".into(), agent: "rev".into(), cloud: None };
+        let rev = Side::Peer { id: "rev@laptop", name: "Rev on laptop", rule: &rule };
+        let page = between(&hub, &bo, rev, Access::Allow).unwrap();
+        let held = || level(&hub, &page, "b");
+        assert_eq!(held(), Access::Ask, "nothing is offered yet");
+        publish(&hub);
+        assert_eq!(held(), Access::Ask, "offered");
+        hub.store.save_bot(&BotConfig { hidden: true, ..bo }).unwrap();
+        publish(&hub);
+        assert_eq!((hub.network.handle_of("b"), held()), (None, Access::Ask), "hidden");
         node.shutdown().await;
         let _ = std::fs::remove_dir_all(folder);
     }

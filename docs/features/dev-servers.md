@@ -1,3 +1,7 @@
+---
+description: Read before you change the programs a bot leaves running, their ports or their approval, or when one doesn't start, show or stop.
+---
+
 # Dev servers
 
 A bot can leave a program running on the computer: a dev server, a watch build. The host runs it, not the agent, so it
@@ -7,6 +11,18 @@ MCP helpers.
 
 It is independent of the bot, not isolated: a dev server runs as the user, with the user's files and network. The
 code is in `host/src/dev_servers/`.
+
+## Contents
+
+- [Why the host runs them](#why-the-host-runs-them)
+- [Bot tools](#bot-tools)
+- [Approval and safety](#approval-and-safety)
+- [Ports](#ports)
+- [Wire](#wire)
+- [UI](#ui)
+- [What a bot leaves running](#what-a-bot-leaves-running)
+- [Tests](#tests)
+- [Later](#later)
 
 ## Why the host runs them
 
@@ -110,6 +126,9 @@ white, and color comes from the bots.
 - **Title:** the desktop's title pill shows `Builder :5173` in quiet text; the phones' subtitle shows `Connected · :5173`;
   the terminal's header shows it on the right. With more running it's `:5173 +2`; with no port, the server's name; none
   running, `Starting` or `Failed to start`; stopped, nothing. Opening the bot's details is what the title already does.
+- **A long name in the title** ends in "…" where it has no room. On the desktop the server's gives way first, down to 74
+  points, then the bot's, and each has all of it in its tooltip. The terminal gives the bot's name at most a third of the
+  header and the server's what is left. The phones cut the server's on the subtitle's line, under the bot's name.
 - **Details:** a **Dev servers** section on the Details tab, after Routines, shown only when the bot has servers. A row is one line:
   name and port (or `Running`, `Starting`, `Stopped`, `Failed to start`). A server on many ports keeps at least 80 pt of
   name and cuts its ports (in the middle on the phones, at the end on the desktop), so the row never widens the page. A click opens it in the browser, or with no port
@@ -132,13 +151,17 @@ Each client: desktop `views/chat/DevServersSection.tsx` and `src/shared/dev-serv
 
 Instructions aren't a guarantee, and some agents have their own background-shell feature. `dev_servers/detected.rs` lists
 what an agent started outside Codync's helpers and listens below port 32768 (above is where systems hand out ports: an
-agent's own callback or inspector). The agent's own processes, by program name (its harness's `bins` and its command's
-first word, unless that's a runtime like `node`), don't count: `opencode acp` listens on 4096. Processes that share a
+agent's own callback or inspector). Codync's own program above an agent, with the shell or bubblewrap around it (the
+adapter for Claude Code or Codex, the sandbox), is no helper: what runs under it is the agent's (`process::launchers`,
+which also tells [what a thread left running](work.md#background-work-left-running)). The agent's own processes, by
+program name (its harness's `bins` and its command's first word, unless that's a runtime like `node`), don't count:
+`opencode acp` listens on 4096. Processes that share a
 socket are one server (a pre-fork server), whose Stop ends them all. A Stop reads the agent's tree again and ends only what
 is still in it, since a pid from the last scan can be reused; when the tree can't be read it fails and the row stays. These
 show with `managed: false`, marked as stopping with the bot, and offer only open, copy and stop: they can't leave the
-agent's tree. `background_work` still keeps their agent running. The `dev_server_detected` event measures how often this
-happens.
+agent's tree. They still keep their agent running: `background_work` sees them, or on Windows, for one Codex left, [its
+adapter reports it](../architecture/native-adapters.md#commands-codex-leaves-running). The `dev_server_detected` event
+measures how often this happens; an idle stop that ended one all the same shows as `agent_retired` with `servers`.
 
 ## Tests
 
@@ -146,7 +169,8 @@ happens.
 crashed host's leftover process, an agent stopped after a routine's run (Windows can't tell that fixture from one with
 a server, see `background_work`) and a process list that can't be read. `apps/desktop/e2e/dev-servers.spec.ts` and
 `apps/maestro/dev-servers.yaml` walk the clients; `apps/maestro/details-width.yaml` and the spec's many-ports case check
-that a server on nine ports leaves the row on one line.
+that a server on nine ports leaves the row on one line. `apps/desktop/e2e/title-bar.spec.ts` and a test in
+`host/src/tui/view/chat.rs` check that a long name in the title lies over nothing beside it.
 
 ## Later
 

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect } from 'react'
+import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import type { ThreadRef } from '../../store/bot-store'
 import { useStore } from '../../store/context'
@@ -45,9 +46,10 @@ export function CommandText({ botId, text, written }: { botId: string; text: str
   const store = useStore()
   const inThread = useContext(InThread)
   const plugins = usePlugins(store)
+  const tr = useTr()
   const bot = store.bots.get(botId) ?? null
   const members = bot && isGroup(bot) ? store.members(bot) : []
-  const capsules = capsulesOf(chatCommands(slashCommands(bot, '', plugins.installedSkills, members, store.hasPlanThreads), inThread !== null))
+  const capsules = capsulesOf(chatCommands(slashCommands(bot, '', plugins.installedSkills, members, store.hasPlanThreads), inThread !== null), tr)
   return (
     <span data-find-text>
       {sentPieces(text, capsules, written).map((piece, i) => {

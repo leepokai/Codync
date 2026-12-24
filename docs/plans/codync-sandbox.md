@@ -7,7 +7,7 @@ agents is [the study](codync-sandbox-upstream.md); outside sources' part of the 
 [sandbox for outside sources](external-sandbox.md).
 
 "Sandbox" here means the OS sandbox around an agent's process tree, not a worktree's dev sandbox
-([dev app](../guides/dev-app.md#worktree-sandboxes)) or a cloud test sandbox: the names collide.
+([dev app](../guides/dev-app/worktree-sandboxes.md)) or a cloud test sandbox: the names collide.
 
 ## Where things stand (2026-12-20)
 
@@ -285,7 +285,7 @@ Parked on 2026-12-17 (decided 12); kept as it was.
 
 Today an outside pull request is normally only read, and the code of one the maintainer names to be merged itself runs
 only in the `codync-untrusted` VM until they approve it for their Mac ([running outside
-code](../guides/security-check.md#running-outside-code)); that stays the rule. Proposed for macOS, needing a
+code](../guides/security-check/outside-code.md#running-outside-code)); that stays the rule. Proposed for macOS, needing a
 feasibility prototype first:
 
 - The reviewing agent stays in the ordinary sandbox (it keeps its own sign-in in the keychain). Every run of the pull

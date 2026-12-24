@@ -28,8 +28,17 @@ Adding your own service as a Codync Cloud provider? Email kevin@codync.dev about
 CI fails a PR into dev whose title isn't a Conventional Commit subject (`fix(host): keep the queue`, 72 characters
 at most).
 
-A `fix:` PR also runs the Prove check: its tests must fail without its fix (docs/guides/test-stack.md#the-prove-check).
+A `fix:` PR also runs the Prove check: its tests must fail without its fix (docs/guides/test-stack/ci-jobs.md#the-prove-check).
 When no test can show that, write a line `Prove: N/A: <why>` under Notes.
+
+That check reads the title only. A bug already on dev that you fix inside a feat, refactor or perf PR gets a `fix:` PR of
+its own; when it can't stand alone, add an Evidence row "Also fixes: <bug>" with the test that fails without the fix,
+or why no test can.
+
+A PR into dev that changes what a page of docs/features/ says also changes a page of the user manual that tells users the
+same (web/content/docs/); the Repository lint check names the pages to read. When nothing there has to change (it says so
+already, an internal detail, a typo), write a line `Manual: N/A: <what changed, and why users needn't read about it>`
+under Notes (docs/guides/user-docs.md#the-check).
 -->
 
 - [ ] Ran the change end to end on a real host plus every client it touches (not only builds and unit tests), headless where the tool allows

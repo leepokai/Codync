@@ -87,6 +87,7 @@ export function CredentialsView({ onBack }: { onBack: () => void }) {
 
 /** Website and app logins bots type through the computer tool; passwords stay hidden. */
 function LoginsSection() {
+  const tr = useTr()
   const store = useStore()
   const [logins, setLogins] = useState<SavedLogin[]>([])
   const [site, setSite] = useState('')
@@ -151,7 +152,7 @@ function LoginsSection() {
       <CredentialField label="Username or email" value={username} onChange={setUsername} placeholder="name@example.com" />
       <CredentialField label="Password" value={password} onChange={setPassword} placeholder="Password or op:// reference" secret />
       <div><Button disabled={busy || !site || !password} onClick={() => void save()}>Save sign-in</Button></div>
-      {error ? <Text size="footnote" tone="danger">{error}</Text> : null}
+      {error ? <Text size="footnote" tone="danger">{tr(error)}</Text> : null}
     </CardSection>
   )
 }

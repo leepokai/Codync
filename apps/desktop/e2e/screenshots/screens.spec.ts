@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { menuCommand, picture, settled, test, visit } from './demo.ts'
+import { menuCommand, picture, settled, test, textMenu, visit } from './demo.ts'
 
 // The main screens, each opened from the window as it starts: the Ship room's chat. One line a screen: how a person
 // gets there, ending at something only that screen shows. A new page, panel or dialog of the app gets its line here
@@ -50,6 +50,12 @@ const workflows = async (page: Page) => {
   await fit.click()
   await fit.click()
 }
+/** The artifact in Atlas's chat. Its page stays blank here: only Electron serves it. */
+const artifact = async (page: Page) => {
+  await chat('Atlas')(page)
+  await page.locator('.artifact-card').click()
+  await expect(button(page, 'Message about “Weekly pace report”')).toBeVisible()
+}
 const settings = (title: string) => async (page: Page) => {
   await rail('settings')(page)
   await button(page, title).click()
@@ -74,6 +80,12 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
   'chat-quote': chat('Relay'),
   'chat-notice': chat('Reviewer'),
   'chat-files': tall(chat('Atlas'), 2600),
+  artifact,
+  'artifact-message': async (page) => {
+    await artifact(page)
+    await button(page, 'Message about “Weekly pace report”').click()
+    await expect(button(page, 'Collapse')).toBeVisible()
+  },
   'chat-cards': tall(chat('Quill'), 2600),
   'chat-working': chat('Pilot'),
   'chat-command-menu': async (page) => {
@@ -104,6 +116,15 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
   },
   'chat-message-menu': async (page) => {
     await page.locator('.message.agent').first().click({ button: 'right' })
+    await expect(page.getByRole('menu')).toBeVisible()
+  },
+  'chat-text-menu': async (page) => {
+    await chat('Scout')(page)
+    const field = page.locator('.composer .composer-input')
+    await field.fill('Check the recieve queue')
+    const { x, y } = (await field.boundingBox())!
+    const can = { cut: true, copy: true, paste: true, select_all: true }
+    await textMenu(page, { x: x + 90, y: y + 12, misspelled: 'recieve', suggestions: ['receive', 'relieve'], can })
     await expect(page.getByRole('menu')).toBeVisible()
   },
   'chat-conversation': async (page) => {

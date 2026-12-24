@@ -203,8 +203,8 @@ import kotlinx.coroutines.delay
         }
     }
     NoticeDialog("Microphone access is off", micDenied, { micDenied = false },
-        message = "Allow the microphone in Android settings to talk to your bot.") {
-        listOf(DialogAction("Open settings") { openAppSettings(context) })
+        message = "Allow the microphone for Codync in Settings to talk to your bots.") {
+        listOf(DialogAction("Open Android settings") { openAppSettings(context) })
     }
     CodyncSheet(details, { details = null }) { request ->
         val shown = state.bots.firstOrNull { it.id == (request.botId ?: bot.id) }
@@ -288,7 +288,7 @@ import kotlinx.coroutines.delay
         is DevServerSummary.Running -> summary.text
     }
     val style = Type.mini.medium
-    val description = listOfNotNull(state.hostName, connectionDescription(state), servers).joinToString(", ")
+    val description = listOfNotNull(state.hostName, tr(connectionDescription(state)), servers).joinToString(", ")
     Row(Modifier.clearAndSetSemantics { contentDescription = description }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Box(Modifier.width(12.dp), contentAlignment = Alignment.Center) {
             when (val link = state.connection) {
@@ -298,7 +298,7 @@ import kotlinx.coroutines.delay
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
-            Text(connectionLabel(state), style = style, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tr(connectionLabel(state)), style = style, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (servers != null) {
                 Text("·", style = style, color = Palette.secondary)
                 if (summary == DevServerSummary.Starting) Spinner(8.dp)
@@ -355,8 +355,12 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
         padding = padding, refresh = store::refreshConnection, indicatorTop = indicatorTop,
         reveal = reveal, onOpened = { settled = true }) { arrivals ->
         if (more) item("earlier") {
-            Box(Modifier.fillMaxWidth().padding(vertical = Space.s14).clearAndSetSemantics { contentDescription = "Loading earlier messages" },
-                contentAlignment = Alignment.Center) { Spinner(14.dp) }
+            // A short chat shows it from its first frame on and never scrolls: it takes no room there, so nothing moves when
+            // it leaves. A long one drops it on the way to its end, and the reader scrolls up to a new one.
+            val takesRoom = remember { settled }
+            val label = tr("Loading earlier messages")
+            Box(Modifier.fillMaxWidth().padding(vertical = if (takesRoom) Space.s14 else 0.dp)
+                .clearAndSetSemantics { contentDescription = label }, contentAlignment = Alignment.Center) { if (takesRoom) Spinner(14.dp) }
             // The list opens on the newest message, and this row is composed on that first frame. Page only after that
             // scroll has finished and the row is still showing: a short chat never scrolls, so the row staying up is the trigger.
             val loading = historyKey(bot.id) in state.busy

@@ -131,11 +131,13 @@ The existing hold set, and a compaction of the agent's own:
 
 - the bot's `at_rest()` (minus the turn a message is about to start): no other turn running, nothing queued
   ahead of it, no open approval or question, no group or workflow turn active, no cancel pending;
-- no detached background work in its agent (`background_work`, `runs_in_background`, the check
-  `restart_when_free` already does). On Windows, which has no sessions, the job's processes are judged by what they
+- no background work in its agent (`background_work`, `runs_in_background`, the check
+  `restart_when_free` already does; a large context is then
+  [compacted beside it](../features/context-and-memory/compact-beside-work.md)). On Windows, which has no sessions, the job's processes are judged by what they
   are: the process Codync started and the agent its `cmd.exe` runs never count, anything else that starts nothing
-  does (a dev server, alive or orphaned), so the rebase never stops a user's dev server (#1343). An agent behind a
-  launcher of its own (`cmd` → `node` → `codex.exe`) whose MCP servers have all gone still counts as busy and waits
+  does (a dev server, alive or orphaned), so the rebase never stops a user's dev server (#1343). What Codex runs under
+  Codync's adapter, that [reports](../architecture/native-adapters.md#commands-codex-leaves-running). An agent behind a
+  launcher of its own (an npm shim) whose MCP servers have all gone still counts as busy and waits
   until it starts again;
 - none of the bot's threads working (`work` tasks in `working` or `needsYou`). Their sessions
   are their own; a rebuilt chat would describe them anew while they still report into the old picture.
@@ -186,7 +188,7 @@ carried as an appended note. *Prefix* names what the change touches in the cache
 | 24 | A compaction | the conversation layer | messages | patches sent again after it | every compaction Codync triggers (manual, threshold, idle) is a rebase ([every compaction](#every-compaction-is-a-rebase)); the agent's own mid-turn compaction at its limit can't be: patches sent again after it, as today, and the condition applies once the turn ends |
 | 25 | Rollover (a large conversation gone cold, or long away) | a new session from a handoff | all | handoff card | unchanged, and it goes before a rebase |
 | 26 | *New session*, `/new` | a new session | all | fresh render | unchanged |
-| 27 | A thread's or group chat's session, a workflow step's | each has its own snapshot | as above | as above | the same rule per session, with its own TTL clock ([live TTL](#live-ttl)) |
+| 27 | A thread's or group chat's session, a workflow step's | each has its own snapshot | as above | as above | no rebase; a thread is [compacted beside its work](../features/context-and-memory/compact-beside-work.md) |
 | 28 | A host update changes Codync's own MCP tool descriptions or server instructions | tools | tools | the next process start loads them; on a warm reopen (after the idle stop) a cache write on agents that load tools upfront | unavoidable, since the old host's servers are gone: a host update counts as a cold point for the rule, and the next rebase folds whatever else waits |
 | 29 | The project's `.mcp.json` edited on disk | MCP set | tools | read again on every reopen (`project_settings::session_servers`) | warm reopen keeps the recorded set (above); warm patch `connectors`; folded in |
 | 30 | A server renamed to avoid a clash with the agent's own config (`mcp_names::avoid_clashes`) | MCP names | tools | renamed again on every reopen | warm reopen keeps the recorded names; folded in |
@@ -217,7 +219,7 @@ Compaction and rebase are one operation (2026-12-20). Every compaction Codync tr
 
 - the user's manual compaction (the button, or `/compact` typed in the chat);
 - the *Summarize long chats* threshold at a turn's end (`codync_mem::compaction::at_turn_end`);
-- the idle one, by [the rule](#the-rule).
+- the idle one, by [the rule](#the-rule), [at rest](#at-rest).
 
 *Cost*: the extra over a plain compaction is writing tools and system once more (a few thousand tokens), small next
 to the compaction itself, and it folds every pending warm patch. The compactions Codync can't make a rebase are the
@@ -286,7 +288,7 @@ summary). *Servers* is whether a reopen in a new process takes Codync's `mcpServ
 | Gemini CLI | fresh | yes, merged over settings | Gemini implicit, best effort up to 24 h: bound | gemini-cli `acpSessionManager.ts`, `core/src/core/client.ts`; [caching](https://ai.google.dev/gemini-api/docs/caching) |
 | Google Antigravity | `/compact` where it lists it, else fresh | unverified | no page states one, and it offers Claude too: observed | [antigravity](../upstream-agents/antigravity.md); antigravity.google CLI docs |
 | Qwen Code | `/compress` | yes (new process) | with a key `cache_control` 5 min, 1 h with `cacheRetention` for Claude and `qwen4*`; none on its subscription; read tokens only | qwen-code `acpAgent.ts`, `core/client.ts`, `dashscope.ts` |
-| Kimi Code | fresh | yes (new process; a fork ignores them) | Kimi's API 5 min; its own sign-in states none: observed; no cache fields over ACP | MoonshotAI/kimi-code `server.ts`, `profileService.ts`; [context caching](https://platform.kimi.ai/docs/guide/context-caching) |
+| Kimi Code | `/compact` | yes (new process; a fork ignores them) | Kimi's API 5 min; its own sign-in states none: observed; no cache fields over ACP | MoonshotAI/kimi-code `server.ts`, `profileService.ts`; [context caching](https://platform.kimi.ai/docs/guide/context-caching) |
 | Kilo | `/compact` (unlisted) | in a new process (adds only inside one) | ephemeral 5 min; read and write reported | Kilo-Org/kilocode `acp/service.ts`, `session/prompt.ts`, `instruction.ts`, `transform.ts` |
 | Cline | fresh | **no**: ACP `mcpServers` are ignored altogether, a gap today too ([cline](../upstream-agents/cline.md)) | 5 min on Anthropic routes; no usage over ACP: bound | cline `apps/cli/src/acp/acpAgent.ts`, `session-updates.ts` |
 | OpenCode | `/compact` | in a new process (adds or replaces inside one) | 5 min unless the model sets `cache.ttl`; read and write reported | anomalyco/opencode `cli/src/acp/service.ts`, `sessions.ts`, `session/projector.ts`, `cache-policy.ts` |
@@ -430,10 +432,10 @@ Consumers:
 ## Analytics
 
 - `warm_patch`: `agent`, `kind`. Sent once per patch that went out.
-- `rebase`: `agent`, `cache` (`warm`: before expiry, `cold`: after it), `cause` (what started it: `manual` (the
+- `rebase`: `agent`, `cache` (`warm`: before expiry, `cold`: after it), `cause` (`manual` (the
   user's `/compact`), `threshold` (*Summarize long chats* at a turn's end), or what made the condition hold:
   `idle_tick`, `turn_end`, `background_end`, `thread_end`, `patch`, `wake`, `message`, `next_turn`), `via` (`compact`: the agent's own command, `fresh`: a new session with
-  a summary), `reasons` (the patch kinds folded in, plus `size` when the context was past the idle-compaction size),
+  a summary, `in_place`: beside its work), `reasons` (the patch kinds folded in, plus `size` when the context was past the idle-compaction size),
   `outcome` (`done`/`failed`/`skipped`), with `skipped` `held`
   (`turn`/`queue`/`compacting`/`background`/`threads`/`adopted`), and for one its size made due whose time and size it
   ran by (`time`, `idle_minutes`, `size`).
@@ -554,8 +556,8 @@ Decisions of 2026-12-19:
    something to fold (a warm patch other than memory, or a large context), and the cache about to expire or already
    gone. No separate fallback: the same check, run on every change and every message, covers a missed moment.
 3. *(Dropped 2026-12-20.)* It said a rebase always rebuilds the prompt while the agent's own compaction at its limit
-   is not one. Now **every compaction Codync triggers is a rebase** ([below](#every-compaction-is-a-rebase)),
-   so there is no "compact without rebuilding" state left to decide.
+   is not one. Now **every compaction Codync triggers is a rebase** ([below](#every-compaction-is-a-rebase));
+   since 2.65.0 one beside [running work](#at-rest) isn't.
 4. **Two new per-bot settings** ([settings](#settings)): *Compact while idle* switches the rebase, on by default; the
    agents' own keep-warm pings, off by default. The user's own agent config comes first.
 

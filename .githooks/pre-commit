@@ -5,14 +5,15 @@ set -eu
 
 repo=$(git rev-parse --show-toplevel)
 # Repository rules no language linter reaches, on the files the commit changes (git grep over the index, well under a
-# second): invisible or bidi Unicode and secret files (.env, keys, tokens) among them.
+# second; about two when it changes a phone app or a catalog, whose texts are followed through the whole app): invisible
+# or bidi Unicode and secret files (.env, keys, tokens) among them.
 node "$repo/tools/repo-lint.mjs" --staged
 
 # Swift package pins agree between apps/project.yml and every Package.swift, and the plugins we reviewed are the ones
 # they build (offline, milliseconds). Read from the staged copies, so unstaged edits neither hide nor add a mismatch;
 # the check for newer releases runs in CI only.
 if git diff --cached --name-only | grep -qE '^apps/project\.yml$|(^|/)Package\.(swift|resolved)$|^tools/swift-plugins\.json$'; then
-    python3 "$repo/tools/check-swift-pins.py" --offline --staged
+    python3 "$repo/tools/check-pins.py" --offline --staged
 fi
 
 # Checks the files as they are on disk, unstaged edits included.

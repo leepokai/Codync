@@ -642,12 +642,9 @@ extension ChatView {
         var rows: [ConversationRow] = []
         if moreOnComputer {
             rows.append(ConversationRow("earlier") {
-                Spinner(size: 14)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Space.s14)
-                    .accessibilityLabel("Loading earlier messages")
-                    // A chat shorter than the screen never scrolls, so showing the row is the trigger; while it stays
-                    // in sight (a page of rows the chat hides, such as routines' run lines) it keeps paging.
+                // A chat shorter than the screen never scrolls, so showing the row is the trigger; while it stays
+                // in sight (a page of rows the chat hides, such as routines' run lines) it keeps paging.
+                EarlierRow(scrolledTo: !following)
                     .onAppear { earlierInSight = true; showEarlier() }
                     .onDisappear { earlierInSight = false }
             })

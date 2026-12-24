@@ -4,25 +4,28 @@
 //! it decides.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use super::background_tasks::own_turn_wait;
 use super::cache_ttl::Turn;
 use super::fallback::context_window;
 use super::rebase::Rebase;
-use super::{Actor, Adapter, Conn, Done, Queued};
+use super::{Actor, Adapter, Conn, Done, NoticeStyle, Queued};
 use crate::agent::fallback::login;
 use crate::analytics::{CompactionFailure, RebaseCause};
 use crate::chat::{context, handoff, memory};
 use crate::store::{BotConfig, EntryKind, Store, now_ms};
 use codync_agent::acp::StopReason;
+use codync_agent::events::{Compaction, CompactionState};
 use codync_mem::compaction::{self as rules, Cache, Conversation, Decision, Threshold};
 use serde_json::{Value, json};
 
 /// Context use below which a fall isn't read as a compaction: a short session has little to summarize.
 const COMPACTED_FROM: u64 = 20_000;
-/// How long a compaction the agent began by itself at rest is waited for: longer than any summary takes, so one whose
-/// end it never reports doesn't hold Codync's own for good.
-const AGENT_COMPACTS: Duration = Duration::from_mins(10);
+/// How long a compaction no turn runs is waited for, one the agent began by itself or one in place (`in_place`).
+pub(super) const AGENT_COMPACTS: Duration = codync_agent::compaction::LONGEST;
+/// What a chat shows while Codync compacts it.
+pub(super) const SUMMARIZING: &str = "Summarizing the earlier conversation…";
 
 /// Whether Codync summarizes the bot's chat ahead of time, so the apps offer the user a [`Threshold`] for it: its
 /// agent is Claude Code or Codex, or any other agent once it has reported its context window (ACP `usage_update`),
@@ -270,11 +273,12 @@ impl Actor {
         crate::remote_work::notice::compacted(&self.hub.store, &self.cfg.id, sid);
         crate::market::told::compacted(&self.hub.store, &self.cfg.id, sid);
         let turn = self.turn_in(sid);
-        if self.compacting.is_none() {
+        let asked = self.asked_in(sid).map(|rebase| rebase.cause);
+        if asked.is_none() {
             crate::analytics::context_compacted(&self.hub, &self.cfg.backend, self.threshold(), turn.is_none());
         }
         // The user's own `/compact` is theirs, not the host's: it doesn't count toward the loop guard.
-        let by_host = self.compacting.as_ref().is_some_and(|r| r.cause != RebaseCause::Manual);
+        let by_host = asked.is_some_and(|cause| cause != RebaseCause::Manual);
         let mut c = self.conversation(sid);
         c.compacted(by_host, now_ms());
         self.save_conversation(sid, &c);
@@ -381,38 +385,92 @@ impl Actor {
         }
     }
 
+    /// The compaction Codync asked for that runs in session `sid`, as a turn or in place.
+    pub(super) fn asked_in(&mut self, sid: &str) -> Option<&mut Rebase> {
+        let turns = self.turn_session.as_deref() == Some(sid);
+        self.compacting
+            .as_mut()
+            .filter(|_| turns)
+            .or_else(|| self.in_place.as_mut().and_then(|running| running.of(sid)))
+    }
+
+    /// Whether the running turn is a compaction the user didn't ask for.
+    pub(super) fn compacts_unasked(&self) -> bool {
+        self.compacting.as_ref().is_some_and(|rebase| rebase.cause != RebaseCause::Manual)
+    }
+
     /// Settles the host's compaction turn that just ended, if this was one, and returns its rebase with whether it went
-    /// through: one stopped (by the user, or the agent answering `cancelled`) or failed didn't. An agent that sends no
-    /// `compaction_update`, and whose usage didn't visibly fall, still ran the command it lists for compacting: it
-    /// counts, so the loop guard and the next turn's instructions see it.
+    /// through ([`Self::settle_asked`]).
     fn settle_compaction(&mut self, done: &Done) -> Option<(Rebase, bool)> {
-        self.compacting.as_ref()?;
-        let cancelled =
-            self.stop_requested || done.as_ref().is_ok_and(|answer| StopReason::of(answer) == StopReason::Cancelled);
-        let unconfirmed = done.is_ok()
-            && !cancelled
-            && self.compaction_notice.is_none()
-            && self.conn.as_ref().is_some_and(|c| !c.reports_compaction);
-        if unconfirmed && let Some(sid) = self.turn_session.clone() {
-            self.compacted(&sid, &format!("command-{}", now_ms()), None);
-        }
+        let told = self.compacting.as_ref()?.told;
+        let sid = self.turn_session.clone();
+        let ok = sid.is_some_and(|sid| self.settle_asked(&sid, told, done, self.stop_requested));
+        self.compacting.take().map(|rebase| (rebase, ok))
+    }
+
+    /// Whether the compaction Codync asked for in session `sid`, now answered with `done`, went through: one stopped (by
+    /// the user, or the agent answering `cancelled`) or failed didn't, also where the agent `told` of that and answers
+    /// as if done (Claude Code). Nor did one that is answered before it is over (Kimi Code), unless the agent `told` that
+    /// it is. Any other agent that sends no `compaction_update`, and whose usage didn't visibly fall, still ran the
+    /// command it lists for compacting: it counts, so the loop guard and the next turn's instructions see it.
+    pub(super) fn settle_asked(
+        &mut self,
+        sid: &str,
+        told: Option<CompactionState>,
+        done: &Done,
+        stopped: bool,
+    ) -> bool {
+        let cancelled = stopped || done.as_ref().is_ok_and(|answer| StopReason::of(answer) == StopReason::Cancelled);
+        let answers_early = !codync_agent::compaction::done_when_answered(&self.cfg.backend);
         let failure = match done {
+            _ if cancelled => Some(CompactionFailure::Cancelled),
             Err(_) => Some(CompactionFailure::TurnFailed),
-            Ok(_) if cancelled => Some(CompactionFailure::Cancelled),
-            Ok(_) if unconfirmed => Some(CompactionFailure::Unconfirmed),
+            Ok(_) if told == Some(CompactionState::Failed) => Some(CompactionFailure::Failed),
+            Ok(_) if answers_early && told != Some(CompactionState::Done) => Some(CompactionFailure::Unfinished),
+            Ok(_) if self.compaction_notice.is_none() && self.conn.as_ref().is_some_and(|c| !c.reports_compaction) => {
+                Some(CompactionFailure::Unconfirmed)
+            }
             Ok(_) => None,
         };
         if let Some(reason) = failure {
             crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, reason);
         }
-        let ok = done.is_ok() && !cancelled;
-        self.compacting.take().map(|rebase| (rebase, ok))
+        let ok = matches!(failure, None | Some(CompactionFailure::Unconfirmed));
+        if failure == Some(CompactionFailure::Unconfirmed) {
+            self.compacted(sid, &format!("command-{}", now_ms()), None);
+        } else if !ok && self.session_id.as_deref() == Some(sid) {
+            // A message that came meanwhile doesn't wait for a second try.
+            self.rebase_attempted(sid);
+        }
+        // Work that ended meanwhile is answered only now.
+        if let Some(due) = &mut self.own_turn_due {
+            *due = Instant::now() + own_turn_wait();
+        }
+        ok
+    }
+
+    /// The agent said how a compaction of its session goes: what a turn that ends with nothing else said has to tell of
+    /// one that `failed` ([`Self::tell_not_compacted`]).
+    pub(super) fn note_not_compacted(&mut self, compaction: &Compaction) {
+        self.not_compacted = (compaction.state == CompactionState::Failed).then(|| match &compaction.error {
+            Some(why) => format!("The conversation wasn't summarized: {why}"),
+            None => "The conversation wasn't summarized.".into(),
+        });
+    }
+
+    /// The user's own compaction, in the chat or a thread, came to nothing and the agent ended its turn without a word:
+    /// the chat says so.
+    pub(super) fn tell_not_compacted(&mut self) {
+        let Some(line) = self.not_compacted.take() else { return };
+        if self.turn_text.as_deref().is_some_and(|text| self.is_compact(text)) {
+            self.notice(&line, NoticeStyle::Error);
+        }
     }
 
     /// Tells when a compaction Claude Code reported in the turn that just ended, whoever started it, left no summary:
     /// its line in the chat and the next handoff then go without one. The notice is forgotten either way, so each
     /// compaction is told once.
-    fn settle_summary(&mut self, done: &Done) {
+    pub(super) fn settle_summary(&mut self, done: &Done) {
         let Some(notice) = self.compaction_notice.take().and_then(|id| self.hub.store.entry(&id)) else { return };
         if done.is_ok() && summary_missing(self.adapter(), &notice.data) {
             crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, CompactionFailure::NoSummary);
@@ -467,9 +525,10 @@ impl Actor {
         }
     }
 
-    /// Puts a handoff card in the chat unless one is waiting already; returns whether it did.
+    /// Puts a handoff card in the chat unless one is waiting already, or its agent runs work it answers in this very
+    /// conversation; returns whether it did.
     fn draft_handoff(&mut self, session: &str, reason: handoff::Reason) -> bool {
-        if handoff::pending(&self.hub.store, &self.cfg.id).is_some() {
+        if handoff::pending(&self.hub.store, &self.cfg.id).is_some() || self.answers_later() {
             return false;
         }
         match handoff::draft(&self.hub, &self.cfg, session, reason) {
@@ -579,5 +638,121 @@ mod tests {
         let idle = rules::Idle::recommended(five, rules::LARGE);
         assert!(!rules::rollover_due(&cold, threshold(&store, &cfg, None), &idle, 2 * 3_600_000));
         std::fs::remove_file(&path).ok();
+    }
+
+    // The stand-in agent the actor is built with runs on Unix.
+    #[cfg(unix)]
+    mod alerts {
+        use super::*;
+        use crate::agent::bot::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_agent::acp::Incoming;
+        use codync_network::Access;
+        use tokio::sync::{broadcast, mpsc};
+
+        /// A chat whose agent lists `/compact`, and answers it as any prompt: with "done".
+        struct Chat {
+            fixture: TurboFixture,
+            sent: broadcast::Receiver<Value>,
+            done_tx: mpsc::UnboundedSender<Done>,
+            done_rx: mpsc::UnboundedReceiver<Done>,
+        }
+
+        impl Chat {
+            async fn open(name: &str) -> Self {
+                crate::agent::init_runtime();
+                let dir = std::env::temp_dir().join(format!("codync-{name}-{}", uuid::Uuid::new_v4()));
+                let mut cfg = turbo_cfg(name, &dir, None, false);
+                cfg.mode = Some("default".into());
+                let fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+                let actor = &fixture.actor;
+                let listed = json!({"agent": actor.cfg.backend, "commands": [{"name": "compact"}]});
+                actor
+                    .hub
+                    .store
+                    .kv_set(&format!("agent.commands.{}", actor.cfg.id), &listed.to_string())
+                    .expect("listed");
+                let sent = actor.hub.events.subscribe();
+                let (done_tx, done_rx) = mpsc::unbounded_channel();
+                Self { fixture, sent, done_tx, done_rx }
+            }
+
+            /// Codync compacts it while its user is away.
+            async fn compacts(&mut self) {
+                let rebase = Rebase::new(RebaseCause::IdleTick, Cache::Warm);
+                self.fixture.actor.start_rebase(rebase, &self.done_tx).await;
+            }
+
+            /// Its agent says `update` while the turn runs.
+            async fn hears(&mut self, update: Value) {
+                let update = codync_agent::events::Update::parse(&json!({"sessionId": SID, "update": update}));
+                self.fixture.actor.on_incoming(Some(Incoming::Update(update))).await;
+            }
+
+            /// Its agent's answer to the running turn.
+            async fn answer(&mut self) -> Done {
+                let answer = tokio::time::timeout(Duration::from_secs(20), self.done_rx.recv()).await;
+                answer.expect("answered in time").expect("answered")
+            }
+
+            /// The running turn ends with `done`: how many alerts went out since the last one, and its chat's replies.
+            async fn ends(&mut self, done: Done) -> (usize, Vec<String>) {
+                let actor = &mut self.fixture.actor;
+                actor.on_turn_done(done, &self.done_tx).await;
+                let alerts = std::iter::from_fn(|| self.sent.try_recv().ok()).filter(|e| e["type"] == "alert").count();
+                let chat = actor.hub.store.history(&actor.cfg.id, i64::MAX, 50).expect("the chat");
+                let replies =
+                    chat.iter().filter(|e| e.kind == "agent").map(|e| e.data["text"].as_str().unwrap_or_default());
+                (alerts, replies.map(str::to_owned).collect())
+            }
+
+            /// The alerts `alert_skipped` says it didn't send, and why. Asked once, at the end.
+            fn skipped(&self) -> Vec<(Value, Value)> {
+                let events = self.fixture.actor.hub.analytics.take_events();
+                let skipped = events.into_iter().filter(|e| e["event"] == "alert_skipped");
+                skipped.map(|mut e| (e["properties"]["kind"].take(), e["properties"]["reason"].take())).collect()
+            }
+        }
+
+        /// Until 2.65.0 a chat compacted while its user was away told them "Finished.", or what its agent wrote of it.
+        #[tokio::test]
+        async fn only_a_compaction_the_user_asked_for_says_it_is_done() {
+            let mut chat = Chat::open("quiet-compaction").await;
+            chat.compacts().await;
+            let done = chat.answer().await;
+            assert_eq!(chat.ends(done).await, (0, vec![]), "nobody asked for it");
+            assert_eq!(chat.fixture.actor.conversation(SID).compactions, 1);
+
+            let actor = &mut chat.fixture.actor;
+            let lane = actor.lane.clone();
+            actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: "/compact".into() });
+            actor.next_in_queue(&chat.done_tx).await;
+            let done = chat.answer().await;
+            assert_eq!(chat.ends(done).await, (1, vec!["done".to_owned()]), "the user's own");
+            assert_eq!(chat.skipped(), [(json!("done"), json!("compaction"))]);
+        }
+
+        #[tokio::test]
+        async fn a_compaction_nobody_asked_for_fails_without_an_alert() {
+            let mut chat = Chat::open("failed-compaction").await;
+            chat.compacts().await;
+            chat.answer().await.expect("the stand-in never fails");
+            assert_eq!(chat.ends(Err(anyhow::anyhow!("refused"))).await.0, 0);
+            assert_eq!(chat.skipped(), [(json!("failed"), json!("compaction"))]);
+        }
+
+        #[tokio::test]
+        async fn what_the_agent_says_in_a_turn_of_its_own_beside_a_compaction_is_told() {
+            let mut chat = Chat::open("joined-compaction").await;
+            chat.compacts().await;
+            chat.hears(json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "own", "taskType": "turn"})).await;
+            let said = json!({"type": "text", "text": "The build passed."});
+            chat.hears(json!({"sessionUpdate": "agent_message_chunk", "content": said})).await;
+            let over = json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "own", "state": "completed"});
+            chat.hears(over).await;
+            let done = chat.answer().await;
+            assert_eq!(chat.ends(done).await, (1, vec!["The build passed.".to_owned()]));
+            assert_eq!(chat.skipped(), []);
+        }
     }
 }

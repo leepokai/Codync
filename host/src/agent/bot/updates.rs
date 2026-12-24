@@ -3,10 +3,10 @@
 use super::fast_mode::Listing;
 use super::own_tool::Spelling;
 use super::tool_entry::{
-    HubNames, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
+    HubNames, STEP_TEXT, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
 };
 use super::turn::tool_open;
-use super::{Actor, Adapter, Reacted, Seg, SegKind};
+use super::{Actor, Adapter, Reacted, Seg, SegKind, approval_request};
 use crate::agent::elicitation::Declined;
 use crate::agent::project_settings;
 use crate::analytics::{Citations, CitedVia};
@@ -14,26 +14,24 @@ use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
-use codync_agent::events::{Event, ToolCall, Update};
+use codync_agent::events::{CompactionState, Event, ToolCall, Update};
 use codync_agent::native::codex::citations;
 use codync_agent::pi::ToolsMissing;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 /// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd` and held to
-/// `held`: pending, with the agent's own options (`chat::side` posts a side agent's this way too).
-pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str, held: codync_network::Access) -> Value {
+/// `held`: pending, with the agent's own options. [`approval_request::complete`] adds the rest of the request.
+pub(super) fn permission_card(permission: &Permission, title: &str, cwd: &str, held: codync_network::Access) -> Value {
     let tool = &permission.tool;
-    let mut detail = json!({"output": "", "diffs": []});
-    merge_tool_content(&mut detail, tool.content.as_deref());
     let mut card = json!({
         "title": title,
         // The call it asks for: once allowed, its tool entry holds what it returned.
         "toolCallId": tool.id,
         "toolKind": tool.kind.as_deref().unwrap_or("other"),
         "command": permission.command,
-        "detail": detail["output"],
-        "diffs": detail["diffs"],
+        "detail": "",
+        "diffs": [],
         "cwd": cwd,
         "options": permission.options.iter().map(|o| json!({"optionId": o.id, "name": o.name, "kind": o.kind})).collect::<Vec<_>>(),
         "status": "pending",
@@ -196,7 +194,7 @@ impl Actor {
                     "diffs": [],
                     "locations": call.locations.unwrap_or_default(),
                 });
-                merge_tool_content(&mut data, call.content.as_deref());
+                merge_tool_content(&mut data, call.content.as_deref(), STEP_TEXT);
                 merge_subagent(&mut data, call.parent, call.subagent);
                 self.mark_made_by(&mut data, call.made_by);
                 self.label_tool(&mut data, call.input.as_ref(), true);
@@ -247,15 +245,19 @@ impl Actor {
                 let chats = self.session_id.as_deref() == Some(sid);
                 if let Some(conn) = self.conn.as_mut() {
                     conn.reports_compaction = true;
-                    if !compaction.done && at_rest {
-                        conn.own_compaction = Some(Instant::now());
-                    } else if compaction.done && chats {
+                    match compaction.state {
+                        CompactionState::Running if at_rest => conn.own_compaction = Some(Instant::now()),
                         // Not a workflow step's, in a session of its own: the chat's may still run then.
-                        conn.own_compaction = None;
+                        CompactionState::Done | CompactionState::Failed if chats => conn.own_compaction = None,
+                        _ => {}
                     }
                 }
+                if let Some(asked) = self.asked_in(sid) {
+                    asked.told = Some(compaction.state);
+                }
+                self.note_not_compacted(&compaction);
                 // Claude's adapter carries the summary on one of its completed updates.
-                if compaction.done {
+                if compaction.state == CompactionState::Done {
                     self.compacted(sid, &compaction.id, compaction.summary);
                 }
             }
@@ -301,7 +303,7 @@ impl Actor {
         if let Some(locations) = call.locations {
             e.data["locations"] = locations;
         }
-        merge_tool_content(&mut e.data, call.content.as_deref());
+        merge_tool_content(&mut e.data, call.content.as_deref(), STEP_TEXT);
         merge_subagent(&mut e.data, call.parent, call.subagent);
         self.mark_made_by(&mut e.data, call.made_by);
         self.label_tool(&mut e.data, call.input.as_ref(), true);
@@ -338,6 +340,10 @@ impl Actor {
         // A call already on screen reported its label when it started.
         let report = !self.tools.contains_key(&tool.id);
         self.label_tool(&mut data, tool.input.as_ref(), report);
+        let running = self.tools.get(&tool.id).and_then(|id| self.hub.store.entry(id)).map(|e| e.data);
+        if approval_request::complete(&mut data, tool, running.as_ref()) {
+            crate::analytics::approval_cut(&self.hub, &self.cfg.backend);
+        }
         let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
         if let Some(card) = self.show_card(&shown, data) {
             if let Some(why) = permission.unmatched {
@@ -642,14 +648,31 @@ impl Actor {
                     self.last_text = Some(e.id.clone());
                     self.turn_notes.push(e.id.clone());
                 }
-                self.seg =
-                    Seg::Open { kind, entry_id: e.id, buf: text.to_owned(), flushed: Instant::now(), dirty: false };
+                self.seg = Seg::Open {
+                    kind,
+                    entry_id: e.id,
+                    buf: text.to_owned(),
+                    flushed: Instant::now(),
+                    dirty: false,
+                    parted: false,
+                };
             }
             return;
         }
-        if let Seg::Open { buf, dirty, .. } = &mut self.seg {
+        if let Seg::Open { buf, dirty, parted, .. } = &mut self.seg {
+            if std::mem::take(parted) {
+                buf.push_str("\n\n");
+            }
             buf.push_str(text);
             *dirty = true;
+        }
+    }
+
+    /// A turn the agent began by itself joined the running one, or ended while that goes on: both speak in one message,
+    /// each in a paragraph of its own.
+    pub(super) fn part_text(&mut self) {
+        if let Seg::Open { parted, .. } = &mut self.seg {
+            *parted = true;
         }
     }
 
@@ -658,6 +681,11 @@ impl Actor {
         self.unheard.clear();
         if self.agent_text.len() < AGENT_TEXT_KEPT {
             self.agent_text.push_str(text);
+        }
+        // What an agent says of a compaction no one asked it for answers no one: the compaction's line tells of it. A
+        // turn of its own that joined speaks to the chat.
+        if self.compacts_unasked() && self.agent_turn.is_none() {
+            return;
         }
         self.append(SegKind::Text, text);
         self.set_activity("Writing a reply…");

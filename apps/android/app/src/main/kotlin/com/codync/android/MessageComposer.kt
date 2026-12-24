@@ -2,6 +2,7 @@ package com.codync.android
 
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +37,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -87,13 +90,13 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
 /**
  * The message box under a chat, as iOS `Composer`: a glass + for files, a glass field whose
  * trailing button morphs between call, send, stop and interrupt. `onInterrupt` cuts the bot off
- * while it speaks in a voice call. `replyTo` is the message the next send quotes, shown on top. `about`, in an artifact's
- * viewer: the artifact's title, which the box names in place of the quote (its card) it sends with; `draftKey` is then the
- * artifact's draft, apart from the chat's. `queued`: the user's messages waiting behind the bot's work, shown on top ([QueuedMessages]).
+ * while it speaks in a voice call. `replyTo` is the message the next send quotes, shown on top. `about`: the box over an
+ * artifact's page, which `replyTo` is then the card of; `draftKey` is then the artifact's draft, apart from the chat's.
+ * `queued`: the user's messages waiting behind the bot's work, shown on top ([QueuedMessages]).
  */
 @OptIn(ExperimentalFoundationApi::class)
-@Composable fun MessageComposer(bot: Bot, state: AppState, store: AppStore, onCall: (() -> Unit)?,
-    onInterrupt: (() -> Unit)? = null, replyTo: ReplyQuote? = null, cancelReply: () -> Unit = {}, about: String? = null,
+@Composable internal fun MessageComposer(bot: Bot, state: AppState, store: AppStore, onCall: (() -> Unit)?,
+    onInterrupt: (() -> Unit)? = null, replyTo: ReplyQuote? = null, cancelReply: () -> Unit = {}, about: ArtifactBox? = null,
     draftKey: String = bot.id, queued: List<Entry> = emptyList(), restoreReply: (ReplyQuote) -> Unit = {}) {
     val draft = state.drafts[draftKey]
     val text = rememberTextFieldState(initialText = draft?.text.orEmpty())
@@ -115,6 +118,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     // Choosing a message to reply to goes straight to typing.
     val focus = remember { FocusRequester() }
     LaunchedEffect(replyTo?.id) { if (replyTo != null && about == null) focus.requestFocus() }
+    LaunchedEffect(about?.opened) { if (about?.opened == ArtifactBoxToggle.Button) focus.requestFocus() }
     LaunchedEffect(draft?.text) {
         val external = draft?.text.orEmpty()
         if (external != current() && external !in echoes) show(external)
@@ -144,7 +148,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         else -> Trailing.Send
     }
     val placeholder = when {
-        about != null -> tr("Message about “{title}”").replace("{title}", about)
+        about != null -> messageAbout(about.title)
         replyTo != null -> tr("Reply…")
         bot.kind == "group" -> tr("Ask everyone · @ to ask one bot")
         working -> tr("Queue a message for {name}").replace("{name}", bot.name)
@@ -191,12 +195,24 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         // The box now, not as composed: a send after dictation has the transcript too.
         val message = current()
         val command = if (files.isEmpty()) SlashCommands.builtIn(bot, message, planThreads) else null
-        if (command != null) run(command) else store.sendDraft(draftKey, bot.id, message, replyTo) { clear(); cancelReply() }
+        if (command != null) run(command) else store.sendDraft(draftKey, bot.id, message, replyTo) {
+            clear()
+            cancelReply()
+            // The page has the screen again while the bot works on it.
+            about?.fold(ArtifactBoxToggle.Sent)
+        }
     }
     // The composition current when the transcript arrives: a reply cancelled while it transcribes stays cancelled.
     val latestSend by rememberUpdatedState(::sendNow)
     // Sent once the words still on their way are in the box, with what was typed.
     fun send() = if (dictation.busy) dictation.finish { latestSend() } else sendNow()
+    // Folds the box over an artifact's page away, once the words still on their way are in it.
+    fun fold(by: ArtifactBoxToggle) = dictation.finishToFold {
+        // The store hears of an edit a frame late, and the box may be gone by then.
+        store.editDraft(draftKey, current())
+        about?.fold(by)
+    }
+    BackHandler(about?.opened != null) { fold(ArtifactBoxToggle.Back) }
     NoticeDialog("Plan", planHeldBack != null, { planHeldBack = null }, planHeldBack)
     // The camera card (+ → Camera) in the box's place; another chat's box never opens on it.
     var camera by remember(draftKey) { mutableStateOf(false) }
@@ -209,7 +225,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         MentionList(mentions, state.bots, ::mention, Modifier.padding(horizontal = Space.s16))
     }
     BoxOrCamera(camera, store, draftKey, { camera = false }) {
-    Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16).glass(RoundedRectangle(Radius.xl))
+    Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16).boxGlass(about)
         .recallOutline(flash, Radius.xl).animateContentSize(Motion.layoutSize)) {
         // Each quote keeps its own bar through the transition, so a cancelled one fades out with its text.
         AnimatedContent(replyTo?.text?.takeIf { about == null }, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
@@ -220,8 +236,9 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
             }
         }
         DraftFiles(files, store, draftKey)
-        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing,
+        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing, calls = about == null,
             marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
+            fold = about?.let { { fold(ArtifactBoxToggle.Button) } },
             leading = { AddFilesButton(store, draftKey, enabled = !queuing, camera = { dictation.stop(); focusManager.clearFocus(); camera = true },
                 plan = fillPlan, planHeldBack = bot.planUnavailable != null) }, accessory = {
             // A bot's own chat: a group's bots each run on their own.
@@ -302,9 +319,10 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
 
 /**
  * The message box, or in its place the camera card ([camera], + → Camera), which grows out of the box's + and shrinks back
- * into it; its photo goes to draft [draftKey].
+ * into it, also with Back; its photo goes to draft [draftKey].
  */
 @Composable private fun BoxOrCamera(camera: Boolean, store: AppStore, draftKey: String, close: () -> Unit, box: @Composable () -> Unit) {
+    BackHandler(camera, close)
     val corner = TransformOrigin(0f, 1f)
     AnimatedContent(camera, transitionSpec = {
         if (targetState) (fadeIn(Motion.fade()) + scaleIn(Motion.layout(), 0.6f, corner)) togetherWith fadeOut(Motion.fade())
@@ -401,16 +419,19 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
 @Composable private fun ColumnScope.CommandListSlot(commands: List<SlashCommand>, state: AppState, pick: (SlashCommand) -> Unit) =
     AnimatedVisibility(commands.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-        CommandList(commands, { backendName(state, it) }, { agentRegistry(state, it) }, pick, Modifier.padding(horizontal = Space.s16))
+        CommandList(commands, backendNamer(state), { agentRegistry(state, it) }, pick, Modifier.padding(horizontal = Space.s16))
     }
 
 /**
  * A composer's two layers, as on the desktop: its text on top, and under it [leading] (the +), [accessory] (what the bot
  * runs on, the microphone) and the one [trailing] button, which runs [act]. [field]: what the text takes besides typing
  * (focus, pasted files). [marks]: the command words of a text to draw as capsules ([CommandCapsules]), their logos by [agentRegistry].
+ * [fold]: over an artifact's page, folds the box away, by a button beside the text. [calls]: a chat's box, whose button is
+ * the call button at times.
  */
-@Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: Trailing, canSend: Boolean, enabled: Boolean = true,
-    marks: (String) -> List<CommandMark> = { emptyList() }, agentRegistry: (String) -> String = { it }, field: Modifier = Modifier, leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
+@Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: Trailing, canSend: Boolean, enabled: Boolean = true, calls: Boolean = false,
+    marks: (String) -> List<CommandMark> = { emptyList() }, agentRegistry: (String) -> String = { it }, field: Modifier = Modifier, fold: (() -> Unit)? = null,
+    leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
     Column(Modifier.padding(Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         // A hardware keyboard's Enter is a new line; Ctrl/Meta+Enter (⌘↩ on iOS) sends, and never stops or calls.
         val sendKey = Modifier.onPreviewKeyEvent { e ->
@@ -419,23 +440,32 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
             ctrlEnter
         }
         val capsuleLayer = remember(text) { CommandCapsules(text) }
-        BasicTextField(state = text, enabled = enabled, modifier = Modifier.fillMaxWidth().padding(start = Space.s10, end = Space.s10, top = Space.s8).then(field).then(sendKey),
-            textStyle = Type.body.copy(color = Palette.text), cursorBrush = SolidColor(Palette.accent),
-            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
-            outputTransformation = capsuleLayer.look(marks),
-            decorator = { input -> Box(capsuleLayer.drawn(marks, Palette.field)) {
-                if (text.text.isEmpty()) Text(placeholder, style = Type.body, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                input()
-                with(capsuleLayer) { Icons(marks, agentRegistry) }
-            } })
+        Row {
+            BasicTextField(state = text, enabled = enabled, modifier = Modifier.weight(1f).padding(start = Space.s10, end = Space.s10, top = Space.s8).then(field).then(sendKey),
+                textStyle = Type.body.copy(color = Palette.text), cursorBrush = SolidColor(Palette.accent),
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
+                outputTransformation = capsuleLayer.look(marks),
+                decorator = { input -> Box(capsuleLayer.drawn(marks, Palette.field)) {
+                    // Over an artifact's page the quietest ink doesn't read.
+                    if (text.text.isEmpty()) Text(placeholder, style = Type.body, color = if (fold == null) Palette.tertiary else Palette.secondary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    input()
+                    with(capsuleLayer) { Icons(marks, agentRegistry) }
+                } })
+            fold?.let { IconButton("Collapse", "chevron.down", action = it) }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             leading()
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s8, Alignment.End), content = accessory)
-            TrailingButton(trailing, canSend, Modifier, act)
+            // Whichever shows, the call button's room is kept, so what lies beside it never moves under a finger.
+            TrailingButton(trailing, canSend, if (calls) Modifier.width(CALL_WIDTH).wrapContentWidth(Alignment.End) else Modifier, act)
         }
     }
 }
+
+/** How wide the call button is; the others are circles. */
+private val CALL_WIDTH = 46.dp
 
 /** One button that morphs between call, send, stop and interrupt: its symbol swaps, its fill crossfades and the capsule narrows. */
 @Composable private fun TrailingButton(state: Trailing, canSend: Boolean, modifier: Modifier, action: () -> Unit) {
@@ -450,11 +480,12 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
         state == Trailing.Send && !canSend -> Palette.tertiary
         else -> Palette.onAccent
     }, Motion.morph(), label = "Ink")
-    val width by animateDpAsState(if (state == Trailing.Call) 46.dp else 34.dp, Motion.morph(), label = "Width")
+    val width by animateDpAsState(if (state == Trailing.Call) CALL_WIDTH else 34.dp, Motion.morph(), label = "Width")
     val (source, pressed) = rememberPress()
+    val label = tr(when (state) { Trailing.Interrupt -> "Interrupt"; Trailing.Stop -> "Stop"; Trailing.Call -> "Call"; Trailing.Send -> "Send" })
     Box(modifier.pressScale(pressed).size(width, 34.dp).clip(Capsule()).background(fill)
         .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action)
-        .semantics { contentDescription = when (state) { Trailing.Interrupt -> "Interrupt"; Trailing.Stop -> "Stop"; Trailing.Call -> "Call"; Trailing.Send -> "Send" } },
+        .semantics { contentDescription = label },
         contentAlignment = Alignment.Center) {
         AnimatedContent(state, transitionSpec = { (fadeIn(Motion.morph()) + scaleIn(Motion.morph(), 0.6f)) togetherWith
             (fadeOut(Motion.morph()) + scaleOut(Motion.morph(), 0.6f)) }, label = "Symbol") { shown ->

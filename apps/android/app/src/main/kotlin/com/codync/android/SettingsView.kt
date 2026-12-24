@@ -121,7 +121,7 @@ internal const val PLAY_LISTING = "https://play.google.com/store/apps/details?id
     }
     val allowed = rememberOnResume { notificationsAllowed(context) } || asked && notificationsAllowed(context)
     CardSection("Notifications", "Get a result summary, a request for input, or a failure notice. Notification previews follow your Android settings.") {
-        if (!BuildConfig.PUSH_CONFIGURED) row { Text("Push isn't set up in this build. Bots and chats still update while Codync is open.", style = Type.subheadline, color = Palette.secondary) }
+        if (!BuildConfig.PUSH_CONFIGURED) row { Text(tr("Push isn't set up in this build. Bots and chats still update while Codync is open."), style = Type.subheadline, color = Palette.secondary) }
         row {
             ValueRow("Notifications", if (allowed) "On" else if (asked) "Off in Settings" else "Turn on", Modifier.plainButton {
                 if (!allowed && !asked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) request.launch(Manifest.permission.POST_NOTIFICATIONS)

@@ -1,8 +1,20 @@
+---
+description: "Read before you change a message box, on any client: its row of buttons, keys, drafts, attachments or queued messages."
+---
+
 # Composer behavior and regression checks
 
 The Electron composer keeps the draft behavior previously fixed in `080b602`
 (per-conversation drafts) and `f0abd80` (Shift-Return). Drafts also survive restarting
 the client.
+
+## Contents
+
+- [Text and keyboard](#text-and-keyboard)
+- [Attachments](#attachments)
+- [Queued messages](#queued-messages)
+- [Draft lifetime](#draft-lifetime)
+- [Verification](#verification)
 
 ## Text and keyboard
 
@@ -16,9 +28,20 @@ the client.
   ([commands](../features/marketplace.md#commands)) that copies as its `/<name>`. Drawing a
   capsule replaces the element's children, which the browser's undo can't follow, so the
   field keeps its own undo and redo (`composer-history.ts`: ⌘Z / Ctrl+Z, ⇧⌘Z,
-  Ctrl+Shift+Z / Ctrl+Y and the Edit menu; letters typed in a row are one step).
+  Ctrl+Shift+Z / Ctrl+Y and the Edit menu; letters typed in a row are one step). Its
+  right-click menu, with the spelling suggestions, is the one of
+  [every desktop text field](../design/ui-conventions.md#text-fields-right-click-menu-desktop).
 - The call, send, stop and interrupt actions share one button. Its symbol and
   colors transition without replacing the button or losing keyboard focus.
+  On the phones Call is wider than the others, so a chat's box, a group's too, keeps
+  Call's room whichever shows: the microphone and its engine menu stay where they are
+  when a reply ends, and a tap meant for them never starts a call. That menu takes a tap
+  up to the end of the capsule it shares with the microphone. The boxes that never call
+  (a thread's, a new thread's, an artifact's) keep no such room, and the desktop's four
+  are one size.
+- Over an open artifact it is the same composer with a draft of its own, and it folds
+  into a button: Collapse, a sent message, Escape on the desktop and Back on Android fold it
+  ([the artifact viewer](../features/artifacts/viewer.md#message-button-and-box)).
 - Attachment rows, mention suggestions and the conversation inspector animate
   both opening and closing. Rapid toggles cancel pending reveal callbacks.
   Reduced Motion removes these transitions.
@@ -163,6 +186,11 @@ and removing a capsule, undo, Shift-Return, sending and `/plan`'s capsule in the
 On the iPhone, `ComposerCapsuleTests.swift` puts the real box in a window and presses Backspace twice after `/new `:
 the first takes the space, the second the whole command, out of the box and its saved draft. On both phones the
 `command-chip` Maestro flow picks a skill, erases it, picks it again and sends it with words after it.
+
+`ComposerRowTests.swift` on the iPhone and `ComposerRowTest.kt` on Android (instrumented) lay out the real box and change
+its button from Stop to Call, Send and back: the microphone and its engine menu must not move, and an artifact's box must
+keep no room for Call. Android's also taps the capsule's end, over a layer that takes taps as the chat behind the box
+does, and the menu must open.
 
 For a host-free visual check using the actual Electron renderer components:
 

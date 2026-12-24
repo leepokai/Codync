@@ -6,6 +6,7 @@ import type { DeviceLevel } from './alerts'
 import type { AlertAnalyticsKind } from './alerts'
 import type { AccessPage } from './computer-access'
 import type { PlanUnavailableReason } from './plans'
+import type { SpeechEngine, SpeechFailure } from './speech'
 import type { AppUpdateError, AppUpdateStage } from './update-failure'
 
 /** Screens, sheets and tabs, named the same on every client. */
@@ -47,6 +48,11 @@ export type ImageAction = 'zoom' | 'copy_image' | 'copy_name' | 'download'
 export type ImageFrom = 'viewer' | 'menu'
 /** Why a picture copy or download failed: its bytes weren't there, couldn't be converted, the clipboard refused them, or the transfer broke. */
 export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
+/** What opened the message box over an artifact (its button, a draft left in it, the voice input shortcut) or folded it
+ * away (the box's own button, Escape, a message sent). */
+export type ArtifactBoxToggle = 'button' | 'draft' | 'voice_key' | 'escape' | 'sent'
+/** A row of a text field's right-click menu: a spelling suggestion, Add to dictionary, or an editing command. */
+export type TextMenuAction = 'suggestion' | 'learn' | 'cut' | 'copy' | 'paste' | 'select_all'
 /** Why an SSH computer isn't connected: it doesn't answer, a computer that had codync-host no longer runs it, or it never had it. */
 export type SSHProblem = 'unreachable' | 'host_missing' | 'not_installed'
 /** Why a sign-in names no post-quantum key exchange: this computer's ssh has none, or didn't say which it has. */
@@ -78,6 +84,8 @@ export interface SignInEnd {
 export type VoiceCallEngine = 'on_device' | 'openai' | 'gemini' | 'cloud'
 /** The first phase of a call's engine that lasted too long. */
 export type VoiceStuck = 'none' | 'connecting' | 'reconnecting' | 'speaking'
+/** What on-device speech was for. */
+export type SpeechUse = 'dictation' | 'call'
 /** Why a call's engine gave up. */
 export type VoiceFailure = 'none' | 'microphone' | 'connection' | 'provider'
 
@@ -165,6 +173,13 @@ export type AnalyticsEvent =
   /** Dictation with a provider: the open microphone's first sound came late (`SOUND_LATE_MS`). `pill_shown`: the pill already
    * ran, so what was said meanwhile was lost (before 2.64.0 always); false, the pill waited for the sound. */
   | { event: 'dictation_sound_late'; delay_ms: number; pill_shown: boolean }
+  /** On-device speech ended, or couldn't start (macOS); `engine` is left out when it didn't get that far. `last_words_missing`: the
+   * recognizer never gave the last words of something said in it. */
+  | { event: 'on_device_speech'; use: SpeechUse; engine?: SpeechEngine; last_words_missing?: true; outcome: 'done' }
+  | { event: 'on_device_speech'; use: SpeechUse; engine?: SpeechEngine; last_words_missing?: true; outcome: 'failed'; error: SpeechFailure }
+  /** A language's speech model was downloaded, for the first dictation or call in that language (macOS); `cancelled`: nobody waited for it. */
+  | { event: 'speech_model_download'; engine: SpeechEngine; outcome: 'installed' | 'cancelled'; seconds: number }
+  | { event: 'speech_model_download'; engine: SpeechEngine; outcome: 'failed'; error: SpeechFailure; seconds: number }
   | { event: 'window_recovery'; outcome: WindowRecoveryOutcome }
   /** The chat window sat at its minimum with its page below the floor (the composer cut off, #476, #1268): its minimum was
    * measured again. Once per run. */
@@ -199,6 +214,14 @@ export type AnalyticsEvent =
   | { event: 'island_composition_reset' }
   /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
   | { event: 'message_copied'; part: 'selection' | 'whole' }
+  /** A row of a text field's right-click menu was picked: which, never the text. `failed`: the field was gone, or the
+   * dictionary refused the word. */
+  | { event: 'text_menu_used'; action: TextMenuAction; outcome: 'done' | 'failed' }
+  /** Linux: the spelling dictionary's download failed (its first failure), or worked on a later try. */
+  | { event: 'spelling_dictionary_download'; outcome: 'failed' | 'recovered' }
+  /** The message box over an artifact opened out of its button, or folded back into it: what did that, and whether it held
+   * an unsent message then, never its words. */
+  | { event: 'artifact_box_toggled'; open: boolean; by: ArtifactBoxToggle; draft: boolean }
   | { event: 'panel_split'; on: boolean }
   /** A plan thread's plan shown in its panel tab: the version shown. */
   | { event: 'plan_viewed'; version: number }

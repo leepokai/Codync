@@ -35,6 +35,7 @@ rules (which control, which menu) are in [UI conventions](ui-conventions.md).
 | Needs you | `warning` / `attention` (amber): the status mark only, never a fill or a whole line. The words Find matched are the one amber ground (`find-match`) |
 | Error, destructive | `danger` (red): error text only. `danger-fill` is the ground of a destructive confirm button and, on the phones, of what ends a call or a turn at once: one red in both themes, on which white words read. `danger-tint` lies behind an error in the conversation, nowhere else |
 | What must not follow the theme | `white`, `black`, `shade`: paper under a QR code or a web page, a knob, a screen and what lies on a picture |
+| Glass over a page with colors of its own | `glass`: [glass over a page](visual-language/glass-over-a-page.md) |
 | Identity | the bot's own color, on its avatar only; an agent's brand colors, on its logo only ([agent logos](#agent-logos)) |
 
 No green or blue in UI chrome (diff `added`/`removed` and a pull request's state glyph, `--pr-*`, excepted), no gradients (an agent's own logo excepted), no status dots beside every row, no
@@ -114,7 +115,8 @@ Every padding, margin and gap is a step of one scale. A step is named by its val
   about 48 pt past it, never a linear ramp or a short fade, which read as a hard band (desktop: `.scroll-edge` /
   `.scroll-edges` in `components/controls.css`, placed by the shared page frame,
   [pages](../guides/desktop-styles.md#pages); Android: `ScrollEdge` in the
-  `design` module; iOS: the system's soft scroll edge, and the model picker's `ScrollEdges`).
+  `design` module; iOS: the system's soft scroll edge, and the model picker's `ScrollEdges`). Over an artifact's page the
+  phones put more of the ground there: [the header](visual-language/glass-over-a-page.md#the-header).
 
 ## Shape
 
@@ -140,7 +142,7 @@ One scale of corners, the same on every client (the phones' `Radius.s`):
 On the desktop, the iPhone and Android a padding, margin or gap, a corner radius, a type size and a color outside the
 tokens above fail the lint, whose message names the token to use: Stylelint and ESLint on the desktop ([the
 lint](../guides/desktop-styles.md#the-lint)), `tools/phone-design-values.mjs` for the phones, which `tools/repo-lint.mjs`
-runs on every pull request ([lint rules](../guides/clean-code.md#lint-rules)). Each has a `--fix` that writes a number a
+runs on every pull request ([lint rules](../guides/clean-code/lint-rules.md)). Each has a `--fix` that writes a number a
 token holds as that token. This page and every client's tokens are compared too: a step that is in one and not in
 another fails.
 
@@ -158,12 +160,18 @@ two cards next to each other read as one family:
 
 1. **Question**: `headline`, what is asked, in words a person uses.
 2. **Context line**: `caption` `tertiary`, where and from what (a computer, a folder, a background task); its one
-   action (**Details**, **Show more**) sits at the end of this line, `caption` medium `secondary` with a chevron.
-3. **Quoted material**, when there is any: the request, the command, the option's preview, in a well.
+   action (**Show more**) sits at the end of this line, `caption` medium `secondary` with a chevron.
+3. **Quoted material**, when there is any: the request, the command, the option's preview, in a well ([an approval's](../features/chat-messages/approval-cards.md) is never cut).
 4. **Answers**: one row per answer, 36 px tall, a 22 px badge (`field` fill, its number or key in `secondary`
    semibold) and the label in `body` `text`; the row fills with `field` on hover or press. No filled buttons, no red,
    the first answer the safe one. The terminal draws the same rows with its own keys.
 5. **Settled**: the card folds to one line, `radius-l`: the question's subject and how it ended, in `secondary`.
+
+A card that asks (a choice, an approval, another computer's request) is as wide as the chat leaves the agent's side, up
+to 560 at the default text size and growing with the text, so a question of a few sentences reads whole where there is
+room ([how much of it shows](../features/chat-messages.md#choice-cards)): `.permission-card` on the desktop, `askingCard`
+on the iPhone and Android, where only a tablet or an open foldable reaches that width. The terminal draws these cards
+across the whole chat. A sign-in's card stays a small form, up to 400.
 
 ## Controls
 
@@ -180,7 +188,7 @@ two cards next to each other read as one family:
   listening in amber (`warning`). The thread lists' notification dots stay dots ([notification dots](notification-dots.md)). Lint checks it on the desktop
   (system and hand-made indicators), the iPhone (system indicators and a turning `repeatForever`) and Android (system
   indicators); a hand-made Compose animation, the terminal and the site go unchecked
-  ([lint rules](../guides/clean-code.md#lint-rules)). The terminal can't draw the orb and keeps its braille spinner. One exception: the
+  ([lint rules](../guides/clean-code/lint-rules.md)). The terminal can't draw the orb and keeps its braille spinner. One exception: the
   iPhone's native `List` screens (bot list, Usage, Manage computers, the model panel) keep the system `.refreshable`
   control, which can't take a custom view; the chat's own pull-to-refresh shows `Spinner`.
 

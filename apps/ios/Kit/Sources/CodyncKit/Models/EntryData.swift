@@ -47,6 +47,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var tool: ToolLabel?
     /// tool and permission: the call's arguments, secrets hidden and long values cut by the host.
     public var input: JSONValue?
+    /// permission: the whole arguments, without what the card's command and changes already say (host 2.65.0+).
+    public var arguments: JSONValue?
     /// tool: whether it's the bot's own bookkeeping (composing its message, keeping its memory), left out of the
     /// working steps; `nil` from a host older than 2.25.0.
     public var bookkeeping: Bool?
@@ -241,7 +243,7 @@ public struct ToolLabel: Codable, Hashable, Sendable {
 public extension EntryData {
     /// The call's arguments as name and value rows, by name; nil when it kept none.
     var toolParams: [(name: String, value: String)]? {
-        guard case let .object(map)? = input, !map.isEmpty else { return nil }
+        guard case let .object(map)? = arguments ?? input, !map.isEmpty else { return nil }
         return map.keys.sorted().map { ($0, map[$0]?.text ?? "") }
     }
 

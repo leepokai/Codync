@@ -10,7 +10,7 @@ where outside words start and end, which the older bracket notes (`[Codync: …]
 
 The rule is checked: `tools/repo-lint.mjs`'s `prompt-format` check fails an old bracket header or quote mark, or a
 Codync tag written by hand, anywhere in the host, its crates or the fake agents in `host/tests/fixtures/` outside
-`host/src/prompt/` ([lint rules](../guides/clean-code.md#lint-rules)).
+`host/src/prompt/` ([lint rules](../guides/clean-code/lint-rules.md)).
 
 ## Writing prompt text
 
@@ -102,7 +102,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 The `codync_note` kinds are `NoteKind` in `host/src/prompt/note.rs`: `each_turn`, `event_box`, `skill`, `artifact`, `voice_call`, `login`,
 `connection`, `task_rules`, `cut_in`, `report_due`, `picked_up`, `in_thread`, `worktree`, `remote_folder` (where a
 thread works on another computer), `task_reports`,
-`bot_replies`, `network`, `overlap`, `restart`.
+`bot_replies`, `network`, `overlap`, `restart`, `new_chat`.
 
 Names the harnesses read themselves are never used, and `host/src/prompt/tests.rs` checks the list against them:
 Claude Code's `system-reminder`, `task-notification`, `command-name`, `command-message`, `local-command-stdout`,
@@ -128,8 +128,9 @@ frames its own text in one place:
 
 A session's prefix (the agent's tools, then its system prompt, then its history) is never rewritten while it lasts,
 so every turn reads it from the prompt cache. What changes is said after it, as a message. The one exception is the
-[rebase](../plans/cold-rebase.md#the-rebase) of a bot's own chat, Codync's every compaction: the history is folded into
-a summary anyway, so the session starts over from fresh instructions and tools. A thread or group chat never has one.
+[rebase](../plans/cold-rebase.md#the-rebase) of a bot's own chat, Codync's every compaction but one
+[beside running work](../features/context-and-memory/compact-beside-work.md): the history is folded into a summary
+anyway, so the session starts over from fresh instructions and tools. A thread or group chat never has one.
 
 - **Frozen instructions**: a session's instructions are rendered once (`context::resolve`) and kept for its life, the
   agent's own compactions included, until a rebase; what changed later reaches it as an update block (`agent_profile_update`, a `warm_patch`, a
@@ -161,9 +162,9 @@ a summary anyway, so the session starts over from fresh instructions and tools. 
   listings of its own bot's servers (`mcp::listed::listing`). A tool list over several pages (`nextCursor`) is kept
   whole. A server the chat hasn't listed yet and a project's HTTP server (the agent reaches it directly, so no relay
   records it) answer with no tools there.
-- **Exceptions, which start a new session** (`analytics::SessionStart`, the `session_started` event): a thread on
-  another agent, model or login than its chat (`other_agent`); an agent that can't fork, or a session on a fallback
-  agent (`unsupported`); a chat with no session yet (`no_source`); a fork the agent refused (`failed`). A workflow's step always starts new, to keep its context clean and its own. The chat's
+- **Exceptions, which start a new session** (`analytics::SessionStart`, the `session_started` event) and are told their
+  home's chat ahead of their first message: [when, and what they hear](../features/agent-fallback/session-that-cant-fork.md).
+  A workflow's step always starts new, to keep its context clean and its own. The chat's
   own rollover (a [handoff](../features/agent-fallback.md)) starts a new session too, its handoff in the first
   message.
 

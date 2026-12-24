@@ -98,6 +98,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// The bot details sheet showed nothing: its scroll sat past the end of the page on screen (a short page picked
     /// while a long one was scrolled far down).
     case detailsPageOutOfView
+    /// An assistive technology scrolled a chat away from its newest message, and the chat still followed it: its
+    /// next layout takes it back down.
+    case chatScrollUndone
     case linkOpened(Link)
     /// No app opened a link the user tapped (iOS answered false).
     case linkOpenFailed(Link)
@@ -133,6 +136,13 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Dictation's microphone took this long (ms) to deliver its first sound while the pill already ran: what was said
     /// meanwhile was lost.
     case dictationSoundLate(Int)
+    /// On-device speech ended, or couldn't start: in what, which of Apple's recognizers heard it (nil: it didn't get that
+    /// far) and what went wrong (nil: nothing), both as CodyncSpeech names them; and whether the recognizer never gave the
+    /// last words of something said in it.
+    case onDeviceSpeech(SpeechUse, engine: String?, failure: String?, lastWordsMissing: Bool = false)
+    /// A language's speech model was downloaded, for the first dictation or call in that language: how it ended, after
+    /// how many seconds.
+    case speechModelDownload(engine: String, SpeechDownload, seconds: Int)
     /// A shared PDF or text file shown in the app, or why it couldn't be (`nil`: it opened); never which file.
     case filePreviewOpened(SharedFile.Preview, PreviewFailure?)
     /// Find in a conversation opened.
@@ -174,6 +184,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Files pasted into a message box, from its field's own Paste or its + menu: how many attached, or that none
     /// could be read; never names or content.
     case composerFilesPasted(PasteFrom, files: Int, failure: PasteFailure? = nil)
+    /// The message box over an artifact opened out of its button, or folded back into it: what did that, and whether it
+    /// held an unsent message then, never its words.
+    case artifactBoxToggled(open: Bool, by: ArtifactBoxToggle, draft: Bool)
     /// The message box's camera card opened (+ → Camera).
     case composerCameraOpened
     /// The camera card closed: a photo attached, cancelled, or why it took none (access off, no camera, a failure's
@@ -295,6 +308,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Which step of a Connect failed.
     public enum ConnectFailure: String, Sendable { case install, signIn = "sign_in", verify, other }
     public enum PasteFrom: String, Sendable { case field, menu }
+    /// What opened the message box over an artifact (its button, or a draft left in it) or folded it away (the box's own
+    /// button, or a message sent).
+    public enum ArtifactBoxToggle: String, Sendable { case button, draft, sent }
     public enum PasteFailure: String, Sendable { case unreadable, tooLarge = "too_large" }
     public enum DevServerUse: String, Sendable { case open, copy }
     public enum VoiceNoteFailure: String, Sendable { case load, playback }
@@ -329,6 +345,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
     public enum VoiceStuck: String, Sendable { case none, connecting, reconnecting, speaking }
     public enum VoiceFailure: String, Sendable { case none, microphone, connection, provider }
+    public enum SpeechUse: String, Sendable { case dictation, call }
+    public enum SpeechDownload: Equatable, Sendable { case installed, cancelled, failed(String) }
     public enum Screen: String, Sendable {
         case bots, state, chat, botDetails = "bot_details", botComputer = "bot_computer", memory, routines, marketplace
         case settings, computers, usage, account, pairing, voiceSettings = "voice_settings", remoteScreen = "remote_screen"
@@ -536,6 +554,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .chatScrollStuttered: "chat_scroll_stuttered"
         case .openChatBotDeleted: "open_chat_bot_deleted"
         case .detailsPageOutOfView: "details_page_out_of_view"
+        case .chatScrollUndone: "chat_scroll_undone"
         case .linkOpened: "link_opened"
         case .linkOpenFailed: "link_open_failed"
         case .voiceCallStarted: "voice_call_started"
@@ -554,6 +573,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .devServerAction: "dev_server_action"
         case .voiceNotePlayed: "voice_note_played"
         case .dictationSoundLate: "dictation_sound_late"
+        case .onDeviceSpeech: "on_device_speech"
+        case .speechModelDownload: "speech_model_download"
         case .filePreviewOpened: "file_preview_opened"
         case .conversationFindOpened: "conversation_find_opened"
         case .conversationFindSearched: "conversation_find_searched"
@@ -572,6 +593,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
+        case .artifactBoxToggled: "artifact_box_toggled"
         case .composerCameraOpened: "composer_camera_opened"
         case .composerCameraClosed: "composer_camera_closed"
         case .draftFilesRestoreFailed: "draft_files_restore_failed"
@@ -594,7 +616,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return p
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .settingsUndoPreserved, .conversationFindOpened, .openChatBotDeleted,
-             .detailsPageOutOfView, .composerCameraOpened: return [:]
+             .detailsPageOutOfView, .chatScrollUndone, .composerCameraOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
         case let .conversationOpened(found, concluded): return ["found": .bool(found), "concluded": .bool(concluded)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
@@ -676,6 +698,20 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .reviewLinkOpened: return ["source": .string("settings")]
         case let .devServerAction(use): return ["action": .string(use.rawValue)]
         case let .dictationSoundLate(delay): return ["delay_ms": .int(delay), "pill_shown": .bool(true)]
+        case let .onDeviceSpeech(use, engine, failure, lastWordsMissing):
+            var p: [String: Analytics.Value] = ["use": .string(use.rawValue), "outcome": .string(failure == nil ? "done" : "failed")]
+            p["engine"] = engine.map(Analytics.Value.string)
+            p["error"] = failure.map(Analytics.Value.string)
+            if lastWordsMissing { p["last_words_missing"] = .bool(true) }
+            return p
+        case let .speechModelDownload(engine, outcome, seconds):
+            var p: [String: Analytics.Value] = ["engine": .string(engine), "seconds": .int(seconds)]
+            switch outcome {
+            case .installed: p["outcome"] = .string("installed")
+            case .cancelled: p["outcome"] = .string("cancelled")
+            case let .failed(error): p["outcome"] = .string("failed"); p["error"] = .string(error)
+            }
+            return p
         case let .voiceNotePlayed(failure):
             guard let failure else { return ["outcome": .string("played")] }
             return ["outcome": .string("failed"), "error": .string(failure.rawValue)]
@@ -691,6 +727,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
                                                 "outcome": .string(failure == nil ? "attached" : "failed")]
             p["error"] = failure.map { .string($0.rawValue) }
             return p
+        case let .artifactBoxToggled(open, by, draft):
+            return ["open": .bool(open), "by": .string(by.rawValue), "draft": .bool(draft)]
         case let .composerCameraClosed(outcome, lens):
             var p: [String: Analytics.Value] = ["outcome": .string(outcome.name), "lens": .string(lens.rawValue)]
             p["error"] = outcome.failure.map { .string($0.rawValue) }

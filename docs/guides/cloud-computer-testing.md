@@ -1,3 +1,7 @@
+---
+description: Read before you test Codync Cloud, in a worktree or on the persistent dev environment.
+---
+
 # Testing cloud computers (Codync Cloud)
 
 Codync Cloud runs a computer for a signed-in user on their own provider account, with the key they give it (Boat or
@@ -11,6 +15,11 @@ project ([Dev app isolation](dev-app.md)):
 | **Dev** (persistent) | the remote side as it is on `dev`, always on | `dev-api.codync.dev` | real dev accounts (Codync Dev) | Codync Dev on a physical iPhone, Android and the shared desktop Codync Dev | Boat, named `codync-dev-…`, kept |
 
 Production uses neither: its sealing keys, machines and accounts are separate.
+
+## Contents
+
+- [Worktree: isolated end-to-end runs](#worktree-isolated-end-to-end-runs)
+- [Dev: the persistent remote environment](#dev-the-persistent-remote-environment)
 
 ## Worktree: isolated end-to-end runs
 
@@ -167,7 +176,7 @@ Setup (once, then kept up with `dev`):
    CODYNC_ANALYTICS_ENV=dev"` (hosts are built for the production cloud and would report as `main`), and
    `HOST_RELEASES_URL = "https://dev-releases.codync.dev"`.
 4. Deploy with `npm run deploy:dev` from `dev`.
-5. Its machines install and update from the [dev release channel](development.md#dev-release-channel), which CI
+5. Its machines install and update from the [dev release channel](development/releases.md#dev-release-channel), which CI
    fills from every `dev` push that changes the host: Dev runs what `dev` has, before it is released. A computer
    already running gets a host change once `dev`'s version is bumped past its own (before it sleeps, or *Update*).
 6. Create one cloud computer for the owner's dev account and keep it; check it from the iPhone over days.

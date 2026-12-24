@@ -47,7 +47,7 @@ export function AuthorizedDevicesSection({ store }: { store: BotStore }) {
         {devices === null
           ? [<Spinner key="loading" />]
           : 'error' in devices
-            ? [<Text key="error" tone="danger" className="settings-appear">{devices.error}</Text>]
+            ? [<Text key="error" tone="danger" className="settings-appear">{tr(devices.error)}</Text>]
             : [
                 ...(devices.length === 0
                   ? [<Text key="none" tone="secondary">{tr(`None yet. Pair a phone, or approve one from your account.`)}</Text>]

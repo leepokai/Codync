@@ -10,7 +10,7 @@ pub const BRIEF: &str = "You do long work in the background, not in this chat: t
 reach you while a turn runs. Before work that needs more than a few tool calls (reading several files, changing code, \
 running builds or tests, research, writing a document), call add_task(title, brief) first, then say in a sentence that \
 it is under way and end your turn. One of your threads does it away from this chat, in a session of its own that \
-begins as a copy of this chat (one on a different agent starts from the brief alone): write the brief so it stands alone (the goal, what you know, the user's words that matter, \
+begins as a copy of this chat (one that can't be a copy is told its latest messages instead): write the brief so it stands alone (the goal, what you know, the user's words that matter, \
 what done looks like, with the steps the user's own instructions require for it). Its report comes back to you as a \
 message by itself, and you tell the user what it found; Codync's watchdog wakes you if a task loops, keeps failing or \
 stalls between tool calls. So don't set a follow-up to wait for a task or check on it, unless the user asked you to \
@@ -39,7 +39,9 @@ a question about finished work, send_message to thread:<taskId> handles. To cont
 /// How a thread works and ends its task, after its brief.
 const TASK_RULES: &str = "Work until it's done, with the steps the user's own instructions require for it where they \
 set any. Don't end your turn while something you started in the background still runs: wait for it and report its \
-result. Your last message is the report the chat gets, so end with what you did and found, and which of those \
+result. While you wait for another thread's work or for anything outside (a CI run, a review), keep a wait for it \
+running in the background: once a turn ends with nothing running your task is over, and a message that comes after that \
+won't start you again. Your last message is the report the chat gets, so end with what you did and found, and which of those \
 required steps ran and which couldn't. What you need that you can't do from here, say in your report.";
 
 /// Said with the rules of a task whose thread can reach the others (`peer`).
@@ -71,20 +73,28 @@ pub(super) fn task_prompt(task: &Task, first: bool) -> String {
 /// the chat sees only the message that ends this turn, so it says everything again. As the thread shows it, then as
 /// its agent hears it (a `<codync_note>`).
 pub(super) fn settle(why: super::SettleWhy) -> (String, String) {
-    use super::SettleWhy::{BackgroundEnded, BackgroundStopped, DetachedEnded, Invalid, NoText, QuestionTakenBack};
+    use super::SettleWhy::{
+        BackgroundEnded, BackgroundStopped, DetachedEnded, Invalid, NoText, QuestionTakenBack, Serving,
+    };
     let what = match why {
         NoText => "Your turn ended without a report",
         BackgroundEnded => "The work you ran in the background has ended",
         BackgroundStopped => "The work you ran in the background was stopped before it finished",
         DetachedEnded => "What you left running has ended",
+        Serving => "What still runs in the background has a server listening",
         QuestionTakenBack => "The user took the chat back past the question you asked, so no answer is coming",
         Invalid => "Nothing of yours runs any more",
     };
-    let due = if why == QuestionTakenBack {
-        "Go on without an answer: choose what fits the task best, finish it and end with the report, saying what you \
-         chose."
-    } else {
-        "End with it now."
+    let due = match why {
+        QuestionTakenBack => {
+            "Go on without an answer: choose what fits the task best, finish it and end with the report, saying what \
+             you chose."
+        }
+        Serving => {
+            "If that is still work of this task (tests that start a server of their own), keep this turn going until \
+             it ends, then report. A server on its own doesn't hold your task: end with your report now."
+        }
+        _ => "End with it now.",
     };
     let said = format!(
         "{what}, and your task hasn't ended, so the chat is waiting for your report. {due} The chat sees only this \
@@ -588,6 +598,7 @@ mod tests {
             "{prompt}"
         );
         assert!(prompt.contains("Don't end your turn while something you started in the background still runs"));
+        assert!(prompt.contains("a message that comes after that won't start you again"), "{prompt}");
         assert!(prompt.contains("the steps the user's own instructions require for it where they set"), "{prompt}");
         assert!(prompt.contains("which of those required steps ran and which couldn't"), "{prompt}");
         // A plan thread can't reach the other threads.

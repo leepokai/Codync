@@ -1,3 +1,7 @@
+---
+description: Read before you build Auto, which picks the agent for each message. Decided, not built.
+---
+
 # Auto: picking the agent for each message
 
 **Status: decided, not built** (2026-12-14). Nothing is built; this page records the owner's idea, what research
@@ -14,6 +18,17 @@ Sources of truth this builds on: [agent fallbacks](../features/agent-fallback.md
 conversation's chain), [usage limits](../features/usage-limits.md) (windows, usage brakes), [login
 profiles](../features/login-profiles.md), [connector credentials](../features/connector-credentials.md) (the host
 vault), [secrets](../reference/secrets.md), [analytics](../features/analytics.md).
+
+## Contents
+
+- [Decided](#decided)
+- [How a message is routed](#how-a-message-is-routed)
+- [The request](#the-request)
+- [What it reuses](#what-it-reuses)
+- [What it adds](#what-it-adds)
+- [UI](#ui)
+- [Later](#later)
+- [Sources](#sources)
 
 ## Decided
 

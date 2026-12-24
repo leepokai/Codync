@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
 @Composable internal fun ReasoningSlider(option: ModelOption, value: String?, choose: (String?) -> Unit) {
     val last = (option.values.size - 1).coerceAtLeast(1)
     val index = option.restingLevel(value)
+    val title = tr(option.name)
     val name = option.values.getOrNull(index)?.let { tr(it.name) }.orEmpty()
     val haptics = LocalHapticFeedback.current
     val pickCurrent by rememberUpdatedState { stop: Int ->
@@ -56,7 +57,7 @@ import kotlin.math.roundToInt
         if (option.values.size > 1) Canvas(Modifier.fillMaxWidth().height(36.dp)
             .semantics {
                 testTagsAsResourceId = true
-                contentDescription = option.name
+                contentDescription = title
                 stateDescription = name
                 progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..last.toFloat(), (last - 1).coerceAtLeast(0))
                 setProgress { progress ->

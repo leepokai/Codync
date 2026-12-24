@@ -8,7 +8,8 @@
 
 use super::Actor;
 use super::background_work::{background_work, what_holds};
-use crate::analytics::{IdleStop, IdleTimer, RebaseCause, Retired};
+use crate::analytics::{IdleHold, IdleStop, IdleTimer, RebaseCause, Retired};
+use crate::chat::work::SettleWhy;
 use codync_mem::cache_ttl::CacheTtl;
 use serde_json::json;
 use std::collections::HashMap;
@@ -44,7 +45,7 @@ fn fixed_idle() -> Duration {
     test_idle().unwrap_or(IDLE)
 }
 
-fn check_every() -> Duration {
+pub(super) fn check_every() -> Duration {
     test_idle().map_or(CHECK_EVERY, |_| Duration::from_secs(1))
 }
 
@@ -121,19 +122,16 @@ impl Actor {
         idle_stop(!self.cfg.is_thread(), self.adapter().resume_reads_cache(), ttl)
     }
 
-    /// Runs on the actor's tick: at most every [`CHECK_EVERY`], and only while the bot has nothing
-    /// running, queued or waiting on the user. A rebase due goes first (`rebase::check_rebase`).
+    /// Runs on the actor's tick: at most every [`CHECK_EVERY`], and only while the bot has no turn, nothing queued and
+    /// nothing waiting on the user. A rebase due goes first (`rebase::check_rebase`). What the agent still runs keeps it.
     pub(super) async fn release_idle(&mut self) {
         if self.idle_checked.elapsed() < check_every() || !self.at_rest() {
             return;
         }
         self.idle_checked = Instant::now();
         self.tend_idle();
-        // The rebase due while the bot rests goes first (the tick then starts it), its agent kept for it.
-        if self.queue.is_empty() {
-            self.check_rebase(RebaseCause::IdleTick).await;
-        }
-        if !self.queue.is_empty() {
+        // The rebase due while the bot rests goes first (the tick then starts one it queued), its agent kept for it.
+        if self.check_rebase(RebaseCause::IdleTick).await {
             return;
         }
         let Some(conn) = &self.conn else { return };
@@ -145,12 +143,17 @@ impl Actor {
         if release == Release::Nothing {
             return;
         }
-        if background_work(&conn.acp).await {
-            self.report_idle_held().await;
-            return;
+        let detached = background_work(&conn.acp).await;
+        let reported = self.runs_in_background();
+        if detached || reported {
+            self.report_idle_held(detached).await;
         }
-        if release == Release::Agent(Retired::Idle) && self.task_works() && !self.held() {
-            return self.settle_at_idle();
+        let idle = release == Release::Agent(Retired::Idle);
+        if idle && self.task_works() && !self.held() && !self.awaits_background().await {
+            return self.settle_at_idle(reported);
+        }
+        if detached || reported {
+            return;
         }
         match release {
             Release::Agent(reason) => self.retire(reason).await,
@@ -163,21 +166,28 @@ impl Actor {
         }
     }
 
-    async fn report_idle_held(&mut self) {
+    /// `detached`: by processes of its own, else by what it reports running inside its own.
+    async fn report_idle_held(&mut self, detached: bool) {
         let Some(conn) = self.conn.as_mut() else { return };
         if !std::mem::replace(&mut conn.idle_held, true) {
-            let what = what_holds(&conn.acp).await;
+            let what = if detached { what_holds(&conn.acp).await } else { IdleHold::Reported };
             crate::analytics::agent_idle_held(&self.hub, &self.cfg.backend, what);
         }
     }
 
-    /// A thread's agent came to its idle stop while its task still works, with nothing running, waiting or asked for:
-    /// a task with no phase, which no turn's end put in one (`thread_phase_invalid`). Stopping it would leave the task
-    /// working with nothing behind it, so the thread is asked for its report instead, in the same agent and session.
-    fn settle_at_idle(&self) {
-        tracing::warn!(bot = %self.cfg.id, "a thread's task still works at its idle stop, in no phase");
-        crate::analytics::thread_phase_invalid(&self.hub, &self.cfg.backend, "idle");
-        crate::chat::work::settle(&self.hub, &self.cfg, crate::chat::work::SettleWhy::Invalid);
+    /// A thread's agent came to its idle stop while its task still works, though it waits on nothing. Either the agent
+    /// stays for a server (`serves`) that began to listen only after the thread's turn ended, or the task is in no
+    /// phase, which no turn's end put it in (`thread_phase_invalid`): stopping it would leave the task working with
+    /// nothing behind it. The thread is asked for its report, in the same agent and session.
+    fn settle_at_idle(&self, serves: bool) {
+        let why = if serves {
+            SettleWhy::Serving
+        } else {
+            tracing::warn!(bot = %self.cfg.id, "a thread's task still works at its idle stop, in no phase");
+            crate::analytics::thread_phase_invalid(&self.hub, &self.cfg.backend, "idle");
+            SettleWhy::Invalid
+        };
+        crate::chat::work::settle(&self.hub, &self.cfg, why);
     }
 
     /// Whether the thread's task waits on something other than its agent: a turn to go out again (a usage limit's
@@ -226,15 +236,17 @@ impl Actor {
         }
     }
 
-    fn at_rest(&self) -> bool {
+    /// Whether the bot has no turn, nothing queued and nothing waiting on the user, and isn't being compacted; its agent
+    /// may still run work.
+    pub(super) fn at_rest(&self) -> bool {
         self.turn.is_none()
+            && self.in_place.is_none()
             && self.queue.is_empty()
             && self.perms.is_empty()
             && self.asked.is_empty()
             && self.active_group.is_none()
             && self.active_workflow.is_none()
             && self.cancel_deadline.is_none()
-            && !self.runs_in_background()
             && !self.agent_compacts()
     }
 
@@ -284,7 +296,9 @@ impl Actor {
         let idle = (reason == Retired::Idle).then(|| self.idle_stop());
         let waited = idle.map(|stop| stop.after.as_secs() / 60);
         tracing::info!(bot = %self.cfg.id, ?reason, idle_minutes = ?waited, "stopping the agent");
-        crate::analytics::agent_retired(&self.hub, &self.cfg.backend, reason, idle);
+        // A server it left running keeps it (`release_idle`): any that ends with it here is a bug.
+        let servers = if idle.is_some() { self.hub.dev_servers.agent_serving_commands(&self.cfg.id).await } else { 0 };
+        crate::analytics::agent_retired(&self.hub, &self.cfg.backend, reason, idle.map(|stop| (stop, servers)));
         self.kill_agent().await;
     }
 
@@ -407,6 +421,37 @@ mod tests {
         let at = |m| plan(&used, started, true, false, after, started + Duration::from_mins(m));
         assert_eq!(at(14), Release::Nothing);
         assert_eq!(at(15), Release::Agent(Retired::Idle));
+    }
+
+    /// Until 2.65.0 ten idle minutes ended a workflow, or a subagent, that a bot's own chat waited for.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_idle_chats_agent_stays_while_it_runs_work_inside_its_own_process() {
+        use crate::agent::bot::queue::turbo_tests::{hears, rested};
+        use crate::agent::bot::test_support::SID;
+        let mut fixture = Box::pin(rested("idle-works")).await;
+        let actor = &mut fixture.actor;
+        let hours_ago = Instant::now().checked_sub(Duration::from_hours(3)).expect("a time");
+        let idle = |actor: &mut Actor| {
+            actor.idle_checked = hours_ago;
+            let conn = actor.conn.as_mut().expect("the agent runs");
+            conn.loaded.insert(SID.to_owned(), hours_ago);
+            conn.started = hours_ago;
+        };
+        let review = json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "w1", "taskType": "workflow",
+            "name": "review"});
+        hears(actor, review).await;
+        idle(actor);
+        actor.release_idle().await;
+        assert!(actor.conn.is_some(), "stopping it would end the workflow");
+
+        actor.hub.set_runtime(&actor.cfg.id, |r| r.background.clear());
+        idle(actor);
+        actor.release_idle().await;
+        assert!(actor.conn.is_none(), "nothing left to run");
+        let sent = actor.hub.analytics.take_events();
+        let held = sent.iter().find(|e| e["event"] == "agent_idle_held").expect("told");
+        assert_eq!(held["properties"]["what"], "reported");
     }
 
     #[test]

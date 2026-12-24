@@ -103,9 +103,9 @@ struct RoutineEditorView: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: Space.s24) {
             CardSection {
-                TextField("Name", text: $name, prompt: Text(L10n.tr("Name")).foregroundStyle(Palette.tertiary))
+                TextField(L10n.tr("Name"), text: $name, prompt: Text(L10n.tr("Name")).foregroundStyle(Palette.tertiary))
                     .textFieldStyle(.plain).font(.body.weight(.medium)).focused($typing)
-                TextField("Instruction", text: $instruction,
+                TextField(L10n.tr("Instruction"), text: $instruction,
                           prompt: Text(L10n.tr("Describe what this bot should do each time it runs.")).foregroundStyle(Palette.tertiary),
                           axis: .vertical)
                     .textFieldStyle(.plain).lineLimit(3...8).focused($typing)
@@ -243,7 +243,7 @@ struct RoutineEditorView: View {
 
     private var timeRow: some View {
         ValueRow("At") {
-            DatePicker("At", selection: $schedule.timeOfDay, displayedComponents: .hourAndMinute)
+            DatePicker(L10n.tr("At"), selection: $schedule.timeOfDay, displayedComponents: .hourAndMinute)
                 .labelsHidden()
                 .environment(\.timeZone, .gmt)
         }
@@ -258,7 +258,7 @@ struct RoutineEditorView: View {
     /// Cron written directly, with its five fields' order under it.
     private var cronRow: some View {
         VStack(alignment: .leading, spacing: Space.s6) {
-            TextField("Cron", text: $schedule.expression, prompt: Text(verbatim: "0 9 * * 1-5").foregroundStyle(Palette.tertiary))
+            TextField(L10n.tr("Cron"), text: $schedule.expression, prompt: Text(verbatim: "0 9 * * 1-5").foregroundStyle(Palette.tertiary))
                 .textFieldStyle(.plain).font(.body.monospaced()).autocorrectionDisabled().plainTextInput().focused($typing)
             Text(L10n.tr("minute  hour  day  month  weekday")).font(.caption.monospaced()).foregroundStyle(Palette.tertiary)
         }
@@ -282,7 +282,7 @@ struct RoutineEditorView: View {
     @ViewBuilder private var schedulePreview: some View {
         let preview = checkedSchedule == schedule ? preview : nil
         if let previewError {
-            Text(previewError).font(.caption).foregroundStyle(Palette.danger)
+            Text(L10n.tr(previewError)).font(.caption).foregroundStyle(Palette.danger)
                 .fixedSize(horizontal: false, vertical: true)
         } else if let preview {
             VStack(alignment: .leading, spacing: Space.s2) {
@@ -311,10 +311,10 @@ struct RoutineEditorView: View {
                 Button(L10n.tr("Retry loading schedule")) { Task { await loadSchedule() } }.buttonStyle(.plain)
             }
             if schedule.kind != "cron", let previewError {
-                Text(previewError).font(.caption).foregroundStyle(Palette.danger)
+                Text(L10n.tr(previewError)).font(.caption).foregroundStyle(Palette.danger)
             }
             if let error {
-                Label(error, systemImage: "exclamationmark.circle")
+                Label(L10n.tr(error), systemImage: "exclamationmark.circle")
                     .font(.callout).foregroundStyle(Palette.danger).textSelection(.enabled)
             }
             if model.isOffline {

@@ -214,7 +214,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
               backend={backend} model={model} models={models} set={(m) => change({ model: m })} modes={ways} seats={seats}
             />
           </> }} />
-          {failed ? <Text as="div" size="caption" tone="danger" className="thread-start-failed" role="alert">{failed}</Text> : null}
+          {failed ? <Text as="div" size="caption" tone="danger" className="thread-start-failed" role="alert">{tr(failed)}</Text> : null}
         </>}
       >
         <ChatLog

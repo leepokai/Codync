@@ -93,14 +93,14 @@ impl Adapter {
 
     /// `initialize` asking for tasks, a session, and one prompt sent: the session's id and the prompt's request id.
     fn send_prompt(&mut self) -> (Value, u64) {
-        self.send_prompt_asking(&json!({"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}))
+        self.send_prompt_asking(&as_a_thread(), "go")
     }
 
-    /// [`send_prompt`](Self::send_prompt) with an `initialize` whose `_meta` is `asks`.
-    fn send_prompt_asking(&mut self, asks: &Value) -> (Value, u64) {
+    /// [`send_prompt`](Self::send_prompt) of `text`, with an `initialize` whose `_meta` is `asks`.
+    fn send_prompt_asking(&mut self, asks: &Value, text: &str) -> (Value, u64) {
         let session = self.open_session(asks);
         let id =
-            self.send("session/prompt", &json!({"sessionId": session, "prompt": [{"type": "text", "text": "go"}]}));
+            self.send("session/prompt", &json!({"sessionId": session, "prompt": [{"type": "text", "text": text}]}));
         (session, id)
     }
 
@@ -127,6 +127,15 @@ impl Drop for Adapter {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// What the host's `initialize` asks for a thread's agent, and for a bot's own chat's.
+fn as_a_thread() -> Value {
+    json!({"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}})
+}
+
+fn as_a_chat() -> Value {
+    json!({"codync": {"ownTurns": true}})
 }
 
 const UNHEARD: &str = "crates/agent/src/native/fixtures/claude-2.1.337-background-unheard.jsonl";
@@ -182,23 +191,133 @@ fn background_work_that_ends_unheard_holds_the_turn_for_claudes_own_turn() {
     assert_eq!(spawned, 0, "the turn that begins is the one announced");
 }
 
-/// #1329: a bot's own chat asks only for the turns Claude begins by itself: the prompt ends with its own turn, the next
-/// one is announced as it begins, and nothing is said of the background work.
+/// #1329: a bot's own chat asks for the turns Claude begins by itself apart from its prompts': the prompt ends with its
+/// own turn, and the next one is announced as it begins. It hears of the background work too, but not of the command
+/// that ran in the foreground.
 #[test]
-fn a_chat_hears_of_claudes_own_turns_and_not_of_its_background_work() {
+fn a_chat_hears_of_claudes_background_work_and_of_each_turn_of_its_own_apart() {
     if common::python_missing() {
         return;
     }
     let mut adapter = Adapter::start(&capture(UNHEARD), &[]);
-    let (_, id) = adapter.send_prompt_asking(&json!({"codync": {"ownTurns": true}}));
+    let (_, id) = adapter.send_prompt_asking(&as_a_chat(), "go");
     let turn = adapter.read_until(Duration::from_secs(10), |l| l["id"] == id);
     assert_eq!(said(&turn), "STARTED, will notify");
-    assert_eq!(task_updates(&turn), []);
+    let kinds = |lines: &[Value]| task_updates(lines).into_iter().map(|(_, u)| u).collect::<Vec<_>>();
+    assert_eq!(kinds(&turn), ["async_task_spawned:shell", "async_task_state_update:completed"]);
     let own = adapter.read_until(Duration::from_secs(10), |l| l["params"]["update"]["state"] == "completed");
     assert_eq!(said(&own), "REPORT after notification");
-    let updates = task_updates(&own);
-    let kinds: Vec<&str> = updates.iter().map(|(_, u)| u.as_str()).collect();
-    assert_eq!(kinds, ["async_task_spawned:turn", "async_task_state_update:completed"]);
+    assert_eq!(kinds(&own), ["async_task_spawned:turn", "async_task_state_update:completed"]);
+}
+
+/// The lines of a `/compact` sent as `asks`, on Claude Code replaying `fixture`, up to the prompt's answer and then up
+/// to the end of the turn Claude began by itself.
+fn compact(asks: &Value, fixture: &str) -> (Vec<Value>, Vec<Value>) {
+    let fixture = capture(&format!("crates/agent/src/native/fixtures/claude-2.1.354-compact-{fixture}.jsonl"));
+    let mut adapter = Adapter::start(&fixture, &[]);
+    let (_, id) = adapter.send_prompt_asking(asks, "/compact Keep the running jobs");
+    let answered = adapter.read_until(Duration::from_secs(10), |l| l["id"] == id);
+    let over = |l: &Value| {
+        let update = &l["params"]["update"];
+        update["asyncTaskId"] == "claude-turn-1" && update["state"] == "completed"
+    };
+    let after = if answered.iter().any(over) { Vec::new() } else { adapter.read_until(Duration::from_secs(10), over) };
+    (answered, after)
+}
+
+/// Where the compaction and the turn Claude began by itself stand in `lines`, in order.
+fn course(lines: &[Value]) -> Vec<String> {
+    let updates = lines.iter().map(|l| &l["params"]["update"]);
+    updates
+        .filter_map(|u| match u["sessionUpdate"].as_str()? {
+            "compaction_update" => Some(format!("compaction {}", u["status"].as_str()?)),
+            "async_task_spawned" => Some(format!("{} began", u["taskType"].as_str()?)),
+            "async_task_state_update" if u["asyncTaskId"] == "claude-turn-1" => Some("turn ended".to_owned()),
+            "async_task_state_update" => Some("shell ended".to_owned()),
+            "agent_message_chunk" => u["content"]["text"].as_str().map(str::to_owned),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A background job that ends while Claude Code 2.1.354 compacts waits for the compaction: Claude begins its turn about
+/// it once the `/compact` is answered (a thread hears of that turn just before, as at any turn's end).
+#[test]
+fn a_job_that_ends_during_a_compaction_is_answered_after_it() {
+    if common::python_missing() {
+        return;
+    }
+    let summarized =
+        ["shell began", "compaction in_progress", "shell ended", "compaction completed", "compaction completed"];
+    let (answered, after) = compact(&as_a_chat(), "job-ends");
+    assert_eq!(course(&answered), summarized);
+    assert_eq!(course(&after), ["turn began", "HEARD the job", "turn ended"]);
+    let (answered, after) = compact(&as_a_thread(), "job-ends");
+    assert_eq!(course(&answered), [&summarized[..], &["turn began"]].concat());
+    assert_eq!(course(&after), ["HEARD the job", "turn ended"]);
+}
+
+/// A `/compact` that reaches Claude Code as it answers a job that just ended waits for that turn, which is Claude's own
+/// and not the compaction's.
+#[test]
+fn a_turn_claude_owed_goes_before_a_compaction_as_its_own() {
+    if common::python_missing() {
+        return;
+    }
+    let (answered, _) = compact(&as_a_chat(), "own-turn-first");
+    let expected = [
+        "shell began",
+        "shell ended",
+        "turn began",
+        "HEARD the job",
+        "turn ended",
+        "compaction in_progress",
+        "compaction completed",
+        "compaction completed",
+    ];
+    assert_eq!(course(&answered), expected);
+}
+
+/// A message that reaches Claude Code as it answers a job that just ended (one that waited for a compaction goes out
+/// just then) is answered after that turn, which is told as Claude's own at its end, so the host doesn't run the two
+/// answers together.
+#[test]
+fn a_message_sent_as_claudes_own_turn_begins_is_answered_apart_from_it() {
+    if common::python_missing() {
+        return;
+    }
+    let own_first = capture("crates/agent/src/native/fixtures/claude-2.1.354-compact-own-turn-first.jsonl");
+    let own_first = std::fs::read_to_string(own_first).expect("the capture");
+    let lines: Vec<&str> = own_first.lines().collect();
+    let said = lines.iter().position(|l| l.contains(r#""type":"stream_event""#)).expect("the own turn's words");
+    let over = lines.iter().position(|l| l.contains(r#""type":"result""#)).expect("the own turn's result");
+    let read = json!({"type": "user", "message": {"role": "user", "content": "go"}, "isReplay": true,
+        "uuid": "11111111-1111-4111-8111-111111111111"});
+    let answer = lines[said..=over].join("\n").replace("HEARD the job", "ANSWER");
+    let file = std::env::temp_dir().join(format!("own-turn-apart-{}.jsonl", std::process::id()));
+    std::fs::write(&file, format!("{}\n{read}\n{answer}", lines[..=over].join("\n"))).expect("write the capture");
+
+    for asks in [as_a_chat(), as_a_thread()] {
+        let mut adapter = Adapter::start(&file, &[]);
+        let (_, id) = adapter.send_prompt_asking(&asks, "go");
+        let answered = adapter.read_until(Duration::from_secs(10), |l| l["id"] == id);
+        let apart = ["shell began", "shell ended", "HEARD the job", "turn began", "turn ended", "ANSWER"];
+        assert_eq!(course(&answered), apart);
+    }
+}
+
+/// Claude Code 2.1.354 answers a `/compact` that failed with a successful `result` and says why in a line of the
+/// command's own: the compaction is told as failed, and that line begins no turn of Claude's.
+#[test]
+fn a_failed_compaction_is_told_as_failed_and_the_job_beside_it_goes_on() {
+    if common::python_missing() {
+        return;
+    }
+    let (answered, after) = compact(&as_a_chat(), "failed");
+    let why = said(&answered);
+    assert!(why.starts_with("Error during compaction"), "{why}");
+    assert_eq!(course(&answered), ["shell began", "compaction in_progress", "compaction failed", &why]);
+    assert_eq!(course(&after), ["shell ended", "turn began", "HEARD the job", "turn ended"]);
 }
 
 /// A cancel while Claude works on a turn it began by itself interrupts that turn, as it does a prompt's.
@@ -210,7 +329,7 @@ fn a_cancel_interrupts_a_turn_claude_began_by_itself() {
     // Up to the own turn's first words, with no `result` until the interrupt.
     let env = [("FAKE_CLAUDE_FIRST", "28"), ("FAKE_CLAUDE_INTERRUPTED", "1")];
     let mut adapter = Adapter::start(&capture(UNHEARD), &env);
-    let (session, id) = adapter.send_prompt_asking(&json!({"codync": {"ownTurns": true}}));
+    let (session, id) = adapter.send_prompt_asking(&as_a_chat(), "go");
     adapter.read_until(Duration::from_secs(10), |l| l["id"] == id);
     adapter.read_until(Duration::from_secs(10), |l| l["params"]["update"]["taskType"] == "turn");
     adapter.notify("session/cancel", &json!({"sessionId": session}));

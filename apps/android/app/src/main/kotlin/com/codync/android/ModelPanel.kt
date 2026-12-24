@@ -84,7 +84,7 @@ private const val NEWEST = 6
     var showsOlder by remember { mutableStateOf(false) }
     // The model in use as the list has it: "" for Default.
     val value = catalog.listValue(model)
-    val choices = (catalog ?: AgentModels(emptyList())).options(model).map { it.copy(name = tr(it.name)) }
+    val choices = (catalog ?: AgentModels(emptyList())).options(model, translator())
     val typed = query.trim()
     val found = if (typed.isEmpty()) choices else choices.filter { it.matches(typed) }
     // What's typed, offered as a model ID when nothing listed has it.
@@ -149,7 +149,7 @@ private const val NEWEST = 6
         }
         // While searching, the list gets the room the keyboard leaves.
         if (!searching) SettingsCard(catalog, models.modeCatalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
-            fast == true, bot?.fastModeRefusal, compaction, readOnly,
+            fast == true, bot?.fastModeRefusal(translator()), compaction, readOnly,
             locked)
         if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = Space.s20, end = Space.s20, bottom = Space.s12),
             verticalArrangement = Arrangement.spacedBy(Space.s6)) {
@@ -180,7 +180,8 @@ private const val NEWEST = 6
                     overflow = TextOverflow.Ellipsis)
             }
         } }
-        if (loadingFirst) Spinner(14.dp, Modifier.semantics { contentDescription = "Loading available models" })
+        val loading = tr("Loading available models")
+        if (loadingFirst) Spinner(14.dp, Modifier.semantics { contentDescription = loading })
         IconButton(if (searching) "Close search" else "Search models", if (searching) "xmark" else "magnifyingglass", action = toggleSearch)
     }
     if (addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store, opensLogins = true, startLogin = current.loginProfile.orEmpty()) }
@@ -224,7 +225,7 @@ private const val NEWEST = 6
                     { setOptions(options + (option.id to it)) }, label = option.name)
             }
         }
-        error?.let { Text(it, style = Type.caption, color = Palette.warning) }
+        error?.let { Text(tr(it), style = Type.caption, color = Palette.warning) }
         if (setFast != null && locked != null) {
             Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s6)) {

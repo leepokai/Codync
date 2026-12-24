@@ -366,7 +366,7 @@ struct CheckAgain: View {
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)
                 .foregroundStyle(Palette.secondary)
-                .help("Check again")
+                .help(L10n.tr("Check again"))
         }
     }
 }
@@ -463,7 +463,7 @@ private struct AgentKeysForm: View {
                 CardSection(method.name) {
                     ForEach(vars, id: \.name) { v in
                         VStack(alignment: .leading, spacing: Space.s4) {
-                            let prompt = Text(saved.contains(v.name) ? "Saved (type to replace)" : v.name)
+                            let prompt = Text(saved.contains(v.name) ? L10n.tr("Saved (type to replace)") : v.name)
                             Group {
                                 if v.secret {
                                     SecureField(v.label, text: binding(v.name), prompt: prompt)
@@ -472,7 +472,7 @@ private struct AgentKeysForm: View {
                                 }
                             }
                             .plainTextInput()
-                            Text(v.label + (v.optional ? " (optional)" : "")).font(.caption).foregroundStyle(Palette.secondary)
+                            Text(v.label + (v.optional ? L10n.tr(" (optional)") : "")).font(.caption).foregroundStyle(Palette.secondary)
                         }
                     }
                 }
@@ -549,7 +549,7 @@ private struct SetupStepRow: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityValue(done ? "Done" : "")
+            .accessibilityValue(L10n.tr(done ? "Done" : ""))
             Spacer(minLength: Space.s8)
             if let action {
                 StepAction(label: action.label, action: action.run)

@@ -4,6 +4,7 @@ use super::*;
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::chat::team::control::tasks::Shape;
+use crate::chat::team::mailbox::NOT_THE_USERS;
 use crate::remote::cloud::Owner;
 use crate::store::now_ms;
 use std::sync::Mutex;
@@ -88,6 +89,7 @@ async fn the_cloud_assistant_needs_the_switch_and_the_account_and_reads_replies_
     // read_replies, deprecated, still finds it, until a later read acknowledges it.
     let replies = call(hub, "user_1", "read_replies", &json!({"requestId": request})).await;
     assert_eq!(replies["result"]["replies"][0]["reply"], "reply: review this", "{replies}");
+    assert!(replies["result"]["note"].as_str().unwrap().contains(NOT_THE_USERS), "{replies}");
     assert_eq!(call(hub, "user_1", "read_replies", &json!({})).await["result"]["replies"], json!([]));
     assert!(reply(hub, &gpt_box(), &request).is_none(), "acknowledged by the next read");
     // The bot's conversation with it shows who asked.
@@ -610,6 +612,82 @@ async fn a_bot_messages_a_session_and_gets_its_answer() {
     f.shutdown().await;
 }
 
+/// Bot `b` asks the session `codex`, which answers `text`: the request's id.
+async fn session_answers(hub: &Arc<Hub>, codex: &Caller, text: &str) -> String {
+    let me = local_call(hub, codex, None, "whoami", &json!({}), Shape::Result).await.unwrap();
+    hub.team.start_turn("b", 0);
+    let sent = bot_sends(hub, "b", me["address"].as_str().unwrap(), "is the API done?").await;
+    let request = sent["requestId"].as_str().unwrap().to_owned();
+    let answer = json!({"to": "bot:b", "text": text, "replyTo": request});
+    local_call(hub, codex, None, "send_message", &answer, Shape::Result).await.unwrap();
+    request
+}
+
+/// The level bot `b` reads the answer to its request `request` at: `words`, which keep the turn that reads them going
+/// (`HOLD_REPLY`). Below Allow that turn is its side session's in their conversation, never its own chat's.
+async fn read_at(f: &Fixture, request: &str, words: &str) -> Access {
+    let hub = &f.hub;
+    let side = crate::chat::group::chats::id(&f.asked(request).0.bot_id, "b");
+    f.until(|| f.prompts_of("b").iter().any(|prompt| prompt.contains(words))).await;
+    let level = hub.ceilings.access(&side);
+    assert!(!hub.ceilings.holds("b"), "its own chat is never held");
+    assert_eq!(hub.runtime("b").turn_runs(), level == Access::Allow, "who reads it at {level:?}");
+    std::fs::write(f.dir.join("b").join("release"), "").unwrap();
+    level
+}
+
+/// A session's answer is read at the level its row gives it on the bot, Auto until the user picks another.
+#[tokio::test]
+async fn a_sessions_answer_is_read_at_its_row() {
+    for (row, level) in [(None, Access::Auto), (Some("ask"), Access::Ask), (Some("allow"), Access::Allow)] {
+        let f = Fixture::new();
+        f.careful("b");
+        if let Some(access) = row {
+            let rows = json!([{"from": "session:*", "to": "b", "access": access}]);
+            crate::access::api::set(&f.hub, &rows, &Value::Null).await.unwrap();
+        }
+        let request = session_answers(&f.hub, &session(AgentKind::Codex, "t1"), "HOLD_REPLY yes, merged").await;
+        assert_eq!(read_at(&f, &request, "yes, merged").await, level, "{row:?}");
+        f.shutdown().await;
+    }
+}
+
+/// A bot whose agent has no mode careful enough for that level still hears the answer: its own chat gets it framed as
+/// the session's words.
+#[tokio::test]
+async fn a_sessions_answer_the_bots_agent_cant_be_held_to_comes_to_its_chat_framed() {
+    let f = Fixture::new();
+    session_answers(&f.hub, &session(AgentKind::Codex, "t1"), "yes, merged").await;
+    f.until(|| !f.conclusions_of("b").is_empty()).await;
+    let heard = f.conclusions_of("b");
+    assert!(heard[0].contains("yes, merged") && heard[0].contains(r#"level="auto""#), "{heard:?}");
+    assert_eq!(f.prompts_of("b"), Vec::<String>::new(), "in no turn of its own");
+    f.shutdown().await;
+}
+
+/// A cloud assistant's answer is read at its own row, whatever the other assistants and the sessions here may do.
+#[tokio::test]
+async fn a_cloud_assistants_answer_is_read_at_its_own_row() {
+    let f = Fixture::new();
+    f.careful("b");
+    let hub = &f.hub;
+    in_account(hub);
+    set_enabled(hub, true).unwrap();
+    crate::remote::assistants::mailbox(hub, GPT, "chatgpt", "ChatGPT").unwrap();
+    let rows = json!([
+        {"from": Sender::Cloud(GPT.into()).word(), "to": "*", "access": "ask"},
+        {"from": "cloud:*", "to": "*", "access": "allow"}, {"from": "session:*", "to": "*", "access": "allow"},
+    ]);
+    crate::access::api::set(hub, &rows, &Value::Null).await.unwrap();
+    hub.team.start_turn("b", 0);
+    let sent = bot_sends(hub, "b", "chatgpt@cloud", "is it out?").await;
+    let request = sent["requestId"].as_str().unwrap();
+    let answer = json!({"to": "bot:b", "text": "HOLD_REPLY it is out", "replyTo": request});
+    assert_eq!(call(hub, "user_1", "send_message", &answer).await["result"]["status"], "delivered");
+    assert_eq!(read_at(&f, request, "it is out").await, Access::Ask);
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_hook_tells_its_session_of_new_mail_once() {
     use crate::chat::team::mailbox::{HookAsk, hook};
@@ -934,7 +1012,8 @@ async fn a_threads_answers_come_back_as_a_bots_do() {
         assert!(std::time::Instant::now() < deadline, "{now}");
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     };
-    assert!(done["result"].to_string().contains("look"), "{done}");
+    let result = done["result"].to_string();
+    assert!(result.contains("look") && result.contains(NOT_THE_USERS), "{done}");
     f.shutdown().await;
 }
 

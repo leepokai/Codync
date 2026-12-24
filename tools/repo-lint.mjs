@@ -7,21 +7,48 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { docsLinks, docsPages, LINE_LIMIT, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
+import { interfaceText } from './interface-text.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
+import { GUIDE as MANUAL_GUIDE, manualBehind, manualMap } from './user-docs.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
 const MAESTRO_TRANSIENT = ['Copied', "Couldn't copy image"]
 /** The shortest `extendedWaitUntil` for something to show. */
 const MAESTRO_MIN_WAIT_MS = 10000
+/** The commands that don't act on the phone. Maestro counts a wait's timeout from the last one that did. */
+const MAESTRO_LOOKS = ['extendedWaitUntil', 'assertVisible', 'assertNotVisible', 'takeScreenshot']
 
-/** The checks. `grep` ones list `path:line:text` matches of `pattern` in `paths`; `run` ones return findings. */
+/** The checks. `grep` ones list `path:line:text` matches of `pattern` in `paths`; `run` ones return findings. `staged`: only
+ * on a commit. `described`: a pull request's description can answer it, so only CI, which has one, fails on it. */
 export const CHECKS = [
   {
     name: 'docs-raw-prompt',
     run: docsRawPrompt,
     message: 'Remove private prompts and chat excerpts from docs. Write the behavior and rationale directly and use synthetic examples.',
+  },
+  {
+    name: 'docs-pages',
+    run: (src) => docsPages(src),
+    message: `A page in docs/ opens with a frontmatter \`description: Read when …\`, stays under ${TOKEN_LIMIT} tokens (an estimate: four characters each, a Chinese one a token) and ${LINE_LIMIT} lines, and over 100 lines opens with its contents (\`node tools/docs-pages.mjs --contents <page>\` writes them). A page about to pass a limit becomes an overview that links its detail pages, docs/guides/<page>/<topic>.md, one level and no deeper. A page in ${LONG_PAGES} is older than the limits: it may gain a link and no more, so what you add goes on a detail page (docs/guides/writing-docs.md).`,
+  },
+  {
+    name: 'docs-links',
+    run: (src) => docsLinks(src),
+    message: 'Point the link or mention at the page and heading that hold the text now (a moved section: `git log -S"<its heading>" -- docs`), and give a page no other leads to a row in the table of the page above it (docs/guides/writing-docs.md).',
+  },
+  {
+    name: 'manual-map',
+    run: (src) => manualMap(src),
+    message: `Keep the tables of ${MANUAL_GUIDE} whole: every page of the user manual has a row, and every page of docs/features/ stands in the *Docs* column of the manual page that tells users the same, or in the table of what the manual leaves out with the reason users needn't read about it (${MANUAL_GUIDE}#pages-and-their-sources).`,
+  },
+  {
+    name: 'manual-behind',
+    described: true,
+    run: (src) => manualBehind(src),
+    message: `These docs pages say something else now, and none of the manual pages (codync.dev/docs) that tell users about it changed. Read the whole manual page named against everything this pull request changes, not only the sentence that differs: what a user sees, does or runs into differently goes there, in the same pull request. Nothing to change there (it says so already, it is internal, a typo)? Write that on a line of its own under *Notes* in the pull request's description: \`Manual: N/A: <what changed, and why users needn't read about it>\`. Saving the description runs this check again (${MANUAL_GUIDE}#the-check).`,
   },
   {
     name: 'tracing-error-format',
@@ -37,17 +64,43 @@ export const CHECKS = [
     message: 'Write it out in this manifest: apps/screen-linux builds on this crate, and Dependabot reads it there without the workspace above, so one inherited setting stops every update of apps/screen-linux (docs/guides/dependency-updates.md).',
   },
   {
+    name: 'agent-outside-fallback',
+    // `start_agent(`, not `restart_agent(`.
+    pattern: String.raw`(^|[^A-Za-z_])start_agent\(|Acp::spawn(_shimmed)?\(`,
+    // Where the two ways down the chain start their agents, the start itself, the sign-in and model checks (an
+    // exception the page below names), and tests that start a fake agent on its own.
+    paths: ['host/src/*.rs', ':(exclude)host/src/agent/bot/session.rs', ':(exclude)host/src/chat/oneshot.rs', ':(exclude)host/src/agent/bot/launch.rs',
+      ':(exclude)host/src/agent/auth/agent.rs', ':(exclude)host/src/agent/auth/proxied.rs', ':(exclude)host/src/agent/bot/mod.rs', ':(exclude)host/src/agent/bot/updates.rs'],
+    message: 'Run the agent on the bot\'s fallback chain, never by starting it here: a turn of a bot, a thread or a side session through its actor (`Cmd`), a one-shot job through `chat::oneshot::one_shot` with `fallback::jobs::Jobs`. A new exception needs a reason on docs/features/agent-fallback/every-place.md.',
+  },
+  {
     name: 'maestro-transient-text',
     // POSIX classes: git grep's -E has no `\s`.
     // Quoted or not, alone or in a regex (`".*Copied.*"`), with a trailing comment or none.
     pattern: `^[[:space:]]*(-[[:space:]]*)?(assertVisible|visible|text|tapOn):[[:space:]]*["']?(\\.\\*)?(${MAESTRO_TRANSIENT.join('|').replaceAll("'", '.')})(\\.\\*)?["']?[[:space:]]*(#.*)?$`,
     paths: ['apps/maestro/*.yaml'],
-    message: 'A Maestro flow never waits for a notice that shows for a moment ("Copied" lasts 1.5 s, less than one screen read on a busy CI phone): check what the action did instead, such as pasting what was copied (docs/guides/test-stack.md#flaky-specs).',
+    message: 'A Maestro flow never waits for a notice that shows for a moment ("Copied" lasts 1.5 s, less than one screen read on a busy CI phone): check what the action did instead, such as pasting what was copied (docs/guides/test-stack/flaky.md).',
+  },
+  {
+    name: 'maestro-by-hand',
+    pattern: '^#.*[^[:alnum:]./-]maestro (--[a-z]|test |…)',
+    paths: ['apps/maestro/*.yaml'],
+    message: 'A flow\'s header starts it with `node tools/maestro-run.mjs --flows <file>.yaml`, never with `maestro` itself: that one is another version, waits for nobody and shares its ports and home folder with the runs beside it (docs/guides/test-stack/maestro.md#several-runs-at-once). What the flow needs goes on a `# maestro-run:` line, such as `# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`.',
   },
   {
     name: 'maestro-short-wait',
     run: (src) => maestroShortWaits(src),
-    message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack.md#flaky-specs).`,
+    message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms of its own: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. Right after another wait its timeout is that one's plus its own time: Maestro counts both from the last action before them. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack/flaky.md).`,
+  },
+  {
+    name: 'maestro-first-tap',
+    run: (src) => maestroFirstTaps(src),
+    message: 'A Maestro flow that has just started the app waits for the bot or group it made before tapping it: `runFlow: subflows/bot-list.yaml` starts the app and waits for the bot in `output.bot`, or give the tap an `extendedWaitUntil` with a timeout of 60000. The list comes once the app has reached its computer, and a tap alone looks for 17 seconds (docs/guides/test-stack/flaky.md).',
+  },
+  {
+    name: 'maestro-rating-window',
+    run: (src) => maestroRatingWindow(src),
+    message: 'A Maestro flow that sends from the message box starts the iPhone app with the argument `"-reviewInvitationOff": true`: the App Store\'s rating window comes up after a few messages on that phone, whichever flow sent them, and covers what the flow taps next. `runFlow: subflows/bot-list.yaml` starts it so (docs/features/review-invitation.md#testing).',
   },
   {
     name: 'package-checks-off',
@@ -64,7 +117,7 @@ export const CHECKS = [
   {
     name: 'fixed-sleep',
     run: (src) => fixedSleep(src),
-    message: 'An e2e wait is triggered by an event, never by time: poll the condition with a timeout (Playwright `expect.poll` / `toPass`, Maestro `extendedWaitUntil`, shell `until <check>; do …; done` under `timeout`, Kotlin `waitUntil(timeoutMs) { … }`, a Node `until(check, ms)`). A sleep that is the poll interval of such a loop, or a duration the product itself needs, says why on a `sleep-ok: <reason>` comment on its line or the line above (docs/guides/test-stack.md#flaky-specs).',
+    message: 'An e2e wait is triggered by an event, never by time: poll the condition with a timeout (Playwright `expect.poll` / `toPass`, Maestro `extendedWaitUntil`, shell `until <check>; do …; done` under `timeout`, Kotlin `waitUntil(timeoutMs) { … }`, a Node `until(check, ms)`). A sleep that is the poll interval of such a loop, or a duration the product itself needs, says why on a `sleep-ok: <reason>` comment on its line or the line above (docs/guides/test-stack/flaky.md).',
   },
   {
     name: 'ci-polling',
@@ -107,6 +160,11 @@ export const CHECKS = [
     message: "In the phones' views a padding, margin or gap is a step of `Space`, a corner one of `Radius`, a text's size a text style and a color a token of `Palette`; `node tools/phone-design-values.mjs --fix` writes a number that a token holds as that token. Something only drawn, or a size the system sets, says so with `// design-value-ok: <reason>` on its line or the line above (docs/design/visual-language.md#what-is-checked).",
   },
   {
+    name: 'interface-text',
+    run: (src) => interfaceText(src),
+    message: "Every text a person sees or hears in the phone apps goes through the translator, as a phrase of the ten catalogs in `CodyncKit/Resources/Languages/`: `tr(\"…\")` on Android (`translator()(\"…\")` where nothing is composed), `L10n.tr(\"…\")` on iPhone, and what is filled in after that (`fill(tr(\"… {host}\"), \"host\" to name)`, `L10n.fill(L10n.tr(\"… {host}\"), [\"host\": name])`). A new phrase goes in all ten. A name, a command or sample data says so with `// interface-text-ok: <reason>` on its line or the line above (docs/guides/localization.md#what-is-checked).",
+  },
+  {
     name: 'prompt-format',
     run: (src) => promptFormat(src),
     message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md).",
@@ -134,7 +192,7 @@ export const CHECKS = [
   {
     name: 'tool-test-git',
     run: (src) => toolTestGit(src),
-    message: "A tool test's git runs in its scratch repository only: clear the GIT_* variables a git hook sets (GIT_DIR, GIT_INDEX_FILE, …) from the test's environment or pass git a cleared env, else `git -C <scratch>` still acts on the real repository; and give commits their identity with `-c user.name=… -c user.email=…` or GIT_AUTHOR_*/GIT_COMMITTER_*, never `git config user.*` (docs/guides/test-stack.md#tests-never-touch-the-real-repository).",
+    message: "A tool test's git runs in its scratch repository only: clear the GIT_* variables a git hook sets (GIT_DIR, GIT_INDEX_FILE, …) from the test's environment or pass git a cleared env, else `git -C <scratch>` still acts on the real repository; and give commits their identity with `-c user.name=… -c user.email=…` or GIT_AUTHOR_*/GIT_COMMITTER_*, never `git config user.*` (docs/guides/test-stack/host-tests.md#tests-never-touch-the-real-repository).",
   },
   {
     name: 'build-number',
@@ -351,8 +409,8 @@ const suppressWithoutReason = (src) => {
 }
 
 /** The e2e code: tests and the scripts that boot and drive them. Playwright's `waitForTimeout` is ESLint's (apps/desktop). */
-const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-run*.mjs', 'tools/android-emulator.mjs',
-  'tools/ios-simulator.mjs', 'tools/sandbox-phones*.mjs', 'tools/test-phone.mjs',
+const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-*.mjs', 'tools/android-emulator.mjs',
+  'tools/ios-simulator.mjs', 'tools/sandbox-phones*.mjs', 'tools/phone-stand-ins.mjs', 'tools/test-phone.mjs', 'tools/until.mjs',
   'tools/agent-upstream', 'apps/maestro/*.mjs', 'apps/maestro/*.js', 'apps/desktop/e2e', 'apps/android/app/src/androidTest',
   '.github/workflows/*e2e*.yml']
 const FIXED_SLEEP = String.raw`(^|[^A-Za-z0-9_.])(sleep [0-9$"(]|sleep\(|setTimeout\()|\.sleep\(|SystemClock\.sleep|Thread\.sleep|(^|[^A-Za-z0-9_.])delay\(|usleep|Task\.sleep`
@@ -383,25 +441,56 @@ const LONG_WAIT = String.raw`(^|[^A-Za-z0-9_.-])timeout +(24[1-9]|2[5-9][0-9]|[3
 /** A CI-polling line in the agents' instructions with no `watch-ok:` reason. */
 const ciPolling = (src) => unexcused(src, CI_POLL, WAIT_RULE_PATHS, 'watch-ok:')
 
-/** An `extendedWaitUntil` that waits for something to show (`visible:`) for less than `MAESTRO_MIN_WAIT_MS`, not
- * `optional`, with no `wait-ok:` reason in its block or on the line above. */
+/** The lines under the flow command that starts on line `i`, whose name stands at `column`. */
+const under = (lines, i, column) => {
+  const end = lines.findIndex((line, j) => j > i && line.trim() && line.length - line.trimStart().length <= column)
+  return lines.slice(i + 1, end < 0 ? undefined : end)
+}
+
+/** An `extendedWaitUntil` that waits for something to show (`visible:`) for less than `MAESTRO_MIN_WAIT_MS` after the
+ * waits right before it, not `optional`, with no `wait-ok:` reason in its block or on the line above. */
 const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
   const lines = src.read(file).split('\n')
-  const indent = (line) => line.length - line.trimStart().length
+  // How long the waits since the last action may have taken.
+  let waited = 0
   return lines.flatMap((line, i) => {
+    const command = line.match(/^\s*-\s+(\w+)/)?.[1]
+    if (command && !MAESTRO_LOOKS.includes(command)) waited = 0
     const start = line.match(/^(\s*)(-\s+)?extendedWaitUntil:\s*(#.*)?$/)
     if (!start) return []
-    const own = start[1].length + (start[2]?.length ?? 0)
-    const block = []
-    for (const next of lines.slice(i + 1)) {
-      if (next.trim() && indent(next) <= own) break
-      block.push(next)
-    }
-    const timeout = block.map((b) => b.match(/^\s*timeout:\s*(\d+)/)).find(Boolean)
-    const short = timeout && Number(timeout[1]) < MAESTRO_MIN_WAIT_MS
+    const block = under(lines, i, start[1].length + (start[2]?.length ?? 0))
+    const timeout = Number(block.map((b) => b.match(/^\s*timeout:\s*(\d+)/)).find(Boolean)?.[1])
+    const own = timeout - waited
+    waited = Math.max(waited, timeout || 0)
     const shows = block.some((b) => /^\s*visible:/.test(b))
     const excused = block.some((b) => /^\s*optional:\s*true/.test(b) || b.includes('wait-ok:')) || [line, lines[i - 1] ?? ''].some((l) => l.includes('wait-ok:'))
-    return short && shows && !excused ? [`${file}:${i + 1}:timeout ${timeout[1]}`] : []
+    return own < MAESTRO_MIN_WAIT_MS && shows && !excused ? [`${file}:${i + 1}:timeout ${timeout}${own < timeout ? `, ${Math.max(own, 0)} of its own` : ''}`] : []
+  })
+})
+
+/** A tap on something the flow made (`${…}`) as the first thing after the app was started, with no wait before it. */
+const maestroFirstTaps = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
+  let started = false
+  return src.read(file).split('\n').flatMap((line, i) => {
+    // Another subflow looks at the screen itself; a `runFlow` with its own commands, or a script, doesn't.
+    if (/^\s*(-\s+runFlow|file):\s*\S+\.yaml/.test(line)) started = false
+    const command = line.match(/^\s*-\s+(\w+)/)?.[1]
+    if (command === 'launchApp') started = true
+    if (!started || !command || ['launchApp', 'runFlow', 'runScript', 'evalScript'].includes(command)) return []
+    started = false
+    return /^\s*-\s+tapOn:.*\$\{/.test(line) ? [`${file}:${i + 1}:${line.trim()}`] : []
+  })
+})
+
+/** A start of the iPhone app that lets the rating window come up, in a flow that sends from the message box. */
+const maestroRatingWindow = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
+  const lines = src.read(file).split('\n')
+  if (!lines.some((line) => /^\s*(-\s+tapOn|text):\s*["']?Send["']?\s*(#.*)?$/.test(line))) return []
+  return lines.flatMap((line, i) => {
+    const start = line.match(/^(\s*-\s+)launchApp\b/)
+    if (!start) return []
+    const command = [line, ...under(lines, i, start[1].length)]
+    return command.some((l) => /"-reviewInvitation|\.android\./.test(l)) ? [] : [`${file}:${i + 1}:${line.trim()}`]
   })
 })
 
@@ -445,8 +534,9 @@ const agentFileSizes = (src) =>
     return bytes > limit ? [`${files.join(' + ')}: ${bytes} bytes (limit ${limit})`] : []
   })
 
-/** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. */
-const source = (cwd, staged) => {
+/** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. `base` is
+ * the commit the change starts from, for the checks that compare with it, `description` its pull request's. */
+const source = (cwd, staged, base, description) => {
   const git = (args, { emptyOnNoMatch = false, env } = {}) => {
     try {
       return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20, env: env && { ...process.env, ...env } })
@@ -457,6 +547,7 @@ const source = (cwd, staged) => {
     }
   }
   const lines = (text) => text.split('\n').filter(Boolean)
+  const texts = new Map()
   /** Whether `file` is in the working tree, a dangling symlink included. */
   const present = (file) => {
     try {
@@ -476,13 +567,41 @@ const source = (cwd, staged) => {
     const theirs = new Set(names(['MERGE_HEAD']))
     return ours.filter((file) => theirs.has(file))
   }
+  const atBase = (file) => (git(['ls-tree', '--name-only', base, '--', file]).trim() ? git(['show', `${base}:${file}`]) : undefined)
+  let pathsAtBase
+  /** Each file that differs from `base`, a new one included, with the path it had there. */
+  const differing = () => {
+    if (pathsAtBase) return pathsAtBase
+    pathsAtBase = new Map()
+    const fields = git(['diff', '--name-status', '-M', '-z', ...(staged ? ['--cached'] : []), base]).split('\0')
+    for (let i = 0; i + 1 < fields.length; i += 2) {
+      const from = fields[i + 1]
+      if (/^R/.test(fields[i])) i += 1
+      pathsAtBase.set(fields[i + 1], from)
+    }
+    if (!staged) for (const file of git(['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean)) pathsAtBase.set(file, file)
+    return pathsAtBase
+  }
+  const globs = (paths) => paths.map((path) => `:(glob)${path}`)
+  const tree = (paths) => git(['ls-files', '-z', '--cached', ...(staged ? [] : ['--others', '--exclude-standard']), '--', ...globs(paths)])
+    .split('\0').filter((file) => file && (staged || present(file)))
   return {
     /** The files of `paths` to check (paths without glob characters): all, or the changed ones when staged. */
     files: (paths) => (staged ? changed(paths) : paths),
     /** Tracked and new files matching the glob `paths`, or the staged changed ones. */
-    list: (paths) => {
-      const specs = paths.map((path) => `:(glob)${path}`)
-      return staged ? changed(specs) : lines(git(['ls-files', '--cached', '--others', '--exclude-standard', '--', ...specs])).filter(present)
+    list: (paths) => (staged ? changed(globs(paths)) : tree(paths)),
+    /** Every file matching the glob `paths`, changed or not. */
+    tree,
+    /** The text of the pull request's description, in CI. */
+    description,
+    /** What the change is compared with: the files that differ (deleted ones too), the path a file had at `base` before it
+     * moved, whether it differs now, its text there when it does, and any text there; `undefined` for one it lacks. */
+    base: base && {
+      paths: () => [...differing().keys()],
+      pathOf: (file) => differing().get(file) ?? file,
+      changed: (file) => differing().has(file),
+      before: (file) => (differing().has(file) ? atBase(differing().get(file)) : undefined),
+      read: (file) => atBase(file),
     },
     /**
      * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. A `-P` pattern
@@ -499,7 +618,24 @@ const source = (cwd, staged) => {
     /** Whether `file` is in the working tree, or in the index when staged. */
     exists: (file) => (staged ? git(['ls-files', '--', file]).trim() !== '' : existsSync(join(cwd, file))),
     /** A file's text, from the index when staged. */
-    read: (file) => (staged ? git(['show', `:${file}`]) : readFileSync(join(cwd, file), 'utf8')),
+    read(file) {
+      // Several rules read the same flow, and each read of the index starts a git.
+      if (!texts.has(file)) texts.set(file, staged ? git(['show', `:${file}`]) : readFileSync(join(cwd, file), 'utf8'))
+      return texts.get(file)
+    },
+    /** Many files as `[{ file, text }]`, for a rule that reads a whole app: one git for all of them when staged. */
+    readAll(files) {
+      const left = staged ? files.filter((file) => !texts.has(file)) : []
+      let out = left.length && execFileSync('git', ['cat-file', '--batch'], { cwd, input: left.map((file) => `:${file}\n`).join(''), maxBuffer: 256 << 20 })
+      for (const file of left) {
+        // `<object> blob <size>`, the text and a line break.
+        const from = out.indexOf('\n') + 1
+        const to = from + Number(out.toString('latin1', 0, from).split(' ')[2])
+        texts.set(file, out.toString('utf8', from, to))
+        out = out.subarray(to + 1)
+      }
+      return files.map((file) => ({ file, text: this.read(file) }))
+    },
     /** A file's size in bytes, from the index when staged. */
     size: (file) => (staged ? Number(git(['cat-file', '-s', `:${file}`])) : lstatSync(join(cwd, file)).size),
     /** The staged diff of `paths`, without context. */
@@ -507,24 +643,50 @@ const source = (cwd, staged) => {
   }
 }
 
-/** Every finding as `[check, lines]`, for the checks that apply. */
-export const lint = (cwd, { staged = false } = {}) => {
-  const src = source(cwd, staged)
-  return CHECKS.filter((check) => staged || !check.staged).flatMap((check) => {
+/** Every finding as `[check, lines]`, for the checks that apply (`only`: the one of that name). */
+export const lint = (cwd, { staged = false, base, only, description } = {}) => {
+  const src = source(cwd, staged, base, description)
+  return CHECKS.filter((check) => (staged ? !check.described : !check.staged) && (!only || check.name === only)).flatMap((check) => {
     const found = check.run ? check.run(src) : src.grep(check.pattern, check.paths)
     return found.length ? [[check, found]] : []
   })
 }
 
+/**
+ * The commit a change into `dev` starts from. In CI the first parent of the pull request's merge commit; here where the
+ * branch left `origin/dev`, and in a merge of `dev` the commit merged in. None for a release into `main`, a push, or a
+ * clone without `origin/dev` or too shallow to hold where the two met: nothing to compare with there.
+ */
+export const changeBase = (cwd, { staged = false, env = process.env } = {}) => {
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  if (env.GITHUB_ACTIONS) return env.GITHUB_BASE_REF === 'dev' ? git('rev-parse', '--verify', 'HEAD^1') : undefined
+  const found = (...args) => {
+    try {
+      return git(...args)
+    } catch (error) {
+      if (error.status === 1) return undefined // No such ref, or no common commit.
+      throw error
+    }
+  }
+  const known = (ref) => found('rev-parse', '-q', '--verify', ref)
+  if (!known('origin/dev') || !known('HEAD')) return undefined
+  const merged = staged && known('MERGE_HEAD')
+  const base = found('merge-base', merged || 'HEAD', 'origin/dev')
+  return merged && base !== merged ? undefined : base
+}
+
+/** Whether a finding of `check` fails the run: one the pull request's description can answer is only said in advance here. */
+export const holds = (check, env = process.env) => !check.described || Boolean(env.GITHUB_ACTIONS)
+
 const main = () => {
   const staged = process.argv.includes('--staged')
   const cwd = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
-  const findings = lint(cwd, { staged })
+  const findings = lint(cwd, { staged, base: changeBase(cwd, { staged }), description: process.env.PR_BODY })
   for (const [check, found] of findings) {
-    console.error(`${check.name}: ${check.message}`)
+    console.error(`${check.name}${holds(check) ? '' : ' (its pull request will be asked)'}: ${check.message}`)
     for (const line of found) console.error(`  ${line}`)
   }
-  if (findings.length) process.exit(1)
+  if (findings.some(([check]) => holds(check))) process.exit(1)
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main()

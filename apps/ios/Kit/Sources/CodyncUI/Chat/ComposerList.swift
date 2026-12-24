@@ -80,7 +80,7 @@ struct CommandList: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 ForEach(group.commands) { command in
-                    ComposerListRow(title: command.title, detail: command.detail) {
+                    ComposerListRow(title: command.shownTitle, detail: command.shownDetail) {
                         pick(command)
                     } icon: {
                         CommandIcon(command: command, agentRegistry: agentRegistry, font: .subheadline, size: 17)

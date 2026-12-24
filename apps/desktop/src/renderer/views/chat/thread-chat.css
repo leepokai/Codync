@@ -42,22 +42,25 @@
 .thread-chat .work-thread-read-only {
   padding-top: var(--space-4);
 }
-/* The thread's status, after its title in the window's bar. */
+/* The thread's status, after its title in the window's bar. Its parts share the title's row, so who started the thread
+   gives way first, then the title; the rest of the status keeps its room. */
 .window-bar-status {
+  display: contents;
+}
+.window-bar-status > :first-child {
+  margin-left: var(--space-8);
+}
+.window-bar-status > :last-child {
+  margin-right: var(--space-8);
+}
+.window-bar-status > :not(.title-detail),
+.thread-chat-status > :not(.title-detail, .spacer) {
   flex: none;
-  padding: 0 var(--space-8);
 }
-
-/* In the window's bar: a long title ends in "…" inside its tab, and the status beside it keeps its room. */
-.window-bar .title-pill:has(> .thread-title) {
-  min-width: 0;
-  overflow: hidden;
-}
-.thread-title {
-  min-width: 0;
-}
-.window-bar-status {
-  flex: none;
+/* Narrower than a word it hides whole (the title's tooltip has it too), where a piece of its "…" would show. */
+.window-bar-status > .title-detail,
+.thread-chat-status > .title-detail {
+  clip-path: inset(0 max(0px, (40px - 100%) * 1e3) 0 0);
 }
 
 /* As a tab of a bot's panel there is no window's bar: the thread's status sits on top of it across its width, its tab

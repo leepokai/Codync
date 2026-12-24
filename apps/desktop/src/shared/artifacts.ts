@@ -18,18 +18,23 @@ export interface Artifact {
 /** The desktop app loads each artifact from `codync-artifact://<id>/` (`main/artifacts.ts`), an origin of its own. */
 export const ARTIFACT_SCHEME = 'codync-artifact'
 
-/** An artifact frame's address; a card's preview is marked, so it opens nothing. */
-export const artifactFrameURL = (id: string, version: number, preview: boolean) =>
-  `${ARTIFACT_SCHEME}://${id}/?v=${version}${preview ? '&preview' : ''}`
+/** An artifact's address in its viewer. `covered`: how much of the page's end the message box covers as it loads. */
+export const artifactViewerURL = (id: string, version: number, covered: number) => `${ARTIFACT_SCHEME}://${id}/?v=${version}&covered=${covered}`
 
-/** The viewer's copy of an artifact's page, which starts below its header (`artifact-viewer-inset.ts`). */
-export { underViewerHeader } from './artifact-viewer-inset.ts'
+/** An artifact's address in a card: its preview is marked, so it opens nothing. */
+export const artifactCardURL = (id: string, version: number) => `${ARTIFACT_SCHEME}://${id}/?v=${version}&preview`
+
+/** The viewer's copy of an artifact's page, clear of its header and message box (`artifact-viewer-inset.ts`). */
+export { bottomInsetMessage, viewerPage } from './artifact-viewer-inset.ts'
 
 /** An artifact frame's address, a card's or the viewer's. */
 export const isArtifactURL = (url: string | undefined): url is string => !!url?.startsWith(`${ARTIFACT_SCHEME}:`)
 
 /** An artifact's viewer frame: its scheme, without a card's `preview` marker. */
 export const isArtifactViewer = (url: string | undefined) => isArtifactURL(url) && !new URL(url).searchParams.has('preview')
+
+/** `covered` of a viewer's address. The page can send itself to another address, so only a plain count of pixels passes. */
+export const viewerCovered = (url: string) => Number(/^[0-9]{1,4}$/.exec(new URL(url).searchParams.get('covered') ?? '')?.[0] ?? 0)
 
 /** How long after a click or a key press a link it follows may open; later, it's a script acting alone. */
 const FOLLOWED_MS = 1000
@@ -54,7 +59,7 @@ export interface ArtifactCard {
 export interface ArtifactChunk { data: string; size: number; artifact: Artifact }
 
 /** How a message about the artifact quotes its card (`chat::replies`) until the computer's own quote arrives; none
- * without a card (a group chat or another bot's request published it). */
+ * without a card (a workflow step published it, say). */
 export function artifactQuote(artifact: Artifact): ReplyQuote | null {
   return artifact.entryId ? { id: artifact.entryId, author: artifact.botId, text: `Artifact: ${artifact.title}`, artifact: artifact.id } : null
 }
@@ -85,7 +90,7 @@ export async function readArtifactHTML(read: (offset: number) => Promise<Artifac
     html.set(bytes, offset)
     offset += bytes.length
     if (offset < artifact.size) continue
-    if ((await sha256Hex(html)) !== version) throw new Error('The artifact failed its integrity check; try again')
+    if ((await sha256Hex(html)) !== version) throw new Error('The computer sent an invalid artifact.')
     return { artifact, bytes: html }
   }
 }

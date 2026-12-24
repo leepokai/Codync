@@ -1,3 +1,7 @@
+---
+description: Read before you change what an outside MCP client may do with threads, routines and workflows, or its access levels.
+---
+
 # MCP access: outside apps driving threads
 
 Any MCP client (a coding agent in a terminal, an editor, a hosted assistant) can start and follow Codync threads,
@@ -11,6 +15,16 @@ run routines and workflows through two servers with the same tools:
 
 A thread started this way is a plain [thread](work.md#other-sources) of a bot, or of the box of threads
 without a bot, marked with who started it. Code: `host/src/chat/team/control/`.
+
+## Contents
+
+- [Who is calling](#who-is-calling)
+- [Levels](#levels)
+- [Tools](#tools)
+- [Tasks](#tasks)
+- [What the user sees](#what-the-user-sees)
+- [Verification](#verification)
+- [Not built yet](#not-built-yet)
 
 ## Who is calling
 
@@ -168,7 +182,8 @@ Both servers (`codync-host mcp network` and `mcp.codync.dev`) speak the MCP Task
 
 ## What the user sees
 
-- Threads say **Started by <app> (MCP)** under their title (desktop, iPhone, Android) and in the terminal UI's
+- Threads say **Started by <app> (MCP)** after their status: under the title on the iPhone and Android, beside it on
+  the desktop (a narrow window cuts it, then hides it; the title's tooltip has it), and in the terminal UI's
   thread details. The wire field is `startedBy: {label, client, level}`, absent on the
   user's own threads.
 - What an app writes to a thread is a quote that names the app and, when its turn ran below the thread's own

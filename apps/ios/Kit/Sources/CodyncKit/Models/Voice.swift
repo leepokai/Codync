@@ -23,8 +23,8 @@ public enum VoiceProvider: String, CaseIterable, Codable, Sendable {
 
     public var keyPrompt: String {
         switch self {
-        case .openAI: "sk-…"
-        case .gemini: "AIza…"
+        case .openAI: "sk-…" // interface-text-ok: how its keys begin
+        case .gemini: "AIza…" // interface-text-ok: how its keys begin
         }
     }
 

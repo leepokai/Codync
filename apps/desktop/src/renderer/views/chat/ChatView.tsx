@@ -158,20 +158,18 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
       {/* Covered by the maximized panel, it leaves the keyboard's reach too. */}
       <PageFrame className="conversation" inert={panel.covered}
         header={<>
-          {/* The window's bar holds the bot, what runs it, and the panel's toggle with the open panel's own buttons
-              before it; nothing while another page covers the conversation. */}
+          {/* The window's bar holds the bot, and the panel's toggle with the open panel's own buttons before it; nothing
+              while another page covers the conversation. */}
           {bar.end ? createPortal(<PanelBarButtons open={panel.open && !!bot && (!group || panel.layout.some((p) => p.tabs.some(isOwnTab)))} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} split={panel.tabs.split} toggle={toggleDetails} />, bar.end) : null}
           {bar.title ? createPortal(<>
           <Action className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => (bot ? pairName(bot, store.bots) : tr('Conversation')))} title={tr('View conversation details')}>
-            <HStack as="span" gap={8}>
-              {bot && !bot.conversation ? isGroup(bot) ? <GroupAvatar members={store.members(bot)} size={22} /> : <BotAvatar bot={bot} size={22} /> : null}
-              {bot?.conversation ? <ConversationHeader conversation={bot} /> : <Text size="body" weight="medium" tone="text" truncate>{bot?.name ?? ''}</Text>}
-              <DevServerTitle summary={devServers} />
-              {/* Grok Bot's hint on hover: the pill opens the details. */}
-              <span className="title-pill-chevron">
-                <Icon name="chevron.right" size={10} weight="semibold" color="var(--secondary)" />
-              </span>
-            </HStack>
+            {bot && !bot.conversation ? isGroup(bot) ? <GroupAvatar members={store.members(bot)} size={22} /> : <BotAvatar bot={bot} size={22} /> : null}
+            {bot?.conversation ? <ConversationHeader conversation={bot} /> : <Text size="body" weight="medium" tone="text" truncate title={bot?.name}>{bot?.name ?? ''}</Text>}
+            <DevServerTitle summary={devServers} />
+            {/* Grok Bot's hint on hover: the pill opens the details. */}
+            <span className="title-pill-chevron">
+              <Icon name="chevron.right" size={10} weight="semibold" color="var(--secondary)" />
+            </span>
             {store.shownConnection.kind !== 'online' || store.mismatch ? <ConnectionSubtitle /> : null}
           </Action>
           </>, bar.title) : null}
@@ -254,9 +252,9 @@ function ConnectionSubtitle() {
   })()
   const spoken = tr(description)
   return (
-    <HStack as="span" gap={6} className="title-pill-subtitle" title={`${store.hostName} · ${spoken}`} aria-label={`${store.hostName}, ${spoken}`}>
+    <HStack as="span" gap={6} className="title-pill-subtitle title-detail" title={`${store.hostName} · ${spoken}`} aria-label={`${store.hostName}, ${spoken}`}>
       <IconSlot width={12}>{connecting ? <Spinner size={12} /> : <Icon name={symbol} size={8} weight="medium" />}</IconSlot>
-      <Text size="caption" weight="medium" truncate>{store.isAsleep ? spoken : store.connectionLabel}</Text>
+      <Text size="caption" weight="medium" truncate>{store.isAsleep ? spoken : tr(store.connectionLabel)}</Text>
     </HStack>
   )
 }

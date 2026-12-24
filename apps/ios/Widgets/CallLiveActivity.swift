@@ -49,7 +49,7 @@ struct CallActivityViews {
                     .frame(width: size, height: size)
                     .background(muted ? Palette.accentFill : Palette.fieldStrong, in: Circle())
             }
-            .accessibilityLabel(muted ? "Unmute" : "Mute")
+            .accessibilityLabel(L10n.tr(muted ? "Unmute" : "Mute"))
             Button(intent: EndCallIntent(botId: context.attributes.botId)) {
                 Image(systemName: "xmark")
                     .font(.system(size: size * 0.42, weight: .semibold))
@@ -57,7 +57,7 @@ struct CallActivityViews {
                     .frame(width: size, height: size)
                     .background(Palette.dangerFill, in: Circle())
             }
-            .accessibilityLabel("End call")
+            .accessibilityLabel(L10n.tr("End call"))
         }
         .buttonStyle(.plain)
     }
@@ -82,7 +82,7 @@ struct CallActivityViews {
         } compactTrailing: {
             timer.frame(maxWidth: 44)
         } minimal: {
-            avatar(20).accessibilityLabel("\(context.attributes.name), \(state.title)")
+            avatar(20).accessibilityLabel("\(context.attributes.name), \(L10n.tr(state.title))")
         }
         .keylineTint(state.tint)
         .widgetURL(context.attributes.link ?? AppEnvironment.current.link("computers"))

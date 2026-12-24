@@ -19,7 +19,7 @@ export function ArtifactCard({ botId, card, open }: { botId: string; card: Card;
   useEffect(() => store.artifacts.load(store.client, botId, card.id, card.updatedAt), [store, store.client, botId, card.id, card.updatedAt, newest])
   return (
     <Action className="artifact-card" onClick={open} aria-label={`${title}, ${tr('Artifact')}`}>
-      <div className="artifact-card-preview">{html ? <ArtifactFrame id={card.id} html={html} title={title} preview /> : null}</div>
+      <div className="artifact-card-preview">{html ? <ArtifactFrame id={card.id} html={html} title={title} /> : null}</div>
       <HStack gap={12} className="artifact-card-footer">
         <Icon name="chart.bar.doc.horizontal" size={26} color="var(--secondary)" />
         <VStack shrink>

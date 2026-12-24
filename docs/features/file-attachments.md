@@ -1,6 +1,18 @@
+---
+description: Read before you change how users attach files, or how a bot shares one.
+---
+
 # File attachments
 
-Files travel in both directions: users attach inputs, and bots explicitly share generated outputs.
+Files go both ways: users attach them, and bots share what they made.
+
+## Contents
+
+- [Files from the user](#files-from-the-user)
+- [The camera card](#the-camera-card)
+- [Files from a bot](#files-from-a-bot)
+
+## Files from the user
 
 - Composer: the **+** button at the bottom left of the message box. iPhone and Android: a menu with Camera, Photos
   (sent as JPEG) and Files (plus Paste when the clipboard has an image); desktop: an open panel.
@@ -79,8 +91,8 @@ of the + (`Motion.layout`). iPhone: `CameraCard` + `CameraCapture` (AVFoundation
 state and photo handoff in CodyncKit's `ComposerCamera.swift`; Android: `CameraCard.kt` (CameraX `Preview` +
 `ImageCapture`) and `ComposerCamera.kt`. Both are in the bot's box and a thread's box where it takes files.
 
-- Controls along the bottom, over the picture: Back (closes with no photo), the shutter, and "…" (the system menu on
-  iPhone, `DropdownMenu` on Android) with Front camera / Back camera where the device has both, and Flash (Auto, On,
+- Controls along the bottom, over the picture: Back, or Android's own (no photo), the shutter, and "…" (the system menu
+  on iPhone, `DropdownMenu` on Android) with Front camera / Back camera where the device has both, and Flash (Auto, On,
   Off) where the lens has one.
 - The shutter takes one photo and closes the card with it among the box's files, named `camera-<seconds>.jpg`: upright
   for how the phone was held (the EXIF turn applied), at most 4096 pixels on its long side, JPEG at 0.85 quality, as a

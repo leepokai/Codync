@@ -44,7 +44,8 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   minutes, and the same words twice within 10 minutes are refused. A chain's handoffs (A asks B, B's answer makes A
   ask C, …) are counted (`Letter::hops`), never capped: the receiving app holds its own brake on them. A sender's retry of a letter already taken is acknowledged, not delivered again.
 - **Letters wait.** A letter for a computer that is asleep waits in the sender's outbox for up to a day and goes
-  out when that computer answers again, in the order they were sent; `Node::forget` takes one back before it goes.
+  out when that computer answers again, in the order they were sent; `Node::forget` takes one back before it goes, and
+  `Node::went` says later how one went. One the other computer won't take fails to send as `Refused`.
 - **Calls, for the app's own code.** Beside letters, one computer can ask another to do something and wait for the
   answer (`Node::call`, answered from `Node::calls`): the request and its answer, of any size, travel on a stream of
   their own as frames within 1 MiB, checked by a SHA-256 at the end. A call to a computer that is away fails after one
@@ -255,7 +256,8 @@ name or presence changes, another computer offers different agents), for an app 
 - `node.set_rules(rules)` sets who may write to this computer's agents (`Rule::new(Access::Deny, "*@laptop", "*")`).
   A message says what its sender's rule is (`message.access`) and the level it carries (`message.level`): under
   `Access::Auto` or `Access::Ask` in either, have the agent ask its user before it acts. Send a letter from an agent
-  you hold to a ceiling with `Letter::level`. `rules::access` is the same check for an app's own use.
+  you hold to a ceiling with `Letter::level`; `node.reads_levels(computer)` says whether that computer can read one.
+  `rules::access` is the same check for an app's own use.
 - `node.set_default_access(access)` sets what a sender no rule matches gets (`allow` by default). Set `auto` or `ask`
   only if every agent the app offers is one it runs and holds to a ceiling: a letter under one to a session the
   network knocks on is refused.

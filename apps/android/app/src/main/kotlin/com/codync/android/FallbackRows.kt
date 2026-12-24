@@ -286,7 +286,7 @@ private fun Modifier.holdToDrag(enabled: Boolean, lift: () -> ContextDrag): Modi
                     unavailable = agents.map { it.login }.filter { it != fallback.login && landing(it) == Landing.Unknown }.toSet(),
                     taken = taken.filter { it.login == fallback.login }.map { chainModel(it.model).orEmpty() }.toSet())
             }
-            if (inUse) Text("In use", Modifier.padding(top = Space.s6).clip(Capsule()).background(Palette.accentFill)
+            if (inUse) Text(tr("In use"), Modifier.padding(top = Space.s6).clip(Capsule()).background(Palette.accentFill)
                 .padding(horizontal = Space.s8, vertical = Space.s2), style = Type.caption.medium, color = Palette.onAccent)
             IconButton("Remove", "trash", action = remove)
         }

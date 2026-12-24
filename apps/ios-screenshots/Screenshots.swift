@@ -52,6 +52,7 @@ final class Screenshots: XCTestCase {
         .page("chat-notice", "Reviewer, *", shows: "Ask Reviewer"),
         .page("chat-files", "Atlas, *", shows: "Artifact: Weekly pace report"),
         .page("chat-artifact", .then, "Artifact: Weekly pace report", shows: "Share artifact"),
+        .screen("artifact-message", .then, "Message about *", shows: "Collapse"),
         .screen("chat-image", "Atlas, *", "weekly-pace.png", shows: "Copy image"),
         .page("chat-cards", "Quill, *", shows: "Add a fallback"),
         .page("chat-working", "Pilot, *", shows: "Queue a message for Pilot"),

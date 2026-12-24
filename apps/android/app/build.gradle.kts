@@ -158,6 +158,7 @@ android {
     buildFeatures.resValues = true
     sourceSets.getByName("main").assets.directories.add(rootProject.file("../ios/Kit/Sources/CodyncKit/Resources/Languages").path)
     sourceSets.getByName("main").assets.directories.add(rootProject.file("../ios/Kit/Sources/CodyncUI/Resources/Announcements").path)
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("../ios/Kit/Sources/CodyncUI/Resources/ArtifactPage").path)
     sourceSets.getByName("androidTest").assets.directories.add(rootProject.file("../../docs/reference/fixtures").path)
     compileOptions {
         isCoreLibraryDesugaringEnabled = true

@@ -153,7 +153,7 @@ test('What scrolls fades out under the header of every page, light and dark, and
     await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
     await expectHeaderEdge(page, page.locator('.new-thread > .conversation').filter({ visible: true }), 'new-thread')
 
-    // An artifact runs under its own header; its message box is below it, never over its end.
+    // An artifact runs under its own header and on behind its message button, with nothing fading its end.
     await openPage(page, 'Bots')
     await api(page, 'send', { botId: artist, text: 'make-artifact' })
     await rosterRow(page, `Frame artist ${stamp}`).click()
@@ -161,9 +161,10 @@ test('What scrolls fades out under the header of every page, light and dark, and
     const artifact = page.locator('.artifact-layer')
     await expect(artifact.locator('iframe')).toBeVisible()
     await expectHeaderEdge(page, artifact, 'artifact', '.artifact-body')
-    const [body, box, fade] = await Promise.all(['.artifact-body', '.composer-dock', '.composer-dock .scroll-edge'].map((part) => artifact.locator(part).boundingBox()))
-    expect(body!.y + body!.height).toBeCloseTo(box!.y, 0)
-    expect(fade!.y, 'nothing fades the end of the page').toBeGreaterThanOrEqual(box!.y - 1)
+    const [body, layer] = await Promise.all([artifact.locator('.artifact-body').boundingBox(), artifact.boundingBox()])
+    expect(body!.y + body!.height).toBeCloseTo(layer!.y + layer!.height, 0)
+    await expect(artifact.locator('.artifact-message')).toBeVisible()
+    await expect(artifact.locator('.composer-dock .scroll-edge')).toHaveCount(0)
     await artifact.getByRole('button', { name: 'Close artifact', exact: true }).click()
 
     // The search's results under its field, in a window short enough for them to scroll.

@@ -37,6 +37,8 @@ const NESTED_DEADLINE: Duration = crate::acp::EXIT_GRACE.saturating_sub(Duration
 /// The console window Windows gives a process started without one: no work of its own, and no child that keeps its
 /// parent going.
 const CONSOLE_HOST: &str = "conhost.exe";
+/// What Codync runs an agent's command line in: `cmd` on Windows, bubblewrap for a sandboxed bot on Linux.
+const WRAPPERS: [&str; 2] = ["cmd.exe", "bwrap"];
 
 /// One process in an agent's tree: on Windows its job, on Unix what `ps` lists under it.
 #[derive(Clone)]
@@ -108,6 +110,17 @@ pub fn program_name(name: &str) -> &str {
 /// ancestor and ends pid links that loop (reused pids).
 pub fn upward<'a>(tree: &'a [JobProcess], process: &'a JobProcess) -> impl Iterator<Item = &'a JobProcess> {
     std::iter::successors(Some(process), |c| tree.iter().find(|p| p.pid == c.parent)).take(tree.len())
+}
+
+/// What only starts the agent, from `leader` (the process Codync started) down `tree`: the [`WRAPPERS`], and Codync's
+/// own program (`own`), which is the sandbox's helper or the adapter Codex and Claude Code run behind. Any other `own`
+/// is one of Codync's MCP servers. Nothing when `leader` is the agent itself.
+pub fn launchers<'a>(tree: &'a [JobProcess], leader: u32, own: &str) -> Vec<&'a JobProcess> {
+    let launches = |p: &&JobProcess| {
+        let name = program_name(&p.name);
+        name.eq_ignore_ascii_case(own) || WRAPPERS.iter().any(|wrapper| name.eq_ignore_ascii_case(wrapper))
+    };
+    tree.iter().filter(|p| upward(tree, p).take_while(launches).any(|c| c.pid == leader)).collect()
 }
 
 /// Tells whether a process in `tree` is `program`, or something it started.
@@ -521,9 +534,43 @@ impl Tree {
 mod tests {
     use super::*;
 
+    fn process(pid: u32, parent: u32, name: &str) -> JobProcess {
+        JobProcess { pid, parent, name: name.to_owned() }
+    }
+
+    /// Codync's MCP servers and its adapter are one program: only where it runs tells them apart.
+    #[test]
+    fn what_only_starts_an_agent_is_told_from_what_the_agent_starts() {
+        let launchers = |tree: &[JobProcess], own| launchers(tree, 1, own).iter().map(|p| p.pid).collect::<Vec<_>>();
+        // Codex from npm on Windows, with an MCP server, a command, and a shell that lost its parent.
+        let windows = [
+            process(1, 900, "cmd.exe"),
+            process(2, 1, r"C:\bin\codync-host.exe"),
+            process(3, 2, "cmd.exe"),
+            process(4, 3, "node.exe"),
+            process(5, 4, "codex.exe"),
+            process(6, 5, "codync-host.exe"),
+            process(7, 5, "cmd.exe"),
+            process(8, 777, "cmd.exe"),
+        ];
+        assert_eq!(launchers(&windows, "codync-host.exe"), [1, 2, 3]);
+        // Codex sandboxed on Linux, beside the host that started it.
+        let sandboxed = [
+            process(900, 800, "/opt/codync-host"),
+            process(1, 900, "/opt/codync-host"),
+            process(2, 1, "bwrap"),
+            process(3, 2, "bwrap"),
+            process(4, 3, "codync-host"),
+            process(5, 4, "codex"),
+            process(6, 5, "codync-host"),
+        ];
+        assert_eq!(launchers(&sandboxed, "codync-host"), [1, 2, 3, 4]);
+        let alone = [process(1, 900, "opencode"), process(2, 1, "codync-host")];
+        assert_eq!(launchers(&alone, "codync-host"), Vec::<u32>::new(), "an agent Codync starts directly");
+    }
+
     #[test]
     fn a_tree_ends_from_its_leaves_up() {
-        let process = |pid, parent, name: &str| JobProcess { pid, parent, name: name.to_owned() };
         // Antigravity on Windows: cmd -> console window, launcher -> agent -> an MCP server.
         let mut tree = vec![
             process(1, 900, "cmd.exe"),

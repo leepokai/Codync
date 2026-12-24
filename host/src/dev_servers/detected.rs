@@ -251,6 +251,20 @@ pub(super) fn servers_in(
     servers
 }
 
+/// Takes what only starts the agent `leader` leads out of its `tree` (`listed`: where it was read, `leader` in it).
+/// Codex and Claude Code run behind Codync's own program, their adapter, so by its name all they start would be one of
+/// Codync's helpers.
+pub(super) fn without_launchers(
+    mut tree: Vec<JobProcess>,
+    listed: &[JobProcess],
+    leader: u32,
+    own_program: &str,
+) -> Vec<JobProcess> {
+    let launchers = process::launchers(listed, leader, own_program);
+    tree.retain(|p| launchers.iter().all(|launcher| launcher.pid != p.pid));
+    tree
+}
+
 /// What each of `agents` started, without the agent itself, listed once per scan: `None` when that failed, so nothing
 /// is taken to have ended.
 #[cfg(unix)]
@@ -273,11 +287,11 @@ async fn agent_tree(agent: &RunningAgent) -> Result<Vec<JobProcess>> {
 
 #[cfg(unix)]
 fn started_by(agent: &RunningAgent, everything: &[JobProcess]) -> Vec<JobProcess> {
-    agent.acp.pid().map_or_else(Vec::new, |leader| process::descendants(everything, leader))
+    let (Some(leader), Some(own_program)) = (agent.acp.pid(), own_program()) else { return Vec::new() };
+    without_launchers(process::descendants(everything, leader), everything, leader, &own_program)
 }
 
-/// Everything in each of `agents`' jobs, its own processes too: [`servers_in`] leaves those out by name. A failed read
-/// shows nothing.
+/// Everything in each of `agents`' jobs ([`agent_tree`]). A failed read shows nothing.
 #[cfg(windows)]
 async fn agent_trees(agents: &[RunningAgent]) -> Option<Vec<Vec<JobProcess>>> {
     let mut trees = Vec::new();
@@ -287,8 +301,11 @@ async fn agent_trees(agents: &[RunningAgent]) -> Option<Vec<Vec<JobProcess>>> {
     Some(trees)
 }
 
-/// Everything in one agent's job, for a stop: unlike a scan's read, a failed one is an error.
+/// Everything in one agent's job but what only starts the agent, its own processes too: [`servers_in`] leaves those out
+/// by name. For a stop: unlike a scan's read, a failed one is an error.
 #[cfg(windows)]
 async fn agent_tree(agent: &RunningAgent) -> Result<Vec<JobProcess>> {
-    agent.acp.job_processes().await
+    let job = agent.acp.job_processes().await?;
+    let (Some(leader), Some(own_program)) = (agent.acp.pid(), own_program()) else { return Ok(job) };
+    Ok(without_launchers(job.clone(), &job, leader, &own_program))
 }

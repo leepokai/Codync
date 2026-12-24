@@ -171,9 +171,7 @@ fn asked(hub: &Hub, chat: &str, speak: &Speak) -> Result<Option<Asked>> {
             asked.hold = team::Hold::message(access);
             Some(asked)
         }
-        Why::FollowUp(id) => {
-            hub.routines.begin_follow_up(hub, chat, id)?.map(|(prompt, hops)| Asked::follow_up(prompt, hops))
-        }
+        Why::FollowUp(id) => hub.routines.begin_follow_up(hub, chat, id)?.map(Asked::follow_up),
     })
 }
 
@@ -200,27 +198,9 @@ pub(super) async fn run(
             return Err(error);
         }
     };
-    let follow_up = what.kind == TurnKind::FollowUp;
-    let access = what.hold.without_row();
+    let (access, hops) = (what.hold.without_row(), what.hops);
     let since = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
-    let answer = match ask_member(hub, &group, lane, epoch, &member, what, asked).await {
-        // Its turn goes on past the room's wait, still the follow-up's: what it sets then goes on in the chain.
-        Ok(Answer::Overdue(late)) if follow_up => {
-            let hub = hub.clone();
-            tokio::spawn(async move {
-                // However it ends, or when it never ran.
-                let _ = late.await;
-                hub.routines.end_follow_up(&chat);
-            });
-            Ok(Answer::Silent)
-        }
-        answer => {
-            if follow_up {
-                hub.routines.end_follow_up(&chat);
-            }
-            answer
-        }
-    };
+    let answer = ask_member(hub, &group, lane, epoch, &member, what, asked).await;
     let outcome = match &answer {
         Ok(Answer::Spoke(_)) => Outcome::Spoke,
         Ok(Answer::Silent | Answer::Overdue(_)) => Outcome::Silent,
@@ -245,9 +225,15 @@ pub(super) async fn run(
     let Ok(Answer::Spoke(text)) = answer else {
         let fell_back = outcome == Outcome::Failed && kind == Why::REPORT;
         captured(hub, kind, outcome, fell_back, 0);
+        // The room stopped waiting, its member didn't: a turn that still waits for the member's chat to be free runs too,
+        // which skips one nobody waits for.
+        if let Ok(Answer::Overdue(late)) = answer {
+            tokio::spawn(late);
+            return Ok(());
+        }
         return answer.map(drop);
     };
-    let (named, last) = answer_once(hub, &group, lane, epoch, &member, (since, access), asked).await?;
+    let (named, last) = answer_once(hub, &group, lane, epoch, &member, (since, access, hops), asked).await?;
     captured(hub, kind, outcome, false, named);
     let source = if kind == Why::REPORT { AlertSource::Report } else { AlertSource::Unprompted };
     last.unwrap_or_else(|| Reply::of(&member, text)).alert(hub, group_id, source)
@@ -258,14 +244,15 @@ pub(in crate::chat) fn task_ids(reports: &[Report]) -> Vec<String> {
 }
 
 /// The members `speaker`'s words since `since` (a `seq`) @-mention answer once each, held to the group's limits; their
-/// answers pull nobody else in. How many were asked, and the last reply.
+/// answers pull nobody else in. `access`, `hops`: what held the speaker's turn, and how far into its chain it was. How
+/// many were asked, and the last reply.
 async fn answer_once(
     hub: &Arc<Hub>,
     group: &BotConfig,
     lane: &Lane,
     epoch: u64,
     speaker: &BotConfig,
-    (since, access): (i64, codync_network::Access),
+    (since, access, hops): (i64, codync_network::Access, u8),
     asked: &mut HashMap<String, i64>,
 ) -> Result<(usize, Option<Reply>)> {
     let members = members(hub, group);
@@ -294,7 +281,7 @@ async fn answer_once(
             super::limited(hub, &group.id, lane, LimitKey::GroupReplies, replies);
             break;
         }
-        let mut mentioned = Asked::mentioned();
+        let mut mentioned = Asked::mentioned(hops);
         mentioned.hold = team::Hold::message(access);
         if let Answer::Spoke(text) = ask_member(hub, group, lane, epoch, member, mentioned, asked).await? {
             replies += 1;

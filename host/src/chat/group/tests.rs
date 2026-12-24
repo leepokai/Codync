@@ -739,7 +739,8 @@ async fn a_report_comes_back_to_the_group_and_who_it_names_answers_once() {
     let room = Room::with(&["a", "b", "c"]);
     let main = Lane::main(&room.group);
     let crew = crate::chat::work::FromGroup { id: room.group.clone(), name: "Crew".into() };
-    speak::report(&room.hub, "a", &crew, report("t1", "Done. SPEAK_NAME_B"));
+    let done = crate::chat::work::Report { hops: 5, ..report("t1", "Done. SPEAK_NAME_B") };
+    speak::report(&room.hub, "a", &crew, done);
     room.until(|| room.replies(&main).len() >= 2, "a speaks and b answers").await;
     room.settle().await;
     let said = room.replies(&main);
@@ -747,6 +748,8 @@ async fn a_report_comes_back_to_the_group_and_who_it_names_answers_once() {
     assert_eq!(said[1], ("b".to_owned(), "@c your turn".to_owned()), "who it named answers once: {said:?}");
     assert_eq!(said.len(), 2, "b naming c pulls nobody in: {said:?}");
     assert!(!room.asked("c"), "c was never asked");
+    // What b sends on counts on in the report's chain (Limit conversation rounds).
+    assert_eq!(["a", "b"].map(|bot| room.hub.team.last_hops(&room.thread(bot))), [5, 6]);
     let prompts = std::fs::read_to_string(room.dir.join("a").join("prompts.jsonl")).unwrap();
     assert!(prompts.contains("Your task \\\"Ship the fix\\\" (t1) finished"), "the report reached it: {prompts}");
     // Its own chat got neither the report nor a word of it.
@@ -880,6 +883,28 @@ async fn a_group_follow_ups_turn_that_outlives_the_room_is_still_the_follow_ups(
         std::fs::write(room.dir.join(member).join("release"), "").unwrap();
     }
     room.until(|| hub.routines.follow_up_chain(&chat).is_none(), "its turn is over").await;
+    room.shutdown().await;
+}
+
+/// One due while an earlier one's turn there still runs, past what the room waits for either, has its turn after it.
+#[tokio::test]
+async fn a_group_follow_up_behind_a_long_turn_has_its_turn_after_it() {
+    let room = Room::new();
+    let (hub, main) = (&room.hub, Lane::main(&room.group));
+    hub.groups.set_member_timeout(Duration::from_millis(50));
+    for note in ["BLOCK", "Check the build"] {
+        hub.routines.due_for_test(hub, "a", Some(&room.group), note);
+    }
+    let begun = || {
+        let lines = hub.store.history(&room.group, i64::MAX, 100).unwrap();
+        lines.iter().any(|e| e.data["text"] == "Follow-up · Check the build")
+    };
+    room.until(begun, "the room gave up on the first").await;
+    // On the second too, which hasn't begun.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(room.replies(&main).is_empty(), "a is still at the first");
+    std::fs::write(room.dir.join("a").join("release"), "").unwrap();
+    room.until(|| room.replies(&main).len() == 2, "both were heard").await;
     room.shutdown().await;
 }
 

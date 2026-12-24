@@ -26,6 +26,7 @@ use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
 use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::routines::Begun;
 use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, LimitKey, Store};
 use anyhow::{Result, anyhow, bail};
 pub use rooms::Rooms;
@@ -74,23 +75,26 @@ pub struct Asked {
     pub hops: u8,
     /// What this computer's rules allow the sender of the text it works on: what holds the turn.
     pub hold: Hold,
+    /// The follow-up whose turn it is in a room, by how many led to it (`routines::Begun::chain`).
+    pub follow_up: Option<u32>,
 }
 
 impl Asked {
     pub(super) const fn of(kind: TurnKind, lead: Option<String>, hops: u8) -> Self {
-        Self { kind, lead, hops, hold: Hold::FREE }
+        Self { kind, lead, hops, hold: Hold::FREE, follow_up: None }
     }
 
     const fn room() -> Self {
         Self::of(TurnKind::Room, None, 0)
     }
 
-    const fn mentioned() -> Self {
-        Self::of(TurnKind::Mentioned, None, 0)
+    /// By a member whose own turn was `hops` into its chain: one further, as any message of a bot's.
+    const fn mentioned(hops: u8) -> Self {
+        Self::of(TurnKind::Mentioned, None, hops.saturating_add(1))
     }
 
-    const fn follow_up(prompt: String, hops: u8) -> Self {
-        Self::of(TurnKind::FollowUp, Some(prompt), hops)
+    fn follow_up(begun: Begun) -> Self {
+        Self { follow_up: Some(begun.chain), ..Self::of(TurnKind::FollowUp, Some(begun.prompt), begun.hops) }
     }
 }
 

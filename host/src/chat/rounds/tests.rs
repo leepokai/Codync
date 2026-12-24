@@ -550,10 +550,11 @@ async fn what_comes_of_work_left_running_is_as_far_into_its_chain_as_the_turn_th
     assert_eq!(own_turn(&talk.hub, &page, &side).unwrap().asked.hops, hops, "it says so by itself");
 }
 
-/// So does one that begins once a later turn went further, while it still ran or when nobody knew of it.
+/// So does one that begins once a later turn went further, while it still ran or when nobody knew of it, and so does
+/// asking what came of it when that later turn failed.
 #[tokio::test]
 async fn a_turn_an_agent_begins_goes_on_from_the_furthest_turn_before_it() {
-    for known in [true, false] {
+    for (known, fails) in [(true, false), (false, false), (true, true)] {
         let talk = Talk::new();
         let page = talk.writes("size", "a", &With::default()).page;
         talk.writes("price", "a", &With::default());
@@ -570,9 +571,14 @@ async fn a_turn_an_agent_begins_goes_on_from_the_furthest_turn_before_it() {
         let chat = chats::id(&page, &side);
         talk.hub.team.start_turn(&chat, second.asked.hops);
         talk.hub.team.end_turn(&chat);
-        talk.ends(&side, &second, Ok(Some("Still building.")), known);
-        let own = own_turn(&talk.hub, &page, &side).expect("a turn of the open round");
-        assert_eq!(own.asked.hops, second.asked.hops, "left running: {known}");
+        let next = if fails {
+            talk.ends(&side, &second, Err("it crashed"), false);
+            talk.begins(&page).1
+        } else {
+            talk.ends(&side, &second, Ok(Some("Still building.")), known);
+            own_turn(&talk.hub, &page, &side).expect("a turn of the open round")
+        };
+        assert_eq!(next.asked.hops, second.asked.hops, "left running: {known}, the later turn failed: {fails}");
     }
 }
 

@@ -144,6 +144,16 @@ pub struct Report {
 }
 
 impl Report {
+    /// The last turn of `thread` wrote it: the ceiling that carried holds the turn that reads it, which goes on as far
+    /// into its chain as the thread's work came. Never at its start, as the user's own turn does.
+    fn left_by(&mut self, hub: &Hub, thread: &str) {
+        let carried = hub.ceilings.carried(thread);
+        if carried.is_ceiling() {
+            self.level = Some(crate::access::Level::of(carried));
+        }
+        self.hops = hub.work.reached(thread).map_or(self.hops, |hops| hops.max(1));
+    }
+
     /// The ceiling the bot's chat turn for this report runs under (`Allow` when none).
     pub fn access(&self) -> codync_network::Access {
         self.level.map_or(codync_network::Access::Allow, crate::access::Level::ceiling)
@@ -270,7 +280,12 @@ impl Work {
     }
 
     pub(crate) fn hops(&self, thread: &str) -> u8 {
-        self.chain.locked().get(thread).copied().unwrap_or(0)
+        self.reached(thread).unwrap_or(0)
+    }
+
+    /// [`Self::hops`], once a turn of its began.
+    fn reached(&self, thread: &str) -> Option<u8> {
+        self.chain.locked().get(thread).copied()
     }
 }
 
@@ -663,6 +678,14 @@ pub fn thread_turn_starts(hub: &Hub, cfg: &BotConfig, messages: &[String]) {
     }
 }
 
+/// A turn of thread `cfg` that the last host left goes on `hops` into its chain. Its task may have come further before
+/// the user wrote to it, which started the count over.
+pub fn thread_turn_resumes(hub: &Hub, cfg: &BotConfig, hops: u8) {
+    if cfg.in_box() {
+        hub.work.answering(&cfg.id, hops);
+    }
+}
+
 /// `bot`'s own turn ended: the tasks it added may start now, since stopping that turn drops them. A turn the user
 /// stopped takes the tasks it added with it.
 pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
@@ -747,9 +770,8 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
             _ => {}
         }
         asked = task.settling.map(|s| s.why);
-        let carried = hub.ceilings.carried(&cfg.id);
         let mut ended = end_claimed(tasks, &cfg.id, outcome);
-        stamp_report_level(tasks, &mut ended, carried);
+        stamp_report(hub, &cfg.id, tasks, &mut ended);
         Ok(ended)
     });
     if ended.is_ok()
@@ -827,9 +849,8 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
             .and_then(|task| task.settling)
             .filter(|s| s.overdue(phase::busy(hub, thread), now_ms()));
         let Some(settling) = late else { return Ok(None) };
-        let carried = hub.ceilings.carried(thread);
         let mut over = end_claimed(tasks, thread, Outcome::Done(None));
-        stamp_report_level(tasks, &mut over, carried);
+        stamp_report(hub, thread, tasks, &mut over);
         Ok(over.map(|over| (over, settling.why)))
     });
     match ended {
@@ -949,20 +970,15 @@ fn settled_event(hub: &Hub, cfg: &BotConfig, why: SettleWhy, action: &str) {
 /// work is.
 type Over = (Task, Option<Worktree>);
 
-/// [`end`], with the ended task's worktree claimed.
-/// Keeps a turn's carried ceiling on the report of an ended task (both the returned snapshot and the saved box row).
-fn stamp_report_level(tasks: &mut [Task], ended: &mut Option<Over>, carried: codync_network::Access) {
-    if !carried.is_ceiling() {
-        return;
-    }
+/// The report of a task that `thread` just ended says what its last turn leaves with it ([`Report::left_by`]): both the
+/// returned snapshot's and the saved box row's.
+fn stamp_report(hub: &Hub, thread: &str, tasks: &mut [Task], ended: &mut Option<Over>) {
     let Some((task, _)) = ended.as_mut() else { return };
-    let Some(report) = &mut task.report else { return };
-    let lvl = Some(crate::access::Level::of(carried));
-    report.level = lvl;
-    if let Some(saved) = tasks.iter_mut().find(|t| t.id == task.id)
-        && let Some(report) = &mut saved.report
-    {
-        report.level = lvl;
+    // What the user asked in the thread itself leaves none: one that still waits there is an earlier round's.
+    let Some(report) = task.report.as_mut() else { return };
+    let saved = tasks.iter_mut().find(|t| t.id == task.id).and_then(|saved| saved.report.as_mut());
+    for report in std::iter::once(report).chain(saved) {
+        report.left_by(hub, thread);
     }
 }
 
@@ -976,10 +992,7 @@ fn before_direct(hub: &Hub, tasks: &mut [Task], thread: &str, outcome: Outcome) 
     let mut snapshot = active.clone();
     let mut prior = end(std::slice::from_mut(&mut snapshot), thread, outcome)?;
     if let Some(report) = prior.report.as_mut() {
-        let carried = hub.ceilings.carried(thread);
-        if carried.is_ceiling() {
-            report.level = Some(crate::access::Level::of(carried));
-        }
+        report.left_by(hub, thread);
     }
     active.report.clone_from(&prior.report);
     active.told.clear();
@@ -989,6 +1002,7 @@ fn before_direct(hub: &Hub, tasks: &mut [Task], thread: &str, outcome: Outcome) 
     Some(prior)
 }
 
+/// [`end`], with the ended task's worktree claimed.
 fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Over> {
     let mut task = end(tasks, thread, outcome)?;
     let worktree = worktree::claim(tasks, &task.id);
@@ -1529,6 +1543,7 @@ pub fn entries(hub: &Hub, bot: &str, id: &str, limit: i64) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chat::team::Hold;
 
     /// A box that won't save says what SQLite ran into, never only that it failed (`HostError` `cause`).
     #[test]
@@ -1941,6 +1956,9 @@ mod tests {
 
     #[test]
     fn a_direct_follow_up_cut_off_on_restart_preserves_only_the_earlier_report() {
+        let hub = crate::chat::calls::context::tests::hub();
+        hub.ceilings.hold("t1", Hold::message(codync_network::Access::Ask));
+        hub.work.answering("t1", 5);
         let mut task = working("a", "t1");
         end(std::slice::from_mut(&mut task), "t1", Outcome::Done(Some("original".into()))).expect("ended");
         task.status = Status::Working;
@@ -1950,7 +1968,7 @@ mod tests {
         stored[0]["replyTo"] = "thread".into();
         let mut saved: [Task; 1] = serde_json::from_value(stored).expect("reloaded");
         let mut over = end_claimed(&mut saved, "t1", Outcome::Failed(Failure::Restart, CUT_OFF.into()));
-        stamp_report_level(&mut saved, &mut over, codync_network::Access::Ask);
+        stamp_report(&hub, "t1", &mut saved, &mut over);
         let (ended, _) = over.expect("cut off");
         assert_eq!(ended.status, Status::Failed);
         assert!(ended.report.is_none());
@@ -1958,10 +1976,34 @@ mod tests {
         assert_eq!(saved[0].told, Vec::<String>::new());
         let earlier = saved[0].report.as_ref().expect("still pending");
         assert_eq!(earlier.outcome, Ok("original".into()));
-        assert!(earlier.level.is_none());
+        assert_eq!((earlier.level, earlier.hops), (None, 2), "what the user asked for since is no part of it");
         // Tried again from its brief, it is no follow-up: ending in its thread is counted apart.
         let again = Task { restarted: false, ..ended };
         assert_eq!(finished_properties(&again, None)["directReply"], "tried_again");
+    }
+
+    /// The chat's turn that reads a report goes on from as far into its chain as the thread's work came, a bot's answer
+    /// on the way included, and is held as its last turn was. It never counts as the user's own.
+    #[tokio::test]
+    async fn a_report_goes_on_in_its_threads_chain() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        use codync_network::Access;
+        for (came, hops) in [(None, 2), (Some(5), 5), (Some(0), 1)] {
+            let hub = hub();
+            hub.rounds.hold();
+            hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+            let thread = BotConfig { thread_of: Some("b1".into()), ..bot("t1", "Mika", "/tmp") };
+            hub.store.save_bot(&thread).expect("saved");
+            let tasks = json!([working("a", "t1")]).to_string();
+            hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks).expect("saved");
+            if let Some(came) = came {
+                hub.work.answering("t1", came);
+            }
+            hub.ceilings.hold("t1", Hold::message(Access::Ask));
+            finished(&hub, &thread, Outcome::Done(Some("All green.".into())));
+            let report = report_of(&hub.store, "b1", "a").expect("nobody read it yet");
+            assert_eq!((report.hops, report.access()), (hops, Access::Ask), "came to {came:?}");
+        }
     }
 
     #[test]

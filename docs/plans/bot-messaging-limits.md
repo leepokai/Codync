@@ -134,7 +134,7 @@ question, and leads that work overnight (each report leading to the next task) s
 - **Hops are counted, not capped**: a turn's hops (`Requests::start_turn`) and the work chain's still travel with replies and
   reports (saturating at 255), for analytics (`bot_message_sent.hops`, `chain_paused.hops`). `MAX_REQUEST_HOPS` and
   `work::MAX_HOPS` are gone.
-- **The usage brake** (`chat::team::limit::brake`, on `limit::hops`: the larger of the reply and the work chain counts, so a turn has one chain length): a turn the user didn't start (hops ≥ 1) that would
+- **The usage brake** (`chat::team::limit::brake`, on `limit::hops`: how far into its chain the turn is, or its thread's work when that is further): a turn the user didn't start (hops ≥ 1) that would
   `message_bot` a bot here, `add_task` or have an ended thread go on (`tell_thread`) pauses when its own agent or the
   recipient's (for work: the agent its threads start on) is past its bot's `pauseNearLimitPercent` (90% unless moved;
   later than the 75% headroom, since a weekly window can sit past 75% for days) of any window of its plan, where that

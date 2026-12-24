@@ -3,12 +3,12 @@
 //! `ask_chat` (`chat::rounds::waits`), so its result isn't posted before it; a routine's time limit still counts, from
 //! the run's start (`sources::watch`). The answer reaches it as a message at its next step, or as a turn of its own,
 //! held to the level it came with. One that comes once its task has ended (past a run's time limit, cut off by a
-//! restart) reopens it as a message does (`tell`'s `Ended::Reopen`). When the thread can't take it (stopped, or gone),
+//! restart) reopens it as a message does (`tell`'s `Reopens::Answer`). When the thread can't take it (stopped, or gone),
 //! the bot's chat does for work of the bot's own and its routines; a thread the user or an app started is theirs, so
 //! the answer stays in the conversation.
 
 use super::tasks::{self, Task};
-use super::tell::{self, Ended, Passed, Words};
+use super::tell::{self, Ended, Passed, Reopens, Words};
 use crate::access::Level;
 use crate::analytics::{self, Event};
 use crate::chat::prompt::Asked;
@@ -161,7 +161,8 @@ pub fn answer(hub: &Arc<Hub>, asker: &Asker, answer: &Answer<'_>) -> bool {
     let task = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == id);
     let thread = task.as_ref().and_then(|t| t.thread.clone());
     let passed = Passed::Replied { here };
-    let words = Words { text, now: true, passed, ended: Ended::Reopen, hold, question: None, answers: message };
+    let ended = Ended::Reopen(Reopens::Answer(hops));
+    let words = Words { text, now: true, passed, ended, hold, question: None, answers: message };
     let close = || rounds::wait_over(hub, asked).map(drop);
     let by = task.as_ref().and_then(|t| t.started_by.as_ref());
     let record = |outcome| super::level::record_cross_domain(hub, None, by, "answer", Level::of(hold.carried), outcome);
@@ -212,7 +213,7 @@ mod tests {
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::rounds::{put_waiting, waits};
     use crate::chat::work::phase::{self, Await, Phase};
-    use crate::store::{EntryKind, Lane};
+    use crate::store::{EntryKind, Lane, Limit, LimitKey};
     use codync_network::Access;
 
     /// `b1`'s box: a routine's run at `status` on `thread-r`, and the bot's own task on `thread-1`.
@@ -341,6 +342,20 @@ mod tests {
         let users = Asker { to_chat: false, ..asker("r") };
         let kept = answer(&hub, &users, &reply("q1", "Rev replied"));
         assert!(kept, "the user's own thread: its bot's chat never hears of it");
+    }
+
+    /// An answer has an ended run go on as far into its chain as it is itself, whatever its bot's chat does meanwhile: no
+    /// brake of that chat's keeps it from the thread that asked.
+    #[tokio::test]
+    async fn an_answer_reopens_an_ended_run_in_its_own_chain() {
+        let hub = boxed("failed");
+        let mut owner = hub.store.bot("b1").expect("read").expect("b1").config;
+        owner.limits.set(LimitKey::ConversationRounds, Limit { on: true, at: 4 });
+        hub.store.save_bot(&owner).expect("saved");
+        hub.team.start_turn("b1", 4);
+        assert!(answer(&hub, &asker("r"), &Answer { hops: 3, ..reply("q1", "Rev replied") }));
+        assert_eq!(posted(&hub, "thread-r").len(), 1);
+        assert_eq!(hub.work.hops("thread-r"), 3);
     }
 
     #[tokio::test]

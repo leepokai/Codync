@@ -150,7 +150,7 @@ impl Actor {
     fn restore_turn(&mut self, lane: &Lane, kept: &Kept, (prompt, turn): (i64, i64), marked: &Inflight) {
         self.turn_carried = marked.hold;
         self.own_row = marked.own_row;
-        self.turn_hops = marked.hops;
+        self.resume_chain(marked.hops);
         if self.active_group.is_none() {
             self.begin_task_source();
         }

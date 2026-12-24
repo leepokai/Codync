@@ -728,7 +728,7 @@ pub(crate) fn query_thread(hub: &Arc<Hub>, caller: &str, target: &BotConfig, tex
             back: Back::Bot { bot: owner.id.clone() },
             place: Some(place.as_deref().unwrap_or(&page.id)),
             serves,
-            hops: hops(hub, &owner, caller, None)?,
+            hops: hops(hub, &owner, caller, Some(target))?,
             levels: Levels::default(),
             waiter: None,
             letter: None,

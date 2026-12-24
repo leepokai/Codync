@@ -642,10 +642,11 @@ impl Actor {
                         unreachable!("front is a follow-up")
                     };
                     match self.hub.routines.begin_follow_up(&self.hub, &self.cfg.id, &id) {
-                        Ok(Some((prompt, hops))) => {
+                        Ok(Some(begun)) => {
                             self.host_turn = Some(HostTurn::FollowUp);
-                            self.turn_hops = hops;
-                            if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
+                            self.hub.routines.resume_follow_up(&self.cfg.id, begun.chain);
+                            self.turn_hops = begun.hops;
+                            if let Err(e) = self.start_turn(main.clone(), &[], &begun.prompt, false, done_tx).await {
                                 self.start_error(e, done_tx).await;
                             }
                         }
@@ -833,6 +834,9 @@ impl Actor {
     fn prepare_group(&mut self, turn: &mut GroupTurn) -> Result<bool> {
         if turn.page.is_none() {
             crate::chat::group::refresh(&self.hub, turn, self.side())?;
+            if let Some(chain) = turn.asked.follow_up {
+                self.hub.routines.resume_follow_up(&self.cfg.id, chain);
+            }
             return Ok(true);
         }
         match rounds::ready(&self.hub, turn, self.side(), self.session_id.is_some())? {
@@ -849,6 +853,9 @@ impl Actor {
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>, left: bool) {
         let Some(turn) = self.active_group.take() else { return };
         self.hub.mark_turn_ended(&self.cfg.id);
+        if turn.asked.follow_up.is_some() {
+            self.hub.routines.end_follow_up(&self.cfg.id);
+        }
         rounds::ended(&self.hub, self.side(), &turn, &result, left);
         let _ = turn.reply.send(result);
     }
@@ -860,13 +867,13 @@ impl Actor {
         let follow_up = inflight.and_then(|turn| turn.follow_up);
         let hold = inflight.and_then(|turn| turn.hold);
         self.set_inflight(false);
+        self.resume_chain(inflight.map_or(0, |turn| turn.hops));
         if self.session_id.is_none() {
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             return;
         }
         self.turn_carried = hold;
         self.own_row = inflight.is_some_and(|turn| turn.own_row);
-        self.turn_hops = inflight.map_or(0, |turn| turn.hops);
         let prompt = if let Some(chain) = follow_up {
             // Still the follow-up's turn: a `(pass)` stays silent and alerts no one, and a follow-up it sets
             // continues the chain it was in.
@@ -892,6 +899,13 @@ impl Actor {
                 self.start_error(e, done_tx).await;
             }
         }
+    }
+
+    /// The turn that was cut off, or is taken over, goes on as far into its chain as its row says, and a thread's work
+    /// with it.
+    pub(super) fn resume_chain(&mut self, hops: u8) {
+        self.turn_hops = hops;
+        work::thread_turn_resumes(&self.hub, &self.cfg, hops);
     }
 
     /// Whether a host restart resumes the turn starting now. A room turn isn't (the room that waited is gone). Nor is a call's
@@ -1045,6 +1059,7 @@ pub(super) mod turbo_tests {
                 lead: None,
                 hops: 0,
                 hold: crate::chat::team::Hold::message(access),
+                follow_up: None,
             },
             prompt: "a restricted room report".into(),
             shown: 0,
@@ -1055,6 +1070,54 @@ pub(super) mod turbo_tests {
             page: None,
         };
         (turn, ends)
+    }
+
+    /// A follow-up's turn in a room is marked as that follow-up's from its start to its end, however long the room waits.
+    #[tokio::test]
+    async fn a_group_turn_is_its_follow_ups_from_start_to_end() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("follow-up");
+        let cfg = turbo_cfg("follow-up", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
+        let (mut turn, _ends) = group_turn(&fixture, Access::Allow);
+        (turn.asked.kind, turn.asked.follow_up) = (TurnKind::FollowUp, Some(3));
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        fixture.actor.queue.push_back(Queued::Group(Box::new(turn)));
+        Box::pin(fixture.actor.next_in_queue(&done_tx)).await;
+        let (hub, chat) = (fixture.actor.hub.clone(), fixture.actor.cfg.id.clone());
+        assert_eq!(hub.routines.follow_up_chain(&chat), Some(3), "what it sets is the fourth in a row");
+        fixture.actor.complete_group(Ok(None), false);
+        assert_eq!(hub.routines.follow_up_chain(&chat), None);
+    }
+
+    /// The user's message starts a thread's count over, and a restart in the middle of its turn keeps that, however far
+    /// its task came before.
+    #[tokio::test]
+    async fn a_threads_turn_goes_on_after_a_restart_as_far_into_its_chain_as_it_was() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("thread-chain");
+        let cfg = turbo_cfg("thread-chain", &dir, Some("owner"), false);
+        let mut fixture = turbo_test_actor(hub(), cfg.clone(), &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        let hub = actor.hub.clone();
+        for cfg in [&turbo_cfg("owner", &dir, None, false), &cfg] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let task = json!({"id": "t", "title": "Docs", "brief": "x", "status": "working", "order": 0, "createdAt": 0,
+            "startedAt": 1, "thread": cfg.id, "hops": 7});
+        hub.store.kv_set("work.owner", &json!([task]).to_string()).expect("saved");
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        let into = |actor: &Actor| (actor.turn.is_some(), crate::chat::team::limit::hops(&hub, &cfg.id));
+        let lane = actor.lane.clone();
+        let typed = hub.add_entry(&lane, crate::store::EntryKind::User, 1, &json!({"text": "go on"})).expect("typed");
+        actor.start_turn(lane.clone(), &[typed.id], "go on", false, &done_tx).await.expect("starts");
+        assert_eq!(into(actor), (true, 0), "a chain of the user's");
+
+        // The next host has the task's count and the turn's row.
+        work::thread_turn_resumes(&hub, &cfg, 7);
+        actor.turn = None;
+        Box::pin(actor.resume_interrupted(lane, &done_tx)).await;
+        assert_eq!(into(actor), (true, 0), "the row says how far this turn is");
     }
 
     fn external_thread(owner: &mut TurboFixture, id: &str, level: Level) -> Lane {

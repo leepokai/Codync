@@ -4,7 +4,7 @@
 
 use super::steer::{self, Steer};
 use super::tasks::{self, FolderKind, Kind, Shown, Status, Task};
-use super::tell::{self, Ended, Passed, Told, Words};
+use super::tell::{self, Ended, Passed, Reopens, Told, Words};
 use super::thread;
 use super::worktree::PlaceChoice;
 use super::{MAX_BRIEF, MAX_TITLE, dispatch, recall, sources};
@@ -512,11 +512,11 @@ fn tell(hub: &Arc<Hub>, chat: &str, by_user: bool, args: &Value) -> Result<Value
     }
     let now = args["now"] == true;
     let mut kind = None;
-    let told = told(hub, bot, args, hub.rounds.question_of(chat).as_deref(), &mut kind);
+    let told = told(hub, bot, chat, args, &mut kind);
     // The words went out by now: a count that can't be saved is no reason to have the chat send them again.
     if by_user
         && let Ok((id, _)) = &told
-        && let Err(error) = tell::starts_over(hub, bot, id)
+        && let Err(error) = tell::starts_over(hub, bot, id, chat)
     {
         tracing::warn!(bot, task = id, error = format!("{error:#}"), "couldn't start a thread's rounds over");
     }
@@ -560,15 +560,9 @@ fn awaits_card(hub: &Hub, bot: &str, thread: &str) -> bool {
     hub.store.open_cards(bot, thread).unwrap_or_default().iter().any(crate::chat::decision::is_card)
 }
 
-/// Passes `tell_thread`'s words on to the thread its arguments name: its task's id, and where they went. `question`:
-/// the one the turn that calls it answers. `kind`: the task's, once it is found in the box.
-fn told(
-    hub: &Arc<Hub>,
-    bot: &str,
-    args: &Value,
-    question: Option<&str>,
-    kind: &mut Option<Kind>,
-) -> Result<(String, Told)> {
+/// Passes `tell_thread`'s words on from `chat`, one of `bot`'s, to the thread its arguments name: its task's id, and
+/// where they went. `kind`: the task's, once it is found in the box.
+fn told(hub: &Arc<Hub>, bot: &str, chat: &str, args: &Value, kind: &mut Option<Kind>) -> Result<(String, Told)> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let invalid = |why: String| thread::Refused::error("invalid", why);
     let id = tell::named(args)?;
@@ -577,13 +571,15 @@ fn told(
         return Err(invalid(format!("text is at most {MAX_BRIEF} bytes")));
     }
     *kind = the_bots(hub, bot, id)?;
+    // The question the turn that calls it answers.
+    let question = hub.rounds.question_of(chat);
     let words = Words {
         text: words,
         now: args["now"] == true,
         passed: Passed::Told,
-        ended: if args["resume"] == true { Ended::Reopen } else { Ended::Refuse },
+        ended: if args["resume"] == true { Ended::Reopen(Reopens::Turn(chat)) } else { Ended::Refuse },
         hold: Hold::FREE,
-        question,
+        question: question.as_deref(),
         answers: None,
     };
     let to = tell::tell(hub, bot, id, &words)?;
@@ -736,8 +732,8 @@ mod tests {
         assert!(hub.ceilings.check_tool("b1", TELL).is_err(), "it acts later: held under a ceiling");
     }
 
-    /// The rounds count those without the user, so words the user had the chat pass on start them over; the chat's own
-    /// (a report's turn) don't.
+    /// The rounds count those without the user, so words the user had the chat pass on start them over. The chat's own
+    /// (a report's turn) don't: work under way stays as far as it came, and ended work goes on one round past that turn.
     #[tokio::test]
     async fn words_the_user_had_the_chat_pass_on_start_a_threads_rounds_over() {
         use crate::chat::calls::context::tests::{bot, hub};
@@ -756,15 +752,18 @@ mod tests {
                 task["thread"] = "thread-1".into();
             }
             let tasks = json!([task]).to_string();
-            let say = |chat: &str| {
+            let say = |chat: &str, hops: u8| {
                 hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks).expect("saved");
                 hub.work.answering("thread-1", 8);
+                hub.team.start_turn(chat, hops);
                 call_now(&hub, chat, TELL, &json!({"thread": "i1", "text": "go on","resume":status=="done"}))
                     .expect("told");
+                hub.team.end_turn(chat);
                 (hub.work.hops("thread-1"), tasks::load(&hub.store, "b1")[0].hops)
             };
+            let after = |hops: u8| if status == "done" { (hops + 1, hops + 1) } else { (8, 8) };
             hub.set_runtime("b1", |r| r.message = None);
-            assert_eq!(say("b1").0, 8, "{status}: no word of the user's");
+            assert_eq!(say("b1", 5), after(5), "{status}: no word of the user's");
             let typed = hub.add_entry(
                 &crate::store::Lane::main("b1"),
                 crate::store::EntryKind::User,
@@ -774,9 +773,36 @@ mod tests {
             hub.set_runtime("b1", |r| r.message = typed.map(|e| e.id));
             // A waiting task has no thread yet: it starts in the count saved with it (`dispatch::begin`).
             let thread = if status == "waiting" { 8 } else { 1 };
-            assert_eq!(say("b1"), (thread, 1), "{status}: the user's word");
-            assert_eq!(say(&group).0, 8, "{status}: a group's turn isn't the user's word, whatever b1's chat answers");
+            assert_eq!(say("b1", 0), (thread, 1), "{status}: the user's word");
+            assert_eq!(say(&group, 3), after(3), "{status}: a group's turn isn't theirs, whatever b1's chat answers");
         }
+    }
+
+    /// What the chat asks a thread about its finished work is one more round of the chat's chain, which the bot's limit
+    /// ends.
+    #[tokio::test]
+    async fn a_question_about_finished_work_counts_towards_the_limit_on_rounds() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::store::{Limit, LimitKey};
+        let hub = hub();
+        hub.rounds.hold();
+        let mut owner = bot("b1", "Mika", "/tmp");
+        owner.limits.set(LimitKey::ConversationRounds, Limit { on: true, at: 4 });
+        hub.store.save_bot(&owner).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        let tasks = json!([{"id": "i1", "title": "Docs", "brief": "x", "status": "done", "order": 1, "createdAt": 0,
+            "startedAt": 1, "thread": "thread-1"}]);
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+        let ask = |hops: u8| {
+            hub.team.start_turn("b1", hops);
+            call_now(&hub, "b1", TELL, &json!({"thread": "i1", "text": "Which tests ran?"}))
+        };
+        let asked = ask(3).expect("the fourth round");
+        let asked = hub.store.question(asked["requestId"].as_str().expect("its id")).expect("read").expect("kept");
+        assert_eq!(asked.hops, 4);
+        let refusal = ask(4).expect_err("the fifth").to_string();
+        assert!(refusal.contains("already went 4 rounds"), "{refusal}");
     }
 
     #[test]

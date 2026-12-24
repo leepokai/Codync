@@ -254,9 +254,9 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             (opening::Lead::Work { prompt: work::report_prompt(&reports), question }, hops, Hold::FREE)
         }
         Cause::FollowUp(id) => {
-            let read = hub.routines.read_follow_up(&chats::id(&page, side), id);
-            let Some((prompt, hops)) = read else { return Ok(Ready::Over) };
-            (opening::Lead::Work { prompt, question }, hops, Hold::FREE)
+            let Some(begun) = hub.routines.read_follow_up(id) else { return Ok(Ready::Over) };
+            hub.routines.resume_follow_up(&chats::id(&page, side), begun.chain);
+            (opening::Lead::Work { prompt: begun.prompt, question }, begun.hops, Hold::FREE)
         }
         Cause::Background => {
             // What it was for is over already.
@@ -517,9 +517,10 @@ impl Page {
             busy.hops = busy.hops.max(turn.asked.hops);
             return (Some(Running::of(Cause::Background, busy.question.clone(), busy.hops)), None);
         }
-        let Some(busy) = self.busy.remove(side) else { return (None, None) };
+        let Some(mut busy) = self.busy.remove(side) else { return (None, None) };
         if result.is_err() {
             // Nobody said what came of it.
+            busy.hops = busy.hops.max(turn.asked.hops);
             self.add(Due::rested(side, busy));
             return (None, None);
         }

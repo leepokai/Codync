@@ -61,6 +61,22 @@ impl FollowUp {
     }
 }
 
+/// A follow-up whose turn begins, for whoever runs that turn.
+pub struct Begun {
+    /// What its bot is told.
+    pub prompt: String,
+    /// How far into its chain of bot work the turn is ([`FollowUp::hops`]).
+    pub hops: u8,
+    /// How many follow-ups led to it, which its turn is marked with ([`Routines::resume_follow_up`]).
+    pub chain: u32,
+}
+
+impl Begun {
+    fn of(follow_up: &FollowUp) -> Self {
+        Self { prompt: prompt(follow_up, now_ms()), hops: follow_up.hops, chain: follow_up.chain }
+    }
+}
+
 /// Where a follow-up is set from, and for what ([`FollowUp`]).
 #[derive(Default)]
 struct Origin {
@@ -268,9 +284,9 @@ impl Routines {
         }
     }
 
-    /// Follow-up `id` gets its turn in `chat`, its bot's own or the one it has in a group: it is taken off the list, and
-    /// its turn's prompt comes back, with how far into its chain that turn is. `None` when it was cancelled meanwhile.
-    pub fn begin_follow_up(&self, hub: &Hub, chat: &str, id: &str) -> Result<Option<(String, u8)>> {
+    /// Follow-up `id` gets its turn in `chat`, its bot's own or the one it has in a group: it is taken off the list.
+    /// `None` when it was cancelled meanwhile.
+    pub fn begin_follow_up(&self, hub: &Hub, chat: &str, id: &str) -> Result<Option<Begun>> {
         let bot = crate::store::group_chat_member(chat).unwrap_or(chat);
         // The actor holds it no more: if it can't be taken now (the state wouldn't save), the next tick hands it
         // over again.
@@ -278,18 +294,15 @@ impl Routines {
         let Some(follow_up) = self.take_follow_ups(&hub.store, |f| f.id == id && f.bot_id == bot)?.pop() else {
             return Ok(None);
         };
-        self.resume_follow_up(chat, follow_up.chain);
         fired(hub, &follow_up);
-        Ok(Some((prompt(&follow_up, now_ms()), follow_up.hops)))
+        Ok(Some(Begun::of(&follow_up)))
     }
 
-    /// The prompt of follow-up `id`, for the turn a side has in its `chat` of a conversation, and how far into its
-    /// chain that turn is. It stays on the list until that turn's agent has it ([`Self::follow_up_began`]), so one
-    /// whose turn this host doesn't get to start is handed over by the next. `None` when it was cancelled meanwhile.
-    pub fn read_follow_up(&self, chat: &str, id: &str) -> Option<(String, u8)> {
-        let follow_up = self.state.locked().follow_ups.iter().find(|f| f.id == id).cloned()?;
-        self.resume_follow_up(chat, follow_up.chain);
-        Some((prompt(&follow_up, now_ms()), follow_up.hops))
+    /// Follow-up `id`, for the turn a side has in a conversation. It stays on the list until that turn's agent has it
+    /// ([`Self::follow_up_began`]), so one whose turn this host doesn't get to start is handed over by the next. `None`
+    /// when it was cancelled meanwhile.
+    pub fn read_follow_up(&self, id: &str) -> Option<Begun> {
+        self.state.locked().follow_ups.iter().find(|f| f.id == id).map(Begun::of)
     }
 
     /// The turn that read follow-up `id` began ([`Self::read_follow_up`]): it is taken off the list, unless it was before.
@@ -352,7 +365,7 @@ impl Routines {
         self.following.running.locked().get(chat).copied()
     }
 
-    /// The turn that runs in `chat` is that of the follow-up in this place of its `chain`, or goes on with it after a
+    /// The turn that starts in `chat` is that of the follow-up in this place of its `chain`, or goes on with it after a
     /// restart: what it sets continues the chain.
     pub fn resume_follow_up(&self, chat: &str, chain: u32) {
         self.following.running.locked().insert(chat.to_owned(), chain);
@@ -641,7 +654,8 @@ mod tests {
         };
 
         let due = hub.routines.due_for_test(&hub, "bot", None, "Check the build");
-        hub.routines.begin_follow_up(&hub, &chat, &due).expect("read").expect("its turn");
+        let begun = hub.routines.begin_follow_up(&hub, &chat, &due).expect("read").expect("its turn");
+        hub.routines.resume_follow_up(&chat, begun.chain);
         assert_eq!(chain(&chat), json!(1), "set in the follow-up's turn");
         assert_eq!(chain("bot"), json!(0), "set in the bot's own chat, which it is in meanwhile");
         hub.routines.end_follow_up("bot");
@@ -662,7 +676,7 @@ mod tests {
             hub.team.end_turn("bot");
             let id = set["followUp"]["id"].as_str().expect("its id");
             let begun = hub.routines.begin_follow_up(&hub, "bot", id).expect("read").expect("its turn");
-            assert_eq!(begun.1, hops);
+            assert_eq!(begun.hops, hops);
         }
     }
 

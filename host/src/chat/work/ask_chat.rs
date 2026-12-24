@@ -16,8 +16,8 @@ use super::{MAX_BRIEF, external, prompts};
 use crate::access::{self, Level};
 use crate::analytics::{self, Event};
 use crate::chat::rounds::{self, Ask};
-use crate::chat::team::Hold;
 use crate::chat::team::conversation::{self, Side};
+use crate::chat::team::{Hold, limit};
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use crate::store::rounds::{Back, Lead, Levels, Question, State, Via};
@@ -97,6 +97,9 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
         return Err(not_handed_out());
     }
     let hold = level(hub, thread, &owner, &task)?;
+    // One more round of the thread's chain, as any message (`team::hops`).
+    let hops = limit::hops(hub, thread).saturating_add(1);
+    limit::rounds(hub, &owner, hops).map_err(|why| Refused::error("rounds", why))?;
     // A task from a conversation asks there: that is where the bot knows what it was for. Any other asks in the
     // thread's own conversation with its bot.
     let page = task.chat.group().and_then(|group| conversation::get(&hub.store, &group.id));
@@ -114,7 +117,7 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
         back: Back::Own { bot: owner.id.clone(), thread: thread.to_owned(), task: task.id.clone() },
         place: None,
         serves: None,
-        hops: task.hops,
+        hops,
         levels: Levels::of_others(hold.without_row()),
         waiter: Some(thread.to_owned()),
         letter: None,
@@ -217,6 +220,7 @@ pub fn told(hub: &Hub, bot: &str, task: &str, question: &Question) {
         counted(&hub, Event::ChatAnswered, closed);
     }
     if answer.is_some() {
+        hub.work.carry(&question.asker, question.hops);
         let by = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == task).and_then(|t| t.started_by);
         msg_level::record_cross_domain(&hub, None, by.as_ref(), "answer", Level::of(question.level()), "sent");
     }
@@ -229,8 +233,8 @@ mod tests {
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::rounds::End;
     use crate::chat::team::control::clients;
-    use crate::store::Lane;
     use crate::store::rounds::Reason;
+    use crate::store::{Lane, Limit, LimitKey};
     use codync_network::Access;
 
     /// `b1`, its threads and their tasks. No fork takes its turn: only what a question leaves behind is under test.
@@ -386,6 +390,26 @@ mod tests {
         ends(&hub, &newest, &answer("Prod after all."));
         assert!(!rounds::waits(&hub, "thread-1"), "answered");
         assert_eq!(told_by(&hub, "i1"), ["The staging one.", "Prod after all."], "both passed on as words");
+    }
+
+    /// A thread's question to its chat is one more round of its chain, as any message is: the answer brings the thread
+    /// that far, and the bot's limit on rounds refuses the one past it.
+    #[tokio::test]
+    async fn a_threads_questions_count_towards_the_limit_on_rounds() {
+        let hub = hub();
+        boxed(&hub);
+        let mut owner = hub.store.bot("b1").expect("read").expect("b1").config;
+        owner.limits.set(LimitKey::ConversationRounds, Limit { on: true, at: 4 });
+        hub.store.save_bot(&owner).expect("saved");
+        hub.team.start_turn("thread-1", 2);
+        let ask = || put(&hub, "thread-1", &json!({"question": "Which one?"}));
+        for round in [3, 4] {
+            ask().expect("within the limit");
+            ends(&hub, &asked(&hub, "thread-1").remove(0), &answer("Staging."));
+            assert_eq!(limit::hops(&hub, "thread-1"), round);
+        }
+        let refused = ask().expect_err("past it");
+        assert_eq!(refused.downcast_ref::<Refused>().map(|refused| refused.category), Some("rounds"));
     }
 
     /// A thread whose turn ends as its answer comes finds the wait or the answer, never neither: it would report

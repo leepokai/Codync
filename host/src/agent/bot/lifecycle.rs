@@ -9,6 +9,7 @@
 use super::Actor;
 use super::background_work::{background_work, what_holds};
 use crate::analytics::{IdleHold, IdleStop, IdleTimer, RebaseCause, Retired};
+use crate::chat::work::SettleWhy;
 use codync_mem::cache_ttl::CacheTtl;
 use serde_json::json;
 use std::collections::HashMap;
@@ -143,12 +144,16 @@ impl Actor {
             return;
         }
         let detached = background_work(&conn.acp).await;
-        if detached || self.runs_in_background() {
+        let reported = self.runs_in_background();
+        if detached || reported {
             self.report_idle_held(detached).await;
-            return;
         }
-        if release == Release::Agent(Retired::Idle) && self.task_works() && !self.held() {
-            return self.settle_at_idle();
+        let idle = release == Release::Agent(Retired::Idle);
+        if idle && self.task_works() && !self.held() && !self.awaits_background().await {
+            return self.settle_at_idle(reported);
+        }
+        if detached || reported {
+            return;
         }
         match release {
             Release::Agent(reason) => self.retire(reason).await,
@@ -170,13 +175,19 @@ impl Actor {
         }
     }
 
-    /// A thread's agent came to its idle stop while its task still works, with nothing running, waiting or asked for:
-    /// a task with no phase, which no turn's end put in one (`thread_phase_invalid`). Stopping it would leave the task
-    /// working with nothing behind it, so the thread is asked for its report instead, in the same agent and session.
-    fn settle_at_idle(&self) {
-        tracing::warn!(bot = %self.cfg.id, "a thread's task still works at its idle stop, in no phase");
-        crate::analytics::thread_phase_invalid(&self.hub, &self.cfg.backend, "idle");
-        crate::chat::work::settle(&self.hub, &self.cfg, crate::chat::work::SettleWhy::Invalid);
+    /// A thread's agent came to its idle stop while its task still works, though it waits on nothing. Either the agent
+    /// stays for a server (`serves`) that began to listen only after the thread's turn ended, or the task is in no
+    /// phase, which no turn's end put it in (`thread_phase_invalid`): stopping it would leave the task working with
+    /// nothing behind it. The thread is asked for its report, in the same agent and session.
+    fn settle_at_idle(&self, serves: bool) {
+        let why = if serves {
+            SettleWhy::Serving
+        } else {
+            tracing::warn!(bot = %self.cfg.id, "a thread's task still works at its idle stop, in no phase");
+            crate::analytics::thread_phase_invalid(&self.hub, &self.cfg.backend, "idle");
+            SettleWhy::Invalid
+        };
+        crate::chat::work::settle(&self.hub, &self.cfg, why);
     }
 
     /// Whether the thread's task waits on something other than its agent: a turn to go out again (a usage limit's

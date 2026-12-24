@@ -64,6 +64,7 @@ logged to `modes.jsonl` (with whether a turn was running), and in `bypassPermiss
 nothing (its report says `bypassed`), as Claude Code doesn't.
 """
 
+import atexit
 import hashlib
 import xml.etree.ElementTree as ET
 import json
@@ -361,8 +362,10 @@ def work(text, session):
         # A dev server Claude runs in the background (`run_in_background`), left listening for the user.
         server = pathlib.Path(__file__).with_name("port_server.py")
         def start():
-            subprocess.Popen([sys.executable, str(server), serve.group(1)], stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            running = subprocess.Popen([sys.executable, str(server), serve.group(1)], stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # A stop waits for what it leaves behind.
+            atexit.register(running.kill)
         if "LATE" in brief:
             threading.Thread(target=after_release, daemon=True, args=("serve", start)).start()
         else:
@@ -448,7 +451,8 @@ def run_shell(session, name, title, brief):
     """The command `SHELL:<name>` started, detached as Claude Code runs one: it ends once `release-<name>` is there,
     and the agent's own turn reports, after holding on any `WOKEN:<name>` in `brief`; with `STOP` there it is stopped
     instead, and no such turn follows."""
-    wait = f'while [ ! -e release-{name} ]; do sleep 0.05; done'
+    # Gives up after a few minutes, so a test that never releases it leaves no loop behind.
+    wait = f'i=0; while [ ! -e release-{name} ] && [ $i -lt 2400 ]; do sleep 0.05; i=$((i+1)); done'
     subprocess.Popen(["/bin/sh", "-c", wait], start_new_session=True, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
     if "STOP" in brief:
@@ -594,6 +598,8 @@ def settled(text, session):
         return "Report without an answer"
     if "has ended" in text and "The work you ran in the background" in text:
         return "Report after the work ended"
+    if "has a server listening" in text:
+        return "Report beside its server"
     if left.get("mute"):
         return ""
     if left.get("again"):

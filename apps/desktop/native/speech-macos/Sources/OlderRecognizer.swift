@@ -27,13 +27,15 @@ enum OlderRecognizer {
         { sound in recognize(sound, in: locale) }
     }
 
-    /// Gives the recognizer `sound` with 2.5 s of quiet before it and 0.5 s after. It misses words where a voice starts right
-    /// with the sound, as when someone speaks at once or goes on after a cut, and the end of the last one where it stops with it.
-    static func feed(_ sound: AsyncStream<Data>, to append: (AVAudioPCMBuffer) -> Void) async {
+    /// Gives the recognizer `sound` with seconds of quiet `before` it and half a second after. It misses words where a voice
+    /// starts right with the sound, as when someone speaks at once or goes on after a cut, and the end of the last one where it
+    /// stops with it.
+    static func feed(_ sound: AsyncStream<Data>, before: TimeInterval, to append: (AVAudioPCMBuffer) -> Void) async {
         func hear(_ pcm: Data) { MicTap.buffer(pcm).map(append) }
-        hear(Data(count: MicTap.bytesPerSecond * 5 / 2))
+        func beQuiet(for seconds: TimeInterval) { hear(Data(count: Int(seconds * Double(MicTap.bytesPerSecond)))) }
+        beQuiet(for: before)
         for await pcm in sound { hear(pcm) }
-        hear(Data(count: MicTap.bytesPerSecond / 2))
+        beQuiet(for: 0.5)
     }
 
     private static func recognize(_ sound: AsyncStream<Data>, in locale: Locale) -> AsyncThrowingStream<SpeechResult, any Error> {
@@ -56,8 +58,10 @@ enum OlderRecognizer {
                 if let error { results.finish(throwing: isDictationOff(error) ? SpeechFailure.dictationOff : error) }
                 if result?.isFinal == true { results.finish() }
             }
+            // Apple's servers miss the fewest first words with 2.5 s. An Intel Mac would take a second more to hear that itself.
+            let quiet = request.requiresOnDeviceRecognition ? 0.5 : 2.5
             let feeding = Task {
-                await feed(sound, to: request.append)
+                await feed(sound, before: quiet, to: request.append)
                 request.endAudio()
             }
             results.onTermination = { _ in

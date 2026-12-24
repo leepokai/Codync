@@ -8,6 +8,6 @@ import Testing
     microphone.yield(Data([1, 0]))
     microphone.finish()
     var heard: [Int16] = []
-    await OlderRecognizer.feed(sound) { heard += UnsafeBufferPointer(start: $0.int16ChannelData?[0], count: Int($0.frameLength)) }
+    await OlderRecognizer.feed(sound, before: 2.5) { heard += UnsafeBufferPointer(start: $0.int16ChannelData?[0], count: Int($0.frameLength)) }
     #expect(heard == Array(repeating: 0, count: 40_000) + [1] + Array(repeating: 0, count: 8000))
 }

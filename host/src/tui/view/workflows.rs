@@ -366,8 +366,8 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
             break;
         }
         let base = hilite(buf, inner, y, i == page.cursor);
-        let name = step["title"].as_str().unwrap_or("");
-        put(buf, inner.x, y, inner.width.saturating_sub(14), name, t.text.patch(base));
+        let name = tr(step["title"].as_str().unwrap_or(""));
+        put(buf, inner.x, y, inner.width.saturating_sub(14), &name, t.text.patch(base));
         let face = status_face(step["status"].as_str().unwrap_or(""));
         rput(buf, inner.right(), y, &tr(status_word(step["status"].as_str().unwrap_or(""))), face.patch(base));
         y += 1;
@@ -583,6 +583,9 @@ fn progress(run: &serde_json::Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::app::{Overlay, screen, test_app};
+    use super::super::super::l10n::set_language;
+    use super::super::super::manage::WorkflowRun;
     use super::*;
     use crate::routines::Trigger;
 
@@ -594,5 +597,30 @@ mod tests {
         assert_eq!(next_run(&node), "Schedule");
         node.schedule = Some(Trigger::Once { at });
         assert_eq!(next_run(&node), when_future(at), "the time, not “now”");
+    }
+
+    #[tokio::test]
+    async fn a_run_names_its_steps_in_the_terminals_language() {
+        set_language("zh-Hant");
+        let mut app = test_app();
+        app.host_version = "1".into();
+        app.workflows = true;
+        app.open_workflows();
+        let Some(Overlay::Workflows(mut sheet)) = app.overlays.pop() else { panic!("the workflows are open") };
+        let steps = serde_json::json!([
+            {"title": "Schedule", "status": "done"},
+            {"title": "Send the report?", "status": "approval"},
+        ]);
+        sheet.page = WorkflowPage::Run(Box::new(WorkflowRun {
+            workflow: "w".into(),
+            run: Some(serde_json::json!({"number": 1, "status": "approval", "steps": steps})),
+            cursor: 0,
+            output: false,
+        }));
+        let area = Rect::new(0, 0, 90, 24);
+        // A wide letter takes two cells, the second a space.
+        let text = screen(area, |buf| workflows(buf, area, &app, &sheet)).concat().replace(' ', "");
+        assert!(text.contains("日程"), "{text}");
+        assert!(text.contains("Sendthereport?"), "the user's own words stay as written: {text}");
     }
 }

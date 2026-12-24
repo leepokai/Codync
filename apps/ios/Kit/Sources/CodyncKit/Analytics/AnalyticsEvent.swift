@@ -92,8 +92,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// The bot details sheet showed nothing: its scroll sat past the end of the page on screen (a short page picked
     /// while a long one was scrolled far down).
     case detailsPageOutOfView
-    /// An assistive technology scrolled a chat away from its newest message, and the chat still followed it: it goes
-    /// back down at once.
+    /// An assistive technology scrolled a chat away from its newest message, and the chat still followed it: its
+    /// next layout takes it back down.
     case chatScrollUndone
     case linkOpened(Link)
     /// No app opened a link the user tapped (iOS answered false).

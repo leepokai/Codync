@@ -9,6 +9,8 @@ import UIKit
     var newest: CGFloat = 60
     var sent = false
     var following = true
+    /// How often the list took a scroll back.
+    var undone = 0
 }
 
 private struct ScrolledChatView: View {
@@ -38,6 +40,7 @@ private enum AssistiveMove: CaseIterable { case atOnce, animated, page }
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
         list = try #require(Self.list(in: window))
+        list.scrollUndone = { [chat] in chat.undone += 1 }
         try await rests { list.contentOffset.y > 0 && isAtEnd }
     }
 
@@ -102,6 +105,7 @@ private enum AssistiveMove: CaseIterable { case atOnce, animated, page }
         try await shown.rests { true }
         #expect(abs(try #require(shown.y(of: place.row)) - place.y) < 1)
     }
+    #expect(shown.chat.undone == 0)
 }
 
 @MainActor @Test(arguments: AssistiveMove.allCases) private func assistiveScrollingBackDownFollowsAgain(by move: AssistiveMove) async throws {
@@ -112,6 +116,7 @@ private enum AssistiveMove: CaseIterable { case atOnce, animated, page }
     #expect(shown.chat.following)
     shown.chat.count += 1
     try await shown.rests { shown.isAtEnd }
+    #expect(shown.chat.undone == 0)
 }
 
 /// Nothing else about following changed: what the reader sends and Jump to latest bring the chat down, and one never
@@ -126,4 +131,14 @@ private enum AssistiveMove: CaseIterable { case atOnce, animated, page }
     default: (shown.chat.count, shown.chat.newest) = (41, 300)
     }
     try await shown.rests { shown.isAtEnd && shown.chat.following }
+    #expect(shown.chat.undone == 0)
+}
+
+/// A scroll that comes in no way the list knows is still taken back; `chat_scroll_undone` counts it.
+@MainActor @Test func aScrollTheChatTakesBackIsCounted() async throws {
+    let shown = try await Shown()
+    defer { shown.window.isHidden = true }
+    shown.list.contentOffset.y -= 500
+    try await shown.rests { shown.isAtEnd }
+    #expect(shown.chat.undone == 1)
 }

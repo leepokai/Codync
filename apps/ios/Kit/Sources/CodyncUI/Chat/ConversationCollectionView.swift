@@ -25,6 +25,10 @@ class ConversationCollectionView: UICollectionView {
     var toggled: (row: UIView, height: CGFloat)?
     /// That row's new height moved the list or its end, or iOS moved the list for the reader: whether it follows from here on.
     var followingChanged: ((_ follows: Bool) -> Void)?
+    /// The list took back a move up that no finger made: following should have ended with it.
+    var scrollUndone: () -> Void = { Analytics.shared.capture(.chatScrollUndone) }
+    /// Where the end was when the list was last brought to it.
+    private var lastEnd: CGFloat = 0
     private var needsViewportFollow = false
     private(set) var scrollingToEnd = false
     private var displayLink: CADisplayLink?
@@ -82,6 +86,10 @@ class ConversationCollectionView: UICollectionView {
     }
 
     override func layoutSubviews() {
+        // Its end is where it was, so no row or keyboard moved the list off it.
+        if atEnd, !scrollingToEnd, !movedByReader, endOffset == lastEnd, contentOffset.y < lastEnd - Self.nearEnd {
+            scrollUndone()
+        }
         super.layoutSubviews()
         followToggledRow()
         if following { pinToEnd() }
@@ -109,6 +117,7 @@ class ConversationCollectionView: UICollectionView {
         guard !scrollingToEnd, !movedByReader else { return }
         needsViewportFollow = false
         let end = endOffset
+        lastEnd = end
         if abs(contentOffset.y - end) > 0.5 { contentOffset.y = end }
         atEnd = following
     }
@@ -124,7 +133,7 @@ class ConversationCollectionView: UICollectionView {
         super.setContentOffset(offset, animated: animated)
         // After it: a move that was still on its way ends first, and settles at the end.
         if following, !toEnd, offset.y < before {
-            leaveNewestMessages()
+            followingChanged?(false)
         } else if !following, toEnd, offset.y > before, !animated {
             // An animated move settles when it ends.
             followingChanged?(true)
@@ -133,13 +142,8 @@ class ConversationCollectionView: UICollectionView {
 
     /// VoiceOver's three-finger swipe turns a page: iOS asks here first, then moves the list itself, past the method above.
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
-        if following, direction == .up, contentOffset.y > -adjustedContentInset.top { leaveNewestMessages() }
+        if following, direction == .up, contentOffset.y > -adjustedContentInset.top { followingChanged?(false) }
         return super.accessibilityScroll(direction)
-    }
-
-    private func leaveNewestMessages() {
-        followingChanged?(false)
-        if following { Analytics.shared.capture(.chatScrollUndone) }
     }
 
     func followingAfterScroll(from previousOffset: CGFloat) -> Bool {

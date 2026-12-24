@@ -687,11 +687,9 @@ impl Actor {
             // A stopped turn says so even when its agent still ended it normally: its reply is withheld above.
             (_, "cancelled") | (Err(_), _) => self.stop_notice("Stopped.", "cancelled"),
             (Ok(_), _) if self.stop_requested => self.stop_notice("Stopped.", "cancelled"),
-            (_, "max_tokens") => self.stop_notice("The agent hit its output limit.", "max_tokens"),
-            (_, "max_turn_requests") => {
-                self.stop_notice("The agent hit its step limit for this turn.", "max_turn_requests");
+            (_, reason) if cut_short(reason).is_some() => {
+                self.stop_notice(cut_short(reason).unwrap_or_default(), reason);
             }
-            (_, "refusal") => self.stop_notice("The agent declined to continue.", "refusal"),
             (Ok(_), "end_turn") if !stopped => {
                 crate::market::agent_sign_in::answered(&self.hub, &self.cfg);
                 if final_text.is_none() {
@@ -714,7 +712,10 @@ impl Actor {
             let error = if timed_out {
                 Some("This step took too long".into())
             } else {
-                failed_step.then(|| format!("The agent didn't finish ({stop_reason})"))
+                failed_step.then(|| match &done {
+                    Err(e) => format!("The agent failed: {e}"),
+                    Ok(_) => cut_short(&stop_reason).unwrap_or("The agent didn't finish.").into(),
+                })
             };
             self.settle_step(output.as_deref(), error.as_deref(), stopped_step);
         }
@@ -1071,6 +1072,16 @@ enum WaitingCard {
     Alerted,
     /// A request card, which sends none: what it asks, in Codync's `ours` words or its bot's.
     Silent { asks: String, ours: bool },
+}
+
+/// What Codync says of a turn its agent ended before it was done.
+fn cut_short(stop_reason: &str) -> Option<&'static str> {
+    match stop_reason {
+        "max_tokens" => Some("The agent hit its output limit."),
+        "max_turn_requests" => Some("The agent hit its step limit for this turn."),
+        "refusal" => Some("The agent declined to continue."),
+        _ => None,
+    }
 }
 
 /// What a turn's end is news of, by who started it: a message of the user's (or work it led to), else the host.

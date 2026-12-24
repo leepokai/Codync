@@ -117,7 +117,8 @@ why: `// interface-text-ok: <reason>` on its line or the line above on the phone
 above a function, a list, a `match` arm or a statement holds for all in it, and
 `// eslint-disable-next-line interface/text -- <reason>` on the desktop. Names of products and agents, addresses, paths and
 commands need none; a new product's name is added to `NAMES` in `tools/phrases.mjs`. A host file whose every text is for
-agents, or printed by a terminal command, is on the `except` list in `tools/interface-text.mjs`.
+agents, or printed by a terminal command, is on the `except` list in `tools/interface-text.mjs`. What an approval card
+asks (`Ask { title, detail }`) is checked there too: a person reads it.
 
 It can't see a word without a period that goes through a callback or an object without a type, and a value whose name says it
 holds someone's name; nor in the host what `.context(…)` adds, and a piece that goes into another text without a word of its

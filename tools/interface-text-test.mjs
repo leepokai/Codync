@@ -447,6 +447,15 @@ test('a notice, an alert and a failed step are for a person; what a bot says in 
   passes(host('fn tell() { self.notice("Try again", Style::Info); }'))
 })
 
+test('what an approval card asks is for a person, also in a file only agents read', () => {
+  const tools = (text) => said({ 'host/src/demo/tools.rs': text })
+  const missing = ['host/src/demo/tools.rs:1: "Save it: …" is in no catalog']
+  assert.deepEqual(tools('fn save(name: &str) { let ask = Ask { kind, title: format!("Save it: {name}"), gate }; }'), missing)
+  assert.deepEqual(tools('fn save(name: &str) { confirm(hub, bot, kind, payload, format!("Save it: {name}"), detail); }'), missing)
+  passes(tools('fn save() { let ask = Ask { kind, title: "Try again".to_owned(), gate }; }'))
+  passes(tools('fn save(name: &str) -> String { format!("Save it: {name}") }'))
+})
+
 test('an error a person can meet starts with a capital letter; one for whoever works on the code does not', () => {
   for (const code of ['bail!("Nothing here")', 'ensure!(on, "Nothing here")', 'return Err(problem("gone", anyhow!("Nothing here")))']) assert.deepEqual(host(`fn read(on: bool) -> Result<()> { ${code}; }`), ['card.rs:1: "Nothing here" is in no catalog'], code)
   assert.deepEqual(host('fn read() -> Result<()> { bail!("Couldn\'t read it: {error}") }'), ['card.rs:1: "Couldn\'t read it: …" is in no catalog'])

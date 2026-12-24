@@ -96,7 +96,7 @@ const CLIENTS = [
     shows: {},
     labels: [],
     sets: [],
-    says: { 'Words.Ours': [0], 'Words.of': [0], notice: [0, 2], fail_step: [2], note_fatal: [0], 'Window.new': [1], 'Window.note': [1, 2] },
+    says: { 'Words.Ours': [0], 'Words.of': [0], notice: [0, 2], confirm: [4, 5], fail_step: [2], note_fatal: [0], 'Window.new': [1], 'Window.note': [1, 2] },
     raises: new Set(['bail', 'anyhow', 'ensure']),
     keeps: new Set(['text', 'title', 'question', 'detail', 'label', 'warning', 'reason', 'error', 'activity', 'note', 'fix', 'setup', 'gaps', 'fastModeIssue']),
     // The field of a struct that holds a name: an agent's, a model's.
@@ -134,11 +134,12 @@ function inSources(src, client, phrases) {
   const flow = new TextFlow(src.readAll(src.tree(client.files).filter((file) => file !== PREVIEWS)), client)
   const skipped = new Set(client.except ? src.tree(client.except) : [])
   const found = new Map()
-  const add = ({ node, by = [] }, said) => {
-    if (found.has(node) || [node, ...by].some((at) => skipped.has(at.source.file) || excused(at)) || (client.names && fieldOf(node) === client.names)) return
+  const add = ({ node, by = [] }, said, card) => {
+    // A file agents read may still ask the person: what its card says is theirs.
+    if (found.has(node) || [node, ...by].some((at) => (!card && skipped.has(at.source.file)) || excused(at)) || (client.names && fieldOf(node) === client.names)) return
     found.set(node, { file: node.source.file, line: node.source.line(node.start), said })
   }
-  const missing = (text, parts) => phrases.missing(text, parts).forEach(({ said, ...piece }) => add(piece, `${quoted(said)} is in no catalog`))
+  const missing = (text, parts, card) => phrases.missing(text, parts).forEach(({ said, ...piece }) => add(piece, `${quoted(said)} is in no catalog`, card))
   for (const { by, call, texts } of shown(flow, client)) {
     if (!texts.length || excused(call)) continue
     const place = `${by}, ${call.source.file.split('/').at(-1)}:${call.source.line(call.start)}`
@@ -158,8 +159,8 @@ function inSources(src, client, phrases) {
     const place = `${by}, ${call.source.file.split('/').at(-1)}:${call.source.line(call.start)}`
     for (const text of texts) if (text.unwritten) add(text, `${text.unwritten} is shown untranslated (${place})`)
   }
-  for (const { at, texts } of said(flow, client)) {
-    if (texts.length && !excused(at)) for (const text of texts) if (!text.unwritten) missing(text)
+  for (const { at, texts, card } of said(flow, client)) {
+    if (texts.length && !excused(at)) for (const text of texts) if (!text.unwritten) missing(text, false, card)
   }
   for (const text of flow.sentences(client)) {
     if (text.part && phrases.within(text.words)) continue
@@ -232,6 +233,9 @@ function args({ node }, slots, language) {
   })
 }
 
+/** The host's approval card before it is shown: `Ask { title: …, detail: … }`. */
+const ASKS = 'Ask'
+
 /** What the host's alerts say, and the fields of what it keeps and sends that hold words: `json!({"text": …})`, `data["text"] = …`. */
 function* said(flow, { says = {}, keeps }) {
   // A lone word in lower case is one the computer keeps for itself.
@@ -242,7 +246,7 @@ function* said(flow, { says = {}, keeps }) {
     for (const { node, on } of flow.calls.get(call) ?? []) {
       if (owner && on?.at(-1)?.text !== owner) continue
       const parts = itemsOf(node)
-      for (const slot of slots) if (parts[slot]) yield { at: node, texts: texts(node, parts[slot]) }
+      for (const slot of slots) if (parts[slot]) yield { at: node, texts: texts(node, parts[slot]), card: name === 'confirm' }
     }
   }
   if (!keeps) return
@@ -252,7 +256,8 @@ function* said(flow, { says = {}, keeps }) {
       const field = (tokens) => tokens[0]?.text === 'string' && keeps.has(tokens[0].node?.words)
       if (node.kind === '{') {
         // What an object holds is looked at by itself.
-        for (const part of itemsOf(node)) if (field(part) && part[1]?.text === ':' && part[2]?.text !== '{') yield { at: part[0].node, texts: texts(node, part.slice(2)) }
+        const asks = level.tokens[i - 1]?.text === ASKS
+        for (const part of itemsOf(node)) if ((field(part) || (asks && keeps.has(part[0]?.text))) && part[1]?.text === ':' && part[2]?.text !== '{') yield { at: part[0].node ?? { source: level.source, start: part[0].start, parent: node }, texts: texts(node, part.slice(2)), card: asks }
       } else if (node.kind === '[' && node.tokens.length === 1 && field(node.tokens) && level.tokens[i + 1]?.text === '=') {
         yield { at: node, texts: texts(level, level.source.split(level.tokens.slice(i + 2))[0] ?? []) }
       }

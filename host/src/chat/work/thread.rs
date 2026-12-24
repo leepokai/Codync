@@ -11,7 +11,7 @@ use super::{prompts, worktree};
 use crate::LockExt;
 use crate::chat::decision;
 use crate::hub::{BotStatus, Hub};
-use crate::store::{BotConfig, Entry, Store, now_ms};
+use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
 use anyhow::{Result, anyhow, ensure};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -257,12 +257,34 @@ pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result
     Ok((post(hub, thread, data)?, queued))
 }
 
+/// [`post_to`] with an entry of `id`, which is there once however often this is called. Answers whether it waits behind
+/// a running turn.
+pub(super) fn post_once(hub: &Arc<Hub>, thread: &BotConfig, id: &str, mut data: Value) -> Result<bool> {
+    if !hub.has_actor(&thread.id) {
+        hub.spawn_bot(thread.clone());
+    }
+    let queued = matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsYou);
+    data["status"] = "queued".into();
+    let turn = hub.store.max_turn(&thread.id) + 1;
+    let (entry, added) = hub.add_entry_once(id, &Lane::main(&thread.id), EntryKind::User, turn, &data)?;
+    if added {
+        hand(hub, thread, &entry)?;
+    }
+    Ok(queued && added)
+}
+
 /// Posts `data` in `thread`'s chat (`messages::post`) to its running actor. That actor may end between whatever
 /// started or checked it and the hand-over (a crash, a stop racing this): started again, the message is handed on
 /// once more rather than lost (`HostError` `actor_gone` before 2.65.0).
 pub(super) fn post(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<Entry> {
     let entry = crate::chat::messages::save(hub, thread, data)?;
-    if let Err(error) = crate::chat::messages::hand_on(hub, thread, &entry) {
+    hand(hub, thread, &entry)?;
+    Ok(entry)
+}
+
+/// `entry`, saved in `thread`'s chat, goes to its actor ([`post`]).
+fn hand(hub: &Arc<Hub>, thread: &BotConfig, entry: &Entry) -> Result<()> {
+    if let Err(error) = crate::chat::messages::hand_on(hub, thread, entry) {
         if !error.is::<crate::hub::ActorGone>() {
             return Err(error);
         }
@@ -270,9 +292,9 @@ pub(super) fn post(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<En
         // As saved now, as `dispatch` starts it: a change since `thread` was read reached the row.
         let saved = hub.store.bot(&thread.id).ok().flatten().map_or_else(|| thread.clone(), |row| row.config);
         hub.spawn_bot(saved);
-        crate::chat::messages::hand_on(hub, thread, &entry)?;
+        crate::chat::messages::hand_on(hub, thread, entry)?;
     }
-    Ok(entry)
+    Ok(())
 }
 
 /// A press on `option` is on its way to `card`, the question of a plan at rest: its turn ended, so its actor stopped.

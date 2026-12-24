@@ -171,7 +171,7 @@ Every way another party's words reach a turn, and what holds the turn for them:
 | A turn the agent begins itself | `background_hold`, and the turn before it | `turn_carried` |
 | A recap for another agent, or of its home's chat for a session that [can't be a fork](../features/agent-fallback/session-that-cant-fork.md) | none needed: only what an agent here already heard (`main_messages`), which a fork would hold too | – |
 | A compaction's summary | none needed: the same session's words | – |
-| A conversation's conclusion in its home, an answer the chat asked for in its own words among them | the strictest of the turns that said it and the rules now (`Conclusion::level`) | none: [framed, not held](../features/conversations.md#below-allow-framed-not-held) |
+| What came home from a conversation, an outcome in the other side's words among it | the strictest of the turns that said it and the rules as it was brought (`News::level`) | none: [framed, not held](../features/conversations.md#below-allow-framed-not-held) |
 
 ## Host tools under a ceiling
 
@@ -274,9 +274,9 @@ Bots and other bots (`send_message` to `bot:<id>`, [bot collaboration](../featur
 The built-in [message router](../features/conversations.md#sending-a-message) resolves identity from the session.
 A ceiling that permits answering still excludes task control. The host checks thread ownership before opening
 a query fork or resuming work. A user-initiated turn in a thread cannot contact its coordinator or fall back to
-the private chat. The question, answer and history-only conclusion use the same protected conversation read
-path as other entries. Only the originating side receives its deliverable conclusion.
+the private chat. The question and the answer use the same protected conversation read
+path as other entries. Only whoever opened a talk is owed its outcome.
 
 ## Conversation submissions
 
-The host checks the side identity, live turn, conversation membership and current direction before accepting `report_conclusion`. No recipient is accepted. As the round ends, the strictest of the current level and the submitting turns' levels applies.
+The host checks the side identity, live turn, conversation membership and current direction before accepting `report_conclusion`. No recipient is accepted. It is held to the strictest of the current level and the submitting turns' levels applies.

@@ -1,11 +1,6 @@
 package com.codync.android
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,8 +11,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,58 +30,69 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import com.codync.android.design.*
 
-/** A conversation in a chat or a thread of the bot [owner] (iOS `ConversationCapsuleRow`): who it is with, how it stands
- *  and what it is held to, then what it was about; never what was said. A tap opens it, at the card of what it settled
- *  on. One that settled with no conversation to open shows that card under it. [entries] is a run of messages that lead
- *  to one conversation, oldest first. */
-@Composable internal fun ConversationCapsuleRow(owner: String, entries: List<Entry>, state: AppState, store: AppStore) {
-    val id = entries.lastOrNull()?.conversationId
-    val conversation = state.bots.firstOrNull { it.id == id }
-    val capsule = conversationCapsule(entries, conversation)
-    val inPlace = capsule.conclusion?.takeIf { conversation == null }
-    var shown by remember(entries.first().id) { mutableStateOf(false) }
-    val place = capsule.place?.let { fill(tr("on {computer}"), "computer" to it) }
-    val lead = capsule.lead?.let { fill(tr(it), "count" to capsule.count.toString()) }
-    val quiet = if (capsule.failed) Palette.danger else Palette.secondary
+/** One round of a conversation, or work handed out, in a chat or a thread of the bot [owner] (iOS `ConversationCapsuleRow`):
+ *  who it is with, what it is about, how it stands and what it is held to; never what was said. A tap opens the page at that
+ *  round. One with no page to open shows what came of it under it. */
+@Composable internal fun ConversationCapsuleRow(owner: String, entry: Entry, link: ConversationLink, state: AppState, store: AppStore) {
+    val page = state.bots.firstOrNull { it.id == link.id }
+    val peer = page?.conversation?.peer
+    val stands = link.capsuleState(page)
+    val inPlace = link.words.takeIf { page == null }
+    var shown by rememberSaveable(entry.id) { mutableStateOf(false) }
+    val name = peer?.label ?: link.name
+    val place = peer?.place?.let { fill(tr("on {computer}"), "computer" to it) }
     // One label for the whole line (iOS `.combine`): a merged node otherwise reports only its first text.
-    val label = listOfNotNull(lead, capsule.name, place, capsule.app, capsule.topic, capsule.state?.let { tr(it) }, capsule.level?.let { tr(it.label) }).joinToString(" ")
+    val label = listOfNotNull(name, place, link.app, link.topic, stands.label?.let { tr(it) }, link.level?.let { tr(it.label) }).joinToString(" ")
     val hint = tr(if (inPlace == null) "Open conversation" else if (shown) "Show less" else "Show more")
     // In a thread opened over a chat, maybe over this very conversation: the sheet makes way for it.
     val closeSheet = LocalDismissModal.current
     val rowWillToggle = LocalRowWillToggle.current
+    val opens = page != null || inPlace != null
     val open = {
-        if (conversation != null || !shown) Analytics.capture(AnalyticsEvent.ConversationOpened(conversation != null, capsule.conclusion != null))
-        if (conversation != null) { closeSheet(); store.openExchange(conversation.id, capsule.anchor) } else { rowWillToggle(); shown = !shown }
+        if (page != null || !shown) Analytics.capture(AnalyticsEvent.ConversationOpened(page != null, link.brought))
+        if (page != null) { closeSheet(); store.openExchange(page.id, entry.conversationAnchor) } else { rowWillToggle(); shown = !shown }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = Space.s6), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.plainButton(enabled = conversation != null || inPlace != null, action = open)
-            .clearAndSetSemantics { contentDescription = label; onClick(hint) { open(); true } }
+        Row(Modifier.plainButton(enabled = opens, action = open)
+            .clearAndSetSemantics { contentDescription = label; if (opens) onClick(hint) { open(); true } }
             .clip(CircleShape).background(Palette.field).padding(horizontal = Space.s10, vertical = Space.s6),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-            if (capsule.failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
-            conversation?.otherSide(entries, owner)?.let { side ->
-                state.bots.firstOrNull { it.id == conversation.sideBot(side) }?.let { BotAvatar(it, state.bots, 18.dp) }
+            if (stands.failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
+            when (val mark = link.mark(owner, state.bots)) {
+                ConversationMark.Thread -> Symbol("text.bubble", size = 13.dp, tint = Palette.secondary)
+                is ConversationMark.Avatar -> BotAvatar(mark.bot, state.bots, 18.dp)
+                null -> {}
             }
-            lead?.let { Text(it, style = Type.footnote, color = quiet, maxLines = 1) }
-            // Too long for its line, what it was about gives way first, then the name; what follows them is never cut.
+            // Too long for its line, what it is about gives way first, then the name; what follows them is never cut.
             val who = buildAnnotatedString {
-                withStyle(Type.footnote.semibold.toSpanStyle().copy(color = if (capsule.failed) Palette.danger else Palette.text)) { append(capsule.name) }
+                withStyle(Type.footnote.semibold.toSpanStyle().copy(color = if (stands.failed) Palette.danger else Palette.text)) { append(name) }
                 place?.let { append(" $it") }
-                capsule.app?.let { append("$GAP· $it") }
-                capsule.topic?.let { withStyle(SpanStyle(Palette.text)) { append("$GAP· $it") } }
+                link.app?.let { append("$GAP· $it") }
+                link.topic?.let { withStyle(SpanStyle(Palette.text)) { append("$GAP· $it") } }
             }
             Text(who, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (capsule.working) ThinkingOrb(size = 13.dp, color = Palette.secondary)
-            else capsule.state?.let { Text("· ${tr(it)}", style = Type.footnote, color = if (capsule.attention) Palette.attention else quiet, maxLines = 1) }
-            if (capsule.attention) ThinkingOrb(ThinkingOrbState.Listening, 14.dp, Palette.warning)
-            capsule.level?.let { HeldLevelMark(it) }
-            if (conversation != null) Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)
+            stands.label?.let {
+                Text("· ${tr(it)}", style = Type.footnote, maxLines = 1,
+                    color = if (stands.attention) Palette.attention else if (stands.failed) Palette.danger else Palette.secondary)
+            }
+            if (stands.waiting) ThinkingOrb(size = 13.dp, color = Palette.secondary)
+            if (stands.attention) ThinkingOrb(ThinkingOrbState.Listening, 14.dp, Palette.warning)
+            link.level?.let { HeldLevelMark(it) }
+            if (page != null) Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)
             else if (inPlace != null) Symbol("chevron.down", Modifier.rotate(animateFloatAsState(if (shown) 180f else 0f, Motion.layout()).value), size = 10.dp, tint = Palette.tertiary)
         }
-        AnimatedVisibility(shown && inPlace != null, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
-            exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-            if (inPlace != null) ConclusionCardView(inPlace.card(capsule.failed), Modifier.padding(top = Space.s10))
+        Unfolding(shown && inPlace != null) {
+            Column(Modifier.padding(top = Space.s10).conclusionSurface()) { MarkdownText(inPlace.orEmpty()) }
         }
+    }
+}
+
+/** Talks in a row that are over and brought nothing here (iOS `MoreTalks`): one line, which opens to their capsules. */
+@Composable internal fun MoreTalks(owner: String, entries: List<Entry>, state: AppState, store: AppStore) {
+    val count = entries.size
+    val label = if (count == 1) tr("1 more talk") else fill(tr("{count} more talks"), "count" to count.toString())
+    FoldLine(label, onOpen = { Analytics.capture(AnalyticsEvent.ConversationUnfolded(FoldedRows.Talks, count)) }) {
+        for (entry in entries) key(entry.id) { entry.conversationLink?.let { ConversationCapsuleRow(owner, entry, it, state, store) } }
     }
 }
 

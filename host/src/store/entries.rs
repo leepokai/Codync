@@ -31,18 +31,16 @@ pub(super) const RECALLED: &str = "(CASE WHEN json_valid(data) THEN json_extract
 pub(super) const ENTRY_COLS: &str = "seq, id, bot_id, rev, kind, turn, data, created_at, updated_at";
 /// A bot still winding down after its deletion can't leave lines behind (`?2` is the chat).
 const LIVE_CHAT: &str = "WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id = ?2 AND deleted = 1)";
-/// Leaves out a message the user took back before it went out (`unqueue`): no bot, model or list reads it.
-pub(super) const NOT_REMOVED: &str = "json_extract(data, '$.removed') IS NOT 1";
+/// Leaves out a message the user took back before it went out (`unqueue`): no bot, model or list reads it. Words a
+/// thread was told whose capsule a newer one replaced (`replaced`) are only hidden by the clients.
+pub(super) const NOT_REMOVED: &str =
+    "(json_extract(data, '$.removed') IS NOT 1 OR json_extract(data, '$.replaced') = 1)";
 /// Leaves out a `/side` question (`chat::side`): an aside no bot, session, memory or room reads.
 const NOT_SIDE: &str = "json_extract(data, '$.side') IS NOT 1";
-/// What was said on a conversation's page, as its reader sees it: messages, and the display copies of what a thread was
-/// handed and came to (`work::exchange`).
-pub(super) const SPOKEN: &str = "json_extract(data, '$.removed') IS NOT 1 AND json_extract(data, '$.side') IS NOT 1 \
-    AND (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1) \
-         OR (kind = 'notice' AND json_type(data, '$.exchange') = 'text'))";
 /// A chat's messages: the user's words and final replies, without what they took back or asked aside. The kind comes
 /// first, so no tool call's data is parsed for it.
-const MESSAGE: &str = "kind IN ('user', 'agent') AND json_extract(data, '$.removed') IS NOT 1 \
+const MESSAGE: &str = "kind IN ('user', 'agent') \
+    AND (json_extract(data, '$.removed') IS NOT 1 OR json_extract(data, '$.replaced') = 1) \
     AND json_extract(data, '$.side') IS NOT 1 AND (kind = 'user' OR json_extract(data, '$.final') = 1)";
 /// An approval or choice card still waiting: what a thread's cards are to its bot and apps, and what a restart expires.
 pub(super) const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
@@ -58,11 +56,14 @@ pub(super) const WAITING_CARD: &str = "(kind IN ('permission', 'notice') AND CAS
   ((json_extract(data, '$.status') = 'pending' AND (kind = 'permission' OR json_extract(data, '$.decision') = 1))
     OR (kind = 'notice' AND json_extract(data, '$.connectionRequest.status') = 'pending'))
   AND json_extract(data, '$.removed') IS NOT 1 END)";
-/// A finished agent message a chat's badge counts until it is read ([`CONTENT_REV`]). The index `entries_unread` holds
+/// A finished agent message, or the capsule something came to a chat with (`store::rounds::records`), which that chat's
+/// badge counts until it is read ([`CONTENT_REV`]). The index `entries_news` holds
 /// only these rows, as `entries_waiting` does [`WAITING_CARD`]'s.
 pub(super) const UNREAD_MESSAGE: &str = "(kind = 'agent' AND CASE WHEN json_valid(data) THEN
   json_extract(data, '$.final') = 1 AND json_extract(data, '$.call') IS NULL
-  AND json_extract(data, '$.reactions') IS NULL END)";
+  AND json_extract(data, '$.reactions') IS NULL END
+  OR kind = 'notice' AND CASE WHEN json_valid(data) THEN
+  json_extract(data, '$.conversation.brought') = 1 AND json_extract(data, '$.removed') IS NULL END)";
 /// The rev a message last said something new at: newer than its bot's `read_rev`, it is unread.
 pub(super) const CONTENT_REV: &str =
     "(CASE WHEN json_valid(data) THEN COALESCE(json_extract(data, '$.contentRev'), rev) END)";
@@ -600,15 +601,6 @@ impl Store {
         ))?;
         let groups = serde_json::to_string(groups)?;
         Ok(st.query_map(params![bot_id, after_seq, limit, groups], row_entry)?.collect::<rusqlite::Result<_>>()?)
-    }
-
-    /// End an exchange on the last visible message, skipping intervening tool activity.
-    pub fn exchange_anchor(&self, group: &str, through: i64) -> Result<Option<Entry>> {
-        let db = self.db.locked();
-        let sql = format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq <= ?2 AND {SPOKEN} ORDER BY seq DESC LIMIT 1"
-        );
-        Ok(db.query_row(&sql, params![group, through], row_entry).optional()?)
     }
 
     /// The newest entry of a bot's chat.

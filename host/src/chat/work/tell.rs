@@ -10,6 +10,7 @@ use crate::analytics::{self, Event};
 use crate::chat::group::chats;
 use crate::chat::team::{Hold, conversation};
 use crate::hub::Hub;
+use crate::store::rounds::Question;
 use crate::store::{BotConfig, Entry};
 use anyhow::{Result, anyhow};
 use serde_json::{Map, Value, json};
@@ -95,7 +96,7 @@ pub(super) struct Words<'a> {
     pub question: Option<&'a str>,
     /// The message in a conversation they answer, whose capsule the thread shows for them: they are written there too.
     /// None for words nobody wrote there (the host's own, say).
-    pub answers: Option<&'a str>,
+    pub answers: Option<&'a Question>,
 }
 
 /// [`tell`] with an answer the thread waits for: `close` ends that wait under the box's lock, just before the answer is
@@ -166,35 +167,48 @@ pub(super) fn tell_closing(
     Ok(told)
 }
 
-/// The field that marks words of a conversation's conclusion (`team::conclusion`) in a thread: they never stop its turn.
+/// The field that marks what a thread reads of its records (`team::conclusion`): such words never stop its turn.
 pub const CONCLUDED: &str = "concluded";
 
-/// [`conclude`]'s refusal (its category) when the thread's task ended: the conclusion has no home any more.
+/// [`conclude`]'s refusal (its category) when the thread's task ended: it reads that when it works again.
 pub const TASK_ENDED: &str = "ended";
 
-/// The conclusion of a conversation thread `thread` was a side of goes home to it (`team::conclusion`): words passed
-/// on (`shown` in its transcript, `told` the agent hears), kept with its task, which it reads at its next step and
-/// which never stop its turn. Refused once its task ended: nothing reopens it for that.
-pub fn conclude(hub: &Arc<Hub>, thread: &BotConfig, shown: &str, told: &str, card: Value) -> Result<()> {
+/// What a thread is given of a record of its (`team::conclusion`).
+pub struct Concluded<'a> {
+    /// Its entry's id: given once, however often it is handed over.
+    pub id: &'a str,
+    /// The line its transcript has.
+    pub line: &'a str,
+    /// What the agent hears.
+    pub told: &'a str,
+    /// The capsule it is, as that stood (its entry's `data`).
+    pub capsule: &'a Value,
+}
+
+/// `words` go to `thread` as words passed on, kept with its task, which it reads at its next step and which never stop
+/// its turn. Refused while no task of its works: nothing takes one up for that. Answers their entry.
+pub fn conclude(hub: &Arc<Hub>, thread: &BotConfig, words: &Concluded<'_>) -> Result<String> {
+    let Concluded { id, line, told, capsule } = *words;
+    if let Some(given) = hub.store.entry(id) {
+        return Ok(given.id);
+    }
     let steer = tasks::change(hub, thread.owner(), |tasks| {
         let working = |task: &&mut Task| matches!(task.status, Status::Working | Status::NeedsYou);
         let task = tasks::of_thread_mut(tasks, &thread.id).filter(working);
         let task = task.ok_or_else(|| Refused::error(TASK_ENDED, "its task has ended".to_owned()))?;
-        let mut data = Passed::Told.data(shown);
+        let mut data = Passed::Told.data(line);
         data[crate::chat::prompt::TOLD] = told.into();
         data[CONCLUDED] = true.into();
-        data["conclusion"] = card;
-        note(&mut task.relayed, shown);
-        let (entry, queued) = post_to(hub, thread, data)?;
-        Ok(queued.then_some(entry.id))
+        data["conversation"] = capsule["conversation"].clone();
+        data["conversation"]["brought"] = true.into();
+        note(&mut task.relayed, line);
+        super::thread::post_once(hub, thread, id, data)
     })?;
     // It has the words either way: unsteered, it reads them after its turn.
-    if let Some(entry_id) = steer
-        && let Err(error) = hub.send_cmd(&thread.id, Cmd::Steer { entry_id })
-    {
-        tracing::info!(thread = %thread.id, error = format!("{error:#}"), "couldn't steer a thread to a conclusion");
+    if steer && let Err(error) = hub.send_cmd(&thread.id, Cmd::Steer { entry_id: id.to_owned() }) {
+        tracing::info!(thread = %thread.id, error = format!("{error:#}"), "couldn't steer a thread to a record");
     }
-    Ok(())
+    Ok(id.to_owned())
 }
 
 /// The user's choice on thread `thread`'s open `request_decision` card (`data`, their message) goes to it as its next
@@ -360,15 +374,18 @@ fn pass_on(hub: &Arc<Hub>, task: &mut Task, thread: &BotConfig, words: &Words) -
         note(&mut task.relayed, text);
     }
     // An answer is in its conversation already: only what the bot says there first is copied to theirs.
-    let answered = answers.is_some_and(|message| conversation::link_answer(hub, &thread.id, message, &mut data));
+    let answers_shown = answers.filter(|question| conversation::link_answer(hub, &thread.id, question, &mut data));
     let group = match passed {
-        Passed::Told if !answered => super::exchange::incoming(hub, thread, task, &mut data)?,
+        Passed::Told if answers_shown.is_none() => super::exchange::incoming(hub, thread, task, &mut data)?,
         _ => None,
     };
     if answers.is_some() && data.get("conversation").is_none() {
         analytics::capture(hub, Event::AnswerUnlinked, Map::from_iter([("from".to_owned(), passed.giver().into())]));
     }
     let posted = post_to(hub, thread, data)?;
+    if let Some(question) = answers_shown {
+        conversation::answer_posted(hub, &thread.id, question, &posted.0.id);
+    }
     if let Some(group) = group
         && let Err(error) =
             super::exchange::mirror(hub, &group, thread.owner(), &posted.0.id, "followup", text, hold.access())

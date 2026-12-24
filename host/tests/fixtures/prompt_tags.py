@@ -89,6 +89,25 @@ def strip_tags(text, *names):
     return re.sub(r"\n{3,}", "\n\n", text).strip("\n")
 
 
+def came_home(text):
+    """What a home's prompt says of its talks and work, whatever the turn is for: its records, then the text without
+    them, their note and the list of what is open. A record a side's fork reads names a round, not who it was with."""
+    records = [record for record in find(text, "record") if "with" in record.attrs]
+    notes = [tag for kind in ("conversations", "event_box") for tag in find(text, "codync_note", kind=kind)]
+    for start, end in sorted((tag.span for tag in records + notes), reverse=True):
+        text = text[:start] + text[end:]
+    return records, re.sub(r"\n{3,}", "\n\n", text).strip("\n")
+
+
+def relayed(records):
+    """What a chat says of `records` that wake it: the words of an outcome that comes as it came, else that it noted
+    them."""
+    said = [record.body for record in records if record.get("as_it_came")]
+    said = [re.sub(r"^[^\n]* replied to your send_message request [^\n]*:\n+", "", body, flags=re.M) for body in said]
+    said = ["failed" if "couldn't finish your send_message request" in body else body for body in said]
+    return "Relayed: " + " | ".join(said) if said else "Noted"
+
+
 def unwrap(text, *names):
     """`text` with each `names` tag (a `<user_message>` and an `<outside_app>` when none are named) replaced by the tags
     inside it (the message it replies to, a picked skill, its files), then a paragraph of what it says, so a message's

@@ -1,31 +1,33 @@
 import CodyncKit
 import SwiftUI
 
-/// A conversation in a chat or a thread of the bot `owner`: who it is with, how it stands and what it is held to, then
-/// what it was about; never what was said. A tap opens it, at the card of what it settled on. One that settled with no
-/// conversation to open shows that card under it.
+/// One round of a conversation, or work handed out, in a chat or a thread of the bot `owner`: who it is with, what it is
+/// about, how it stands and what it is held to; never what was said. A tap opens its page at that round. One with no page
+/// to open shows what came of it under it.
 struct ConversationCapsuleRow: View {
     let owner: String
-    /// A run of messages that lead to one conversation, oldest first; never empty.
-    let entries: [Entry]
+    let link: ConversationLink
+    /// The entry of its page it opens at.
+    let anchor: String?
     let open: (PushedChat) -> Void
     @Environment(BotStore.self) private var model
     @Environment(\.rowWillToggle) private var rowWillToggle
-    /// Its card is open under it.
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// What came of it is open under it.
     @State private var shown = false
 
     var body: some View {
-        let conversation = entries.last?.conversationId.flatMap { model.bots[$0] }
-        let capsule = ConversationCapsule(entries, conversation: conversation)
-        let inPlace = conversation == nil ? capsule.conclusion : nil
+        let page = link.id.flatMap { model.bots[$0] }
+        let inPlace = page == nil ? link.words : nil
         VStack(spacing: Space.s10) {
-            Button { tap(capsule, conversation) } label: { label(capsule, conversation) }
+            Button { tap(page) } label: { label(ConversationCapsule(link, page: page), opensPage: page != nil, unfolds: inPlace != nil) }
                 .buttonStyle(PressScale())
-                .disabled(conversation == nil && inPlace == nil)
+                .disabled(page == nil && inPlace == nil)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint(L10n.tr(inPlace == nil ? "Open conversation" : shown ? "Show less" : "Show more"))
             if shown, let inPlace {
-                ConclusionCardView(card: ConclusionCard(inPlace, failed: capsule.failed))
+                MarkdownText(inPlace).equatable().textSelection(.enabled)
+                    .conclusionCard()
                     .transition(.opacity)
             }
         }
@@ -33,54 +35,67 @@ struct ConversationCapsuleRow: View {
         .padding(.vertical, Space.s6)
     }
 
-    private func tap(_ capsule: ConversationCapsule, _ conversation: Bot?) {
-        if conversation != nil || !shown {
-            Analytics.shared.capture(.conversationOpened(found: conversation != nil, concluded: capsule.conclusion != nil))
+    private func tap(_ page: Bot?) {
+        if page != nil || !shown {
+            Analytics.shared.capture(.conversationOpened(found: page != nil, concluded: link.brought == true))
         }
-        if let conversation {
-            open(PushedChat(id: conversation.id, anchor: capsule.anchor))
+        if let page {
+            open(PushedChat(id: page.id, anchor: anchor))
         } else {
             rowWillToggle()
             Motion.animate { shown.toggle() }
         }
     }
 
-    /// Too long for its line, what it was about gives way first, then the name; the rest is never cut.
-    private func label(_ capsule: ConversationCapsule, _ conversation: Bot?) -> some View {
-        let quiet = capsule.failed ? Palette.danger : Palette.secondary
-        return HStack(spacing: Space.s6) {
-            if capsule.failed { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger) }
-            if let conversation, let other = ConversationCapsule.otherSide(entries, in: conversation, owner: owner) {
-                PartyMark(bot: conversation.sideBot(other))
-            }
-            if let lead = capsule.lead { Text(L10n.fill(L10n.tr(lead), ["count": String(capsule.count)])).foregroundStyle(quiet).layoutPriority(2) }
-            Text(capsule.name).fontWeight(.semibold).foregroundStyle(capsule.failed ? Palette.danger : Palette.text).layoutPriority(1)
-            if let place = capsule.place { Text(L10n.fill(L10n.tr("on {computer}"), ["computer": place])).layoutPriority(2) }
-            if let app = capsule.app { Text(verbatim: "· \(app)").layoutPriority(2) }
-            if let topic = capsule.topic { shrinkingAway(topic) }
+    /// Too long for its line, what it is about gives way first, then the name; the rest is never cut: in the largest text
+    /// sizes how it stands has a line of its own.
+    private func label(_ capsule: ConversationCapsule, opensPage: Bool, unfolds: Bool) -> some View {
+        let stacked = typeSize.isAccessibilitySize
+        let lines = stacked ? AnyLayout(VStackLayout(spacing: Space.s2)) : AnyLayout(HStackLayout(spacing: Space.s6))
+        return lines {
+            HStack(spacing: Space.s6) { who(capsule) }.lineLimit(1)
             HStack(spacing: Space.s6) {
-                if capsule.working {
-                    ThinkingOrb(size: 13, color: Palette.secondary).accessibilityElement().accessibilityLabel(L10n.tr("Working"))
-                } else if let state = capsule.state {
-                    Text(verbatim: "· \(L10n.tr(state))").foregroundStyle(capsule.attention ? Palette.attention : quiet)
+                if let state = capsule.state {
+                    Text(verbatim: stacked ? L10n.tr(state) : "· \(L10n.tr(state))")
+                        .foregroundStyle(capsule.attention ? Palette.attention : capsule.failed ? Palette.danger : Palette.secondary)
                 }
+                if capsule.waiting { ThinkingOrb(size: 13, color: Palette.secondary).accessibilityHidden(true) }
                 if capsule.attention { ThinkingOrb(state: .listening, size: 14, color: Palette.warning).accessibilityHidden(true) }
-                if let level = capsule.level { HeldLevelMark(level: level) }
-                if conversation != nil {
+                if let level = capsule.level { HeldLevelMark(level: level).fixedSize() }
+                if opensPage {
                     chevron("chevron.right")
-                } else if capsule.conclusion != nil {
+                } else if unfolds {
                     chevron("chevron.down").rotationEffect(.degrees(shown ? 180 : 0))
                 }
             }
-            .layoutPriority(2)
+            .layoutPriority(1)
         }
-        .lineLimit(1)
         .font(.footnote)
         .foregroundStyle(Palette.secondary)
-        .padding(.horizontal, Space.s10)
+        .padding(.horizontal, stacked ? Space.s16 : Space.s10)
         .padding(.vertical, Space.s6)
-        .background(Palette.field, in: .capsule)
-        .contentShape(.capsule)
+        .background(Palette.field, in: shape)
+        .contentShape(shape)
+    }
+
+    private var shape: AnyShape {
+        typeSize.isAccessibilitySize ? AnyShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous)) : AnyShape(.capsule)
+    }
+
+    /// Who it is with and what it is about.
+    @ViewBuilder private func who(_ capsule: ConversationCapsule) -> some View {
+        if capsule.failed {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger).accessibilityHidden(true)
+        }
+        switch link.mark(owner: owner, botName: { model.bots[$0]?.name }) {
+        case .thread: Image(systemName: "text.bubble").accessibilityHidden(true)
+        case .bot(let id): PartyMark(bot: id)
+        case nil: EmptyView()
+        }
+        Text(capsule.name).fontWeight(.semibold).foregroundStyle(capsule.failed ? Palette.danger : Palette.text).layoutPriority(1)
+        if let place = capsule.place { Text(L10n.fill(L10n.tr("on {computer}"), ["computer": place])).layoutPriority(2) }
+        if let app = capsule.app { Text(verbatim: "· \(app)").layoutPriority(2) }
+        if let topic = capsule.topic { shrinkingAway(topic) }
     }
 
     /// Cut short, but gone rather than cut to the dot before it: a text alone never gets narrower than that.
@@ -94,7 +109,27 @@ struct ConversationCapsuleRow: View {
     }
 
     private func chevron(_ name: String) -> some View {
-        Image(systemName: name).font(.caption2).foregroundStyle(Palette.tertiary)
+        Image(systemName: name).font(.caption2).foregroundStyle(Palette.tertiary).accessibilityHidden(true)
+    }
+}
+
+/// Talks in a row that are over and brought nothing here: one line, which opens to their capsules.
+struct MoreTalks: View {
+    let owner: String
+    let entries: [Entry]
+    let open: (PushedChat) -> Void
+
+    var body: some View {
+        let count = entries.count
+        FoldLine(label: count == 1 ? L10n.tr("1 more talk") : L10n.fill(L10n.tr("{count} more talks"), ["count": "\(count)"]),
+                 opened: .conversationUnfolded(.talks, count: count)) {
+            ForEach(entries) { entry in
+                if let link = entry.conversationLink {
+                    ConversationCapsuleRow(owner: owner, link: link, anchor: entry.data.conversationAnchor, open: open)
+                }
+            }
+        }
+        .padding(.vertical, Space.s6)
     }
 }
 
@@ -137,7 +172,7 @@ struct HeldLevelMark: View {
 
     var body: some View {
         HStack(spacing: Space.s4) {
-            Image(systemName: level.symbol).font(.caption2)
+            Image(systemName: level.symbol).font(.caption2).accessibilityHidden(true)
             Text(L10n.tr(level.label)).fontWeight(.medium)
         }
         .foregroundStyle(Palette.secondary)

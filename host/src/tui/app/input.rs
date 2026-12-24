@@ -444,6 +444,7 @@ impl App {
                     Some(Click::Composer) => self.start_typing(),
                     Some(Click::Steps) => self.toggle_steps(),
                     Some(Click::Capsule(entry)) => self.open_capsule(&entry),
+                    Some(Click::Fold { id, what, count }) => self.toggle_rows(id, what, count),
                     Some(Click::ThreadAsk { bot, task }) => self.open_thread_ask(&bot, &task),
                     Some(Click::DevServers) => self.open_dev_servers(),
                     Some(Click::Section(name)) => {

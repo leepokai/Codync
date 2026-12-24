@@ -20,8 +20,8 @@ next side speaks, and the long turn goes on beside it.
 
 ## When a round is over
 
-Two bots of one computer talk only through their forks. Once the round is over, what each fork handed on goes back to
-the home session it was forked from:
+Two bots of one computer talk only through their forks. What each fork hands on goes back to the home session it was
+forked from:
 
 ```text
        Bot A home session                  Bot B home session
@@ -37,13 +37,14 @@ the home session it was forked from:
 ```
 
 A round settles when nobody has a turn left to take, on its page or for a question asked from it. Then, in one write,
-its record is kept and what its sides handed on waits for their homes ([conclusions](../conversations.md#conclusions)).
+its record is closed, and whoever opened it gets what came of it if its fork handed on nothing
+([records](records.md)).
 An answer a home is owed and its fork asked on about stays with the page [until that is
 answered](../../architecture/permissions/agents-nothing-can-hold.md#when-the-chat-hears-of-it); what else it is owed goes.
 Its forks end: the session leaves the agent's history where the agent can do that, and the agent stops.
 
 **Stop** on a page ends the running turn and what waits there. Its questions fail with "stopped" and whoever asked hears
-so, and what the sides had handed on goes home. What the stopped turn still says stays on the page, held as its round
+so: that goes to the chat that asked, or to the fork of another page that did. What the stopped turn still says stays on the page, held as its round
 was, and it sends and hands on nothing more (`settle::check_open`). What was asked from there goes on, but its answer
 stays where it is given, and nothing asked later waits for it. Work handed out there goes on too, and what comes back
 opens a round.
@@ -51,11 +52,11 @@ opens a round.
 ## While a thread works
 
 A thread's work holds no round. When it asks its bot's chat something, that round is over once the bot's fork answered
-and nothing else is open there, so what the fork handed on goes to the chat though the thread's report can be hours
-away. The report opens a round of its own: neither it, nor the thread's stop, nor a host restart brings those words
+and nothing else is open there, and what the fork handed on is in the chat's records though the thread's report can be
+hours away. The report opens a round of its own: neither it, nor the thread's stop, nor a host restart brings those words
 again. A fork that handed on nothing doesn't wake its chat. The thread's next question meets a new fork, which reads what
-the last rounds came to. Each of these rounds has its own [card](../conversations.md#conclusion-cards) and, in the chat,
-its own [capsule](../conversations.md#what-the-capsule-says).
+the last rounds came to. Each of these rounds has its own [capsule](../conversations.md#what-the-capsule-says) in the
+chat.
 
 ## Why a fork of its own each round
 

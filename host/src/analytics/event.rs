@@ -88,6 +88,8 @@ pub enum Event {
     PanelTabsDragged,
     /// A bot's way into a conversation with another bot was clicked.
     ConversationOpened,
+    /// Folded talks, or the records a round began with, were opened in place.
+    ConversationUnfolded,
     /// A routine's line in the chat was opened, standing for one run or several in a row.
     RoutineNoticeOpened,
     /// A chat's `Planning · …` notice opened its plan thread (in the panel beside the chat, or on Threads).
@@ -384,9 +386,8 @@ pub enum Event {
     /// (`chat::rounds`).
     RoundOpened,
     /// A round was over (`kind`, `level`; `turns`: its sides'; `how`: `settled`, `stopped`; `topic`: whether a side named
-    /// what it was about; `conclusions`: what its sides handed home, each of them once; `submissions`: how often they
-    /// handed something on; `originals`: homes that hear a report or an answer as it came, since their side handed on
-    /// nothing).
+    /// what it was about; `conclusions`: what its sides handed home; `originals`: what went home as it came, since its
+    /// side handed on nothing of it).
     RoundSettled,
     /// Private report submission (outcome only, no text, topic, task or identity).
     ConclusionSubmitted,
@@ -397,9 +398,12 @@ pub enum Event {
     ExchangeRecordFailed,
     /// A thread's message in a conversation went out without the thread's name, which the clients read as a deleted bot.
     ThreadMessageUnnamed,
-    /// A home session read the conclusions handed to it (`home`: `chat`, `thread`; `level`).
-    ConclusionRead,
-    /// A round's conclusion reached nobody (`kind`; `why`: `home_ended`): must stay rare (Bug fixes dashboard).
+    /// Something of a conversation went to the chat that opened it (`home`: `chat`, `thread`; `how`: `quiet`, read when
+    /// that works next; `now`, which wakes it; `original`, in the words it came in, since the side handed on nothing;
+    /// `failed`, no side could read it; `level`) (`store::rounds::records`).
+    RecordDelivered,
+    /// What a chat hadn't read of its conversations went with it (`why`: `home_deleted`; `work`): must stay rare (Bug
+    /// fixes dashboard).
     ConclusionLost,
     /// A turn of a bot's own chat (not a side session, a group's chat or a thread) started held below Allow (`level`;
     /// `source`: what started it): that chat is never held, so this must stay zero (Bug fixes dashboard).
@@ -912,6 +916,7 @@ impl Event {
             Self::PanelTabsDragged => "panel_tabs_dragged",
             Self::GroupTaskOpened => "group_task_opened",
             Self::ConversationOpened => "conversation_opened",
+            Self::ConversationUnfolded => "conversation_unfolded",
             Self::RoutineNoticeOpened => "routine_notice_opened",
             Self::PlanNoticeOpened => "plan_notice_opened",
             Self::NeedsYouOpened => "needs_you_opened",
@@ -1050,7 +1055,7 @@ impl Event {
             Self::ThreadMessageUnnamed => "thread_message_unnamed",
             Self::RoundOpened => "round_opened",
             Self::RoundSettled => "round_settled",
-            Self::ConclusionRead => "conclusion_read",
+            Self::RecordDelivered => "record_delivered",
             Self::ConclusionLost => "conclusion_lost",
             Self::MainChatHeld => "main_chat_held",
             Self::BotMessageQueueFull => "bot_message_queue_full",

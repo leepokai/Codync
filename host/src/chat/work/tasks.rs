@@ -5,8 +5,9 @@ use super::worktree::{Left, Place, PlaceChoice, Worktree};
 use super::{Failure, Report, phase};
 use crate::LockExt;
 use crate::chat::rounds;
-use crate::chat::team::RequestStatus;
+use crate::chat::team::conversation;
 use crate::hub::{BotStatus, Hub};
+use crate::store::rounds::records::Work;
 use crate::store::{BotConfig, Store, now_ms};
 use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
@@ -44,6 +45,16 @@ impl Status {
 
     pub fn ended(self) -> bool {
         matches!(self, Self::Done | Self::Failed | Self::Stopped)
+    }
+
+    /// As its capsule says it: one set aside starts again.
+    pub(super) const fn as_work(self) -> Work {
+        match self {
+            Self::Waiting | Self::Working | Self::NeedsYou => Work::Waiting,
+            Self::Done => Work::Done,
+            Self::Failed => Work::Failed,
+            Self::Stopped => Work::Stopped,
+        }
     }
 }
 
@@ -541,10 +552,6 @@ pub(super) struct Task {
     /// it out, or had its thread go on last, was answering.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<String>,
-    /// Its capsule in the bot's chat, or for an outside app's thread in the thread (`dispatch::begin`), which follows its
-    /// status ([`change`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capsule: Option<String>,
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -653,7 +660,6 @@ impl Task {
             start_card: None,
             chat: TaskChat::Own,
             question: None,
-            capsule: None,
             asked: Vec::new(),
         }
     }
@@ -797,23 +803,16 @@ fn changed<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Resul
             let asked = std::mem::take(&mut task.asked);
             over.push((task.clone(), asked));
         }
-        let Some(capsule) = task.capsule.clone() else { continue };
-        // Set aside, it starts again in another thread, in another conversation, with a capsule of its own.
-        if task.status == Status::Waiting {
-            task.capsule = None;
+        moved.push((task.id.clone(), task.title.clone(), task.status.as_work()));
+    }
+    let box_now = serde_json::to_string(&tasks)?;
+    hub.change_rounds(|c| {
+        c.keep(&[(key(bot), box_now)], &[], &[])?;
+        for (task, title, work) in &moved {
+            c.show_work(task, title, *work)?;
         }
-        moved.push((capsule, task.status));
-    }
-    hub.store.kv_set(&key(bot), &serde_json::to_string(&tasks)?)?;
-    for (capsule, status) in moved {
-        let status = match status {
-            Status::Working | Status::NeedsYou => RequestStatus::Sent,
-            Status::Done => RequestStatus::Completed,
-            Status::Failed => RequestStatus::Failed,
-            Status::Waiting | Status::Stopped => RequestStatus::Cancelled,
-        };
-        crate::chat::team::conversation::mark(hub, &capsule, status);
-    }
+        Ok(())
+    })?;
     for (task, _) in &over {
         super::exchange::app_ended(hub, bot, task);
     }
@@ -1243,6 +1242,25 @@ pub fn lines(hub: &Hub, cfg: &BotConfig, whose: &str) -> Option<String> {
         (Some(text), Some(plans)) => Some(format!("{text}\n{plans}")),
         (text, plans) => text.or(plans),
     }
+}
+
+/// What goes on for `cfg` (a bot, or a thread, which has no box) away from its own chat, in one list: its box
+/// ([`lines`]) and its open talks, but for the one on page `here`. None when there is nothing.
+pub fn going_on(hub: &Hub, cfg: &BotConfig, whose: &str, here: Option<&str>) -> Option<String> {
+    let work = if cfg.is_thread() { None } else { lines(hub, cfg, whose) };
+    let mut talks = conversation::talks(hub, cfg);
+    talks.retain(|talk| here != Some(talk.page.as_str()));
+    if talks.is_empty() {
+        return work;
+    }
+    let mut text = work.map(|work| format!("{work}\n")).unwrap_or_default();
+    let _ = write!(text, "{whose} open talks with others:");
+    for talk in &talks {
+        let topic = talk.topic.as_ref().map(|topic| format!(", \"{topic}\"")).unwrap_or_default();
+        let at = talk.at.as_ref().map(|at| format!(" ({at})")).unwrap_or_default();
+        let _ = write!(text, "\n- {}: {}{topic}{at}", talk.state, talk.with);
+    }
+    Some(text)
 }
 
 /// The name of the agent whose usage limit holds `cfg`'s work back.

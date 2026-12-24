@@ -181,6 +181,14 @@ class AnalyticsTest {
         assertEquals(CloudRemoveOutcome.Failed, CloudRemoveOutcome.of(IOException("Offline")))
     }
 
+    @Test fun `an opened fold line counts what it stands for, a capsule whether it brought something`() {
+        val talks = AnalyticsEvent.ConversationUnfolded(FoldedRows.Talks, 3)
+        assertEquals("conversation_unfolded", talks.name)
+        assertEquals("""{"what":"talks","count":3}""", JsonObject(talks.properties).toString())
+        assertEquals("""{"what":"records","count":1}""", JsonObject(AnalyticsEvent.ConversationUnfolded(FoldedRows.Records, 1).properties).toString())
+        assertEquals("""{"found":true,"concluded":false}""", JsonObject(AnalyticsEvent.ConversationOpened(found = true, concluded = false).properties).toString())
+    }
+
     @Test fun `a crash keeps its type and Codync frames but never its message`() {
         val error = IllegalStateException("secret prompt text")
         val properties = CrashReports.properties(error).toString()

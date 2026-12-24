@@ -178,11 +178,16 @@ pub enum Reported {
     /// The way into two bots' conversation was opened in the desktop app or the terminal.
     ConversationOpened {
         from: ConversationFrom,
-        /// Whether the conversation was still there and opened; without it, a settled one's conclusion opens in place.
+        /// Whether the conversation was still there and opened; without it, what came of it opens in place.
         found: bool,
-        /// Its row said it had settled, so it opened at its conclusion.
+        /// Something was brought home from the round its capsule stands for.
         #[serde(default)]
         concluded: bool,
+    },
+    /// A line that stands for rows of conversations it opens in place was opened, in any app.
+    ConversationUnfolded {
+        what: Unfolded,
+        count: u32,
     },
     /// A routine's line in the chat was opened (desktop click).
     RoutineNoticeOpened {
@@ -1372,6 +1377,18 @@ pub enum ConversationFrom {
     Other,
 }
 
+/// What a folded line of conversations opened to (`conversation_unfolded`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unfolded {
+    /// Talks that are over and brought nothing, in a chat or thread.
+    Talks,
+    /// The earlier rounds' records a round began with, on its page.
+    Records,
+    #[serde(other)]
+    Other,
+}
+
 /// What opening a row of a task that needs the user showed (`needs_you_opened`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1687,6 +1704,10 @@ mod tests {
             (
                 json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": false, "concluded": true}),
                 Event::ConversationOpened,
+            ),
+            (
+                json!({"event": "conversation_unfolded", "app": "desktop", "what": "talks", "count": 3}),
+                Event::ConversationUnfolded,
             ),
             (json!({"event": "routine_notice_opened", "app": "desktop", "count": 13}), Event::RoutineNoticeOpened),
             (json!({"event": "plan_notice_opened", "app": "desktop", "panel": false}), Event::PlanNoticeOpened),

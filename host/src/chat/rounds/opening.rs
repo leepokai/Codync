@@ -11,14 +11,13 @@ use crate::chat::team::{self, BotReply, Hold, conversation};
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag, note};
+use crate::store::rounds::records::{CARRIED, stands};
 use crate::store::rounds::{Cause, Concluded, Levels, Question, Reason, Round, SideState, State};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::Result;
 use codync_agent::acp::truncate;
 use codync_network::Access;
 
-/// The records of earlier rounds a fork reads as it enters one.
-const RECORDS: usize = 5;
 /// How much of what was asked a record quotes.
 const QUOTE_BYTES: usize = 300;
 
@@ -40,16 +39,22 @@ under way: its report comes back to you here, and your answer then goes to whoev
 send_message with their address: once everyone you asked has answered or failed, you get one turn with all of it.";
 
 /// What a bot's fork hands its home, and when.
-const HAND_ON: &str = "Your own chat hears only what you hand it with report_conclusion, once this talk is over: call \
-it when you have what that chat needs, with a short topic; another call adds to it, so say each thing once. What the \
-user should know goes there too: they most likely won't see what you post on this page. Whoever started this talk takes \
-its outcome home: if that wasn't your side, hand yours only what it needs to know and won't hear otherwise. What you \
-hand on is kept with this conversation, where the other side reads it too.";
+const HAND_ON: &str = "Your own chat hears only what you hand it with report_conclusion: one call for each thing it \
+should know, as soon as you know it, with a short topic. Say what was found or settled, what was ruled out and how \
+certain it is. now: true makes your chat read it at once, as when it or the user waits for it; leave it out when it \
+can wait for the next turn there. When work your chat handed out is done, work_status shows whether it was the last \
+piece, which is usually worth now. From a report, hand on what your chat needs and say where the original is \
+(thread:<id>), so it can look up a detail with search_history. What the user should know goes there too: they most \
+likely won't see what you post on this page. Whoever started this talk takes its outcome home: if that wasn't your \
+side, hand yours only what it needs to know and won't hear otherwise. What you hand on is kept with this conversation, \
+where the other side reads it too.";
 
 /// How a thread's fork talks: it answers, and its thread works on.
 const ANSWER: &str = "Answer from what you know of your thread's work: your final message is the answer. Your thread \
 goes on meanwhile, and nothing said here changes its task. From here you only answer: nothing can be sent elsewhere. \
-When your thread should know something of this, hand it that with report_conclusion.";
+When your thread should know something of this, hand it that with report_conclusion: say what was ruled out and how \
+certain it is. Your thread works in one long turn, so now: true is usually what it needs; without it, it reads that \
+with its next turn.";
 
 /// What a fork is asked once what its agent left running there ended, when it says nothing of that by itself.
 const RESTED: &str = "What you ran in the background here has ended, or was stopped with your agent. Check what it left \
@@ -222,16 +227,12 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
     let mut out = Vec::new();
     if whole {
         out.push(opening(hub, talk, me, &name, &with));
-        let last = rounds.len().saturating_sub(RECORDS);
+        let last = rounds.len().saturating_sub(usize::try_from(CARRIED).unwrap_or(usize::MAX));
         out.extend(records(hub, talk, me, &rounds[last..], &mut past, closed)?);
     } else {
         out.push(format!("This is your conversation with {with}, as before."));
     }
-    if !me.is_thread()
-        && let Some(work) = chats::work(hub, me)
-    {
-        out.push(work);
-    }
+    out.extend(chats::work(hub, me, &talk.id));
     let room = Element::new(Tag::GroupChat).attr("name", &talk.name).attr("with", &with);
     let room = match (lines.is_empty(), whole) {
         (true, true) => room.ours("Nothing was said here yet."),
@@ -350,8 +351,9 @@ fn records(
         if let Some(topic) = topic {
             record = record.attr("topic", topic);
         }
-        record = record.attr("state", round.state.word());
-        for question in hub.store.questions_of(&talk.id, round.n)?.iter().filter(|q| open_to_me(&q.asker)) {
+        let asked = hub.store.questions_of(&talk.id, round.n)?;
+        record = record.attr("state", stands(round, &asked).unwrap_or_else(|| round.state.word()));
+        for question in asked.iter().filter(|q| open_to_me(&q.asker)) {
             let Some(entry) = hub.store.entry(&question.entry) else { continue };
             let asked = truncate(entry.data["text"].as_str().unwrap_or_default(), QUOTE_BYTES);
             let named = |id: &str| conversation::seen(hub, talk, me, id);

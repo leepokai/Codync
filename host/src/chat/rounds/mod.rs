@@ -22,12 +22,14 @@ mod tests;
 
 #[cfg(test)]
 pub use ask::count_waiting;
-pub use ask::{Ask, End, Heard, ask, asked_of, end, gone, heard, task_over, unheard, waiting, waits, work_over};
+#[cfg(test)]
+pub(in crate::chat) use ask::tell;
+pub use ask::{Ask, End, Heard, ask, asked_of, end, gone, heard, task_over, waiting, waits, work_over};
 pub(crate) use ask::{answer, answering, end_after, open_questions, refused, takes_long, took, wait_over};
 pub use opening::PAGE;
 pub use restart::{restore, sweep, waited_for};
 pub(crate) use settle::check_open;
-pub use settle::{forget, stop, submit};
+pub use settle::{Handing, forget, stop, submit};
 #[cfg(test)]
 pub use tests::{on_users_words, put_asked, put_waiting};
 pub use turn::{Ready, ended, lost_session, nth, own_turn, ready, rested, started, summarized, taken_over};
@@ -168,6 +170,8 @@ pub struct Turn {
     reads: Vec<String>,
     /// What its home is owed of them if it hands on nothing, and which of them ended.
     owed: Option<(Vec<String>, Said)>,
+    /// The home's record that what it reads is of, where that isn't the one of its round.
+    about: Option<String>,
     /// The newest of the reports it reads.
     reported: Option<Reported>,
     /// What it reads there beside what its round has, which holds the rest of that round.
@@ -412,7 +416,15 @@ fn wake(hub: &Hub, page: &str, levels: &Levels, due: Due) -> bool {
     }
     let by = due.why.word();
     let mut pages = hub.rounds.locked();
-    let joined = hub.change_rounds(|c| c.join(page, &due.side, levels));
+    let work = due.why.reports().last().map(Reported::of);
+    let joined = hub.change_rounds(|c| {
+        let (mut round, opened) = c.join(page, &due.side, levels)?;
+        if opened && work.is_some() {
+            round.work = work;
+            c.save_round(&round)?;
+        }
+        Ok((round, opened))
+    });
     if joined.is_ok() {
         pages.page(page).add(due);
         go(hub, &mut pages, page);

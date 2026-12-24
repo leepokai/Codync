@@ -35,7 +35,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var final: Bool?
     /// user: queued | sent | cancelled | failed, and before the computer has it: sending | waiting (in the relay) | held (on this phone) | delivering · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired
     public var status: String?
-    /// user: taken back while it waited (`unqueue`): it never went out, and no view reads it (`Entry.isShown`).
+    /// user: taken back while it waited (`unqueue`), so it never went out. notice: a capsule that moved on from here. No
+    /// view reads either (`Entry.isShown`).
     public var removed: Bool?
     /// user: a queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait.
     public var steering: Bool?
@@ -89,9 +90,14 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var entries: [PlanItem]?
     /// notice: info | error
     public var style: String?
-    /// notice: a request between two bots, opening their conversation.
-    public var conversationAnchor: String?
+    /// notice, and what the host put in a thread: a round of a conversation, or work handed out (`Entry.conversationLink`).
     public var conversation: ConversationLink?
+    /// The entry of its page a capsule opens at: its round's divider.
+    public var conversationAnchor: String?
+    /// notice in a conversation: where a round of it begins.
+    public var round: RoundInfo?
+    /// notice in a conversation: what a side of it handed on.
+    public var conclusion: Conclusion?
     public var heading: String?
     /// The bot that wrote it (a group shows who spoke).
     public var author: String?
@@ -124,10 +130,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var botReply: Bool?
     /// user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); nil when it wasn't.
     public var held: String?
-    /// notice: what a conversation settled on.
-    public var conclusion: Conclusion?
+    /// agent in a conversation: long enough to fold.
     public var foldable: Bool?
-    public var reports: [RoundReport]?
     /// notice: what was said on a realtime call, oldest first.
     public var transcript: [CallLine]?
     /// agent: an artifact card, the bot's artifact as published then (the newest version shows).

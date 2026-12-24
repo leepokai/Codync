@@ -1,20 +1,25 @@
-//! A round's end: nobody has a turn left to take ([`settle`]), or the user stopped it ([`stop`]). What each side handed
-//! on during it ([`submit`]) goes to its home then, its record keeps all of it, and its forks end: the next round starts
-//! new ones.
+//! What a side hands its home while a round is open ([`submit`]), and the round's end: nobody has a turn left to take
+//! ([`settle`]), or the user stopped it ([`stop`]). What a home is owed that its fork handed on nothing of goes to it
+//! then as it came, the round's record stays, and its forks end: the next round starts new ones.
 
 use super::ask::{self, End, Heard};
 use super::turn;
 use super::{Pages, opened_by};
+use crate::access::{Level, stricter};
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
 use crate::chat::group::{self, chats};
-use crate::chat::team::conclusion::{self, Handed};
+use crate::chat::team::conclusion;
 use crate::chat::team::{conversation, limit};
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::remote::push::AlertSource;
 use crate::store::BotConfig;
-use crate::store::rounds::{Cause, Change, ForHome, Levels, Question, Reason, Round, RoundState, Said, USER};
+use crate::store::rounds::records::How;
+use crate::store::rounds::{
+    Cause, Change, Concluded, ForHome, Levels, Question, Reason, Round, RoundState, Said, USER,
+};
+use crate::store::{EntryKind, Lane};
 use anyhow::{Result, anyhow, ensure};
 use serde_json::json;
 
@@ -64,10 +69,11 @@ fn holds(pages: &Pages, open: &[Question], round: &Round, question: &Question) -
 struct Closed {
     talk: BotConfig,
     round: Round,
-    handed: Vec<Handed>,
+    /// What goes to a home as it came.
+    originals: Vec<conclusion::Coming>,
 }
 
-/// Writes that `round` is over: its record, with what its sides handed on, and what waits for their homes, in one write
+/// Writes that `round` is over, and what its sides' homes are owed that their forks handed on nothing of, in one write
 /// with `also`. `open`: the questions whose answers may still bring a home more. Under the pages' lock.
 fn close(
     hub: &Hub,
@@ -77,20 +83,19 @@ fn close(
     also: impl FnOnce(&mut Change<'_>) -> Result<()>,
 ) -> Option<Closed> {
     let talk = conversation::get(&hub.store, &round.page)?;
-    let mut sides: Vec<_> = round.sides.iter_mut().collect();
-    // Its card has them, and its topic comes, in the order the page names its sides in, not in that of their ids.
-    sides.sort_by_key(|(side, _)| talk.members.iter().position(|member| member == *side));
-    let mut handed: Vec<Handed> = Vec::new();
-    for (side, state) in sides {
-        handed.extend(conclusion::handed(hub, &talk, side, state, round.n, open));
+    let mut originals = Vec::new();
+    for (side, state) in &mut round.sides {
+        for owed in state.goes_home(open) {
+            let of = conclusion::Of { round: owed.round, about: Some(owed.about).filter(|about| !about.is_empty()) };
+            let reported = state.reported.as_ref().filter(|_| owed.report);
+            originals.extend(conclusion::coming(hub, &talk, side, of, How::Original, &owed.said, reported));
+        }
     }
     round.state = how;
-    round.topic = handed.iter().find_map(|h| h.conclusion.topic.clone());
-    round.conclusions = handed.iter().filter_map(Handed::on_record).collect();
     let saved = hub.change_rounds(|c| {
         also(c)?;
-        for handed in &handed {
-            handed.keep(c)?;
+        for original in &originals {
+            original.keep(c)?;
         }
         c.save_round(&round)
     });
@@ -98,34 +103,28 @@ fn close(
         crate::analytics::errors::host_error!(hub, "couldn't close a round", error: &error, page = round.page);
         return None;
     }
-    Some(Closed { talk, round, handed })
+    Some(Closed { talk, round, originals })
 }
 
 impl Closed {
-    /// Its conclusions go to the homes they wait for, and its forks end. Without the pages' lock: a thread's home takes
-    /// its box's.
+    /// Its forks end, and the homes that something came to as it came are woken for it. Without the pages' lock: a
+    /// thread's home takes its box's.
     fn go_home(self, hub: &Hub) {
-        let Self { talk, round, handed } = self;
+        let Self { talk, round, originals } = self;
         let turns: u32 = round.sides.values().map(|side| side.turns).sum();
-        let submissions: usize = round.sides.values().map(|side| side.said.len()).sum();
         let properties = json!({
             "kind": conversation::kind(hub, &talk), "level": round.level().word(), "turns": turns,
             "how": round.state.word(), "topic": round.topic.is_some(), "conclusions": round.conclusions.len(),
-            // How often a fork handed something on, all of it one conclusion of its side.
-            "submissions": submissions,
             // What a home hears as it came, since its fork handed on nothing.
-            "originals": handed.len() - round.conclusions.len(),
+            "originals": originals.len(),
         });
         analytics::capture(hub, Event::RoundSettled, properties.as_object().cloned().unwrap_or_default());
         for side in round.sides.iter().filter(|(_, state)| state.turns > 0).map(|(side, _)| side) {
             // None runs: a host that just started took none up.
             let _ = hub.send_cmd(&chats::id(&talk.id, side), Cmd::RoundOver(round.n));
         }
-        if round.topic.is_some() {
-            hub.emit_bot(&talk.id);
-        }
-        for handed in handed {
-            handed.go_home(hub);
+        for original in originals {
+            conclusion::wake(hub, &original.home);
         }
     }
 }
@@ -183,7 +182,7 @@ pub fn stop(hub: &Hub, page: &str) {
         let _ = hub.send_cmd(&chats::id(page, member), Cmd::CancelGroup { chat: page.to_owned() });
     }
     for question in ended.iter().filter(|q| !q.waits()) {
-        ask::over(hub, question);
+        ask::stopped(hub, question);
     }
     // Also of one the last host left running: its turn finds nothing left to tell as it ends.
     for due in due {
@@ -226,26 +225,70 @@ pub(crate) fn check_open(hub: &Hub, chat: &str) -> Result<()> {
     Ok(())
 }
 
-/// The running turn of `chat`, a side's fork, hands `text` to its home (`report_conclusion`), which hears all it was
-/// handed once the round is over. The same words again add nothing.
-pub fn submit(hub: &Hub, chat: &str, text: String, topic: Option<String>) -> Result<()> {
+/// What a fork hands its home in one go (`report_conclusion`).
+pub struct Handing {
+    pub text: String,
+    pub topic: Option<String>,
+    /// Its home reads it at once, not with its next turn.
+    pub now: bool,
+}
+
+/// The running turn of `chat`, a side's fork, hands its home something: it is on the page and in the round's record, and
+/// goes home, in one write. The same words again add nothing, though they may be wanted at once now.
+pub fn submit(hub: &Hub, chat: &str, handing: Handing) -> Result<()> {
     let (page, side) = chats::place(chat).ok_or_else(|| anyhow!("requires a conversation side"))?;
     let talk = conversation::get(&hub.store, page).ok_or_else(|| anyhow!("not a conversation"))?;
     ensure!(talk.members.iter().any(|m| m == side) && !conversation::closed_to(hub, &talk, side), "not a participant");
+    let Handing { text, topic, now } = handing;
     let stamp = Heard::on(hub, page, side).level();
     let said = Said { text, topic, level: hub.ceilings.access(chat), stamp, hops: limit::hops(hub, chat) };
-    let pages = hub.rounds.locked();
-    let of = pages.round_of(page, side).filter(|_| hub.runtime(chat).turn_runs());
-    let of = of.ok_or_else(|| anyhow!("no active conversation turn"))?;
-    hub.change_rounds(|c| {
+    {
+        let pages = hub.rounds.locked();
+        let of = pages.round_of(page, side).filter(|_| hub.runtime(chat).turn_runs());
+        let of = of.ok_or_else(|| anyhow!("no active conversation turn"))?;
         // Whatever opened since a Stop closed its own.
-        ensure!(c.open_round(page)?.is_some_and(|round| round.n == of), STOPPED);
-        c.side(page, of, side, |_, state| {
-            if state.said.iter().all(|earlier| earlier.text != said.text) {
-                state.said.push(said);
+        let round = hub.store.open_round(page)?.filter(|round| round.n == of);
+        let mut round = round.ok_or_else(|| anyhow!(STOPPED))?;
+        let running = round.side(side).turn;
+        let about = running.as_ref().and_then(|running| running.about.clone());
+        let reads_report = running.is_some_and(|running| !running.why.reports().is_empty());
+        let reported = round.side(side).reported.filter(|_| reads_report);
+        let how = if now { How::Now } else { How::Quiet };
+        let place = conclusion::Of { round: of, about };
+        let coming = conclusion::coming(hub, &talk, side, place, how, &said, reported.as_ref());
+        let again = round.conclusions.iter().any(|earlier| earlier.by == side && earlier.text == said.text);
+        // The card names what its home is held to, as the capsule and the record do.
+        let held = stricter(stricter(conversation::level(hub, &talk, side), said.level), said.stamp);
+        let shown = json!({
+            "text": "", "style": "info", "conclusion": {
+                "home": side, "to": conversation::named_side(&hub.store, page, side), "topic": said.topic,
+                "text": said.text, "level": Level::of(held).word(),
+            },
+        });
+        hub.change_rounds(|c| {
+            if again {
+                return coming.as_ref().filter(|_| now).map_or(Ok(()), |coming| coming.sooner(c));
             }
-        })
-    })
+            c.add(&Lane::main(page), EntryKind::Notice, c.max_turn(page)?, &shown)?;
+            if let Some(topic) = &said.topic {
+                c.keep(&[(conversation::topic_key(page), topic.clone())], &[], &[])?;
+                round.topic = Some(topic.clone());
+            }
+            round.conclusions.push(Concluded { by: side.to_owned(), text: said.text.clone(), level: said.stamp });
+            if let Some(state) = round.sides.get_mut(side) {
+                state.hands_on(of);
+            }
+            c.save_round(&round)?;
+            coming.as_ref().map_or(Ok(()), |coming| coming.keep(c))
+        })?;
+    }
+    if said.topic.is_some() {
+        hub.emit_bot(page);
+    }
+    if now {
+        conclusion::wake(hub, side);
+    }
+    Ok(())
 }
 
 /// The push for `side`'s answer `text` to the user's words on `page`.

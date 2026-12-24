@@ -4,7 +4,7 @@
 //! never between. What the clients read of a question (its message's `data.request`, its capsules'
 //! `data.conversation.status`) is a copy written with it.
 
-use super::entries::{ENTRY_COLS, SPOKEN, insert, row_entry};
+use super::entries::{ENTRY_COLS, insert, row_entry};
 use super::model::{Entry, EntryKind, Lane};
 use super::{Put, Store};
 use crate::LockExt;
@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 mod levels;
+pub mod records;
 
 pub use levels::Levels;
 
@@ -57,9 +58,15 @@ pub struct Round {
     pub since: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topic: Option<String>,
-    /// What its sides handed their homes, once it is over.
+    /// What its sides handed their homes, in order.
     #[serde(default)]
     pub conclusions: Vec<Concluded>,
+    /// The work whose report opened it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<Reported>,
+    /// Its divider's entry on the page, which shows its record. One from before records has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub divider: Option<String>,
     /// Where each side of this computer stands in it, by member.
     #[serde(default)]
     pub sides: BTreeMap<String, SideState>,
@@ -104,12 +111,13 @@ pub struct SideState {
     pub read: i64,
     /// Its turns so far.
     pub turns: u32,
-    /// What it handed its home, each time it did: the home hears all of it once the round is over.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub said: Vec<Said>,
-    /// What its home is owed if it hands on nothing: reports' own words, and the answers to what the home asked and to
-    /// what its fork asked on for it ([`ForHome`]), by the turn that read them. Not what somebody else asked for, which
-    /// goes to them. In a round that is over: what waits for such an answer still, which the next round takes along.
+    /// The turn it is in handed something on, which stands for what that turn read.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub handed_on: bool,
+    /// What its home is owed unless its fork hands something on after it: reports' own words, and the answers to what
+    /// the home asked and to what its fork asked on for it ([`ForHome`]), by the turn that read them. Not what somebody
+    /// else asked for, which goes to them. In a round that is over: what waits for such an answer still, which the next
+    /// round takes along.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub owed: Vec<Owed>,
     /// The newest report it read there.
@@ -129,15 +137,17 @@ pub struct SideState {
 }
 
 impl SideState {
-    /// What its home hears as round `n` ends, and is owed nothing of from then on: what earlier rounds left it owed, and
-    /// all its fork handed on in this one, which stands for what this one owes it, else that. What waits for the answer
-    /// to one of the questions that are `open` stays, unless the fork's own words stand for it.
-    pub fn goes_home(&mut self, n: i64, open: &[Question]) -> Option<Said> {
-        let by_fork = !self.said.is_empty();
+    /// What its home hears as it came as the round ends, and is owed no more: all but what waits for the answer to one
+    /// of the questions that are `open`.
+    pub fn goes_home(&mut self, open: &[Question]) -> Vec<Owed> {
         let waits = |owed: &Owed| owed.asked_on.iter().any(|id| open.iter().any(|q| q.id == *id));
-        let goes: Vec<Owed> = self.owed.extract_if(.., |owed| by_fork && owed.round == n || !waits(owed)).collect();
-        let owed = goes.into_iter().filter(|owed| !(by_fork && owed.round == n)).map(|owed| owed.said);
-        owed.chain(self.said.iter().cloned()).fold(None, |before, next| Some(next.after(before)))
+        self.owed.extract_if(.., |owed| !waits(owed)).collect()
+    }
+
+    /// Its fork handed something on in round `n`: that stands for what it had read there.
+    pub fn hands_on(&mut self, n: i64) {
+        self.handed_on = true;
+        self.owed.retain(|owed| owed.round != n);
     }
 
     /// Whether its home is owed an answer read in round `n`, which waits for what its fork asks on about it
@@ -146,14 +156,15 @@ impl SideState {
         self.owed.iter().any(|owed| owed.is_answer(n))
     }
 
-    /// Its home is owed `said`, a report's words that a turn in round `n` read.
-    pub fn owe_report(&mut self, n: i64, said: Said) {
-        self.owed.push(Owed { said, round: n, report: true, asked_on: Vec::new() });
+    /// Its home is owed `said`, a report's words that a turn in round `n` read, in its record `about`.
+    pub fn owe_report(&mut self, n: i64, about: String, said: Said) {
+        self.owed.push(Owed { said, round: n, about, report: true, asked_on: Vec::new() });
     }
 
-    /// Its home is owed `said`, which a turn in round `n` read as the answers to `questions`, with what waited for these.
-    pub fn owe(&mut self, n: i64, questions: &[String], said: Said) {
-        let mut owed = Owed { said, round: n, report: false, asked_on: Vec::new() };
+    /// Its home is owed `said`, which a turn in round `n` read as the answers to `questions`, with what waited for these,
+    /// in its record `about`.
+    pub fn owe(&mut self, n: i64, about: String, questions: &[String], said: Said) {
+        let mut owed = Owed { said, round: n, about, report: false, asked_on: Vec::new() };
         let mut before = None;
         for waited in self.owed.extract_if(.., |owed| owed.asked_on.iter().any(|id| questions.contains(id))) {
             owed.asked_on.extend(waited.asked_on.into_iter().filter(|id| !questions.contains(id)));
@@ -178,6 +189,9 @@ pub struct Owed {
     pub said: Said,
     /// The round it was read in.
     pub round: i64,
+    /// The home's record it is of ([`records`]).
+    #[serde(default)]
+    pub about: String,
     /// It is a report, which waits for nothing its fork asks. Else an answer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub report: bool,
@@ -200,6 +214,12 @@ pub struct Reported {
     pub title: String,
     #[serde(default)]
     pub failed: bool,
+}
+
+impl Reported {
+    pub fn of(report: &Report) -> Self {
+        Self { title: report.title.clone(), failed: report.failed() }
+    }
 }
 
 /// Words on their way to a side's home.
@@ -252,11 +272,14 @@ pub struct Running {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_up: Option<u32>,
     pub hops: u8,
+    /// The home's record that what it reads is of, where that isn't the one of its round ([`records`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
 }
 
 impl Running {
-    pub const fn of(why: Cause, question: Option<String>, hops: u8) -> Self {
-        Self { why, question, cut: false, follow_up: None, hops }
+    pub fn of(why: Cause, question: Option<String>, hops: u8) -> Self {
+        Self { why, question, cut: false, follow_up: None, hops, about: None }
     }
 }
 
@@ -335,9 +358,6 @@ pub struct Question {
     pub asked: Levels,
     /// The chain's handoffs so far.
     pub hops: u8,
-    /// Its capsules, in its sides' chats and threads.
-    #[serde(default)]
-    pub links: Vec<String>,
     /// The thread whose task waits for its answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiter: Option<String>,
@@ -597,7 +617,7 @@ impl Question {
         self.waits() || !self.heard
     }
 
-    /// The status its message and capsules show.
+    /// The status it has in a letter to another computer, a mailbox and a list of what runs.
     pub(crate) fn status(&self) -> RequestStatus {
         match self.state {
             State::Waiting if self.begun => RequestStatus::Sent,
@@ -613,7 +633,7 @@ impl Question {
         if self.via == Via::AskChat {
             return None;
         }
-        let mut request = json!({"id": self.id, "from": self.asker, "to": self.recipient, "status": self.status()});
+        let mut request = json!({"id": self.id, "from": self.asker, "to": self.recipient, "state": self.word()});
         if let Some(detail) = &self.detail {
             request["detail"] = detail.as_str().into();
         }
@@ -701,6 +721,14 @@ impl Store {
     /// Every open round.
     pub fn open_rounds(&self) -> Result<Vec<Round>> {
         Ok(all(&self.db.locked(), "SELECT data FROM rounds WHERE state = 'open' ORDER BY page", [])?)
+    }
+
+    /// Every round that is open, or has something asked there that waits.
+    pub fn rounds_going_on(&self) -> Result<Vec<Round>> {
+        let sql = "SELECT data FROM rounds WHERE state = 'open' OR EXISTS(SELECT 1 FROM questions q
+             WHERE q.open = 1 AND q.page = rounds.page AND q.round = rounds.n
+               AND json_extract(q.data, '$.state') = 'waiting') ORDER BY page, n";
+        Ok(all(&self.db.locked(), sql, [])?)
     }
 
     /// The newest `limit` rounds of the page that are over, oldest first.
@@ -793,15 +821,18 @@ impl Change<'_> {
         }
         let n =
             self.tx.query_row("SELECT COALESCE(MAX(n), 0) + 1 FROM rounds WHERE page = ?1", [page], |r| r.get(0))?;
+        let since = self.last_seq(page)?;
         let round = Round {
             page: page.to_owned(),
             n,
             opener: opener.to_owned(),
             state: RoundState::Open,
             levels: levels.clone(),
-            since: self.last_seq(page)?,
+            since,
             topic: None,
             conclusions: Vec::new(),
+            work: None,
+            divider: Some(self.divider(page, n)?),
             sides: self.newest_round(page)?.map(|last| last.owing()).unwrap_or_default(),
         };
         self.save_round(&round)?;
@@ -841,7 +872,7 @@ impl Change<'_> {
         if held(self)? != before {
             self.news.releveled.push(round.page.clone());
         }
-        Ok(())
+        self.show(&round.page, round.n)
     }
 
     /// Changes where `member` stands in the page's round `n`, while that is there.
@@ -886,7 +917,6 @@ impl Change<'_> {
                 serde_json::to_string(question)?
             ],
         )?;
-        let status = json!(question.status());
         if let Some(request) = question.shown() {
             self.edit(&question.entry, |data| {
                 let changed = data["request"] != request;
@@ -894,15 +924,7 @@ impl Change<'_> {
                 changed
             })?;
         }
-        for link in &question.links {
-            self.edit(link, |data| {
-                let changed = data["conversation"]["status"] != status || data["conversationAnchor"] != question.entry;
-                data["conversation"]["status"] = status.clone();
-                data["conversationAnchor"] = question.entry.as_str().into();
-                changed
-            })?;
-        }
-        Ok(())
+        self.show(&question.page, question.round)
     }
 
     /// Changes entry `id` where `edit` says it did; one that is gone stays gone.
@@ -936,17 +958,6 @@ impl Change<'_> {
         Ok(id)
     }
 
-    /// The last message of `page`, which a round that ends there ends on: tool activity after it is skipped.
-    pub fn last_message(&self, page: &str) -> Result<Option<String>> {
-        let sql = format!("SELECT id FROM entries WHERE bot_id = ?1 AND {SPOKEN} ORDER BY seq DESC LIMIT 1");
-        Ok(self.tx.query_row(&sql, [page], |r| r.get(0)).optional()?)
-    }
-
-    /// The kv row `key`.
-    pub fn kv(&self, key: &str) -> Result<Option<String>> {
-        Ok(self.tx.query_row("SELECT v FROM kv WHERE k = ?1", [key], |r| r.get(0)).optional()?)
-    }
-
     /// Sets the `set` kv rows, deletes the `delete` ones and writes the `put` durable rows with the rest.
     pub fn keep(&self, set: &[(String, String)], delete: &[String], put: &[Put]) -> Result<()> {
         Store::write_entries_kv(self.tx, &[], delete, set, put).map(drop)
@@ -954,7 +965,8 @@ impl Change<'_> {
 
     /// The page was deleted: its rounds go with it, and so does what was asked there, once whoever asked heard that no
     /// answer comes.
-    pub fn forget(&self, page: &str) -> Result<()> {
+    pub fn forget(&mut self, page: &str) -> Result<()> {
+        self.leads_nowhere(page)?;
         self.tx.execute("DELETE FROM rounds WHERE page = ?1", [page])?;
         self.tx.execute("DELETE FROM questions WHERE page = ?1 AND open = 0", [page])?;
         Ok(())
@@ -994,7 +1006,6 @@ mod tests {
                 back: Back::Bot { bot: "asker".to_owned() },
                 asked: Levels::default(),
                 hops: 1,
-                links: vec![],
                 waiter: None,
                 begun: false,
                 under_way: None,
@@ -1008,8 +1019,8 @@ mod tests {
         }
     }
 
-    fn asked(id: &str, page: &str, round: i64, entry: &str, links: Vec<String>) -> Question {
-        Question { page: page.into(), round, entry: entry.into(), links, ..Question::for_test(id, "b") }
+    fn asked(id: &str, page: &str, round: i64, entry: &str) -> Question {
+        Question { page: page.into(), round, entry: entry.into(), ..Question::for_test(id, "b") }
     }
 
     #[test]
@@ -1048,22 +1059,30 @@ mod tests {
     }
 
     #[test]
-    fn a_question_shows_where_it_stands_on_its_message_and_capsules_in_the_same_write() {
+    fn a_question_shows_where_it_stands_on_its_message_divider_and_capsules_in_the_same_write() {
         let store = temp_store();
-        let (page, chat) = (Lane::main("p"), Lane::main("b"));
-        let ((entry, link), News { shown, .. }) = store
+        let page = Lane::main("p");
+        let to = json!({"id": "p", "name": "Ada"});
+        let (entry, News { shown, .. }) = store
             .change_rounds(|c| {
+                let (round, _) = c.join("p", "a", &Levels::default())?;
                 let entry = c.add(&page, EntryKind::Agent, 1, &json!({"text": "look", "author": "a"}))?;
-                let link = c.add(&chat, EntryKind::Notice, 1, &json!({"conversation": {"id": "p"}}))?;
-                c.save(&asked("q", "p", 1, &entry, vec![link.clone()]))?;
-                Ok((entry, link))
+                c.capsule("b", &records::of_round("p", round.n), "p", 1, &to)?;
+                c.save(&Question { asker: "a".into(), ..asked("q", "p", round.n, &entry) })?;
+                Ok(entry)
             })
             .unwrap();
-        assert_eq!(shown.iter().filter(|s| s.added).count(), 2);
-        let status = |id: &str, at: &str| store.entry(id).unwrap().data.pointer(at).cloned();
-        assert_eq!(status(&entry, "/request/status"), Some(json!("queued")));
-        assert_eq!(status(&link, "/conversation/status"), Some(json!("queued")));
-        assert_eq!(status(&link, "/conversationAnchor"), Some(json!(entry)));
+        assert_eq!(shown.iter().filter(|s| s.added).count(), 3, "the divider, the message and the capsule");
+        let link = store.record("b", &records::of_round("p", 1)).unwrap().unwrap().capsule.unwrap();
+        let divider = store.open_round("p").unwrap().unwrap().divider.unwrap();
+        let state = |id: &str, at: &str| store.entry(id).unwrap().data.pointer(at).cloned();
+        let shows = |word: &str| {
+            for (id, at) in [(&entry, "/request/state"), (&divider, "/round/state"), (&link, "/conversation/state")] {
+                assert_eq!(state(id, at), Some(json!(word)), "{at}");
+            }
+        };
+        shows("waiting");
+        assert_eq!(state(&link, "/conversationAnchor"), Some(json!(divider)), "it leads to its round");
 
         let end = |edit: fn(&mut Question)| {
             store
@@ -1075,9 +1094,8 @@ mod tests {
                 .unwrap()
         };
         end(|q| (q.state, q.reason, q.detail) = (State::Failed, Some(Reason::Stopped), Some("Stopped.".into())));
-        assert_eq!(status(&entry, "/request/status"), Some(json!("cancelled")));
-        assert_eq!(status(&entry, "/request/detail"), Some(json!("Stopped.")));
-        assert_eq!(status(&link, "/conversation/status"), Some(json!("cancelled")));
+        shows("stopped");
+        assert_eq!(state(&entry, "/request/detail"), Some(json!("Stopped.")));
         assert_eq!(store.open_questions().unwrap().len(), 1, "open until whoever asked heard it");
         let ((), quiet) = end(|q| q.heard = true);
         assert!(quiet.shown.is_empty(), "nothing the clients see changed");
@@ -1092,7 +1110,7 @@ mod tests {
         let failed = store.change_rounds(|c| {
             let (round, _) = c.join("p", "a", &Levels::default())?;
             let entry = c.add(&page, EntryKind::Agent, 1, &json!({"text": "look"}))?;
-            c.save(&asked("q", "p", round.n, &entry, vec![]))?;
+            c.save(&asked("q", "p", round.n, &entry))?;
             Err::<(), _>(anyhow!("the capsule couldn't be written"))
         });
         assert!(failed.is_err());
@@ -1104,34 +1122,33 @@ mod tests {
     #[test]
     fn a_row_that_doesnt_read_holds_up_no_other() {
         let store = temp_store();
-        store.change_rounds(|c| c.save(&asked("good", "p", 1, "e", vec![]))).unwrap();
+        store.change_rounds(|c| c.save(&asked("good", "p", 1, "e"))).unwrap();
         let broken = "INSERT INTO questions(id, page, round, asked_at, open, data) VALUES('bad', 'p', 1, 0, 1, '{}')";
         store.db.locked().execute(broken, []).unwrap();
         let ids: Vec<String> = store.open_questions().unwrap().into_iter().map(|q| q.id).collect();
         assert_eq!(ids, ["good"]);
     }
 
-    /// What a fork asked on about waits for the answer to that, and nothing else does. The fork's own words stand for all
-    /// it read in their round.
+    /// What a fork asked on about waits for the answer to that, and nothing else does. What the fork hands on stands for
+    /// all it read in that round, not for what came before.
     #[test]
     fn a_home_is_owed_a_matter_until_all_of_it_is_there() {
         let said = |text: &str| Said::of(text.into(), Access::Allow, 1).unwrap();
-        let hears = |side: &mut SideState, n, open: &[&str]| {
-            let open: Vec<_> = open.iter().map(|id| asked(id, "p", 1, "e", vec![])).collect();
-            side.goes_home(n, &open).map(|said| said.text)
+        let hears = |side: &mut SideState, open: &[&str]| {
+            let open: Vec<_> = open.iter().map(|id| asked(id, "p", 1, "e")).collect();
+            side.goes_home(&open).into_iter().map(|owed| owed.said.text).collect::<Vec<_>>()
         };
         let mut side = SideState::default();
-        side.owe(1, &["colour".into()], said("Red."));
+        side.owe(1, "p#1".into(), &["colour".into()], said("Red."));
         side.asks_on(1, "which red");
-        side.owe(1, &["size".into()], said("Big."));
-        assert_eq!(hears(&mut side, 1, &["which red"]).as_deref(), Some("Big."));
-        side.said = vec![said("Ship it.")];
-        assert_eq!(hears(&mut side.clone(), 2, &["which red"]).as_deref(), Some("Ship it."));
-        assert_eq!(hears(&mut side.clone(), 2, &[]).as_deref(), Some("Red.\n\nShip it."), "no more of it comes");
-        side.owe(2, &["which red".into()], said("Crimson."));
-        assert_eq!(hears(&mut side.clone(), 2, &[]).as_deref(), Some("Ship it."), "its fork had read all of it");
-        side.said.clear();
-        assert_eq!(hears(&mut side, 2, &[]).as_deref(), Some("Red.\n\nCrimson."));
-        assert_eq!(hears(&mut side, 3, &[]), None, "once");
+        side.owe(1, "p#1".into(), &["size".into()], said("Big."));
+        assert_eq!(hears(&mut side, &["which red"]), ["Big."]);
+        assert_eq!(hears(&mut side.clone(), &[]), ["Red."], "no more of it comes");
+        side.owe(2, "p#1".into(), &["which red".into()], said("Crimson."));
+        let mut told = side.clone();
+        told.hands_on(1);
+        assert_eq!(hears(&mut told, &[]), ["Red.\n\nCrimson."], "said in an earlier round");
+        side.hands_on(2);
+        assert_eq!(hears(&mut side, &[]), Vec::<String>::new(), "its fork had read all of it");
     }
 }

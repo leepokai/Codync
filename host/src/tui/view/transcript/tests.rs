@@ -113,17 +113,17 @@ pub(in crate::tui::view) fn app_with_bots() -> App {
     app
 }
 
-pub(in crate::tui::view) fn link_entry(status: &str) -> Entry {
+/// The capsule, in Egan's chat, of a round of its conversation with Owen, `c`, with `more` of what it says.
+pub(in crate::tui::view) fn link_entry(more: &serde_json::Value) -> Entry {
+    let mut link = serde_json::json!({"id": "c", "name": "Owen", "bot": "b"});
+    link.as_object_mut().expect("a link").extend(more.as_object().expect("fields").clone());
     Entry {
         id: "n".into(),
         seq: 1,
         turn: 1,
         kind: Kind::Notice,
         created_at: 0,
-        data: serde_json::json!({
-            "text": "Review feat/login\nand the tests", "style": "info",
-            "conversation": {"id": "c", "name": "Owen", "status": status},
-        }),
+        data: serde_json::json!({"text": "", "style": "info", "conversation": link}),
     }
 }
 
@@ -133,7 +133,7 @@ fn a_conversation_names_the_thread_that_asked_and_opens_it() {
     let mut talk = app.bots["a"].clone();
     talk.group = true;
     let render = |from: serde_json::Value| {
-        let mut asked = link_entry("completed");
+        let mut asked = link_entry(&serde_json::json!({}));
         asked.kind = Kind::Agent;
         asked.data = serde_json::json!({"text": "Is it safe?", "final": true, "author": "a", "fromThread": from});
         let mut out = Built::default();
@@ -155,7 +155,7 @@ fn a_conversation_names_the_thread_that_asked_and_opens_it() {
     talk.conversation = true;
     talk.members = vec!["thread-1".into(), "thread-2".into()];
     talk.threads = talk.members.iter().map(|m| (m.clone(), ("a".to_owned(), String::new()))).collect();
-    let mut said = link_entry("completed");
+    let mut said = link_entry(&serde_json::json!({}));
     said.kind = Kind::Agent;
     said.data = serde_json::json!({"text": "Yes.", "final": true, "author": "thread-1",
         "fromThread": {"taskId": "t1", "title": "Fix login", "botId": "a"}});
@@ -173,7 +173,7 @@ fn a_conversation_names_the_thread_that_asked_and_opens_it() {
 #[test]
 fn memory_lines_and_kept_handoffs_stay_out_of_the_chat() {
     let app = app_with_bots();
-    let mut line = link_entry("completed");
+    let mut line = link_entry(&serde_json::json!({}));
     line.data =
         serde_json::json!({"text": "Remembered: likes tea", "memory": {"action": "remember", "status": "done"}});
     let mut out = Built::default();

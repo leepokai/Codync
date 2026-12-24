@@ -183,8 +183,9 @@ pub fn forget(hub: &Hub, group: &str, member: &str) {
     }
 }
 
-/// What a room turn is told of the bot's work under way, which its own chat and its group chats share. Its own chat it
+/// What a turn of `member` on page or in room `here` is told of the bot's work and its other talks under way, which its
+/// own chat and its group chats share. Its own chat it
 /// knows from the copy its session began as (`Actor::conversation_start`).
-pub fn work(hub: &Hub, member: &BotConfig) -> Option<String> {
-    crate::chat::work::lines(hub, member, "Your")
+pub fn work(hub: &Hub, member: &BotConfig, here: &str) -> Option<String> {
+    crate::chat::work::going_on(hub, member, "Your", Some(here))
 }

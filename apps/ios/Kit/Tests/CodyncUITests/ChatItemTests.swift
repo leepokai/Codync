@@ -255,16 +255,30 @@ import Testing
     #expect(entries.showingRoutineRuns(true) == entries)
 }
 
-@Test func requestsInARowInOneConversationBetweenBotsAreOneLine() {
-    func asked(_ seq: Int64, _ conversation: String) -> Entry {
-        var data = EntryData(text: "Review it")
-        data.conversation = ConversationLink(id: conversation, name: "Dex", status: "completed")
-        return Entry(id: "e\(seq)", seq: seq, botId: "b", rev: seq, kind: "notice", turn: 1, data: data, createdAt: seq, updatedAt: 0)
+@Test func everyRoundHasItsCapsuleAndTalksInARowThatBroughtNothingAreOneLineWhateverTimeIsBetween() {
+    func row(_ seq: Int64, _ link: ConversationLink?, hours: Int64 = 0) -> Entry {
+        var data = EntryData(text: "Shipped")
+        data.conversation = link
+        return Entry(id: "e\(seq)", seq: seq, botId: "b", rev: seq, kind: "notice", turn: 1, data: data, createdAt: hours * 3_600_000 + seq, updatedAt: 0)
     }
-    let runs = ChatItem.build([asked(1, "dex"), asked(2, "dex"), asked(3, "owen"), asked(4, "dex")]).compactMap { item -> [String]? in
-        if case .conversation(let run) = item.kind { run.map(\.id) } else { nil }
+    func talk(_ state: String, work: Bool? = nil, brought: Bool? = nil) -> ConversationLink {
+        ConversationLink(id: "dex", name: "Dex", state: state, work: work, brought: brought)
     }
-    #expect(runs == [["e1", "e2"], ["e3"], ["e4"]])
+    func shape(_ entries: [Entry]) -> [String] {
+        ChatItem.build(entries).compactMap { item in
+            switch item.kind {
+            case .conversation(let entry, _): entry.id
+            case .talks(let run): "\(run.count) talks"
+            case .entry: "row"
+            default: nil
+            }
+        }
+    }
+    #expect(shape([row(1, talk("answered", brought: true)), row(2, talk("answered", brought: true))]) == ["e1", "e2"])
+    #expect(shape([row(1, talk("answered")), row(2, talk("failed")), row(3, talk("passed"), hours: 5), row(4, nil, hours: 5),
+                   row(5, talk("answered"), hours: 5)]) == ["3 talks", "row", "1 talks"])
+    #expect(shape([row(1, talk("answered")), row(2, talk("waiting")), row(3, talk("done", work: true)), row(4, talk("answered"))])
+        == ["1 talks", "e2", "e3", "1 talks"])
 }
 
 /// In a conversation between bots, one bot's chat and each thread of its ask under their own name.

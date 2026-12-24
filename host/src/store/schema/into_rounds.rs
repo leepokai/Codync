@@ -12,13 +12,15 @@
 
 use super::super::bots::drop_kept;
 use super::super::entries::{ENTRY_COLS, row_entry};
+use super::super::rounds::records::of_round;
 use super::super::rounds::{
     Back, Cause, Change, Concluded, ForHome, Lead, Levels, Place, Question, Reason, Reported, Round, RoundState,
     Running, Said, SideState, State, UnderWay, Via,
 };
 use super::super::{Entry, EntryKind, INTERRUPTED, Lane, group_chat_member, is_side_id, next_rev, now_ms};
+use super::into_records::{Conclusion, WAITING};
 use crate::access::{Level, stricter};
-use crate::chat::team::conclusion::{Conclusion, outward};
+use crate::chat::team::conclusion::outward;
 use crate::chat::team::{RequestStatus, query_prompt};
 use crate::chat::uploads;
 use crate::chat::work::level::{FIELD, stamp};
@@ -31,12 +33,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 
-/// Where a conclusion waits for its home, by the fork that handed it on.
-const WAITING: &str = "conversation.conclusion.";
 /// Where an answer waited for whoever asked, by its question's message.
 const RELAYING: &str = "reply.relaying.";
 /// How far what others had told a side's session is held, by its fork.
 const OTHERS: &str = "conversation.others.";
+
+/// The round of what a side had handed on before there were any: nothing it hands on later stands for that.
+const BEFORE: i64 = 0;
 
 /// A side's chat for a page.
 fn fork_of(page: &str, member: &str) -> String {
@@ -443,6 +446,7 @@ fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>, n: i
         Some(Said { topic: word(topic), stamp: stricter(read, page.unsaid), ..said })
     };
     let mut side = SideState::default();
+    let about = of_round(&page.id, n);
     let ready = format!("conversation.ready.{fork}");
     // Its own, and those of the pages that went into this one ([`move_into`]).
     let own = |key: &str| key.strip_prefix(&ready).is_some_and(|rest| rest.is_empty() || rest.starts_with('#'));
@@ -454,9 +458,9 @@ fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>, n: i
         let title = word(&ready["title"]);
         // Else a report's own words, or an answer's, stand in.
         match words {
-            Some(words) if ready["text"][1] == true => side.said.push(words),
-            Some(words) if title.is_some() => side.owe_report(n, words),
-            Some(words) => side.owe(n, &[], words),
+            Some(words) if ready["text"][1] == true => side.owe_report(BEFORE, about.clone(), words),
+            Some(words) if title.is_some() => side.owe_report(n, about.clone(), words),
+            Some(words) => side.owe(n, about.clone(), &[], words),
             None => {}
         }
         if let Some(title) = title {
@@ -469,7 +473,9 @@ fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>, n: i
         let draft = draft.and_then(|text| serde_json::from_str::<Value>(&text).ok());
         if let Some(draft) = draft.filter(|draft| draft["started"] == turn.started) {
             let of = &draft["submission"];
-            side.said.extend(said(&of["text"], &of["topic"], (held, turn.read.ceiling()), turn.hops));
+            if let Some(words) = said(&of["text"], &of["topic"], (held, turn.read.ceiling()), turn.hops) {
+                side.owe_report(BEFORE, about.clone(), words);
+            }
         }
         let (why, question) = match &turn.delivery {
             Delivery::Request(id) => (Cause::Question, Some(id.clone())),
@@ -477,7 +483,7 @@ fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>, n: i
                 if asked_at_home(c, asked)?
                     && let Some(answer) = turn.fallback.clone().and_then(|text| Said::of(text, held, turn.hops))
                 {
-                    side.owe(n, &[], answer);
+                    side.owe(n, about.clone(), &[], answer);
                 }
                 (Cause::Answers, None)
             }
@@ -561,6 +567,10 @@ fn go_on(tx: &Transaction<'_>, page: &Page) -> Result<Vec<String>> {
             }
         }
         c.save(&question)?;
+        // The next step has them.
+        let links = json!(request.links).to_string();
+        let kept = "UPDATE questions SET data = json_set(data, '$.links', json(?2)) WHERE id = ?1";
+        tx.execute(kept, [&question.id, &links])?;
     }
     Ok(speaking.keys().map(|member| fork_of(&page.id, member)).collect())
 }
@@ -588,6 +598,8 @@ fn record_waiting(c: &mut Change<'_>, tx: &Transaction<'_>, page: &Page, last: i
         // Theirs, not the page's: that may be of a talk held further than they are.
         topic: topics.into_iter().flatten().next(),
         conclusions,
+        work: None,
+        divider: None,
         sides: BTreeMap::new(),
     })
 }
@@ -705,7 +717,6 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         },
         lead: (request.status == RequestStatus::Queued).then_some(lead),
         hops: request.hops,
-        links: request.links.clone(),
         waiter: asker.as_ref().map(|asker| waiting_thread(c, asker)).transpose()?.flatten(),
         back: asker.map_or_else(|| Back::Bot { bot: request.from.clone() }, Back::Thread),
         asked: Levels::of_others(level(entry.data[FIELD].as_str())),
@@ -823,6 +834,7 @@ mod tests {
     use crate::agent::shim::left_running;
     use crate::store::Store;
     use crate::store::rounds::Owed;
+    use crate::store::rounds::records::How;
     use std::path::{Path, PathBuf};
 
     /// Two bots' page, and the one a held talk opened beside it.
@@ -953,10 +965,12 @@ mod tests {
         let rows = store.history(PAGE, i64::MAX, 20).expect("read");
         let ids: Vec<&str> = rows.iter().map(|e| e.id.as_str()).collect();
         let copy = format!("exchange:{PAGE}:report:t");
-        assert_eq!(ids, ["old", "free", "asks", "odd", "user", &copy], "in the order they were said");
-        assert_eq!(rows.iter().map(|e| e.turn).collect::<Vec<_>>(), [1, 2, 3, 3, 4, 5]);
+        assert_eq!(ids[..1], ["old"]);
+        assert_eq!(rows[1].data["conclusion"]["text"], "card", "right behind the message it showed beside");
+        assert_eq!(ids[2..], ["free", "asks", "odd", "user", &copy], "in the order they were said");
+        assert_eq!(rows.iter().map(|e| e.turn).collect::<Vec<_>>(), [1, 1, 2, 3, 3, 4, 5]);
         let levels: Vec<Option<&str>> = rows.iter().map(|e| e.data[FIELD].as_str()).collect();
-        assert_eq!(levels, [Some("auto"), None, Some("ask"), Some("ask"), None, Some("auto")]);
+        assert_eq!(levels, [Some("auto"), None, None, Some("ask"), Some("ask"), None, Some("auto")]);
 
         let capsule = found(&store, "capsule").data;
         assert_eq!(
@@ -964,7 +978,7 @@ mod tests {
             (Some(PAGE), Some(copy.as_str()))
         );
         assert_eq!(store.kv_get(&format!("conversation.topic.{PAGE}")).as_deref(), Some("Build"));
-        assert!(store.kv_get(&format!("conversation.cards.{PAGE}.old")).is_some());
+        assert_eq!(store.kv_prefix("conversation.cards."), [""; 0]);
         assert!(store.kv_get("work.b").expect("a box").contains(PAGE));
         let left = store.kv_prefix("").into_iter().filter(|key| key.contains(HELD)).collect::<Vec<_>>();
         assert!(left.is_empty(), "{left:?}");
@@ -972,8 +986,8 @@ mod tests {
         let record = store.rounds_over(PAGE, 5).expect("read").pop().expect("a record");
         assert_eq!((record.n, record.conclusions.len(), record.level()), (1, 1, Access::Auto));
         assert_eq!((record.conclusions[0].by.as_str(), record.conclusions[0].text.as_str()), ("a", "Green."));
-        let waits = store.kv_get(&format!("conversation.conclusion.{}#4", fork_of(PAGE, "a")));
-        assert!(waits.expect("it still wakes its home").contains(PAGE));
+        let kept = store.record("a", &of_round(PAGE, 1)).expect("read").expect("it still wakes its home");
+        assert_eq!((kept.page.as_str(), kept.news[0].text.as_str(), kept.news[0].how), (PAGE, "Green.", How::Now));
         assert!(store.open_rounds().expect("read").is_empty(), "nothing was under way");
     }
 
@@ -1091,15 +1105,19 @@ mod tests {
         let store = db.opened();
 
         let question = |id: &str| store.question(id).expect("read").unwrap_or_else(|| panic!("no {id}"));
-        let shown = |id: &str| found(&store, id).data["request"]["status"].clone();
+        let shown = |id: &str| found(&store, id).data["request"]["state"].clone();
         let round = store.open_round(PAGE).expect("read").expect("open");
-        let before_it = found(&store, "worked").seq - 1;
+        let before_it = found(&store, "worked").seq - 2;
         assert_eq!((round.n, round.since, round.opener.as_str()), (1, before_it, "a"), "from the oldest one on");
 
         let worked = question("worked");
         assert!(worked.waits() && worked.begun && worked.under_way.is_some());
         assert_eq!(worked.name, "Bo the builder", "as its asker's capsule names it");
-        assert_eq!(found(&store, "link").data["conversationAnchor"], "worked");
+        let divider = found(&store, round.divider.as_deref().expect("it shows where it began"));
+        assert_eq!(divider.seq, round.since + 1, "right before its first message");
+        let link = found(&store, "link").data;
+        assert_eq!(link["conversationAnchor"], divider.id.as_str());
+        assert_eq!((&link["conversation"]["bot"], &link["conversation"]["state"]), (&json!("b"), &json!("waiting")));
         let tasks: Value = serde_json::from_str(&store.kv_get("work.b").expect("a box")).expect("a box");
         assert_eq!(
             (&tasks[0]["question"], &tasks[1]["question"], &tasks[2]["question"]),
@@ -1148,6 +1166,44 @@ mod tests {
         assert_eq!((lines(PAGE), lines(HELD)), (1, 2), "each page says so");
     }
 
+    /// That host showed a capsule for each question: a chat has one for all that the round asked, the newest.
+    #[test]
+    fn a_chat_has_one_capsule_for_all_that_a_round_asked() {
+        let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
+        let capsule = |name: &str| json!({"text": "x", "conversation": {"id": PAGE, "name": name, "status": "sent"}});
+        for (n, turn) in [("1", 1), ("2", 2)] {
+            let links = [format!("a{n}"), format!("b{n}")];
+            db.say(&links[0], "a", ("notice", turn), &capsule("Bo"))
+                .say(&links[1], "b", ("notice", turn), &capsule("Ada"))
+                .say(n, PAGE, ("agent", turn), &asked(n, "queued", &json!({"links": links})));
+        }
+        let store = db.opened();
+        let round = store.open_round(PAGE).expect("read").expect("open");
+        for home in ["a", "b"] {
+            let shown = store.history(home, i64::MAX, 10).expect("read");
+            assert_eq!(shown.iter().map(|e| e.id.clone()).collect::<Vec<_>>(), [format!("{home}2")]);
+            let record = store.record(home, &of_round(PAGE, round.n)).expect("read").expect("one");
+            assert_eq!(record.capsule.as_deref(), Some(shown[0].id.as_str()));
+            assert!(record.news.is_empty(), "nothing came of it yet");
+        }
+    }
+
+    /// A client folds the talks that brought nothing: what a thread was told is none of them.
+    #[test]
+    fn what_a_thread_was_told_brought_it_something() {
+        let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
+        let told = |incoming: bool| {
+            json!({"text": "x", "from": "host",
+                "conversation": {"id": PAGE, "name": "Ada", "status": "completed", "incoming": incoming}})
+        };
+        db.say("brief", "b", ("user", 1), &told(true)).say("answer", "b", ("user", 2), &told(false));
+        let store = db.opened();
+        let to = |id: &str| store.entry(id).expect("there").data["conversation"].clone();
+        let (brief, answer) = (to("brief"), to("answer"));
+        assert_eq!((&brief["brought"], &brief["state"]), (&json!(true), &Value::Null), "nobody answers its brief");
+        assert_eq!((&answer["brought"], &answer["state"]), (&json!(true), &json!("answered")));
+    }
+
     /// What a side's turn ended with, ready for its home once its page was quiet. `more`: what else that says of it.
     fn ready(text: &str, submitted: bool, more: &Value) -> Value {
         let mut ready = json!({"topic": null, "title": null, "through": 1, "text": [text, submitted],
@@ -1164,9 +1220,10 @@ mod tests {
         db.keep(&format!("conversation.ready.{}", fork_of(PAGE, "a")), &ready("Green.", true, &green));
         let store = db.opened();
         let round = store.open_round(PAGE).expect("read").expect("open");
-        assert!(round.side("b").said.is_empty() && round.side("b").owed.is_empty());
+        assert!(round.side("b").owed.is_empty());
         let side = round.side("a");
-        assert_eq!(side.said, [Said { topic: Some("Build".into()), ..words("Green.", Access::Auto, 3) }]);
+        let said = Said { topic: Some("Build".into()), ..words("Green.", Access::Auto, 3) };
+        assert_eq!(side.owed, [handed(said)]);
         assert_eq!(side.reported, Some(Reported { title: "Export".into(), failed: true }), "the report it read");
     }
 
@@ -1182,7 +1239,8 @@ mod tests {
             .keep(&on(HELD, "b"), &ready("Bo replied: 7.", false, &json!({"held": "auto"})));
         let store = db.opened();
         let round = store.open_round(PAGE).expect("read").expect("open");
-        assert_eq!(round.side("a").said, [words("Green.", Access::Allow, 1), words("Blue.", Access::Auto, 1)]);
+        let both = [words("Green.", Access::Allow, 1), words("Blue.", Access::Auto, 1)];
+        assert_eq!(round.side("a").owed, both.map(handed));
         let side = round.side("b");
         let report = Owed { report: true, ..owed(words("Built: 42.", Access::Allow, 1)) };
         assert_eq!(side.owed, [report, owed(words("Bo replied: 7.", Access::Auto, 1))]);
@@ -1208,7 +1266,8 @@ mod tests {
         assert!(asks.waits());
         assert_eq!(asks.level(), Access::Auto, "its answer is read no freer than it was asked");
         let rows = store.history(HELD, i64::MAX, 20).expect("read");
-        let levels: Vec<_> = rows.iter().map(|e| (e.id.as_str(), e.data[FIELD].as_str())).collect();
+        let said = rows.iter().filter(|e| e.data["round"].is_null());
+        let levels: Vec<_> = said.map(|e| (e.id.as_str(), e.data[FIELD].as_str())).collect();
         assert_eq!(levels, [("free", None), ("asks", Some("auto"))], "each held as it was");
     }
 
@@ -1300,7 +1359,8 @@ mod tests {
             }
             let store = db.opened();
             let rows = store.history(PAGE, i64::MAX, 9).expect("read");
-            let levels: Vec<Option<&str>> = rows.iter().map(|e| e.data[FIELD].as_str()).collect();
+            let said = rows.iter().filter(|e| e.data["round"].is_null());
+            let levels: Vec<Option<&str>> = said.map(|e| e.data[FIELD].as_str()).collect();
             assert_eq!(levels, [None, Some("ask"), Some("auto"), Some("auto")]);
             let level = |id: &str| store.question(id).expect("read").expect("asked").level();
             assert_eq!((level("fresh"), level("told")), (goes_on, Access::Auto), "{ended:?}");
@@ -1337,7 +1397,9 @@ mod tests {
             .keep(&format!("conversation.draft.{}", fork_of(PAGE, "b")), &draft)
             .runs_on(PAGE, "b", &json!({"delivery": {"Reply": "elsewhere"}, "read": "allow"}));
         let round = db.opened().open_round(PAGE).expect("read").expect("open");
-        let kept = |side: &str| round.side(side).said.iter().map(|said| (said.level, said.stamp)).collect::<Vec<_>>();
+        let kept = |side: &str| {
+            round.side(side).owed.iter().map(|owed| (owed.said.level, owed.said.stamp)).collect::<Vec<_>>()
+        };
         assert_eq!((kept("a"), kept("b")), (vec![(Access::Allow, Access::Ask)], vec![(Access::Auto, Access::Ask)]));
     }
 
@@ -1398,8 +1460,8 @@ mod tests {
         let store = db.stops();
         assert_eq!(found(&store, "late").data[FIELD], "auto");
         let side = store.open_round(PAGE).expect("read").expect("open").side("a");
-        assert_eq!(side.said, [words("Green.", Access::Allow, 1)]);
-        assert_eq!(store.kv_get("schema").as_deref(), Some("22"));
+        assert_eq!(side.owed, [handed(words("Green.", Access::Allow, 1))]);
+        assert_eq!(store.kv_get("schema").as_deref(), Some("23"));
     }
 
     fn words(text: &str, level: Access, hops: u8) -> Said {
@@ -1408,7 +1470,12 @@ mod tests {
 
     /// `said`, an answer, as a page's first round owes it a home.
     fn owed(said: Said) -> Owed {
-        Owed { said, round: 1, report: false, asked_on: vec![] }
+        Owed { said, round: 1, about: of_round(PAGE, 1), report: false, asked_on: vec![] }
+    }
+
+    /// `said`, handed on before there were rounds: it goes home as that one ends, whatever is handed on in it.
+    fn handed(said: Said) -> Owed {
+        Owed { round: BEFORE, report: true, ..owed(said) }
     }
 
     /// What a side handed on in the turn it is still in goes home with the round, behind what it had ready before.
@@ -1424,9 +1491,10 @@ mod tests {
             .speaks(PAGE, "b", &json!({"Request": "gone"}));
         let store = db.opened();
         let round = store.open_round(PAGE).expect("read").expect("open");
-        assert_eq!(round.side("a").said, [words("It builds.", Access::Allow, 1), words("Green.", Access::Auto, 2)]);
+        let both = [words("It builds.", Access::Allow, 1), words("Green.", Access::Auto, 2)];
+        assert_eq!(round.side("a").owed, both.map(handed));
         assert_eq!(round.side("a").turn.map(|turn| turn.why), Some(Cause::Answers));
-        assert_eq!(round.side("b").said, [], "an earlier turn's");
+        assert_eq!(round.side("b").owed, [], "an earlier turn's");
     }
 
     /// A chat asked and its side was reading the held answer: the chat still hears it, whatever that turn hands on. What
@@ -1474,12 +1542,8 @@ mod tests {
             format!("group.chat.turns.{rooms}"),
         ];
         assert_eq!(keys, kept);
-        assert_eq!(
-            found(&store, "ask").data["conversation"]["status"],
-            "failed",
-            "nobody holds that question any more"
-        );
-        assert_eq!(store.kv_get("schema").as_deref(), Some("22"));
+        assert_eq!(found(&store, "ask").data["conversation"]["state"], "failed", "nobody holds that question any more");
+        assert_eq!(store.kv_get("schema").as_deref(), Some("23"));
     }
 
     /// Every message on a page of `CODYNC_UPGRADE_DB`, a copy of a real database at an older schema, stays at least as

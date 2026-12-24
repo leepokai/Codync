@@ -42,7 +42,7 @@ What a bot's chat asked may come back held. Its fork reads that answer, and the 
 at once: when the second is there, or can't come any more (`ForHome::AskedOn`). No round waits for that, since such an
 agent reads its mail when it does: the next one takes along what is owed (`SideState::owed`).
 
-- What the fork hands on with `report_conclusion` goes home as its round ends, in place of that round's answers.
+- What the fork hands on with `report_conclusion` goes home at once, in place of that round's answers.
 - Only what it asked on about waits: the last answer it read for its chat in a round, when it asks anyone anything after
   that (`SideState::asks_on`). Another answer, or a report on work, goes home as its round ends, and Stop brings home all
   that is owed by then.

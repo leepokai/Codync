@@ -215,10 +215,7 @@ async fn how_a_task_ended_is_held_on_its_page_as_its_report_is() {
             let (side, turn) = talk.begins(page);
             assert_eq!((shows(&turn.prompt), turn.asked.hold.access()), ((reads, !reads), level), "{id} {held:?}");
             talk.ends(&side, &turn, Ok(Some("Yes.")), false);
-            if level == Access::Ask {
-                // Bo's fork reads the held answer.
-                talk.runs(page, Ok(None));
-            }
+            talk.reads(page, "b");
             assert!(talk.settles(page));
         }
         crate::access::set_local(&talk.hub.store, Level::Ask).unwrap();

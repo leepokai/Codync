@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, openPage, rosterRow, setViewport, sidePanel, typeMessage, useEnglish, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, openPage, rosterRow, setViewport, shownTalks, sidePanel, typeMessage, useEnglish, withPrefs, workBot } from './sandbox.ts'
 
 useEnglish()
 
@@ -118,7 +118,7 @@ test("another bot's thread, and a group member's, open beside the chat they are 
 
     // In the other bot's chat: the thread is not this bot's.
     await rosterRow(page, answers).click()
-    await page.locator('.transcript .conversation-capsule').first().click({ timeout: 30_000 })
+    await (await shownTalks(page.locator('.transcript'), title)).first().click()
     await asker(page, title).click()
     await expect(shownTab(page)).toHaveText(title)
     await expect(sidePanel(page).locator('.thread-chat')).toBeVisible()

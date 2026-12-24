@@ -1,13 +1,8 @@
-//! What a page's messages show of its rounds' conclusions: the cards of a round are on its last message, kept beside
-//! it (`Handed::keep`), which keeps its position when more is said later.
-use super::{conversation, words, work};
-use crate::store::{BotConfig, Entry, EntryKind, Store};
+//! An entry as the clients and history hand it out: what its data leaves for the host to say as it is read (names as they
+//! are now, what a client folds).
+use super::{conversation, work};
+use crate::store::{Entry, EntryKind, Store};
 use serde_json::{Value, json};
-
-/// Where the cards on message `entry` of conversation `page` are.
-pub(super) fn key(page: &str, entry: &str) -> String {
-    format!("conversation.cards.{page}.{entry}")
-}
 
 /// The most lines and characters of a text that shows whole.
 pub const FOLD_LINES: usize = 6;
@@ -18,27 +13,9 @@ fn long(text: &str) -> bool {
     text.lines().nth(FOLD_LINES).is_some() || text.chars().nth(FOLD_CHARS).is_some()
 }
 
-/// The conclusions kept on `e`, as the clients draw them: one card a round (`through`), the delivered one first.
-fn cards(store: &Store, e: &Entry) -> Vec<Value> {
-    let mut cards: Vec<Value> = store.kv_get_json(&key(&e.bot_id, &e.id)).unwrap_or_default();
-    cards.sort_by_key(|card| (card["through"].as_i64(), card["delivery"] == "history"));
-    for card in &mut cards {
-        card["foldable"] = card["text"].as_str().is_some_and(long).into();
-        // Named as its conversation names it now, not as it was when the card was made.
-        if let Some(name) = card["home"].as_str().and_then(|home| conversation::named_side(store, &e.bot_id, home)) {
-            card["to"] = name.into();
-        }
-    }
-    cards
-}
-
-/// The same projection for history, reconnect and live updates. Old transcripts have no
-/// trustworthy round markers. Show only explicit reports, beside their local author's entry.
+/// The same for history, a reconnect and live updates.
 pub fn wire(store: &Store, e: &Entry) -> Value {
     let mut v = json!(e);
-    if let Some(anchor) = e.data["conclusion"]["anchor"].as_str() {
-        v["data"]["conversationAnchor"] = anchor.into();
-    }
     // A forwarded message was posted before its display copy. Its immutable row ID links the two.
     if e.kind == EntryKind::User.as_str()
         && e.data["relay"] == true
@@ -71,99 +48,38 @@ pub fn wire(store: &Store, e: &Entry) -> Value {
     {
         v["data"]["foldable"] = true.into();
     }
-    if e.data["hasReports"] == true {
-        v["data"]["reports"] = cards(store, e).into();
-    }
-    if e.kind == EntryKind::Agent.as_str()
-        && e.data["final"] == true
-        && e.data["request"].is_null()
-        && let Some(text) = e.data["text"].as_str()
-        && text.contains(&crate::prompt::Tag::Conclusion.open())
-        && let Some(talk) = conversation::get(store, &e.bot_id)
-        && let (answer, Some(report)) = words::split(text)
-    {
-        v["data"]["text"] = if answer.is_empty() { words::EMPTY.into() } else { answer.into() };
-        if let Some(home) = e.data["author"].as_str()
-            && local(&talk, home)
-            && let Some(name) = conversation::named_side(store, &e.bot_id, home)
-            && !report.trim().is_empty()
-            && e.data["sideReply"] != true
-            && e.data["hasReports"] != true
-        {
-            v["data"]["reports"] = json!([{
-                "home": home, "to": name, "text": report, "level": e.data["level"], "through": e.seq,
-                "foldable": long(&report),
-            }]);
+    if let Some(text) = e.data["conclusion"]["text"].as_str() {
+        v["data"]["conclusion"]["foldable"] = long(text).into();
+        // Named as its conversation names it now, not as it was when the conclusion was handed on.
+        let home = e.data["conclusion"]["home"].as_str();
+        if let Some(name) = home.and_then(|home| conversation::named_side(store, &e.bot_id, home)) {
+            v["data"]["conclusion"]["to"] = name.into();
         }
     }
     v
-}
-
-fn local(talk: &BotConfig, home: &str) -> bool {
-    talk.members.iter().any(|id| id == home)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
-    use crate::prompt::Tag;
     use crate::store::Lane;
 
-    /// Both sides of this computer concluded one round: one card, the delivered conclusion first however late it was
-    /// written, then one kept before cards said more.
     #[tokio::test]
-    async fn a_rounds_delivered_conclusion_comes_before_the_one_only_kept() {
+    async fn a_conclusion_goes_by_its_homes_name_now_and_folds_when_it_is_long() {
         let hub = hub();
         let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
         for cfg in [&a, &b] {
             hub.store.save_bot(cfg).unwrap();
         }
         let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b)).unwrap();
-        let answer = json!({"final": true, "text": "answer", "author": "b", "hasReports": true});
-        let last = hub.add_entry(&Lane::main(&talk.id), EntryKind::Agent, 1, &answer).unwrap();
-        let long = "a line\n".repeat(7);
-        let card = |home: &str, from: &str, text: &str, delivery: &str| {
-            json!({"home": home, "to": "as it was named then", "delivery": delivery, "from": from, "topic": "Backups",
-                "level": "allow", "failed": false, "text": text, "through": last.seq, "round": 1})
-        };
-        let both = json!([card("b", "Ada", "kept", "history"), card("a", "Bo", &long, "home")]);
-        hub.store.kv_set_json(&key(&talk.id, &last.id), &both).unwrap();
-        let cards = wire(&hub.store, &last)["data"]["reports"].clone();
-        let part = |i: usize| (cards[i]["to"].clone(), cards[i]["from"].clone(), cards[i]["foldable"].clone());
-        assert_eq!(part(0), (json!("Ada"), json!("Bo"), json!(true)), "{cards}");
-        assert_eq!(part(1), (json!("Bo"), json!("Ada"), json!(false)), "{cards}");
-
-        let old = json!([{"home": "a", "to": "Ada", "delivery": "home", "topic": null, "level": "allow", "text": long,
-            "through": last.seq}]);
-        hub.store.kv_set_json(&key(&talk.id, &last.id), &old).unwrap();
-        let card = wire(&hub.store, &last)["data"]["reports"][0].clone();
-        assert_eq!((&card["text"], &card["foldable"]), (&json!(long), &json!(true)), "{card}");
-    }
-
-    #[tokio::test]
-    async fn earlier_messages_only_identify_explicit_local_reports() {
-        let hub = hub();
-        let a = bot("a", "Ada", "/tmp");
-        let b = bot("b", "Bo", "/tmp");
-        for cfg in [&a, &b] {
-            hub.store.save_bot(cfg).unwrap();
+        for (home, text, name, folds) in [("a", "a line\n".repeat(7), "Ada", true), ("b", "short".into(), "Bo", false)]
+        {
+            let data = json!({"text": "", "style": "info", "conclusion": {
+                "home": home, "to": "as it was named then", "topic": "Backups", "text": text, "level": "allow"}});
+            let entry = hub.add_entry(&Lane::main(&talk.id), EntryKind::Notice, 1, &data).unwrap();
+            let shown = wire(&hub.store, &entry)["data"]["conclusion"].clone();
+            assert_eq!((&shown["to"], &shown["foldable"]), (&json!(name), &json!(folds)), "{shown}");
         }
-        let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b)).unwrap();
-        let lane = Lane::main(&talk.id);
-        let raw = format!("{}done{}", Tag::Conclusion.open(), Tag::Conclusion.close());
-        for (author, text) in [("a", raw.as_str()), ("b", "ordinary"), ("unknown", raw.as_str())] {
-            hub.add_entry(&lane, EntryKind::Agent, 1, &json!({"final":true,"author":author,"text":text})).unwrap();
-        }
-        let rows = hub.store.history(&talk.id, i64::MAX, 10).unwrap();
-        let local = wire(&hub.store, &rows[0]);
-        assert_eq!(local["data"]["text"], words::EMPTY);
-        assert_eq!(local["data"]["reports"][0]["to"], "Ada");
-        assert_eq!(local["data"]["reports"][0]["text"], "done");
-        assert_eq!(local["data"]["reports"][0]["foldable"], false);
-        assert_eq!(wire(&hub.store, &rows[1]), json!(rows[1]));
-        let unknown = wire(&hub.store, &rows[2]);
-        assert_eq!(unknown["data"]["text"], words::EMPTY);
-        assert!(unknown["data"]["reports"].is_null());
     }
 }

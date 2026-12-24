@@ -76,22 +76,24 @@ internal sealed interface ChatItem {
     /** [runs]: how many of one routine's runs in a row the line stands for; [entry] is then the latest. */
     data class Message(override val id: String, val entry: Entry, val groupStart: Boolean, val runs: Int = 1) : ChatItem
     data class Pending(override val id: String, val send: PendingSend, val groupStart: Boolean) : ChatItem
-    /** Requests in a row in one conversation between bots, as one line. */
-    data class Conversation(override val id: String, val entries: List<Entry>) : ChatItem
+    /** One round of a conversation, or work handed out, as its capsule. */
+    data class Conversation(override val id: String, val entry: Entry, val link: ConversationLink) : ChatItem
+    /** Talks in a row that are over and brought nothing here, as one line. */
+    data class Talks(override val id: String, val entries: List<Entry>) : ChatItem
 }
 
 /** The row to bring into view for [target], a row's id or its message's entry id (a user row is keyed by its nonce); null for none. */
 internal fun List<ChatItem>.rowOf(target: String?): Int? =
     if (target == null) null else indexOfFirst { row ->
         row.id == target || (row is ChatItem.Message && row.entry.id == target) ||
-            (row is ChatItem.Conversation && row.entries.any { it.id == target })
+            (row is ChatItem.Talks && row.entries.any { it.id == target })
     }.takeIf { it >= 0 }
 
 private const val HOUR_MS = 3_600_000L
 
-/** Chat-visible entries plus time separators (gaps over an hour) and author grouping. Requests in a row in one
- *  conversation between bots are one line, and so are one routine's runs in a row however far apart: the line stands
- *  where its latest run would, with that run's separator before it. While the bot is [busy], queued
+/** Chat-visible entries plus time separators (gaps over an hour) and author grouping. Talks in a row that brought
+ *  nothing here fold into one line, and so do one routine's runs in a row, however far apart: that line stands where its
+ *  latest run would, with that run's separator before it. While the bot is [busy], queued
  *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. The
  *  entry [lastId] (the card a thread waits on) is the last of the entries, wherever it came. */
 internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false, lastId: String? = null): List<ChatItem> {
@@ -119,15 +121,20 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
             continue
         }
         if ((slot as? Entry)?.routineRun != null) beforeLine = last
-        val run = out.lastOrNull() as? ChatItem.Conversation
-        if (slot is Entry && run != null && run.entries.joinedBy(slot)) {
-            out[out.lastIndex] = run.copy(entries = run.entries + slot)
+        val link = (slot as? Entry)?.conversationLink
+        val talks = out.lastOrNull() as? ChatItem.Talks
+        if (slot is Entry && talks != null && link?.foldsAway == true) {
+            out[out.lastIndex] = talks.copy(entries = talks.entries + slot)
             last = at
             continue
         }
         if (last == null || at - last > HOUR_MS) { out += ChatItem.Separator("sep-$id", at); author = null }
         last = at
-        if (slot is Entry && slot.conversationId != null) { out += ChatItem.Conversation(id, listOf(slot)); author = null; continue }
+        if (slot is Entry && link != null) {
+            out += if (link.foldsAway) ChatItem.Talks(id, listOf(slot)) else ChatItem.Conversation(id, slot, link)
+            author = null
+            continue
+        }
         when (slot) {
             is Entry -> {
                 val who = when (slot.kind) { "user" -> "user"; "agent" -> "agent:" + slot.data.text("author").orEmpty() + ":" + slot.askingThread?.taskId.orEmpty(); else -> slot.kind }
@@ -163,7 +170,6 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             if (chat?.conversation != null) Text(RelativeTime.clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
             UserBubble(entry, state, store, reply, selectText, openQuote, rewind)
             ReactionsRow(entry, state, store)
-            RoundReports(entry)
         }
         "agent" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) Space.s12 else Space.s4).animateContentSize(Motion.layoutSize),
             verticalArrangement = Arrangement.spacedBy(Space.s4)) {
@@ -178,7 +184,6 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             }
             AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
             Box(Modifier.padding(start = if (group) AUTHOR_FACE + Space.s8 else 0.dp)) { ReactionsRow(entry, state, store) }
-            RoundReports(entry)
         }
         "permission" -> Column(Modifier.padding(top = Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             if (group) AuthorLabel(entry.data.text("author"), state, from = entry.askingThread, owned = chat.hasTwoBots, openAsker = openAsker)
@@ -192,7 +197,9 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                 sending = queuedKey(entry) in state.busy, sendNow = { store.steer(entry) })
         } else if (entry.data["connectionRequest"] is JsonObject) Box(Modifier.padding(top = Space.s12)) {
             ConnectionRequestCard(entry, state, store, connect.openApp, connect.install)
-        } else if (entry.data["newSession"]?.jsonPrimitive?.booleanOrNull == true) Box(Modifier.padding(top = Space.s10)) {
+        } else if (entry.round != null) entry.round?.let { RoundDivider(it) }
+        else if (entry.conclusion != null) entry.conclusion?.let { ConclusionCardView(it, Modifier.padding(top = Space.s10)) }
+        else if (entry.data["newSession"]?.jsonPrimitive?.booleanOrNull == true) Box(Modifier.padding(top = Space.s10)) {
             SessionDivider(entry.text)
         } else if (entry.data["agentSwitch"] is JsonObject) Box(Modifier.padding(top = Space.s10)) {
             val change = entry.data["agentSwitch"] as JsonObject

@@ -2,12 +2,12 @@ import { test, expect } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { animationsDone, api, attach, openDetails, sandbox, setPref, setViewport, shoot, typeMessage, workBot } from './sandbox.ts'
+import { animationsDone, api, attach, openDetails, sandbox, setPref, setViewport, shoot, shownTalks, typeMessage, workBot } from './sandbox.ts'
 
 // A scripted agent that, for `MESSAGE <bot id>|<request>`, asks that bot with send_message.
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/work_agent.py')
 
-type Entry = { kind: string; data: { text?: string; conversation?: { id: string; status: string } } }
+type Entry = { kind: string; data: { text?: string; conversation?: { id: string; state: string } } }
 
 test("a request between bots is a row in the sender's chat that opens their conversation beside it, where the user can write; the list has no row for it", async () => {
   const { browser, page } = await attach()
@@ -48,9 +48,16 @@ test("a request between bots is a row in the sender's chat that opens their conv
     const history = (await api<{ entries: Entry[] }>(page, 'history', { botId: senderId, limit: 50 })).entries
     conversation = history.find((e) => e.data.conversation)?.data.conversation?.id
     expect(conversation).toBeDefined()
-    // The receiver's chat has the row too, named for the sender.
+    // One capsule a talk: what came of it is in the same one.
+    await expect(link).toHaveText(`${receiver}· Review· Answered`, { timeout: 30_000 })
+    // The receiver was only asked: once it is over its chat has the capsule, named for the sender, behind a quiet line.
     await page.locator('.roster-row', { hasText: receiver }).click()
-    await expect(page.locator('.transcript .conversation-capsule')).toContainText(sender)
+    const more = page.locator('.transcript .fold-line-toggle')
+    await expect(more).toHaveText('1 more talk')
+    await expect(more).toHaveAttribute('aria-expanded', 'false')
+    await page.screenshot({ path: test.info().outputPath('more-talks.png'), animations: 'disabled' })
+    await expect(await shownTalks(page.locator('.transcript'), sender)).toHaveText(`${sender}· Review· Answered`)
+    await expect(more).toHaveAttribute('aria-expanded', 'true')
     await page.locator('.roster-row', { hasText: sender }).click()
     // Not a bot of the list.
     await expect(page.locator('.roster-row', { hasText: '⇄' })).toHaveCount(0)
@@ -66,9 +73,11 @@ test("a request between bots is a row in the sender's chat that opens their conv
     const panel = page.locator('.details-panel .side-chat')
     await expect(panel.locator('.transcript')).toContainText('review the login branch')
     await expect(panel.locator('.conversation-speaker').first()).toContainText(sender)
-    await expect(panel.locator('.conversation-speaker').last()).toContainText(receiver, { timeout: 20_000 })
-    // The answer went to whoever asked, so nobody takes a conclusion home.
-    await expect(panel.locator('.round-report')).toHaveCount(0)
+    await expect(panel.locator('.conversation-speaker', { hasText: receiver })).not.toHaveCount(0)
+    // The round begins with how it stands, and what the sender's side handed on is there, with whose chat it went to.
+    await expect(panel.locator('.round-divider').first()).toHaveText('ReviewAnswered')
+    await expect(panel.locator('.conclusion-card')).toHaveCount(1)
+    await expect(panel.locator('.conclusion-card-line')).toHaveText(`→ ${sender}`)
     await page.screenshot({ path: test.info().outputPath('conversation-round.png'), animations: 'disabled' })
     const box = panel.locator('.composer-input')
     await box.fill('also check the session expiry')
@@ -91,95 +100,56 @@ test("a request between bots is a row in the sender's chat that opens their conv
   }
 })
 
-test('once two bots settle, their capsule is one line that opens at the conclusion, already unfolded, or shows it in place when the conversation is gone', async () => {
+test('what came of a talk is one line in a chat, never the words; it opens the page at that round, whose conclusions fold', async () => {
+  test.setTimeout(90_000)
   const { browser, page } = await attach()
   const stamp = Date.now()
   const [sender, receiver] = [`Settle sender ${stamp}`, `Settle receiver ${stamp}`]
-  const cdp = await page.context().newCDPSession(page)
   const bots: string[] = []
-  let conversation: string | undefined
   try {
     await setPref(page, 'appLanguage', 'en')
     await page.reload()
     for (const name of [sender, receiver]) bots.push((await workBot(page, name)).id)
-    // The side that answers is the one that concludes: its chat has the settled capsule.
-    await page.locator('.roster-row', { hasText: receiver }).click()
+    await page.locator('.roster-row', { hasText: sender }).click()
     await api(page, 'send', { botId: bots[0], text: `MESSAGE ${bots[1]}|REPORTS:40 is the release ready?` })
 
     // Who, what it was about and how it ended: never the conclusion itself, nor Allow, the normal level.
-    const settled = page.locator('.transcript .conversation-settled')
-    await expect(settled).toHaveText(`${sender}· Review· Settled`, { timeout: 30_000 })
-    const link = settled.locator('.conversation-capsule')
+    const link = page.locator('.transcript .conversation-capsule')
+    await expect(link).toHaveText(`${receiver}· Review· Answered`, { timeout: 30_000 })
     await expect(link).toHaveAttribute('title', 'Open conversation')
-    await page.screenshot({ path: test.info().outputPath('capsule-settled.png'), animations: 'disabled' })
+    await page.screenshot({ path: test.info().outputPath('capsule-answered.png'), animations: 'disabled' })
 
     await link.click()
     const panel = page.locator('.details-panel .side-chat')
-    const card = panel.locator('.round-report').first()
-    await expect(card.locator('.round-report-title')).toHaveText('Review')
-    await expect(card.locator('.round-report-line').first()).toContainText(`Conclusion → ${receiver}`)
-    await expect(card.locator('.message-fold').first()).not.toHaveClass(/folded/)
-    await expect(card.locator('.message-fold-toggle').first()).toHaveText('Show less')
-    // Taller than the panel, it is read from its message's start, clear of the title over the list.
-    await expect(card.getByText('Report line 1:')).toBeInViewport()
-    await expect(card.getByText('Report line 40:')).not.toBeInViewport()
-    const row = (await panel.locator('.chat-row', { has: page.locator('.round-report') }).first().boundingBox())!
-    const title = (await panel.locator('.conversation-header').boundingBox())!
-    expect(row.y).toBeGreaterThan(title.y + title.height)
-    await page.screenshot({ path: test.info().outputPath('conclusion-card.png'), animations: 'disabled' })
-    await card.locator('.message-fold-toggle').first().click()
-    await expect(card.locator('.message-fold').first()).toHaveClass(/folded/)
+    const divider = panel.locator('.round-divider')
+    await expect(divider).toHaveText('ReviewAnswered')
+    await expect(divider).toBeInViewport()
+    const card = panel.locator('.conclusion-card', { hasText: `→ ${sender}` })
+    await expect(card).toHaveCount(1)
+    await expect(card.locator('.message-fold')).toHaveClass(/folded/)
+    await expect(card.locator('.message-fold-toggle')).toHaveText('Show more')
+    await card.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: test.info().outputPath('conclusion-folded.png'), animations: 'disabled' })
+    await card.locator('.message-fold-toggle').click()
+    await expect(card.locator('.message-fold')).not.toHaveClass(/folded/)
+    await expect(card.getByText('Report line 40:')).toBeVisible()
+    await animationsDone(card)
+    await card.locator('.message-fold-toggle').click()
+    await expect(card.locator('.message-fold')).toHaveClass(/folded/)
 
-    // Asked for again, it is whole again.
-    await link.click()
-    await expect(card.locator('.message-fold').first()).not.toHaveClass(/folded/)
-
-    // Without the conversation the same capsule still has its conclusion.
-    const history = (await api<{ entries: Entry[] }>(page, 'history', { botId: bots[1], limit: 50 })).entries
-    conversation = history.find((e) => e.data.conversation)?.data.conversation?.id
-    await api(page, 'deleteBot', { botId: conversation })
-    await expect(link).toHaveAttribute('aria-expanded', 'false')
-    // The whole answer is on screen under the capsule, the chat at its end, with less room left than the card takes: the
-    // card is read from its start, its capsule still over it, and closed again the chat is back at its end.
-    const chat = page.locator('.transcript-frame', { has: page.locator('.conversation-settled') })
-    await expect(chat.locator('.message.agent').getByText('Report line 40:')).toBeVisible()
-    // Its turn's working line is gone too: the rows move while it folds away, and to click one that moves Playwright may
-    // scroll the chat up by itself, which then stops following its end.
-    await expect(chat.locator('.working')).toHaveCount(0)
-    await setViewport(cdp, 1100, 2000)
-    await chat.locator('.transcript').evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
-    const jump = chat.locator('.jump-to-latest')
-    await expect(jump).toBeHidden()
-    await expect(link).toBeInViewport()
-    await link.click()
-    await expect(settled.locator('.round-report')).toContainText('Report line 1:')
-    // To its last line: with the page gone, the rest of it is nowhere else.
-    await expect(settled.locator('.round-report')).toContainText('Report line 40:')
-    await animationsDone(settled)
-    await expect(settled.getByText('Report line 1:')).toBeInViewport()
-    await expect(link).toBeInViewport()
-    await expect(jump).toBeVisible()
-    await page.screenshot({ path: test.info().outputPath('conclusion-in-place.png'), animations: 'disabled' })
-    await link.click()
-    await expect(settled.locator('.round-report')).toBeHidden()
-    await expect(jump).toBeHidden()
-
-    // Once it is open, the chat goes on following its end: a narrower window makes the card taller, with nothing opened.
-    await link.click()
-    // It begins to unfold a few frames after the click. Brought to the end before it is done, the chat stops there again.
-    await expect(settled.locator('.reveal')).toHaveClass(/shown/)
-    await animationsDone(settled)
-    await expect(jump).toBeVisible()
-    await chat.locator('.transcript').evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
-    await expect(jump).toBeHidden()
-    const tall = (await settled.boundingBox())!.height
-    await setViewport(cdp, 820, 2000)
-    await expect.poll(async () => (await settled.boundingBox())!.height).toBeGreaterThan(tall)
-    await animationsDone(chat)
-    await expect.poll(() => chat.locator('.transcript').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(8)
-    await expect(jump).toBeHidden()
+    // Asked again, the next round has a capsule and a divider of its own, which opens the record it began with.
+    await api(page, 'send', { botId: bots[0], text: `MESSAGE ${bots[1]}|and the notes?` })
+    await expect(link).toHaveText([/Review· Answered$/, /Review· Answered$/], { timeout: 30_000 })
+    await link.last().click()
+    await expect(divider).toHaveCount(2)
+    await expect(divider.last()).toBeInViewport()
+    const carried = divider.last().locator('.fold-line-toggle')
+    await expect(carried).toHaveText("Carries the last round's record")
+    await carried.click()
+    await expect(divider.last().locator('.round-record')).toHaveText(['ReviewAnswered'])
+    await animationsDone(divider.last())
+    await page.screenshot({ path: test.info().outputPath('second-round.png'), animations: 'disabled' })
   } finally {
-    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
     for (const botId of bots) {
       await api(page, 'stop', { botId }).catch(() => {})
       await api(page, 'deleteBot', { botId }).catch(() => {})
@@ -190,7 +160,7 @@ test('once two bots settle, their capsule is one line that opens at the conclusi
   }
 })
 
-test('held to Ask, a settled conversation says so on its capsule, its page and both sides of its one card; in a narrow window what it was about gives way first, then the name', async () => {
+test('held to Ask, a talk says so on its capsule, its page, its round and each conclusion; in a narrow window what it was about gives way first, then the name', async () => {
   test.setTimeout(90_000)
   const { browser, page } = await attach()
   const stamp = Date.now()
@@ -215,7 +185,7 @@ test('held to Ask, a settled conversation says so on its capsule, its page and b
     await page.locator('.roster-row', { hasText: receiver }).click()
     await api(page, 'send', { botId: bots[0], text: `MESSAGE ${bots[1]}|REPORTS:1 is the release ready?` })
     const link = page.locator('.transcript .conversation-capsule')
-    await expect(link).toHaveText(`${sender}· Review· SettledAsk`, { timeout: 30_000 })
+    await expect(link).toHaveText(`${sender}· Review· AnsweredAsk`, { timeout: 30_000 })
     conversation = (await api<{ entries: Entry[] }>(page, 'history', { botId: bots[1], limit: 50 })).entries.find((e) => e.data.conversation)?.data.conversation?.id
 
     // At the least width a window has: how it ended, the level and the chevron are whole and inside the capsule.
@@ -233,12 +203,8 @@ test('held to Ask, a settled conversation says so on its capsule, its page and b
     const panel = page.locator('.details-panel .side-chat')
     const header = panel.locator('.conversation-header')
     await expect(header).toHaveText(`${sender}⇄${receiver}Ask`)
-    // Both sides settled on one exchange: what it was about once, then each side's conclusion and whose words it was held for.
-    const card = panel.locator('.round-report')
-    await expect(card).toHaveCount(1)
-    await expect(card.locator('.round-report-title')).toHaveText('Review')
-    await expect(card.locator('.round-report-line')).toContainText([`Conclusion → ${sender}`, `Conclusion → ${receiver}`])
-    await expect(card.locator('.round-report-line')).toContainText([`From ${receiver}, at Ask`, `From ${sender}, at Ask`])
+    await expect(panel.locator('.round-divider')).toHaveText('ReviewAnsweredAsk')
+    await expect(panel.locator('.conclusion-card-line')).toHaveText([`→ ${receiver}Ask`, `→ ${sender}Ask`])
     await page.screenshot({ path: test.info().outputPath('held-page.png'), animations: 'disabled' })
     // Allow, the normal level, is never written out.
     await api(page, 'setAccessRules', { local: 'allow' })
@@ -256,7 +222,7 @@ test('held to Ask, a settled conversation says so on its capsule, its page and b
   }
 })
 
-test("handed-out work is one line by its task alone, Done or a red Failed; its page has the failure on a red card, and a finished thread's own conclusion as History only", async () => {
+test("handed-out work is one line by its task alone, Done or a red Failed, however often its thread is asked again", async () => {
   test.setTimeout(90_000)
   const { browser, page } = await attach()
   const name = `Hands out ${Date.now()}`
@@ -267,27 +233,24 @@ test("handed-out work is one line by its task alone, Done or a red Failed; its p
     botId = (await workBot(page, name)).id
     await page.locator('.roster-row', { hasText: name }).click()
     const capsule = (text: string) => page.locator('.transcript .conversation-capsule', { hasText: text })
-    const cards = page.locator('.details-panel .side-chat .round-report')
+    const divider = page.locator('.details-panel .side-chat .round-divider')
 
     await api(page, 'send', { botId, text: 'ADD Quiet|SILENT MUTE' })
     await expect(capsule('Quiet')).toHaveText('Quiet· Failed', { timeout: 30_000 })
     await expect(capsule('Quiet')).toHaveClass(/failed/)
     await capsule('Quiet').click()
-    await expect(cards).toHaveCount(1)
-    await expect(cards.locator('.round-report-line')).toContainText(`FailedConclusion → ${name}`)
+    await expect(divider.first()).toContainText('Failed')
     await page.screenshot({ path: test.info().outputPath('failed.png'), animations: 'disabled' })
 
     await api(page, 'send', { botId, text: 'ADD Ship it|wait for CI' })
     await expect(capsule('Ship it')).toHaveText('Ship it· Done', { timeout: 30_000 })
-    // Asked again once it is done, the thread concludes for its own history only; the bot's side for its chat.
+    // Asked again once it is done, it reports again: a capsule for that round, and the work's stays as it was.
     await api(page, 'send', { botId, text: 'TELL Ship it|status please' })
-    await expect(capsule('Settled')).toHaveText('Ship it· Review· Settled', { timeout: 30_000 })
-    await capsule('Settled').click()
-    await expect(cards.filter({ hasText: 'Ship it · History only' })).toContainText('Query history B')
-    await expect(cards.last()).toContainText(`Conclusion → ${name}`)
-    // What a side said and handed on in the same words stands there once.
-    await expect(cards.last()).toContainText('Same as the message above')
-    await page.screenshot({ path: test.info().outputPath('history-only.png'), animations: 'disabled' })
+    await expect(capsule('Ship it')).toHaveText(['Ship it· Done', 'Ship it· Review· Done'], { timeout: 30_000 })
+    await capsule('Ship it').last().click()
+    await expect(divider.last()).toHaveText('Ship itDone')
+    await expect(page.locator('.details-panel .side-chat .conclusion-card').last()).toContainText('Fork answered once')
+    await page.screenshot({ path: test.info().outputPath('asked-again.png'), animations: 'disabled' })
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})
@@ -322,9 +285,8 @@ test("what a bot's side concludes on its thread's question reaches the chat whil
     await api(page, 'send', { botId, text: 'ADD Ship it|CHATQ:which branch? REPORTS:1;HOLD:early' })
     // The bot's agent, the thread's and the side session's each start first.
     await expect(answer).toHaveCount(1, { timeout: 45_000 })
-    // Its conversation is one capsule there, which goes on saying that the thread works.
-    await expect(capsules).toHaveCount(1)
-    await expect(capsules.getByRole('img', { name: 'Working' })).toBeVisible()
+    // The work has its capsule there, which goes on saying that the thread works, and the question's talk its own.
+    await expect(capsules).toHaveText([/Ship it· Waiting$/, /Ship it· Review· Answered$/])
     expect(await status()).toBe('working')
     await page.screenshot({ path: test.info().outputPath('concluded-while-working.png'), animations: 'disabled' })
 
@@ -332,9 +294,8 @@ test("what a bot's side concludes on its thread's question reaches the chat whil
     await expect(report).toHaveCount(1, { timeout: 30_000 })
     expect(await status()).toBe('done')
     await expect(answer).toHaveCount(1)
-    // The answer's conclusion closed the work's capsule, so the report's has one of its own.
-    await expect(capsules).toHaveText([/Ship it.*Done/, /Ship it.*Settled/])
-    await expect(capsules.getByRole('img', { name: 'Working' })).toHaveCount(0)
+    // The work's capsule moved to the newest place with its report.
+    await expect(capsules).toHaveText([/Ship it· Review· Answered$/, /Ship it· Done$/])
     await page.screenshot({ path: test.info().outputPath('reported.png'), animations: 'disabled' })
   } finally {
     if (botId) {

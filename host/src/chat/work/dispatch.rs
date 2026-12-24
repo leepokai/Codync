@@ -7,9 +7,9 @@ use super::{Outcome, finished, of, prompts};
 use crate::LockExt;
 use crate::agent::fallback;
 use crate::analytics::errors::host_error;
-use crate::chat::team::RequestStatus;
-use crate::chat::team::conversation::{self, Lead, Link};
+use crate::chat::team::conversation;
 use crate::hub::{BotStatus, Hub};
+use crate::store::rounds::records::of_work;
 use crate::store::{BotConfig, THREAD_PREFIX, now_ms};
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
@@ -602,20 +602,16 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
     }
 }
 
-/// The capsule in `bot`'s chat of `task`, which it handed out from there: it leads to `conversation`, and follows the
-/// task's status from here on (`tasks::change`). Under the box's lock.
+/// The capsule in `bot`'s chat of `task`, which it handed out from there: it leads to `conversation`, also where an
+/// earlier thread of the task had one, and follows the task from here on (`tasks::changed`). Under the box's lock.
 fn show_handed_out(hub: &Hub, bot: &str, task: &Task, conversation: &str) -> Result<()> {
     if task.chat.group().is_some() {
         return Ok(());
     }
-    let text = format!("Handed out {}", task.title);
-    let lead = Some(Lead::HandedOut);
-    let link = Link { conversation, name: &task.title, incoming: false, lead, app: None, text: &text };
-    let Some(row) = conversation::link(hub, bot, hub.store.max_turn(bot), &link) else { return Ok(()) };
-    conversation::mark(hub, &row, RequestStatus::Sent);
-    tasks::change_held(hub, bot, |tasks| {
-        tasks::find(tasks, &task.id)?.capsule = Some(row);
-        Ok(())
+    hub.change_rounds(|c| {
+        let to = serde_json::json!({"id": conversation, "name": task.title, "work": true});
+        c.capsule(bot, &of_work(&task.id), conversation, c.max_turn(bot)?, &to)?;
+        c.show_work(&task.id, &task.title, task.status.as_work())
     })
 }
 

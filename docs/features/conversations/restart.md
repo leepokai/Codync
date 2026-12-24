@@ -16,7 +16,7 @@ run:
 | What whoever asked hadn't read (an answer, or that only work is left), reports, follow-ups | Hands them on again, never twice |
 | A letter that waited for a computer that is away | Sends the same letter again (its id, and the name it was signed with), for a day at most |
 | A question another computer has | Takes its answer when it comes, past a rule made since, under the name that asked |
-| A conclusion its home hadn't read | Hands it on |
+| What a home hadn't read of its [records](records.md) | Has it read them: with its next turn, or at once where that was asked for |
 
 - No page runs before every side that was left running was taken over or let go.
 - What goes on is held by the rules as they are now, also by those of a network that still comes up (`network::prepare`).

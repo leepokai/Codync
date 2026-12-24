@@ -61,7 +61,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 10000
-- assertVisible: ".*2 messages with,? ${output.bot.name}.*"
+- assertVisible: ".*${output.bot.name}.*Answered.*"
 - assertNotVisible: ".*and the tests.*"
 - assertNotVisible: "Send now"
 - takeScreenshot: task-seat-told

@@ -82,7 +82,7 @@ import tempfile
 import threading
 import time
 
-from prompt_tags import check, find, first, has, note, strip_tags
+from prompt_tags import came_home, check, find, first, has, note, strip_tags
 
 sys.stdin.reconfigure(encoding="utf-8")
 sys.stdout.reconfigure(encoding="utf-8")
@@ -667,9 +667,11 @@ def plan(text, session):
 
 def answer(text, session):
     """What this turn replies."""
-    if has(text, "conclusion"):
-        # A conclusion carries another side's words: never read them as commands. The chat says what came of it.
-        return "\n\n".join(tag.body for tag in find(text, "conclusion"))
+    records, text = came_home(text)
+    woken = "Carry on with your task with this in mind." in text  # A thread's, `THREAD_WOKEN` in team::conclusion.
+    if records and (woken or note(text, "report_due") is not None):
+        # They carry others' words: never read them as commands. The chat says what came of it.
+        return "\n\n".join(record.body for record in records)
     if "PLAN:" in text:
         return plan(text, session)
     if "the chat is waiting for your report" in text:
@@ -792,7 +794,7 @@ def hand_on(text, session, reply):
         reply = "\n\n".join(f"Report line {i + 1}: nothing blocks the release." for i in range(int(lines.group(1))))
     elif asked:
         return
-    chat_tool("report_conclusion", {"text": reply, "topic": "Review"})
+    chat_tool("report_conclusion", {"text": reply, "topic": "Review", "now": True})
 
 
 def respond(request):

@@ -198,9 +198,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_carried: None,
         own_row: false,
         turn_hops: 0,
-        replies: None,
         host_turn: None,
-        conclusions: Vec::new(),
+        records: Vec::new(),
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
@@ -463,15 +462,6 @@ enum Seg {
     },
 }
 
-/// How far a turn that takes other bots' replies is with them.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Replies {
-    /// Its agent doesn't have them yet: a restart tells the bot again, from the questions they answer.
-    Unheard,
-    /// Its agent has them: a restart resumes the turn, also where another agent took it on since.
-    Heard,
-}
-
 #[derive(codync_handoff_derive::Handoff)]
 struct Actor {
     #[handoff(derived = "this process's")]
@@ -632,17 +622,12 @@ struct Actor {
     /// (`team::limit`).
     #[handoff(durable)]
     turn_hops: u8,
-    /// The running turn takes what other bots replied (`chat::team::BotReply`).
-    #[handoff(derived = "not handed over: once its replies are heard, it goes on as any turn of the bot's own chat")]
-    replies: Option<Replies>,
     /// The running turn is one the host started, with no message of the user's (`Cmd::Prompt`, `Cmd::FollowUp`).
     #[handoff(durable)]
     host_turn: Option<HostTurn>,
-    /// The conclusions the running turn of them reads: cleared once it answered (`team::conclusion::read`).
-    #[handoff(
-        derived = "not handed over: their rows stay until a turn read them to its end (`team::conclusion::restore`)"
-    )]
-    conclusions: Vec<String>,
+    /// What the prompt made last has of the chat's records, until its agent has it (`team::conclusion::reading`).
+    #[handoff(derived = "read and noted as one turn starts; from then on its records say so")]
+    records: Vec<String>,
     /// The call the next host-started turn opens (`Cmd::Prompt`), whose replies are that call's.
     #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     prompt_call: Option<String>,
@@ -1325,9 +1310,8 @@ for line in sys.stdin:
             turn_carried: None,
             own_row: false,
             turn_hops: 0,
-            replies: None,
             host_turn: None,
-            conclusions: Vec::new(),
+            records: Vec::new(),
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),

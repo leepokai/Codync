@@ -80,10 +80,16 @@ test("with routine runs hidden, a workflow's lines stay: they carry a runId too,
   assert.deepEqual(showingRoutineRuns(entries, false), entries)
 })
 
-test('requests in a row in one conversation between bots are one line', () => {
-  const asked = (conversation: string) => notice('Review it', '', { conversation: { id: conversation } })
-  const entries = [asked('dex'), asked('dex'), asked('owen'), asked('dex')]
-  assert.deepEqual(buildChat(entries).flatMap((item) => (item.kind === 'conversation' ? [item.entries.length] : [])), [2, 1, 1])
+test('every round has a capsule of its own; talks in a row that brought nothing are one line, whatever time is between', () => {
+  const talk = (conversation: object, hours = 0) => {
+    const entry = notice('', '', { conversation: { id: 'dex', name: 'Dex', ...conversation } })
+    return { ...entry, createdAt: entry.createdAt + hours * 3_600_000 } as Entry
+  }
+  const shape = (entries: Entry[]) => buildChat(entries).filter((item) => item.kind !== 'separator').map((item) => (item.kind === 'talks' ? item.entries.length : item.kind))
+  const over = { state: 'answered' }
+  assert.deepEqual(shape([talk({ ...over, brought: true }), talk({ ...over, brought: true })]), ['conversation', 'conversation'])
+  assert.deepEqual(shape([talk(over), talk({ state: 'failed' }), talk(over, 5), notice('Shipped', ''), talk(over)]), [3, 'entry', 1])
+  assert.deepEqual(shape([talk(over), talk({ state: 'waiting' }), talk({ state: 'done', work: true }), talk(over)]), [1, 'conversation', 'conversation', 1])
 })
 
 test('a chat and a thread of one bot asking in a row each get their own name over them', () => {

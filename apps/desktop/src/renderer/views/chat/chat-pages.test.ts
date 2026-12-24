@@ -24,10 +24,10 @@ test('an older page an hour or more before keeps its separator as the first row'
 })
 
 test('an older page that joins the first row of the loaded ones keeps the reader at it', () => {
-  const talk = (i: number) => ({ kind: 'notice', data: { conversation: { id: 'talk', message: `m${i}`, name: 'Bo', status: 'completed' } } })
+  const talk = () => ({ kind: 'notice', data: { conversation: { id: 'talk', name: 'Bo', state: 'answered' } } })
   const approval = () => ({ kind: 'permission', data: { status: 'answered', selected: 'yes', options: [{ optionId: 'yes', kind: 'allow_once', name: 'Allow' }] } })
   const routine = (i: number) => ({ kind: 'notice', data: { text: 'Routine · Check in', routineId: 'c', runId: `r${i}` } })
-  for (const [kind, joining] of [['conversation', talk], ['requests', approval], ['routineRuns', routine]] as const) {
+  for (const [kind, joining] of [['talks', talk], ['requests', approval], ['routineRuns', routine]] as const) {
     // 90 to 109 are one line, which the loaded rows begin in the middle of.
     const entries = Array.from({ length: 200 }, (_, i) => ({ ...said(i, 2 * MINUTE), ...(i >= 90 && i < 110 ? joining(i) : {}) }) as Entry)
     const [separator, line] = buildChat(entries.slice(100))

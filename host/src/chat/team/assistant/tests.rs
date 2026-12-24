@@ -587,7 +587,7 @@ async fn a_bot_messages_a_session_and_gets_its_answer() {
         local_call(hub, &codex, None, "send_message", &answer, Shape::Result).await.unwrap()["status"],
         "delivered"
     );
-    f.until(|| f.asked(&request).0.data["request"]["status"] == "completed").await;
+    f.until(|| f.asked(&request).0.data["request"]["state"] == "answered").await;
     let conversation = f.asked(&request).0.bot_id;
     let said = hub.store.history(&conversation, i64::MAX, 50).unwrap();
     assert!(said.iter().any(|e| e.data["text"] == "yes, merged"));
@@ -608,7 +608,7 @@ async fn a_bot_messages_a_session_and_gets_its_answer() {
         .await
         .unwrap();
     }
-    f.until(|| f.asked(&dropped).0.data["request"]["status"] == "failed").await;
+    f.until(|| f.asked(&dropped).0.data["request"]["state"] == "failed").await;
     f.shutdown().await;
 }
 
@@ -624,14 +624,14 @@ async fn session_answers(hub: &Arc<Hub>, codex: &Caller, text: &str) -> String {
 }
 
 /// The level bot `b` reads the answer to its request `request` at: `words`, which keep the turn that reads them going
-/// (`HOLD_REPLY`). Below Allow that turn is its side session's in their conversation, never its own chat's.
+/// (`HOLD_REPLY`). That is its side's in their conversation, never its own chat's.
 async fn read_at(f: &Fixture, request: &str, words: &str) -> Access {
     let hub = &f.hub;
     let side = crate::chat::group::chats::id(&f.asked(request).0.bot_id, "b");
     f.until(|| f.prompts_of("b").iter().any(|prompt| prompt.contains(words))).await;
     let level = hub.ceilings.access(&side);
     assert!(!hub.ceilings.holds("b"), "its own chat is never held");
-    assert_eq!(hub.runtime("b").turn_runs(), level == Access::Allow, "who reads it at {level:?}");
+    assert!(!hub.runtime("b").turn_runs(), "nor reads it, at {level:?}");
     std::fs::write(f.dir.join("b").join("release"), "").unwrap();
     level
 }
@@ -658,8 +658,8 @@ async fn a_sessions_answer_is_read_at_its_row() {
 async fn a_sessions_answer_the_bots_agent_cant_be_held_to_comes_to_its_chat_framed() {
     let f = Fixture::new();
     session_answers(&f.hub, &session(AgentKind::Codex, "t1"), "yes, merged").await;
-    f.until(|| !f.conclusions_of("b").is_empty()).await;
-    let heard = f.conclusions_of("b");
+    f.until(|| !f.records_of("b").is_empty()).await;
+    let heard = f.records_of("b");
     assert!(heard[0].contains("yes, merged") && heard[0].contains(r#"level="auto""#), "{heard:?}");
     assert_eq!(f.prompts_of("b"), Vec::<String>::new(), "in no turn of its own");
     f.shutdown().await;
@@ -830,7 +830,7 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
     // Its answer comes back as the bot's reply turn.
     let answer = json!({"to": "bot:b", "text": "great, ship it", "replyTo": letter});
     assert_eq!(call(hub, "user_1", "send_message", &answer).await["result"]["status"], "delivered");
-    f.until(|| f.asked(&letter).0.data["request"]["status"] == "completed").await;
+    f.until(|| f.asked(&letter).0.data["request"]["state"] == "answered").await;
 
     // A session writes too, by the bare name nothing else here has, and the answer comes to its inbox.
     let codex = session(Codex, "t1");

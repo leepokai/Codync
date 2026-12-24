@@ -374,10 +374,15 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
     }
-    /** A tap on a request's row: the conversation between the two bots, [found] false while this phone doesn't have it.
-     *  [concluded]: it had settled, so it opened at its conclusion (in place when not [found]). */
+    /** A tap on a conversation's capsule: [found] false when it has no page here to open. [concluded]: that round had
+     *  brought a conclusion or an outcome (which shows in place when not [found]). */
     data class ConversationOpened(val found: Boolean, val concluded: Boolean) : AnalyticsEvent("conversation_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found), "concluded" to JsonPrimitive(concluded))
+    }
+    /** The line that stands for talks which brought nothing, or for the records a round began with, was opened; [count]: how
+     *  many it stands for (iOS `conversationUnfolded`). */
+    data class ConversationUnfolded(val what: FoldedRows, val count: Int) : AnalyticsEvent("conversation_unfolded") {
+        override val properties get() = mapOf("what" to what.json, "count" to JsonPrimitive(count))
     }
     /** A member's line about a task it started in a group was tapped: whether its thread was still there to open (iOS `groupTaskOpened`). */
     data class GroupTaskOpened(val found: Boolean) : AnalyticsEvent("group_task_opened") {
@@ -427,6 +432,8 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
 /** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply"), Question("question") }
+/** [AnalyticsEvent.ConversationUnfolded]'s `what`. */
+internal enum class FoldedRows(override val wire: String) : CatalogValue { Talks("talks"), Records("records") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
 
 /** [AnalyticsEvent.PlanUnavailable]'s `at`: the + menu's Plan, or `/plan` picked from the list or sent bare. */

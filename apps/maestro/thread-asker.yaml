@@ -1,6 +1,6 @@
 # Which thread asked another bot (docs/features/work.md#asking-another-bot): in the two bots' conversation its question
-# has the thread's title and then its bot's name, which opens the thread; there the request and its answer are both capsules of
-# the conversation, and the answer's opens it at the question.
+# has the thread's title and then its bot's name, which opens the thread; there the talk is one capsule, which opens the
+# conversation at its round.
 # The phone must already be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
 #   node tools/maestro-run.mjs --flows thread-asker.yaml
 # maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
@@ -17,23 +17,20 @@ onFlowComplete:
 - runFlow: subflows/bot-list.yaml
 - tapOn: "${output.bot.name}.*"
 - extendedWaitUntil:
-    visible: ".*${output.title}.*Review.*Settled.*"
+    visible: ".*${output.title}.*Review.*Answered.*"
     timeout: 30000
-- tapOn: ".*${output.title}.*Review.*Settled.*"
+- tapOn: ".*${output.title}.*Review.*Answered.*"
 - extendedWaitUntil:
     visible: "${output.title}, ${output.asker}"
     timeout: 20000
 - takeScreenshot: thread-asker-conversation
 - tapOn: "${output.title}, ${output.asker}"
 - extendedWaitUntil:
-    visible: ".*Messaged.*${output.bot.name}.*"
-    timeout: 20000
-- extendedWaitUntil:
-    visible: ".*From.*${output.bot.name}.*"
+    visible: ".*${output.bot.name}.*Answered.*"
     timeout: 40000
 - assertNotVisible: ".*From another bot.*"
 - takeScreenshot: thread-asker-thread
-- tapOn: ".*From.*${output.bot.name}.*"
+- tapOn: ".*${output.bot.name}.*Answered.*"
 - extendedWaitUntil:
     visible: "${output.title}, ${output.asker}"
     timeout: 20000
@@ -47,13 +44,13 @@ onFlowComplete:
     timeout: 3000
 - tapOn: ".*${output.title}.*"
 - extendedWaitUntil:
-    visible: ".*From.*${output.bot.name}.*"
+    visible: ".*${output.bot.name}.*Answered.*"
     timeout: 20000
-- tapOn: ".*From.*${output.bot.name}.*"
+- tapOn: ".*${output.bot.name}.*Answered.*"
 - extendedWaitUntil:
     visible: "${output.title}, ${output.asker}"
     timeout: 20000
 - tapOn: "Back"
 - extendedWaitUntil:
-    visible: ".*From.*${output.bot.name}.*"
+    visible: ".*${output.bot.name}.*Answered.*"
     timeout: 20000

@@ -260,7 +260,8 @@ impl Store {
         let row = c.query_row(
             &format!(
                 "SELECT kind, data, updated_at FROM entries WHERE bot_id = ?1 AND
-                   (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1)) AND
+                   (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1)
+                     OR json_extract(data, '$.conversation.brought') = 1) AND
                    json_extract(data, '$.call') IS NULL AND {NOT_REMOVED}
                  ORDER BY seq DESC LIMIT 1"
             ),

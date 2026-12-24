@@ -1,141 +1,47 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Bot, Conclusion, ConversationLink, Entry, RoundReport } from '../../../shared/models.ts'
-import { anchorOf, capsule, cardOf, conclusionCards, conversationOf, joinsCapsule, otherSide, pairName, sidesOf, tabName, twoBots } from './conversation-state.ts'
+import type { Bot, ConversationLink, Entry } from '../../../shared/models.ts'
+import { capsuleState, foldsAway, linkOf, markOf, pairName, sidesOf, tabName, twoBots } from './conversation-state.ts'
 
-const notice = (data: Entry['data']): Entry => ({ id: 'n', seq: 1, botId: 'a', rev: 1, kind: 'notice', turn: 1, data, createdAt: 0, updatedAt: 0 })
-const link = (status: string, more: Partial<ConversationLink> = {}) => notice({ conversation: { id: 'c', name: 'Dex', status, ...more } })
-const settled = (more: Partial<Conclusion> = {}) => notice({ conclusion: { conversation: 'c', from: 'Dex', text: 'Fine.', level: 'ask', ...more } })
-const talk = (waiting: number, level = 'auto') => ({ waiting, conversation: { peer: null, level, threads: [] } })
+const link = (more: Partial<ConversationLink> = {}): ConversationLink => ({ id: 'c', name: 'Dex', ...more })
 
-test('a capsule says which way a conversation went, or how many messages there were', () => {
-  assert.equal(capsule([link('completed')], undefined).lead, 'Messaged')
-  assert.equal(capsule([link('completed', { incoming: true })], undefined).lead, 'From')
-  assert.equal(capsule([link('completed'), link('completed', { incoming: true })], undefined).lead, '{count} messages with')
-  assert.equal(capsule([link('sent', { lead: 'asked', incoming: true })], undefined).lead, 'Asked by')
-  const answered = capsule([link('completed', { lead: 'asked' })], undefined)
-  assert.deepEqual([answered.lead, answered.state], ['Asked', 'Answered'])
+test('a capsule says how its round stands in one word, waiting for the user where a card there does', () => {
+  const words = (state: ConversationLink['state'], waiting = 0) => capsuleState(link({ state }), { waiting }).words
+  assert.deepEqual((['waiting', 'answered', 'passed', 'failed', 'done', 'stopped'] as const).map((state) => words(state)),
+    ['Waiting', 'Answered', 'Nothing to add', 'Failed', 'Done', 'Stopped'])
+  assert.equal(words('waiting', 1), 'Waiting for you')
+  assert.equal(words('answered', 1), 'Answered', 'over: the card is of a later round')
+  assert.equal(capsuleState(link({ state: 'failed' }), undefined).failed, true)
+  assert.equal(capsuleState(link({ state: 'stopped' }), undefined).failed, false)
+  assert.equal(capsuleState(link(), undefined).words, null)
 })
 
-test('it shows working and waiting for you while open, a failure after, and nothing once answered', () => {
-  assert.equal(capsule([link('queued')], undefined).state, 'Working')
-  assert.equal(capsule([link('completed'), link('sent')], talk(0)).state, 'Working')
-  assert.equal(capsule([link('sent')], talk(1)).state, 'Waiting for you')
-  assert.equal(capsule([link('completed')], talk(1)).state, null)
-  assert.equal(capsule([link('completed')], undefined).failed, false)
-  assert.equal(capsule([link('failed'), link('completed')], undefined).failed, true)
-  const stopped = capsule([link('cancelled')], undefined)
-  assert.deepEqual([stopped.state, stopped.failed], ['Stopped', false])
-  assert.deepEqual([capsule([link('cancelled'), link('failed')], undefined).state, capsule([link('cancelled'), link('failed')], undefined).failed], ['Failed', true])
-  assert.equal(capsule([link('cancelled'), settled()], undefined).state, 'Settled')
+test('only a talk that is over and brought nothing folds away', () => {
+  assert.equal(foldsAway(link({ state: 'answered' })), true)
+  assert.equal(foldsAway(link({ state: 'answered', brought: true })), false)
+  assert.equal(foldsAway(link({ state: 'waiting' })), false)
+  assert.equal(foldsAway(link({ state: 'done', work: true })), false)
 })
 
-test('handed out work stands as its task does, whatever came of a question on the way', () => {
-  const handed = link('completed', { lead: 'handedOut' })
-  const lost = link('failed', { lead: 'asked', incoming: true })
-  const { lead, failed, state } = capsule([handed, lost], undefined)
-  assert.deepEqual([lead, failed, state], ['Handed out', false, null])
-  assert.equal(capsule([link('failed', { lead: 'handedOut' })], undefined).failed, true)
-  const stopped = capsule([link('cancelled', { lead: 'handedOut' })], undefined)
-  assert.deepEqual([stopped.state, stopped.failed], ['Stopped', false])
+test("a notice and words the host put in a thread are capsules, the user's own words never", () => {
+  const entry = (kind: Entry['kind'], data: Entry['data']): Entry => ({ id: 'n', seq: 1, botId: 'a', rev: 1, kind, turn: 1, data, createdAt: 0, updatedAt: 0 })
+  assert.equal(linkOf(entry('notice', { conversation: link() }))?.name, 'Dex')
+  assert.equal(linkOf(entry('user', { from: 'host', conversation: link() }))?.name, 'Dex')
+  assert.equal(linkOf(entry('user', { conversation: link() })), null)
+  assert.equal(linkOf(entry('notice', { text: 'Shipped' })), null)
 })
 
-test('what a conversation settled on closes its capsule, at the level it was said', () => {
-  const done = capsule([link('completed'), settled()], talk(0))
-  assert.deepEqual([done.state, done.level, done.conclusion?.text], ['Settled', 'ask', 'Fine.'])
-  assert.equal(capsule([link('completed')], talk(0)).level, 'auto', 'else as the conversation is now')
-  assert.equal(capsule([settled()], undefined).name, 'Dex')
-  assert.equal(joinsCapsule([link('completed')], settled()), true)
-  assert.equal(joinsCapsule([link('completed'), settled()], link('sent')), false, 'a later message starts another')
-  const alone = settled({ conversation: '' })
-  assert.equal(conversationOf(alone), '')
-  assert.equal(joinsCapsule([alone], alone), false, 'reports without a conversation never join')
-})
-
-test('settled, a capsule says what it was about in place of its leading words', () => {
-  const said = settled({ topic: 'Friday launch' })
-  const done = capsule([link('completed'), said], talk(0))
-  assert.deepEqual([done.lead, done.topic, done.state], [null, 'Friday launch', 'Settled'])
-  assert.equal(capsule([link('completed'), settled()], talk(0)).topic, null, 'a side that named no topic')
-  const open = capsule([link('completed')], talk(0))
-  assert.deepEqual([open.lead, open.topic], ['Messaged', null], 'as before while it goes on')
-})
-
-test('settled work that was handed out says Done or Failed, by its own title alone', () => {
-  const handed = (status: string) => link(status, { lead: 'handedOut', name: 'Translations' })
-  const said = settled({ topic: 'Twelve lines' })
-  const done = capsule([handed('completed'), said], undefined)
-  assert.deepEqual([done.lead, done.name, done.topic, done.state], [null, 'Translations', null, 'Done'])
-  assert.equal(capsule([handed('failed'), said], undefined).state, 'Failed')
-  const working = capsule([handed('sent'), said], undefined)
-  assert.deepEqual([working.lead, working.state], ['Handed out', 'Working'], 'a question on the way settled, the work goes on')
-  const alone = (failed: boolean) => capsule([settled({ conversation: '', failed })], undefined)
-  assert.deepEqual([alone(false).state, alone(true).state], ['Done', 'Failed'], 'a report that came home alone')
-  assert.equal(capsule([link('completed'), settled({ failed: true })], undefined).failed, true)
-})
-
-test('a capsule opens its page at what it settled on, not at the message the run began with', () => {
-  const at = (entry: Entry, conversationAnchor?: string): Entry => ({ ...entry, data: { ...entry.data, conversationAnchor } })
-  const [assigned, followed] = [at(link('completed'), 'assignment'), at(link('completed'), 'follow-up')]
-  assert.equal(anchorOf([assigned, followed]), 'assignment')
-  assert.equal(anchorOf([assigned, followed, at(settled(), 'answer')]), 'answer')
-  assert.equal(anchorOf([assigned, settled()]), 'assignment', 'one with no card there')
-  assert.equal(anchorOf([link('completed')]), undefined)
-})
-
-test('both sides of one exchange share a card, which says again only what differs', () => {
-  const report = (more: Partial<RoundReport>): RoundReport => ({ home: 'a', to: 'Ada', text: 'Fine.', level: 'allow', topic: 'Backups', through: 4, ...more })
-  const [card, ...more] = conclusionCards([report({}), report({ home: 'b', to: 'Bo', delivery: 'history' }), report({ through: 9, topic: null })], ' Fine. ')
-  assert.deepEqual([card!.topic, card!.failed, more.length], ['Backups', false, 1])
-  assert.deepEqual(card!.parts.map((p) => [p.report.to, p.topic, p.same]), [['Ada', null, true], ['Bo', null, true]])
-  assert.equal(more[0]!.topic, null, 'called Conclusion')
-  const [apart] = conclusionCards([report({}), report({ home: 'b', topic: 'Schedule', failed: true })], 'Else')
-  assert.deepEqual([apart!.parts[1]!.topic, apart!.parts[1]!.same, apart!.failed], ['Schedule', false, true])
-  const alone = cardOf(settled({ conversation: '', topic: 'Backups', to: 'Ada' }).data.conclusion!, true)
-  assert.deepEqual([alone.topic, alone.failed, alone.parts[0]!.report.to, alone.parts[0]!.report.text, alone.parts[0]!.report.level], ['Backups', true, 'Ada', 'Fine.', 'ask'])
-})
-
-test('capsules use the other side of the actual lane, including two threads of one bot', () => {
-  const conversation = { waiting: 0, conversation: { ...talk(0).conversation, counterparts: { a: '#1425 docs cleanup', b: 'Tests' } } }
-  const entry = settled({ from: 'Owner' })
-  assert.equal(capsule([entry], conversation).name, '#1425 docs cleanup')
-  const relay: Entry = { ...link('completed'), kind: 'user', botId: 'b' }
-  assert.equal(conversationOf(relay), null)
-  relay.data.from = 'host'
-  assert.equal(conversationOf(relay), 'c')
-  assert.equal(capsule([relay], conversation).name, 'Tests')
-  assert.equal(joinsCapsule([relay], relay), true)
-  assert.equal(joinsCapsule([relay, entry], relay), false)
-})
-
-test('a capsule shows the mark of the side it names, in a chat and in a thread that is a side or not', () => {
-  const side = (members: string[], more: Partial<ConversationLink>, lane = 't', peer: { id: string; name: string } | null = null) =>
-    otherSide([{ ...link('completed', more), botId: lane }], { members, conversation: { peer, level: null, threads: [] } }, 'a')
-  const asked = { lead: 'asked' } as const
-  const answer = { incoming: true }
-  assert.equal(side(['a', 'b'], {}, 'a'), 'b', "the bot's own chat")
-  assert.equal(side(['a', 't'], asked), 'a', "its own bot's chat")
-  assert.equal(side(['t', 'u'], answer), 'u', 'another thread')
-  assert.equal(side(['b', 't'], {}), 'b', 'another bot')
-  // Not a side itself: the conversation its task came from, where its own bot answers.
-  assert.equal(side(['b', 'a'], asked), 'a')
-  assert.equal(side(['b', 'a'], answer), 'a')
-  assert.equal(side(['a', 'b'], {}), 'b', 'what its bot wrote for it')
-  assert.equal(side(['b'], answer, 't', { id: 'app:cursor', name: 'Cursor' }), 'b', "an outside app's thread")
-  assert.equal(side(['a'], answer, 't', { id: 'b2@desk', name: 'Owen on desk' }), undefined, 'a bot on another computer')
-})
-
-test('a historical capsule never borrows the only known name from the opposite lane', () => {
-  const partial = { waiting: 0, conversation: { ...talk(0).conversation, counterparts: { b: 'Other task' } } }
-  const original = link('completed', { name: '#1425 docs cleanup', incoming: true })
-  const result = settled({ from: 'Coordinator' })
-  const grouped = capsule([original, result], partial)
-  assert.equal(grouped.name, '#1425 docs cleanup')
-  assert.equal(grouped.state, 'Settled')
-  assert.equal(grouped.count, 1)
-  assert.equal(grouped.level, 'ask')
-  assert.equal(conversationOf(original), conversationOf(result))
-  assert.equal(joinsCapsule([original, result], original), false)
+test("the other side shows its bot's mark, a thread of the reader's own bot a thread's", () => {
+  const bots = new Map(['a', 'b'].map((id) => [id, { id, name: id.toUpperCase() } as Bot]))
+  const mark = (more: Partial<ConversationLink>) => {
+    const found = markOf(link(more), 'a', bots)
+    return found === 'thread' || !found ? found : found.id
+  }
+  assert.equal(mark({ bot: 'b' }), 'b')
+  assert.equal(mark({ bot: 'a', name: 'A' }), 'a', 'in a thread: its bot')
+  assert.equal(mark({ bot: 'a', name: 'Fix login' }), 'thread')
+  assert.equal(mark({ bot: 'b', work: true }), 'thread')
+  assert.equal(mark({}), null, 'on another computer')
 })
 
 const bots = new Map(['a', 'b'].map((id) => [id, { id, name: id.toUpperCase() } as Bot]))

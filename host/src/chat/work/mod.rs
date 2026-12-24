@@ -64,11 +64,11 @@ pub use steer::{Steer, cut_in, drop_task, first, retry, start_anyway, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
 pub use tasks::{
-    Approval, FromGroup, Kind, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads,
-    wire, working_threads,
+    Approval, FromGroup, Kind, Model, Origin, Setup, Source, Status, doing, going_on, outside, reporting,
+    waiting_threads, wire, working_threads,
 };
 pub use tasks::{rewrite_approvals, task_title, thread_ended_by, thread_of_task, thread_works, threads_working};
-pub use tell::{Passed, TASK_ENDED, conclude, tell_choice};
+pub use tell::{Concluded, Passed, TASK_ENDED, conclude, tell_choice};
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, reopen_for_answer, rest, thread as thread_of, unhear,
     users_words, wake, went_on, written,

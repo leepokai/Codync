@@ -21,6 +21,7 @@ pub(in crate::tui) fn put(buf: &mut Buffer, x: u16, y: u16, max: u16, s: &str, s
 }
 
 /// Writes a line of several styles as [`put`] does one of a single style.
+#[expect(clippy::disallowed_methods, reason = "every text of the terminal is written here")]
 pub(in crate::tui) fn put_line(buf: &mut Buffer, x: u16, y: u16, max: u16, line: &Line<'_>) -> u16 {
     let room = max.min(buf.area.right().saturating_sub(x));
     if room == 0 || y >= buf.area.bottom() {
@@ -77,6 +78,10 @@ pub(in crate::tui) fn text_lines(s: &str, width: u16, most: usize) -> Vec<String
 /// Writes `s` whole from the top of `r`, over as many of its rows as it takes; returns the row after it.
 pub(in crate::tui) fn put_text(buf: &mut Buffer, r: Rect, s: &str, style: Style) -> u16 {
     let lines = wrap(&[Span::styled(s.to_owned(), style)], usize::from(r.width), &[], &[]);
+    #[cfg(test)]
+    if lines.len() > usize::from(r.height) {
+        super::fit::check_whole(s);
+    }
     put_lines(buf, r, &lines)
 }
 
@@ -191,8 +196,8 @@ pub(in crate::tui) fn scrolled(
     show(buf, r, &rows, (focus + 1).saturating_sub(r.height).min(height - r.height), cursor);
 }
 
-/// Draws a page as long as it is and shows of it what fits in `r`: the rows the keys are on, then as much further as
-/// `scroll` says, whose bounds it sets. `draw` returns those rows and the row after the page's last one.
+/// Draws a page as long as it is and shows of it what fits in `r`: the rows the keys are on, or where `scroll` was moved
+/// to, whose bounds it sets. `draw` returns those rows and the row after the page's last one.
 pub(in crate::tui) fn paged(
     buf: &mut Buffer,
     r: Rect,
@@ -209,12 +214,11 @@ pub(in crate::tui) fn paged(
         }
         height *= 4;
     };
-    let long = (end - r.y).saturating_sub(r.height);
     // The first of the keys' rows shows, also where all of them don't fit.
-    let hidden = on.end.saturating_sub(r.bottom()).min(on.start.saturating_sub(r.y)).min(long);
-    scroll.max.set(usize::from(long - hidden));
+    scroll.start.set(usize::from(on.end.saturating_sub(r.bottom()).min(on.start.saturating_sub(r.y))));
+    scroll.max.set(usize::from((end - r.y).saturating_sub(r.height)));
     scroll.page.set(usize::from(r.height));
-    show(buf, r, &rows, hidden + u(scroll.pos.min(scroll.max.get())), take_cursor());
+    show(buf, r, &rows, u(scroll.at()), take_cursor());
 }
 
 /// An empty page of `height` rows from the top of `r`, with the cell on either side a picked row's bar reaches into.
@@ -298,11 +302,12 @@ pub(super) fn scroll_sheet(buf: &mut Buffer, r: Rect, title: &str, lines: &[Line
 }
 
 /// The `lines` that fit in `r` from `scroll`'s position; sets its bounds.
-pub(super) fn scroll_lines(buf: &mut Buffer, r: Rect, lines: &[Line<'_>], scroll: &Scroll) {
+pub(in crate::tui) fn scroll_lines(buf: &mut Buffer, r: Rect, lines: &[Line<'_>], scroll: &Scroll) {
     let h = usize::from(r.height);
+    scroll.start.set(0);
     scroll.max.set(lines.len().saturating_sub(h));
     scroll.page.set(h);
-    for (y, line) in (r.top()..r.bottom()).zip(lines.iter().skip(scroll.pos.min(scroll.max.get()))) {
+    for (y, line) in (r.top()..r.bottom()).zip(lines.iter().skip(scroll.at())) {
         put_line(buf, r.x, y, r.width, line);
     }
 }
@@ -327,4 +332,39 @@ pub(in crate::tui) fn window(cursor: usize, h: usize) -> usize {
 
 pub(in crate::tui) fn u(n: usize) -> u16 {
     u16::try_from(n).unwrap_or(u16::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use crossterm::event::KeyCode;
+
+    use super::super::super::app::screen;
+    use super::*;
+
+    #[test]
+    fn a_page_opens_at_its_picked_row_and_is_read_to_both_ends() {
+        let area = Rect::new(0, 0, 10, 3);
+        let draw = |scroll: &Scroll| {
+            let lines = screen(area, |buf| {
+                paged(buf, area, scroll, |buf, r| {
+                    for n in 0..9 {
+                        put(buf, r.x, r.y + n, r.width, &format!("row {n}"), Style::default());
+                    }
+                    (r.y + 5..r.y + 6, r.y + 9)
+                });
+            });
+            lines.iter().map(|line| line.trim_end().to_owned()).collect::<Vec<_>>()
+        };
+        let mut scroll = Scroll::default();
+        assert_eq!(draw(&scroll), ["row 3", "row 4", "row 5"]);
+        let mut read = |key: KeyCode| {
+            for _ in 0..9 {
+                scroll.key(key.into());
+                draw(&scroll);
+            }
+            draw(&scroll)
+        };
+        assert_eq!(read(KeyCode::PageUp), ["row 0", "row 1", "row 2"]);
+        assert_eq!(read(KeyCode::PageDown), ["row 6", "row 7", "row 8"]);
+    }
 }

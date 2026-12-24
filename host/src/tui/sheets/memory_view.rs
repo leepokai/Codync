@@ -8,11 +8,10 @@ use crate::tui::app::OwnMemory;
 use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{MemoryMode, MemorySheet, Page, Scroll, Section};
 use crate::tui::md::{truncate, wrap};
-use crate::tui::view::{put_line, put_lines, when};
+use crate::tui::view::{put_line, put_lines, scroll_lines, when};
 use codync_mem::files::MAIN;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Widget};
 use serde_json::Value;
 use std::ops::Range;
 
@@ -28,7 +27,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, memory: &MemorySheet) {
     match &memory.mode {
         MemoryMode::File { detail, history: None, .. } => note(buf, body, detail.as_ref(), &memory.scroll),
         MemoryMode::File { detail, history: Some(at), .. } => history(buf, body, app, detail.as_ref(), *at),
-        MemoryMode::Import(import) => super::memory_import_view::draw(buf, body, import),
+        MemoryMode::Import(import) => super::memory_import_view::draw(buf, body, import, &memory.scroll),
         MemoryMode::Browse => match memory.section {
             Section::Notes => paged(buf, body, &memory.scroll, |buf, all| notes(buf, all, memory)),
             Section::Yours | Section::Bot => main_memory(buf, body, app, memory),
@@ -91,35 +90,30 @@ fn tabs(buf: &mut Buffer, inner: Rect, memory: &MemorySheet) {
 fn main_memory(buf: &mut Buffer, body: Rect, app: &App, memory: &MemorySheet) {
     let palette = theme();
     let (Some(view), Some(shared)) = (&memory.view, memory.section.layer()) else { return };
-    let top = caption(buf, body, &caption_note(app, memory, view));
-    let body = under(body, top);
     let layer = &view[if shared { "yours" } else { "bot" }];
     let size =
         tr("{used} of {cap}").replace("{used}", &layer["used"].to_string()).replace("{cap}", &layer["cap"].to_string());
-    let heading = format!("{MAIN} · {size}");
-    let Some(file) = &memory.main[usize::from(shared)] else {
-        read(buf, body, &heading, &[Span::raw(tr("Loading…").into_owned())], &memory.scroll);
-        return;
+    let content = memory.main[usize::from(shared)].as_ref().map(|file| file["content"].as_str().unwrap_or_default());
+    let text: Vec<Span<'static>> = match content {
+        None => vec![Span::styled(tr("Loading…").into_owned(), palette.text)],
+        Some(content) if content.trim().is_empty() => {
+            let empty = tr(if shared {
+                "Nothing shared yet."
+            } else {
+                "Nothing yet. What this bot learns about the work shows up here."
+            });
+            vec![Span::styled(empty.into_owned(), palette.secondary)]
+        }
+        Some(content) => content
+            .split_inclusive('\n')
+            .map(|line| {
+                let style = if line.starts_with('#') { palette.bold } else { palette.text };
+                Span::styled(line.to_owned(), style)
+            })
+            .collect(),
     };
-    let content = file["content"].as_str().unwrap_or_default();
-    if content.trim().is_empty() {
-        read(buf, body, &heading, &[], &memory.scroll);
-        let empty = tr(if shared {
-            "Nothing shared yet."
-        } else {
-            "Nothing yet. What this bot learns about the work shows up here."
-        });
-        put_text(buf, under(body, 2), &empty, palette.secondary);
-        return;
-    }
-    let spans: Vec<Span<'static>> = content
-        .split_inclusive('\n')
-        .map(|line| {
-            let style = if line.starts_with('#') { palette.bold } else { Style::default() };
-            Span::styled(line.to_owned(), style)
-        })
-        .collect();
-    read(buf, body, &heading, &spans, &memory.scroll);
+    let about = caption_note(app, memory, view);
+    read(buf, body, Some(&about), &format!("{MAIN} · {size}"), &text, &memory.scroll);
 }
 
 /// The line above a `MEMORY.md`. About you leads with remembering the person, this bot's switch, for whichever memory it
@@ -258,6 +252,7 @@ fn dream_runs_on(app: &App, b: &crate::tui::app::Bot) -> (String, String) {
 /// others' on a line. Returns the picked run's rows and the row after the page's last one.
 fn dreams(buf: &mut Buffer, body: Rect, settings: Option<&str>, memory: &MemorySheet) -> (Range<u16>, u16) {
     let palette = theme();
+    let mut picked = body.y..body.y;
     let body = match settings {
         Some(line) => {
             let used = caption(buf, body, line);
@@ -278,7 +273,6 @@ fn dreams(buf: &mut Buffer, body: Rect, settings: Option<&str>, memory: &MemoryS
     }
     let rows = memory.rows();
     let mut y = body.y + top;
-    let mut picked = body.y..body.y;
     if rows.is_empty() {
         let end = put_text(buf, under(body, top), &tr("No dreams yet."), palette.secondary);
         return (picked, end);
@@ -319,7 +313,7 @@ fn dreams(buf: &mut Buffer, body: Rect, settings: Option<&str>, memory: &MemoryS
 }
 
 /// The most rows a dreaming failure's error takes.
-const FAILURE_ERROR_ROWS: usize = 4;
+const FAILURE_ERROR_ROWS: u16 = 4;
 
 /// Dreaming keeps failing: since when, how often, and the error, wrapped, until a run goes through. Returns how far
 /// down what goes under it starts.
@@ -329,48 +323,38 @@ fn dream_failure(buf: &mut Buffer, area: Rect, failure: &Value) -> u16 {
     let tries = tr("Tried {count} times in a row. It tries again later; until then nothing new is remembered.")
         .replace("{count}", &failure["failures"].as_u64().unwrap_or(0).to_string());
     let parts = [
-        (head, palette.amber, usize::MAX),
-        (tries, palette.secondary, usize::MAX),
-        (tr(s(failure, "error")).into_owned(), palette.dim, FAILURE_ERROR_ROWS),
+        (head.into(), palette.amber, u16::MAX),
+        (tries.into(), palette.secondary, u16::MAX),
+        (tr(s(failure, "error")), palette.dim, FAILURE_ERROR_ROWS),
     ];
-    let lines: Vec<_> = parts
-        .into_iter()
-        .flat_map(|(text, style, most)| {
-            wrap(&[Span::styled(text, style.patch(palette.panel))], usize::from(area.width), &[], &[])
-                .into_iter()
-                .take(most)
-        })
-        .collect();
-    let rows = u(lines.len()).min(area.height);
-    Paragraph::new(lines).render(Rect::new(area.x, area.y, area.width, rows), buf);
-    (rows + 1).min(area.height)
+    let mut left = area;
+    for (text, style, most) in parts {
+        let end = put_text(buf, Rect { height: left.height.min(most), ..left }, &text, style);
+        left = under(left, end - left.y);
+    }
+    left.y - area.y + 1
 }
 
 /// `text` wrapped whole at the top of `body`, muted; returns how far down what goes under it starts.
 fn caption(buf: &mut Buffer, body: Rect, text: &str) -> u16 {
-    let palette = theme();
-    let muted = palette.secondary.patch(palette.panel);
-    let lines = wrap(&[Span::styled(text.to_owned(), muted)], usize::from(body.width), &[], &[]);
-    let top = u(lines.len()).min(body.height) + 1;
-    Paragraph::new(lines).style(muted).render(Rect::new(body.x, body.y, body.width, top - 1), buf);
-    top
+    put_text(buf, body, text, theme().secondary) - body.y + 1
 }
 
 /// Both layers' long-form notes as folder trees: each note's file name over its description, size and date, marked
 /// past a cap. Returns the picked note's rows and the row after the page's last one.
 fn notes(buf: &mut Buffer, body: Rect, memory: &MemorySheet) -> (Range<u16>, u16) {
     let palette = theme();
-    let Some(view) = &memory.view else { return (body.y..body.y, body.y) };
+    let mut picked = body.y..body.y;
+    let Some(view) = &memory.view else { return (picked, body.y) };
     let top = caption(buf, body, &tr("Longer notes, one topic each. The bot reads one when its topic comes up."));
     let body = under(body, top);
     let rows = memory.rows();
     if rows.is_empty() {
         let end = put_text(buf, body, &tr("Nothing yet."), palette.secondary);
-        return (body.y..body.y, end);
+        return (picked, end);
     }
     let cap = view["files"]["cap"].as_u64().unwrap_or(2_000);
     let lines = tree(&rows, cap, body.width, memory.cursor);
-    let mut picked = body.y..body.y;
     for (y, line) in (body.y..body.bottom()).zip(&lines) {
         let style = match line.kind {
             TreeKind::Folder => palette.bold.patch(palette.panel),
@@ -455,7 +439,7 @@ fn note(buf: &mut Buffer, body: Rect, detail: Option<&Value>, scroll: &Scroll) {
         return;
     };
     let content = detail["content"].as_str().map_or_else(|| tr("Deleted.").into_owned(), str::to_owned);
-    read(buf, body, s(detail, "path"), &[Span::raw(content)], scroll);
+    read(buf, body, None, s(detail, "path"), &[Span::styled(content, theme().text)], scroll);
 }
 
 /// A note's versions, newest first, the picked one marked; one holding what the note holds now can't be brought
@@ -484,27 +468,28 @@ fn history(buf: &mut Buffer, body: Rect, app: &App, detail: Option<&Value>, at: 
 
 fn harness(buf: &mut Buffer, body: Rect, memory: &MemorySheet) {
     let Some(project) = memory.view.as_ref().map(|v| &v["projectMemory"]) else { return };
-    let text = s(project, "text");
-    read(buf, body, s(project, "path"), &[Span::raw(text.to_owned())], &memory.scroll);
-    if text.is_empty() {
-        let empty = tr("Nothing yet. Claude Code's notes show up here once it saves some.");
-        put_text(buf, under(body, 2), &empty, theme().secondary);
-    }
+    let text = match s(project, "text") {
+        "" => {
+            let empty = tr("Nothing yet. Claude Code's notes show up here once it saves some.");
+            Span::styled(empty.into_owned(), theme().secondary)
+        }
+        text => Span::styled(text.to_owned(), theme().text),
+    };
+    read(buf, body, None, s(project, "path"), &[text], &memory.scroll);
 }
 
-/// `path` (or a heading) over its `text`, scrolled by wrapped row; the draw tells `scroll` how far it goes and a page's height.
-fn read(buf: &mut Buffer, body: Rect, path: &str, text: &[Span<'static>], scroll: &Scroll) {
+/// A page that is only read, scrolled by wrapped row: what it is `about`, then `path` (or a heading) over its `text`.
+fn read(buf: &mut Buffer, body: Rect, about: Option<&str>, path: &str, text: &[Span<'static>], scroll: &Scroll) {
     let palette = theme();
-    put(buf, body.x, body.y, body.width, path, palette.dim.patch(palette.panel));
-    let rect = under(body, 2);
-    let lines = wrap(text, usize::from(rect.width), &[], &[]);
-    let height = usize::from(rect.height);
-    scroll.max.set(lines.len().saturating_sub(height));
-    scroll.page.set(height);
-    Paragraph::new(lines)
-        .scroll((u(scroll.pos.min(scroll.max.get())), 0))
-        .style(palette.text.patch(palette.panel))
-        .render(rect, buf);
+    let wrapped = |spans: &[Span<'static>]| wrap(spans, usize::from(body.width), &[], &[]);
+    let mut lines = vec![];
+    if let Some(about) = about {
+        lines.extend(wrapped(&[Span::styled(about.to_owned(), palette.secondary)]));
+        lines.push(Line::default());
+    }
+    lines.extend([Line::from(Span::styled(path.to_owned(), palette.dim)), Line::default()]);
+    lines.extend(wrapped(text));
+    scroll_lines(buf, body, &lines, scroll);
 }
 
 #[cfg(test)]
@@ -518,7 +503,7 @@ mod tests {
         let mut scroll = Scroll::default();
         note(&mut Buffer::empty(area), area, Some(&detail), &scroll);
         assert_eq!(scroll.max.get(), 4, "one line, 8 rows wrapped, 4 shown under the path");
-        scroll.pos = scroll.max.get();
+        scroll.top = Some(scroll.max.get());
         let mut buf = Buffer::empty(area);
         note(&mut buf, area, Some(&detail), &scroll);
         let last = (0..area.width).map(|x| buf[(x, area.bottom() - 1)].symbol()).collect::<String>();
@@ -613,6 +598,32 @@ mod tests {
         assert_eq!((line(&buf, 5).trim_end(), line(&buf, 6).trim_end()), ("## codync", "- Uses dev"));
         let bold = |y: u16| buf[(0, y)].modifier.contains(ratatui::style::Modifier::BOLD);
         assert!(bold(5) && !bold(6), "only the heading is bold");
+    }
+
+    #[test]
+    fn a_low_window_reads_a_memory_from_what_it_is_to_its_end() {
+        let area = Rect::new(0, 0, 30, 3);
+        let mut memory = MemorySheet {
+            bot: "b".into(),
+            view: Some(serde_json::json!({"bot": {"used": 12, "cap": 2000}})),
+            section: Section::Bot,
+            main: [Some(serde_json::json!({"content": "## codync\n- Uses dev\n"})), None],
+            cursor: 0,
+            scroll: Scroll::default(),
+            mode: MemoryMode::Browse,
+            error: None,
+            busy: false,
+        };
+        let app = crate::tui::app::test_app();
+        let mut seen: Vec<String> = vec![];
+        for _ in 0..9 {
+            let lines = crate::tui::app::screen(area, |buf| main_memory(buf, area, &app, &memory));
+            seen.extend(lines.iter().map(|line| line.trim_end().to_owned()));
+            memory.scroll.key(crossterm::event::KeyCode::Down.into());
+        }
+        for line in ["What this bot learned about", "the work", "MEMORY.md · 12 of 2000", "- Uses dev"] {
+            assert!(seen.iter().any(|shown| shown == line), "{line}: {seen:?}");
+        }
     }
 
     #[test]

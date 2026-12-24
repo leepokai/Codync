@@ -41,6 +41,7 @@ pub struct WorkflowEdit {
     pub phases: Vec<String>,
     pub cursor: usize,
     pub field: usize,
+    pub scroll: Scroll,
     pub text: Editor,
     pub saving: bool,
     pub dirty: bool,
@@ -351,7 +352,7 @@ impl App {
             KeyCode::Enter => {
                 if let WorkflowPage::Run(run) = &mut sheet.page {
                     run.output = !run.output;
-                    run.scroll.pos = 0;
+                    run.scroll.top = None;
                 }
             }
             KeyCode::Char('s') => {

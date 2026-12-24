@@ -5,7 +5,7 @@ use super::{
     u, under, w,
 };
 use crate::tui::l10n::tr;
-use crate::tui::manage::{Gear, GearRow, Mcp, McpState, Scroll};
+use crate::tui::manage::{Gear, GearRow, Mcp, McpState};
 use crate::tui::view::when;
 
 pub fn draw(buf: &mut Buffer, area: Rect, app: &App, gear: &Gear) {
@@ -22,7 +22,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, gear: &Gear) {
     }
     let rows = gear.rows();
     let cursor = gear.cursor.min(rows.len().saturating_sub(1));
-    paged(buf, if stays { under(body, head) } else { body }, &Scroll::default(), |buf, r| {
+    paged(buf, if stays { under(body, head) } else { body }, &gear.scroll, |buf, r| {
         if !stays {
             draw_head(buf, r, gear);
         }

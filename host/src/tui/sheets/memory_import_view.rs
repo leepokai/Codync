@@ -5,9 +5,9 @@ use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{IMPORT_TYPES, Import, ImportNote, Scroll};
 use crate::tui::view::entries;
 
-pub fn draw(buf: &mut Buffer, body: Rect, import: &Import) {
+pub fn draw(buf: &mut Buffer, body: Rect, import: &Import, scroll: &Scroll) {
     let palette = theme();
-    paged(buf, body, &Scroll::default(), |buf, r| {
+    paged(buf, body, scroll, |buf, r| {
         put(buf, r.x, r.y, r.width, &tr("Import from Claude Code"), palette.text.patch(palette.panel));
         let (mut y, mut on) = (r.y + 2, r.y..r.y);
         let says = |buf: &mut Buffer, text: &str, style: ratatui::style::Style| {

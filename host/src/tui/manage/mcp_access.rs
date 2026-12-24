@@ -709,10 +709,10 @@ mod tests {
             panic!("kept open")
         };
         let Some(Overlay::Mcp(sheet)) = app.mcp_key(sheet, key(KeyCode::Char('y'))) else { panic!("kept open") };
-        assert_eq!(sheet.scroll.pos, 2, "copying the command doesn't lose the place");
+        assert_eq!(sheet.scroll.at(), 2, "copying the command doesn't lose the place");
         let Some(Overlay::Mcp(sheet)) = app.mcp_key(sheet, key(KeyCode::Enter)) else { panic!("kept open") };
         assert!(matches!(sheet.step, McpStep::List));
-        assert_eq!(sheet.scroll.pos, 0, "the list starts at the row that is picked");
+        assert_eq!(sheet.scroll.top, None, "the list starts at the row that is picked");
     }
 
     #[test]

@@ -149,7 +149,7 @@ pub(super) fn help(buf: &mut Buffer, area: Rect, sheet: &HelpSheet, work: bool) 
     let height = heights.find(|h| flow(&keys, *h).len() <= usize::from(columns)).unwrap_or(shown);
     sheet.scroll.max.set(height - shown);
     sheet.scroll.page.set(shown);
-    let from = sheet.scroll.pos.min(height - shown);
+    let from = sheet.scroll.at();
     for (x, column) in (body.x..).step_by(usize::from(width)).zip(flow(&keys, height)) {
         for (y, line) in (body.top()..body.bottom()).zip(column.iter().skip(from)) {
             put_line(buf, x, y, width - 1, line);
@@ -193,10 +193,10 @@ mod tests {
         let mut seen = String::new();
         loop {
             seen.push_str(&screen(area, |buf| help(buf, area, &sheet, true)).join("\n"));
-            if sheet.scroll.pos >= sheet.scroll.max.get() {
+            if sheet.scroll.at() == sheet.scroll.max.get() {
                 break;
             }
-            sheet.scroll.pos += 1;
+            sheet.scroll.top = Some(sheet.scroll.at() + 1);
         }
         let words = |text: &str| text.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
         let seen: std::collections::HashSet<_> = words(&seen).into_iter().collect();

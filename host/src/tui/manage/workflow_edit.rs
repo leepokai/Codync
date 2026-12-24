@@ -136,10 +136,11 @@ fn field_text(node: &Node, setting: Option<Setting>) -> String {
 
 impl App {
     pub(in crate::tui) fn workflow_edit_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Overlay {
-        let (mode, text_field) = match &sheet.page {
-            WorkflowPage::Edit(edit) => (edit_mode(&edit.graph, &edit.source), edit.text_field()),
-            _ => return Overlay::Workflows(Box::new(sheet)),
-        };
+        let WorkflowPage::Edit(edit) = &mut sheet.page else { return Overlay::Workflows(Box::new(sheet)) };
+        if edit.scroll.form_key(k) {
+            return Overlay::Workflows(Box::new(sheet));
+        }
+        let (mode, text_field) = (edit_mode(&edit.graph, &edit.source), edit.text_field());
         if mode == EditMode::ReadOnly {
             return read_only(sheet, k);
         }

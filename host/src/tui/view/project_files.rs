@@ -21,7 +21,7 @@ pub(super) fn project_files(buf: &mut Buffer, area: Rect, app: &App, sheet: &Pro
     field_line(buf, Rect::new(inner.x, inner.y, inner.width, 1), inner.y, &sheet.filter, "Filter files", true);
     hline(buf, inner.x, inner.y + 1, inner.width, t.dim.patch(t.panel));
     let list = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
-    let body = ruled_foot(buf, list, None, "Enter or → opens an agent or a group, ← closes it, type to filter");
+    let body = ruled_foot(buf, list, None, "↑↓ move · → expand · ← collapse · esc close");
     let lines = sheet_lines(app, sheet, usize::from(body.width));
     if lines.is_empty() {
         put(buf, body.x, body.y, body.width, tr("No files match").as_ref(), t.dim.patch(t.panel));
@@ -161,7 +161,7 @@ mod tests {
             format!("▾ {claude}"),
             "  ▸ MCP servers (1)  1 linked".to_owned(),
             "  ▸ Skills (30)  30 linked".to_owned(),
-            "Enter or → opens an agent or a group, ← closes it, type to filter".to_owned(),
+            "→ expand · ← collapse · esc close".to_owned(),
         ] {
             assert!(text.contains(&shown), "{shown}: {text}");
         }

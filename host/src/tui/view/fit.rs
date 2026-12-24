@@ -46,6 +46,7 @@ fn there(buf: &Buffer, x: u16, y: u16) -> String {
 }
 
 /// `line` is about to be written at `x`, in `room` cells.
+#[expect(clippy::disallowed_methods, reason = "draws what put_line is about to, to compare")]
 pub(super) fn check(buf: &Buffer, x: u16, y: u16, room: u16, line: &Line<'_>) {
     let area = Rect::new(x, y, room, 1);
     let mut new = Buffer::empty(area);
@@ -83,6 +84,14 @@ pub(super) fn check_whole(words: &str) {
     let choice = words.strip_prefix("‹ ").and_then(|w| w.strip_suffix(" ›"));
     if l10n::is_own(choice.unwrap_or(words)) {
         tell(&format!("\"{words}\" is this app's own, cut short"));
+    }
+}
+
+/// Some of a page's `keys` are left out, which only the lowest window that is drawn (`view::draw`) may do.
+pub(super) fn check_keys(buf: &Buffer, keys: &str) {
+    const LOWEST: u16 = 12;
+    if buf.area.height > LOWEST {
+        tell(&format!("there is no room for all of the keys \"{keys}\""));
     }
 }
 

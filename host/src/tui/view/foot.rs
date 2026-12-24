@@ -8,7 +8,7 @@ use ratatui::style::{Modifier, Style};
 use std::borrow::Cow;
 
 use super::super::l10n;
-use super::super::md::{truncate, width as w};
+use super::super::md::width as w;
 use super::buffer::{hline, put, put_text, rput, text_lines, u};
 use super::style::theme;
 
@@ -115,6 +115,10 @@ pub(in crate::tui) fn buttons_height(width: u16, action: &str, keys: &str, note:
 pub(super) fn draw_keys(buf: &mut Buffer, inner: Rect, keys: &str) -> Rect {
     let t = theme();
     let lines = keys_shown(inner, keys);
+    #[cfg(test)]
+    if lines.len() < key_lines(keys, inner.width).len() {
+        super::fit::check_keys(buf, keys);
+    }
     let above = Rect { height: inner.height.saturating_sub(u(lines.len())), ..inner };
     for (y, line) in (above.bottom()..inner.bottom()).zip(&lines) {
         put(buf, inner.x, y, inner.width, line, t.dim.patch(t.panel));
@@ -122,15 +126,22 @@ pub(super) fn draw_keys(buf: &mut Buffer, inner: Rect, keys: &str) -> Rect {
     above
 }
 
-/// The lines of `keys` in `inner`: a third of its rows at most.
+/// The lines of `keys` in `inner`: all of them or, where that is over a third of its rows, as many as have room there and
+/// the last one, which leaves the page. A key shows whole or not at all.
 fn keys_shown(inner: Rect, keys: &str) -> Vec<String> {
-    let mut lines = key_lines(keys, inner.width);
     let most = usize::from(inner.height / 3).max(1);
-    if lines.len() > most {
-        let rest = lines.split_off(most - 1).join(" · ");
-        lines.push(truncate(&rest, usize::from(inner.width)));
+    let fits = |lines: &Vec<String>| lines.len() <= most;
+    let all = key_lines(keys, inner.width);
+    let Some((first, last)) = keys.rsplit_once(" · ").filter(|_| !fits(&all)) else { return all };
+    let mut first: Vec<&str> = first.split(" · ").collect();
+    while first.pop().is_some() {
+        let some = [&first[..], &["…", last][..]].concat().join(" · ");
+        let lines = key_lines(&some, inner.width);
+        if fits(&lines) {
+            return lines;
+        }
     }
-    lines
+    text_lines(last, inner.width, most)
 }
 
 /// Writes `note` at the bottom of `above`, over `most` of its rows; returns what is left over a free line, which the
@@ -199,9 +210,9 @@ mod tests {
     }
 
     #[test]
-    fn a_window_too_short_for_the_keys_keeps_rows_and_says_there_are_more() {
+    fn a_window_too_low_for_the_keys_keeps_rows_and_leaves_out_whole_keys_before_the_last() {
         let (lines, left) = drawn(12, 6, |buf, r| keys_foot(buf, r, None, "a one · b two · c three · d four"));
-        assert_eq!(lines[4..], ["a one", "b two · c t…"]);
+        assert_eq!(lines[4..], ["a one · …", "d four"]);
         assert_eq!(left, 3);
     }
 }

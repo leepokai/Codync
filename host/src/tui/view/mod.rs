@@ -47,8 +47,8 @@ mod work;
 mod workflows;
 
 pub(super) use buffer::{
-    centered, entries, frame_box, hline, paged, put, put_line, put_lines, put_text, restyle, rput, scrolled, tabs,
-    text_lines, u, window,
+    centered, entries, frame_box, hline, paged, put, put_line, put_lines, put_text, restyle, rput, scroll_lines,
+    scrolled, tabs, text_lines, u, window,
 };
 pub(super) use chat::composer_lines;
 #[cfg(test)]

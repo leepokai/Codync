@@ -46,7 +46,8 @@ One exception: the hint in an empty field of one line may end in "…". It goes 
 | Terminal | `put`, `rput` (at the right) | `rput` first: it says where the words must end | `put_text`, `text_lines`; a page: `paged`, a short form on it: `FormRows` |
 
 Everything else wraps by itself: a plain `Text` on every client, the buttons, tabs and segmented choices of the shared
-components (all as tall as the tallest), a picker's value over at most two lines, a terminal sheet's row of keys.
+components (all as tall as the tallest), a picker's value over at most two lines, a terminal sheet's row of keys. In a
+terminal window too low for all of its keys a sheet leaves out whole ones ("…") before the last, which closes it.
 
 **Large text.** The phones follow the system's text size all the way. What can't grow in height keeps one size or grows up
 to a limit, so its words stay in it: the bar over a chat, a widget and a list's own header (iPhone `.fixedTextSize()`,
@@ -61,7 +62,7 @@ as large as the width.
 ## What is checked
 
 - **How it is written**: Stylelint and ESLint `text-fit` on the desktop ([the lint](../../guides/desktop-styles.md#the-lint)),
-  the repository's `text-fit` on the phones ([rules](../../guides/clean-code/lint-rules.md)). Each finding names what to use
-  instead. An exception says why where it stands.
+  the repository's `text-fit` on the phones and clippy in the terminal ([rules](../../guides/clean-code/lint-rules.md)).
+  Each finding names what to use instead. An exception says why where it stands.
 - **How it comes out**: every pictured screen is measured with long names, in narrow windows, large text and the languages
   with the longest words, in CI: [text that fits](../../guides/ui-screenshots.md#text-that-fits), with what that can't see.

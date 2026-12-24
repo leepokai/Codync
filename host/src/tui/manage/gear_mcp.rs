@@ -195,6 +195,7 @@ mod tests {
 
     #[test]
     fn gear_rows_hide_connectors_when_mcp_replaces_them_and_show_signed_out_or_reason() {
+        use super::super::Scroll;
         use super::super::gear::{GearItem, GearLists, GearRow};
         let lists = GearLists {
             skills: vec![],
@@ -207,6 +208,7 @@ mod tests {
             lists: Some(lists),
             failed: false,
             cursor: 0,
+            scroll: Scroll::default(),
             mcp: Mcp::Unsupported,
             logins: vec![GearLogin { id: None, name: "Default".into(), signed_in: false }],
             login: 0,

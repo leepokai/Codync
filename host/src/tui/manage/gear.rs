@@ -4,8 +4,8 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::super::app::{App, Overlay};
-use super::Reply;
 use super::gear_mcp::{GearLogin, Mcp, McpServer};
+use super::{Reply, Scroll};
 
 /// One skill, connector, rule or plugin the agent keeps for itself.
 #[derive(Clone, Debug)]
@@ -30,6 +30,7 @@ pub struct Gear {
     pub lists: Option<GearLists>,
     pub failed: bool,
     pub cursor: usize,
+    pub scroll: Scroll,
     /// The servers the picked login brings (`agentMcp`).
     pub mcp: Mcp,
     /// The logins ←/→ steps through (`None`: the computer's default), and the one picked.
@@ -163,6 +164,7 @@ impl App {
             lists: None,
             failed: false,
             cursor: 0,
+            scroll: Scroll::default(),
             mcp: if supported { Mcp::Loading } else { Mcp::Unsupported },
             logins,
             login: 0,
@@ -178,10 +180,11 @@ impl App {
 
     pub(in crate::tui) fn gear_key(&self, mut gear: Gear, k: KeyEvent) -> Option<Overlay> {
         let rows = gear.rows();
+        if gear.scroll.rows_key(&mut gear.cursor, rows.len(), k) {
+            return Some(Overlay::Gear(gear));
+        }
         match k.code {
             KeyCode::Esc | KeyCode::Char('q') => return None,
-            KeyCode::Down | KeyCode::Char('j') => gear.cursor = (gear.cursor + 1).min(rows.len().saturating_sub(1)),
-            KeyCode::Up | KeyCode::Char('k') => gear.cursor = gear.cursor.saturating_sub(1),
             KeyCode::Enter | KeyCode::Char(' ') => {
                 if let Some(GearRow::McpServer(index)) = rows.get(gear.cursor)
                     && gear.server(*index).is_some_and(|s| s.reason.is_some())

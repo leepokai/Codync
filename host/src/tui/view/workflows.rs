@@ -221,7 +221,7 @@ fn edit_page(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet, edi
     let rows = step_rows(&edit.graph);
     let fields = field_rows(app, edit);
     let label = u(fields.iter().map(|(label, _)| w(&tr(label))).max().unwrap_or_default()).clamp(8, inner.width / 2);
-    paged(buf, inner, &Scroll::default(), |buf, r| {
+    paged(buf, inner, &edit.scroll, |buf, r| {
         let (mut y, mut on) = (r.y, r.y..r.y);
         if !says.is_empty() {
             y = put_text(buf, r, &tr(says), t.secondary.patch(t.panel));

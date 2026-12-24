@@ -526,13 +526,13 @@ mod tests {
             section: Section::Notes,
             main: [None, None],
             cursor: 0,
-            scroll: Scroll { pos: 10, ..Scroll::default() },
+            scroll: Scroll { top: Some(10), ..Scroll::default() },
             mode: MemoryMode::File { name: "n".into(), shared: false, detail: None, history: None },
             error: None,
             busy: false,
         };
         m.show(files(["a", "n"]));
-        assert_eq!((m.cursor, m.scroll.pos), (1, 10), "the list keeps its row, the note its scroll");
+        assert_eq!((m.cursor, m.scroll.top), (1, Some(10)), "the list keeps its row, the note its scroll");
     }
 
     #[test]
@@ -544,7 +544,7 @@ mod tests {
             section: Section::Harness,
             main: [None, None],
             cursor: 0,
-            scroll: Scroll { pos: 3, ..Scroll::default() },
+            scroll: Scroll { top: Some(3), ..Scroll::default() },
             mode: MemoryMode::Browse,
             error: None,
             busy: false,

@@ -3249,7 +3249,6 @@
   "{count} not trusted": "Без доверия: {count}",
   "{count} couldn't link": "Не удалось связать: {count}",
   "Enter lists the files": "Enter — список файлов",
-  "Enter or → opens an agent or a group, ← closes it, type to filter": "Enter или → открывает агента или группу, ← закрывает, ввод фильтрует",
   "Needs {runtime}": "Нужен {runtime}",
   "Runs with {runtime}, which isn't installed on {name}.": "Запускается через {runtime}, но он не установлен на {name}.",
   "Disconnect {name}?": "Отключить {name}?",

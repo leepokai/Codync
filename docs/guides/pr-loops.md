@@ -82,7 +82,7 @@ On a pull request into `dev`, each only when the pull request touches its paths:
 | Job | Each round of the inner loop | The final gate | About |
 |---|---|---|---|
 | `Repository lint`, `Tool tests`, `Security scan`, `PR validation` | yes | from the round before (no new run) | 1 to 2 min |
-| `Release desktop` (desktop typecheck, lint, unit tests, `tr()` catalogs) | yes | from the round before | 2 min |
+| `Release desktop` (desktop typecheck, lint, unit tests, interface catalogs) | yes | from the round before | 2 min |
 | `UI screenshots` (the desktop's and Android's main screens before and after; a difference fails nothing: [how](ui-screenshots.md)) | yes | from the round before | desktop 2 min 38 s, Android 8 min 25 s (in parallel, [run](https://github.com/leepokai/Codync/actions/runs/51265245834)) |
 | `Android` (build, unit tests), `codync-cloud` | yes | from the round before | not measured |
 | `codync-host / lint` (formatting, clippy) | yes | from the round before | not measured yet |

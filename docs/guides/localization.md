@@ -39,10 +39,10 @@ A new one goes in all ten catalogs in the same change. Then give it to the clien
 
 | Client | A phrase | With something filled in |
 |---|---|---|
-| Android | `tr("New bot")` in a composable; `val tr = translator()` for a callback; `context.translated("New bot")` in a service or a notification | `fill(tr("Connect {host} first."), "host" to name)` |
-| iPhone | `L10n.tr("New bot")` | `L10n.fill(L10n.tr("Connect {host} first."), ["host": name])` |
-| Desktop | `const tr = useTr()`, then `tr('New bot')`; `trNow('New bot')` outside React, for it doesn't follow a language switch by itself | `fill(tr('Connect {host} first.'), { host: name })` |
-| Terminal | `tr("New bot")` | `l10n::fill(&tr("Connect {host} first."), &[("host", name)])` |
+| Android | `tr("New bot")` in a composable; `val tr = translator()` for a callback; `context.translated("New bot")` in a service or a notification | `fill(tr("Connect {name}"), "name" to host)` |
+| iPhone | `L10n.tr("New bot")` | `L10n.fill(L10n.tr("Connect {name}"), ["name": host])` |
+| Desktop | `const tr = useTr()`, then `tr('New bot')`; `trNow('New bot')` outside React, for it doesn't follow a language switch by itself | `fill(tr('Connect {name}'), { name: host })` |
+| Terminal | `tr("New bot")` | `l10n::fill(&tr("Connect {name}"), &[("name", host)])` |
 
 - A component that shows a label translates it itself, unless it may be someone's own words (a bot's name, a title), which
   its caller knows.
@@ -91,12 +91,19 @@ someone's name. So look at a new screen once in another language too: the iPhone
 - **Dates and times** are mostly in the system's language, and on the iPhone in English, the only language of its app bundle
   (`RelativeTime` on both phones, `Intl.DateTimeFormat(undefined, …)` on the desktop). A routine's timeout and a bot's follow-ups are in
   the app's (`appLocale()` on Android, SwiftUI's `locale` on the iPhone, `useIntlLocale()` on the desktop).
-- **What iOS reads from the app's bundle** is in English for the same reason: why the app asks for a permission
-  (`INFOPLIST_KEY_NS…UsageDescription` in `apps/project.yml`), the actions in Shortcuts (`BotShortcuts.swift`) and the options under Edit
-  Widget (`CodyncWidgets.swift`). The catalogs have nearly all of those phrases, but iOS doesn't look there.
+- **File sizes on the iPhone** are in English for the same reason (`ByteCountFormatter`). On Android and the desktop `{count} bytes` is a
+  phrase, and `KB`, `MB` and `GB` stay as they are.
+- **The languages a call can hear** are named in the phone's language on Android (`PlatformSpeech.name`), in the app's on the iPhone
+  and the desktop.
+- **What iOS and macOS read from the app's bundle** is written there in English only: why the app asks for a permission
+  (`INFOPLIST_KEY_NS…UsageDescription` in `apps/project.yml`, `extendInfo` in `apps/desktop/electron-builder.yml`) and, on the iPhone,
+  the actions in Shortcuts (`BotShortcuts.swift`) and the options under Edit Widget (`CodyncWidgets.swift`). The catalogs have nearly
+  all of the iPhone's phrases, but iOS doesn't look there.
 - **What the computer says** (its notices, cards and errors) is in English where the catalogs don't have it.
+- **The terminal UI** draws some of its own texts without `tr`, so they are in English in every language: *Make the window bigger*
+  (`view/mod.rs`), *No notes yet.* (`sheets/memory_view.rs`), the notice that a bot needs you (`app/notify_level.rs`). No check finds them.
 - **Someone's own words are translated where they are given to the translator** and are a phrase, or fit one with places: a message
-  “The user wants to use pnpm” fits `{name} wants to use {other}`. Four places still do that: a quoted message (`ChatRows.swift`) and what
+  “The user wants to use pnpm” fits `{name} wants to use {other}`. Four known places do that: a quoted message (`ChatRows.swift`) and what
   dreaming added or archived (`MemoryView.swift`) on the iPhone, a workflow step's line on Android, such as the name of a bot called
   Reviewer (`WorkflowDetailView.kt`), and an idle bot's last message in the desktop's tray menu (`tray.ts`).
 - **The iPhone's round Lock Screen widget** gives a long word a second line or smaller letters (`RoundWidgetCount`), since iOS cuts the

@@ -299,6 +299,12 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_thread_codex_never_answers_about_doesnt_hide_the_others() {
+        let mut host = Host::open(true, own_turns_meta()).await;
+        assert_eq!(host.turn("silent watch\nstart server").await, ["server runs"]);
+    }
+
+    #[tokio::test]
     async fn stopping_a_turn_ends_the_commands_it_started_alone() {
         let mut host = Host::open(true, own_turns_meta()).await;
         host.turn("start server").await;

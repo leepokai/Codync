@@ -98,7 +98,8 @@ background tasks or own turns:
 
 1. It opts in to Codex's experimental methods (`capabilities.experimentalApi`), without which Codex refuses the next.
 2. As a turn ends it asks for `thread/backgroundTerminals/list` in each thread with an unfinished command, a subagent's
-   too, and reports each command it hasn't yet as a `shell` task (`Session::report_left_running`, `commands.rs`).
+   too, and reports each command it hasn't yet as a `shell` task (`Session::report_left_running`, `commands.rs`). A
+   thread Codex doesn't answer about within 5 s hides none of the others' and is asked about again at the next turn's end.
 3. That command's `item/completed`, in a turn or between two, is the task's end. One that went from the list without it
    counts as completed; when Codex exits, all of them are lost.
 4. Once a stopped turn ends, what it started ends too (`thread/backgroundTerminals/terminate`).

@@ -4,8 +4,9 @@
 A turn does what the lines of its text say, passing over any other line (the host wraps a message in tags):
 `start <name>` runs a command of that name for as long as it isn't ended, with no process behind it; `run <line>` runs
 that command line, in a session of its own where there are any; `until <port>` waits until something listens there;
-`finish <name>` ends a command by itself; `hang` keeps the turn going until it is interrupted; `forget` makes it one from
-before 0.140.0, which lists nothing; `quit` exits. A turn that isn't held up says "ok" and ends.
+`finish <name>` ends a command by itself; `silent <name>` starts one of a subagent's, in a thread it answers nothing
+about; `hang` keeps the turn going until it is interrupted; `forget` makes it one from before 0.140.0, which lists
+nothing; `quit` exits. A turn that isn't held up says "ok" and ends.
 What runs is listed and ended (`thread/backgroundTerminals/…`) for a client that takes experimental methods only. All
 of it ends with this process, whose pid is in `agent.pid` in its folder.
 """
@@ -95,6 +96,9 @@ def turn(text):
             until_served(int(what))
         elif verb == "finish":
             end(what, 0)
+        elif verb == "silent":
+            fields = {"type": "commandExecution", "id": what, "command": what, "status": "inProgress"}
+            notify("item/started", threadId="subagent", turnId="turn-2", item=fields)
         elif verb == "forget":
             lists = False
         elif verb == "quit":
@@ -125,6 +129,8 @@ for raw in sys.stdin:
         if not lists:
             refusal = {"code": -32600, "message": f"{method} requires experimentalApi capability"}
             write({"id": rid, "error": refusal})
+            continue
+        if params["threadId"] != "t1":
             continue
         result = terminals(method.removeprefix(TERMINALS), params)
     elif method == "turn/start":

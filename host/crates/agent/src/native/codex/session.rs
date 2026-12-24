@@ -281,9 +281,7 @@ impl Session {
         {
             self.end_stopped_commands(kept).await;
         }
-        if let Err(e) = self.report_left_running().await {
-            tracing::debug!(target: "agent", error = format!("{e:#}"), "asking Codex what its turn left running");
-        }
+        self.report_left_running().await;
         match ended {
             Ok(Ended::Turn(end)) => {
                 let usage = turn_usage(&before, &*self.totals.lock().await);
@@ -390,20 +388,28 @@ impl Session {
         }
     }
 
-    /// Once a turn ended: tells the client which commands run on, for it to wait on and to keep this agent for.
-    async fn report_left_running(&self) -> anyhow::Result<()> {
-        let Some(commands) = &self.commands else { return Ok(()) };
+    /// Once a turn ended: tells the client which commands run on, for it to wait on and to keep this agent for. A
+    /// thread Codex doesn't answer about keeps none of the others' from it.
+    async fn report_left_running(&self) {
+        let Some(commands) = &self.commands else { return };
         let threads = commands.lock().await.threads();
-        for thread in threads {
-            if self.cancelled.load(Ordering::Acquire) {
-                self.end_started(&thread, commands).await?;
+        let asked = threads.iter().map(|thread| self.report_left_in(thread, commands));
+        for told in futures::future::join_all(asked).await {
+            if let Err(e) = told {
+                tracing::debug!(target: "agent", error = format!("{e:#}"), "asking Codex what its turn left running");
             }
-            let listed = self.running_in(&thread).await?;
-            // Held while they are told, so none's end reaches the client before its start.
-            let mut commands = commands.lock().await;
-            for task in commands.left(&thread, listed.as_deref()) {
-                self.report(&Event::Task(task)).await;
-            }
+        }
+    }
+
+    async fn report_left_in(&self, thread: &str, commands: &Mutex<Commands>) -> anyhow::Result<()> {
+        if self.cancelled.load(Ordering::Acquire) {
+            self.end_started(thread, commands).await?;
+        }
+        let listed = self.running_in(thread).await?;
+        // Held while they are told, so none's end reaches the client before its start.
+        let mut commands = commands.lock().await;
+        for task in commands.left(thread, listed.as_deref()) {
+            self.report(&Event::Task(task)).await;
         }
         Ok(())
     }

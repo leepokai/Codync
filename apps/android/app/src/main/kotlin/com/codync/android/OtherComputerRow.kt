@@ -97,7 +97,7 @@ private enum class FolderAsk { SwitchOn, Add }
             }
         }
         AnimatedVisibility(error != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-            Text(error.orEmpty(), style = Type.caption, color = Palette.danger)
+            Text(tr(error.orEmpty()), style = Type.caption, color = Palette.danger)
         }
     }
     val path = remoteFullPath(typed)

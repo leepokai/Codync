@@ -360,7 +360,7 @@ private val GROUP_INDENT = GROUP_FACE + Space.s8
             ThreadGroupKind.Routine -> Symbol("clock", size = 14.dp, tint = Palette.secondary)
             ThreadGroupKind.Computer -> Symbol("desktopcomputer", size = 14.dp, tint = Palette.secondary)
         }
-        Text(if (plain || group.key == OWN_FOLDER_GROUP) tr(group.title) else group.title, Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (group.verbatim) group.title else tr(group.title), Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         heading?.let { ThreadMarkView(it.mark) }
         Symbol("chevron.down", Modifier.rotate(turn), size = 12.dp, tint = Palette.tertiary)
     }
@@ -415,7 +415,7 @@ private val GROUP_INDENT = GROUP_FACE + Space.s8
     }
     val openChat = { if (task.asksInChat) store.openCard(bot.id, task) else store.openBot(bot.id) }
     val switchBack = task.fallback?.let { fallback ->
-        StatusAction(fill("Switch back to {agent}", "agent" to backendName(of.state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
+        StatusAction(fill(tr("Switch back to {agent}"), "agent" to backendName(of.state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).contextActions(onClick = open) {
         threadMenuItems(task, bot, ThreadMenuActions(enabled, openThread = showThread.takeIf { task.thread != null }, openChat = openChat,

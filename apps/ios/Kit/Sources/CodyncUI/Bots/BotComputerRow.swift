@@ -39,7 +39,7 @@ struct BotComputerRow: View {
                 if !row.running.isEmpty { jobs }
             }
             if let error {
-                Text(error).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled).transition(.opacity)
+                Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled).transition(.opacity)
             }
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: row)

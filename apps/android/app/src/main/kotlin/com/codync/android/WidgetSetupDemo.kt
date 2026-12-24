@@ -1,5 +1,6 @@
 package com.codync.android
 
+import android.text.format.DateFormat
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -52,10 +53,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import com.kyant.shapes.UnevenRoundedRectangle
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.pow
 
@@ -79,12 +83,14 @@ import kotlin.math.pow
         }
     }
     val step = step(t)
+    val label = tr("How to add the Codync widget")
+    val says = tr(step.text)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.semantics(mergeDescendants = true) { contentDescription = "How to add the Codync widget"; stateDescription = step.text }) {
+        Box(Modifier.semantics(mergeDescendants = true) { contentDescription = label; stateDescription = says }) {
             DemoPhone(t)
         }
         Crossfade(step.index, animationSpec = Motion.fade(), label = "Step") { index ->
-            Text(STEPS[index].text, Modifier.fillMaxWidth().clearAndSetSemantics {}, style = Type.footnote.medium, color = Palette.text,
+            Text(tr(STEPS[index].text), Modifier.fillMaxWidth().clearAndSetSemantics {}, style = Type.footnote.medium, color = Palette.text,
                 textAlign = TextAlign.Center)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -98,6 +104,7 @@ import kotlin.math.pow
 @Composable private fun Scrubber(t: Float, scrubbing: Boolean, modifier: Modifier, scrub: (Boolean) -> Unit, seek: (Float) -> Unit,
     jump: (Int) -> Unit) {
     val index = step(t).index
+    val translate = translator()
     BoxWithConstraints(modifier.height(32.dp)
         .pointerInput(Unit) {
             awaitEachGesture {
@@ -114,10 +121,10 @@ import kotlin.math.pow
             }
         }
         .semantics {
-            contentDescription = "Step"; stateDescription = STEPS[index].text
+            contentDescription = translate("Step"); stateDescription = translate(STEPS[index].text)
             customActions = listOfNotNull(
-                if (index < STEPS.lastIndex) CustomAccessibilityAction("Next step") { jump(index + 1); true } else null,
-                if (index > 0) CustomAccessibilityAction("Previous step") { jump(index - 1); true } else null,
+                if (index < STEPS.lastIndex) CustomAccessibilityAction(translate("Next step")) { jump(index + 1); true } else null,
+                if (index > 0) CustomAccessibilityAction(translate("Previous step")) { jump(index - 1); true } else null,
             )
         }, contentAlignment = Alignment.CenterStart) {
         val x = maxWidth * (t / DURATION)
@@ -135,7 +142,7 @@ private class DemoStep(val index: Int, val start: Float, val text: String)
 private const val DURATION = 9.5f
 
 private val STEPS = listOf(
-    DemoStep(0, 0f, "Touch and hold an empty spot on your Home Screen"),
+    DemoStep(0, 0f, "Touch and hold an empty spot on the Home Screen"),
     DemoStep(1, 1.8f, "Tap Widgets"),
     DemoStep(2, 2.6f, "Find Codync in the list"),
     DemoStep(3, 4.5f, "Tap a widget, then Add"),
@@ -212,12 +219,15 @@ private val APPS = listOf("calendar" to 0xFFE5534B, "photo" to 0xFFF0A030, "cloc
     "bell" to 0xFFF2B33D, "terminal" to 0xFF222831, "doc.text" to 0xFF3E7BD6, "key" to 0xFF8A63D2)
 private val DOCK = listOf("text.bubble" to 0xFF2E9E6A, "safari" to 0xFF2D7FF9, "mic" to 0xFFE5534B, "photo.on.rectangle" to 0xFFF0A030)
 private const val WIDGET_H = 84f
+/** The day the drawn phone shows. */
+private val DAY = LocalDate.of(2026, 10, 17)
 
 @Composable private fun HomeScreen(t: Float, sheet: Float, placed: Float) {
     val press = ramp(t, 1.0f, 1.6f) * (1 - ramp(t, 1.75f, 1.95f))
     Column(Modifier.fillMaxSize().graphicsLayer { val s = 1 - 0.04f * sheet - 0.02f * press; scaleX = s; scaleY = s }
         .padding(top = 30.dp, start = 14.dp, end = 14.dp, bottom = 10.dp)) {
-        Text("Sat, Oct 17", style = Type.system(11f, FontWeight.Medium), color = Color.White.copy(alpha = 0.92f))
+        val locale = appLocale()
+        Text(DAY.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale)), style = Type.system(11f, FontWeight.Medium), color = Color.White.copy(alpha = 0.92f))
         Spacer(Modifier.height(6.dp))
         // The icons below slide down as the widget takes its row.
         Box(Modifier.fillMaxWidth().height(((WIDGET_H + 8f) * placed).dp), contentAlignment = Alignment.TopCenter) {
@@ -262,7 +272,7 @@ private const val WIDGET_H = 84f
     Box(Modifier.size(width, height), contentAlignment = Alignment.Center) {
         Box(Modifier.requiredSize(width / scale, height / scale).graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedRectangle(22.dp)).background(fill).padding(12.dp)) {
-            BotsWidgetCard(WidgetPreview.bots, WidgetPreview.activities, wide = true, large = false)
+            BotsWidgetCard(WidgetPreview.bots(translator()), WidgetPreview.activities, wide = true, large = false)
         }
     }
 }
@@ -283,7 +293,7 @@ private const val WIDGET_H = 84f
     Row(Modifier.fillMaxWidth().height(24.dp).background(Color.White.copy(alpha = if (highlighted) 0.14f else 0f)).padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Symbol(symbol, size = 11.dp, tint = Color.White)
-        Text(title, style = Type.system(9f, FontWeight.Medium), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(tr(title), style = Type.system(9f, FontWeight.Medium), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -298,15 +308,15 @@ private const val WIDGET_H = 84f
         Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.size(28.dp, 3.dp).clip(Capsule()).background(Color.White.copy(alpha = 0.3f)))
         }
-        Text("Widgets", Modifier.fillMaxWidth(), style = Type.system(12f, FontWeight.SemiBold), color = Color.White, textAlign = TextAlign.Center)
+        Text(tr("Widgets"), Modifier.fillMaxWidth(), style = Type.system(12f, FontWeight.SemiBold), color = Color.White, textAlign = TextAlign.Center)
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().height(22.dp).clip(Capsule()).background(Color.White.copy(alpha = 0.1f))
             .padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Symbol("magnifyingglass", size = 10.dp, tint = Color.White.copy(alpha = 0.5f))
-            Text("Search widgets", style = Type.system(9f), color = Color.White.copy(alpha = 0.5f))
+            Text(tr("Search widgets"), style = Type.system(9f), color = Color.White.copy(alpha = 0.5f))
         }
-        PickerRow("Calendar", "calendar", 0xFFE5534B, "2 widgets")
-        PickerRow("Clock", "clock", 0xFF4A4F57, "4 widgets")
-        PickerRow("Codync", null, 0, "3 widgets", highlighted = pressed(t, 4.0f), open = open)
+        PickerRow("Calendar", "calendar", 0xFFE5534B, 2)
+        PickerRow("Clock", "clock", 0xFF4A4F57, 4)
+        PickerRow("Codync", null, 0, 3, highlighted = pressed(t, 4.0f), open = open)
         // Codync's widgets, unfolded under its row.
         Column(Modifier.fillMaxWidth().height((96f * open + 40f * open * chosen).dp).graphicsLayer { alpha = open },
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -318,16 +328,16 @@ private const val WIDGET_H = 84f
                 .size(84.dp, 26.dp).clip(Capsule()).background(Color(0xFFD0BCFF)), contentAlignment = Alignment.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Symbol("plus", size = 11.dp, tint = Color(0xFF381E72))
-                    Text("Add", style = Type.system(10f, FontWeight.SemiBold), color = Color(0xFF381E72))
+                    Text(tr("Add"), style = Type.system(10f, FontWeight.SemiBold), color = Color(0xFF381E72))
                 }
             }
         }
-        PickerRow("Files", "folder", 0xFF2E9E6A, "1 widget")
-        PickerRow("Weather", "cloud", 0xFF3D8BFD, "3 widgets")
+        PickerRow("Files", "folder", 0xFF2E9E6A, 1)
+        PickerRow("Weather", "cloud", 0xFF3D8BFD, 3)
     }
 }
 
-@Composable private fun PickerRow(title: String, symbol: String?, tint: Long, count: String, highlighted: Boolean = false, open: Float = 0f) {
+@Composable private fun PickerRow(title: String, symbol: String?, tint: Long, count: Int, highlighted: Boolean = false, open: Float = 0f) {
     Row(Modifier.fillMaxWidth().height(30.dp).background(Color.White.copy(alpha = if (highlighted) 0.1f else 0f)).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (symbol != null) Box(Modifier.size(20.dp).clip(Capsule()).background(Color(tint)), contentAlignment = Alignment.Center) {
@@ -336,8 +346,8 @@ private const val WIDGET_H = 84f
             CharacterAvatar("hex", "gray", 16.dp)
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = Type.system(10f, FontWeight.Medium), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(count, style = Type.system(8f), color = Color.White.copy(alpha = 0.5f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tr(title), style = Type.system(10f, FontWeight.Medium), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(fill(tr(if (count == 1) "{count} widget" else "{count} widgets"), "count" to "$count"), style = Type.system(8f), color = Color.White.copy(alpha = 0.5f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Symbol("chevron.down", Modifier.graphicsLayer { rotationZ = 180f * open }, size = 10.dp, tint = Color.White.copy(alpha = 0.5f))
     }

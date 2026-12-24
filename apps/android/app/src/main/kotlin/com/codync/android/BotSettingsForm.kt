@@ -90,7 +90,7 @@ import androidx.compose.ui.semantics.semantics
     CodyncSheet(folders, { folders = false }) {
         // With projects, as on the iPhone: from the default project, else the computer's home.
         val start = if (state.botProjects) draft.projects?.firstOrNull() else draft.cwd.ifEmpty { null }
-        FolderPicker(start ?: state.hello?.get("home")?.jsonPrimitive?.contentOrNull, online, state.computerName, store::listDirs, store::selectWorkspace) {
+        FolderPicker(start ?: state.hello?.get("home")?.jsonPrimitive?.contentOrNull, online, state.hostName, store::listDirs, store::selectWorkspace) {
             change(if (state.botProjects) draft.withProject(it) else draft.copy(cwd = it)); folders = false
         }
     }
@@ -116,7 +116,8 @@ import androidx.compose.ui.semantics.semantics
 private fun CardRows.avatarRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, picking: Boolean, toggle: () -> Unit) {
     row {
         val icon = draft.id?.let { state.icons["bot:$it"] }
-        Box(Modifier.fillMaxWidth().plainButton(action = toggle).semantics { contentDescription = "Edit Bot avatar" }) {
+        val label = tr("Edit Bot avatar")
+        Box(Modifier.fillMaxWidth().plainButton(action = toggle).semantics { contentDescription = label }) {
             ValueRow("Avatar") {
                 Box(Modifier.size(40.dp).clip(RoundedRectangle(Radius.tile(40.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
                     CharacterAvatar(draft.avatarShape, draft.avatarColor, 28.dp, customImage = icon?.dataUrl, customTinted = icon?.tinted == true)
@@ -143,7 +144,7 @@ private fun CardRows.instructionsRow(draft: BotDraft, change: (BotDraft) -> Unit
 
 private fun CardRows.createdByRow(state: AppState, bot: Bot?) {
     val creator = bot?.createdBy ?: return
-    row { ValueRow("Created by", "${state.bots.firstOrNull { it.id == creator }?.name ?: "A bot"} · ${RelativeTime.calendarDay(bot.createdAt)}") }
+    row { ValueRow("Created by", "${state.bots.firstOrNull { it.id == creator }?.name ?: tr("A bot")} · ${RelativeTime.calendarDay(bot.createdAt)}") }
 }
 
 /** While the bot runs on a fallback: which, and Switch back. */
@@ -164,6 +165,7 @@ private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft
     row {
         AgentModelPicker(state, store::agentModels, draft.backend, draft.model, draft.modelOptions, draft.fastMode ?: false, bot,
             { model, options -> change(draft.copy(model = model, modelOptions = options)) }, { change(draft.copy(fastMode = it)) },
+            // interface-text-ok: "custom" is the agent's id
             agents = pickerSeats(agentBackends(state), draft.login) + LoginSeat(Login("custom"), tr("Custom command")),
             chooseAgent = { change(draft.withAgent(it)) },
             mode = draft.mode, setMode = { change(draft.copy(mode = it)) },

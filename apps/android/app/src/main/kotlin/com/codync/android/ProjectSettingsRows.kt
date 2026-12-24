@@ -161,6 +161,6 @@ import com.codync.android.design.*
             Text(if (runsAs != null) server.name + " · " + tr("runs as {name}").replace("{name}", runsAs) else server.name,
                 style = Type.caption.monospaced, color = Palette.secondary)
         }
-        file.error?.let { Text(it, style = Type.caption, color = Palette.danger) }
+        file.error?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
     }
 }

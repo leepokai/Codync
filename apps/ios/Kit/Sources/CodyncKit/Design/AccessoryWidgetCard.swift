@@ -18,15 +18,19 @@ public struct AccessoryWidgetCard: View {
     private var needs: Int { bots.filter(\.needsYouOutside).count }
     private var working: Int { bots.filter { $0.isBusyOutside && !$0.needsYouOutside }.count }
     private var count: Int { needs > 0 ? needs : working > 0 ? working : bots.count }
-    private var botLabel: String { needs > 0 ? (needs == 1 ? "needs you" : "need you") : working > 0 ? "working" : (bots.count == 1 ? "bot" : "bots") }
+    /// "2 need you", "3 working" or "4 bots".
+    private var summary: String {
+        L10n.fill(L10n.tr(needs > 0 ? (needs == 1 ? "{count} needs you" : "{count} need you")
+            : working > 0 ? "{count} working" : bots.count == 1 ? "{count} bot" : "{count} bots"), ["count": "\(count)"])
+    }
     private var top: (name: String, window: UsageWindow)? {
         usage.providers.flatMap { p in p.limits.map { (name: p.name, window: $0) } }
             .max { $0.window.percent < $1.window.percent }
     }
     private var headline: String {
-        guard paired else { return "Connect a computer" }
-        if kind == .bots { return bots.isEmpty ? "No bots yet" : "\(count) \(botLabel)" }
-        return top.map { "\($0.name) \(Int($0.window.percent.rounded()))%" } ?? "No usage yet"
+        guard paired else { return L10n.tr("Connect a computer") }
+        if kind == .bots { return bots.isEmpty ? L10n.tr("No bots yet") : summary }
+        return top.map { "\($0.name) \(Int($0.window.percent.rounded()))%" } ?? L10n.tr("No usage yet")
     }
 
     public var body: some View {
@@ -49,7 +53,7 @@ public struct AccessoryWidgetCard: View {
                 } else {
                     VStack(spacing: 0) {
                         Text(kind == .bots ? "\(count)" : "—").font(.system(.title2, design: .rounded, weight: .semibold))
-                        Text(kind == .bots ? (needs > 0 ? "need you" : working > 0 ? "working" : "bots") : "usage")
+                        Text(L10n.tr(kind == .bots ? (needs > 0 ? "Need you" : working > 0 ? "Working" : "Bots") : "Usage"))
                             .font(.mini)
                     }
                 }

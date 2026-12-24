@@ -59,10 +59,11 @@ import kotlinx.coroutines.delay
         if (recording) RecordingPill(dictation, height)
         else Row(Modifier.height(height).clip(Capsule()).background(Palette.bubbleAgent), verticalAlignment = Alignment.CenterVertically) {
             val (source, pressed) = rememberPress()
+            val label = tr("Dictate")
             Box(Modifier.size(height).pressScale(pressed).clickable(source, null, role = Role.Button) {
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
                 else permission.launch(Manifest.permission.RECORD_AUDIO)
-            }.semantics { contentDescription = "Dictate" }, contentAlignment = Alignment.Center) {
+            }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
                 Symbol("mic", size = 18.dp, tint = Palette.secondary)
             }
             DictationEngineMenu(store, height)
@@ -89,6 +90,7 @@ import kotlinx.coroutines.delay
  * follow the microphone's level; a spinner once a recording waits for its transcript.
  */
 @Composable private fun RecordingPill(dictation: Dictation, height: Dp) {
+    val (stop, listening) = tr("Stop dictating") to tr("Listening")
     Row(Modifier.height(height).clip(Capsule()).background(Palette.bubbleAgent).padding(start = Space.s4, end = Space.s10),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         if (dictation.transcribing) {
@@ -97,7 +99,7 @@ import kotlinx.coroutines.delay
         } else {
             val (source, pressed) = rememberPress()
             Box(Modifier.size(height - 8.dp).pressScale(pressed).clip(Capsule()).clickable(source, null, role = Role.Button, onClick = dictation::finish)
-                .semantics { contentDescription = "Stop dictating" }, contentAlignment = Alignment.Center) {
+                .semantics { contentDescription = stop }, contentAlignment = Alignment.Center) {
                 Symbol("stop.fill", size = 12.dp, tint = Palette.text)
             }
             var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -105,7 +107,7 @@ import kotlinx.coroutines.delay
             val seconds = ((now - dictation.startedAt) / 1000).coerceAtLeast(0)
             Text("%d:%02d".format(seconds / 60, seconds % 60), style = Type.subheadline.monospacedDigit, color = Palette.text)
             LevelDots(dictation.level, speaking = false, working = false, connecting = false,
-                modifier = Modifier.size(32.dp, 12.dp).semantics { contentDescription = "Listening" })
+                modifier = Modifier.size(32.dp, 12.dp).semantics { contentDescription = listening })
         }
     }
 }

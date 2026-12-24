@@ -24,6 +24,7 @@ import androidx.compose.runtime.collectAsState
 import com.codync.android.core.AppVersion
 import com.codync.android.core.LinkState
 import com.codync.android.core.VersionMismatch
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.delay
@@ -93,12 +94,12 @@ internal val AppState.hostSupported: Boolean get() = hello != null && mismatch =
                     // Google Play doesn't have the version this computer needs yet (an unknown version keeps the button: the page says).
                     val inReview = store?.let { AppVersion.isBelow(it, mismatch.minimum) } == true
                     Text(appUpdateDetail(host, mismatch.minimum, translate) +
-                        if (inReview) " That version is still in Google Play review; it'll be there soon." else "", style = Type.footnote, color = Palette.secondary)
+                        if (inReview) " " + fill(tr("That version is still in {store} review; it'll be there soon."), "store" to "Google Play") else "", style = Type.footnote, color = Palette.secondary)
                     PrimaryButton("Update Codync", Modifier.padding(top = Space.s4), enabled = !inReview) { AppUpdates.open(context) }
                 }
                 is VersionMismatch.AppFloor -> {
                     val context = LocalContext.current
-                    Text(mismatch.reason, style = Type.footnote, color = Palette.secondary)
+                    Text(tr(mismatch.reason), style = Type.footnote, color = Palette.secondary)
                     PrimaryButton("Update Codync", Modifier.padding(top = Space.s4)) { AppUpdates.open(context) }
                 }
                 is VersionMismatch.UpdateHost -> if (updating) {

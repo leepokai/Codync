@@ -38,7 +38,7 @@ struct OtherComputersSection: View {
             LoadingRow().padding(.vertical, Space.s4)
         case let .failed(message):
             HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
-                Text(message).font(.subheadline).foregroundStyle(Palette.danger).textSelection(.enabled)
+                Text(L10n.tr(message)).font(.subheadline).foregroundStyle(Palette.danger).textSelection(.enabled)
                 Spacer(minLength: Space.s4)
                 IconButton("Try again", systemImage: "arrow.clockwise") { Task { await read() } }
             }

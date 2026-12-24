@@ -16,7 +16,7 @@ extension ChannelTransport {
         }
         if case let .ready(route) = state, route == .direct { throw MailboxError.hostOnline }
         let link = try relaySocket()
-        guard puts[clientNonce] == nil else { throw MailboxError.rejected("busy") }
+        guard puts[clientNonce] == nil else { throw MailboxError.rejected("busy") } // interface-text-ok: a code, as the relay's
         struct Send: Encodable { var botId: String; var text: String; var clientNonce: String; var replyTo: String?; var replyPart: String?; var pasted: [String]? }
         struct Inner: Encodable { var m = "send"; var b: Send; var ts: Int64 }
         let send = Send(botId: botId, text: text, clientNonce: clientNonce, replyTo: replyTo, replyPart: replyPart,

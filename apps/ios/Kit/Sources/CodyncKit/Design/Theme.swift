@@ -164,7 +164,7 @@ public enum BackendInfo {
         case "opencode": "OpenCode"
         case "grok": "Grok Build"
         case "gemini": "Gemini CLI"
-        default: "Custom agent"
+        default: L10n.tr("Custom agent")
         }
     }
 }

@@ -152,13 +152,13 @@ private struct InstalledRow<Icon: View, Accessory: View>: View {
             }
             Spacer(minLength: Space.s12)
             accessory
-            Button("Remove \(title)", systemImage: "trash", role: .destructive, action: remove)
+            Button(L10n.fill(L10n.tr("Remove {name}"), ["name": title]), systemImage: "trash", role: .destructive, action: remove)
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)
                 .foregroundStyle(Palette.secondary)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
-                .help("Remove")
+                .help(L10n.tr("Remove"))
         }
         .help(subtitle)
     }

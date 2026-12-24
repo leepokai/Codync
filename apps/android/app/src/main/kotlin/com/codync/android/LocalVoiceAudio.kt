@@ -111,7 +111,7 @@ internal class LocalVoiceAudio(private val context: Context, private val picked:
             }) { events(VoiceInput.Failed(generation, "Couldn't use the microphone. Check its permission and other audio apps.")) }
         } catch (error: Exception) {
             decoder = null; recognizer.close()
-            events(VoiceInput.Failed(generation, error.message ?: "Couldn't use the microphone."))
+            events(VoiceInput.Failed(generation, error.message ?: "The microphone isn't available."))
         }
     }
     override suspend fun stopListening() {

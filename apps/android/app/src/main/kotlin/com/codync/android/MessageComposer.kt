@@ -417,7 +417,7 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
 @Composable private fun ColumnScope.CommandListSlot(commands: List<SlashCommand>, state: AppState, pick: (SlashCommand) -> Unit) =
     AnimatedVisibility(commands.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-        CommandList(commands, { backendName(state, it) }, { agentRegistry(state, it) }, pick, Modifier.padding(horizontal = Space.s16))
+        CommandList(commands, backendNamer(state), { agentRegistry(state, it) }, pick, Modifier.padding(horizontal = Space.s16))
     }
 
 /**
@@ -475,9 +475,10 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
     }, Motion.morph(), label = "Ink")
     val width by animateDpAsState(if (state == Trailing.Call) 46.dp else 34.dp, Motion.morph(), label = "Width")
     val (source, pressed) = rememberPress()
+    val label = tr(when (state) { Trailing.Interrupt -> "Interrupt"; Trailing.Stop -> "Stop"; Trailing.Call -> "Call"; Trailing.Send -> "Send" })
     Box(modifier.pressScale(pressed).size(width, 34.dp).clip(Capsule()).background(fill)
         .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action)
-        .semantics { contentDescription = when (state) { Trailing.Interrupt -> "Interrupt"; Trailing.Stop -> "Stop"; Trailing.Call -> "Call"; Trailing.Send -> "Send" } },
+        .semantics { contentDescription = label },
         contentAlignment = Alignment.Center) {
         AnimatedContent(state, transitionSpec = { (fadeIn(Motion.morph()) + scaleIn(Motion.morph(), 0.6f)) togetherWith
             (fadeOut(Motion.morph()) + scaleOut(Motion.morph(), 0.6f)) }, label = "Symbol") { shown ->

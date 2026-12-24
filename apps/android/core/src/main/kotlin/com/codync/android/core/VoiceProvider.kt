@@ -15,9 +15,12 @@ enum class VoiceProvider(val id: String, val title: String, val keyPage: String,
     val model: String, val transcribeModel: String, val speechModel: String,
     /** Longest stretch of a reply turned into audio at once: each clip has to fit one channel message (1 MiB). */
     val speechChunk: Int, val voices: List<String>) {
+    // interface-text-ok: the provider's model
     OpenAI("openai", "OpenAI", "https://platform.openai.com/api-keys", "sk-…", "gpt-realtime-2.1", "gpt-transcribe",
+        // interface-text-ok: the provider's model and voices
         "gpt-4o-mini-tts", 600, listOf("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse")),
     Gemini("gemini", "Gemini", "https://aistudio.google.com/apikey", "AIza…", "gemini-3.8-live", "gemini-3.8-flash",
+        // interface-text-ok: the provider's model and voices
         "gemini-3.8-flash-tts", 150, listOf("Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"));
 
     val defaults: VoiceDefaults get() = VoiceDefaults(model, transcribeModel, speechModel)

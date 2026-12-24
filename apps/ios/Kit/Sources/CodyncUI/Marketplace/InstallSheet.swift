@@ -115,7 +115,7 @@ struct InstallSheet: View {
 
     private var status: some View {
         let texts = phase.texts(code: session.exitCode)
-        let detail = session.error ?? L10n.fill(L10n.tr(texts.detail), ["name": name, "computer": model.hostName, "code": session.exitCode.map(String.init) ?? ""])
+        let detail = session.error.map { L10n.tr($0) } ?? L10n.fill(L10n.tr(texts.detail), ["name": name, "computer": model.hostName, "code": session.exitCode.map(String.init) ?? ""])
         return HStack(alignment: .top, spacing: Space.s12) {
             PhaseMark(phase: phase).frame(width: 22, height: 22)
             VStack(alignment: .leading, spacing: Space.s2) {

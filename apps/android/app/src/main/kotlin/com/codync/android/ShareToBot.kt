@@ -147,7 +147,7 @@ import kotlinx.coroutines.withContext
             Text(file.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             val size = file.size
             if (file.tooLarge) Text(tr("Larger than 100 MB"), style = Type.footnote, color = Palette.danger)
-            else if (size != null) Text(formatBytes(size), style = Type.footnote, color = Palette.secondary)
+            else if (size != null) Text(tr(formatBytes(size)), style = Type.footnote, color = Palette.secondary)
         }
     }
 }

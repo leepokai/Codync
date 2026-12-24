@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
         ModalHeader("Choose workspace")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             Text(tr("Your bot will work in this folder."), style = Type.subheadline, color = Palette.secondary)
-            computerRow?.invoke() ?: ComputerLine(computer, tr(if (online) "Connected" else "Disconnected"))
+            computerRow?.invoke() ?: ComputerLine(computer, tr(if (online) "Connected" else "Not connected"))
             if (noRecent) FolderBrowse(!state.saving) { open(start) }
             if (state.mode == FolderMode.Browse) Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton("Recent workspaces", "chevron.left", enabled = !state.saving) { recent() }

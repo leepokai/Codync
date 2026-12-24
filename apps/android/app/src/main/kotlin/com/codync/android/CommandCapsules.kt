@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.Palette
 import com.codync.android.design.Type
+import com.codync.android.design.translator
 import kotlin.math.roundToInt
 
 /** A command word of a text: its `/<name>`'s range and the command it stands for ([SlashCommands.marks]). */
@@ -142,11 +143,12 @@ private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scr
     val slot = with(LocalDensity.current) { CapsuleShape.slot.toSp() }
     val icon = with(LocalDensity.current) { CapsuleShape.icon.toSp() }
     val padding = with(LocalDensity.current) { CapsuleShape.padding.toSp() }
+    val translate = translator()
     // Where each capsule stands in the drawn text.
     val drawn = mutableListOf<IntRange>()
     val styled = buildAnnotatedString {
         var afterCapsule = false
-        SlashCommands.sentPieces(text, marks).forEach { piece ->
+        SlashCommands.sentPieces(text, marks, translate).forEach { piece ->
             when (piece) {
                 is SentPiece.Words -> {
                     // The space after a capsule makes room for its right padding.

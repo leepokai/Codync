@@ -80,7 +80,7 @@ internal data class PreviewTarget(val entryId: String, val file: SharedFile)
     when (val current = loader.shown) {
         is PreviewState.Loading -> PreviewNotice {
             Spinner(24.dp)
-            Caption(tr("{received} of {size}").replace("{received}", formatBytes(current.received)).replace("{size}", formatBytes(file.size)))
+            Caption(tr("{received} of {size}").replace("{received}", tr(formatBytes(current.received))).replace("{size}", tr(formatBytes(file.size))))
         }
         is PreviewState.Failed -> PreviewNotice {
             Headline(tr("Couldn't open the file"))

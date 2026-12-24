@@ -10,9 +10,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -55,7 +57,7 @@ class WidgetConfigurationActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         setContent {
-            CodyncTheme {
+            AppLanguageProvider { CodyncTheme {
                 OverlayRoot {
                     val revision by WidgetStore.changes.collectAsState()
                     val feed = remember(revision) { WidgetStore.feed(this) }
@@ -65,7 +67,7 @@ class WidgetConfigurationActivity : ComponentActivity() {
                     var team by rememberSaveable { mutableStateOf(WidgetStore.team(this, id)) }
                     Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding()) {
                         ScreenHeader({ IconButton("Cancel", "xmark") { finish() } },
-                            { Text(if (kind == WidgetKind.Team) "Team" else "Provider usage", style = Type.body.semibold, color = Palette.text) })
+                            { Text(tr(if (kind == WidgetKind.Team) "Team" else "Provider usage"), style = Type.body.semibold, color = Palette.text) })
                         CardForm(Modifier.weight(1f)) {
                             Preview(feed, kind, provider, team)
                             CardSection(footer = if (kind == WidgetKind.Team) "Empty spots show the bots that need you first." else "Follows the account selected in Codync.") {
@@ -81,7 +83,7 @@ class WidgetConfigurationActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            error?.let { Text(it, style = Type.footnote, color = Palette.danger) }
+                            error?.let { Text(tr(it), style = Type.footnote, color = Palette.danger) }
                             PrimaryButton(if (busy) "Saving…" else "Save widget", Modifier.fillMaxWidth(), enabled = !busy) {
                                 busy = true
                                 lifecycleScope.launch {
@@ -97,18 +99,18 @@ class WidgetConfigurationActivity : ComponentActivity() {
                         }
                     }
                 }
-            }
+            } }
         }
     }
 }
 
-/** The widget as it will look, on the latest report. */
+/** The widget as it will look, on the latest report: taller where its letters are (Chinese, a larger text size), so the last line isn't cut. */
 @Composable private fun Preview(feed: WidgetFeed, kind: WidgetKind, provider: String, team: List<String?>) {
     Box(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent).padding(Space.s14), contentAlignment = Alignment.Center) {
-        Box(Modifier.width(if (kind == WidgetKind.Team) 158.dp else 320.dp).height(158.dp).clip(RoundedRectangle(Radius.xl)).background(Palette.surface).padding(Space.s14)) {
+        Box(Modifier.width(if (kind == WidgetKind.Team) 158.dp else 320.dp).heightIn(min = 158.dp).height(IntrinsicSize.Min).clip(RoundedRectangle(Radius.xl)).background(Palette.surface).padding(Space.s14)) {
             if (kind == WidgetKind.Team) BotsTeamCard(teamSlots(feed.bots, team))
             else feed.usage.providers.firstOrNull { it.id == provider }?.let { ProviderWidgetCard(it, ProviderLayout.Medium) }
-                ?: Text("No usage yet. Open Codync to refresh.", style = Type.footnote, color = Palette.secondary)
+                ?: Text(tr("No usage yet. Open Codync to refresh."), style = Type.footnote, color = Palette.secondary)
         }
     }
 }

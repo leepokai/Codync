@@ -54,7 +54,7 @@ class VoiceService : Service() {
     override fun onCreate() {
         super.onCreate(); manager = getSystemService(AudioManager::class.java)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Voice chat", NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel(CHANNEL, translated("Voice chat"), NotificationManager.IMPORTANCE_LOW))
     }
     override fun onBind(intent: Intent?): IBinder? = null
     @Suppress("DEPRECATION") override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { // isSpeakerphoneOn is saved so the call can put back the route it found; Android 12+ also saves communicationDevice.
@@ -138,14 +138,14 @@ class VoiceService : Service() {
             .apply { face?.let { setIcon(IconCompat.createWithBitmap(it)) } }.build()
         return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(bot?.name ?: "Codync")
-            .setContentText(callNotificationText(state, progress))
+            .setContentText(callNotificationText(state, progress, ::translated))
             .setStyle(NotificationCompat.CallStyle.forOngoingCall(caller, action(END)))
             // The call's length counts up beside the bot's name.
             .setUsesChronometer(true).setShowWhen(true)
             .setWhen(callStartedWallClock(session?.startedAt, SystemClock.elapsedRealtime(), System.currentTimeMillis()))
             .setContentIntent(content).setOngoing(true).setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setOnlyAlertOnce(true)
-            .addAction(0, if (state.muted) "Unmute" else "Mute", action(MUTE)).build()
+            .addAction(0, translated(if (state.muted) "Unmute" else "Mute"), action(MUTE)).build()
     }
     private fun end(error: String?) {
         if (ending) return
@@ -216,11 +216,14 @@ internal fun callStartedWallClock(startedAt: Long?, nowElapsed: Long, nowWall: L
     nowWall - (nowElapsed - (startedAt ?: nowElapsed)).coerceAtLeast(0)
 
 /** The call's notification text: its state, then what the bot is doing (the computer's latest progress line). */
-internal fun callNotificationText(state: VoiceState, progress: String?, separator: String = " · "): String {
-    val status = if (state.muted) "Microphone muted" else when (state.phase) {
-        VoicePhase.Starting -> "Connecting…"; VoicePhase.Reconnecting -> "Reconnecting…"; VoicePhase.Speaking -> "Speaking"
-        VoicePhase.Interrupted -> "Audio interrupted · return to resume"
-        else -> "Listening · " + (state.provider?.title ?: "on this phone")
+internal fun callNotificationText(state: VoiceState, progress: String?, translate: (String) -> String, separator: String = " · "): String {
+    val status = when {
+        state.muted -> translate("Muted")
+        state.phase == VoicePhase.Starting -> translate("Connecting…")
+        state.phase == VoicePhase.Reconnecting -> translate("Reconnecting…")
+        state.phase == VoicePhase.Speaking -> translate("Speaking")
+        state.phase == VoicePhase.Interrupted -> translate("Paused. Tap to continue.")
+        else -> translate("Listening") + " · " + (state.provider?.title ?: translate("On device"))
     }
-    return if (progress.isNullOrBlank()) status else status + separator + progress
+    return if (progress.isNullOrBlank()) status else status + separator + translate(progress)
 }

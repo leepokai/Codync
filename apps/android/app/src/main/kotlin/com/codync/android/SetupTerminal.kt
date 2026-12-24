@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentAuthMethod
 import com.codync.android.core.AgentBackend
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -68,7 +69,7 @@ import kotlinx.coroutines.delay
         }
     }
     BackHandler(onBack = leave)
-    val title = method?.name ?: "Sign in to ${backend.name}"
+    val title = method?.name ?: fill(tr("Sign in to {name}"), "name" to backend.name)
     val live = status.connected && status.exitCode == null && status.error == null
     Column(Modifier.fillMaxSize().background(Palette.background).imePadding()) {
         ScreenHeader({ BackButton(leave) }, { Text(title, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }) {
@@ -93,6 +94,7 @@ import kotlinx.coroutines.delay
                 val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
                 if (text.isNotEmpty()) { session.paste(text); Analytics.capture(AnalyticsEvent.SetupTerminalUsed("paste")) }
             }
+            // interface-text-ok: the keys' own names
             for ((label, bytes) in listOf("Ctrl+C" to byteArrayOf(3), "Tab" to byteArrayOf(9), "Esc" to byteArrayOf(27))) {
                 Key(label, live) { session.type(bytes) }
             }
@@ -110,12 +112,12 @@ import kotlinx.coroutines.delay
                 code == 0 -> Spacer(Modifier.weight(1f))
                 code != null -> {
                     Symbol("exclamationmark.circle.fill", size = 16.dp, tint = Palette.warning)
-                    Text("Ended with an error ($code).", Modifier.weight(1f), style = Type.footnote, color = Palette.secondary)
+                    Text(fill(tr("Ended with an error ({code})."), "code" to "$code"), Modifier.weight(1f), style = Type.footnote, color = Palette.secondary)
                 }
                 else -> {
                     ThinkingOrb(size = 14.dp, color = Palette.secondary)
-                    Text(if (status.starting) "Starting setup on ${state.hostName}…" else if (!status.connected) "Reconnecting to the setup terminal…"
-                        else "Running on ${state.hostName}. Links open on this device.", Modifier.weight(1f), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(fill(tr(if (status.starting) "Starting setup on {name}…" else if (!status.connected) "Reconnecting to the setup terminal…"
+                        else "Running on {name}. Links open on this device."), "name" to state.hostName), Modifier.weight(1f), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (code != null) PrimaryButton("Done", action = leave)

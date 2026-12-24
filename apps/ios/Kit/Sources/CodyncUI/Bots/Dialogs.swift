@@ -17,7 +17,7 @@ private struct DeleteBotConfirmation: ViewModifier {
 
     func body(content: Content) -> some View {
         content.confirmation(
-            "Delete \(bot?.name ?? "bot")?",
+            L10n.fill(L10n.tr("Delete {name}?"), ["name": bot?.name ?? ""]),
             isPresented: Binding(get: { bot != nil }, set: { if !$0 { bot = nil } }),
             message: bot?.isGroup == true ? "Its bots and their own chats stay." : "Files it changed on your computer stay as they are."
         ) {

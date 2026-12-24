@@ -20,6 +20,10 @@ internal data class SlashCommand(val name: String, val icon: String, val title: 
     val isSkill: Boolean get() = skill != null
     /** One of Codync's skills, the only kind the host reads leading a message with more skills after it. */
     val isCodyncSkill: Boolean get() = isSkill && agent == null
+
+    /** [title] and [detail] as shown: Codync's words in the app's language, an agent's as the agent gives them (iOS `shownTitle`). */
+    fun shownTitle(translate: (String) -> String) = if (agent == null) translate(title) else title
+    fun shownDetail(translate: (String) -> String) = if (agent == null) translate(detail) else detail
 }
 
 /**
@@ -120,12 +124,12 @@ internal object SlashCommands {
      * as its capsule with what it shows, the title leading the text and the name later on (iOS `sentPieces`, desktop `sentPieces`). A
      * title's spaces don't break, so a line never ends inside the capsule.
      */
-    fun sentPieces(text: String, marks: List<CommandMark>): List<SentPiece> {
+    fun sentPieces(text: String, marks: List<CommandMark>, translate: (String) -> String): List<SentPiece> {
         val pieces = mutableListOf<SentPiece>()
         var done = 0
         marks.forEach { (range, command) ->
             if (done < range.first) pieces += SentPiece.Words(text.substring(done, range.first))
-            val label = if (range.first == 0) command.title.replace(' ', '\u00A0') else text.substring(range.first + 1, range.last + 1)
+            val label = if (range.first == 0) command.shownTitle(translate).replace(' ', '\u00A0') else text.substring(range.first + 1, range.last + 1)
             pieces += SentPiece.Capsule(command, label, range.first)
             done = range.last + 1
         }

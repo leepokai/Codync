@@ -190,7 +190,7 @@ struct BotSettingsForm: View {
                 .foregroundStyle(Palette.text)
                 .outlinedPill()
             }
-            .help(draft.cwd.isEmpty ? "A persistent workspace allocated for this bot" : draft.cwd)
+            .help(draft.cwd.isEmpty ? L10n.tr("A persistent workspace allocated for this bot") : draft.cwd)
         }
         // From a host that says, for any folder (one Codync made too).
         if let bot, bot.threadWorktrees != nil {
@@ -222,7 +222,7 @@ struct BotSettingsForm: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Edit Bot avatar")
+                    .accessibilityLabel(L10n.tr("Edit Bot avatar"))
                     if pickingAvatar {
                         VStack(spacing: Space.s16) {
                             AvatarPicker(shape: $draft.avatarShape, color: $draft.avatarColor)
@@ -232,10 +232,10 @@ struct BotSettingsForm: View {
                     }
                 }
                 Field("Name") {
-                    TextField("Name", text: $draft.name).fieldBox()
+                    TextField(L10n.tr("Name"), text: $draft.name).fieldBox()
                 }
                 if let bot, let creator = bot.createdBy {
-                    ValueRow("Created by", value: "\(model.bots[creator]?.name ?? "A bot") · \(Date(milliseconds: bot.createdAt).formatted(date: .abbreviated, time: .omitted))")
+                    ValueRow("Created by", value: "\(model.bots[creator]?.name ?? L10n.tr("A bot")) · \(Date(milliseconds: bot.createdAt).formatted(date: .abbreviated, time: .omitted))")
                 }
             }
 

@@ -59,7 +59,7 @@ import kotlinx.coroutines.withContext
         Symbol(AttachmentIcon.symbol(file.name), size = 19.dp, tint = Palette.secondary)
         Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(file.name, style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            Text(formatBytes(file.size), style = Type.caption2, color = Palette.tertiary)
+            Text(tr(formatBytes(file.size)), style = Type.caption2, color = Palette.tertiary)
         }
     }
 }

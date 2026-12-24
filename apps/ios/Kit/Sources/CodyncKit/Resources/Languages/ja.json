@@ -359,6 +359,7 @@
   "Wi-Fi or Tailscale only, never Cloudflare": "Wi-Fi または Tailscale のみ、Cloudflare は不可",
   "Auto": "自動",
   "Cloudflare first": "Cloudflare 優先",
+  "Private relay setup guide": "プライベートリレーのセットアップガイド",
   "Private relay first": "プライベートリレー優先",
   "Wi-Fi/Tailscale only": "Wi-Fi/Tailscale のみ",
   "Widget": "ウィジェット",

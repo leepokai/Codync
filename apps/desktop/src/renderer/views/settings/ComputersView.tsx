@@ -31,7 +31,7 @@ import { CodyncVersionRow } from './CodyncVersionRow'
 import { NameDialog, type Naming } from '../NameDialog'
 import { useTr } from '../../lib/use-language'
 import { errorText, liveClient, relativeDay, SectionHeader, statusText, thisMac } from './parts'
-import { RelayAddressRow, RelayTokenRow } from './RelayFields'
+import { PrivateRelayGuide, RelayAddressRow, RelayTokenRow } from './RelayFields'
 import { useSSH } from './ssh-model'
 import { SSHConfigSuggestions } from './SSHConfigSuggestions'
 import { SSHRow } from './SSHRow'
@@ -244,6 +244,7 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
                 ) : (
                   accountLine
                 ),
+                <PrivateRelayGuide key="relay-guide" />,
               ]
             : []),
           ...(owner
@@ -343,7 +344,9 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
         ]}
         onCancel={() => analytics.track({ event: 'reach_account_answered', outcome: 'cancelled' })}
         onClose={() => setAskAccount(false)}
-      />
+      >
+        <PrivateRelayGuide inline />
+      </Dialog>
       <Dialog
         open={confirmUnclaim}
         title={tr('Remove {name} from the account?').replaceAll('{name}', name)}

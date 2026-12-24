@@ -1385,6 +1385,7 @@
   "Privacy Policy": "Informativa sulla privacy",
   "Private relay ({host}), then Wi-Fi or Tailscale": "Relay privato ({host}), poi Wi-Fi o Tailscale",
   "Private relay first": "Prima il relay privato",
+  "Private relay setup guide": "Guida alla configurazione del relay privato",
   "Private: direct only": "Privato: solo diretto",
   "Profile": "Profilo",
   "Progress, step {step} of 4": "Avanzamento, passaggio {step} di 4",

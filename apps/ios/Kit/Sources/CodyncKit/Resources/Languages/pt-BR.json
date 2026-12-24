@@ -359,6 +359,7 @@
   "Wi-Fi or Tailscale only, never Cloudflare": "Somente Wi-Fi ou Tailscale, nunca Cloudflare",
   "Auto": "Automático",
   "Cloudflare first": "Cloudflare primeiro",
+  "Private relay setup guide": "Guia de configuração do relay privado",
   "Private relay first": "Relay privado primeiro",
   "Wi-Fi/Tailscale only": "Somente Wi-Fi/Tailscale",
   "Widget": "Widget",

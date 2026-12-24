@@ -1074,6 +1074,35 @@ pub(super) mod turbo_tests {
         (turn, ends)
     }
 
+    /// A room that asks a busy member again is answered once, by a turn that shows it all. What else waits there for that
+    /// member keeps its place.
+    #[tokio::test]
+    async fn a_rooms_next_ask_takes_the_place_of_its_last_and_of_nothing_else() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("asks");
+        let cfg = turbo_cfg("asks", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        let mut room = Vec::new();
+        for (kind, words) in [
+            (TurnKind::Report, "runs"),
+            (TurnKind::Room, "first ask"),
+            (TurnKind::Report, "report"),
+            (TurnKind::Mentioned, "mention"),
+            (TurnKind::FollowUp, "follow-up"),
+            (TurnKind::Room, "second ask"),
+        ] {
+            let (mut turn, ends) = group_turn(&fixture, Access::Allow);
+            (turn.asked.kind, turn.prompt) = (kind, words.into());
+            room.push(ends);
+            Box::pin(fixture.actor.on_cmd(Cmd::Group(Box::new(turn)), &done_tx)).await;
+        }
+        let words =
+            |queued: &Queued| if let Queued::Group(turn) = queued { turn.prompt.clone() } else { String::new() };
+        let waiting: Vec<_> = fixture.actor.queue.iter().map(words).collect();
+        assert_eq!(waiting, ["report", "mention", "follow-up", "second ask"]);
+    }
+
     /// A follow-up's turn in a room is marked as that follow-up's from its start to its end, however long the room waits.
     #[tokio::test]
     async fn a_group_turn_is_its_follow_ups_from_start_to_end() {

@@ -236,10 +236,9 @@ impl Actor {
             };
             self.lane = turn.lane.clone();
             self.hub.team.start_turn(&self.cfg.id, turn.asked.hops);
-            self.hub.work.answering(&self.cfg.id, turn.asked.hops);
             self.active_group = Some(turn);
         } else {
-            self.hub.team.start_own_turn(&self.cfg.id);
+            self.turn_hops = self.hub.team.start_own_turn(&self.cfg.id);
         }
         // It goes on with what the turns before it read and left running, so it is held as they were, and to the rules
         // as they are now.
@@ -525,6 +524,59 @@ mod tests {
         actor.turn = None;
         actor.agent_turn_began(OwnTurn::of("own", None)).await;
         assert_eq!(hub.team.chain_hops(&id), Some(3));
+    }
+
+    /// Work without a message of the user's in between is one chain, whatever each of its turns begins with:
+    /// conclusions, a follow-up set in it, a restart in the middle, or its agent by itself.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_chain_counts_on_whatever_starts_its_next_turn() {
+        use super::super::Queued;
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use codync_network::Access;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-chain-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("chain-counts", &dir, None, false);
+        let id = cfg.id.clone();
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg.clone(), &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        hub.store.save_bot(&cfg).expect("saved");
+        let (done_tx, _done_rx) = tokio::sync::mpsc::unbounded_channel();
+        let into = |actor: &Actor| (actor.turn.is_some(), crate::chat::team::limit::hops(&hub, &id));
+        let over = |actor: &mut Actor| {
+            hub.end_turn(&id);
+            (actor.turn, actor.host_turn, actor.agent_turn) = (None, None, None);
+        };
+
+        let report = json!({"task": "t1", "title": "Docs", "outcome": {"Ok": "Written."}, "hops": 3});
+        let report = serde_json::from_value(report).expect("a report");
+        crate::chat::team::conclusion::report_home(&hub, &id, None, &report);
+        actor.queue.push_back(Queued::Conclusions);
+        Box::pin(actor.next_in_queue(&done_tx)).await;
+        assert_eq!(into(actor), (true, 3), "as far as what it reads");
+        let wait = json!({"minutes": 1, "note": "Check the build"});
+        let set = hub.routines.follow_up(&hub, &id, &id, &wait).expect("set");
+        over(actor);
+        actor.agent_turn_began(OwnTurn::of("own", Some(SID))).await;
+        assert_eq!(into(actor), (true, 3), "begun by its agent");
+        over(actor);
+
+        // What the user asks in between is a chain of its own.
+        let lane = actor.lane.clone();
+        actor.turn_hops = 0;
+        actor.start_turn(lane.clone(), &[], "hello", false, &done_tx).await.expect("starts");
+        assert_eq!(into(actor), (true, 0));
+        over(actor);
+        let set = set["followUp"]["id"].as_str().expect("its id").to_owned();
+        actor.queue.push_back(Queued::FollowUp(set));
+        Box::pin(actor.next_in_queue(&done_tx)).await;
+        assert_eq!(into(actor), (true, 3), "the follow-up set in it");
+        // The host stops there, and the next one resumes it from its row.
+        over(actor);
+        actor.turn_hops = 0;
+        Box::pin(actor.resume_interrupted(lane, &done_tx)).await;
+        assert_eq!(into(actor), (true, 3), "cut off by a restart");
     }
 
     /// A side on a page has a session for each round. A turn its agent begins in that of a round that is over is stopped:

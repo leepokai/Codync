@@ -914,7 +914,7 @@ mod tests {
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
         let hub = Hub::new(store, "test".into(), identity, "test".into(), 0);
         hub.set_runtime("bot", |r| r.lane = Some(crate::store::Lane::main("bot")));
-        hub.work.answering("bot", 30);
+        hub.team.start_turn("bot", 30);
         admit(&hub, "bot", &json!({"title": "Dig", "brief": "Look"})).map_err(|(_, e)| e).expect("no hop limit");
         hub.claude_usage_for_test(95.0);
         for _ in 0..2 {
@@ -925,11 +925,6 @@ mod tests {
         let notices = hub.store.history("bot", i64::MAX, 100).unwrap();
         let continues = notices.iter().filter(|e| e.kind == "notice" && e.data["continueChain"] == true).count();
         assert_eq!(continues, 1, "one notice a turn, however often the bot tries");
-        // A reply turn's chain (counted by team) brakes work it adds too.
-        hub.work.answering("bot", 0);
-        hub.team.start_turn("bot", 1);
-        let (outcome, _) = admit(&hub, "bot", &json!({"title": "Dig", "brief": "Look"})).expect_err("a reply's chain");
-        assert_eq!(outcome, Admission::Usage);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

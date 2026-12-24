@@ -431,7 +431,7 @@ mod tests {
                     "endedAt": 1, "thread": "thread-2"},
             ]),
         );
-        hub.work.answering("b1", 2);
+        hub.team.start_turn("b1", 2);
 
         assert_eq!(told(&hub, "i1", "CI is green: merge it.").expect("told"), Told::Reopened { kind: Kind::Work });
         let ship = tasks::load(&hub.store, "b1").remove(0);
@@ -444,7 +444,7 @@ mod tests {
         assert_eq!(category(&told(&hub, "i2", "more").expect_err("every seat taken")), Some("full"));
         assert_eq!(tasks::load(&hub.store, "b1")[1].status, Status::Done, "it stays as it was");
 
-        hub.work.answering("b1", 1);
+        hub.team.start_turn("b1", 1);
         hub.claude_usage_for_test(95.0);
         tasks::change(&hub, "b1", |tasks| {
             tasks[0].status = Status::Done;
@@ -539,13 +539,13 @@ mod tests {
         hub.store.save_bot(&BotConfig { max_threads: Some(2), ..owner.clone() }).expect("saved");
         assert_eq!(category(&told(&hub, "a3", "go on").expect_err("every seat taken")), Some("full"));
         hub.store.save_bot(&owner).expect("saved");
-        hub.work.answering("b1", 1);
+        hub.team.start_turn("b1", 1);
         hub.claude_usage_for_test(95.0);
         assert_eq!(category(&told(&hub, "a3", "go on").expect_err("near the usage limit")), Some("usage"));
         assert!(left_there("a3"), "a refused one is left there");
         assert!(hub.store.parked_thread("thread-3").expect("read").is_some(), "its thread stays parked");
 
-        hub.work.answering("b1", 0);
+        hub.team.start_turn("b1", 0);
         assert_eq!(told(&hub, "a3", "go on").expect("told"), Told::Reopened { kind: Kind::Work });
         assert_eq!(task("a3").map(|i| i.status), Some(Status::Working), "back from the archive, going on");
 

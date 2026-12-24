@@ -23,8 +23,9 @@ pub(crate) struct SideTurn {
 }
 
 impl SideTurn {
+    /// What its round doesn't say of it.
     pub(super) fn mark(&self) -> Inflight {
-        Inflight { started: self.started, follow_up: None, hold: None, own_row: false }
+        Inflight { started: self.started, follow_up: None, hold: None, own_row: false, hops: 0 }
     }
 }
 

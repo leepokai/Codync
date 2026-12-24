@@ -1600,20 +1600,31 @@ fn a_chain_with_the_brake_off_goes_on_near_the_usage_limit() {
     assert!(sent.iter().all(|e| e["event"] != "chain_paused"), "{sent:?}");
 }
 
-/// A turn whose chain work counts (a watchdog's look, a thread's task) brakes `send_message` too, and carries its hops
-/// on.
+/// A thread's work is one chain: a turn further into it takes the turns after it along, whose messages count and brake
+/// by that, until the user writes in the thread.
 #[test]
-fn a_turn_on_work_brakes_its_messages() {
+fn a_threads_messages_count_on_from_its_turns_before() {
     let lead: BotConfig =
         serde_json::from_value(json!({"id": "b", "name": "b", "backend": "claude", "pauseNearLimit": true})).unwrap();
     analytics::tests::queued(|hub| {
-        hub.store.save_bot(&lead).unwrap();
-        hub.team.start_turn("b", 0);
-        hub.work.answering("b", 3);
-        assert_eq!(hops(hub, &lead, "b", None).unwrap(), 4, "the work's hops go on");
+        let thread = BotConfig { id: "t".into(), thread_of: Some("b".into()), ..lead.clone() };
+        for cfg in [&lead, &thread] {
+            hub.store.save_bot(cfg).unwrap();
+        }
+        let turn = |hops: u8, messages: &[String]| {
+            hub.team.start_turn("t", hops);
+            crate::chat::work::thread_turn_starts(hub, &thread, messages);
+        };
+        for into in [3, 0] {
+            turn(into, &[]);
+            assert_eq!(hops(hub, &lead, "t", None).unwrap(), 4, "a turn {into} into its chain");
+        }
         hub.claude_usage_for_test(95.0);
-        let refusal = hops(hub, &lead, "b", None).unwrap_err().to_string();
+        let refusal = hops(hub, &lead, "t", None).unwrap_err().to_string();
         assert!(refusal.contains("near its usage limit"), "{refusal}");
+        let typed = hub.add_entry(&Lane::main("t"), EntryKind::User, 1, &json!({"text": "go on"})).unwrap();
+        turn(0, &[typed.id]);
+        assert_eq!(hops(hub, &lead, "t", None).unwrap(), 1, "the user's words start a chain");
     });
 }
 

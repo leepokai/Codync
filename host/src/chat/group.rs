@@ -69,7 +69,8 @@ pub struct Asked {
     pub kind: TurnKind,
     /// What the member speaks up about, before the room's lines: a report, a follow-up ([`speak`]).
     pub lead: Option<String>,
-    /// The hops of what the turn answers (reports, a request, a reply): a task or message of it carries the chain on.
+    /// How far into its chain what the turn is for was (reports, a request, a reply, the turn a follow-up was set in):
+    /// a task or message of it carries the chain on.
     pub hops: u8,
     /// What this computer's rules allow the sender of the text it works on: what holds the turn.
     pub hold: Hold,
@@ -88,8 +89,8 @@ impl Asked {
         Self::of(TurnKind::Mentioned, None, 0)
     }
 
-    const fn follow_up(prompt: String) -> Self {
-        Self::of(TurnKind::FollowUp, Some(prompt), 0)
+    const fn follow_up(prompt: String, hops: u8) -> Self {
+        Self::of(TurnKind::FollowUp, Some(prompt), hops)
     }
 }
 

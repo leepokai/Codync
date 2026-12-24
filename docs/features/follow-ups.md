@@ -96,6 +96,8 @@ instructions just say that coming back once is `follow_up`.
   (`limits.followUpChain`, off by default, 24 unless moved), the one past that many refuses and tells the bot to say
   where things stand and ask the user, so a watch that never ends can't spend the user's plan unattended
   (`follow_up_set` `outcome: chain`). A follow-up the bot sets after the user answers starts a new chain.
+- **Limit conversation rounds** is another count: its turn is as far into a chain of bots' messages as the turn it was set
+  in (`FollowUp::hops`, [bot collaboration](bot-collaboration.md#limits)).
 
 ## When it is due
 

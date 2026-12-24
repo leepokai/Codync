@@ -33,8 +33,8 @@ pub enum Via {
     Work,
 }
 
-/// The handoffs `turn`'s running turn is into its chain, whichever way the chain reached it: a reply to a bot's
-/// message (`team`) or a report on work (`work`).
+/// The handoffs `turn`'s running turn is into its chain, whichever way the chain reached it: a bot's reply, a report on
+/// work, a follow-up set on the way; or as far as the work of the thread it is (`work::Work`).
 pub fn hops(hub: &Hub, turn: &str) -> u8 {
     hub.team.chain_hops(turn).unwrap_or(0).max(hub.work.hops(turn))
 }

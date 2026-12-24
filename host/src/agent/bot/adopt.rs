@@ -150,6 +150,7 @@ impl Actor {
     fn restore_turn(&mut self, lane: &Lane, kept: &Kept, (prompt, turn): (i64, i64), marked: &Inflight) {
         self.turn_carried = marked.hold;
         self.own_row = marked.own_row;
+        self.turn_hops = marked.hops;
         if self.active_group.is_none() {
             self.begin_task_source();
         }
@@ -189,11 +190,9 @@ impl Actor {
             };
         }
         self.prompt_id = Some(prompt);
-        let hops = self.active_group.as_ref().map_or(0, |turn| turn.asked.hops);
+        let hops = self.active_group.as_ref().map_or(self.turn_hops, |turn| turn.asked.hops);
         self.hub.team.start_turn(&self.cfg.id, hops);
-        if self.active_group.is_some() {
-            self.hub.work.answering(&self.cfg.id, hops);
-        }
+        crate::chat::work::thread_turn_starts(&self.hub, &self.cfg, &[]);
         // What its memory folders change from here is this turn's, as `start_turn` marks it.
         let asked = kept.message.clone().filter(|_| !self.cfg.is_thread());
         crate::chat::memory::turns::begin_turn(&self.cfg, &kept.session, asked);
@@ -626,6 +625,7 @@ mod tests {
         ("kept_cards", Row::Actor("cards")),
         ("turn_carried", Row::Turn("hold")),
         ("own_row", Row::Turn("own_row")),
+        ("turn_hops", Row::Turn("hops")),
         ("host_turn", Row::Turn("follow_up")),
     ];
 
@@ -648,7 +648,7 @@ mod tests {
     #[test]
     fn every_durable_field_has_its_place_in_a_row() {
         let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v7.json"));
-        let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v2.json"));
+        let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v3.json"));
         let mut durable: Vec<&str> = Actor::HANDOFF_DURABLE.iter().chain(Conn::HANDOFF_DURABLE).copied().collect();
         let mut mapped: Vec<&str> = STORED.iter().map(|(field, _)| *field).collect();
         durable.sort_unstable();
@@ -678,7 +678,7 @@ mod tests {
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, None).await;
         let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v7.json")).unwrap();
-        let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
+        let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false, hops: 3 };
         let lane = fixture.actor.lane.clone();
         fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);
         let actor = &fixture.actor;
@@ -687,6 +687,8 @@ mod tests {
         assert_eq!(actor.turn_all_entries, ["entry-user-1", "entry-run-1"]);
         assert_eq!(actor.turn_call.as_deref(), Some("call-1"));
         assert_eq!((actor.prompt_id, actor.turn), (Some(7), Some(3)));
+        let hops = crate::chat::team::limit::hops(&actor.hub, &actor.cfg.id);
+        assert_eq!(hops, 3, "as far into its chain as it was");
     }
 
     /// A held turn a host takes over is held in this host too: its tools and cards are checked against the hold, whatever
@@ -706,7 +708,8 @@ mod tests {
         let mut kept: Kept =
             serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v7.json")).unwrap();
         let lane = actor.lane.clone();
-        let marked = Inflight { started: 1, follow_up: None, hold: Some(Hold::message(Access::Ask)), own_row: false };
+        let hold = Some(Hold::message(Access::Ask));
+        let marked = Inflight { started: 1, follow_up: None, hold, own_row: false, hops: 0 };
         actor.restore_turn(&lane, &kept, (7, 3), &marked);
         assert_eq!(hub.ceilings.access(&actor.cfg.id), Access::Ask);
 
@@ -791,7 +794,7 @@ mod tests {
         let mut kept: Kept =
             serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v7.json")).unwrap();
         kept.seg = Some(OpenSeg { kind: SegKind::Text, entry: entry.id.clone(), text: "Half a sentence".into() });
-        let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
+        let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false, hops: 0 };
         fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);
         fixture.actor.close_seg();
         let stored = hub.store.entry(&entry.id).expect("entry exists");

@@ -550,6 +550,32 @@ async fn what_comes_of_work_left_running_is_as_far_into_its_chain_as_the_turn_th
     assert_eq!(own_turn(&talk.hub, &page, &side).unwrap().asked.hops, hops, "it says so by itself");
 }
 
+/// So does one that begins once a later turn went further, while it still ran or when nobody knew of it.
+#[tokio::test]
+async fn a_turn_an_agent_begins_goes_on_from_the_furthest_turn_before_it() {
+    for known in [true, false] {
+        let talk = Talk::new();
+        let page = talk.writes("size", "a", &With::default()).page;
+        talk.writes("price", "a", &With::default());
+        let answer = |id: &str, hops: u8| {
+            let answer = End::Answered { text: "Big.".into(), held: Levels::default(), shown: false };
+            assert!(end_after(&talk.hub, id, &answer, hops));
+        };
+        answer("size", 3);
+        let (side, first) = talk.begins(&page);
+        answer("price", 6);
+        talk.ends(&side, &first, Ok(Some("Building.")), known);
+        let (_, second) = talk.begins(&page);
+        assert!(second.asked.hops > first.asked.hops, "{} and {}", second.asked.hops, first.asked.hops);
+        let chat = chats::id(&page, &side);
+        talk.hub.team.start_turn(&chat, second.asked.hops);
+        talk.hub.team.end_turn(&chat);
+        talk.ends(&side, &second, Ok(Some("Still building.")), known);
+        let own = own_turn(&talk.hub, &page, &side).expect("a turn of the open round");
+        assert_eq!(own.asked.hops, second.asked.hops, "left running: {known}");
+    }
+}
+
 #[tokio::test]
 async fn a_computer_that_is_away_holds_no_round() {
     let talk = Talk::new();

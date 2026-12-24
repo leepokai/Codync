@@ -197,7 +197,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         task_source: crate::chat::work::Source::Bot,
         turn_carried: None,
         own_row: false,
-        reply_hops: None,
+        turn_hops: 0,
+        takes_replies: false,
         host_turn: None,
         conclusions: Vec::new(),
         prompt_call: None,
@@ -618,9 +619,13 @@ struct Actor {
     /// The running turn handles a message between this computer's own bots and threads (`Inflight::own_row`).
     #[handoff(durable)]
     own_row: bool,
-    /// During a turn that takes bot replies: the hops of their chain (see `chat::team::BotReply`).
-    #[handoff(live = "a turn that takes bot replies isn't resumed (`resumes`)")]
-    reply_hops: Option<u8>,
+    /// How far into its chain of bot work the turn starting or running is, for one in a chat of its own
+    /// (`team::limit`).
+    #[handoff(durable)]
+    turn_hops: u8,
+    /// The running turn takes what other bots replied (`chat::team::BotReply`).
+    #[handoff(derived = "not handed over: once its replies are heard, it goes on as any turn of the bot's own chat")]
+    takes_replies: bool,
     /// The running turn is one the host started, with no message of the user's (`Cmd::Prompt`, `Cmd::FollowUp`).
     #[handoff(durable)]
     host_turn: Option<HostTurn>,
@@ -1310,7 +1315,8 @@ for line in sys.stdin:
             task_source: crate::chat::work::Source::Bot,
             turn_carried: None,
             own_row: false,
-            reply_hops: None,
+            turn_hops: 0,
+            takes_replies: false,
             host_turn: None,
             conclusions: Vec::new(),
             prompt_call: None,

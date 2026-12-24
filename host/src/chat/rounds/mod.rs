@@ -90,7 +90,7 @@ struct Page {
 struct Busy {
     /// The question the turn that left it was part of answering.
     question: Option<String>,
-    /// How far into its chain that turn was.
+    /// How far into its chain that turn was, or a later one that ended while it still ran.
     hops: u8,
 }
 

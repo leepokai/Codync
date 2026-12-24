@@ -171,7 +171,9 @@ fn asked(hub: &Hub, chat: &str, speak: &Speak) -> Result<Option<Asked>> {
             asked.hold = team::Hold::message(access);
             Some(asked)
         }
-        Why::FollowUp(id) => hub.routines.begin_follow_up(hub, chat, id)?.map(Asked::follow_up),
+        Why::FollowUp(id) => {
+            hub.routines.begin_follow_up(hub, chat, id)?.map(|(prompt, hops)| Asked::follow_up(prompt, hops))
+        }
     })
 }
 

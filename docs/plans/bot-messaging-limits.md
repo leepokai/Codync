@@ -60,10 +60,11 @@ mailbox](thread-lifecycle-and-mailbox.md#routine-runs-and-other-bots-requests), 
 | Routine runs | 16 queued per routine when on (off by default); 1000 always | `limits.routineQueue`, `routines::queue_cap`, `HARD_QUEUED` | a running run doesn't count |
 
 **How hops actually count.** A chain goes on from a turn on an answer, a report or somebody else's question, which
-starts at the highest hop count of what it reads (`Requests::start_turn`), and each message from it adds one. So "hops" counts **rounds of the lead**, not
-depth. A lead that sends 10 requests in one turn uses one hop. A lead that works in steps (dispatch, read the
-replies, dispatch again) uses one hop per round. Until 2026-12 a chain stopped after **8 rounds** without the user; it now goes on and
-pauses only near the usage limit (decision 3).
+starts at the highest hop count of what it reads (`Requests::start_turn`), and each message from it adds one. A
+follow-up's turn goes on from the turn it was set in, and one the agent begins by itself from the turn before it. So
+"hops" counts **rounds of the lead**, not depth. A lead that sends 10 requests in one turn uses one hop. A lead that
+works in steps (dispatch, read the replies, dispatch again) uses one hop per round. Until 2026-12 a chain stopped after
+**8 rounds** without the user; it now goes on and pauses only near the usage limit (decision 3).
 
 ## What each limit protects against
 

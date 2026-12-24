@@ -255,8 +255,9 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             (opening::Lead::Work { prompt: work::report_prompt(&reports), question }, hops, Hold::FREE)
         }
         Cause::FollowUp(id) => {
-            let Some(prompt) = hub.routines.read_follow_up(&chats::id(&page, side), id) else { return Ok(Ready::Over) };
-            (opening::Lead::Work { prompt, question }, 0, Hold::FREE)
+            let read = hub.routines.read_follow_up(&chats::id(&page, side), id);
+            let Some((prompt, hops)) = read else { return Ok(Ready::Over) };
+            (opening::Lead::Work { prompt, question }, hops, Hold::FREE)
         }
         Cause::Background => {
             // What it was for is over already.
@@ -510,9 +511,11 @@ impl Page {
             due.question = None;
         }
         if left {
-            // It is part of the turn that left it, however many come while it runs.
-            let mine = || Busy { question: of.question.clone(), hops: turn.asked.hops };
+            // It is part of the turn that left it, however many come while it runs, and as far into its chain as any of
+            // them was.
+            let mine = || Busy { question: of.question.clone(), hops: 0 };
             let busy = self.busy.entry(side.to_owned()).or_insert_with(mine);
+            busy.hops = busy.hops.max(turn.asked.hops);
             return (Some(Running::of(Cause::Background, busy.question.clone(), busy.hops)), None);
         }
         let Some(busy) = self.busy.remove(side) else { return (None, None) };
@@ -536,6 +539,8 @@ pub fn own_turn(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
         let token = pages.turns;
         let state = pages.page(page);
         let Busy { question, hops } = state.busy.remove(side).unwrap_or_default();
+        // Also where nobody knew of anything left running.
+        let hops = hops.max(hub.team.last_hops(&chats::id(page, side)));
         let handles = Some(conversation::handled(hub, &talk, side, &round.levels));
         state.speaking.push(Speaking { token, side: side.to_owned(), question: question.clone(), handles });
         let turn = Turn { round: round.n, ..Turn::new(Cause::Background, question, token) };

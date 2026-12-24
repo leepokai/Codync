@@ -52,6 +52,27 @@ async fn a_follow_up_comes_back_to_the_side_that_set_it() {
     }
 }
 
+/// The user's limit on rounds counts on over a follow-up on a page: its turn is as far into its chain as the one it was
+/// set in, wherever the host stops.
+#[tokio::test]
+async fn a_follow_ups_turn_goes_on_in_the_chain_it_was_set_in() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    talk.asks("q", "a", "b", &With::default());
+    let (side, turn) = talk.begins(page);
+    talk.has_session(page, &side);
+    let chat = chats::id(page, &side);
+    talk.hub.team.start_turn(&chat, 5);
+    let args = json!({"minutes": 1, "note": "Check the build"});
+    talk.hub.routines.follow_up(&talk.hub, "b", &chat, &args).unwrap();
+    talk.hub.team.end_turn(&chat);
+    talk.ends(&side, &turn, Ok(Some("I'll look again in a minute.")), false);
+    talk.hub.routines.send_due_follow_ups(&talk.hub, later()).unwrap();
+    assert_eq!(talk.begins(page).1.asked.hops, 5);
+    talk.restarts();
+    assert_eq!(talk.begins(page).1.asked.hops, 5, "it was cut off");
+}
+
 /// It leaves its list once its agent has the turn it is for.
 #[tokio::test]
 async fn a_follow_up_gets_one_turn_wherever_a_host_stops() {

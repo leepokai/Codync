@@ -234,7 +234,7 @@ pub enum Failure {
 /// State of the boxes that lives only while the host runs.
 #[derive(Default)]
 pub struct Work {
-    /// Bot → the hops of the reports its running turn answers: a task added there carries them on.
+    /// Thread → how far into its chain its work is: every turn of it goes on from there, until the user writes to it.
     chain: Mutex<HashMap<String, u8>>,
     /// Bot → the tasks its running turn added: a turn the user stops takes them with it.
     added: Mutex<HashMap<String, Vec<String>>>,
@@ -259,8 +259,9 @@ pub struct Work {
 }
 
 impl Work {
-    pub fn answering(&self, bot: &str, hops: u8) {
-        self.chain.locked().insert(bot.to_owned(), hops);
+    /// `thread` works on what is `hops` into its chain, however far it was before.
+    fn answering(&self, thread: &str, hops: u8) {
+        self.chain.locked().insert(thread.to_owned(), hops);
     }
 
     /// `thread` is `hops` into its chain, or further when it already was.
@@ -268,13 +269,8 @@ impl Work {
         self.chain.locked().entry(thread.to_owned()).and_modify(|at| *at = (*at).max(hops)).or_insert(hops);
     }
 
-    /// `bot`'s report turn in a group ended (`chat::group::speak`): a task it adds from now on starts a chain.
-    pub fn answered(&self, bot: &str) {
-        self.chain.locked().remove(bot);
-    }
-
-    pub(crate) fn hops(&self, bot: &str) -> u8 {
-        self.chain.locked().get(bot).copied().unwrap_or(0)
+    pub(crate) fn hops(&self, thread: &str) -> u8 {
+        self.chain.locked().get(thread).copied().unwrap_or(0)
     }
 }
 
@@ -649,22 +645,27 @@ pub fn began(hub: &Hub, cfg: &BotConfig) {
 }
 
 /// A turn of thread `cfg` starts on `messages`: one the user or an app wrote starts a new chain. Any other goes on in
-/// the one it is in (`thread_reply::answer`, `tell::resume`); a task's first, in the one it was added in (`dispatch::begin`, or here after a host restart).
+/// the one it is in (`thread_reply::answer`, `tell::resume`); a task's first, in the one it was added in
+/// (`dispatch::begin`, or here after a host restart). One that is further into its chain takes the thread's work along.
 pub fn thread_turn_starts(hub: &Hub, cfg: &BotConfig, messages: &[String]) {
-    if !cfg.is_thread() {
+    // A side of a page, or a member of a group, has no work of its own.
+    if !cfg.is_thread() || cfg.is_group_chat() {
         return;
     }
     if messages.iter().filter_map(|id| hub.store.entry(id)).any(|e| e.data["from"] != "host") {
-        hub.work.answering(&cfg.id, 0);
-    } else if let Some(task) = task_of(&hub.store, cfg) {
+        return hub.work.answering(&cfg.id, 0);
+    }
+    if let Some(task) = task_of(&hub.store, cfg) {
         hub.work.chain.locked().entry(cfg.id.clone()).or_insert(task.hops);
+    }
+    if let Some(hops) = hub.team.chain_hops(&cfg.id).filter(|hops| *hops > 0) {
+        hub.work.carry(&cfg.id, hops);
     }
 }
 
 /// `bot`'s own turn ended: the tasks it added may start now, since stopping that turn drops them. A turn the user
 /// stopped takes the tasks it added with it.
 pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
-    hub.work.chain.locked().remove(bot);
     let added = hub.work.added.locked().remove(bot).unwrap_or_default();
     if stopped && !added.is_empty() {
         let dropped = tasks::change(hub, bot, |tasks| {

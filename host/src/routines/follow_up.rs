@@ -6,7 +6,7 @@ use super::kept::{self, Refused};
 use super::{EntryKind, Hub, Lane, LockExt, Result, Routines, Store, Value, agent_bot, bail, json, now_ms};
 use crate::agent::bot::{Cmd, NoticeStyle};
 use crate::analytics::{self, Event};
-use crate::chat::team::conversation;
+use crate::chat::team::{conversation, limit};
 use crate::chat::{group::speak, rounds};
 use crate::store::{LimitKey, Limits};
 use codync_agent::acp;
@@ -33,6 +33,10 @@ pub struct FollowUp {
     /// How many follow-ups led to this one, each set in the turn of the one before.
     #[serde(default)]
     pub chain: u32,
+    /// How far into its chain of bot work the turn that set it was (`team::limit::hops`): its own turn goes on from
+    /// there.
+    #[serde(default)]
+    pub hops: u8,
     /// The group or conversation whose chat set it, where its turn runs (`None`: the bot's own chat).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
@@ -60,6 +64,7 @@ impl FollowUp {
 /// Where a follow-up is set from, and for what ([`FollowUp`]).
 #[derive(Default)]
 struct Origin {
+    hops: u8,
     group: Option<String>,
     thread: Option<String>,
     question: Option<String>,
@@ -102,6 +107,7 @@ impl Routines {
         let chain = self.follow_up_chain(caller).map_or(0, |chain| chain + 1);
         let set = agent_bot(hub, bot).and_then(|row| {
             let from = Origin {
+                hops: limit::hops(hub, caller),
                 group: chat_of(hub, caller)?,
                 thread: (side != bot).then(|| side.to_owned()),
                 question: hub.rounds.question_of(caller),
@@ -131,7 +137,7 @@ impl Routines {
         limits: &Limits,
         (minutes, note): (i64, &str),
         chain: u32,
-        Origin { group, thread, question }: Origin,
+        Origin { hops, group, thread, question }: Origin,
     ) -> Result<FollowUp> {
         if !(1..=MAX_MINUTES).contains(&minutes) {
             bail!(Refused::Invalid(format!("minutes must be between 1 and {MAX_MINUTES} (30 days)")));
@@ -158,6 +164,7 @@ impl Routines {
             note: note.to_owned(),
             created_at: now,
             chain,
+            hops,
             group,
             thread,
             question,
@@ -262,8 +269,8 @@ impl Routines {
     }
 
     /// Follow-up `id` gets its turn in `chat`, its bot's own or the one it has in a group: it is taken off the list, and
-    /// its turn's prompt comes back. `None` when it was cancelled meanwhile.
-    pub fn begin_follow_up(&self, hub: &Hub, chat: &str, id: &str) -> Result<Option<String>> {
+    /// its turn's prompt comes back, with how far into its chain that turn is. `None` when it was cancelled meanwhile.
+    pub fn begin_follow_up(&self, hub: &Hub, chat: &str, id: &str) -> Result<Option<(String, u8)>> {
         let bot = crate::store::group_chat_member(chat).unwrap_or(chat);
         // The actor holds it no more: if it can't be taken now (the state wouldn't save), the next tick hands it
         // over again.
@@ -273,16 +280,16 @@ impl Routines {
         };
         self.resume_follow_up(chat, follow_up.chain);
         fired(hub, &follow_up);
-        Ok(Some(prompt(&follow_up, now_ms())))
+        Ok(Some((prompt(&follow_up, now_ms()), follow_up.hops)))
     }
 
-    /// The prompt of follow-up `id`, for the turn a side has in its `chat` of a conversation. It stays on the list until
-    /// that turn's agent has it ([`Self::follow_up_began`]), so one whose turn this host doesn't get to start is handed
-    /// over by the next. `None` when it was cancelled meanwhile.
-    pub fn read_follow_up(&self, chat: &str, id: &str) -> Option<String> {
+    /// The prompt of follow-up `id`, for the turn a side has in its `chat` of a conversation, and how far into its
+    /// chain that turn is. It stays on the list until that turn's agent has it ([`Self::follow_up_began`]), so one
+    /// whose turn this host doesn't get to start is handed over by the next. `None` when it was cancelled meanwhile.
+    pub fn read_follow_up(&self, chat: &str, id: &str) -> Option<(String, u8)> {
         let follow_up = self.state.locked().follow_ups.iter().find(|f| f.id == id).cloned()?;
         self.resume_follow_up(chat, follow_up.chain);
-        Some(prompt(&follow_up, now_ms()))
+        Some((prompt(&follow_up, now_ms()), follow_up.hops))
     }
 
     /// The turn that read follow-up `id` began ([`Self::read_follow_up`]): it is taken off the list, unless it was before.
@@ -317,6 +324,7 @@ impl Routines {
             note: note.to_owned(),
             created_at: 0,
             chain: 0,
+            hops: 0,
             group: group.map(str::to_owned),
             thread: None,
             question: None,
@@ -475,6 +483,7 @@ mod tests {
                     note: "Check the build".into(),
                     created_at: 0,
                     chain: 0,
+                    hops: 0,
                     group: None,
                     thread: None,
                     question: None,
@@ -641,6 +650,22 @@ mod tests {
         assert_eq!(chain(&chat), json!(0));
     }
 
+    /// The user's limit on rounds counts on over a follow-up: its turn is as far into its chain as the one that set it.
+    #[test]
+    fn a_follow_ups_turn_goes_on_in_the_chain_it_was_set_in() {
+        let (hub, _) = hub();
+        hub.store.save_bot(&crate::chat::calls::context::tests::bot("bot", "Mika", "/tmp")).expect("saved");
+        for hops in [0, 5] {
+            hub.team.start_turn("bot", hops);
+            let args = json!({"minutes": 5, "note": "Look again"});
+            let set = hub.routines.follow_up(&hub, "bot", "bot", &args).expect("set");
+            hub.team.end_turn("bot");
+            let id = set["followUp"]["id"].as_str().expect("its id");
+            let begun = hub.routines.begin_follow_up(&hub, "bot", id).expect("read").expect("its turn");
+            assert_eq!(begun.1, hops);
+        }
+    }
+
     #[test]
     fn a_follow_up_set_while_the_bots_own_tasks_are_under_way_names_them() {
         let (hub, _) = hub();
@@ -694,6 +719,7 @@ mod tests {
             note: "Check PR 12".into(),
             created_at: 0,
             chain: 0,
+            hops: 0,
             group: None,
             thread: None,
             question: None,

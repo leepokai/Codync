@@ -525,6 +525,7 @@ impl Actor {
             // own access is known (a restricted Group, BotReply or thread sets it below).
             self.turn_carried = None;
             self.own_row = false;
+            self.turn_hops = 0;
             self.hold_turn();
             // A turn that comes back to the chat waits for a rebase that is due. The user's own `/compact` is that rebase,
             // and a call's opening doesn't wait: someone is on the line.
@@ -582,7 +583,8 @@ impl Actor {
                     let hold = replies.first().map_or(crate::chat::team::Hold::FREE, crate::chat::team::BotReply::hold);
                     self.turn_carried = Some(hold);
                     self.own_row = replies.iter().any(crate::chat::team::BotReply::is_under_own_row);
-                    self.reply_hops = replies.iter().map(crate::chat::team::BotReply::hops).max();
+                    self.turn_hops = replies.iter().map(crate::chat::team::BotReply::hops).max().unwrap_or(0);
+                    self.takes_replies = true;
                     let prompt = crate::chat::team::reply_prompt(&replies, hold.access());
                     let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await;
                     let started = result.is_ok();
@@ -605,10 +607,9 @@ impl Actor {
                     };
                     self.conclusions = taken.keys;
                     self.host_turn = Some(HostTurn::Conclusions { work: taken.work });
-                    match self.start_turn(main.clone(), &[], &taken.prompt, false, done_tx).await {
-                        // A task this turn adds carries the chain on, as a report's did.
-                        Ok(()) => self.hub.work.answering(&self.cfg.id, taken.hops),
-                        Err(e) => self.start_error(e, done_tx).await,
+                    self.turn_hops = taken.hops;
+                    if let Err(e) = self.start_turn(main.clone(), &[], &taken.prompt, false, done_tx).await {
+                        self.start_error(e, done_tx).await;
                     }
                     continue;
                 }
@@ -619,10 +620,9 @@ impl Actor {
                     // The task ended or was set aside while this waited: nothing is left to look at.
                     let Some((prompt, hops)) = stuck.turn(&self.hub.store, &self.cfg.id) else { continue };
                     self.host_turn = Some(HostTurn::Watchdog);
-                    match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
-                        // A task this turn adds carries the chain on, as a report's turn does.
-                        Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
-                        Err(e) => self.start_error(e, done_tx).await,
+                    self.turn_hops = hops;
+                    if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
+                        self.start_error(e, done_tx).await;
                     }
                     continue;
                 }
@@ -642,8 +642,9 @@ impl Actor {
                         unreachable!("front is a follow-up")
                     };
                     match self.hub.routines.begin_follow_up(&self.hub, &self.cfg.id, &id) {
-                        Ok(Some(prompt)) => {
+                        Ok(Some((prompt, hops))) => {
                             self.host_turn = Some(HostTurn::FollowUp);
+                            self.turn_hops = hops;
                             if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
                                 self.start_error(e, done_tx).await;
                             }
@@ -683,20 +684,13 @@ impl Actor {
                         }
                     }
                     let (lane, prompt, kind) = (turn.lane.clone(), turn.prompt.clone(), turn.asked.kind);
-                    let carries = matches!(kind, TurnKind::Report | TurnKind::Exchange).then_some(turn.asked.hops);
                     let resumed = turn.page.as_ref().is_some_and(rounds::Turn::is_cut_off);
                     // What it brings (a reply from a stricter side) or reads there (`group::held_at`) holds the turn.
                     self.active_group = Some(*turn);
                     self.hold_turn();
                     self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" });
-                    match self.start_turn(lane, &[], &prompt, resumed, done_tx).await {
-                        // A task such a turn adds carries the chain on, as in the bot's own chat.
-                        Ok(()) => {
-                            if let Some(hops) = carries.filter(|_| self.active_group.is_some()) {
-                                self.hub.work.answering(&self.cfg.id, hops);
-                            }
-                        }
-                        Err(e) => self.start_error(e, done_tx).await,
+                    if let Err(e) = self.start_turn(lane, &[], &prompt, resumed, done_tx).await {
+                        self.start_error(e, done_tx).await;
                     }
                     continue;
                 }
@@ -775,7 +769,7 @@ impl Actor {
         self.relay.carried = None;
         self.turn = None;
         self.turn_carried = None;
-        self.reply_hops = None;
+        self.takes_replies = false;
         self.end_host_turn(false);
         memory::turns::drop_turn(&self.cfg.id);
         self.set_inflight(false);
@@ -855,7 +849,6 @@ impl Actor {
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>, left: bool) {
         let Some(turn) = self.active_group.take() else { return };
         self.hub.mark_turn_ended(&self.cfg.id);
-        self.hub.work.answered(&self.cfg.id);
         rounds::ended(&self.hub, self.side(), &turn, &result, left);
         let _ = turn.reply.send(result);
     }
@@ -873,6 +866,7 @@ impl Actor {
         }
         self.turn_carried = hold;
         self.own_row = inflight.is_some_and(|turn| turn.own_row);
+        self.turn_hops = inflight.map_or(0, |turn| turn.hops);
         let prompt = if let Some(chain) = follow_up {
             // Still the follow-up's turn: a `(pass)` stays silent and alerts no one, and a follow-up it sets
             // continues the chain it was in.
@@ -923,7 +917,8 @@ impl Actor {
                 .then(|| self.hub.routines.follow_up_chain(&self.cfg.id).unwrap_or(0));
             let held = self.hub.ceilings.held(&self.cfg.id);
             let hold = held.access().is_ceiling().then_some(held);
-            Inflight { started: now_ms(), follow_up, hold, own_row: self.own_row }
+            let hops = crate::chat::team::limit::hops(&self.hub, &self.cfg.id);
+            Inflight { started: now_ms(), follow_up, hold, own_row: self.own_row, hops }
         });
         Inflight::put(&self.cfg.id, turn)
     }

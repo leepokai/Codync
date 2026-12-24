@@ -59,10 +59,16 @@ impl Requests {
     }
 
     /// `bot`'s agent began a turn by itself, about what an earlier one left running: it may send like any other, as far
-    /// into its chain as the turn before it.
-    pub fn start_own_turn(&self, bot: &str) {
-        let hops = self.0.locked().ended.get(bot).copied().unwrap_or(0);
+    /// into its chain as the turn before it, which comes back.
+    pub fn start_own_turn(&self, bot: &str) -> u8 {
+        let hops = self.last_hops(bot);
         self.start_turn(bot, hops);
+        hops
+    }
+
+    /// How far into its chain `turn`'s last turn that ended was: what that left goes on from there.
+    pub(crate) fn last_hops(&self, turn: &str) -> u8 {
+        self.0.locked().ended.get(turn).copied().unwrap_or(0)
     }
 
     /// The handoffs `turn`'s running turn is into its chain (0: the user's own turn).

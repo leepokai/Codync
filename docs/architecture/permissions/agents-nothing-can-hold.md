@@ -31,7 +31,8 @@ letter carries the level, and the agent's computer refuses it (`remote::message`
   says to send no keys or sign-in files (`team::caution`).
 
 By default nothing ends such a talk, as between bots. The agent has no limit of its own, so the **Limit conversation
-rounds** of the bot that asks counts, once it is on (`remote::hops_to_agent`).
+rounds** of the bot that asks [counts](../../features/bot-collaboration.md#limits), once it is on
+(`remote::hops_to_agent`).
 
 ## When the chat hears of it
 

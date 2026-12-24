@@ -274,11 +274,8 @@ impl Actor {
         let opens = self.prompt_call.take().filter(|call| crate::chat::calls::is_live(&self.hub.store, call));
         self.turn_call = crate::chat::calls::of_turn(&self.hub.store, answered).or(opens);
         self.reset_turn_state();
-        // The same turn on the next agent is as far into its chain as it was: one the agent began by itself has its
-        // count nowhere else (`start_own_turn`).
-        let again = self.relay.retrying_turn().then(|| self.hub.team.chain_hops(&self.cfg.id)).flatten();
-        let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops)).or(again);
-        self.hub.team.start_turn(&self.cfg.id, hops.unwrap_or(0));
+        let hops = self.active_group.as_ref().map_or(self.turn_hops, |turn| turn.asked.hops);
+        self.hub.team.start_turn(&self.cfg.id, hops);
         work::thread_turn_starts(&self.hub, &self.cfg, entry_ids);
         if hidden {
             self.hidden_turn();
@@ -287,7 +284,7 @@ impl Actor {
         }
         // A reply turn is marked only once its prompt is out and its replies are relayed (`queue`): a restart before
         // that sends them again from their notices, and resuming as well would hand them over twice.
-        self.set_inflight(self.resumes() && self.reply_hops.is_none());
+        self.set_inflight(self.resumes() && !self.takes_replies);
         // A message the host wrote in the user's place (`from: host`) isn't the user asking.
         let typed = |id: &&String| self.hub.store.entry(id).is_some_and(|e| e.data["from"] != "host");
         let message = if from_user { entry_ids.iter().rev().find(typed).cloned() } else { None };
@@ -743,7 +740,7 @@ impl Actor {
         self.keep_background_hold();
         self.turn = None;
         self.turn_carried = None;
-        self.reply_hops = None;
+        self.takes_replies = false;
         let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");
         self.set_inflight(false);
         // Move the actor row off the finished turn before the bot reads as idle, so a crash right after keeps it idle.
@@ -1047,7 +1044,7 @@ impl Actor {
                 crate::chat::group::TurnKind::Exchange => TurnSource::Bot,
                 crate::chat::group::TurnKind::FollowUp => TurnSource::FollowUp,
             }
-        } else if self.reply_hops.is_some() {
+        } else if self.takes_replies {
             TurnSource::Bot
         } else {
             self.host_turn.map_or(TurnSource::User, HostTurn::source)

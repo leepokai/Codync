@@ -225,14 +225,14 @@ for output, value in (("result", "steps.find_{0}.outputs.structured_output"), ("
     assert f"      {output}: ${{{{ {' || '.join(chain)} }}}}\n" in workflow, output
 
 
-def step(name, until):
-    """The script of one of the workflow's steps, as bash runs it."""
-    script = workflow.split(f"      - name: {name}\n", 1)[1].split("        run: |\n", 1)[1].split(until, 1)[0]
+def step(name):
+    """The script of one of the workflow's steps, as bash runs it: up to the comment that follows the step."""
+    script = workflow.split(f"      - name: {name}\n", 1)[1].split("        run: |\n", 1)[1].split("\n      # ", 1)[0]
     return "\n".join(line[10:] for line in script.splitlines())
 
 
 # What each event reviews, on a real git history with a stand-in `gh` (the marks) and `plan.mjs` (the tier).
-diff = step("Write the diff to review", "\n      # ")
+diff = step("Write the diff to review")
 with tempfile.TemporaryDirectory() as tmp:
     tmp = pathlib.Path(tmp)
     repo, bin_dir, runner = tmp / "repo", tmp / "bin", tmp / "runner"
@@ -322,7 +322,7 @@ plan = workflow.index('git show "$BASE:tools/after-code-change/plan.mjs"')
 assert plan < workflow.index("find . -type l") < workflow.index("rm -rf .claude-review")
 # The account probe, run with a stand-in `claude`: the first usable account wins; a refused token or an exhausted plan on
 # all skips the review with a green job and says why; any other failure (an outage, no answer) with none usable is red.
-probe = step("Find a usable account", "\n      # ")
+probe = step("Find a usable account")
 # The CLI is installed by a step of its own, out of reach of the tokens (its package runs an install script).
 install = workflow.split("      - name: Install Claude Code for the probe\n", 1)[1].split("      - name: ", 1)[0]
 assert "npm install" in install and "secrets." not in install and "npm install" not in probe

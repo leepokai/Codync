@@ -366,7 +366,8 @@ const ship = async (result) => {
   let gate = null
   let stopped = null
   // The two loops of docs/guides/pr-loops.md: the inner one (reviews, CI's fast jobs) until the gate says final_due, then
-  // the outer one, the final run (pr-gate.py --final labels the pull request; the slow jobs and Claude's second review run on that head). A push
+  // the outer one, the final run (pr-gate.py --final labels the pull request; the slow jobs and Claude's second
+  // review run on that head). A push
   // from fixing what it found sends the pull request back to the inner loop (CI takes the label off on that push).
   let final = false
   let waits = 0

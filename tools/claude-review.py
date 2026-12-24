@@ -136,23 +136,24 @@ def post(findings, repo, number, head, api=gh, reviewer="", found=None, first_re
                                  "body": summary(findings, head, reviewer, found, first_review)})
 
 
-def unreviewed(repo, number, head, why, final=False, api=gh):
+def unreviewed(repo, number, head, why, final, api=gh):
     """Says on the pull request that HEAD went unreviewed, without the reviewed mark, so the next review covers it too.
     The after-code-change workflow reads this review's first words and has the local reviewer read the change."""
-    then = ("That holds no merge: the local reviewer reads the change instead (docs/guides/after-code-change/reviewers.md)." if final else
+    then = ("That holds no merge: the local reviewer reads the change instead "
+            "(docs/guides/after-code-change/reviewers.md)." if final else
             "The review before the merge covers these commits too.")
     api(f"repos/{repo}/pulls/{number}/reviews", body={
         "commit_id": head, "event": "COMMENT", "body": f"Claude did not review `{head[:8]}`: {why}. {then}",
     })
 
 
-def settled(action, due, job, reviewed):
+def settled(final, due, job, reviewed):
     """The head's FINAL status after this run, (state, description), or None when the head needs none.
     The final run always ends green: a review that failed or found no usable token holds no merge, and what it found is
     held by its threads. Before it, code nobody reviewed is pending: a push's, or an opening review's that failed."""
     if reviewed:
         return "success", "Claude reviewed this head"
-    if action == "labeled":
+    if final:
         missed = due == "now" or job != "success"
         return "success", "Claude could not review: see its comment" if missed else "Nothing new for Claude to review"
     if due or job != "success":
@@ -183,18 +184,20 @@ def unlabel(repo, number, api=gh):
 
 def main(env, api=gh):
     repo, number, head, action = env["REPO"], env["NUMBER"], env["HEAD"], env["ACTION"]
-    due, job, final = env.get("DUE", ""), env["JOB"], action == "labeled"
+    due, job, unusable = env.get("DUE", ""), env["JOB"], env.get("UNUSABLE")
+    final = action == "labeled"
     reviewed = False
     try:
-        if due == "now" and job == "success" and not env.get("UNUSABLE"):
+        if due == "now" and job == "success" and not unusable:
             result = env.get("RESULT", "")
             # Unset counts as a later review: posting fewer findings is the safe side.
             first_review = env.get("FIRST") == "true"
             findings = parse(result, first_review)
-            post(findings, repo, number, head, api, env.get("REVIEWER", ""), len(json.loads(result)["findings"]), first_review)
+            post(findings, repo, number, head, api, reviewer=env.get("REVIEWER", ""),
+                 found=len(json.loads(result)["findings"]), first_review=first_review)
             reviewed = True
         elif due == "now" or (job != "success" and action != "synchronize"):
-            why = f"no usable Claude token ({env['UNUSABLE']})" if env.get("UNUSABLE") else f"[its run]({env['RUN_URL']}) failed"
+            why = f"no usable Claude token ({unusable})" if unusable else f"[its run]({env['RUN_URL']}) failed"
             unreviewed(repo, number, head, why, final, api)
         # A new head starts back in the inner loop. The slow workflows take the label off too, but not on a pull request
         # that touches none of their paths.
@@ -202,9 +205,10 @@ def main(env, api=gh):
             again(lambda: unlabel(repo, number, api))
     finally:
         # Also when posting failed: that job is red, which holds the merge by itself and can be run again.
-        if status := settled(action, due, job, reviewed):
+        if status := settled(final, due, job, reviewed):
+            state, description = status
             again(lambda: api(f"repos/{repo}/statuses/{head}", body={
-                "state": status[0], "context": FINAL, "description": status[1], "target_url": env["RUN_URL"]}))
+                "state": state, "context": FINAL, "description": description, "target_url": env["RUN_URL"]}))
 
 
 if __name__ == "__main__":

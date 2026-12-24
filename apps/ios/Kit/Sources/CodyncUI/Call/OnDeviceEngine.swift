@@ -42,6 +42,8 @@ final class OnDeviceEngine: VoiceEngine {
     private var listener: SpeechListener?
     /// Why the call gave up.
     private var failure: SpeechFailure?
+    /// Something was sent without its last words.
+    private var lastWordsMissing = false
     private let synthesizer = AVSpeechSynthesizer()
     private var speechDone: SpeechDone?
     private var ended = false
@@ -139,7 +141,9 @@ final class OnDeviceEngine: VoiceEngine {
         stopListening()
         synthesizer.stopSpeaking(at: .immediate)
         CallAudioSession.release()
-        if language != nil || failure != nil { speech.ended(.call, by: language?.engine, failure) }
+        if language != nil || failure != nil {
+            speech.ended(.call, by: language?.engine, failure, lastWordsMissing: lastWordsMissing)
+        }
     }
 
     /// Reads a reply aloud (the bot's final message), pausing the microphone meanwhile.
@@ -199,6 +203,7 @@ final class OnDeviceEngine: VoiceEngine {
         case .level(let level): self.level = level
         // Listening goes on while the bot works: more messages fold into its next turn.
         case .said(let words): send(words)
+        case .lastWordsMissing: lastWordsMissing = true
         case .failed(let failure): fail(failure)
         }
     }

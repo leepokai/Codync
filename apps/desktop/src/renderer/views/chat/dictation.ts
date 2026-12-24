@@ -196,6 +196,8 @@ export class Dictation extends Observable {
       case 'heard':
       case 'said':
         return this.edit(() => joinDictated(this.before, e.text))
+      case 'last_words_missing':
+        return
       case 'error':
         this.byShortcut = false
         this.error = speechFailureText(e.kind, 'dictation')

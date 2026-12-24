@@ -10,6 +10,7 @@ import Foundation
 ///   {"type":"level","value":0.3}           how loud it is, 0…1
 ///   {"type":"heard","text":"Run the"}      what's being said; its last words may still change
 ///   {"type":"said","text":"Run the tests."}   all of it, after the pause or at the end
+///   {"type":"last_words_missing"}          the recognizer never gave the last words of what's being said
 ///   {"type":"error","kind":"offline"}      why nothing more comes (`SpeechFailure`)
 @MainActor
 final class Hearing {
@@ -80,6 +81,7 @@ final class Hearing {
             case .level(let level): self?.write(["type": "level", "value": Double(level)])
             case .heard(let text): self?.write(["type": "heard", "text": text])
             case .said(let text): self?.write(["type": "said", "text": text])
+            case .lastWordsMissing: self?.write(["type": "last_words_missing"])
             case .failed(let failure): self?.fail(failure)
             }
         }

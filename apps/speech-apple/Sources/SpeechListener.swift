@@ -18,6 +18,8 @@ public final class SpeechListener {
         case heard(String)
         /// The stretch is over, and this is all of it.
         case said(String)
+        /// The recognizer never gave the last words of what's being said: it goes on, or is `said`, without them.
+        case lastWordsMissing
         /// Nothing more will come.
         case failed(SpeechFailure)
     }
@@ -138,6 +140,10 @@ public final class SpeechListener {
             if failures.stopped(after: clock - startedAt) { return fail(.recognition) }
             stretch.reopen()
         }
+        if stretch.isGivenUp, said != cut {
+            log.error("the recognizer never gave the last words")
+            onEvent(.lastWordsMissing)
+        }
         cut = stretch.isCut ? said : ""
         if !stretch.isCut, !said.isEmpty { onEvent(.said(said)) }
     }
@@ -154,7 +160,7 @@ public final class SpeechListener {
                 let said = transcript.text
                 guard !said.isEmpty else { continue }
                 failures.reset()
-                words = before.joined(with: script?.written(said) ?? said)
+                words = before.continued(with: script?.written(said) ?? said)
                 if stretch.sentence == self.stretch.sentence { detector.reported(words.spokenLength) }
                 onEvent(.heard(words))
             }
@@ -190,6 +196,8 @@ private final class Stretch {
     private(set) var isOver = false
     /// It ended without a pause: the next one goes on with its words.
     private(set) var isCut = false
+    /// Its last words were waited for in vain.
+    private(set) var isGivenUp = false
     private let over = AsyncStream.makeStream(of: Never.self)
     /// When its recognizer has kept the next words for too long.
     private var deadline = ContinuousClock.now
@@ -219,6 +227,7 @@ private final class Stretch {
         for await _ in over.stream {}
         expectWords()
         while deadline > .now, !Task.isCancelled { try? await Task.sleep(until: deadline) }
+        isGivenUp = !Task.isCancelled
     }
 
     /// Fresh sound for another recognition: the one that stopped took the rest with it.

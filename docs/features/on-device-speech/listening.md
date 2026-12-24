@@ -17,9 +17,11 @@ change), `said` (all of them) and `failed`.
   (constant noise), by no new words for the pause plus a second. No sound is lost between two messages.
 - **The end** (the pill's stop, a send) closes the microphone and waits for the last words: 26 to 135 ms.
 - **Last words that don't come** (the network goes while Apple's servers hear) are given up once the recognizer has said
-  nothing for 3 s after the sound's end, and what was heard is said: at the end, and after each pause of a call.
+  nothing for 3 s after the sound's end, and what was heard is said: at the end, and after each pause of a call. It's
+  logged, and counted as `last_words_missing` on [`on_device_speech`](../../reference/analytics-events.md).
 - **A long one.** Apple's servers hear a minute in one go ([the older recognizer](mac-helper.md#the-older-recognizer)), so
-  what's said for longer goes to them in stretches of 50 to 56 s, cut at the first quiet moment. It stays one text.
+  what's said for longer goes to them in stretches of 50 to 56 s, cut at the first quiet moment. It stays one text, with
+  a space at the cut, but none in Chinese or Japanese (`continued(with:)`).
 - **A recognition that stops by itself** starts again and keeps its words. Three in a row that stop within 2 s end it
   (`recognition`).
 - **Another microphone** (AirPods) or an interruption: the engine starts again on the new one with the words kept.

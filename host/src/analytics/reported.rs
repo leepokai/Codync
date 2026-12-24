@@ -306,6 +306,9 @@ pub enum Reported {
         used_in: SpeechUse,
         #[serde(skip_serializing_if = "Option::is_none")]
         engine: Option<SpeechEngine>,
+        /// The recognizer never gave the last words of something said in it; left out when it gave them all.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        last_words_missing: bool,
         outcome: SpeechOutcome,
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<SpeechFailure>,
@@ -1632,6 +1635,10 @@ mod tests {
             ),
             (
                 json!({"event": "on_device_speech", "app": "desktop", "use": "call", "engine": "speech_transcriber", "outcome": "done"}),
+                Event::OnDeviceSpeech,
+            ),
+            (
+                json!({"event": "on_device_speech", "app": "desktop", "use": "call", "engine": "speech_recognizer", "last_words_missing": true, "outcome": "done"}),
                 Event::OnDeviceSpeech,
             ),
             (

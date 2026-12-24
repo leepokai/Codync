@@ -286,10 +286,10 @@ func context() -> (SharedStore.Context, String) {
     return (SharedStore.Context(accountID: "user_\(UUID().uuidString)", suite: suite), suite)
 }
 
-/// Polls until `condition` holds (2 s at most).
+/// Polls until `condition` holds (`limit` seconds at most).
 @MainActor
-func until(_ condition: @MainActor () async -> Bool) async -> Bool {
-    for _ in 0..<200 {
+func until(_ limit: Int = 2, _ condition: @MainActor () async -> Bool) async -> Bool {
+    for _ in 0..<limit * 100 {
         let satisfied = await condition()
         if satisfied { return true }
         try? await Task.sleep(for: .milliseconds(10))

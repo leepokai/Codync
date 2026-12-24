@@ -62,6 +62,8 @@ import Testing
     /// What's shown now, and every stretch that was said.
     var shown: String? { events.compactMap { if case .heard(let text) = $0 { text } else { nil } }.last }
     var said: [String] { events.compactMap { if case .said(let text) = $0 { text } else { nil } } }
+    /// How often it told that last words never came.
+    var missed: Int { events.count { $0 == .lastWordsMissing } }
 }
 
 /// Polls until `condition` holds, `limit` seconds at most.
@@ -99,6 +101,16 @@ import Testing
     #expect("Fix the bug".joined(with: "") == "Fix the bug")
 }
 
+/// A sentence that's cut for the recognizer goes on as the recognizer itself writes it: in Chinese and Japanese, also beside
+/// English words, without a space.
+@Test(arguments: [("Run the tests", "and the build", "Run the tests and the build"), ("테스트를 다시", "실행해 줘", "테스트를 다시 실행해 줘"),
+                  ("還有沒有什麼事情沒做完", "如果有不清楚的地方", "還有沒有什麼事情沒做完如果有不清楚的地方"),
+                  ("テストをもう一度", "実行してください", "テストをもう一度実行してください"), ("頁面也要跟著變。", "API", "頁面也要跟著變。API"),
+                  ("用Python", "寫一個Script", "用Python寫一個Script"), ("", "你好", "你好"), ("你好", "", "你好")])
+func aCutSentenceGoesOnAsItsLanguageIsWritten(before: String, after: String, whole: String) {
+    #expect(before.continued(with: after) == whole)
+}
+
 /// The pill shows a recording only once the microphone gives sound, so nothing is said to a microphone still opening.
 @MainActor @Test func listeningStartsWithTheFirstSound() async throws {
     let client = Client()
@@ -134,31 +146,32 @@ import Testing
 }
 
 /// What's too long for the recognizer (Apple's servers hear a minute in one go) is heard in more of them, cut at a quiet
-/// moment where there is one: no sound is lost, and it stays one text.
-@MainActor @Test(arguments: [(voice: 7.0, cut: 7.25), (voice: 13, cut: 12)])
-func aLongDictationIsHeardInMoreGoes(voice: TimeInterval, cut: TimeInterval) async throws {
+/// moment where there is one: no sound is lost, and it stays one text, in Chinese without a space at the cut.
+@MainActor @Test(arguments: [(voice: 7.0, cut: 7.25, words: ["Run the tests", "and the build", "Run the tests and the build"]),
+                             (voice: 13, cut: 12, words: ["請把所有的測試", "重新跑一次", "請把所有的測試重新跑一次"])])
+func aLongDictationIsHeardInMoreGoes(voice: TimeInterval, cut: TimeInterval, words: [String]) async throws {
     let client = Client(longest: 12)
     client.hear(0, 0.25)
     client.hear(0.5, voice - 0.25)
     client.hear(0, 0.25)
     let first = try await client.recognizer.recognition(1)
-    first.draft("Run the test")
+    first.draft(String(words[0].dropLast()))
     #expect(await until { first.soundEnded })
     client.hear(0.5, 1)
     #expect(client.recognizer.recognitions.count == 1)
-    first.final("Run the tests")
+    first.final(words[0])
     first.stop()
 
     let second = try await client.recognizer.recognition(2)
-    second.draft("and the build")
-    #expect(await until { client.shown == "Run the tests and the build" })
+    second.draft(words[1])
+    #expect(await until { client.shown == words[2] })
     #expect(client.said.isEmpty)
     let finishing = Task { await client.listener.finish() }
     #expect(await until { second.soundEnded })
-    second.final("and the build.")
+    second.final(words[1] + ".")
     second.stop()
     await finishing.value
-    #expect(client.said == ["Run the tests and the build."])
+    #expect(client.said == [words[2] + "."])
     #expect(first.bytes == Int(cut * Double(MicTap.bytesPerSecond)))
     #expect(first.bytes + second.bytes == Int((voice + 1.25) * Double(MicTap.bytesPerSecond)))
 }
@@ -266,7 +279,7 @@ func anotherRecognitionGoesOnAfterTheWords(error: (any Error)?) async throws {
     #expect(await until { client.shown == "幫我看一下這個頭髮" })
 }
 
-/// A recognizer that never gives its last words is cut off, with what it had.
+/// A recognizer that never gives its last words is cut off, with what it had, and the client hears so.
 @MainActor @Test func stoppingNeverWaitsForever() async throws {
     let client = Client()
     client.hear(0.5, 1)
@@ -275,6 +288,22 @@ func anotherRecognitionGoesOnAfterTheWords(error: (any Error)?) async throws {
     #expect(await until { client.shown != nil })
     await client.listener.finish()
     #expect(client.said == ["Run the tests"])
+    #expect(client.missed == 1)
+}
+
+/// Where nothing was said, no words are missing: also after a cut, whose words are whole.
+@MainActor @Test func silenceMissesNoWords() async throws {
+    let client = Client(longest: 12)
+    client.hear(0, 0.25)
+    client.hear(0.5, 11.75)
+    let first = try await client.recognizer.recognition(1)
+    first.final("Run the tests.")
+    first.stop()
+    _ = try await client.recognizer.recognition(2)
+    client.hear(0, 1)
+    await client.listener.finish()
+    #expect(client.said == ["Run the tests."])
+    #expect(client.missed == 0)
 }
 
 /// On a call too: a sentence whose last words never come (the network went) is said with what it had, and the next one is
@@ -293,6 +322,7 @@ func anotherRecognitionGoesOnAfterTheWords(error: (any Error)?) async throws {
     let second = try await client.recognizer.recognition(2)
     second.draft("And the build")
     #expect(await until { client.shown == "And the build" })
+    #expect(client.missed == 1)
 }
 
 /// Last words that come slowly are waited for, as long as something comes: Apple's servers send all the words again once the
@@ -312,6 +342,7 @@ func anotherRecognitionGoesOnAfterTheWords(error: (any Error)?) async throws {
     recognition.stop()
     await finishing.value
     #expect(client.said == ["Run the tests again, please."])
+    #expect(client.missed == 0)
 }
 
 /// A cancelled listener says nothing more: a reply is being read aloud, or another chat opened.

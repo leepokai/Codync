@@ -115,6 +115,11 @@ the recalled entry is an `unqueue`'s tombstone (`removed`) with one more field, 
 `recallStopped` (2.63.0) is a new method: the desktop and terminal call it on ↑ after a Stop only on a host at 2.63.0
 or newer (older: ↑ keeps its old meaning). The entries it takes back are a rewind's. It raises no floor.
 
+A picture's `width` and `height`, in an entry's `attachments` and on a shared file, add only: its size in pixels as shown
+(a photo's turn applied), so a chat can keep its place before it loads. A host from before them sends none, and so does a
+newer one for anything but a PNG, JPEG or WebP; the chat then learns the size once the picture is there, as before. An older app
+ignores them. They raise no floor.
+
 ### Outside agents' tools
 
 Agents that aren't Codync bots message with `send_message` (`to`: `bot:<id>` or `thread:<taskId>`, `text`), as bots do. It

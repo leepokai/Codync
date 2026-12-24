@@ -66,6 +66,7 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
     val arrivals = remember { Arrivals() }
     val follow = rememberFollowing(list, rows.firstOrNull()?.id, newest?.id, rev, working, bottom, { opened = true; onOpened() },
         sent = arrivals.sent(rows, opened), mine = newest?.mine == true)
+    WatchScrollStutter(list, { follow.touched }, working)
     // Before the rows compose, so a new one starts its pop from the first frame.
     arrivals.update(rows, follow.following, opened)
     // Find's shown match: its row a third of the way down, leaving the newest message. Keyed on the row, not its index,

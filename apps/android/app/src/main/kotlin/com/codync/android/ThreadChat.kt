@@ -184,6 +184,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val talks = task.talk && threadId != null
     // The message of the user's a rewind waits to be confirmed for; a thread they can write to offers it.
     var rewinding by remember { mutableStateOf<RewindTarget?>(null) }
+    // The message whose text is open for selecting a part of it.
+    var selecting by remember { mutableStateOf<Entry?>(null) }
     val rewind = { entry: Entry -> rewinding = RewindTarget(entry, bot.id, task.id, threadDraftKey(bot.id, task.id)) }.takeIf {
         talks && state.rewinds
     }
@@ -239,7 +241,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                     RowIn(arrivals, item.id, item.mine) {
                         when (item) {
                             is ChatItem.Separator -> TimeSeparator(item.at)
-                            is ChatItem.Message -> ThreadMessage(item, thread.told?.id, bot, state, store, connect, openSettings, openArtifact, rewind) {
+                            is ChatItem.Message -> ThreadMessage(item, thread.told?.id, bot, state, store, connect, openSettings, openArtifact, rewind, selectText = { selecting = it }) {
                                 planShown = PlanOpen(it)
                             }
                             is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
@@ -258,6 +260,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             }
     }
     StopWorkDialog(confirming, { confirming = false }) { store.stopWork(bot.id, taskId) }
+    CodyncSheet(selecting, { selecting = null }) { SelectTextSheet(it.text, onReply = null) }
     RewindDialog(rewinding, store) { rewinding = null }
     WorkQuestionDialogs(question) { question = null }
     NameDialog(naming, "Thread name", { naming = null })
@@ -302,7 +305,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
  */
 @Composable private fun ThreadMessage(item: ChatItem.Message, toldId: String?, bot: Bot, state: AppState, store: AppStore,
     connect: ConnectionRequestActions, openSettings: ((Bot) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, rewind: ((Entry) -> Unit)?,
-    openPlan: (Int) -> Unit) {
+    selectText: (Entry) -> Unit, openPlan: (Int) -> Unit) {
     val entry = item.entry
     val own = entry.botId != bot.id
     val saved = entry.savedPlan
@@ -318,9 +321,9 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         own && (entry.kind == "user" || entry.kind == "agent") -> Column(Modifier.padding(top = if (item.groupStart) Space.s12 else Space.s4)) {
             // A plan opened from the chat: the chat's last messages, folded above its topic.
             entry.planContext?.let { FoldedText("From the chat", it) }
-            PlainMessageRow(entry, bot, state, store, rewind = rewind?.takeIf { entry.isRewindable }?.let { { it(entry) } })
+            PlainMessageRow(entry, bot, state, store, selectText = { selectText(entry) }, rewind = rewind?.takeIf { entry.isRewindable }?.let { { it(entry) } })
         }
-        else -> ChatRow(entry, item.groupStart, bot, state, store, reply = null, selectText = null,
+        else -> ChatRow(entry, item.groupStart, bot, state, store, reply = null, selectText = { selectText(entry) },
             connect = connect, openSettings = openSettings, openArtifact = openArtifact)
     }
 }

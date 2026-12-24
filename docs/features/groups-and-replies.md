@@ -231,7 +231,7 @@ The host takes the part as the client sent it: what is selected in a rendered me
 substring of its Markdown source, and it comes from the user's own app. An artifact card is
 always quoted whole. A host before 2.48.1 ignores `replyPart` and would quote the whole
 message, so no client checks for it: the desktop sends the part once the host's `hello` came, and the phones, whose `minHost` (2.58.1) is past it,
-offer Select Text without a check.
+offer Reply on a selected part without a check.
 
 ## Bots quote too
 
@@ -261,8 +261,8 @@ bar on top (`text.bubble`, “text” on one line, an X to cancel; the terminal:
 placeholder reads "Reply…", and sending includes `replyTo`; leaving the chat cancels it.
 Replying to a part: on the desktop, Reply (hover footer or context menu) quotes what is
 selected inside that message, and the whole message when nothing is; on iPhone and Android the
-long-press menu has **Select Text** before Reply (messages with text that take replies), which
-opens the message's text as written in a sheet, where the selection menu gains Reply; the
+long-press menu has **Select Text** after Copy (every message with text), which opens the message's
+text as written in a sheet, code and tables included, where the selection menu gains Reply on a message that takes replies; the
 terminal has no selection inside a message, so it replies to whole messages and shows a part
 quote like any other. The quote bar and the bubble show the part, and sending adds `replyPart`. A
 user message with `data.replyTo` shows the quote at the top of its bubble; a bot's message, on

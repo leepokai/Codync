@@ -214,7 +214,10 @@ import kotlinx.coroutines.delay
     ArtifactLayer(viewing) { open ->
         state.bots.firstOrNull { it.id == open.botId }?.let { owner -> ArtifactViewer(open, owner, state, store) { viewing = null } }
     }
-    CodyncSheet(selecting, { selecting = null }) { entry -> SelectTextSheet(entry.text) { selecting = null; reply(entry, it) } }
+    CodyncSheet(selecting, { selecting = null }) { entry ->
+        val replies = entry.isReplyable && state.supportsReplyPart
+        SelectTextSheet(entry.text, if (replies) { part -> selecting = null; reply(entry, part) } else null)
+    }
     RewindDialog(rewinding, store) { rewinding = null }
     CodyncSheet(callLine, { callLine = null }) { CallConversationView(bot.id, it, state, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
@@ -388,7 +391,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                     else ChatRow(item.entry, item.groupStart, bot, state, store,
                         // An update card takes the composer's place, so there's nothing to reply with.
                         reply = if (item.entry.isReplyable && state.mismatch == null) { { reply(item.entry) } } else null,
-                        selectText = if (state.supportsReplyPart) { { selectText(item.entry) } } else null, connect = connect,
+                        selectText = { selectText(item.entry) }, connect = connect,
                         rewind = rewind?.takeIf { item.entry.isRewindable }?.let { { it(item.entry) } },
                         openSettings = openSettings, openArtifact = openArtifact, openQuote = { id ->
                             // ponytail: only among the loaded messages, like a card; page back until it is found if

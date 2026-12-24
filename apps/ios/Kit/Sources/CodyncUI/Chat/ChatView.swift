@@ -23,8 +23,8 @@ public struct ChatView: View {
     @AppStorage(RoutineRuns.storageKey) var routineRuns = true
     /// What the composer's next send quotes: a message, or the part of it the user selected.
     @State var replyingTo: ReplyQuote?
-    /// The message whose text is open for selecting a part to reply to.
-    @State var selectingText: Entry?
+    /// The text open for selecting a part of it.
+    @State var selectingText: TextSelecting?
     /// The message a rewind waits to be confirmed for.
     @State var rewinding: RewindTarget?
     /// The conversation between bots a row in this chat opened.
@@ -180,12 +180,7 @@ public struct ChatView: View {
             .imageViewer($viewingImage)
             .filePreviewer($previewing)
             .rewindDialog($rewinding)
-            .codyncSheet(item: $selectingText) { e in
-                SelectTextSheet(text: e.data.text ?? "") { part in
-                    selectingText = nil
-                    reply(to: e.replyQuote(part: part))
-                }
-            }
+            .textSelecting($selectingText)
             .codyncSheet(item: $openArtifact) { ArtifactView(target: $0) }
             .codyncSheet(item: $openCall) { CallConversationView(line: $0) }
             .codyncSheet(item: $details) { request in
@@ -305,7 +300,7 @@ public struct ChatView: View {
                 ChatRow(entry: e, groupStart: groupStart, chat: bot,
                         // An update card takes the composer's place, so there's nothing to reply with.
                         reply: e.isReplyable && model.mismatch == nil ? { reply(to: e.replyQuote) } : nil,
-                        selectText: model.supportsReplyPart ? { selectingText = e } : nil,
+                        selectText: { selectText(of: e) },
                         rewind: rewinds && e.isRewindable ? { rewinding = RewindTarget(entry: e, thread: nil) } : nil,
                         // In a group, the bot whose agent failed.
                         openSettings: { details = .settings(of: e.data.author ?? e.botId) },
@@ -322,6 +317,12 @@ public struct ChatView: View {
 
     /// A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
     private var rewinds: Bool { model.rewinds && bot?.isGroup == false }
+
+    /// Opens a message's text, whose selected part can be replied to where the message takes a reply.
+    private func selectText(of e: Entry) {
+        let replies = e.isReplyable && model.supportsReplyPart
+        selectingText = TextSelecting(text: e.data.text ?? "", reply: replies ? { reply(to: e.replyQuote(part: $0)) } : nil)
+    }
 
     private func reply(to quote: ReplyQuote) {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { replyingTo = quote }

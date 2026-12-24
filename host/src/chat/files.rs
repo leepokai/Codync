@@ -1,4 +1,5 @@
 //! Immutable snapshots explicitly published by a bot, independent of its workspace.
+use crate::chat::pixels::{self, Pixels};
 use crate::chat::uploads::MAX_FILE;
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,9 @@ pub struct SharedFile {
     /// How the apps show this file in place (`preview_of`); missing means it is only downloaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<Preview>,
+    /// A picture's `width` and `height` (`pixels`); missing from another file and from one an older host shared.
+    #[serde(flatten)]
+    pub pixels: Option<Pixels>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -150,7 +154,15 @@ pub fn snapshot(
     let final_path = path(root, &id)?;
     let partial = final_path.with_extension("partial");
     let mut owned = Snapshot {
-        meta: SharedFile { id, name: display, size: 0, sha256: String::new(), plays_in_chat: false, preview: None },
+        meta: SharedFile {
+            id,
+            name: display,
+            size: 0,
+            sha256: String::new(),
+            plays_in_chat: false,
+            preview: None,
+            pixels: None,
+        },
         path: partial.clone(),
         committed: false,
     };
@@ -170,6 +182,7 @@ pub fn snapshot(
     owned.meta.sha256 = digest;
     owned.meta.plays_in_chat = plays_in_chat(&owned.meta.name, owned.meta.size);
     owned.meta.preview = preview_of(&owned.meta.name, owned.meta.size);
+    owned.meta.pixels = pixels::of(&owned.path);
     Ok(owned)
 }
 

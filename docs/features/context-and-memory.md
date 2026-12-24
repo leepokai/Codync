@@ -290,7 +290,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   memory?": remembered twice, the two can disagree, both take up context, and edits or forgetting in Codync don't
   reach the harness's), Cancel (on the phones a tap outside the question) changes nothing, and while both stay on a line under "Codync's memory" says so
   (the terminal UI: the section's note; `memory_both_on_answered`).
-  Changing it restarts the agent, which resumes its session where it can, and moves `memoryRev`. Kept on, the
+  A change waits for the rebase, or restarts an agent that can't have one or can't resume
+  (`tools_change::setting`), and moves `memoryRev`. Kept on, the
   harness runs its memory as it sets it, and Claude Code's `MEMORY.md` shows read-only in a "Claude Code" section
   (empty until it saves something). An edit to another harness turns the switch off. Using the harness's memory
   instead of Codync's: below.
@@ -298,7 +299,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   offers a second switch, "Codync's memory"; `own_memory::settle` turns it back on whenever the harness's goes off, so
   a bot never has no memory (`chat::memory::on`). Off: the opening carries no memory or notes index, the bot gets no
   `memory` MCP server and no memory folders, the memory tools refuse, calls get no memory context and dreaming
-  doesn't run; the files stay. Changing it restarts the agent before its next turn and tells the open sessions.
+  doesn't run; the files stay. Turned off, the agent restarts before its next turn; turned on, its tools come like a connector's
+  (`tools_change::reach`). Open sessions are told.
 - **Remembering the person** (bot field `rememberPerson`, default true), the first switch in "About you" (the bot's own setting, its
   note "This bot keeps what you tell it about yourself" or the off line; the shared facts under it stay shown): "Remember
   things about you". Off, the opening tells the bot to keep only the work (`WORK_ONLY`, `chat::memory::work_only`)

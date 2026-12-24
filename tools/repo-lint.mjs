@@ -11,6 +11,7 @@ import { docsLinks, docsPages, LINE_LIMIT, LONG_PAGES, TOKEN_LIMIT } from './doc
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
+import { GUIDE as MANUAL_GUIDE, manualBehind, manualMap } from './user-docs.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
 const MAESTRO_TRANSIENT = ['Copied', "Couldn't copy image"]
@@ -19,7 +20,8 @@ const MAESTRO_MIN_WAIT_MS = 10000
 /** The commands that don't act on the phone. Maestro counts a wait's timeout from the last one that did. */
 const MAESTRO_LOOKS = ['extendedWaitUntil', 'assertVisible', 'assertNotVisible', 'takeScreenshot']
 
-/** The checks. `grep` ones list `path:line:text` matches of `pattern` in `paths`; `run` ones return findings. */
+/** The checks. `grep` ones list `path:line:text` matches of `pattern` in `paths`; `run` ones return findings. `staged`: only
+ * on a commit. `described`: a pull request's description can answer it, so only CI, which has one, fails on it. */
 export const CHECKS = [
   {
     name: 'docs-raw-prompt',
@@ -35,6 +37,17 @@ export const CHECKS = [
     name: 'docs-links',
     run: (src) => docsLinks(src),
     message: 'Point the link or mention at the page and heading that hold the text now (a moved section: `git log -S"<its heading>" -- docs`), and give a page no other leads to a row in the table of the page above it (docs/guides/writing-docs.md).',
+  },
+  {
+    name: 'manual-map',
+    run: (src) => manualMap(src),
+    message: `Keep the tables of ${MANUAL_GUIDE} whole: every page of the user manual has a row, and every page of docs/features/ stands in the *Docs* column of the manual page that tells users the same, or in the table of what the manual leaves out with the reason users needn't read about it (${MANUAL_GUIDE}#pages-and-their-sources).`,
+  },
+  {
+    name: 'manual-behind',
+    described: true,
+    run: (src) => manualBehind(src),
+    message: `These docs pages say something else now, and none of the manual pages (codync.dev/docs) that tell users about it changed. Read the whole manual page named against everything this pull request changes, not only the sentence that differs: what a user sees, does or runs into differently goes there, in the same pull request. Nothing to change there (it says so already, it is internal, a typo)? Write that on a line of its own under *Notes* in the pull request's description: \`Manual: N/A: <what changed, and why users needn't read about it>\`. Saving the description runs this check again (${MANUAL_GUIDE}#the-check).`,
   },
   {
     name: 'tracing-error-format',
@@ -506,8 +519,8 @@ const agentFileSizes = (src) =>
   })
 
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. `base` is
- * the commit the change starts from, for the checks that compare with it. */
-const source = (cwd, staged, base) => {
+ * the commit the change starts from, for the checks that compare with it, `description` its pull request's. */
+const source = (cwd, staged, base, description) => {
   const git = (args, { emptyOnNoMatch = false, env } = {}) => {
     try {
       return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20, env: env && { ...process.env, ...env } })
@@ -550,7 +563,7 @@ const source = (cwd, staged, base) => {
       if (/^R/.test(fields[i])) i += 1
       pathsAtBase.set(fields[i + 1], from)
     }
-    if (!staged) for (const file of git(['ls-files', '--others', '--exclude-standard', '-z']).split('\0')) pathsAtBase.set(file, file)
+    if (!staged) for (const file of git(['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean)) pathsAtBase.set(file, file)
     return pathsAtBase
   }
   const globs = (paths) => paths.map((path) => `:(glob)${path}`)
@@ -563,9 +576,12 @@ const source = (cwd, staged, base) => {
     list: (paths) => (staged ? changed(globs(paths)) : tree(paths)),
     /** Every file matching the glob `paths`, changed or not. */
     tree,
-    /** What the change is compared with: the path a file had at `base` before it moved, whether it differs now, its text
-     * there when it does, and any text there; `undefined` for one it lacks. */
+    /** The text of the pull request's description, in CI. */
+    description,
+    /** What the change is compared with: the files that differ (deleted ones too), the path a file had at `base` before it
+     * moved, whether it differs now, its text there when it does, and any text there; `undefined` for one it lacks. */
     base: base && {
+      paths: () => [...differing().keys()],
       pathOf: (file) => differing().get(file) ?? file,
       changed: (file) => differing().has(file),
       before: (file) => (differing().has(file) ? atBase(differing().get(file)) : undefined),
@@ -599,9 +615,9 @@ const source = (cwd, staged, base) => {
 }
 
 /** Every finding as `[check, lines]`, for the checks that apply (`only`: the one of that name). */
-export const lint = (cwd, { staged = false, base, only } = {}) => {
-  const src = source(cwd, staged, base)
-  return CHECKS.filter((check) => (staged || !check.staged) && (!only || check.name === only)).flatMap((check) => {
+export const lint = (cwd, { staged = false, base, only, description } = {}) => {
+  const src = source(cwd, staged, base, description)
+  return CHECKS.filter((check) => (staged ? !check.described : !check.staged) && (!only || check.name === only)).flatMap((check) => {
     const found = check.run ? check.run(src) : src.grep(check.pattern, check.paths)
     return found.length ? [[check, found]] : []
   })
@@ -630,15 +646,18 @@ export const changeBase = (cwd, { staged = false, env = process.env } = {}) => {
   return merged && base !== merged ? undefined : base
 }
 
+/** Whether a finding of `check` fails the run: one the pull request's description can answer is only said in advance here. */
+export const holds = (check, env = process.env) => !check.described || Boolean(env.GITHUB_ACTIONS)
+
 const main = () => {
   const staged = process.argv.includes('--staged')
   const cwd = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
-  const findings = lint(cwd, { staged, base: changeBase(cwd, { staged }) })
+  const findings = lint(cwd, { staged, base: changeBase(cwd, { staged }), description: process.env.PR_BODY })
   for (const [check, found] of findings) {
-    console.error(`${check.name}: ${check.message}`)
+    console.error(`${check.name}${holds(check) ? '' : ' (its pull request will be asked)'}: ${check.message}`)
     for (const line of found) console.error(`  ${line}`)
   }
-  if (findings.length) process.exit(1)
+  if (findings.some(([check]) => holds(check))) process.exit(1)
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main()

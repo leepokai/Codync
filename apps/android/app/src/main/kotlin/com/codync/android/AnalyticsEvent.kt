@@ -291,6 +291,13 @@ internal sealed class AnalyticsEvent(val name: String) {
     /** The message box's camera card opened, + → Camera (iOS `composerCameraOpened`). */
     data object ComposerCameraOpened : AnalyticsEvent("composer_camera_opened")
     /**
+     * The message box over an artifact opened out of its button, or folded back into it: what did that, and whether it held
+     * an unsent message then, never its words (iOS `artifactBoxToggled`).
+     */
+    data class ArtifactBoxToggled(val open: Boolean, val by: ArtifactBoxToggle, val draft: Boolean) : AnalyticsEvent("artifact_box_toggled") {
+        override val properties get() = mapOf("open" to JsonPrimitive(open), "by" to by.json, "draft" to JsonPrimitive(draft))
+    }
+    /**
      * The camera card closed: a photo attached, cancelled, or why it took none (access off, no camera, a failure's category),
      * with the lens it was on; never the photo (iOS `composerCameraClosed`).
      */
@@ -667,6 +674,8 @@ internal enum class DevServerUse(override val wire: String) : CatalogValue { Ope
 internal enum class VoiceNoteFailure(override val wire: String) : CatalogValue { Load("load"), Playback("playback") }
 
 internal enum class PasteFrom(override val wire: String) : CatalogValue { Field("field"), Menu("menu") }
+/** What opened the message box over an artifact (its button, or a draft left in it) or folded it away (the box's own button, Back, or a message sent). */
+internal enum class ArtifactBoxToggle(override val wire: String) : CatalogValue { Button("button"), Draft("draft"), Back("back"), Sent("sent") }
 internal enum class PasteFailure(override val wire: String) : CatalogValue { Unreadable("unreadable") }
 
 /** How a visit to the composer's camera card ended (`composer_camera_closed`'s `outcome`). */

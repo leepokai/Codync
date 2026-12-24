@@ -111,6 +111,43 @@ class DictationTest {
         }
     }
 
+    @Test fun `a send goes when the box is folded while it waits, and one after the fold goes in its place`() {
+        for (sendFirst in listOf(true, false)) {
+            val transcript = Pending<String>(); val mic = Mic()
+            dictating(transcript = transcript, mic = mic) { dictation, service, _ ->
+                var box = "A"; val done = mutableListOf<String>()
+                dictation.start(box, service) { box = it(box) }
+                assertTrue(until { dictation.listening })
+                mic.heard?.invoke(ByteArray(DictationText.MIN_BYTES), 0.5f)
+                assertTrue(until { dictation.level > 0 })
+                val send = { dictation.finish { done += "sent: $box" } }
+                val fold = { dictation.finishToFold { done += "folded" } }
+                for (press in if (sendFirst) listOf(send, fold) else listOf(fold, send)) press()
+                assertTrue(until { transcript.calls == 1 })
+                transcript.answer.complete("and the follow-up")
+                assertTrue(until { done.isNotEmpty() })
+                assertEquals(listOf("sent: A and the follow-up"), done)
+            }
+        }
+    }
+
+    @Test fun `folding the box waits for the transcript, which stays in it`() {
+        val transcript = Pending<String>(); val mic = Mic()
+        dictating(transcript = transcript, mic = mic) { dictation, service, _ ->
+            var box = "A"; val folded = mutableListOf<String>()
+            dictation.start(box, service) { box = it(box) }
+            assertTrue(until { dictation.listening })
+            mic.heard?.invoke(ByteArray(DictationText.MIN_BYTES), 0.5f)
+            assertTrue(until { dictation.level > 0 })
+            dictation.finishToFold { folded += box }
+            assertTrue(until { transcript.calls == 1 })
+            assertTrue(folded.isEmpty())
+            transcript.answer.complete("and the follow-up")
+            assertTrue(until { folded.isNotEmpty() })
+            assertEquals(listOf("A and the follow-up"), folded)
+        }
+    }
+
     @Test fun `a send while dictating sends nothing when transcription fails`() {
         val transcript = Pending<String>(); val mic = Mic()
         dictating(transcript = transcript, mic = mic) { dictation, service, _ ->

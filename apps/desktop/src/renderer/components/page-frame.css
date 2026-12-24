@@ -68,13 +68,12 @@
   top: -32px;
   bottom: 0;
 }
-/* In a row of its own under the content, which ends above it: a fade reaching over that would cover what the content has
-   at its end, which no scrolling could bring out. */
-.composer-dock.below {
-  position: relative;
+/* Over content that shows whole around the box: a click beside it is the content's. */
+.composer-dock.clear {
+  pointer-events: none;
 }
-.composer-dock.below > .composer-fade {
-  top: 0;
+.composer-dock.clear > * {
+  pointer-events: auto;
 }
 
 /* The list's top edge (`.scroll-edge`): one box from the window's top to 42px below the header (54px tall, as .roster's

@@ -48,6 +48,9 @@ export type ImageAction = 'zoom' | 'copy_image' | 'copy_name' | 'download'
 export type ImageFrom = 'viewer' | 'menu'
 /** Why a picture copy or download failed: its bytes weren't there, couldn't be converted, the clipboard refused them, or the transfer broke. */
 export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
+/** What opened the message box over an artifact (its button, a draft left in it, the voice input shortcut) or folded it
+ * away (the box's own button, Escape, a message sent). */
+export type ArtifactBoxToggle = 'button' | 'draft' | 'voice_key' | 'escape' | 'sent'
 /** A row of a text field's right-click menu: a spelling suggestion, Add to dictionary, or an editing command. */
 export type TextMenuAction = 'suggestion' | 'learn' | 'cut' | 'copy' | 'paste' | 'select_all'
 /** Why an SSH computer isn't connected: it doesn't answer, a computer that had codync-host no longer runs it, or it never had it. */
@@ -215,6 +218,9 @@ export type AnalyticsEvent =
   | { event: 'text_menu_used'; action: TextMenuAction; outcome: 'done' | 'failed' }
   /** Linux: the spelling dictionary's download failed (its first failure), or worked on a later try. */
   | { event: 'spelling_dictionary_download'; outcome: 'failed' | 'recovered' }
+  /** The message box over an artifact opened out of its button, or folded back into it: what did that, and whether it held
+   * an unsent message then, never its words. */
+  | { event: 'artifact_box_toggled'; open: boolean; by: ArtifactBoxToggle; draft: boolean }
   | { event: 'panel_split'; on: boolean }
   /** A plan thread's plan shown in its panel tab: the version shown. */
   | { event: 'plan_viewed'; version: number }

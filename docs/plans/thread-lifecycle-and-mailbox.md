@@ -30,7 +30,7 @@ Sources of truth this builds on (read them first; this page only says what chang
 [work: tasks and threads](../features/work.md), [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work),
 [event box](event-box.md), [idle stop and the prompt cache](idle-and-prompt-cache.md),
 [agents that outlive a host restart](../architecture/agent-shim.md), [dev servers](../features/dev-servers.md),
-[Claude Code: background work](../upstream-agents/claude-code.md#background-work),
+[Claude Code: background work](../upstream-agents/claude-code/background-work.md),
 [analytics events](../reference/analytics-events.md).
 
 ## Why

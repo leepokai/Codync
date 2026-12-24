@@ -52,6 +52,8 @@ impl Host {
     }
 }
 
+/// The bot's history once `expected_files` files are in it with their reply, and the turn is over: a host stopped after
+/// the reply shows but before the turn's end is saved resumes it, and the agent shares its files again.
 async fn ready(host: &Host, bot: &str, expected_files: usize) -> Vec<Value> {
     let waited = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
@@ -60,6 +62,7 @@ async fn ready(host: &Host, bot: &str, expected_files: usize) -> Vec<Value> {
             let files = entries.iter().filter(|e| e["data"]["files"].is_array()).count();
             if files == expected_files
                 && entries.iter().any(|e| e["data"]["text"] == "The files are ready." && e["data"]["final"] == true)
+                && common::bot(&common::snapshot(&host.base, &host.token).await, bot)["status"] == "idle"
             {
                 return entries.clone();
             }

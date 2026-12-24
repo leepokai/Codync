@@ -35,10 +35,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -213,8 +215,8 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
     leading: Boolean = false, content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val margin = with(density) { Space.s12.toPx() }
-    val bars = WindowInsets.systemBars
-    // Keep tall menus clear of the status and navigation bars so their first and last rows stay tappable.
+    val bars = WindowInsets.systemBars.union(WindowInsets.ime)
+    // Keep menus clear of the status and navigation bars and the keyboard so their first and last rows stay tappable.
     val topMargin = margin + bars.getTop(density)
     val bottomMargin = margin + bars.getBottom(density)
     val gap = with(density) { Space.s8.toPx() }

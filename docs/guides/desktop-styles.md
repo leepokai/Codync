@@ -43,7 +43,7 @@ What scrolls blurs and fades out where it meets chrome, on every page. There is 
 
 | Page | Use |
 | --- | --- |
-| The header and the message box float over the content, which scrolls under both: the chat, a conversation in the side panel, a thread, a new thread, an artifact | `<PageFrame header={…} composer={…} over={…}>` with the content as `children`. The content leaves `--composer-height` (the frame measures it) under its end. `composerBelow` gives the box a row of its own under content that can't leave that room (an artifact's own page); `over` covers the whole page (a call, an artifact) |
+| The header and the message box float over the content, which scrolls under both: the chat, a conversation in the side panel, a thread, a new thread, an artifact | `<PageFrame header={…} composer={…} over={…}>` with the content as `children`. The content leaves `--composer-height` (the frame measures it) under its end. Content that can't read that height (an artifact's own page) is told it by `onComposerHeight`; it then shows whole around the box, with no edge under it, and takes the clicks beside it. `over` covers the whole page (a call, an artifact) |
 | A list under its own header, in the window's sidebar | `<ListFrame header={…}>` around the `.roster` |
 | The content scrolls beside its header: a sheet's title, the panel's tabs, a settings page, a search field over its matches | `<ScrollPage className="…">` as the scroller; `gap` and `align` stack its children. `CardForm` and `Results` are one already |
 

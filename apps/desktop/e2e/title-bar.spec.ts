@@ -112,16 +112,21 @@ test('the title keeps off the buttons whatever a bot, its servers or a group are
 test("a dev server's name is whole while the bar has room, then cut before its bot's, all of it on hover", async () => {
   await inApp({}, async ({ page, cdp, stamp, made }) => {
     const name = `MacBook ${stamp}`
-    serve(page, made(await quietBot(page, name)), RUNS)
+    const botId = made(await quietBot(page, name))
+    serve(page, botId, RUNS)
     await setViewport(cdp, chatWindowMinWidth, 760)
     await rosterRow(page, name).click()
     const title = page.locator('.title-pill')
-    const [bot, server] = [title.getByText(name, { exact: true }), title.getByText(SERVER, { exact: true })]
+    const server = title.getByText(SERVER, { exact: true })
+    const shown = async (bot: string) => [await whole(title.getByText(bot, { exact: true })), await whole(server)]
     await expect(server).toBeVisible({ timeout: 30_000 })
-    await expect.poll(async () => [await whole(bot), await whole(server)]).toEqual([true, true])
+    await expect.poll(() => shown(name)).toEqual([true, true])
 
+    // A longer name as well as larger text: Windows' letters are narrower, and there the larger text alone still fits.
     await setPref(page, 'conversationFontSize', 18)
-    await expect.poll(async () => [await whole(bot), await whole(server)]).toEqual([true, false])
+    await api(page, 'updateBot', { id: botId, name: `Studio ${name}` })
+    await expect(title).toContainText(`Studio ${name}`)
+    await expect.poll(() => shown(`Studio ${name}`)).toEqual([true, false])
     await expect(server).toHaveAttribute('title', SERVER)
   })
 })

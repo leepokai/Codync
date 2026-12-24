@@ -97,11 +97,13 @@ break ("batch file arguments are invalid"), so no Claude bot started; past that,
 - **Versions**: `--settings` and `--mcp-config` take a path since 1.0.61 and `--system-prompt-file` came with 1.0.55.
   `--append-system-prompt-file` is in 2.0.60, older than `--exclude-dynamic-system-prompt-sections` (2.1.98), which
   every bot's session already passes, so the files raise no minimum.
-- **Where**: a new folder per start in `launch/` of Codync's data folder, readable by the user alone (`0700`, files
+- **Where**: a folder per start in `launch/` of Codync's data folder, readable by the user alone (`0700`, files
   `0600`; on Windows by the user's own folders' permissions). The [sandbox](../features/codync-sandbox.md) hides the
   data folder, so the host gives a sandboxed Claude Code a folder of its own there (`CODYNC_LAUNCH_DIR`,
   `sandbox::prepare`), the only one it can see: the shared temporary folders would show each bot's files to the others.
   The adapter doesn't pass that variable on, so a Codync that Claude Code starts keeps its files in its own data folder.
+  On macOS and Linux the folder is named after the session, so its next start has the same one (a random name only while
+  an earlier start still runs): a settings path that changed could reach the model and cost the cached prefix.
 - **How long**: until that Claude Code exited, or failed to start. The adapter holds a lock on a file in the folder
   meanwhile. What a crash left, folders over a minute old that nobody holds, goes as the host starts or at the next start
   of a Claude Code, which looks only where its own files go. A sandboxed bot's own folder goes with the bot.

@@ -180,7 +180,7 @@ impl Session {
         let env = launch::env(params);
         let bypass = bypass_allowed(&env);
         let mut args = launch::args(id, start, params, bypass);
-        let (files, named) = Files::write(&launch_files::dir(), &launch::files(params, bypass))
+        let (files, named) = Files::write(&launch_files::dir(), id, &launch::files(params, bypass))
             .map_err(|e| RpcError::kind("launch_files", format!("Claude Code didn't start: {e:#}")))?;
         args.extend(named);
         let (process, mut rx) = Process::spawn(bin, &args, files, &env, &cwd).map_err(not_started)?;

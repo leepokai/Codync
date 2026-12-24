@@ -22,6 +22,12 @@ carried. How the asker reads the answer is its own computer's rule. The two are 
 `Hold::message`), since by default both are at *Auto* and comparing levels wouldn't tell them apart. An answer nobody
 else had a part in carries none, however strict the two computers are with each other.
 
+**Why a request failed** may repeat the same words: an error can quote what an agent had read. Whoever hears why is held
+to nothing by it, so it is told only where nothing holds the words others said on the way (`End::Unfinished`). Else a bot
+or thread here, and an agent on another computer, hears that no answer comes, and the user finds the reason in the
+conversation on the computer that was asked. That letter carries no level, so a computer from before 2.65.0 takes it
+too.
+
 ## What the letters say
 
 - **A question** names where it was asked (`meta.askedIn`: a conversation or thread of the asking computer, or `here` for

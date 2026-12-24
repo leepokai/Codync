@@ -220,6 +220,36 @@ async fn a_computer_too_old_for_a_level_hears_why_no_answer_comes() {
     assert!(why.contains("Once Codync is updated on laptop, ask again"), "{why}");
 }
 
+/// Why the reviewer didn't finish goes back as it is, unless it may repeat what a third party said on the way: then the
+/// asker hears where the user finds it. Neither carries a level, so it comes whatever the asker's computer can read.
+#[tokio::test]
+async fn why_no_answer_came_is_told_elsewhere_only_where_it_repeats_no_third_partys_words() {
+    for older in [false, true] {
+        let desk = desk().await;
+        let mut laptop = Computer::start([("lead", Reach::App), ("helper", Reach::App)]).await;
+        if older {
+            laptop.node.go_as_older();
+        }
+        laptop.joins(&desk, "laptop").await;
+        let failed = |says: &str| Answer { ended: "failed".into(), ..answered("lead", "allow", says) };
+
+        // The desk's rule holds its reviewer to Auto, as by default.
+        laptop.ask("lead", "FAIL").await;
+        let why = laptop.answer().await;
+        assert!(why.says.starts_with("Couldn't finish: ") && why.says.contains("turn did not complete"), "{why:?}");
+        assert_eq!(why, failed(&why.says));
+
+        hold(&desk, "helper").await;
+        laptop.ask("lead", "DELEGATE helper@laptop hi").await;
+        let asked = laptop.asked("helper").await;
+        at_rest(&desk).await;
+        laptop.send(Letter::new(asked.to, asked.from, "FAIL_REPLY the helper's words").reply_to(asked.id)).await;
+        let sees_why = "It did not finish; partial work may have happened. The user sees why in the conversation on \
+            that computer.";
+        assert_eq!(laptop.answer().await, failed(sees_why), "older: {older}");
+    }
+}
+
 /// So does an agent its computer can't hold to a level and so refuses the answer for: here a coding agent's session whose
 /// request that computer no longer knows.
 #[tokio::test]

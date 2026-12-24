@@ -144,6 +144,13 @@ impl BotRequest {
     pub fn fail(mut self, error: &anyhow::Error) {
         self.lifetime.end(&End::Failed(&format!("{error:#}")), "failed");
     }
+
+    /// The turn or the work that was to answer it didn't finish, for `why`. `held`: what held that, as in
+    /// [`Self::complete`].
+    pub fn unfinished(mut self, why: &str, held: Hold) {
+        let why = no_reply::did_not_finish(why).to_string();
+        self.lifetime.end(&End::Unfinished { why: &why, held }, "failed");
+    }
 }
 
 /// How a request was sent, which says how its answer reads.
@@ -528,13 +535,13 @@ impl MessageLifetime {
         let properties = Map::from_iter([("how".into(), json!(how))]);
         analytics::capture(&self.hub, Event::BotRequestEnded, properties);
         let held = match end {
-            End::Replied { held, .. } => *held,
-            _ => Hold::FREE,
+            End::Replied { held, .. } | End::Unfinished { held, .. } => *held,
+            End::Passed | End::Failed(_) | End::Cancelled(_) => Hold::FREE,
         };
         let outcome = match end {
             End::Replied { text, .. } => Ok(truncate(text, MAX_MESSAGE_BYTES)),
             End::Passed => Ok(String::new()),
-            End::Failed(why) | End::Cancelled(why) => Err((*why).to_owned()),
+            End::Unfinished { why, .. } | End::Failed(why) | End::Cancelled(why) => Err((*why).to_owned()),
         };
         let passed = matches!(end, End::Passed);
         let cancelled = matches!(end, End::Cancelled(_));
@@ -557,8 +564,9 @@ impl MessageLifetime {
             }
             Back::Remote(to) if cancelled => remote::cancelled(&self.hub, to, self.hops),
             Back::Remote(to) => {
-                // This host's own words where there is no answer, which carry nothing.
-                let answered = self.entry.as_deref().filter(|_| matches!(end, End::Replied { .. }));
+                // Any other end is in this host's own words, which carry nothing.
+                let worked = matches!(end, End::Replied { .. } | End::Unfinished { .. });
+                let answered = self.entry.as_deref().filter(|_| worked);
                 let others =
                     answered.map_or(held.others, |entry| conversation::others_in_answer(&self.hub, entry, held));
                 let answer = if passed { Ok(NOTHING_TO_ADD.to_owned()) } else { outcome };
@@ -574,8 +582,9 @@ impl MessageLifetime {
 }
 
 /// `outcome` as its sender hears it under `hold` (the conversation's, [`conversation::hold`]), and what holds that turn:
-/// an answer is held to it; that none comes is the host's own word, held to nothing, since a sender whose agent has no careful mode
-/// must hear it too. Why it failed may quote the recipient's agent, so under a hold only the host's own reasons pass.
+/// an answer is held to it; that none comes is the host's own word, held to nothing, since a sender whose agent has no
+/// careful mode must hear it too. Why it failed may quote the recipient's agent and what that had read, so under a hold
+/// only the host's own reasons pass.
 fn under_row(outcome: std::result::Result<String, String>, hold: Hold) -> (std::result::Result<String, String>, Hold) {
     match outcome {
         Err(why) if hold.access().is_ceiling() && !restart::is_host_word(&why) => {

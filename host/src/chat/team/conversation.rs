@@ -8,7 +8,7 @@
 //! A side can be a thread, or an outside party (an app, a session, a cloud assistant). A thread an outside party
 //! started is itself its side of their conversation ([`with_app`]).
 
-use super::{Hold, RequestStatus, no_reply};
+use super::{Hold, RequestStatus};
 use crate::LockExt;
 use crate::access::Level;
 use crate::access::Sender;
@@ -876,6 +876,12 @@ pub(super) enum End<'a> {
     },
     /// The recipient finished with nothing to add (`(pass)` / empty turn): ended normally, no reply written.
     Passed,
+    /// Its turn, or work it handed out for the request, didn't finish. `held`: what held that, whose words `why` may
+    /// repeat.
+    Unfinished {
+        why: &'a str,
+        held: Hold,
+    },
     Failed(&'a str),
     Cancelled(&'a str),
 }
@@ -885,13 +891,13 @@ pub(super) enum End<'a> {
 pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
     let (status, detail) = match end {
         End::Replied { .. } | End::Passed => (RequestStatus::Completed, None),
-        End::Failed(why) => (RequestStatus::Failed, Some((*why).to_owned())),
+        End::Failed(why) | End::Unfinished { why, .. } => (RequestStatus::Failed, Some((*why).to_owned())),
         End::Cancelled(why) => (RequestStatus::Cancelled, Some((*why).to_owned())),
     };
     let kept = match end {
         End::Replied { text, .. } => Some(*text),
         End::Passed => Some(""),
-        End::Failed(_) | End::Cancelled(_) => None,
+        End::Unfinished { .. } | End::Failed(_) | End::Cancelled(_) => None,
     };
     if relaying
         && let Some(text) = kept
@@ -900,7 +906,7 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
         tracing::warn!(entry, error = format!("{error:#}"), "couldn't keep a reply for its sender's turn");
     }
     let held = match end {
-        End::Replied { held, .. } if relaying => Some(held_as_read(hub, entry, *held)),
+        End::Replied { held, .. } | End::Unfinished { held, .. } if relaying => Some(held_as_read(hub, entry, *held)),
         _ => None,
     };
     let Some(record) = change(hub, entry, |r| {
@@ -925,7 +931,7 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
             hub.add_entry(&lane, EntryKind::Agent, turn, &data);
         }
         End::Replied { .. } | End::Passed => {}
-        End::Failed(why) | End::Cancelled(why) => {
+        End::Unfinished { why, .. } | End::Failed(why) | End::Cancelled(why) => {
             hub.add_entry(&lane, EntryKind::Notice, turn, &json!({"text": why, "style": "error"}));
         }
     }
@@ -1032,7 +1038,7 @@ pub fn turn_ended(
         match (said, report, result) {
             (Some(text), ..) => request.complete(text, true, held),
             (None, Some(report), _) => request.complete(report, false, held),
-            (None, None, Err(error)) => request.fail(&no_reply::did_not_finish(&format!("{error:#}"))),
+            (None, None, Err(error)) => request.unfinished(&format!("{error:#}"), held),
             (None, None, Ok(_)) => request.pass(),
         }
     }
@@ -1061,7 +1067,7 @@ pub fn work_over(
         let Some(request) = hub.team.take(&open.id) else { continue };
         match outcome {
             Ok(text) => request.complete(text, false, held),
-            Err(why) => request.fail(&no_reply::did_not_finish(why)),
+            Err(why) => request.unfinished(why, held),
         }
     }
 }

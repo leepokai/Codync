@@ -11,6 +11,10 @@ const host = resolve(__dirname, '../../../host')
 const claude = join(host, 'tests/fixtures/fake_claude.py')
 const turn = join(host, 'crates/agent/src/native/fixtures/claude-2.1.337-background-heard.jsonl')
 
+/** The longest the host lets a Claude Code it stops take to end, on a busy computer: `EXIT_GRACE` and `UNWIND`
+ *  (host/crates/agent), with time to spare. Its files go as it ends. */
+const STOPPED = { timeout: 40_000 }
+
 const launch = () => join(sandbox().home, 'launch')
 const mode = (path: string) => (statSync(path).mode & 0o777).toString(8)
 
@@ -43,7 +47,7 @@ function isPrivate(start: string) {
 
 test('a Claude bot answers with long instructions of many lines, in private files that go when it ends', async () => {
   test.skip(process.platform === 'win32', 'The scripted Claude Code starts by its #! line, which Windows does not read.')
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   const { browser, page } = await attach()
   const name = `Claude files ${Date.now()}`
   const instructions = [name, ...Array.from({ length: 900 }, (_, line) => `Line ${line}: be "kind" & brief, 100%.`)].join('\n')
@@ -70,7 +74,7 @@ test('a Claude bot answers with long instructions of many lines, in private file
       const second = await answered(page, bot, 'hello again', 2)
       expect(second.length).toBeGreaterThan(first.length)
       expect(given(second.at(-1)!)).toContain(instructions)
-      await expect.poll(() => existsSync(open[0]!)).toBe(false)
+      await expect.poll(() => existsSync(open[0]!), STOPPED).toBe(false)
       const own = () => starts(join(launch(), bot.id), instructions)
       if (process.platform === 'darwin') {
         expect(own()).toHaveLength(1)
@@ -78,13 +82,13 @@ test('a Claude bot answers with long instructions of many lines, in private file
         made.push(...own())
       } else {
         // The Linux sandboxes stop the agent with its turn, and its files go with it.
-        await expect.poll(own).toEqual([])
+        await expect.poll(own, STOPPED).toEqual([])
       }
     }
 
     await api(page, 'deleteBot', { botId })
     botId = undefined
-    await expect.poll(() => made.filter((start) => existsSync(start))).toEqual([])
+    await expect.poll(() => made.filter((start) => existsSync(start)), STOPPED).toEqual([])
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

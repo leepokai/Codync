@@ -1490,6 +1490,114 @@ async fn a_turn_that_reads_held_words_in_its_conversation_is_held_as_they_are() 
     f.shutdown().await;
 }
 
+/// How a task started in a conversation ended is held there as its report is, and as what others had said to the
+/// session that handed it out: the turn that reads the host's line on it is held as strictly, and free where neither
+/// holds it.
+#[tokio::test]
+async fn a_turn_that_reads_how_a_task_ended_is_held_as_its_report_is() {
+    let ask = Some(access::Level::Ask);
+    for (level, earlier) in [(ask, None), (None, ask), (None, None)] {
+        let f = Fixture::new();
+        f.careful("b");
+        let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
+        let talk = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b")), Access::Allow).unwrap();
+        // Its agent can't start, so a's turn on the report fails and the host says how the task ended.
+        f.hub.store.save_bot(&BotConfig { command: Some("codync-no-such-agent".into()), ..bot("a") }).unwrap();
+        let report =
+            json!({"task": "t1", "title": "Ship it", "outcome": {"Ok": "found it"}, "hops": 0, "level": level});
+        let from = crate::chat::work::FromGroup { id: talk.id.clone(), name: talk.name.clone() };
+        others_said(&f, &talk.id, "a", earlier);
+        crate::chat::group::speak::report(&f.hub, "a", &from, serde_json::from_value(report).unwrap());
+        let said = || f.hub.store.messages_after(&Lane::main(&talk.id), 0, 9).unwrap();
+        f.until(|| said().iter().any(|e| e.data["text"] == "Finished: Ship it\n\nfound it")).await;
+
+        let params = json!({"botId": talk.id, "text": "@b BLOCK go on"});
+        crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "send", params).await.unwrap();
+        f.until(|| f.prompts_of("b").iter().any(|p| p.contains("found it"))).await;
+        let held = f.hub.ceilings.held(&crate::chat::group::chats::id(&talk.id, "b"));
+        assert_eq!(held.access(), level.or(earlier).map_or(Access::Allow, access::Level::ceiling));
+        std::fs::write(f.dir.join("b/release"), "").unwrap();
+        f.until(|| said().last().is_some_and(|e| e.data["author"] == "b" && e.data["final"] == true)).await;
+        f.shutdown().await;
+    }
+}
+
+/// Others than its other side said something at `level` to `bot`'s session in conversation `talk`, in an earlier turn.
+fn others_said(f: &Fixture, talk: &str, bot: &str, level: Option<access::Level>) {
+    if let Some(level) = level {
+        let key = conversation::others_key(&crate::chat::group::chats::id(talk, bot));
+        f.hub.store.kv_set(&key, level.word()).unwrap();
+    }
+}
+
+/// a hears that b couldn't finish request `receipt`: `why` where nothing held what failed, else (`level`) only that the
+/// user sees it, as the conversation shows it either way. a's agent has no mode that asks, so whatever held its turn
+/// would keep it from hearing either.
+async fn hears_why(f: &Fixture, receipt: &Value, why: &str, level: Option<access::Level>) {
+    let told = |p: &String| p.contains("b couldn't finish your send_message request");
+    f.until(|| f.idle("a") && f.prompts_of("a").iter().any(told)).await;
+    let heard = f.prompts_of("a").into_iter().find(told).unwrap();
+    assert_eq!((heard.contains(why), heard.contains(restart::WITHHELD)), (level.is_none(), level.is_some()), "{heard}");
+    let shown = &f.request(receipt).data["request"]["detail"];
+    assert!(f.ended(receipt, "failed") && shown.as_str().is_some_and(|shown| shown.contains(why)), "{shown}");
+}
+
+/// Why a request failed may repeat words that held the turn that was to answer: its sender hears it only where nothing
+/// did, also from the next host, where it was too busy to hear it before.
+#[tokio::test]
+async fn why_a_request_failed_is_told_only_where_nothing_held_the_turn_that_failed() {
+    let levels = [Some(access::Level::Ask), None];
+    for (level, restarts) in levels.into_iter().flat_map(|level| [(level, false), (level, true)]) {
+        let f = Fixture::new();
+        f.careful("b");
+        let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
+        let talk = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b")), Access::Allow).unwrap();
+        let said = json!({"text": "SECRET", "final": true, "author": "a", "level": level});
+        f.hub.add_entry(&Lane::main(&talk.id), EntryKind::Agent, 1, &said).unwrap();
+        if restarts {
+            f.send_to("a", "BLOCK user work").await;
+            f.until(|| f.prompts_of("a").len() == 1).await;
+        }
+        let receipt = f.message("FAIL").unwrap();
+        f.until(|| f.ended(&receipt, "failed")).await;
+        assert!(f.prompts_of("b")[0].contains("SECRET"), "{:?}", f.prompts_of("b"));
+        let f = if restarts {
+            assert_eq!(f.hub.store.unrelayed_replies().unwrap().len(), 1, "it waits for a's turn");
+            f.restart().await
+        } else {
+            f
+        };
+        hears_why(&f, &receipt, "turn did not complete", level).await;
+        f.shutdown().await;
+    }
+}
+
+/// The same goes for why the work b handed out to answer it failed, by the level of that work's report and of what
+/// others had said to b there in an earlier turn.
+#[tokio::test]
+async fn why_a_request_failed_is_told_only_where_nothing_held_the_work_that_failed() {
+    for (level, earlier) in [(Some(access::Level::Ask), None), (None, Some(access::Level::Auto)), (None, None)] {
+        let f = Fixture::new();
+        let receipt = f.message("BLOCK work").unwrap();
+        f.until(|| f.prompts().len() == 1).await;
+        let talk = f.hub.store.bot(&f.conversation(&receipt)).unwrap().unwrap().config;
+        let task = json!({"id": "t1", "title": "Ship it", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 0, "chat": {"group": {"id": talk.id, "name": talk.name}}});
+        f.hub.store.kv_set("work.b", &json!([task]).to_string()).unwrap();
+        std::fs::write(f.dir.join("b/release"), "").unwrap();
+        let side = crate::chat::group::chats::id(&talk.id, "b");
+        f.until(|| !f.hub.runtime(&side).turn_runs()).await;
+        assert_eq!(f.status_of(&receipt), "sent", "its work is still to answer it");
+
+        f.hub.store.kv_set("work.b", "[]").unwrap();
+        others_said(&f, &talk.id, "b", earlier);
+        let held = level.map_or(Access::Allow, access::Level::ceiling);
+        conversation::work_over(&f.hub, "b", &talk.id, &Err("SECRET broke it".to_owned()), held);
+        hears_why(&f, &receipt, "SECRET broke it", level.or(earlier)).await;
+        f.shutdown().await;
+    }
+}
+
 /// This computer's own row holds each turn of a conversation, never what that turn says: the next turn that reads it
 /// carries nothing on.
 #[tokio::test]

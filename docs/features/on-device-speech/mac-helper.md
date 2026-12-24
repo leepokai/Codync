@@ -32,9 +32,9 @@ Nothing outside the helper can tell which one hears, except by `engine` in the a
   moment, these lost the first words of 5 without that and of 1 with it; after a cut they lost words 21 times in 88 without,
   and once in 43 with it. Less helps less, and an Intel Mac that has to hear 2.5 s of quiet itself shows the first words a
   second later;
-- hears a language on the Mac itself only where macOS has it there, the others at Apple's servers, which behave otherwise.
-  macOS 15 has US English from the start, and fetched German and Japanese once they were used, but not Chinese or Dutch;
-  macOS 14 had none.
+- hears a language on the Mac itself only where macOS has it there, the others at Apple's servers, which behave otherwise
+  (`Place`). macOS 15 has US English from the start, and fetched German and Japanese once they were used, but not Chinese
+  or Dutch; macOS 14 had none.
 
 | | On the Mac | At Apple's servers |
 | --- | --- | --- |

@@ -33,6 +33,11 @@ the client.
   [every desktop text field](../design/ui-conventions.md#text-fields-right-click-menu-desktop).
 - The call, send, stop and interrupt actions share one button. Its symbol and
   colors transition without replacing the button or losing keyboard focus.
+  On the phones Call is wider than the others, so a chat's box, a group's too, keeps
+  Call's room whichever shows: the microphone and its engine menu stay where they are
+  when a reply ends, and a tap meant for them never starts a call. The boxes that never
+  call (a thread's, a new thread's, an artifact's) keep no such room, and the desktop's
+  four are one size.
 - Over an open artifact it is the same composer with a draft of its own, and it folds
   into a button: Collapse, a sent message, Escape on the desktop and Back on Android fold it
   ([the artifact viewer](../features/artifacts/viewer.md#message-button-and-box)).

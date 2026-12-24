@@ -16,8 +16,8 @@ import kotlinx.serialization.json.decodeFromJsonElement
     val sha256: String = "",
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
-    /** Its newest card in the bot's chat, what a message about the artifact replies to; null when no card was posted
-     *  (a group chat or another bot's request). */
+    /** Its newest card, in the bot's chat, a group's or its conversation with another bot: what a message about the
+     *  artifact replies to; null when it was published without one (in a workflow step, say). */
     val entryId: String? = null,
 ) {
     companion object {

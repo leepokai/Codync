@@ -694,7 +694,7 @@ mod tests {
             }
         }
 
-        /// Until 2.66.0 a chat compacted while its user was away told them "Finished.", or what its agent wrote of it.
+        /// Until 2.65.0 a chat compacted while its user was away told them "Finished.", or what its agent wrote of it.
         #[tokio::test]
         async fn only_a_compaction_the_user_asked_for_says_it_is_done() {
             let mut chat = Chat::open("quiet-compaction").await;

@@ -10,11 +10,11 @@ The card always shows the newest version, even an older card from before the bot
 
 ## Opening an artifact
 
-The artifact opens full size over the chat. Its page runs under the title bar and blurs away behind it as you scroll, like the chat; when it opens, the top of the page shows in full below the bar.
+The artifact opens full size over the chat, and its page fills the screen. It runs under the title bar and blurs away behind it as you scroll, like the chat; when it opens, the top of the page shows in full below the bar.
 
-- **Close artifact** (the X) goes back to the chat; on the desktop, so does Escape. On the desktop an artifact you leave open is still there when you switch to another bot or thread and come back, until you close it or quit the app; new messages under it stay unread until then. In a thread opened as a tab of the details panel or beside a workflow, the artifact closes when you leave the thread.
-- The title at the top renames it: click or tap it, type the new name (**Rename artifact**).
-- **Share artifact**: on the desktop, **Save as HTML** saves the file and **Open in browser** opens it in your default browser. On the iPhone, the share sheet gives you `<title>.html`.
+- **Close artifact** (the X) goes back to the chat; so does Escape on the desktop, and Back on Android (with the message box open, they fold the box first). On the desktop an artifact you leave open is still there when you switch to another bot or thread and come back, until you close it or quit the app; new messages under it stay unread until then. In a thread opened as a tab of the details panel or beside a workflow, the artifact closes when you leave the thread.
+- The title at the top renames it: click or tap it, type the new name (**Rename artifact**). On the iPhone, the title is hard to read over a dark page while the app is light, and over a light page while the app is dark.
+- **Share artifact**: on the desktop, **Save as HTML** saves the file and **Open in browser** opens it in your default browser. On iPhone and Android, the share sheet gives you `<title>.html`.
 - Links in an artifact open in your browser. Its scripts run on their own, apart from Codync, and it keeps its own saved state (a tracker's ticks stay ticked).
 - **Terminal UI:** pick the card (`v`), then `o` opens it in your browser and `f` saves `<title>.html` to Downloads.
 
@@ -22,9 +22,16 @@ An artifact can be up to 5 MB.
 
 ## Changing an artifact
 
-The box at the bottom of an open artifact, **Message about “title”**, sends the bot a message about this artifact. The bot changes the same artifact instead of making a new one; the open artifact reloads with the new version, and every card for it shows it. The box never covers the page: as your message grows, the page above it gets shorter, and buttons at its bottom stay in reach.
+The round button in the bottom right corner of an open artifact, **Message about “title”**, opens a message box over the page. What you send there goes to the bot as a message about this artifact, with your files and the model you pick, as in the chat. The bot changes the same artifact instead of making a new one; the open artifact reloads with the new version, and every card for it shows it.
+
+- **Collapse** (the arrow in the box) folds it back into the button; so does Escape on the desktop, and Back on Android. What you typed and attached stays there, and the next time you open the artifact, the box is open with it.
+- Sending folds the box too, so you see the page while the bot works on it.
+- **Desktop, on a Mac:** a double tap of the [voice input shortcut](/docs/voice#voice-input-shortcut-mac) opens the box and dictates into it. While the notch island is on, dictation goes into the island instead.
+- The box floats over the page, but nothing of the page is out of reach: its end scrolls up above the box, and buttons the page keeps at the bottom of its window move above it.
 
 You can also reply to the artifact's card in the chat; it reaches the bot the same way.
+
+An artifact without a card, such as one a bot made in a [workflow](/docs/workflows) step, opens from the bot's Library without the round button. Write to the bot in its chat instead.
 
 A bot that keeps an artifact current on its own (a tracker it refreshes during a routine, say) can update it quietly: the artifact and its card in the chat show the new version, without a new card in the chat.
 
@@ -43,7 +50,7 @@ Each bot's **Library** holds what was made or shared in its chat, newest first u
 Where to find it:
 
 - **Desktop:** click the bot's name at the top of the chat, then the **Library** tab.
-- **iPhone:** tap the bot's name at the top of the chat, then the **Library** tab.
+- **iPhone and Android:** tap the bot's name at the top of the chat, then the **Library** tab.
 - **Terminal UI:** press `L` for the bot's Library tab. `Enter` or `o` opens an artifact in your browser, `f` saves any row to Downloads, and `r` renames an artifact.
 
 The Library looks through the bot's newest 500 messages with files.

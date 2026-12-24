@@ -191,10 +191,14 @@ impl App {
         let MemoryMode::File { detail, history, .. } = &mut m.mode else { return Some(Overlay::Memory(m)) };
         let versions = detail.as_ref().and_then(|d| d["versions"].as_array()).map_or(0, Vec::len);
         if let Some(at) = history {
+            if m.scroll.rows_key(at, versions, k) {
+                return Some(Overlay::Memory(m));
+            }
             match k.code {
-                KeyCode::Esc | KeyCode::Char('q' | 'h') => *history = None,
-                KeyCode::Down | KeyCode::Char('j') => *at = (*at + 1).min(versions.saturating_sub(1)),
-                KeyCode::Up | KeyCode::Char('k') => *at = at.saturating_sub(1),
+                KeyCode::Esc | KeyCode::Char('q' | 'h') => {
+                    *history = None;
+                    m.scroll = Scroll::default();
+                }
                 KeyCode::Enter if versions > 0 => {
                     let d = detail.as_ref().expect("versions come with the fetched note");
                     let version = &d["versions"][*at];
@@ -212,7 +216,10 @@ impl App {
         let note = detail.as_ref().filter(|d| d["content"].is_string()).map(|d| NoteRef::of(d, "file"));
         match (k.code, note) {
             (KeyCode::Esc | KeyCode::Char('q'), _) => m.browse(),
-            (KeyCode::Char('h'), Some(_)) if versions > 0 => *history = Some(0),
+            (KeyCode::Char('h'), Some(_)) if versions > 0 => {
+                *history = Some(0);
+                m.scroll = Scroll::default();
+            }
             (KeyCode::Char('e' | 'R' | 'x'), Some(note)) => return self.note_action(m, k.code, note),
             _ => {
                 m.scroll.key(k);

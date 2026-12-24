@@ -125,6 +125,7 @@ impl MemorySheet {
         if !self.sections().contains(&self.section) {
             // Claude Code's memory was just turned off.
             self.section = Section::Bot;
+            self.scroll = Scroll::default();
         }
         let rows = self.rows();
         self.cursor = was
@@ -550,7 +551,7 @@ mod tests {
             busy: false,
         };
         m.show(json!({"bot": layer, "projectMemory": null}));
-        assert_eq!((m.section, m.cursor), (Section::Bot, 0));
+        assert_eq!((m.section, m.cursor, m.scroll.top), (Section::Bot, 0, None), "from its first line");
     }
 
     #[test]

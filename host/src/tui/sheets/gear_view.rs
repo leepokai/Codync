@@ -127,12 +127,14 @@ fn named(name: &str, detail: &str) -> String {
 }
 
 fn footer_keys(gear: &Gear) -> String {
+    // ↵ says why a server failed; another row has nothing to open.
+    let why = if gear.failed_server().is_some() { " · ↵ open" } else { "" };
     match &gear.mcp {
         Mcp::Loaded { checked_at, .. } if *checked_at > 0 => {
             let checked = fill(&tr("Checked {time}"), &[("time", &when(*checked_at))]);
-            format!("{checked} · ←→ login profile · r refresh · esc close")
+            format!("{checked} · ↑↓ move{why} · ←→ login profile · r refresh · esc close")
         }
-        Mcp::Unsupported => "esc close".to_owned(),
-        _ => "←→ login profile · r refresh · esc close".to_owned(),
+        Mcp::Unsupported => "↑↓ move · esc close".to_owned(),
+        _ => "↑↓ move · ←→ login profile · r refresh · esc close".to_owned(),
     }
 }

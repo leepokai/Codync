@@ -127,7 +127,7 @@ fn token_step(buf: &mut Buffer, body: Rect, y: &mut u16, command: &str) {
 fn step_keys(step: &McpStep) -> &'static str {
     match step {
         McpStep::Name(_) => "↵ create · esc back",
-        McpStep::Token(_) => "y copy · ↵ done",
+        McpStep::Token(_) => "↑↓ scroll · y copy · ↵ done",
         McpStep::NewRule(_) => "↵ add · tab next · ←→ change · esc back",
         McpStep::Revoke(_) => "x revoke · esc cancel",
         McpStep::List => "←→ change · d default · a add · x delete · s routines · n new app · r renew · esc close",

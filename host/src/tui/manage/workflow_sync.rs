@@ -66,6 +66,7 @@ impl App {
                     graph: Some(graph),
                     runs,
                     cursor: 0,
+                    scroll: Scroll::default(),
                 }));
             }
             return;

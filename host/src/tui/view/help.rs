@@ -17,7 +17,7 @@ use super::style::theme;
 const WORK_KEY: &str = "E";
 
 /// Where a key works, the key and what it does: a few words, so that all of them stand on one page of a wide window.
-const HELP: [(&str, &str, &str); 92] = [
+const HELP: [(&str, &str, &str); 93] = [
     ("Move", "k j  ↑ ↓", "Previous / next bot"),
     ("Move", "[ ]", "Previous / next bot"),
     ("Move", "1…9", "Go to bot 1–9"),
@@ -26,6 +26,8 @@ const HELP: [(&str, &str, &str); 92] = [
     ("Move", "^k", "Go to"),
     ("Move", "tab  h l", "Bots ⇄ chat"),
     ("Move", "^d ^u", "Half a page down / up"),
+    // interface-text-ok: the keys' own names, as keyboards print them
+    ("Move", "PgDn PgUp", "Scroll"),
     ("Move", "g G", "Top / bottom"),
     ("Chat", "i  ↵", "Type"),
     ("Chat", "y", "Allow once"),

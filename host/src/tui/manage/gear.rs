@@ -119,6 +119,15 @@ impl Gear {
         }
     }
 
+    /// The picked server that failed and says why: what ↵ opens.
+    pub fn failed_server(&self) -> Option<usize> {
+        let rows = self.rows();
+        let Some(GearRow::McpServer(index)) = rows.get(self.cursor.min(rows.len().saturating_sub(1))) else {
+            return None;
+        };
+        self.server(*index).is_some_and(|s| s.reason.is_some()).then_some(*index)
+    }
+
     pub fn count_of(&self, label: &str) -> usize {
         let Some(lists) = &self.lists else { return 0 };
         match label {
@@ -180,16 +189,16 @@ impl App {
 
     pub(in crate::tui) fn gear_key(&self, mut gear: Gear, k: KeyEvent) -> Option<Overlay> {
         let rows = gear.rows();
+        // Another login's list can be shorter: the last row is the picked one then, as it is drawn.
+        gear.cursor = gear.cursor.min(rows.len().saturating_sub(1));
         if gear.scroll.rows_key(&mut gear.cursor, rows.len(), k) {
             return Some(Overlay::Gear(gear));
         }
         match k.code {
             KeyCode::Esc | KeyCode::Char('q') => return None,
             KeyCode::Enter | KeyCode::Char(' ') => {
-                if let Some(GearRow::McpServer(index)) = rows.get(gear.cursor)
-                    && gear.server(*index).is_some_and(|s| s.reason.is_some())
-                {
-                    gear.opened = if gear.opened == Some(*index) { None } else { Some(*index) };
+                if let Some(index) = gear.failed_server() {
+                    gear.opened = if gear.opened == Some(index) { None } else { Some(index) };
                 }
             }
             code => {

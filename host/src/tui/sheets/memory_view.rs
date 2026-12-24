@@ -26,7 +26,9 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, memory: &MemorySheet) {
     let body = Rect::new(inner.x, inner.y + 2, inner.width, left.height.saturating_sub(2));
     match &memory.mode {
         MemoryMode::File { detail, history: None, .. } => note(buf, body, detail.as_ref(), &memory.scroll),
-        MemoryMode::File { detail, history: Some(at), .. } => history(buf, body, app, detail.as_ref(), *at),
+        MemoryMode::File { detail, history: Some(at), .. } => {
+            history(buf, body, app, detail.as_ref(), *at, &memory.scroll);
+        }
         MemoryMode::Import(import) => super::memory_import_view::draw(buf, body, import, &memory.scroll),
         MemoryMode::Browse => match memory.section {
             Section::Notes => paged(buf, body, &memory.scroll, |buf, all| notes(buf, all, memory)),
@@ -444,11 +446,11 @@ fn note(buf: &mut Buffer, body: Rect, detail: Option<&Value>, scroll: &Scroll) {
 
 /// A note's versions, newest first, the picked one marked; one holding what the note holds now can't be brought
 /// back.
-fn history(buf: &mut Buffer, body: Rect, app: &App, detail: Option<&Value>, at: usize) {
+fn history(buf: &mut Buffer, body: Rect, app: &App, detail: Option<&Value>, at: usize, scroll: &Scroll) {
     let palette = theme();
     let Some(detail) = detail else { return };
     let versions = detail["versions"].as_array().map_or(&[][..], Vec::as_slice);
-    paged(buf, body, &Scroll::default(), |buf, r| {
+    paged(buf, body, scroll, |buf, r| {
         put(buf, r.x, r.y, r.width, s(detail, "file"), palette.dim.patch(palette.panel));
         for (index, v) in versions.iter().enumerate() {
             let y = r.y + 2 + u(index * 2);
@@ -624,6 +626,42 @@ mod tests {
         for line in ["What this bot learned about", "the work", "MEMORY.md · 12 of 2000", "- Uses dev"] {
             assert!(seen.iter().any(|shown| shown == line), "{line}: {seen:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_low_window_reads_a_notes_versions_from_its_name_on() {
+        use crate::tui::app::Overlay;
+
+        let mut app = crate::tui::app::test_app();
+        let version = |id: i64| serde_json::json!({"id": id, "at": 1, "content": format!("version {id}")});
+        let detail = serde_json::json!({"file": "a.md", "content": "now", "versions": [version(1), version(2)]});
+        app.overlays.push(Overlay::Memory(MemorySheet {
+            bot: "b".into(),
+            view: Some(serde_json::json!({})),
+            section: Section::Notes,
+            main: [None, None],
+            cursor: 0,
+            scroll: Scroll::default(),
+            mode: MemoryMode::File { name: "a.md".into(), shared: false, detail: Some(detail), history: Some(0) },
+            error: None,
+            busy: false,
+        }));
+        let shown = |app: &App| {
+            let Some(Overlay::Memory(memory)) = app.overlays.last() else { panic!("the note stays open") };
+            let area = Rect::new(0, 0, 40, 12);
+            crate::tui::app::screen(area, |buf| {
+                let MemoryMode::File { detail, history: Some(at), .. } = &memory.mode else { panic!("its versions") };
+                history(buf, Rect::new(1, 0, 38, 3), app, detail.as_ref(), *at, &memory.scroll);
+            })
+            .concat()
+        };
+        let first = shown(&app);
+        assert!(first.contains("version 1") && !first.contains("a.md"), "{first}");
+        app.on_key(crossterm::event::KeyCode::Up.into());
+        assert!(shown(&app).contains("a.md"), "{}", shown(&app));
+        app.on_key(crossterm::event::KeyCode::PageDown.into());
+        app.on_key(crossterm::event::KeyCode::Down.into());
+        assert!(shown(&app).contains("version 2"), "{}", shown(&app));
     }
 
     #[test]

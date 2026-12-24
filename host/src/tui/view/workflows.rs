@@ -144,7 +144,7 @@ fn detail_page(
     let steps = Rect { y: inner.y + above, height: inner.height.saturating_sub(above + below), ..inner };
     if let Some(graph) = &detail.graph {
         let numbers = step_numbers(graph);
-        paged(buf, steps, &Scroll::default(), |buf, r| {
+        paged(buf, steps, &detail.scroll, |buf, r| {
             let (mut y, mut on) = (r.y, r.y..r.y);
             for (i, row) in rows.iter().enumerate() {
                 let Some(node) = graph.nodes.iter().find(|n| n.id == row.id) else { continue };
@@ -217,6 +217,9 @@ fn edit_page(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet, edi
         ),
         EditMode::ReadOnly => ("Update Codync on this computer to edit this workflow.", "j/k step · esc back"),
     };
+    // What is typed goes into the field: only these keys leave it.
+    let keys =
+        if mode != EditMode::ReadOnly && edit.text_field() { "↑↓ step · tab next · esc back" } else { keys };
     let inner = foot(buf, inner, sheet, None, keys);
     let rows = step_rows(&edit.graph);
     let fields = field_rows(app, edit);
@@ -592,6 +595,34 @@ mod tests {
         }
         let last = shown(&app);
         assert!(last.contains("Task 6.") && last.contains("From step 5"), "{last}");
+    }
+
+    #[tokio::test]
+    async fn a_low_window_reads_a_step_to_its_end() {
+        let task = "Read every note of the week and write what changed in a few lines";
+        let graph = serde_json::from_value(json!({
+            "nodes": [
+                {"id": "a", "kind": "trigger", "at": {"x": 0, "y": 0}, "fields": {"trigger": "manual"}},
+                {"id": "b", "kind": "agent", "at": {"x": 0, "y": 100}, "fields": {"task": "Look."}},
+                {"id": "c", "kind": "agent", "at": {"x": 0, "y": 200}, "fields": {"task": task}},
+            ],
+            "edges": [
+                {"id": "e", "from": "a", "to": "b", "type": "text"},
+                {"id": "f", "from": "b", "to": "c", "type": "text"},
+            ],
+            "strokes": [],
+        }))
+        .expect("a graph");
+        let pending = WorkflowDetail::pending("w".into());
+        let mut app = on(WorkflowPage::Detail(Box::new(WorkflowDetail { graph: Some(graph), ..pending })));
+        for _ in 0..2 {
+            shown(&app);
+            app.on_key(KeyCode::Down.into());
+        }
+        let first = shown(&app);
+        assert!(first.contains("Read every note") && !first.contains("From step 1"), "{first}");
+        app.on_key(KeyCode::PageDown.into());
+        assert!(shown(&app).contains("From step 1"), "{}", shown(&app));
     }
 
     #[test]

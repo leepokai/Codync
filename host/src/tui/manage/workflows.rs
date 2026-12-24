@@ -24,11 +24,12 @@ pub struct WorkflowDetail {
     pub graph: Option<Graph>,
     pub runs: Vec<Value>,
     pub cursor: usize,
+    pub scroll: Scroll,
 }
 
 impl WorkflowDetail {
     pub(in crate::tui) fn pending(id: String) -> Self {
-        Self { id, body: None, graph: None, runs: Vec::new(), cursor: 0 }
+        Self { id, body: None, graph: None, runs: Vec::new(), cursor: 0, scroll: Scroll::default() }
     }
 }
 
@@ -292,18 +293,13 @@ impl App {
 
     fn workflow_detail_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
         let Some(snapshot) = detail_snapshot(&sheet) else { return Some(Overlay::Workflows(Box::new(sheet))) };
+        if let WorkflowPage::Detail(d) = &mut sheet.page
+            && d.scroll.rows_key(&mut d.cursor, snapshot.steps, k)
+        {
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
         match k.code {
             KeyCode::Esc | KeyCode::Char('q') => sheet.page = WorkflowPage::List,
-            KeyCode::Char('j') | KeyCode::Down => {
-                if let WorkflowPage::Detail(d) = &mut sheet.page {
-                    d.cursor = (d.cursor + 1).min(snapshot.steps.saturating_sub(1));
-                }
-            }
-            KeyCode::Char('k') | KeyCode::Up => {
-                if let WorkflowPage::Detail(d) = &mut sheet.page {
-                    d.cursor = d.cursor.saturating_sub(1);
-                }
-            }
             KeyCode::Char('e') => {
                 let edit = edit_from_detail(&sheet);
                 if let Some(edit) = edit {

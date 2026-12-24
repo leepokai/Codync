@@ -214,6 +214,8 @@ pub(in crate::tui) fn paged(
         }
         height *= 4;
     };
+    // The longest page drawn ends there.
+    let end = end.min(r.y + height);
     // The first of the keys' rows shows, also where all of them don't fit.
     scroll.start.set(usize::from(on.end.saturating_sub(r.bottom()).min(on.start.saturating_sub(r.y))));
     scroll.max.set(usize::from((end - r.y).saturating_sub(r.height)));
@@ -340,6 +342,19 @@ mod tests {
 
     use super::super::super::app::screen;
     use super::*;
+
+    #[test]
+    fn a_page_longer_than_any_drawn_ends_where_its_drawing_does() {
+        let (area, mut scroll) = (Rect::new(0, 0, 20, 4), Scroll::default());
+        let read = |scroll: &Scroll| {
+            screen(area, |buf| {
+                paged(buf, area, scroll, |_, r| (r.y..r.y, r.y + 20_000));
+            })
+        };
+        read(&scroll);
+        scroll.top = Some(usize::MAX);
+        assert_eq!(read(&scroll).len(), 4);
+    }
 
     #[test]
     fn a_page_opens_at_its_picked_row_and_is_read_to_both_ends() {

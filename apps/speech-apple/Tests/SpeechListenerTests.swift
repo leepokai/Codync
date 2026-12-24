@@ -297,6 +297,7 @@ func anotherRecognitionGoesOnAfterTheWords(error: (any Error)?) async throws {
     client.hear(0, 0.25)
     client.hear(0.5, 11.75)
     let first = try await client.recognizer.recognition(1)
+    #expect(await until { first.soundEnded })
     first.final("Run the tests.")
     first.stop()
     _ = try await client.recognizer.recognition(2)
@@ -342,6 +343,33 @@ func anotherRecognitionGoesOnAfterTheWords(error: (any Error)?) async throws {
     recognition.stop()
     await finishing.value
     #expect(client.said == ["Run the tests again, please."])
+    #expect(client.missed == 0)
+}
+
+/// A sentence said while the last words of the one before came slowly has as long for its own.
+@MainActor @Test func aSentenceThatWaitedItsTurnIsHeard() async throws {
+    let client = Client(pause: 1)
+    client.hear(0, 0.25)
+    client.hear(0.5, 0.75)
+    let first = try await client.recognizer.recognition(1)
+    first.draft("Run")
+    #expect(await until { client.shown == "Run" })
+    client.hear(0, 1)
+    client.hear(0.5, 1)
+    let finishing = Task { await client.listener.finish() }
+    #expect(await until { first.soundEnded })
+    for draft in ["Run the", "Run the tests"] {
+        try await Task.sleep(for: .seconds(1.6))
+        first.draft(draft)
+    }
+    first.final("Run the tests.")
+    first.stop()
+    let second = try await client.recognizer.recognition(2)
+    try await Task.sleep(for: .seconds(0.2))
+    second.final("And the build.")
+    second.stop()
+    await finishing.value
+    #expect(client.said == ["Run the tests.", "And the build."])
     #expect(client.missed == 0)
 }
 

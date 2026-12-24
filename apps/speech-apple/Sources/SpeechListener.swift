@@ -196,11 +196,11 @@ private final class Stretch {
     private(set) var isOver = false
     /// It ended without a pause: the next one goes on with its words.
     private(set) var isCut = false
-    /// Its last words were waited for in vain.
-    private(set) var isGivenUp = false
     private let over = AsyncStream.makeStream(of: Never.self)
     /// When its recognizer has kept the next words for too long.
     private var deadline = ContinuousClock.now
+    /// Its last words were waited for in vain.
+    var isGivenUp: Bool { deadline <= .now }
 
     init(sentence: Int = 0) {
         self.sentence = sentence
@@ -216,18 +216,18 @@ private final class Stretch {
         isOver = true
         isCut = cut
         audio.finish()
+        expectWords()
         over.continuation.finish()
     }
 
-    /// Its recognizer is at work: more words may come.
+    /// Its recognizer is at work (it starts, gave some words, or has all of the sound now): more words may come.
     func expectWords() { deadline = .now + Self.patience }
 
     /// Returns once all of its sound is in and the words after it have been missing for too long.
     func missesWords() async {
-        for await _ in over.stream {}
         expectWords()
-        while deadline > .now, !Task.isCancelled { try? await Task.sleep(until: deadline) }
-        isGivenUp = !Task.isCancelled
+        for await _ in over.stream {}
+        while !isGivenUp, !Task.isCancelled { try? await Task.sleep(until: deadline) }
     }
 
     /// Fresh sound for another recognition: the one that stopped took the rest with it.

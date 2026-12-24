@@ -212,9 +212,13 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     // Transcript.
     let body = Rect::new(r.x, top + 1, r.width, strip_top.saturating_sub(top + 1));
     app.chat_height = usize::from(body.height);
-    let built = build_chat(app, &b, usize::from(body.width.saturating_sub(1)));
-    let total = built.lines.len();
+    let mut built = build_chat(app, &b, usize::from(body.width.saturating_sub(1)));
     let h = usize::from(body.height);
+    // Only where the reader can scroll: they load at once in a shorter chat, which would move as the line left.
+    if built.lines.len() > h && !app.history_complete(&b.id) {
+        built.say_older_load();
+    }
+    let total = built.lines.len();
     let max = total.saturating_sub(h);
     // Keep the picked message on screen; one taller than the chat comes on it from its start, then scrolls freely.
     let picked = app.pick.as_ref().and_then(|p| built.messages.iter().find(|m| &m.0 == p)).map(|m| (m.1, m.2));
@@ -457,6 +461,43 @@ pub(super) fn file_names(files: &[std::path::PathBuf], uploaded: &[serde_json::V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_short_chat_stands_still_when_there_is_nothing_older() {
+        use crate::tui::app::{After, Msg, test_app};
+        use ratatui::{Terminal, backend::TestBackend};
+        use serde_json::json;
+        let open = |seqs: std::ops::Range<i64>| {
+            let mut app = test_app();
+            app.on_msg(Msg::Event(json!({"type":"bot","bot":{"id":"a","name":"Ada"}})));
+            for seq in seqs {
+                app.on_msg(Msg::Event(
+                    json!({"type":"entry", "entry":{"id": format!("e{seq}"), "botId":"a", "seq":seq,
+                    "kind":"user", "turn":seq, "data":{"text": format!("Message {seq}.")}}}),
+                ));
+            }
+            app.selected = Some("a".into());
+            app.chat_page = true;
+            app
+        };
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("terminal");
+        let mut row_of = |app: &mut App, text: &str| {
+            terminal.draw(|frame| crate::tui::view::draw(frame, app)).expect("draw the chat");
+            let buffer = terminal.backend().buffer();
+            (0..30).find(|y| (0..100).map(|x| buffer[(x, *y)].symbol()).collect::<String>().contains(text))
+        };
+        let mut app = open(7..8);
+        let before = row_of(&mut app, "Message 7.");
+        assert!(before.is_some() && app.chat_top, "at its top, where it asks for older ones");
+        app.on_msg(Msg::Reply(After::History("a".into()), Ok(json!({"entries": []}))));
+        assert_eq!(row_of(&mut app, "Message 7."), before);
+
+        // One the reader can scroll says that they load.
+        let mut app = open(7..60);
+        assert_eq!(row_of(&mut app, "Loading earlier messages"), None, "at its end");
+        app.chat_scroll = usize::MAX;
+        assert!(row_of(&mut app, "Loading earlier messages").is_some());
+    }
 
     #[tokio::test]
     async fn find_counts_only_what_messages_say() {

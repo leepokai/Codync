@@ -4,7 +4,7 @@
 
 use super::ask::{self, End, Heard};
 use super::turn;
-use super::{Left, Pages, opened_by};
+use super::{Pages, opened_by};
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
 use crate::chat::group::{self, chats};
@@ -185,8 +185,8 @@ pub fn stop(hub: &Hub, page: &str) {
     for question in ended.iter().filter(|q| !q.waits()) {
         ask::over(hub, question);
     }
-    // One the last host left runs already: what it was for is settled as it ends (`turn::ended`).
-    for due in due.iter().filter(|due| !matches!(due.left, Some(Left::Running(..)))) {
+    // Also of one the last host left running: its turn finds nothing left to tell as it ends.
+    for due in due {
         turn::let_go(hub, page, &due.side, &due.why, due.question.as_deref(), false);
     }
     for side in &talk.members {

@@ -1,76 +1,157 @@
 //! The usage sheet.
 
+use std::borrow::Cow;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::text::{Line, Span};
 use serde_json::Value;
 
 use super::super::app::App;
-use super::super::l10n::tr;
-use super::super::md::truncate;
-use super::buffer::{centered, frame_box, put, rput, u};
+use super::super::l10n::{fill, reset_line, tr};
+use super::super::manage::Scroll;
+use super::super::md::{self, truncate, width as w};
+use super::buffer::{centered, frame_box, put_line, scroll_lines, u, window};
 use super::filled;
+use super::foot::{keys_foot, keys_height};
 use super::style::theme;
 use super::time::{DAYS, MONTHS, clock, local, month_day, now_ms};
 
-/// One line of the sheet's list.
-enum Line<'a> {
-    Provider(&'a str),
-    /// A login of an agent that has several, by what it's called: the default login may have no name.
-    Login(Option<&'a str>),
-    Window(&'a Value),
-    /// A quiet line under a login: **No reading yet**, or **Out of date** when its last check failed.
-    Note(&'static str),
-    Gap,
+/// The cells of a window's bar.
+const BAR: usize = 16;
+
+/// The cells a window's label, its reading and its reset take, the widest of each.
+struct Columns {
+    label: usize,
+    reading: usize,
+    reset: usize,
 }
 
-/// Each provider's name, its windows and a gap. One with login profiles lists each login's windows under its name,
-/// the default login first.
-fn lines(providers: &[Value]) -> Vec<Line<'_>> {
+impl Columns {
+    fn of(providers: &[Value]) -> Self {
+        let all: Vec<&Value> = providers.iter().flat_map(logins).flat_map(windows).collect();
+        let widest = |text: fn(&Value) -> String| all.iter().map(|win| w(&text(win))).max().unwrap_or_default();
+        Self { label: widest(label).max(18), reading: widest(reading), reset: widest(reset) }
+    }
+
+    /// All of a window on one line, its bar before its reading.
+    fn one_line(&self) -> usize {
+        2 + self.label + 1 + BAR + 1 + self.reading + 2 + self.reset
+    }
+}
+
+fn label(win: &Value) -> String {
+    truncate(win["label"].as_str().unwrap_or_default(), 30)
+}
+
+fn percent(win: &Value) -> f64 {
+    win["percent"].as_f64().unwrap_or(0.0).clamp(0.0, 100.0)
+}
+
+/// Said as used: a bare percent reads as what's left.
+fn reading(win: &Value) -> String {
+    fill(&tr("{percent}% used"), &[("percent", &format!("{:.0}", percent(win)))])
+}
+
+fn reset(win: &Value) -> String {
+    let at = win["resetsAt"].as_i64().map(|ms| format!("resets {}", when_future(ms)));
+    // "Sep 26 at 11:59am (Asia/Taipei)": the zone is this computer's own.
+    let said = || win["resetsText"].as_str().map(|s| truncate(s.split(" (").next().unwrap_or(s), 24));
+    reset_line(&at.or_else(said).unwrap_or_default())
+}
+
+/// The sheet's lines in `width` cells: each provider's name, its windows and a gap. One with login profiles lists each
+/// login's windows under its name, the default login first (it may have no name).
+fn lines(providers: &[Value], columns: &Columns, width: usize) -> Vec<Line<'static>> {
+    let t = theme();
     let mut lines = Vec::new();
     for p in providers {
-        lines.push(Line::Provider(p["name"].as_str().unwrap_or_default()));
+        lines.push(Line::from(Span::styled(p["name"].as_str().unwrap_or_default().to_owned(), t.bold)));
         match p["loginProfiles"].as_array().filter(|profiles| !profiles.is_empty()) {
-            None => login(&mut lines, p),
+            None => login(&mut lines, p, columns, width),
             Some(profiles) => {
                 let named = profiles.iter().map(|l| (l["name"].as_str(), l));
                 for (name, l) in std::iter::once((p["defaultLoginProfile"].as_str(), p)).chain(named) {
-                    lines.push(Line::Login(name));
-                    login(&mut lines, l);
+                    let name = name.map_or_else(|| tr("Default login profile"), Cow::Borrowed);
+                    lines.push(Line::from(Span::styled(format!(" {name}"), t.secondary)));
+                    login(&mut lines, l, columns, width);
                     if windows(l).is_empty() {
-                        lines.push(Line::Note("No reading yet"));
+                        lines.push(note("No reading yet"));
                     }
                 }
             }
         }
-        lines.push(Line::Gap);
+        lines.push(Line::default());
     }
     lines
 }
 
 /// A login's windows, marked **Out of date** when its last check failed (`failedAt`).
-fn login<'a>(lines: &mut Vec<Line<'a>>, login: &'a Value) {
+fn login(lines: &mut Vec<Line<'static>>, login: &Value, columns: &Columns, width: usize) {
     let windows = windows(login);
-    lines.extend(windows.iter().map(Line::Window));
+    lines.extend(windows.iter().flat_map(|win| window_lines(win, columns, width)));
     if !windows.is_empty() && login["failedAt"].is_i64() {
-        lines.push(Line::Note("Out of date"));
+        lines.push(note("Out of date"));
     }
+}
+
+/// A quiet line under a login.
+fn note(text: &str) -> Line<'static> {
+    Line::from(Span::styled(format!("  {}", tr(text)), theme().dim))
+}
+
+/// One limit: its label, a bar with the percent and when it resets, or what its agent says instead. Without room for
+/// all of it on one line, the bar goes and the reset has a line of its own.
+fn window_lines(win: &Value, columns: &Columns, width: usize) -> Vec<Line<'static>> {
+    let t = theme();
+    let label = label(win);
+    let padded =
+        Span::styled(format!("  {label}{} ", " ".repeat(columns.label - w(&label).min(columns.label))), t.secondary);
+    if let Some(text) = win["text"].as_str().filter(|text| !text.is_empty()) {
+        let said = [Span::styled(text.to_owned(), t.text)];
+        // Beside its label, or under it where that leaves it too little.
+        if columns.label + 3 + 20 <= width {
+            let under = Span::raw(" ".repeat(columns.label + 3));
+            return md::wrap(&said, width, &[padded], &[under]);
+        }
+        let under = md::wrap(&said, width, &[Span::raw("    ")], &[Span::raw("    ")]);
+        return std::iter::once(Line::from(padded)).chain(under).collect();
+    }
+    let (reading, reset, pct) = (reading(win), reset(win), percent(win));
+    let gap = |used: usize| Span::raw(" ".repeat(width.saturating_sub(used)));
+    if columns.one_line() <= width {
+        let on = filled(pct, 16).min(BAR);
+        let used = 2 + columns.label + 1 + BAR + 1 + w(&reading) + w(&reset);
+        return vec![Line::from(vec![
+            padded,
+            Span::styled("▰".repeat(on), if pct >= 80.0 { t.amber } else { t.text }),
+            Span::styled("▱".repeat(BAR - on), t.line),
+            Span::styled(format!(" {reading}"), t.text),
+            gap(used),
+            Span::styled(reset, t.dim),
+        ])];
+    }
+    let label = truncate(&label, width.saturating_sub(w(&reading) + 3));
+    let used = 2 + w(&label) + w(&reading);
+    let shown = if pct >= 80.0 { t.amber } else { t.text };
+    let first = vec![Span::styled(format!("  {label}"), t.secondary), gap(used), Span::styled(reading, shown)];
+    let resets = Span::styled(reset, t.dim);
+    let under = md::wrap(&[resets], width, &[Span::raw("    ")], &[Span::raw("    ")]);
+    std::iter::once(Line::from(first)).chain(under.into_iter().filter(|l| !l.to_string().trim().is_empty())).collect()
 }
 
 fn windows(of: &Value) -> &[Value] {
     of["windows"].as_array().map_or(&[], Vec::as_slice)
 }
 
-/// One of the agent's logins has windows: listed only for its login profiles, it has none yet.
-fn has_reading(provider: &Value) -> bool {
-    let profiles = provider["loginProfiles"].as_array().into_iter().flatten();
-    std::iter::once(provider).chain(profiles).any(|login| !windows(login).is_empty())
+/// An agent's own login, then its login profiles.
+fn logins(provider: &Value) -> impl Iterator<Item = &Value> {
+    std::iter::once(provider).chain(provider["loginProfiles"].as_array().into_iter().flatten())
 }
 
-/// The sheet on a screen `area`, and how many list lines fit in it.
-fn sheet(area: Rect, rows: usize) -> (Rect, usize) {
-    let r = centered(area, 78, u(rows + 5).max(8));
-    // The frame, a blank line on top and the footer.
-    (r, usize::from(r.height.saturating_sub(4)))
+/// One of the agent's logins has windows: listed only for its login profiles, it has none yet.
+fn has_reading(provider: &Value) -> bool {
+    logins(provider).any(|login| !windows(login).is_empty())
 }
 
 /// The agents this computer's chooser lists. A host older than the chooser sends none.
@@ -78,45 +159,32 @@ pub(in crate::tui) fn usage_services(app: &App) -> &[Value] {
     app.usage["services"].as_array().map_or(&[], Vec::as_slice)
 }
 
-/// How far the list scrolls on a screen `height` rows tall: more providers than fit scroll with ↑↓.
-pub(in crate::tui) fn usage_scroll_max(app: &App, height: u16) -> usize {
-    let providers = app.usage["providers"].as_array().cloned().unwrap_or_default();
-    let rows = lines(&providers).len();
-    let (_, fits) = sheet(Rect::new(0, 0, 80, height), rows);
-    rows.saturating_sub(fits)
-}
-
-pub(super) fn usage(buf: &mut Buffer, area: Rect, app: &App, scroll: usize) {
+/// Each agent's limits. More than fit scroll with ↑↓: sets `scroll`'s bounds.
+pub(super) fn usage(buf: &mut Buffer, area: Rect, app: &App, scroll: &Scroll) {
     let t = theme();
-    let providers = app.usage["providers"].as_array().cloned().unwrap_or_default();
-    let lines = lines(&providers);
-    let (r, fits) = sheet(area, lines.len());
-    let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Usage").as_ref(), t.text)));
-    let top = inner.y + 1;
-    if providers.is_empty() {
-        put(buf, inner.x, top, inner.width, "No usage numbers yet.", t.secondary.patch(t.panel));
-    }
-    let scroll = scroll.min(lines.len().saturating_sub(fits));
-    for (y, line) in (top..).zip(lines.iter().skip(scroll).take(fits)) {
-        match line {
-            Line::Provider(name) => {
-                put(buf, inner.x, y, inner.width, name, t.bold.patch(t.panel));
-            }
-            Line::Login(name) => {
-                let name = name.map_or_else(|| tr("Default login profile"), std::borrow::Cow::Borrowed);
-                put(buf, inner.x + 1, y, inner.width.saturating_sub(1), name.as_ref(), t.secondary.patch(t.panel));
-            }
-            Line::Window(win) => window(buf, inner, y, win),
-            Line::Note(note) => {
-                put(buf, inner.x + 2, y, inner.width.saturating_sub(2), tr(note).as_ref(), t.dim.patch(t.panel));
-            }
-            Line::Gap => {}
-        }
-    }
+    let providers = app.usage["providers"].as_array().map_or(&[][..], Vec::as_slice);
+    let columns = Columns::of(providers);
+    let width = centered(area, u(columns.one_line() + 4).max(78), 0).width;
+    let inner = width.saturating_sub(4);
+    let lines = if providers.is_empty() {
+        vec![Line::from(Span::styled("No usage numbers yet.", t.secondary)), Line::default()]
+    } else {
+        lines(providers, &columns, usize::from(inner))
+    };
+    let from = Some((tr("Read from the agents on this computer."), t.dim));
     let choose = if usage_services(app).is_empty() { "" } else { "s choose · " };
-    let scrolls = if lines.len() > fits { "↑↓ scroll · " } else { "" };
-    let footer = format!("Read from the agents on this computer. {choose}{scrolls}esc close");
-    put(buf, inner.x, inner.bottom() - 1, inner.width, &footer, t.dim.patch(t.panel));
+    // The frame, a blank line on top and the foot.
+    let height = |keys: &str| u(lines.len()) + 3 + keys_height(inner, from.clone(), keys);
+    let mut keys = format!("{choose}esc close");
+    if height(&keys) > centered(area, width, u16::MAX).height {
+        keys = format!("{choose}↑↓ scroll · esc close");
+    }
+    let r = centered(area, width, height(&keys));
+    let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Usage").as_ref(), t.text)));
+    let body = keys_foot(buf, inner, from, &keys);
+    let top = u16::from(body.height > 3);
+    let body = Rect { y: body.y + top, height: body.height - top, ..body };
+    scroll_lines(buf, body, &lines, scroll);
 }
 
 /// Which agents' limits show on this computer, and in what order.
@@ -124,76 +192,39 @@ pub(super) fn usage_chooser(buf: &mut Buffer, area: Rect, app: &App, row: usize)
     let t = theme();
     let services = usage_services(app);
     let providers: &[Value] = app.usage["providers"].as_array().map_or(&[], Vec::as_slice);
-    let r = centered(area, 60, u(services.len() + 5).max(8));
-    let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Show usage for").as_ref(), t.text)));
-    let fits = usize::from(inner.height.saturating_sub(3));
-    let skip = row.saturating_sub(fits.saturating_sub(1));
-    for (i, (y, service)) in (inner.y + 1..).zip(services.iter().skip(skip).take(fits)).enumerate() {
+    let width = centered(area, 60, 0).width.saturating_sub(4);
+    let mut lines: Vec<Line> = vec![];
+    let mut picked = 0;
+    for (i, service) in services.iter().enumerate() {
         let shown = service["shown"].as_bool() == Some(true);
-        let cursor = i + skip == row;
-        let style = if cursor { t.bold } else { t.text }.patch(t.panel);
+        let cursor = i == row;
         let unread = shown && !providers.iter().any(|p| p["id"] == service["id"] && has_reading(p));
         let name = service["name"].as_str().unwrap_or_default();
         let line = format!("{} [{}] {name}", if cursor { "›" } else { " " }, if shown { "x" } else { " " });
-        let end = put(buf, inner.x, y, inner.width, &line, style);
-        if unread {
-            put(
-                buf,
-                end + 2,
-                y,
-                inner.right().saturating_sub(end + 2),
-                tr("No reading yet").as_ref(),
-                t.dim.patch(t.panel),
-            );
+        let used = w(&line);
+        let mut line = Line::from(Span::styled(line, if cursor { t.bold } else { t.text }));
+        // Beside the name, or under it where it has no room.
+        let unread = unread.then(|| Span::styled(format!("  {}", tr("No reading yet")), t.dim));
+        let beside = unread.as_ref().is_some_and(|unread| used + unread.width() <= usize::from(width));
+        let (beside, under) = if beside { (unread, None) } else { (None, unread) };
+        line.spans.extend(beside);
+        lines.push(line);
+        lines.extend(under.map(|unread| Line::from(vec![Span::raw("    "), unread])));
+        if cursor {
+            picked = lines.len() - 1;
         }
     }
-    let note = tr("On by default for the agents your bots run.");
-    put(buf, inner.x, inner.bottom() - 2, inner.width, note.as_ref(), t.dim.patch(t.panel));
-    let keys = tr("↑↓ select · J K arrange · space toggle · esc close");
-    put(buf, inner.x, inner.bottom() - 1, inner.width, keys.as_ref(), t.dim.patch(t.panel));
-}
-
-/// One limit: its label, a bar with the percent and when it resets; or its note.
-fn window(buf: &mut Buffer, inner: Rect, y: u16, win: &Value) {
-    let t = theme();
-    let label = truncate(win["label"].as_str().unwrap_or_default(), 18);
-    put(buf, inner.x + 2, y, 18, &label, t.secondary.patch(t.panel));
-    if let Some(text) = win["text"].as_str().filter(|text| !text.is_empty()) {
-        put(buf, inner.x + 21, y, inner.width.saturating_sub(23), &truncate(text, 40), t.text.patch(t.panel));
-        return;
+    let note = Some((tr("On by default for the agents your bots run."), t.dim));
+    let keys = "↑↓ select · J K arrange · space toggle · esc close";
+    let r = centered(area, 60, u(lines.len()) + 4 + keys_height(width, note.clone(), keys));
+    let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Show usage for").as_ref(), t.text)));
+    let body = keys_foot(buf, inner, note, keys);
+    let top = u16::from(body.height > 3);
+    let body = Rect { y: body.y + top, height: body.height - top, ..body };
+    let skip = window(picked, usize::from(body.height));
+    for (y, line) in (body.top()..body.bottom()).zip(lines.iter().skip(skip)) {
+        put_line(buf, body.x, y, body.width, line);
     }
-    let pct = win["percent"].as_f64().unwrap_or(0.0).clamp(0.0, 100.0);
-    let on = filled(pct, 16);
-    // At most 16 columns each, and never past the sheet's edge on a narrow terminal.
-    let room_from = |x: u16| inner.right().saturating_sub(x).min(16);
-    let mut x = put(
-        buf,
-        inner.x + 21,
-        y,
-        room_from(inner.x + 21),
-        &"▰".repeat(on.min(16)),
-        if pct >= 80.0 { t.amber } else { t.text }.patch(t.panel),
-    );
-    x = put(buf, x, y, room_from(x), &"▱".repeat(16 - on.min(16)), t.line.patch(t.panel));
-    // Said as used: a bare percent reads as what's left.
-    let used = tr("{percent}% used").replace("{percent}", &format!("{pct:.0}"));
-    let end = put(buf, x + 1, y, room_from(x + 1), &used, t.text.patch(t.panel));
-    let reset = win["resetsAt"]
-        .as_i64()
-        .map(|ms| format!("resets {}", when_future(ms)))
-        .or_else(|| {
-            // "Sep 26 at 11:59am (Asia/Taipei)": the zone is this computer's own.
-            win["resetsText"].as_str().map(|s| truncate(s.split(" (").next().unwrap_or(s), 24))
-        })
-        .unwrap_or_default();
-    // Only in what the reading leaves, so a longer translation never runs into it.
-    let room = usize::from(inner.right().saturating_sub(end + 1));
-    if room == 0 {
-        // A lone "…" would land on the reading.
-        return;
-    }
-    let reset = truncate(&crate::tui::l10n::reset_line(&reset), room);
-    rput(buf, inner.right(), y, &reset, t.dim.patch(t.panel));
 }
 
 pub(in crate::tui) fn when_future(ms: i64) -> String {
@@ -212,9 +243,15 @@ pub(in crate::tui) fn when_future(ms: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::super::super::app::App;
+    use super::super::super::manage::Scroll;
     use super::super::super::net::Client;
-    use super::usage_scroll_max;
     use serde_json::json;
+
+    /// The usage sheet of `app` in a window of this size, line by line.
+    fn drawn(app: &App, width: u16, height: u16, scroll: &Scroll) -> Vec<String> {
+        let area = ratatui::layout::Rect::new(0, 0, width, height);
+        super::super::super::app::screen(area, |buf| super::usage(buf, area, app, scroll))
+    }
 
     #[tokio::test]
     async fn the_chooser_marks_what_shows_and_what_has_no_reading() {
@@ -248,10 +285,7 @@ mod tests {
                 {"id": "b", "name": "Side", "windows": []},
             ],
         }]});
-        let area = ratatui::layout::Rect::new(0, 0, 80, 24);
-        let mut buf = ratatui::buffer::Buffer::empty(area);
-        super::usage(&mut buf, area, &app, 0);
-        let text: String = buf.content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        let text = drawn(&app, 80, 24, &Scroll::default()).concat();
         let at = |what: &str| text.find(what).unwrap_or_else(|| panic!("{what} in {text}"));
         assert!(at("Default login profile") < at("10% used") && at("10% used") < at("Work"), "{text}");
         assert!(at("Work") < at("90% used") && at("90% used") < at("Side") && at("Side") < at("No reading yet"));
@@ -267,10 +301,7 @@ mod tests {
             {"id": "codex", "name": "Codex", "windows": [{"label": "Weekly", "percent": 20}],
              "loginProfiles": [{"id": "a", "name": "Work", "windows": [{"label": "Weekly", "percent": 90}], "failedAt": 2}]},
         ]});
-        let area = ratatui::layout::Rect::new(0, 0, 80, 24);
-        let mut buf = ratatui::buffer::Buffer::empty(area);
-        super::usage(&mut buf, area, &app, 0);
-        let text: String = buf.content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        let text = drawn(&app, 80, 24, &Scroll::default()).concat();
         let first = text.find("Out of date").unwrap_or_else(|| panic!("{text}"));
         let last = text.rfind("Out of date").unwrap_or_default();
         assert!(text.find("10% used") < Some(first) && Some(first) < text.find("Codex"), "{text}");
@@ -285,22 +316,27 @@ mod tests {
         let windows = json!([{"label": "5h", "percent": 10}, {"label": "Weekly", "percent": 20}, {"label": "Opus", "percent": 30}]);
         let providers: Vec<_> = (0..5).map(|i| json!({"name": format!("P{i}"), "windows": windows})).collect();
         app.usage = json!({ "providers": providers });
-        // 25 lines (each name, three windows, a gap); a 24-row screen shows 18 of them.
-        assert_eq!(usage_scroll_max(&app, 24), 7);
-        assert_eq!(usage_scroll_max(&app, 60), 0);
+        // 25 lines (each name, three windows, a gap); a 24-row screen shows 17 of them over the two of its foot.
+        let scroll = Scroll::default();
+        drawn(&app, 80, 24, &scroll);
+        assert_eq!(scroll.max.get(), 8);
+        drawn(&app, 80, 60, &scroll);
+        assert_eq!(scroll.max.get(), 0);
     }
 
-    #[test]
-    fn a_narrow_sheet_keeps_the_reading_inside_its_edge() {
-        use ratatui::{buffer::Buffer, layout::Rect};
-        let mut buf = Buffer::empty(Rect::new(0, 0, 60, 1));
-        // The bar ends at column 37 and "42% used" needs 8 more: a 44-column sheet cuts the reading.
-        let inner = Rect::new(0, 0, 44, 1);
-        let win = json!({"label": "5h", "percent": 42, "resetsText": "Sep 26 at 11:59am"});
-        super::window(&mut buf, inner, 0, &win);
-        let row: String = (0..60).map(|x| buf[(x, 0)].symbol().to_owned()).collect();
-        assert!(row[row.char_indices().nth(38).unwrap().0..].starts_with("42% us"), "{row}");
-        assert!(!row.contains('…'), "no reset squeezed onto the reading: {row}");
-        assert!(row.chars().skip(44).all(|c| c == ' '), "nothing past the edge: {row}");
+    #[tokio::test]
+    async fn a_narrow_sheet_gives_each_limits_reset_a_line_and_leaves_the_bar_out() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new("http://127.0.0.1:1", None), tx, String::new());
+        let window = json!({"label": "Weekly", "percent": 42, "resetsText": "Sep 26 at 11:59am (Asia/Taipei)"});
+        app.usage = json!({"providers": [{"name": "Claude", "windows": [window]}]});
+        let shown = |width| drawn(&app, width, 24, &Scroll::default()).join("\n");
+        let (wide, narrow) = (shown(80), shown(44));
+        let on_one_line = |text: &str| text.lines().any(|l| l.contains("Weekly") && l.contains("Sep 26 at 11:59am"));
+        assert!(on_one_line(&wide) && wide.contains("▱ 42% used"), "{wide}");
+        assert!(!on_one_line(&narrow) && !narrow.contains('▱') && !narrow.contains('…'), "{narrow}");
+        for part in ["Weekly", "42% used", "Sep 26 at 11:59am", "Read from the agents on this computer.", "esc close"] {
+            assert!(narrow.contains(part), "{part}: {narrow}");
+        }
     }
 }

@@ -1,4 +1,4 @@
-//! The scroll of the sheets that only show text: a memory note, What's new, usage analytics.
+//! The scroll of a sheet's page: one that only shows text (a memory note, What's new), one with rows to pick from, a form.
 
 use std::cell::Cell;
 
@@ -31,6 +31,29 @@ impl Scroll {
             _ => return false,
         };
         true
+    }
+
+    /// The same keys on a page with `rows` to pick from: ↑↓ go over those first, then on through the rest of the page.
+    pub(in crate::tui) fn rows_key(&mut self, cursor: &mut usize, rows: usize, k: KeyEvent) -> bool {
+        match k.code {
+            KeyCode::Down | KeyCode::Char('j') if *cursor + 1 < rows => {
+                *cursor += 1;
+                self.pos = 0;
+            }
+            KeyCode::Up | KeyCode::Char('k') if self.pos == 0 => *cursor = cursor.saturating_sub(1),
+            _ => return self.key(k),
+        }
+        true
+    }
+
+    /// The keys of a page with something to type or to choose: PageUp/PageDown read on in it, and any other key goes back
+    /// to the field it is for.
+    pub(in crate::tui) fn form_key(&mut self, k: KeyEvent) -> bool {
+        if matches!(k.code, KeyCode::PageUp | KeyCode::PageDown) {
+            return self.key(k);
+        }
+        self.pos = 0;
+        false
     }
 }
 
@@ -67,5 +90,28 @@ mod tests {
         assert!(scroll.key(key(KeyCode::Up)));
         assert_eq!(scroll.pos, 4, "a shorter text: the first ↑ moves from its end");
         assert!(!scroll.key(key(KeyCode::Enter)));
+    }
+
+    #[test]
+    fn the_arrows_go_over_the_rows_then_through_the_rest_of_the_page_and_back() {
+        let (mut scroll, mut cursor) = (Scroll::default(), 0);
+        scroll.max.set(2);
+        let mut press = |code| {
+            assert!(scroll.rows_key(&mut cursor, 2, KeyEvent::from(code)));
+            (cursor, scroll.pos)
+        };
+        assert_eq!([(); 4].map(|()| press(KeyCode::Down)), [(1, 0), (1, 1), (1, 2), (1, 2)]);
+        assert_eq!([(); 4].map(|()| press(KeyCode::Up)), [(1, 1), (1, 0), (0, 0), (0, 0)]);
+    }
+
+    #[test]
+    fn a_form_reads_on_by_the_page_and_typing_goes_back_to_the_field() {
+        let mut scroll = Scroll::default();
+        scroll.max.set(9);
+        scroll.page.set(6);
+        assert!(scroll.form_key(KeyCode::PageDown.into()));
+        assert_eq!(scroll.pos, 3);
+        assert!(!scroll.form_key(KeyCode::Char('j').into()), "a letter is typed");
+        assert_eq!(scroll.pos, 0);
     }
 }

@@ -306,6 +306,23 @@ pub(in crate::tui) fn tr(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// Whether `text` is a phrase of this app's own in any of its languages, with a number in each of its gaps: "2 connected"
+/// is "%d connected".
+#[cfg(test)]
+pub(in crate::tui) fn is_phrase(text: &str) -> bool {
+    /// `words` with each number in them as 0, and a phrase's gaps too.
+    fn counted(words: &str) -> Cow<'_, str> {
+        static GAP: LazyLock<regex::Regex> =
+            LazyLock::new(|| regex::Regex::new(r"\{\w+\}|%(\d+\$)?[@d]|\d+([.,]\d+)*").expect("a valid pattern"));
+        GAP.replace_all(words, "0")
+    }
+    static PHRASES: LazyLock<std::collections::HashSet<Cow<'_, str>>> = LazyLock::new(|| {
+        let tables = [&*HANS, &*HANT, &*JA, &*KO, &*FR, &*DE, &*ES, &*PT_BR, &*RU, &*IT];
+        tables.into_iter().flatten().flat_map(|(key, phrase)| [counted(key), counted(phrase)]).collect()
+    });
+    PHRASES.contains(&counted(text))
+}
+
 /// One piece of a phrase key such as "Runs the official installer on {name}."
 struct Piece {
     literal: Option<String>,

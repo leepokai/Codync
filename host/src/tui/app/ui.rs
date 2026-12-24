@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use super::super::manage::{
     AgentSetup, AllWork, AnalyticsSheet, ComputerPage, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport,
-    Library, Market, MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
+    Library, Market, MemorySheet, NetworkSheet, RoutineForm, Scroll, SkillSheet, ThreadSheet, WorkflowSheet,
 };
 use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 
@@ -185,6 +185,8 @@ pub struct Confirm {
     pub note: String,
     pub button: &'static str,
     pub act: ConfirmAct,
+    /// How far down what it says shows, in a window too short for all of it.
+    pub scroll: Scroll,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -563,10 +565,17 @@ pub enum PairCode {
     Failed(String),
 }
 
+/// The keys: what is typed narrows them, the arrows scroll.
+#[derive(Default)]
+pub struct HelpSheet {
+    pub filter: Editor,
+    pub scroll: Scroll,
+}
+
 pub enum Overlay {
     Goto(Goto),
-    Help(Editor),
-    LeadAgent(usize),
+    Help(HelpSheet),
+    LeadAgent(Scroll),
     Confirm(Confirm),
     NewBot(NewBot),
     Folder(FolderPicker),
@@ -575,7 +584,7 @@ pub enum Overlay {
     ProjectFiles(ProjectFilesSheet),
     Group(GroupForm),
     /// How far its list is scrolled.
-    Usage(usize),
+    Usage(Scroll),
     /// Which agents' limits show: the row under the cursor, and whether a move is on its way to the host (the next waits
     /// for its answer).
     UsageChooser {

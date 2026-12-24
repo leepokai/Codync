@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::super::app::{App, BotWork, Confirm, ConfirmAct, Editor, Overlay};
 use super::when::{complete_zone, parse_when, when_text};
-use super::{DetailRow, DetailsPage, Page, Reply, RoutineField, RoutineForm, ctrl, newline, s};
+use super::{DetailRow, DetailsPage, Page, Reply, RoutineField, RoutineForm, Scroll, ctrl, newline, s};
 use crate::routines::local_zone;
 
 impl App {
@@ -36,13 +36,17 @@ impl App {
         // A key of the picked item's own comes first.
         l = match self.work_key(l, k) {
             Ok(page) => return page,
-            Err(l) => l,
+            Err(l) => *l,
         };
         let bot = l.bot.clone();
         // Its own copy: the keys below change the app.
         let of = self.bots.get(&bot).cloned();
         let work = BotWork::of(of.as_ref());
         let n = l.rows(work).len();
+        if l.scroll.rows_key(&mut l.cursor, n, k) {
+            self.more_older(&mut l, n);
+            return Some(Overlay::Details(l));
+        }
         match (k.code, l.picked(work)) {
             (KeyCode::Esc | KeyCode::Char('q' | 'R'), _) => return None,
             // The row stays until the host answers: a cancel that failed leaves a follow-up that still happens.
@@ -53,11 +57,6 @@ impl App {
             (KeyCode::Enter | KeyCode::Char('e' | ' ' | 'r' | 'w' | 'W'), Some(DetailRow::FollowUp(_))) => {
                 self.flash("A follow-up is the bot's own: x cancels it");
             }
-            (KeyCode::Down | KeyCode::Char('j'), _) => {
-                l.cursor = (l.cursor + 1).min(n.saturating_sub(1));
-                self.more_older(&mut l, n);
-            }
-            (KeyCode::Up | KeyCode::Char('k'), _) => l.cursor = l.cursor.saturating_sub(1),
             (KeyCode::Char('n'), _) => {
                 self.overlays.push(Overlay::Details(l));
                 self.overlays.push(Overlay::Routine(Box::new(RoutineForm {
@@ -127,6 +126,7 @@ impl App {
                     note: "The new one is copied in a curl command.".into(),
                     button: "Replace",
                     act: ConfirmAct::RotateRoutineKey(bot, s(r, "id")),
+                    scroll: Scroll::default(),
                 };
                 self.overlays.push(Overlay::Details(l));
                 self.overlays.push(Overlay::Confirm(c));
@@ -139,6 +139,7 @@ impl App {
                     note: "What it already posted stays in the chat.".into(),
                     button: "Delete",
                     act: ConfirmAct::DeleteRoutine(bot, s(r, "id")),
+                    scroll: Scroll::default(),
                 };
                 self.overlays.push(Overlay::Details(l));
                 self.overlays.push(Overlay::Confirm(c));

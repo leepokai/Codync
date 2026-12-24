@@ -3,10 +3,13 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
+use ratatui::text::{Line, Span};
 
-use super::super::app::Editor;
+use super::super::app::HelpSheet;
 use super::super::l10n::tr;
-use super::buffer::{centered, frame_box, put, u};
+use super::super::md::{width as w, wrap};
+use super::buffer::{centered, frame_box, put_line};
+use super::foot::keys_foot;
 use super::overlay::field_line;
 use super::style::theme;
 
@@ -112,51 +115,93 @@ const HELP: [(&str, &str, &str); 92] = [
     ("MOUSE", "wheel", "scroll under pointer"),
 ];
 
-/// The keys; `work`: some bot has a live or waiting task or an open plan, so `E` has a page to open.
-pub(super) fn help(buf: &mut Buffer, area: Rect, filter: &Editor, work: bool) {
+/// The cells a key gets before what it does.
+const KEY: usize = 12;
+
+/// The keys, down as many columns as have room for most of them on a line, what each does whole; `work`: some bot has a
+/// live or waiting task or an open plan, so `E` has a page to open. More than fit scroll.
+pub(super) fn help(buf: &mut Buffer, area: Rect, sheet: &HelpSheet, work: bool) {
     let t = theme();
-    // Two columns fit everything from 43 rows up; shorter windows get a third.
-    let r = centered(area, if area.height >= 43 { 80 } else { 120 }, 41);
+    let r = centered(area, 120, 41);
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Keys").as_ref(), t.text)));
-    field_line(buf, inner, inner.y, filter, "filter actions and keys", true);
-    let q = filter.text.to_lowercase();
-    let items: Vec<&(&str, &str, &str)> = HELP
+    field_line(buf, inner, inner.y, &sheet.filter, "filter actions and keys", true);
+    let q = sheet.filter.text.to_lowercase();
+    let columns = (inner.width / 56).max(1);
+    let width = inner.width / columns;
+    let keys: Vec<(&str, Vec<Line>)> = HELP
         .iter()
         .filter(|(_, k, _)| work || *k != WORK_KEY)
         .filter(|(_, k, d)| q.is_empty() || d.to_lowercase().contains(&q) || k.to_lowercase().contains(&q))
+        .map(|(section, key, does)| {
+            let key = Span::styled(format!("{key}{}", " ".repeat(KEY.saturating_sub(w(key)).max(1))), t.bold);
+            let does = Span::styled(tr(does).into_owned(), t.secondary);
+            (*section, wrap(&[does], usize::from(width) - 1, &[key], &[Span::raw(" ".repeat(KEY))]))
+        })
         .collect();
-    // As many 38-wide columns as fit; what doesn't fit is counted in the footer.
-    let cols = (inner.width / 38).max(1);
-    let col_w = inner.width / cols;
-    let rows = usize::from(inner.height.saturating_sub(3));
-    let total = items.len();
-    let (mut col, mut y, mut section, mut shown) = (0u16, inner.y + 2, "", 0usize);
-    for (sec, k, d) in items {
-        let need = if *sec == section { 1 } else { 2 + u16::from(!section.is_empty()) };
-        if y + need > inner.y + 2 + u(rows) {
-            if col + 1 == cols {
+    let list = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
+    let all = flow(&keys, usize::from(list.height).saturating_sub(2)).len() <= usize::from(columns);
+    let body = keys_foot(buf, list, None, if all { "esc close" } else { "↑↓ scroll · esc close" });
+    // As tall as holds them all in those columns: they scroll together. One column, each under a heading, is the most.
+    let shown = usize::from(body.height);
+    let lines: usize = keys.iter().map(|(_, lines)| lines.len()).sum();
+    let mut heights = shown.max(lines / usize::from(columns))..=shown.max(lines + 2 * keys.len());
+    let height = heights.find(|h| flow(&keys, *h).len() <= usize::from(columns)).unwrap_or(shown);
+    sheet.scroll.max.set(height - shown);
+    sheet.scroll.page.set(shown);
+    let from = sheet.scroll.pos.min(height - shown);
+    for (x, column) in (body.x..).step_by(usize::from(width)).zip(flow(&keys, height)) {
+        for (y, line) in (body.top()..body.bottom()).zip(column.iter().skip(from)) {
+            put_line(buf, x, y, width - 1, line);
+        }
+    }
+}
+
+/// `keys`, each with its section, down columns of at most `height` rows, every section and column under its name.
+fn flow<'a>(keys: &[(&str, Vec<Line<'a>>)], height: usize) -> Vec<Vec<Line<'a>>> {
+    let mut columns: Vec<Vec<Line>> = vec![];
+    let mut under = "";
+    for (section, lines) in keys {
+        let heading = if *section == under { 0 } else { 2 };
+        if columns.last().is_none_or(|column| column.len() + heading + lines.len() > height) {
+            columns.push(vec![]);
+            under = "";
+        }
+        let Some(column) = columns.last_mut() else { continue };
+        if *section != under {
+            if !column.is_empty() {
+                column.push(Line::default());
+            }
+            column.push(Line::from(Span::styled((*section).to_owned(), theme().dim.add_modifier(Modifier::BOLD))));
+            under = section;
+        }
+        column.extend(lines.iter().cloned());
+    }
+    columns
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::app::screen;
+
+    #[test]
+    fn every_key_and_what_it_does_is_reached_by_scrolling_a_narrow_window() {
+        let area = Rect::new(0, 0, 40, 16);
+        let mut sheet = HelpSheet::default();
+        let mut seen = String::new();
+        loop {
+            seen.push_str(&screen(area, |buf| help(buf, area, &sheet, true)).join("\n"));
+            if sheet.scroll.pos >= sheet.scroll.max.get() {
                 break;
             }
-            col += 1;
-            y = inner.y + 2;
-            section = "";
+            sheet.scroll.pos += 1;
         }
-        let x = inner.x + col * col_w;
-        if *sec != section {
-            if !section.is_empty() {
-                y += 1;
+        let words = |text: &str| text.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        let seen: std::collections::HashSet<_> = words(&seen).into_iter().collect();
+        for (_, key, does) in HELP {
+            for word in words(key).into_iter().chain(words(does)) {
+                assert!(seen.contains(&word), "{key}: {word}");
             }
-            put(buf, x, y, col_w, sec, t.dim.patch(t.panel).add_modifier(Modifier::BOLD));
-            y += 1;
-            section = sec;
         }
-        put(buf, x, y, 11, k, t.bold.patch(t.panel));
-        let label = tr(d);
-        put(buf, x + 12, y, col_w.saturating_sub(13), label.as_ref(), t.secondary.patch(t.panel));
-        y += 1;
-        shown += 1;
     }
-    let foot =
-        if shown < total { format!("{} more: type to filter · esc close", total - shown) } else { "esc close".into() };
-    put(buf, inner.x, inner.bottom() - 1, inner.width, &foot, t.dim.patch(t.panel));
 }

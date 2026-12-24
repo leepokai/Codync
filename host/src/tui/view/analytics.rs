@@ -53,10 +53,10 @@ pub(super) fn analytics(buf: &mut Buffer, area: Rect, s: &AnalyticsSheet) {
         lines.extend(md::wrap(&[Span::styled(detail, t.secondary)], width, &[Span::raw(" ")], &[Span::raw(" ")]));
         lines.push(Line::default());
     }
-    let policy = tr("See the Privacy Policy for details: ").into_owned();
-    lines.push(Line::from(vec![
-        Span::styled(format!(" {policy}"), t.dim),
+    let policy = [
+        Span::styled(tr("See the Privacy Policy for details: ").into_owned(), t.dim),
         Span::styled("https://codync.dev/privacy", t.dim.add_modifier(Modifier::UNDERLINED)),
-    ]));
+    ];
+    lines.extend(md::wrap(&policy, width, &[Span::raw(" ")], &[Span::raw(" ")]));
     scroll_sheet(buf, r, tr("Usage analytics").as_ref(), &lines, &s.scroll);
 }

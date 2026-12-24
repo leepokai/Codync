@@ -1,13 +1,17 @@
 //! A network's rules in the network sheet: the list, and the form for a new one.
 
+use std::ops::Range;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use super::super::l10n::{fill, tr};
 use super::super::manage::{NetworkSheet, RuleField, RuleForm, label, level_detail, level_name};
-use super::buffer::{put, restyle};
+use super::super::md::width as w;
+use super::buffer::{entries, put};
+use super::form_rows::FormRows;
 use super::mcp_access::{default_note, level_name as level_name_of, row as access_row};
-use super::network::{line, wrapped};
+use super::network::wrapped;
 use super::style::theme;
 
 const FOOTER: &str = "The first rule that matches decides. A computer no rule matches gets {level}. Answers to this computer's own messages always get in.";
@@ -30,58 +34,60 @@ fn footer(n: &NetworkSheet) -> String {
     fill(&tr(FOOTER), &[("level", &level_name_of(default))])
 }
 
-pub(super) fn rules(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) -> &'static str {
+/// The keys of the rules' list, the row `at` picked.
+pub(super) fn keys(n: &NetworkSheet, at: usize) -> &'static str {
+    match n.rules().len() {
+        rules if at >= rules && n.network_default().is_some() => "←/→ level · d default · n add rule · esc back",
+        0 => "n add rule · esc back",
+        _ => "n add rule · x delete · K J move · esc back",
+    }
+}
+
+/// The rules, then the row for a computer none matches, then what decides. Returns the rows of the one `at` and the row
+/// after the page's last one.
+pub(super) fn rules(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) -> (Range<u16>, u16) {
     let t = theme();
     let mut y = body.y;
     // Rules belong to one network: say which.
-    line(buf, body, &mut y, &format!("{} · {}", tr("Who may message bots here"), n.name()), t.bold);
+    wrapped(buf, body, &mut y, &format!("{} · {}", tr("Who may message bots here"), n.name()), t.bold);
     y += 1;
     let default = n.network_default();
     if n.rules().is_empty() && default.is_none() {
-        line(
-            buf,
-            body,
-            &mut y,
-            &tr("No rules: every computer in the network may message every bot here."),
-            t.secondary,
-        );
+        let none = tr("No rules: every computer in the network may message every bot here.");
+        wrapped(buf, body, &mut y, &none, t.secondary);
     }
-    // The rows between the title and the footer, scrolled so the selected rule shows.
-    let room = usize::from(body.height).saturating_sub(6).max(1);
-    let off = at.saturating_sub(room - 1);
-    for (i, rule) in n.rules().iter().enumerate().skip(off).take(room) {
-        let sel = i == at;
-        if sel {
-            restyle(buf, Rect::new(body.x - 1, y, body.width + 2, 1), t.sel);
-        }
-        let base = if sel { t.sel } else { t.panel };
-        put(buf, body.x, y, body.width, &format!("{:>2}  {}", i + 1, n.rule_text(rule)), t.text.patch(base));
-        y += 1;
-    }
-    // Scrolled off while a rule far above it is selected.
-    if let Some(default) = default.filter(|_| n.rules().len() < off + room) {
-        let sel = at >= n.rules().len();
-        let text = format!("{} → {}", tr("Any computer"), tr("any bot"));
+    let items = n.rules().iter().enumerate().map(|(i, rule)| (format!("{:>2}  ", i + 1), n.rule_text(rule)));
+    let mut picked = entries(buf, body, &mut y, items, at);
+    if let Some(default) = default {
+        let any = format!("{} → {}", tr("Any computer"), tr("any bot"));
         let level = level_name_of(default["defaultAccess"].as_str().unwrap_or_default());
-        access_row(buf, body, y, &text, &default_note(default, "defaultAccess"), &level, sel);
-        y += 1;
-        if sel {
+        let note = default_note(default, "defaultAccess");
+        let (start, sel) = (y, at >= n.rules().len());
+        if w(&any) + w(&level) + 5 <= usize::from(body.width) {
+            access_row(buf, body, y, &any, &note, &level, sel);
             y += 1;
-            wrapped(buf, body, &mut y, &footer(n), t.secondary);
-            return "←/→ level · d default · n add rule · esc back";
+        } else {
+            // Its level stands after it where both don't fit on a line.
+            let words = [any, note, format!("‹ {level} ›")];
+            let words = words.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
+            entries(buf, body, &mut y, std::iter::once((String::new(), words)), usize::from(!sel));
+        }
+        if sel {
+            picked = start..y;
         }
     }
     y += 1;
     wrapped(buf, body, &mut y, &footer(n), t.secondary);
-    if n.rules().is_empty() { "n add rule · esc back" } else { "n add rule · x delete · K J move · esc back" }
+    (picked, y)
 }
 
-pub(super) fn rule_form(buf: &mut Buffer, body: Rect, n: &NetworkSheet, form: &RuleForm) -> &'static str {
+/// The fields of a new rule, then what its level means and what decides without it. Returns the row of the field in use.
+pub(super) fn rule_form(buf: &mut Buffer, body: Rect, y: &mut u16, n: &NetworkSheet, form: &RuleForm) -> Range<u16> {
     let t = theme();
     let choices = n.rule_choices(form);
-    let mut y = body.y;
-    line(buf, body, &mut y, &tr("Add rule"), t.bold);
-    y += 1;
+    wrapped(buf, body, y, &tr("Add rule"), t.bold);
+    *y += 1;
+    let mut on = *y..*y;
     let rows = [
         (RuleField::Access, "Access", tr(level_name(form.access)).into_owned()),
         (RuleField::FromComputer, "From computer", label(&choices.computers, &form.from_computer)),
@@ -89,18 +95,22 @@ pub(super) fn rule_form(buf: &mut Buffer, body: Rect, n: &NetworkSheet, form: &R
         (RuleField::ToAgent, "To bot", label(&choices.mine, &form.to_agent)),
         (RuleField::First, "Put it first", tr(if form.first { "On" } else { "Off" }).into_owned()),
     ];
-    for (field, name, value) in rows {
-        let active = field == form.field;
+    let labels = rows.each_ref().map(|(_, name, _)| tr(name));
+    let places = FormRows::of(labels.iter().map(AsRef::as_ref), body.width);
+    for ((field, _, value), label) in rows.iter().zip(&labels) {
+        let (top, active) = (*y, *field == form.field);
+        let r = places.label(buf, body, y, label, active);
         let style = if active { t.bold } else { t.secondary };
-        put(buf, body.x, y, 18, &tr(name), style.patch(t.panel));
-        put(buf, body.x + 18, y, body.width.saturating_sub(18), &format!("‹ {value} ›"), style.patch(t.panel));
-        y += 1;
+        put(buf, r.x, r.y, r.width, &format!("‹ {value} ›"), style.patch(t.panel));
+        if active {
+            on = top..*y;
+        }
     }
-    y += 1;
-    wrapped(buf, body, &mut y, &tr(level_detail(form.access)), t.secondary);
-    y += 1;
-    wrapped(buf, body, &mut y, &footer(n), t.secondary);
-    "↵ add · tab next field · ←→ change · esc back"
+    *y += 1;
+    wrapped(buf, body, y, &tr(level_detail(form.access)), t.secondary);
+    *y += 1;
+    wrapped(buf, body, y, &footer(n), t.secondary);
+    on
 }
 
 #[cfg(test)]

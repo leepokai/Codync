@@ -1,37 +1,238 @@
 //! Buffer helpers: text, lines, boxes, fills and scrolled sheets.
 
+use std::ops::Range;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 
-use super::super::l10n::tr;
 use super::super::manage::Scroll;
-use super::super::md::width as w;
+use super::super::md::{truncate, width as w, wrap};
+use super::foot::ruled_foot;
 use super::style::theme;
+use super::{set_cursor, take_cursor};
 
+/// Writes the first line of `s` at `x` in at most `max` cells; one that is longer ends in `…`. Returns the column after
+/// it. Callers translate interface labels. Names, drafts and message previews stay as written.
 pub(in crate::tui) fn put(buf: &mut Buffer, x: u16, y: u16, max: u16, s: &str, style: Style) -> u16 {
-    if max == 0 || y >= buf.area.bottom() {
-        return x;
-    }
-    // Callers translate interface labels. Names, drafts and message previews stay as written.
-    let (end, _) = buf.set_stringn(x, y, s, usize::from(max), style);
-    end
+    put_line(buf, x, y, max, &Line::from(Span::styled(s.lines().next().unwrap_or_default(), style)))
 }
 
-pub(super) fn put_line(buf: &mut Buffer, x: u16, y: u16, max: u16, line: &Line<'_>) -> u16 {
-    if y >= buf.area.bottom() {
+/// Writes a line of several styles as [`put`] does one of a single style.
+pub(in crate::tui) fn put_line(buf: &mut Buffer, x: u16, y: u16, max: u16, line: &Line<'_>) -> u16 {
+    let room = max.min(buf.area.right().saturating_sub(x));
+    if room == 0 || y >= buf.area.bottom() {
         return x;
     }
-    let (end, _) = buf.set_line(x, y, line, max);
-    end
+    #[cfg(test)]
+    super::fit::check(buf, x, y, room, line);
+    if line.width() <= usize::from(room) {
+        return buf.set_line(x, y, line, room).0;
+    }
+    // A lone "…" says nothing.
+    if room == 1 {
+        return x;
+    }
+    let (end, _) = buf.set_line(x, y, line, room - 1);
+    let last = if end > x {
+        buf[(end - 1, y)].style()
+    } else {
+        line.spans.first().map_or(line.style, |s| line.style.patch(s.style))
+    };
+    buf.set_stringn(end, y, "…", 1, last).0
 }
 
-pub(in crate::tui) fn rput(buf: &mut Buffer, right: u16, y: u16, s: &str, style: Style) -> u16 {
-    let width = u16::try_from(w(s)).unwrap_or(0);
-    let x = right.saturating_sub(width);
-    put(buf, x, y, width, s, style);
+/// Writes `s` to end at `right`, in the cells from `left` on: a longer one ends in `…`, and one with room for a word at
+/// most isn't written. Returns where it starts, which is where the words before it have to end.
+pub(in crate::tui) fn rput(buf: &mut Buffer, left: u16, right: u16, y: u16, s: &str, style: Style) -> u16 {
+    let (width, room) = (u(w(s)), right.saturating_sub(left));
+    if width > room && room < WORD {
+        return right;
+    }
+    let x = right - width.min(room);
+    #[cfg(test)]
+    super::fit::check_before(buf, x, y, s);
+    put(buf, x, y, room, s, style);
     x
+}
+
+/// Fewer cells than this say nothing of a text that needs more.
+const WORD: u16 = 4;
+
+/// `s` over lines of `width` cells, breaking between words; where it needs more than `most`, the last ends in `…`.
+pub(in crate::tui) fn text_lines(s: &str, width: u16, most: usize) -> Vec<String> {
+    let mut lines: Vec<String> =
+        wrap(&[Span::raw(s.to_owned())], usize::from(width), &[], &[]).iter().map(Line::to_string).collect();
+    if lines.len() > most.max(1) {
+        #[cfg(test)]
+        super::fit::check_whole(s);
+        let rest = lines.split_off(most.max(1) - 1).join(" ");
+        lines.push(truncate(&rest, usize::from(width)));
+    }
+    lines
+}
+
+/// Writes `s` whole from the top of `r`, over as many of its rows as it takes; returns the row after it.
+pub(in crate::tui) fn put_text(buf: &mut Buffer, r: Rect, s: &str, style: Style) -> u16 {
+    let lines = wrap(&[Span::styled(s.to_owned(), style)], usize::from(r.width), &[], &[]);
+    put_lines(buf, r, &lines)
+}
+
+/// Writes `lines` from the top of `r`; where there are more than it has rows, the last one goes on into `…`. Returns the
+/// row after them.
+pub(in crate::tui) fn put_lines(buf: &mut Buffer, r: Rect, lines: &[Line<'static>]) -> u16 {
+    let shown = usize::from(r.height).min(lines.len());
+    for (i, (y, line)) in (r.top()..r.bottom()).zip(lines).enumerate() {
+        if i + 1 == shown && shown < lines.len() {
+            let rest = lines[i..].iter().flat_map(|l| l.spans.iter().cloned().chain([Span::raw(" ")]));
+            put_line(buf, r.x, y, r.width, &Line::from(rest.collect::<Vec<_>>()));
+        } else {
+            put_line(buf, r.x, y, r.width, line);
+        }
+    }
+    r.y + u(shown)
+}
+
+/// `items` from row `y` on, each whole beside its mark, over the lines it takes. Returns the rows of the one `at`.
+pub(in crate::tui) fn entries(
+    buf: &mut Buffer,
+    body: Rect,
+    y: &mut u16,
+    items: impl Iterator<Item = (String, String)>,
+    at: usize,
+) -> Range<u16> {
+    let t = theme();
+    let mut picked = body.y..*y;
+    for (i, (mark, text)) in items.enumerate() {
+        let x = body.x + u(w(&mark));
+        let lines = text_lines(&text, body.right().saturating_sub(x), usize::MAX);
+        let rows = *y..*y + u(lines.len());
+        let base = if i == at { t.sel } else { t.panel };
+        if i == at {
+            restyle(buf, Rect::new(body.x - 1, *y, body.width + 2, u(lines.len())), base);
+            picked = rows.clone();
+        }
+        put(buf, body.x, *y, x - body.x, &mark, t.text.patch(base));
+        for (y, line) in rows.clone().zip(&lines) {
+            put(buf, x, y, body.right().saturating_sub(x), line, t.text.patch(base));
+        }
+        *y = rows.end;
+    }
+    picked
+}
+
+/// Writes `items`, `gap` cells apart, on `r`'s first row: as many as fit whole, the one at `current` always among them
+/// (cut where it has no room alone), with `…` where there are more. Returns where each of them is, and the column the
+/// next one would start at.
+pub(in crate::tui) fn side_by_side(
+    buf: &mut Buffer,
+    r: Rect,
+    gap: u16,
+    items: &[(String, Style)],
+    current: usize,
+) -> (Vec<(usize, Rect)>, u16) {
+    if items.is_empty() {
+        return (vec![], r.x);
+    }
+    let (current, more) = (current.min(items.len() - 1), gap + 1);
+    // The cells the items `from..to` take, with the marks of those left out on either side.
+    let taken = |from: usize, to: usize| {
+        let marks = usize::from(from > 0) + usize::from(to < items.len());
+        items[from..to].iter().map(|(item, _)| w(item) + usize::from(gap)).sum::<usize>() - usize::from(gap)
+            + marks * usize::from(more)
+    };
+    let room = usize::from(r.width);
+    let first = (0..current).find(|&from| taken(from, current + 1) <= room).unwrap_or(current);
+    let last = (current + 1..=items.len()).rev().find(|&to| taken(first, to) <= room).unwrap_or(current + 1);
+    let right = r.right().saturating_sub(if last < items.len() { more } else { 0 });
+    let (mut x, mut shown) = (r.x, vec![]);
+    if first > 0 {
+        x = put(buf, x, r.y, 1, "…", theme().dim) + gap;
+    }
+    for (i, (item, style)) in items.iter().enumerate().take(last).skip(first) {
+        let end = put(buf, x, r.y, right.saturating_sub(x), item, *style);
+        shown.push((i, Rect::new(x, r.y, end - x, 1)));
+        x = end + gap;
+    }
+    if last < items.len() {
+        x = put(buf, x, r.y, 1, "…", theme().dim) + gap;
+    }
+    (shown, x)
+}
+
+/// [`side_by_side`] for labels that bring their own space.
+pub(in crate::tui) fn tabs(
+    buf: &mut Buffer,
+    r: Rect,
+    tabs: &[(String, Style)],
+    current: usize,
+) -> (Vec<(usize, Rect)>, u16) {
+    side_by_side(buf, r, 1, tabs, current)
+}
+
+/// Draws a form's rows, `height` of them, and shows of them what fits in `r`: the part with the text cursor, else the
+/// one with row `focus`.
+pub(in crate::tui) fn scrolled(
+    buf: &mut Buffer,
+    r: Rect,
+    height: u16,
+    focus: u16,
+    draw: impl FnOnce(&mut Buffer, Rect),
+) {
+    if height <= r.height {
+        return draw(buf, r);
+    }
+    let mut rows = sheet_rows(buf, r, height);
+    draw(&mut rows, Rect { height, ..r });
+    let cursor = take_cursor();
+    let focus = cursor.map_or(focus, |at| at.y - r.y);
+    show(buf, r, &rows, (focus + 1).saturating_sub(r.height).min(height - r.height), cursor);
+}
+
+/// Draws a page as long as it is and shows of it what fits in `r`: the rows the keys are on, then as much further as
+/// `scroll` says, whose bounds it sets. `draw` returns those rows and the row after the page's last one.
+pub(in crate::tui) fn paged(
+    buf: &mut Buffer,
+    r: Rect,
+    scroll: &Scroll,
+    draw: impl Fn(&mut Buffer, Rect) -> (Range<u16>, u16),
+) {
+    let mut height = r.height.max(100);
+    let (rows, on, end) = loop {
+        let mut rows = sheet_rows(buf, r, height);
+        let (on, end) = draw(&mut rows, Rect { height, ..r });
+        // One that filled all it got may go on.
+        if end < r.y + height || height > 5_000 {
+            break (rows, on, end);
+        }
+        height *= 4;
+    };
+    let long = (end - r.y).saturating_sub(r.height);
+    // The first of the keys' rows shows, also where all of them don't fit.
+    let hidden = on.end.saturating_sub(r.bottom()).min(on.start.saturating_sub(r.y)).min(long);
+    scroll.max.set(usize::from(long - hidden));
+    scroll.page.set(usize::from(r.height));
+    show(buf, r, &rows, hidden + u(scroll.pos.min(scroll.max.get())), take_cursor());
+}
+
+/// An empty page of `height` rows from the top of `r`, with the cell on either side a picked row's bar reaches into.
+fn sheet_rows(buf: &Buffer, r: Rect, height: u16) -> Buffer {
+    let area = Rect::new(r.x.saturating_sub(1), r.y, r.width + 2, r.height).intersection(buf.area);
+    let mut rows = Buffer::empty(Rect { height, ..area });
+    let all = rows.area;
+    fill(&mut rows, all, theme().panel);
+    rows
+}
+
+/// Shows in `r` the part of `rows` after its first `hidden`, and the text `cursor` in it.
+fn show(buf: &mut Buffer, r: Rect, rows: &Buffer, hidden: u16, cursor: Option<Position>) {
+    for (x, y) in (r.top()..r.bottom()).flat_map(|y| (rows.area.left()..rows.area.right()).map(move |x| (x, y))) {
+        buf[(x, y)] = rows[(x, y + hidden)].clone();
+    }
+    if let Some(at) = cursor.filter(|at| (r.top() + hidden..r.bottom() + hidden).contains(&at.y)) {
+        set_cursor(Position::new(at.x, at.y - hidden));
+    }
 }
 
 pub(super) fn fill(buf: &mut Buffer, r: Rect, style: Style) {
@@ -88,20 +289,17 @@ pub(in crate::tui) fn frame_box(
 pub(super) fn scroll_sheet(buf: &mut Buffer, r: Rect, title: &str, lines: &[Line<'_>], scroll: &Scroll) {
     let t = theme();
     let inner = frame_box(buf, r, t.text, t.panel, Some((title, t.text)));
-    if inner.height < 3 {
-        return;
-    }
-    hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    let hint = format!(" {}", tr("↑↓ scroll · esc close"));
-    put(buf, inner.x, inner.bottom() - 1, inner.width, &hint, t.dim.patch(t.panel));
+    let body = ruled_foot(buf, inner, None, "↑↓ scroll · esc close");
+    scroll_lines(buf, body, lines, scroll);
+}
 
-    let body = Rect::new(inner.x, inner.y, inner.width, inner.height - 2);
-    let h = usize::from(body.height);
-    let max = lines.len().saturating_sub(h);
-    scroll.max.set(max);
+/// The `lines` that fit in `r` from `scroll`'s position; sets its bounds.
+pub(super) fn scroll_lines(buf: &mut Buffer, r: Rect, lines: &[Line<'_>], scroll: &Scroll) {
+    let h = usize::from(r.height);
+    scroll.max.set(lines.len().saturating_sub(h));
     scroll.page.set(h);
-    for (i, l) in lines.iter().skip(scroll.pos.min(max)).take(h).enumerate() {
-        put_line(buf, body.x, body.y + u(i), body.width, l);
+    for (y, line) in (r.top()..r.bottom()).zip(lines.iter().skip(scroll.pos.min(scroll.max.get()))) {
+        put_line(buf, r.x, y, r.width, line);
     }
 }
 

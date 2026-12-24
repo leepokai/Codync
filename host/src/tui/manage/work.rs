@@ -11,7 +11,7 @@ use super::super::app::{
     can_cut_in, threads_at_once,
 };
 use super::super::l10n::tr;
-use super::DetailsPage;
+use super::{DetailsPage, Scroll};
 use crate::analytics::reported::{NeedsYouTarget, OutsideThread, Reported};
 use crate::tui::app::{FIELDS, Field};
 
@@ -277,7 +277,7 @@ impl App {
 
     /// A key on the Details page's picked row, when it is a task's and the key is one of its own: what became of the
     /// page. `Err` hands the page back for the page's other keys.
-    pub(super) fn work_key(&mut self, l: DetailsPage, k: KeyEvent) -> Result<Option<Overlay>, DetailsPage> {
+    pub(super) fn work_key(&mut self, l: DetailsPage, k: KeyEvent) -> Result<Option<Overlay>, Box<DetailsPage>> {
         let picked = l.picked(self.box_of(&l.bot));
         let offers = Offers::of(self.bots.get(&l.bot));
         let act = picked.as_ref().and_then(|row| WorkAct::of(k.code, row, offers));
@@ -286,7 +286,9 @@ impl App {
             self.open_group_chat(&group);
             return Ok(None);
         }
-        let (Some(act), Some(task)) = (act, picked.and_then(|row| row.task().cloned())) else { return Err(l) };
+        let (Some(act), Some(task)) = (act, picked.and_then(|row| row.task().cloned())) else {
+            return Err(Box::new(l));
+        };
         // A thread outside the bot's seats, opened from its section.
         if act == WorkAct::Open && task.status.live() && !task.takes_seat() {
             self.track(Reported::OutsideThreadOpened { kind: OutsideThread::Thread });
@@ -359,6 +361,7 @@ impl App {
             note: String::new(),
             button: "Stop",
             act: ConfirmAct::StopWork { bot, task: task.id.clone() },
+            scroll: Scroll::default(),
         }));
     }
 

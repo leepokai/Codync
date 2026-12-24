@@ -12,6 +12,7 @@ use super::super::app::{After, App, Editor, Overlay, copy};
 use super::super::l10n::tr;
 use super::network_rules::RuleForm;
 use super::network_setup::Setup;
+use super::scroll::Scroll;
 
 #[derive(Default)]
 pub struct NetworkSheet {
@@ -21,6 +22,8 @@ pub struct NetworkSheet {
     pub net: usize,
     /// The computer picked in it.
     pub cursor: usize,
+    /// How far on from it the page shows.
+    pub scroll: Scroll,
     pub step: Step,
     pub error: Option<String>,
     pub busy: bool,
@@ -82,6 +85,12 @@ pub enum NetReply {
 }
 
 impl NetworkSheet {
+    /// Opens `step` at its top.
+    fn go(&mut self, step: Step) {
+        self.step = step;
+        self.scroll = Scroll::default();
+    }
+
     pub fn networks(&self) -> &[Value] {
         self.view.as_ref().and_then(|v| v["networks"].as_array()).map_or(&[], Vec::as_slice)
     }
@@ -202,7 +211,7 @@ impl App {
             NetReply::View => {
                 n.show(v);
                 if matches!(n.step, Step::Join(_) | Step::Leave | Step::NewRule(_)) {
-                    n.step = Step::List;
+                    n.go(Step::List);
                 }
             }
             NetReply::Created => {
@@ -210,18 +219,18 @@ impl App {
                     n.net = at;
                 }
                 let text = |key: &str| v[key].as_str().unwrap_or_default().to_owned();
-                n.step = Step::Recovery(Recovery {
+                n.go(Step::Recovery(Recovery {
                     code: text("recoveryCode"),
                     network: text("name"),
                     computer: text("computer"),
-                });
+                }));
             }
             NetReply::Invite => {
                 let code = v["invite"].as_str().unwrap_or_default().to_owned();
-                n.step = Step::Invite(Some((code, v["expiresAt"].as_i64().unwrap_or_default())));
+                n.go(Step::Invite(Some((code, v["expiresAt"].as_i64().unwrap_or_default()))));
             }
             NetReply::Done(message) => {
-                n.step = Step::List;
+                n.go(Step::List);
                 flash = Some(message);
             }
             NetReply::Assistants => {
@@ -239,7 +248,22 @@ impl App {
 
     pub(in crate::tui) fn network_key(&mut self, mut n: Box<NetworkSheet>, k: KeyEvent) -> Option<Overlay> {
         let step = std::mem::take(&mut n.step);
-        n.step = match step {
+        let read_on = match &step {
+            // Their rows come first.
+            Step::List | Step::Rules(_) | Step::Assistants(_) => false,
+            Step::Recovery(_) | Step::Invite(_) | Step::Remove { .. } | Step::Leave | Step::ForgetAssistant { .. } => {
+                n.scroll.key(k)
+            }
+            Step::Create(_) | Step::Join(_) | Step::Recover(_) | Step::NewRule(_) | Step::RenameAssistant { .. } => {
+                n.scroll.form_key(k)
+            }
+        };
+        if read_on {
+            n.step = step;
+            return Some(Overlay::Network(n));
+        }
+        let before = std::mem::discriminant(&step);
+        let step = match step {
             Step::List => return self.network_list_key(n, k),
             Step::Create(s) => self.setup_key(&mut n, s, false, k),
             Step::Join(s) => self.setup_key(&mut n, s, true, k),
@@ -250,10 +274,15 @@ impl App {
             Step::Leave => self.leave_key(&mut n, k),
             Step::Rules(at) => self.rules_key(&mut n, at, k),
             Step::NewRule(form) => self.rule_form_key(&mut n, form, k),
-            Step::Assistants(at) => super::network_assistants::assistants_key(&n, at, k),
+            Step::Assistants(at) => super::network_assistants::assistants_key(&mut n, at, k),
             Step::RenameAssistant { at, client, name } => self.rename_assistant_key(&mut n, at, client, name, k),
             Step::ForgetAssistant { at, client } => self.forget_assistant_key(&mut n, at, client, k),
         };
+        if std::mem::discriminant(&step) == before {
+            n.step = step;
+        } else {
+            n.go(step);
+        }
         Some(Overlay::Network(n))
     }
 
@@ -331,20 +360,22 @@ impl App {
     }
 
     fn network_list_key(&mut self, mut n: Box<NetworkSheet>, k: KeyEvent) -> Option<Overlay> {
-        let last = n.computers().len().saturating_sub(1);
+        let computers = n.computers().len();
+        if n.scroll.rows_key(&mut n.cursor, computers, k) {
+            return Some(Overlay::Network(n));
+        }
         let selected = n.selected().cloned();
         let name = |c: &Value| c["name"].as_str().unwrap_or_default().to_owned();
         let count = n.networks().len();
         match k.code {
             KeyCode::Esc | KeyCode::Char('q' | 'N') => return None,
-            KeyCode::Down | KeyCode::Char('j') => n.cursor = (n.cursor + 1).min(last),
-            KeyCode::Up | KeyCode::Char('k') => n.cursor = n.cursor.saturating_sub(1),
             KeyCode::Left | KeyCode::Right | KeyCode::Char('[' | ']') if count > 1 => {
                 let by = if matches!(k.code, KeyCode::Left | KeyCode::Char('[')) { -1 } else { 1 };
                 n.net = super::super::app::cycle(n.net, by, count);
                 n.cursor = 0;
+                n.scroll = Scroll::default();
             }
-            KeyCode::Char('g') if !n.cloud_assistants().is_empty() => n.step = Step::Assistants(0),
+            KeyCode::Char('g') if !n.cloud_assistants().is_empty() => n.go(Step::Assistants(0)),
             KeyCode::Char('a') if n.says("assistantsAvailable") => {
                 self.net("setAssistants", json!({"enabled": !n.says("assistants")}), NetReply::Assistants);
             }
@@ -365,19 +396,19 @@ impl App {
                 }
             }
             // A computer can be in several networks: these work whether it's in one or not.
-            KeyCode::Char('c') if n.view.is_some() => n.step = Step::Create(Setup::default()),
-            KeyCode::Char('J') if n.view.is_some() => n.step = Step::Join(Setup::join()),
-            KeyCode::Char('L') if n.joined() => n.step = Step::Leave,
-            KeyCode::Char('w') if n.joined() => n.step = Step::Rules(0),
+            KeyCode::Char('c') if n.view.is_some() => n.go(Step::Create(Setup::default())),
+            KeyCode::Char('J') if n.view.is_some() => n.go(Step::Join(Setup::join())),
+            KeyCode::Char('L') if n.joined() => n.go(Step::Leave),
+            KeyCode::Char('w') if n.joined() => n.go(Step::Rules(0)),
             KeyCode::Char('r') if n.joined() => {
                 n.busy = true;
                 self.net("networkPeers", json!({"network": n.id()}), NetReply::View);
             }
             KeyCode::Char('i') if n.may("canInvite") => {
                 self.net("networkInvite", json!({"network": n.id()}), NetReply::Invite);
-                n.step = Step::Invite(None);
+                n.go(Step::Invite(None));
             }
-            KeyCode::Char('o') if n.may("canRecover") => n.step = Step::Recover(Editor::default()),
+            KeyCode::Char('o') if n.may("canRecover") => n.go(Step::Recover(Editor::default())),
             KeyCode::Char('p') => match selected {
                 Some(c) if c["canPromote"] == true => {
                     let body = json!({"network": n.id(), "computer": name(&c)});
@@ -387,7 +418,7 @@ impl App {
                 None => {}
             },
             KeyCode::Char('x') => match selected {
-                Some(c) if c["canRemove"] == true => n.step = Step::Remove { computer: name(&c), cascade: false },
+                Some(c) if c["canRemove"] == true => n.go(Step::Remove { computer: name(&c), cascade: false }),
                 Some(c) if c["me"] == true => self.flash("Remove this computer from another one"),
                 Some(_) => self.flash("Only the owner removes admins; admins remove members"),
                 None => {}

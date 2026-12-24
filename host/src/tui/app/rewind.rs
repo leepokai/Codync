@@ -1,6 +1,7 @@
 //! Rewind in the terminal, as in the apps: `z` on one of the user's picked messages in a bot's own chat asks to take
 //! the chat back to it (Enter: the chat; `f`: the bot's folder too), and its text comes back to the message box.
 
+use super::super::manage::Scroll;
 use super::{After, App, Confirm, ConfirmAct, Kind, Overlay};
 use serde_json::{Value, json};
 
@@ -30,6 +31,7 @@ impl App {
             note: "↵ the chat · f the chat and the bot's folder · esc cancel".into(),
             button: "Rewind",
             act: ConfirmAct::Rewind { bot: bot.to_owned(), entry: entry.id.clone() },
+            scroll: Scroll::default(),
         }));
     }
 

@@ -27,8 +27,10 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     if narrow {
         fill(buf, Rect::new(r.x, r.y, r.width, 1), t.panel);
     }
-    put(buf, x0 + 1, r.y, wd.saturating_sub(10), if app.host.is_empty() { "codync" } else { &app.host }, t.bold);
-    rput(buf, r.right() - 1, r.y, &format!("{} chat{}", bots.len(), if bots.len() == 1 { "" } else { "s" }), t.dim);
+    let chats = format!("{} chat{}", bots.len(), if bots.len() == 1 { "" } else { "s" });
+    let end = rput(buf, x0 + 1, r.right() - 1, r.y, &chats, t.dim).saturating_sub(1);
+    let host = if app.host.is_empty() { "codync" } else { &app.host };
+    put(buf, x0 + 1, r.y, end.saturating_sub(x0 + 1), host, t.bold);
     if !narrow {
         hline(buf, x0, r.y + 1, wd, t.line);
     }
@@ -141,7 +143,7 @@ fn section_row(
     let label = format!("{} {name}{tail}", if folded { "▸" } else { "▾" });
     put(buf, row.x + 1, row.y, u(room), &label, t.dim.add_modifier(Modifier::BOLD));
     if let Some(dot) = dot {
-        rput(buf, row.right() - 1, row.y, &badge, dot_style(dot));
+        rput(buf, row.x + 1, row.right() - 1, row.y, &badge, dot_style(dot));
     }
 }
 
@@ -171,7 +173,8 @@ fn bot_row(buf: &mut Buffer, row: Rect, app: &mut App, b: &Bot, bar: Option<Styl
     put_line(buf, x0 + 2, y + 1, 4, &bottom);
     let mark = b.roster_mark();
     let time = if b.status == Status::Working { elapsed(b.started_at) } else { when(b.last_at) };
-    let tx = rput(buf, row.right() - 1, y, &time, if b.unread > 0 { t.bold } else { t.dim });
+    let name_x = x0 + 7;
+    let tx = rput(buf, name_x, row.right() - 1, y, &time, if b.unread > 0 { t.bold } else { t.dim });
     let gx = tx.saturating_sub(2);
     // Unread says so with the row's dot; its status glyph would say it twice.
     if mark != Mark::Unread {
@@ -182,14 +185,13 @@ fn bot_row(buf: &mut Buffer, row: Rect, app: &mut App, b: &Bot, bar: Option<Styl
     if b.lead {
         app.hits.clicks.push((Rect::new(x0 + 5, y + 1, 1, 1), Click::LeadAgent));
     }
-    let name_x = x0 + 7;
     put(buf, name_x, y, gx.saturating_sub(name_x + 1), &b.name, t.bold);
     let (pv, ps) = preview(b);
     let badge = if b.dot.is_some() { DOT } else { "" };
     let room = usize::from(row.width.saturating_sub(9)).saturating_sub(w(badge) + usize::from(!badge.is_empty()));
     put(buf, x0 + 7, y + 1, u(room), &truncate(&pv, room), ps);
     if let Some(dot) = b.dot {
-        rput(buf, row.right() - 1, y + 1, badge, dot_style(dot));
+        rput(buf, name_x, row.right() - 1, y + 1, badge, dot_style(dot));
     }
     // A hidden bot's row (the Hidden section's) is dimmed.
     if b.hidden {

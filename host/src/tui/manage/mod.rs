@@ -57,7 +57,7 @@ pub use mcp_access::{
 };
 pub use memory::{MemoryMode, MemorySheet, Section};
 pub use memory_edit::MemoryEdit;
-pub use memory_import::{IMPORT_TYPES, Import};
+pub use memory_import::{IMPORT_TYPES, Import, ImportNote};
 pub use network::{NetReply, NetworkSheet, Recovery, Step};
 pub use network_rules::{RuleField, RuleForm, label, level_detail, level_name};
 pub use network_setup::{CONNECTORS, Setup, SetupField};
@@ -231,6 +231,8 @@ pub struct DetailsPage {
     pub older: Box<OlderThreads>,
     /// Over `rows`.
     pub cursor: usize,
+    /// How far on from it the page shows.
+    pub scroll: Scroll,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

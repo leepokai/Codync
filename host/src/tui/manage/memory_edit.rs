@@ -4,7 +4,7 @@
 
 use super::super::app::{App, Confirm, ConfirmAct, Editor, Overlay};
 use super::super::l10n::tr;
-use super::{Fields, Input, MemoryMode, MemorySheet, Reply, Submit, s};
+use super::{Fields, Input, MemoryMode, MemorySheet, Reply, Scroll, Submit, s};
 use codync_mem::files::MAIN;
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
@@ -211,7 +211,7 @@ impl App {
         }
         let note = detail.as_ref().filter(|d| d["content"].is_string()).map(|d| NoteRef::of(d, "file"));
         match (k.code, note) {
-            (KeyCode::Esc | KeyCode::Char('q'), _) => m.mode = MemoryMode::Browse,
+            (KeyCode::Esc | KeyCode::Char('q'), _) => m.browse(),
             (KeyCode::Char('h'), Some(_)) if versions > 0 => *history = Some(0),
             (KeyCode::Char('e' | 'R' | 'x'), Some(note)) => return self.note_action(m, k.code, note),
             _ => {
@@ -263,6 +263,7 @@ impl App {
                 file: note.name,
                 base: note.hash,
             },
+            scroll: Scroll::default(),
         };
         self.overlays.push(Overlay::Memory(m));
         self.overlays.push(Overlay::Confirm(c));
@@ -319,7 +320,7 @@ impl App {
                 && let MemoryMode::File { name, .. } = &mut m.mode
             {
                 match v["file"].as_str() {
-                    _ if v["hash"].is_null() => m.mode = MemoryMode::Browse,
+                    _ if v["hash"].is_null() => m.browse(),
                     Some(file) if file != MAIN => file.clone_into(name),
                     _ => {}
                 }
@@ -352,7 +353,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::tui::app::test_app;
-    use crate::tui::manage::{Scroll, Section};
+    use crate::tui::manage::Section;
     use crossterm::event::{KeyCode, KeyEvent};
 
     fn sheet(section: Section) -> MemorySheet {

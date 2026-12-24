@@ -11,7 +11,8 @@ use serde_json::Value;
 use super::super::app::{App, PairCode};
 use super::super::l10n::{fill, tr};
 use super::super::md::{width as w, wrap};
-use super::buffer::{centered, frame_box, put, put_line, u};
+use super::buffer::{centered, frame_box, put, put_lines, u};
+use super::foot::{keys_foot, keys_height};
 use super::style::theme;
 
 /// The sheet's title, the desktop's word for the same QR code.
@@ -31,12 +32,20 @@ pub(super) fn pair(buf: &mut Buffer, area: Rect, app: &App, code: &PairCode) {
         PairCode::Loading => ("Getting the pairing code…", t.secondary),
         PairCode::Failed(e) => (e.as_str(), t.red),
     };
-    let r = centered(area, 56, 6);
+    let keys = if matches!(code, PairCode::Failed(_)) { "r try again · esc close" } else { "esc close" };
+    said(buf, area, |width| note(tr(text).into_owned(), width, style.patch(t.panel)), keys);
+}
+
+/// The sheet with `text`'s lines and `keys`, as tall as both take.
+fn said(buf: &mut Buffer, area: Rect, text: impl FnOnce(usize) -> Vec<Line<'static>>, keys: &str) {
+    let t = theme();
+    let width = centered(area, 56, 0).width.saturating_sub(4);
+    let lines = text(usize::from(width));
+    let r = centered(area, 56, u(lines.len()) + 3 + keys_height(width, None, keys));
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr(TITLE).as_ref(), t.text)));
-    put(buf, inner.x, inner.y + 1, inner.width, text, style.patch(t.panel));
-    if matches!(code, PairCode::Failed(_)) {
-        put(buf, inner.x, inner.bottom() - 1, inner.width, "r try again · esc close", t.dim.patch(t.panel));
-    }
+    let body = keys_foot(buf, inner, None, keys);
+    let top = body.height.saturating_sub(u(lines.len())).min(1);
+    put_lines(buf, Rect { y: body.y + top, height: body.height - top, ..body }, &lines);
 }
 
 /// A phone waits for this computer: `y` lets it in and joins its account when it can, `w` keeps the computer out of one.
@@ -67,19 +76,16 @@ fn ask(buf: &mut Buffer, area: Rect, request: &Value) {
         ),
     };
     let text = fill(&tr(question), &[("email", &email), ("code", &code), ("name", name)]);
-    let mut lines = note(text, 52, t.text.patch(t.panel));
     let removes: Vec<&str> = request["removes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    if !removes.is_empty() {
-        let text =
-            fill(&tr("These phones lose access and must pair again: {names}."), &[("names", &removes.join(", "))]);
-        lines.extend(note(text, 52, t.amber.patch(t.panel)));
-    }
-    let r = centered(area, 56, u(lines.len() + 5));
-    let inner = frame_box(buf, r, t.text, t.panel, Some((tr(TITLE).as_ref(), t.text)));
-    for (y, line) in (inner.y + 1..).zip(&lines) {
-        put_line(buf, inner.x, y, inner.width, line);
-    }
-    put(buf, inner.x, inner.bottom() - 1, inner.width, keys, t.dim.patch(t.panel));
+    let lost = fill(&tr("These phones lose access and must pair again: {names}."), &[("names", &removes.join(", "))]);
+    let lines = |width: usize| {
+        let mut lines = note(text, width, t.text.patch(t.panel));
+        if !removes.is_empty() {
+            lines.extend(note(lost, width, t.amber.patch(t.panel)));
+        }
+        lines
+    };
+    said(buf, area, lines, keys);
 }
 
 fn note(text: String, width: usize, style: Style) -> Vec<Line<'static>> {
@@ -93,33 +99,45 @@ fn qr(buf: &mut Buffer, area: Rect, url: &str, short_code: Option<&str>, outside
         .unwrap_or_default();
     let lines: Vec<&str> = qr.lines().collect();
     let qw = lines.first().map_or(0, |l| w(l));
-    // Under the QR, each in full: how to scan, the link, the code to type, and that the computer is in no account.
+    // Under the QR, each in full: how to scan and the link, the code to type, and that the computer is in no account.
     let below = |width: usize| {
         let scan = if url.starts_with("codync-dev:") {
             tr("Scan with Codync Dev on your phone:")
         } else {
             tr("Scan with the Codync app, or open on the phone:")
         };
-        let mut below = note(scan.into_owned(), width, t.secondary.patch(t.panel));
-        below.extend(note(url.to_owned(), width, t.dim.patch(t.panel)));
-        if let Some(code) = short_code {
+        let mut link = note(scan.into_owned(), width, t.secondary.patch(t.panel));
+        link.extend(note(url.to_owned(), width, t.dim.patch(t.panel)));
+        let code = short_code.map(|code| {
             let text = tr("Or type this code in the app's pairing screen: {code}").replace("{code}", code);
-            below.extend(note(text, width, t.text.patch(t.panel)));
-        }
-        if outside_account {
+            note(text, width, t.text.patch(t.panel))
+        });
+        let account = outside_account.then(|| {
             let text = tr(
                 "Not in an account: phones connect only over Wi-Fi or Tailscale until a signed-in phone adds it to its account.",
             );
-            below.extend(note(text.into_owned(), width, t.amber.patch(t.panel)));
-        }
-        below
+            note(text.into_owned(), width, t.amber.patch(t.panel))
+        });
+        [link, code.unwrap_or_default(), account.unwrap_or_default()]
     };
-    let wide = below(qw.max(50));
-    let fits = u(lines.len() + 4 + wide.len()) <= area.height && u(qw + 4) <= area.width;
-    let (bw, qr_rows, below) = if fits { (u(qw.max(50) + 4), lines.len(), wide) } else { (70, 1, below(66)) };
-    let r = centered(area, bw, u(qr_rows + 4 + below.len()));
+    let keys = "r new code · esc close";
+    // The box around `width` cells, and how tall what is under the QR code makes it.
+    let sized = |width: usize| {
+        let width = centered(area, u(width + 4), 0).width.saturating_sub(4);
+        let below = below(usize::from(width));
+        let lines: usize = below.iter().map(Vec::len).sum();
+        (width + 4, 2 + u(lines) + keys_height(width, None, keys), below)
+    };
+    let (width, height, wide) = sized(qw.max(50));
+    let fits = height + u(lines.len()) <= area.height.saturating_sub(2) && u(qw + 4) <= width;
+    let bigger = "Make the window bigger to show the QR code.";
+    let (width, height, below) = if fits { (width, height + u(lines.len()), wide) } else { sized(66) };
+    let bigger =
+        if fits { vec![] } else { note(tr(bigger).into_owned(), usize::from(width - 4), t.secondary.patch(t.panel)) };
+    let r = centered(area, width, height + u(bigger.len()));
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr(TITLE).as_ref(), t.text)));
-    let mut y = inner.y;
+    let body = keys_foot(buf, inner, None, keys);
+    let mut y = body.y;
     if fits {
         // The QR needs light modules on dark ones regardless of the terminal theme.
         let qs = Style::default().fg(Color::White).bg(Color::Black);
@@ -128,14 +146,16 @@ fn qr(buf: &mut Buffer, area: Rect, url: &str, short_code: Option<&str>, outside
             put(buf, x, y, u(qw), l, qs);
             y += 1;
         }
-    } else {
-        put(buf, inner.x, y, inner.width, "Make the window taller to show the QR code.", t.secondary.patch(t.panel));
-        y += 1;
     }
-    for (y, line) in (y..).zip(&below) {
-        put_line(buf, inner.x, y, inner.width, line);
+    // Without the QR the code to type comes first. What a short window has no room for whole isn't there.
+    let [link, code, account] = below;
+    let parts = if fits { [bigger, link, code, account] } else { [bigger, code, account, link] };
+    for part in parts {
+        let rest = Rect { y, height: body.bottom().saturating_sub(y), ..body };
+        if part.len() <= usize::from(rest.height) {
+            y = put_lines(buf, rest, &part);
+        }
     }
-    put(buf, inner.x, inner.bottom() - 1, inner.width, "r new code · esc close", t.dim.patch(t.panel));
 }
 
 #[cfg(test)]

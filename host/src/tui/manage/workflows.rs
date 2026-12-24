@@ -8,9 +8,10 @@ use super::super::app::{App, Confirm, ConfirmAct, Editor, Overlay};
 use super::workflow_sync::{
     delete_confirm, detail_snapshot, edit_from_detail, open_status, run_snapshot, selected, selected_id, text,
 };
-use super::{Reply, WorkflowReply};
+use super::{Reply, Scroll, WorkflowReply, ctrl};
 use crate::workflows::Graph;
 
+#[derive(Default)]
 pub struct WorkflowList {
     pub items: Option<Vec<Value>>,
     pub cursor: usize,
@@ -51,14 +52,18 @@ pub struct WorkflowAdd {
     pub cursor: usize,
 }
 
+#[derive(Default)]
 pub struct WorkflowRun {
     pub workflow: String,
     pub run: Option<Value>,
     pub cursor: usize,
     pub output: bool,
+    pub scroll: Scroll,
 }
 
+#[derive(Default)]
 pub enum WorkflowPage {
+    #[default]
     List,
     Detail(Box<WorkflowDetail>),
     Edit(Box<WorkflowEdit>),
@@ -66,6 +71,7 @@ pub enum WorkflowPage {
     Run(Box<WorkflowRun>),
 }
 
+#[derive(Default)]
 pub struct WorkflowSheet {
     pub list: WorkflowList,
     pub page: WorkflowPage,
@@ -107,15 +113,7 @@ impl App {
             return;
         }
         self.sheet("workflows", json!({}), Reply::Workflow(WorkflowReply::List));
-        self.overlays.push(Overlay::Workflows(Box::new(WorkflowSheet {
-            list: WorkflowList { items: None, cursor: 0 },
-            page: WorkflowPage::List,
-            notice: None,
-            error: None,
-            versions: None,
-            version_cursor: 0,
-            lines: false,
-        })));
+        self.overlays.push(Overlay::Workflows(Box::default()));
     }
 
     /// A `workflow` event is not a protocol error. An open page loads again.
@@ -332,12 +330,8 @@ impl App {
             }
             KeyCode::Enter => {
                 if let Some(run) = snapshot.run {
-                    sheet.page = WorkflowPage::Run(Box::new(WorkflowRun {
-                        workflow: snapshot.id,
-                        run: None,
-                        cursor: 0,
-                        output: false,
-                    }));
+                    let page = WorkflowRun { workflow: snapshot.id, ..WorkflowRun::default() };
+                    sheet.page = WorkflowPage::Run(Box::new(page));
                     self.sheet("workflowRun", json!({"runId": run}), Reply::Workflow(WorkflowReply::Run(run)));
                 }
             }
@@ -353,19 +347,10 @@ impl App {
                 sheet.page = WorkflowPage::Detail(Box::new(WorkflowDetail::pending(snap.workflow.clone())));
                 self.fetch_workflow(&snap.workflow, false);
             }
-            KeyCode::Char('j') | KeyCode::Down => {
-                if let WorkflowPage::Run(run) = &mut sheet.page {
-                    run.cursor = (run.cursor + 1).min(snap.steps.saturating_sub(1));
-                }
-            }
-            KeyCode::Char('k') | KeyCode::Up => {
-                if let WorkflowPage::Run(run) = &mut sheet.page {
-                    run.cursor = run.cursor.saturating_sub(1);
-                }
-            }
             KeyCode::Enter => {
                 if let WorkflowPage::Run(run) = &mut sheet.page {
                     run.output = !run.output;
+                    run.scroll.pos = 0;
                 }
             }
             KeyCode::Char('s') => {
@@ -387,7 +372,7 @@ impl App {
                     );
                 }
             }
-            KeyCode::Char('u') => {
+            KeyCode::Char('u') if !ctrl(k) => {
                 if let Some(id) = snap.approval.clone() {
                     self.overlays.push(Overlay::Workflows(Box::new(sheet)));
                     self.overlays.push(Overlay::Confirm(Confirm {
@@ -396,6 +381,7 @@ impl App {
                         note: String::new(),
                         button: "Reject",
                         act: ConfirmAct::RejectWorkflowStep(id),
+                        scroll: Scroll::default(),
                     }));
                     return None;
                 }
@@ -408,7 +394,11 @@ impl App {
                     self.sheet("retryWorkflowStep", json!({"stepId": id}), Reply::Workflow(WorkflowReply::Run(run_id)));
                 }
             }
-            _ => {}
+            _ => {
+                if let WorkflowPage::Run(run) = &mut sheet.page {
+                    run.scroll.rows_key(&mut run.cursor, snap.steps, k);
+                }
+            }
         }
         Some(Overlay::Workflows(Box::new(sheet)))
     }

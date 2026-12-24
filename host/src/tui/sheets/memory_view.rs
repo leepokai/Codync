@@ -1,16 +1,20 @@
 //! A bot's memory: about you, this bot's own, its dreams and Claude Code's own memory where it is kept on.
 
-use super::{App, Buffer, Rect, centered, footer, frame_box, name_of, page_tabs, put, row, s, theme, u, window};
+use super::{
+    App, Buffer, Rect, centered, failed, frame_box, keys_foot, name_of, page_tabs, paged, put, put_text, row, s,
+    text_lines, theme, u, under, w,
+};
 use crate::tui::app::OwnMemory;
 use crate::tui::l10n::tr;
 use crate::tui::manage::{MemoryMode, MemorySheet, Page, Scroll, Section};
 use crate::tui::md::{truncate, wrap};
-use crate::tui::view::when;
+use crate::tui::view::{put_line, put_lines, when};
 use codync_mem::files::MAIN;
 use ratatui::style::Style;
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 use serde_json::Value;
+use std::ops::Range;
 
 pub fn draw(buf: &mut Buffer, area: Rect, app: &App, memory: &MemorySheet) {
     let palette = theme();
@@ -18,71 +22,66 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, memory: &MemorySheet) {
     let title = name_of(app, &memory.bot);
     let inner = frame_box(buf, rect, palette.text, palette.panel, Some((&title, palette.text)));
     let inner = page_tabs(buf, inner, Page::Memory);
+    let left = keys_foot(buf, inner, failed(memory.error.as_deref()), &keys(app, memory));
     tabs(buf, inner, memory);
-    let body = Rect::new(inner.x, inner.y + 2, inner.width, inner.height.saturating_sub(5));
-    let list_keys;
-    let keys = match &memory.mode {
-        MemoryMode::File { detail, history: None, .. } => {
-            note(buf, body, detail.as_ref(), &memory.scroll);
-            if app.edits_memory() {
-                "↑↓ scroll · e edit · R rename · x delete · h history · Esc back"
-            } else {
-                "↑↓ scroll · Esc back"
-            }
-        }
-        MemoryMode::File { detail, history: Some(at), .. } => {
-            history(buf, body, app, detail.as_ref(), *at);
-            "↑↓ move · ↵ bring back · Esc back"
-        }
-        MemoryMode::Import(import) => {
-            super::memory_import_view::draw(buf, body, import);
-            "↑↓ move · space pick · ↵ import · Esc back"
-        }
+    let body = Rect::new(inner.x, inner.y + 2, inner.width, left.height.saturating_sub(2));
+    match &memory.mode {
+        MemoryMode::File { detail, history: None, .. } => note(buf, body, detail.as_ref(), &memory.scroll),
+        MemoryMode::File { detail, history: Some(at), .. } => history(buf, body, app, detail.as_ref(), *at),
+        MemoryMode::Import(import) => super::memory_import_view::draw(buf, body, import),
         MemoryMode::Browse => match memory.section {
-            Section::Notes => {
-                notes(buf, body, memory);
-                if !app.edits_memory() {
-                    "←→ section · ↑↓ move · ↵ open · Esc close"
-                } else if memory.view.as_ref().is_some_and(|v| v["shared"] == true) {
-                    "←→ ↑↓ · ↵ open · n new · N new shared · e edit · R rename · x delete · h history · Esc close"
-                } else {
-                    "←→ section · ↑↓ move · ↵ open · n new · e edit · R rename · x delete · h history · Esc close"
-                }
-            }
-            Section::Yours | Section::Bot => {
-                main_memory(buf, body, app, memory);
-                list_keys = main_keys(app, memory);
-                &list_keys
-            }
+            Section::Notes => paged(buf, body, &memory.scroll, |buf, all| notes(buf, all, memory)),
+            Section::Yours | Section::Bot => main_memory(buf, body, app, memory),
             Section::Dreams => {
-                dreams(buf, body, dream_settings(app, memory).as_deref(), memory);
-                if app.bots.get(&memory.bot).is_some_and(|b| b.codync_memory) {
-                    "←→ section · ↑↓ move · g agent · d model · e model for this agent · i quiet time · b messages · r refresh · Esc close"
-                } else {
-                    "←→ section · ↑↓ move · r refresh · Esc close"
-                }
+                let settings = dream_settings(app, memory);
+                paged(buf, body, &memory.scroll, |buf, all| dreams(buf, all, settings.as_deref(), memory));
             }
-            Section::Harness => {
-                harness(buf, body, memory);
-                "←→ section · ↑↓ scroll · r refresh · m turn off · Esc close · read-only"
+            Section::Harness => harness(buf, body, memory),
+        },
+    }
+}
+
+/// The keys of what the page shows.
+fn keys(app: &App, memory: &MemorySheet) -> String {
+    let keys = match &memory.mode {
+        MemoryMode::File { history: None, .. } if app.edits_memory() => {
+            "↑↓ scroll · e edit · R rename · x delete · h history · Esc back"
+        }
+        MemoryMode::File { history: None, .. } => "↑↓ scroll · Esc back",
+        MemoryMode::File { history: Some(_), .. } => "↑↓ move · ↵ bring back · Esc back",
+        MemoryMode::Import(_) => "↑↓ move · space pick · ↵ import · Esc back",
+        MemoryMode::Browse => match memory.section {
+            Section::Notes if !app.edits_memory() => "←→ section · ↑↓ move · ↵ open · Esc close",
+            Section::Notes if memory.view.as_ref().is_some_and(|v| v["shared"] == true) => {
+                "←→ ↑↓ · ↵ open · n new · N new shared · e edit · R rename · x delete · h history · Esc close"
             }
+            Section::Notes => {
+                "←→ section · ↑↓ move · ↵ open · n new · e edit · R rename · x delete · h history · Esc close"
+            }
+            Section::Yours | Section::Bot => return main_keys(app, memory),
+            Section::Dreams if app.bots.get(&memory.bot).is_some_and(|b| b.codync_memory) => {
+                "←→ section · ↑↓ move · g agent · d model · e model for this agent · i quiet time · b messages · r refresh · Esc close"
+            }
+            Section::Dreams => "←→ section · ↑↓ move · r refresh · Esc close",
+            Section::Harness => "←→ section · ↑↓ scroll · r refresh · m turn off · Esc close · read-only",
         },
     };
-    footer(buf, inner, memory.error.as_deref(), keys);
+    keys.to_owned()
 }
 
 fn tabs(buf: &mut Buffer, inner: Rect, memory: &MemorySheet) {
     let palette = theme();
-    let mut x = inner.x;
-    for section in memory.sections() {
-        let label = tr(section.label());
-        let style = if section == memory.section {
-            palette.text.patch(palette.sel)
-        } else {
-            palette.secondary.patch(palette.panel)
-        };
-        x = put(buf, x, inner.y, inner.right().saturating_sub(x), &format!(" {label} "), style) + 1;
-    }
+    let sections = memory.sections();
+    let labels: Vec<(String, Style)> = sections
+        .iter()
+        .map(|section| {
+            let picked = *section == memory.section;
+            let style = if picked { palette.text.patch(palette.sel) } else { palette.secondary.patch(palette.panel) };
+            (format!(" {} ", tr(section.label())), style)
+        })
+        .collect();
+    let at = sections.iter().position(|section| *section == memory.section).unwrap_or(0);
+    let (_, x) = super::tabs(buf, inner, &labels, at);
     if memory.busy {
         put(buf, x, inner.y, inner.right().saturating_sub(x), &tr("Loading…"), palette.dim.patch(palette.panel));
     }
@@ -93,7 +92,7 @@ fn main_memory(buf: &mut Buffer, body: Rect, app: &App, memory: &MemorySheet) {
     let palette = theme();
     let (Some(view), Some(shared)) = (&memory.view, memory.section.layer()) else { return };
     let top = caption(buf, body, &caption_note(app, memory, view));
-    let body = Rect::new(body.x, body.y + top, body.width, body.height.saturating_sub(top));
+    let body = under(body, top);
     let layer = &view[if shared { "yours" } else { "bot" }];
     let size =
         tr("{used} of {cap}").replace("{used}", &layer["used"].to_string()).replace("{cap}", &layer["cap"].to_string());
@@ -110,7 +109,7 @@ fn main_memory(buf: &mut Buffer, body: Rect, app: &App, memory: &MemorySheet) {
         } else {
             "Nothing yet. What this bot learns about the work shows up here."
         });
-        put(buf, body.x, body.y + 2, body.width, &empty, palette.secondary);
+        put_text(buf, under(body, 2), &empty, palette.secondary);
         return;
     }
     let spans: Vec<Span<'static>> = content
@@ -246,13 +245,14 @@ fn dream_runs_on(app: &App, b: &crate::tui::app::Bot) -> (String, String) {
     (own, model)
 }
 
-/// What dreaming did under what it does (the other apps' info sheet, short).
-fn dreams(buf: &mut Buffer, body: Rect, settings: Option<&str>, memory: &MemorySheet) {
+/// What dreaming did under what it does (the other apps' info sheet, short): the picked run's changes whole, the
+/// others' on a line. Returns the picked run's rows and the row after the page's last one.
+fn dreams(buf: &mut Buffer, body: Rect, settings: Option<&str>, memory: &MemorySheet) -> (Range<u16>, u16) {
     let palette = theme();
     let body = match settings {
         Some(line) => {
             let used = caption(buf, body, line);
-            Rect::new(body.x, body.y + used, body.width, body.height.saturating_sub(used))
+            under(body, used)
         }
         None => body,
     };
@@ -262,18 +262,17 @@ fn dreams(buf: &mut Buffer, body: Rect, settings: Option<&str>, memory: &MemoryS
                  it here or tell the bot.";
     let mut top = caption(buf, body, about);
     if let Some(failure) = memory.view.as_ref().map(|v| &v["dreamFailure"]).filter(|f| f.is_object()) {
-        top +=
-            dream_failure(buf, Rect::new(body.x, body.y + top, body.width, body.height.saturating_sub(top)), failure);
+        top += dream_failure(buf, under(body, top), failure);
     }
     let rows = memory.rows();
+    let mut y = body.y + top;
+    let mut picked = body.y..body.y;
     if rows.is_empty() {
-        let empty = tr("No dreams yet.");
-        put(buf, body.x, body.y + top, body.width, &empty, palette.secondary);
-        return;
+        let end = put_text(buf, under(body, top), &tr("No dreams yet."), palette.secondary);
+        return (picked, end);
     }
-    let height = usize::from(body.height.saturating_sub(top)) / 2;
-    for (position, (index, d)) in rows.iter().enumerate().skip(window(memory.cursor, height)).take(height).enumerate() {
-        let y = body.y + top + u(position * 2);
+    for (index, d) in rows.iter().enumerate() {
+        let start = y;
         let base = row(buf, body, y, index == memory.cursor);
         let count = |k: &str| d[k].as_array().map_or(0, Vec::len);
         let head = format!(
@@ -283,19 +282,27 @@ fn dreams(buf: &mut Buffer, body: Rect, settings: Option<&str>, memory: &MemoryS
             count("archived"),
             if d["undone"] == true { tr(" · undone") } else { "".into() }
         );
-        put(buf, body.x, y, body.width, &head, palette.text.patch(base));
-        let mut x = body.x;
+        y = put_text(buf, under(body, y - body.y), &head, palette.text.patch(base));
+        let mut changes = vec![];
         for (sign, key, style) in [("+", "added", palette.green), ("−", "archived", palette.red)] {
-            for c in d[key].as_array().into_iter().flatten() {
-                let change = format!("{sign} {}  ", s(c, "text"));
-                x = put(buf, x, y + 1, body.right().saturating_sub(x), &change, style.patch(palette.panel));
-            }
+            let texts = d[key].as_array().into_iter().flatten();
+            changes.extend(texts.map(|c| Span::styled(format!("{sign} {}", s(c, "text")), style.patch(palette.panel))));
         }
-        for f in d["files"].as_array().into_iter().flatten() {
-            let note = format!("Added to {}  ", s(f, "name"));
-            x = put(buf, x, y + 1, body.right().saturating_sub(x), &note, palette.secondary.patch(palette.panel));
+        let files = d["files"].as_array().into_iter().flatten();
+        let noted = palette.secondary.patch(palette.panel);
+        changes.extend(files.map(|f| Span::styled(format!("Added to {}", s(f, "name")), noted)));
+        if index == memory.cursor {
+            for change in changes {
+                y = put_lines(buf, under(body, y - body.y), &wrap(&[change], usize::from(body.width), &[], &[]));
+            }
+            picked = start..y;
+        } else {
+            let line: Vec<Span<'static>> = changes.into_iter().flat_map(|change| [change, Span::raw("  ")]).collect();
+            put_line(buf, body.x, y, body.width, &Line::from(line));
+            y += 1;
         }
     }
+    (picked, y)
 }
 
 /// The most rows a dreaming failure's error takes.
@@ -337,34 +344,35 @@ fn caption(buf: &mut Buffer, body: Rect, text: &str) -> u16 {
 }
 
 /// Both layers' long-form notes as folder trees: each note's file name over its description, size and date, marked
-/// past a cap.
-fn notes(buf: &mut Buffer, body: Rect, memory: &MemorySheet) {
+/// past a cap. Returns the picked note's rows and the row after the page's last one.
+fn notes(buf: &mut Buffer, body: Rect, memory: &MemorySheet) -> (Range<u16>, u16) {
     let palette = theme();
-    let Some(view) = &memory.view else { return };
-    let caption = tr("Longer notes, one topic each. The bot reads one when its topic comes up.");
-    put(buf, body.x, body.y, body.width, &caption, palette.secondary.patch(palette.panel));
+    let Some(view) = &memory.view else { return (body.y..body.y, body.y) };
+    let top = caption(buf, body, &tr("Longer notes, one topic each. The bot reads one when its topic comes up."));
+    let body = under(body, top);
     let rows = memory.rows();
     if rows.is_empty() {
-        put(buf, body.x, body.y + 2, body.width, "No notes yet.", palette.secondary);
-        return;
+        let end = put_text(buf, body, "No notes yet.", palette.secondary);
+        return (body.y..body.y, end);
     }
     let cap = view["files"]["cap"].as_u64().unwrap_or(2_000);
-    let lines = tree(&rows, cap);
-    let height = usize::from(body.height.saturating_sub(2));
-    // The picked note's second line stays in sight.
-    let last = lines.iter().rposition(|l| l.note == Some(memory.cursor)).unwrap_or(0);
-    for (position, line) in lines.iter().skip(window(last, height)).take(height).enumerate() {
-        let y = body.y + 2 + u(position);
+    let lines = tree(&rows, cap, body.width, memory.cursor);
+    let mut picked = body.y..body.y;
+    for (y, line) in (body.y..body.bottom()).zip(&lines) {
         let style = match line.kind {
             TreeKind::Folder => palette.bold.patch(palette.panel),
             TreeKind::Name => palette.text.patch(row(buf, body, y, line.note == Some(memory.cursor))),
             TreeKind::Detail => palette.dim.patch(palette.panel),
         };
         put(buf, body.x, y, body.width, &line.text, style);
+        if line.note == Some(memory.cursor) {
+            picked = if line.kind == TreeKind::Name { y..y + 1 } else { picked.start..y + 1 };
+        }
     }
+    (picked, body.y + u(lines.len()))
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum TreeKind {
     /// A layer's or a folder's heading.
     Folder,
@@ -380,7 +388,8 @@ struct TreeLine {
 }
 
 /// The lines of the notes tree, `rows` in tree order: a heading per layer, then each folder once, indented by depth.
-fn tree(rows: &[Value], cap: u64) -> Vec<TreeLine> {
+/// What the `picked` note says shows whole; another's gives way to its size and date.
+fn tree(rows: &[Value], cap: u64, width: u16, picked: usize) -> Vec<TreeLine> {
     let mut lines = Vec::new();
     let heading = |text| TreeLine { text, kind: TreeKind::Folder, note: None };
     let mut layer = None;
@@ -402,13 +411,24 @@ fn tree(rows: &[Value], cap: u64) -> Vec<TreeLine> {
         open = folders;
         let tokens = f["tokens"].as_u64().unwrap_or(0);
         let over = if tokens > cap { format!(", over the recommended {cap}") } else { String::new() };
-        let detail = format!(
-            "{indent}  {} · {tokens} tokens{over} · {}",
-            s(f, "description"),
-            when(f["updatedAt"].as_i64().unwrap_or(0))
-        );
+        let facts = format!("{tokens} tokens{over} · {}", when(f["updatedAt"].as_i64().unwrap_or(0)));
         lines.push(TreeLine { text: format!("{indent}{file}"), kind: TreeKind::Name, note: Some(index) });
-        lines.push(TreeLine { text: detail, kind: TreeKind::Detail, note: Some(index) });
+        let room = width.saturating_sub(u(indent.len()) + 2);
+        let about = s(f, "description");
+        // Facts too long to leave the words any room stand alone.
+        let left = usize::from(room).saturating_sub(w(&facts) + 3);
+        let details = if index == picked {
+            text_lines(&format!("{about} · {facts}"), room, usize::MAX)
+        } else if left < 8 {
+            text_lines(&facts, room, usize::MAX)
+        } else {
+            vec![format!("{} · {facts}", truncate(about, left))]
+        };
+        lines.extend(details.into_iter().map(|detail| TreeLine {
+            text: format!("{indent}  {detail}"),
+            kind: TreeKind::Detail,
+            note: Some(index),
+        }));
     }
     lines
 }
@@ -430,18 +450,21 @@ fn history(buf: &mut Buffer, body: Rect, app: &App, detail: Option<&Value>, at: 
     let palette = theme();
     let Some(detail) = detail else { return };
     let versions = detail["versions"].as_array().map_or(&[][..], Vec::as_slice);
-    put(buf, body.x, body.y, body.width, s(detail, "file"), palette.dim.patch(palette.panel));
-    let height = usize::from(body.height.saturating_sub(2)) / 2;
-    for (position, (index, v)) in versions.iter().enumerate().skip(window(at, height)).take(height).enumerate() {
-        let y = body.y + 2 + u(position * 2);
-        let base = row(buf, body, y, index == at);
-        let now = if v["content"] == detail["content"] { " · now" } else { "" };
-        let head = format!("{} · {} · {}{now}", when(v["at"].as_i64().unwrap_or(0)), author(app, v), s(v, "cause"));
-        put(buf, body.x, y, body.width, &head, palette.text.patch(base));
-        let first =
-            v["content"].as_str().map_or("Deleted.", |c| c.lines().find(|l| !l.trim().is_empty()).unwrap_or(""));
-        put(buf, body.x, y + 1, body.width, first, palette.dim.patch(palette.panel));
-    }
+    paged(buf, body, &Scroll::default(), |buf, r| {
+        put(buf, r.x, r.y, r.width, s(detail, "file"), palette.dim.patch(palette.panel));
+        for (index, v) in versions.iter().enumerate() {
+            let y = r.y + 2 + u(index * 2);
+            let base = row(buf, r, y, index == at);
+            let now = if v["content"] == detail["content"] { " · now" } else { "" };
+            let head = format!("{} · {} · {}{now}", when(v["at"].as_i64().unwrap_or(0)), author(app, v), s(v, "cause"));
+            put(buf, r.x, y, r.width, &head, palette.text.patch(base));
+            let first =
+                v["content"].as_str().map_or("Deleted.", |c| c.lines().find(|l| !l.trim().is_empty()).unwrap_or(""));
+            put(buf, r.x, y + 1, r.width, first, palette.dim.patch(palette.panel));
+        }
+        let picked = r.y + 2 + u(at * 2);
+        (picked..picked + 2, r.y + 2 + u(versions.len() * 2))
+    });
 }
 
 fn harness(buf: &mut Buffer, body: Rect, memory: &MemorySheet) {
@@ -450,15 +473,15 @@ fn harness(buf: &mut Buffer, body: Rect, memory: &MemorySheet) {
     read(buf, body, s(project, "path"), &[Span::raw(text.to_owned())], &memory.scroll);
     if text.is_empty() {
         let empty = "Nothing yet. Claude Code's notes show up here once it saves some.";
-        put(buf, body.x, body.y + 2, body.width, empty, theme().secondary);
+        put_text(buf, under(body, 2), empty, theme().secondary);
     }
 }
 
 /// `path` (or a heading) over its `text`, scrolled by wrapped row; the draw tells `scroll` how far it goes and a page's height.
 fn read(buf: &mut Buffer, body: Rect, path: &str, text: &[Span<'static>], scroll: &Scroll) {
     let palette = theme();
-    put(buf, body.x, body.y, body.width, &truncate(path, usize::from(body.width)), palette.dim.patch(palette.panel));
-    let rect = Rect::new(body.x, body.y + 2, body.width, body.height.saturating_sub(2));
+    put(buf, body.x, body.y, body.width, path, palette.dim.patch(palette.panel));
+    let rect = under(body, 2);
     let lines = wrap(text, usize::from(rect.width), &[], &[]);
     let height = usize::from(rect.height);
     scroll.max.set(lines.len().saturating_sub(height));
@@ -580,8 +603,11 @@ mod tests {
     #[test]
     fn notes_group_under_their_folders() {
         let rows = ["a/b/c.md", "a/d.md", "e.md"].map(|name| serde_json::json!({"name": name}));
-        let shown: Vec<_> =
-            tree(&rows, 2_000).into_iter().filter(|l| !matches!(l.kind, TreeKind::Detail)).map(|l| l.text).collect();
+        let shown: Vec<_> = tree(&rows, 2_000, 80, 0)
+            .into_iter()
+            .filter(|l| !matches!(l.kind, TreeKind::Detail))
+            .map(|l| l.text)
+            .collect();
         assert_eq!(shown, ["This bot", "  a/", "    b/", "      c.md", "    d.md", "  e.md"]);
     }
 

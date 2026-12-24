@@ -4,11 +4,12 @@ use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
 
 use super::super::app::{App, Editor, Overlay, tilde};
-use super::super::md::{truncate, width as w, wrap};
-use super::buffer::{centered, dim_all, frame_box, put, put_line, restyle, rput, u, window};
+use super::super::md::{truncate, truncate_path, width as w, wrap};
+use super::buffer::{centered, dim_all, frame_box, put, put_text, restyle, rput, scroll_lines, u, window};
+use super::foot::keys_foot;
 use super::forms::{form_view, group_view};
 use super::goto::goto;
 use super::help::help;
@@ -40,36 +41,53 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             let items = app.goto_items(g);
             goto(buf, area, app, g, &items);
         }
-        Overlay::Help(filter) => help(buf, area, filter, app.any_work()),
-        Overlay::LeadAgent(scroll) => super::lead_agent::lead_agent(buf, area, *scroll),
+        Overlay::Help(sheet) => help(buf, area, sheet, app.any_work()),
+        Overlay::LeadAgent(scroll) => super::lead_agent::lead_agent(buf, area, scroll),
         Overlay::Confirm(c) => {
             let t = theme();
             // The title already includes a bot or device name. Translating it
             // here would also translate a name that is itself a phrase.
             let detail = super::super::l10n::tr(&c.detail);
             let note = super::super::l10n::tr(&c.note);
-            let button = super::super::l10n::tr(c.button);
+            let action = super::super::l10n::tr(c.button);
             let cancel = super::super::l10n::tr("Cancel");
-            // A detail of several lines (what may happen) wraps, and the box grows with it.
-            let lines: Vec<_> = detail
-                .lines()
-                .flat_map(|line| wrap(&[Span::styled(line.to_owned(), t.text.patch(t.panel))], 58, &[], &[]))
+            // All of it shows, over as many lines as it takes, and the box grows with it: this can't be undone.
+            let width = centered(area, 62, 0).width.saturating_sub(4);
+            let texts = [
+                (c.title.as_str(), t.red.add_modifier(Modifier::BOLD)),
+                (detail.as_ref(), t.text),
+                (note.as_ref(), t.secondary),
+            ];
+            let lines: Vec<Line<'static>> = texts
+                .into_iter()
+                .flat_map(|(text, style)| {
+                    wrap(&[Span::styled(text.to_owned(), style.patch(t.panel))], usize::from(width), &[], &[])
+                })
                 .collect();
-            let r = centered(area, 62, u(lines.len().max(1) + 7));
+            // A free line, the buttons and another under them, in a frame.
+            let r = centered(area, 62, u(lines.len() + 5));
             let inner = frame_box(buf, r, t.red, t.panel, None);
-            put(buf, inner.x, inner.y, inner.width, &c.title, t.red.patch(t.panel).add_modifier(Modifier::BOLD));
-            for (y, line) in (inner.y + 1..inner.bottom()).zip(&lines) {
-                put_line(buf, inner.x, y, inner.width, line);
-            }
-            let after = inner.y + u(lines.len().max(1));
-            put(buf, inner.x, after + 1, inner.width, note.as_ref(), t.secondary.patch(t.panel));
+            let above = Rect { height: inner.height.saturating_sub(3), ..inner };
+            scroll_lines(buf, above, &lines, &c.scroll);
+            let buttons = above.bottom() + 1;
             let danger = if t.color {
                 Style::default().fg(t.on_color).bg(rgb(0xF0A7A7)).add_modifier(Modifier::BOLD)
             } else {
                 t.sel
             };
-            let x = put(buf, inner.x, after + 3, 30, &format!(" ↵ {button} "), danger) + 1;
-            put(buf, x, after + 3, 14, &format!(" esc {cancel} "), t.text.patch(t.btn).add_modifier(Modifier::BOLD));
+            let mut at = Position::new(inner.x, buttons);
+            // The line under them takes what a language's words leave no room for.
+            let mut button = |words: &str, style: Style| {
+                if at.x + u(w(words)) > inner.right() {
+                    at = Position::new(inner.x, buttons + 1);
+                }
+                at.x = put(buf, at.x, at.y, inner.right().saturating_sub(at.x), words, style) + 1;
+            };
+            button(&format!(" ↵ {action} "), danger);
+            button(&format!(" esc {cancel} "), t.text.patch(t.btn).add_modifier(Modifier::BOLD));
+            if c.scroll.max.get() > 0 {
+                button("↑↓", t.dim.patch(t.panel));
+            }
         }
         Overlay::NewBot(n) => new_bot_view(buf, area, n),
         Overlay::Folder(p) => {
@@ -78,6 +96,12 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             let r = centered(area, 74, 22);
             let inner = frame_box(buf, r, t.text, t.panel, Some(("Choose workspace", t.text)));
             let shown = tilde(&p.path, &app.home);
+            let chosen = matches.get(p.cursor).map_or(shown.clone(), |d| tilde(&d.path, &app.home));
+            let keys = "→ open · ← up · . use current · ^R recent · ^B browse · ^L path";
+            let body = keys_foot(buf, inner, Some((format!("↵ use {chosen}").into(), t.text)), keys);
+            // A free line over the rows and one under them, where the window has any to spare.
+            let free = u16::from(body.height > 5);
+            let bottom = body.bottom().saturating_sub(free);
             let no_recent = p.mode == crate::tui::app::FolderMode::Recent && !p.busy && p.recent.is_empty();
             let path = match p.mode {
                 crate::tui::app::FolderMode::Recent if no_recent => "^B Browse other folders".to_owned(),
@@ -85,28 +109,23 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
                 crate::tui::app::FolderMode::Path => "Enter folder path".to_owned(),
                 crate::tui::app::FolderMode::Browse => shown.clone(),
             };
-            let x = put(
-                buf,
-                inner.x,
-                inner.y,
-                inner.width / 2,
-                &truncate(&path, usize::from(inner.width / 2)),
-                t.secondary.patch(t.panel),
-            );
+            let room = if no_recent { inner.width } else { inner.width / 2 };
+            let path = truncate_path(&path, usize::from(room));
+            let x = put(buf, inner.x, inner.y, room, &path, t.secondary.patch(t.panel));
             if !no_recent {
                 field_line(buf, Rect::new(x, inner.y, inner.right().saturating_sub(x), 1), inner.y, &p.query, "", true);
             }
-            let mut y = inner.y + 2;
+            let mut y = inner.y + 1 + free;
             if let Some(e) = &p.error {
-                put(buf, inner.x, y, inner.width, e, t.red.patch(t.panel));
-                y += 1;
+                let above = Rect { y, height: (bottom.saturating_sub(y) / 2).max(1), ..inner };
+                y = put_text(buf, above, e, t.red.patch(t.panel));
             }
             if p.busy {
                 put(buf, inner.x, y, inner.width, "Loading…", t.dim.patch(t.panel));
                 y += 1;
             }
             // The rows fill what the error and loading lines leave above the footer, never past it.
-            let list_h = usize::from(inner.bottom().saturating_sub(3).saturating_sub(y));
+            let list_h = usize::from(bottom.saturating_sub(y));
             for (i, d) in matches.iter().enumerate().skip(window(p.cursor, list_h)).take(list_h) {
                 let sel = i == p.cursor;
                 let base = if sel { t.sel } else { t.panel };
@@ -114,41 +133,17 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
                     restyle(buf, Rect::new(inner.x - 1, y, inner.width + 2, 1), t.sel);
                 }
                 put(buf, inner.x, y, 2, "▸", t.secondary.patch(base));
-                put(
-                    buf,
-                    inner.x + 2,
-                    y,
-                    inner.width - 10,
-                    &format!("{}/", d.name),
-                    if sel { t.bold } else { t.text }.patch(base),
-                );
-                if d.git {
-                    rput(buf, inner.right(), y, "git", t.dim.patch(base));
-                }
+                let git = if d.git { "git" } else { "" };
+                let end = rput(buf, inner.x + 2, inner.right(), y, git, t.dim.patch(base)) - u16::from(d.git);
+                let name = if sel { t.bold } else { t.text }.patch(base);
+                put(buf, inner.x + 2, y, end - inner.x - 2, &format!("{}/", d.name), name);
                 y += 1;
             }
-            let chosen = matches.get(p.cursor).map_or(shown.clone(), |d| tilde(&d.path, &app.home));
-            put(
-                buf,
-                inner.x,
-                inner.bottom() - 2,
-                inner.width,
-                &format!("↵ use {}", truncate(&chosen, usize::from(inner.width.saturating_sub(8)))),
-                t.text.patch(t.panel),
-            );
-            put(
-                buf,
-                inner.x,
-                inner.bottom() - 1,
-                inner.width,
-                "→ open  ← up  . use current  ^R recent  ^B browse  ^L path",
-                t.dim.patch(t.panel),
-            );
         }
         Overlay::Form(form) => form_view(buf, area, app, form),
         Overlay::ProjectFiles(s) => super::project_files::project_files(buf, area, app, s),
         Overlay::Group(g) => group_view(buf, area, app, g),
-        Overlay::Usage(scroll) => usage(buf, area, app, *scroll),
+        Overlay::Usage(scroll) => usage(buf, area, app, scroll),
         Overlay::UsageChooser { row, .. } => usage_chooser(buf, area, app, *row),
         Overlay::Pair(code) => pair(buf, area, app, code),
         Overlay::Memory(m) => super::super::sheets::memory(buf, area, app, m),
@@ -198,17 +193,19 @@ pub(in crate::tui) fn input_line(
         if active {
             set_cursor(Position::new(x, y));
         }
-        let hint = super::super::l10n::tr(placeholder);
-        put(buf, x, y, r.right().saturating_sub(x), hint.as_ref(), t.dim.patch(t.panel));
+        // The one sentence of this app's own that may end in `…`: it goes with the first letter typed.
+        let room = r.right().saturating_sub(x);
+        put(buf, x, y, room, &truncate(&super::super::l10n::tr(placeholder), usize::from(room)), t.dim.patch(t.panel));
     } else {
         let room = usize::from(r.right().saturating_sub(x + 1));
         let text = e.text.replace('\n', " ");
-        let before = w(&e.text[..e.cursor]);
-        let skip = before.saturating_sub(room);
-        let shown: String = text.chars().skip(skip).collect();
-        put(buf, x, y, u(room), &shown, t.bold.patch(t.panel));
+        // As much of its start is left out as keeps the cursor on screen; a character of two cells goes as one.
+        let before = &text[..e.cursor];
+        let hidden = before.char_indices().map(|(at, _)| at).find(|&at| w(&before[at..]) <= room);
+        let hidden = hidden.unwrap_or(e.cursor);
+        put(buf, x, y, u(room), &text[hidden..], t.bold.patch(t.panel));
         if active {
-            set_cursor(Position::new(x + u(before - skip), y));
+            set_cursor(Position::new(x + u(w(&before[hidden..])), y));
         }
     }
 }
@@ -243,5 +240,17 @@ mod tests {
         assert!(lines[footer + 1].contains("→ open"), "the key line stays intact");
         let last_row = lines.iter().rposition(|l| l.contains("▸ project-")).expect("rows are drawn");
         assert!(last_row < footer - 1, "the rows end a line above the footer");
+    }
+
+    #[test]
+    fn a_field_of_two_cell_characters_keeps_its_cursor_and_what_is_typed_on_screen() {
+        let mut typed = Editor::default();
+        typed.insert("把文字超出底色的地方全部修好");
+        let area = Rect::new(0, 0, 11, 1);
+        let mut buf = Buffer::empty(area);
+        input_line(&mut buf, area, 0, &typed, "Name", true, false);
+        let shown: String = (0..area.width).map(|x| buf[(x, 0)].symbol()).collect();
+        assert_eq!(shown.replace(' ', ""), "方全部修好", "its end, whole characters: {shown}");
+        assert_eq!(super::super::take_cursor(), Some(Position::new(10, 0)), "right after them");
     }
 }

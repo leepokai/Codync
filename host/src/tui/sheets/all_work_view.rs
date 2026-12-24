@@ -1,6 +1,6 @@
 //! Every bot's work on one page: each bot's name, under it the rows of its Details page's Threads and Event box.
 
-use super::{App, Buffer, Rect, centered, footer, frame_box, outside_note, put, row, theme, u};
+use super::{App, Buffer, Rect, centered, frame_box, keys_foot, outside_note, put, row, theme, u};
 use crate::tui::app::counts;
 use crate::tui::l10n::tr;
 use crate::tui::manage::{AllWork, AllWorkRow, DetailRow, Offers, WorkAct};
@@ -37,7 +37,9 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, p: &AllWork) {
         _ => None,
     };
     // The page can outgrow the sheet: it starts as far down as keeps the picked row in sight.
-    let room = usize::from(outside_note(buf, inner, picked).saturating_sub(inner.y));
+    let note = outside_note(picked).map(|note| (note.into(), t.secondary));
+    let inner = keys_foot(buf, inner, note, &keys(rows.get(cursor)));
+    let room = usize::from(inner.height);
     let picked_line = lines.iter().position(|line| *line == Some(cursor)).unwrap_or(0);
     let top = (picked_line + 1).saturating_sub(room);
     for (y, line) in lines.iter().skip(top).take(room).enumerate() {
@@ -61,7 +63,6 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, p: &AllWork) {
             }
         }
     }
-    footer(buf, inner, None, &keys(rows.get(cursor)));
 }
 
 #[cfg(test)]

@@ -7,8 +7,9 @@ use ratatui::style::Style;
 
 use super::super::app::{App, ProjectFilesRow as Row, ProjectFilesSheet, agent_summary};
 use super::super::l10n::tr;
-use super::super::md::truncate;
-use super::buffer::{centered, frame_box, hline, put, restyle, window};
+use super::super::md::{truncate_path, width as w};
+use super::buffer::{centered, frame_box, hline, put, restyle, text_lines, u, window};
+use super::foot::ruled_foot;
 use super::overlay::field_line;
 use super::project_settings::{file_notes, status_label};
 use super::style::theme;
@@ -17,29 +18,24 @@ pub(super) fn project_files(buf: &mut Buffer, area: Rect, app: &App, sheet: &Pro
     let t = theme();
     let r = centered(area, 84, area.height.saturating_sub(4));
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Project agent settings").as_ref(), t.text)));
-    if inner.height < 6 {
-        return;
-    }
     field_line(buf, Rect::new(inner.x, inner.y, inner.width, 1), inner.y, &sheet.filter, "Filter files", true);
     hline(buf, inner.x, inner.y + 1, inner.width, t.dim.patch(t.panel));
-    hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    let help = tr("Enter or → opens an agent or a group, ← closes it, type to filter");
-    put(buf, inner.x, inner.bottom() - 1, inner.width, help.as_ref(), t.dim.patch(t.panel));
-
-    let body = Rect::new(inner.x, inner.y + 2, inner.width, inner.height - 4);
-    let lines = sheet_lines(app, sheet);
+    let list = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
+    let body = ruled_foot(buf, list, None, "Enter or → opens an agent or a group, ← closes it, type to filter");
+    let lines = sheet_lines(app, sheet, usize::from(body.width));
     if lines.is_empty() {
         put(buf, body.x, body.y, body.width, tr("No files match").as_ref(), t.dim.patch(t.panel));
         return;
     }
-    let cursor = lines.iter().position(|line| line.selected).unwrap_or(0);
+    // Down to the last line of the picked row.
+    let cursor = lines.iter().rposition(|line| line.selected).unwrap_or(0);
     let h = usize::from(body.height);
     for (y, line) in (body.y..).zip(lines.iter().skip(window(cursor, h)).take(h)) {
         let base = if line.selected { t.sel } else { t.panel };
         if line.selected {
             restyle(buf, Rect::new(body.x - 1, y, body.width + 2, 1), t.sel);
         }
-        put(buf, body.x, y, body.width, &truncate(&line.text, usize::from(body.width)), line.style.patch(base));
+        put(buf, body.x, y, body.width, &line.text, line.style.patch(base));
     }
 }
 
@@ -51,8 +47,29 @@ struct Line {
     style: Style,
 }
 
-/// The sheet's lines, each heading and file followed by the file's notes.
-fn sheet_lines(app: &App, sheet: &ProjectFilesSheet) -> Vec<Line> {
+/// A row's lines in `width` cells: `name` after `indent` cells with `says` beside it, or on lines of its own under it.
+/// A name longer than its line shows whole on the picked row, else loses its middle.
+fn row_lines(selected: bool, indent: usize, name: &str, says: &str, style: Style, width: usize) -> Vec<Line> {
+    let (pad, line) = (" ".repeat(indent), |text| Line { selected, text, style });
+    if says.is_empty() || indent + w(name) + 2 + w(says) <= width {
+        return vec![line(format!("{pad}{name}  {says}").trim_end().to_owned())];
+    }
+    let name = if selected {
+        said_under(indent, name, width)
+    } else {
+        vec![format!("{pad}{}", truncate_path(name, width.saturating_sub(indent)))]
+    };
+    name.into_iter().chain(said_under(indent + 2, says, width)).map(line).collect()
+}
+
+/// `says` whole over lines of `width` cells, after `indent` of them.
+fn said_under(indent: usize, says: &str, width: usize) -> Vec<String> {
+    let lines = text_lines(says, u(width.saturating_sub(indent)), usize::MAX);
+    lines.into_iter().map(|line| format!("{}{line}", " ".repeat(indent))).collect()
+}
+
+/// The sheet's lines in `width` cells, each heading and file followed by the file's notes.
+fn sheet_lines(app: &App, sheet: &ProjectFilesSheet, width: usize) -> Vec<Line> {
     let t = theme();
     let Some(settings) = app.bots.get(&sheet.bot_id).and_then(|b| b.project_settings.as_ref()) else {
         return Vec::new();
@@ -67,32 +84,30 @@ fn sheet_lines(app: &App, sheet: &ProjectFilesSheet) -> Vec<Line> {
             Row::Agent(g) => {
                 let agent = groups[g].agent;
                 let name = app.agent_name(agent);
-                let (text, style) = if sheet.agent_open(agent) {
-                    (format!("▾ {name}"), t.bold)
+                let (name, summary, style) = if sheet.agent_open(agent) {
+                    (format!("▾ {name}"), String::new(), t.bold)
                 } else {
                     let (problem, summary) = agent_summary(&groups, agent);
-                    (format!("▸ {name}  {summary}"), if problem { t.amber } else { t.bold })
+                    (format!("▸ {name}"), summary, if problem { t.amber } else { t.bold })
                 };
-                lines.push(Line { selected, text, style });
+                lines.extend(row_lines(selected, 0, &name, &summary, style, width));
             }
             Row::Heading(g) => {
                 let group = &groups[g];
                 let chevron = if sheet.open(group) { "▾" } else { "▸" };
                 let style = if group.has_problem() { t.amber } else { t.bold };
                 let title = tr(group.category.label());
-                let text = format!("  {chevron} {title} ({})  {}", group.files.len(), group.summary());
-                lines.push(Line { selected, text, style });
+                let title = format!("{chevron} {title} ({})", group.files.len());
+                lines.extend(row_lines(selected, 2, &title, &group.summary(), style, width));
             }
             Row::File(g, f) => {
                 let file = groups[g].files[f];
                 let style = if file.problem() { t.amber } else { t.text };
-                let text = format!("      {}  {}", file.path, status_label(file)).trim_end().to_owned();
-                lines.push(Line { selected, text, style });
+                lines.extend(row_lines(selected, 6, &file.path, &status_label(file), style, width));
                 let notes = file_notes(file).into_iter();
-                lines.extend(notes.map(|(note, style)| Line {
-                    selected: false,
-                    text: format!("        {note}"),
-                    style,
+                lines.extend(notes.flat_map(|(note, style)| {
+                    let under = said_under(8, &note, width);
+                    under.into_iter().map(move |text| Line { selected: false, text, style })
                 }));
             }
         }

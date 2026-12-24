@@ -4,11 +4,13 @@ use std::borrow::Cow;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Style;
 
 use super::super::app::{App, Bot, Entry};
 use super::super::l10n::tr;
-use super::super::md::truncate;
+use super::super::md::width as w;
 use super::buffer::{put, rput, u};
+use super::foot::key_lines;
 use super::style::theme;
 
 /// Draws `bot`'s waiting messages over the composer, down to `bottom` (the composer, or the background line over
@@ -21,14 +23,33 @@ pub(super) fn queue_band(buf: &mut Buffer, r: Rect, app: &App, bot: &Bot, bottom
         (true, true) => QueueKeys::AfterEsc,
     };
     let rows = queued_rows(&app.queued(&bot.id), keys, app.recalls_queued().then_some("Y edits"));
-    let strip_top = bottom.saturating_sub(u(rows.len()));
-    for (i, (text, hint)) in rows.iter().enumerate() {
-        let y = strip_top + u(i);
-        let room = rput(buf, r.right() - 1, y, hint, t.dim).saturating_sub(r.x + 3);
-        put(buf, r.x + 1, y, room, &truncate(text, usize::from(room)), t.secondary);
-    }
-    strip_top
+    draw_queued(buf, Rect::new(r.x + 1, r.y, r.width - 2, bottom.saturating_sub(r.y)), &rows, t.text)
 }
+
+/// Draws the queue's `rows` at the bottom of `r`: a message's keys beside it, or under it where they would leave it
+/// fewer than [`WORDS`] cells. Returns the row they start at.
+pub(super) fn draw_queued(buf: &mut Buffer, r: Rect, rows: &[(String, String)], base: Style) -> u16 {
+    let t = theme();
+    let lines: Vec<(&str, String)> = rows
+        .iter()
+        .flat_map(|(text, keys)| {
+            if keys.is_empty() || w(keys) + WORDS < usize::from(r.width) {
+                return vec![(text.as_str(), keys.clone())];
+            }
+            let under = key_lines(keys, r.width).into_iter().map(|keys| ("", keys));
+            std::iter::once((text.as_str(), String::new())).chain(under).collect()
+        })
+        .collect();
+    let top = r.bottom().saturating_sub(u(lines.len())).max(r.y);
+    for (y, (text, keys)) in (top..r.bottom()).zip(&lines) {
+        let end = rput(buf, r.x, r.right(), y, keys, base.patch(t.dim));
+        put(buf, r.x, y, end.saturating_sub(r.x + 1), text, base.patch(t.secondary));
+    }
+    top
+}
+
+/// The fewest cells a waiting message is worth reading in.
+const WORDS: usize = 12;
 
 /// Which keys the queue band names.
 #[derive(Clone, Copy)]

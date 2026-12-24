@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::super::app::{App, Confirm, ConfirmAct, Editor, Overlay};
 use super::workflow_edit::step_rows;
-use super::{Reply, WorkflowDetail, WorkflowEdit, WorkflowPage, WorkflowReply, WorkflowRun, WorkflowSheet};
+use super::{Reply, Scroll, WorkflowDetail, WorkflowEdit, WorkflowPage, WorkflowReply, WorkflowRun, WorkflowSheet};
 use crate::workflows::{EditMode, Graph, edit_mode};
 
 impl App {
@@ -174,8 +174,8 @@ impl App {
                 let named = text(&run, "workflowId");
                 let workflow =
                     if named.is_empty() { sheet.open_id().map(|(id, _)| id).unwrap_or_default() } else { named };
-                sheet.page =
-                    WorkflowPage::Run(Box::new(WorkflowRun { workflow, run: Some(run), cursor: 0, output: false }));
+                let page = WorkflowRun { workflow, run: Some(run), ..WorkflowRun::default() };
+                sheet.page = WorkflowPage::Run(Box::new(page));
                 return;
             }
         }
@@ -387,5 +387,6 @@ pub(super) fn delete_confirm(id: &str, title: &str) -> Confirm {
         note: String::new(),
         button: "Delete workflow",
         act: ConfirmAct::DeleteWorkflow(id.to_owned()),
+        scroll: Scroll::default(),
     }
 }

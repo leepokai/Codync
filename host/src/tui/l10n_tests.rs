@@ -1,4 +1,6 @@
-use super::{AppLanguage, HANS, fill, language_title, resolved_language, set_language, tr, translate, translate_with};
+use super::{
+    AppLanguage, HANS, fill, is_phrase, language_title, resolved_language, set_language, tr, translate, translate_with,
+};
 use std::borrow::Cow;
 use unicode_width::UnicodeWidthStr;
 
@@ -382,4 +384,10 @@ fn the_update_check_that_keeps_work_reads_translated() {
         ),
         "已有 2.57.0：请运行 codync-host update。机器人和 thread 不会中断。"
     );
+}
+
+#[test]
+fn a_phrase_is_this_apps_own_whatever_number_it_holds() {
+    assert!(is_phrase("Settings") && is_phrase("2 connected") && is_phrase("1/3 connected"));
+    assert!(!is_phrase("Pacer connected"));
 }

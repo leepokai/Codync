@@ -3,12 +3,11 @@
 
 use ratatui::style::Style;
 
-use super::{App, Buffer, Rect, centered, frame_box, put, row, theme, window};
+use super::{App, Buffer, Rect, centered, failed, frame_box, keys_foot, put, row, text_lines, theme, u, window};
 use crate::remote_work::computers::SandboxSupport;
 use crate::remote_work::grants::Sandbox;
 use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{AddFolder, ComputerLine, ComputerPage, ComputerState, Other};
-use crate::tui::md::truncate;
 use crate::tui::view::{input_line, spin};
 
 /// One line of the page: what it says on the left and right, and the line the cursor stops on there, if any.
@@ -31,6 +30,20 @@ impl Shown {
 
     pub fn right(self, right: String, right_style: Style) -> Self {
         Self { right, right_style, ..self }
+    }
+
+    /// The lines it takes at `width`: what a switch allows and why something can't be used show whole, while a row (the
+    /// cursor stops on it, or it has a state on its right) stays one line.
+    pub fn whole(self, width: u16) -> Vec<Self> {
+        if self.line.is_some() || !self.right.is_empty() {
+            return vec![self];
+        }
+        let words = self.left.trim_start_matches(' ');
+        let indent = " ".repeat(self.left.len() - words.len());
+        text_lines(words, width.saturating_sub(u(indent.len())), usize::MAX)
+            .into_iter()
+            .map(|line| Self::text(format!("{indent}{line}"), self.style))
+            .collect()
     }
 }
 
@@ -185,8 +198,10 @@ pub fn add_folder(buf: &mut Buffer, area: Rect, app: &App, add: &AddFolder) {
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let field = Rect::new(inner.x, inner.y, inner.width, 1);
     input_line(buf, field, inner.y, &add.path, "The folder's full path there", add.cursor.is_none(), false);
+    let keys = "↵ add · ↓ pick a listed folder · → open it · esc back";
+    let body = keys_foot(buf, inner, failed(add.error.as_deref()), keys);
     let top = inner.y + 2;
-    let h = usize::from(inner.height.saturating_sub(5));
+    let h = usize::from(body.bottom().saturating_sub(top));
     match add.folders.as_deref() {
         None => {
             put(buf, inner.x, top, inner.width, &format!("{} {}", spin(app), tr("Loading…")), t.dim.patch(t.panel));
@@ -196,23 +211,10 @@ pub fn add_folder(buf: &mut Buffer, area: Rect, app: &App, add: &AddFolder) {
             let at = add.cursor.unwrap_or(0);
             for (y, (j, folder)) in (top..).zip(folders.iter().enumerate().skip(window(at, h)).take(h)) {
                 let base = row(buf, inner, y, add.cursor == Some(j));
-                put(
-                    buf,
-                    inner.x,
-                    y,
-                    inner.width,
-                    &truncate(&format!("▸ {folder}"), usize::from(inner.width)),
-                    t.text.patch(base),
-                );
+                put(buf, inner.x, y, inner.width, &format!("▸ {folder}"), t.text.patch(base));
             }
         }
     }
-    let by = inner.bottom() - 1;
-    if let Some(e) = &add.error {
-        put(buf, inner.x, by - 1, inner.width, &truncate(e, usize::from(inner.width)), t.red.patch(t.panel));
-    }
-    let keys = tr("↵ add · ↓ pick a listed folder · → open it · esc back");
-    put(buf, inner.x, by, inner.width, &keys, t.dim.patch(t.panel));
 }
 
 #[cfg(test)]

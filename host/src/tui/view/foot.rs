@@ -1,0 +1,183 @@
+//! A sheet's last lines: its keys or its buttons, with what went wrong over them. All of it shows, on as many lines as
+//! it takes: the keys are the sheet's buttons, and half an error says nothing.
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
+
+use std::borrow::Cow;
+
+use super::super::l10n::tr;
+use super::super::md::{truncate, width as w};
+use super::buffer::{hline, put, put_text, rput, text_lines, u};
+use super::style::theme;
+
+/// What is said over a sheet's keys, and how: an error, or what the picked row means. In the app's language already: it
+/// may be a name, which stays as written.
+pub(in crate::tui) type Note<'a> = Option<(Cow<'a, str>, Style)>;
+
+/// A form's second button.
+const CANCEL: &str = " esc Cancel ";
+
+/// Draws `keys` ("↵ open · esc close") on the last lines of `inner` and `note` over them. Returns the area left for the
+/// sheet's rows, a free line under it.
+pub(in crate::tui) fn keys_foot(buf: &mut Buffer, inner: Rect, note: Note<'_>, keys: &str) -> Rect {
+    let above = draw_keys(buf, inner, keys);
+    over(buf, above, note, above.height / 2)
+}
+
+/// The lines [`keys_foot`] takes in `width` cells, the free one over them too: for a sheet as tall as what it shows.
+pub(in crate::tui) fn keys_height(width: u16, note: Note<'_>, keys: &str) -> u16 {
+    u(key_lines(tr(keys).trim(), width).len()) + note_height(width, note)
+}
+
+/// [`keys_foot`] with a rule over the keys: the rows may stand right on it.
+pub(in crate::tui) fn ruled_foot(buf: &mut Buffer, inner: Rect, note: Note<'_>, keys: &str) -> Rect {
+    let t = theme();
+    let indented = Rect { x: inner.x + 1, width: inner.width.saturating_sub(1), ..inner };
+    let height = draw_keys(buf, indented, keys).height.saturating_sub(1);
+    let above = Rect { height, ..inner };
+    hline(buf, inner.x, above.bottom(), inner.width, t.dim.patch(t.panel));
+    if note.is_some() { over(buf, above, note, above.height / 2) } else { above }
+}
+
+/// The lines [`ruled_foot`] takes in `width` cells, its rule too.
+pub(in crate::tui) fn ruled_height(width: u16, note: Note<'_>, keys: &str) -> u16 {
+    1 + u(key_lines(tr(keys).trim(), width.saturating_sub(1)).len())
+        + if note.is_some() { note_height(width, note) } else { 0 }
+}
+
+/// A form's last lines: `action`, `esc Cancel` and `keys` beside them, or under them where they have no room; `note`
+/// (what went wrong, or what the field does) over it all. Returns the area left for the form's rows.
+pub(in crate::tui) fn buttons_foot(buf: &mut Buffer, inner: Rect, action: &str, keys: &str, note: Note<'_>) -> Rect {
+    let t = theme();
+    let (action, keys) = (format!(" {action} "), tr(keys));
+    let beside = keys_beside(inner.width, &action, &keys);
+    let above = if beside { inner } else { draw_keys(buf, inner, &keys) };
+    let above = Rect { height: above.height.saturating_sub(1), ..inner };
+    let y = above.bottom();
+    let x = put(buf, inner.x, y, inner.width, &action, t.btn_primary) + 1;
+    let x = put(buf, x, y, inner.right().saturating_sub(x), CANCEL, t.text.patch(t.btn).add_modifier(Modifier::BOLD));
+    if beside {
+        rput(buf, x + 2, inner.right(), y, &keys, t.dim.patch(t.panel));
+    }
+    over(buf, above, note, above.height.saturating_sub(FIELD))
+}
+
+/// The rows a form always keeps for its fields: a name and the value under it.
+const FIELD: u16 = 2;
+
+/// Whether [`buttons_foot`] has room in `inner` for all of `note`: half of what a field does says nothing.
+pub(in crate::tui) fn holds_note(inner: Rect, action: &str, keys: &str, note: &str) -> bool {
+    let keys = tr(keys);
+    let under =
+        if keys_beside(inner.width, &format!(" {action} "), &keys) { 0 } else { keys_shown(inner, &keys).len() };
+    text_lines(note, inner.width, usize::MAX).len() + 1 + under + usize::from(FIELD) <= usize::from(inner.height)
+}
+
+/// The lines [`buttons_foot`] takes in `width` cells, the free one over them too.
+pub(in crate::tui) fn buttons_height(width: u16, action: &str, keys: &str, note: Note<'_>) -> u16 {
+    let keys = tr(keys);
+    let under = if keys_beside(width, &format!(" {action} "), &keys) { 0 } else { u(key_lines(&keys, width).len()) };
+    1 + under + note_height(width, note)
+}
+
+/// Whether a form's keys have room beside its buttons.
+fn keys_beside(width: u16, action: &str, keys: &str) -> bool {
+    w(action) + 1 + w(CANCEL) + 2 + w(keys) <= usize::from(width)
+}
+
+/// Draws the keys on the last lines of `inner`, a third of them at most; returns the area above.
+pub(super) fn draw_keys(buf: &mut Buffer, inner: Rect, keys: &str) -> Rect {
+    let t = theme();
+    let lines = keys_shown(inner, &tr(keys));
+    let above = Rect { height: inner.height.saturating_sub(u(lines.len())), ..inner };
+    for (y, line) in (above.bottom()..inner.bottom()).zip(&lines) {
+        put(buf, inner.x, y, inner.width, line, t.dim.patch(t.panel));
+    }
+    above
+}
+
+/// The lines of `keys` in `inner`: a third of its rows at most.
+fn keys_shown(inner: Rect, keys: &str) -> Vec<String> {
+    let mut lines = key_lines(keys.trim(), inner.width);
+    let most = usize::from(inner.height / 3).max(1);
+    if lines.len() > most {
+        let rest = lines.split_off(most - 1).join(" · ");
+        lines.push(truncate(&rest, usize::from(inner.width)));
+    }
+    lines
+}
+
+/// Writes `note` at the bottom of `above`, over `most` of its rows; returns what is left over a free line, which the
+/// note takes first. A few rows are all rows.
+fn over(buf: &mut Buffer, above: Rect, note: Note<'_>, most: u16) -> Rect {
+    let Some((text, style)) = note else {
+        return Rect { height: above.height - u16::from(above.height > 3), ..above };
+    };
+    let lines = u(text_lines(&text, above.width, usize::from(most)).len()).min(above.height);
+    let left = Rect { height: above.height - lines, ..above };
+    put_text(buf, Rect { y: left.bottom(), height: lines, ..above }, &text, style.patch(theme().panel));
+    left
+}
+
+/// The lines `note` takes, or the free one in its place.
+fn note_height(width: u16, note: Note<'_>) -> u16 {
+    note.map_or(1, |(text, _)| u(text_lines(&text, width, usize::MAX).len()))
+}
+
+/// `keys` over lines of `width` cells, a key never parted from what it does.
+pub(super) fn key_lines(keys: &str, width: u16) -> Vec<String> {
+    let mut lines: Vec<String> = vec![];
+    for key in keys.split(" · ") {
+        match lines.last_mut() {
+            Some(line) if w(line) + 3 + w(key) <= usize::from(width) => *line = format!("{line} · {key}"),
+            _ => lines.extend(text_lines(key, width, usize::MAX)),
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::app::screen;
+    use super::*;
+
+    fn drawn(width: u16, height: u16, draw: impl FnOnce(&mut Buffer, Rect) -> Rect) -> (Vec<String>, u16) {
+        let area = Rect::new(0, 0, width, height);
+        let mut left = Rect::default();
+        let lines = screen(area, |buf| left = draw(buf, area));
+        (lines.iter().map(|l| l.trim_end().to_owned()).collect(), left.height)
+    }
+
+    #[test]
+    fn keys_and_an_error_show_whole_and_the_rows_get_what_is_left() {
+        let keys = "tab switch · ↵ open · esc close";
+        let (lines, left) = drawn(40, 6, |buf, r| keys_foot(buf, r, None, keys));
+        assert_eq!(lines[5], keys);
+        assert_eq!((left, 6 - left), (4, keys_height(40, None, keys)), "a free line over the keys");
+        let error = Some(("The computer didn't answer in time".into(), Style::default()));
+        let (lines, left) = drawn(24, 8, |buf, r| keys_foot(buf, r, error.clone(), keys));
+        assert_eq!(lines[4..], ["The computer didn't", "answer in time", "tab switch · ↵ open", "esc close"]);
+        assert_eq!((left, 8 - left), (4, keys_height(24, error, keys)));
+    }
+
+    #[test]
+    fn a_forms_keys_go_under_its_buttons_where_they_have_no_room_beside_them() {
+        let keys = "tab next field · ^s save";
+        let foot = |width| drawn(width, 8, |buf, r| buttons_foot(buf, r, "↵ Save", keys, None));
+        let (lines, left) = foot(60);
+        assert_eq!(lines[7], format!(" ↵ Save   esc Cancel {:>39}", "tab next field · ^s save"));
+        assert_eq!((left, 8 - left), (6, buttons_height(60, "↵ Save", keys, None)));
+        let (lines, left) = foot(34);
+        assert_eq!(lines[6..], [" ↵ Save   esc Cancel", "tab next field · ^s save"]);
+        assert_eq!((left, 8 - left), (5, buttons_height(34, "↵ Save", keys, None)));
+    }
+
+    #[test]
+    fn a_window_too_short_for_the_keys_keeps_rows_and_says_there_are_more() {
+        let (lines, left) = drawn(12, 6, |buf, r| keys_foot(buf, r, None, "a one · b two · c three · d four"));
+        assert_eq!(lines[4..], ["a one", "b two · c t…"]);
+        assert_eq!(left, 3);
+    }
+}

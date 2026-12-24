@@ -5,10 +5,10 @@ use serde_json::json;
 
 use crate::analytics::reported::{Reported, UnhideSource};
 
-use super::super::manage::{AnalyticsSheet, Reply};
+use super::super::manage::{AnalyticsSheet, Reply, Scroll};
 use super::{
     ACTIONS, Action, After, App, Bot, ConfirmAct, Dir, Editor, FILTERS, Field, FolderMode, FolderPicker, Goto,
-    GotoItem, Overlay, PairCode, contains, fuzzy,
+    GotoItem, HelpSheet, Overlay, PairCode, contains, fuzzy,
 };
 
 impl App {
@@ -64,7 +64,7 @@ impl App {
             Action::Pair => self.open_pair(),
             Action::Network => self.open_network(),
             Action::McpAccess => self.open_mcp_access(),
-            Action::Usage => self.overlays.push(Overlay::Usage(0)),
+            Action::Usage => self.overlays.push(Overlay::Usage(Scroll::default())),
             Action::CheckUpdate => self.call("checkHostUpdate", json!({}), After::Update),
             Action::Analytics => self.toggle_analytics(),
             Action::AutoOrder => self.toggle_auto_order(),
@@ -88,7 +88,7 @@ impl App {
                 "Thinking details off"
             }),
             Action::RoutineRuns => self.toggle_routine_runs(),
-            Action::Keys => self.overlays.push(Overlay::Help(Editor::default())),
+            Action::Keys => self.overlays.push(Overlay::Help(HelpSheet::default())),
         }
     }
 
@@ -104,17 +104,21 @@ impl App {
         let depth = self.overlays.len();
         let keep = match top {
             Overlay::Goto(g) => self.goto_key(g, k),
-            Overlay::Help(mut e) => {
-                if k.code == KeyCode::Esc || k.code == KeyCode::Char('?') && e.text.is_empty() {
-                    None
-                } else {
-                    if k.code != KeyCode::Char('/') || !e.text.is_empty() {
-                        e.key(k);
-                    }
-                    Some(Overlay::Help(e))
+            Overlay::Help(HelpSheet { mut filter, mut scroll }) => match k.code {
+                KeyCode::Esc => None,
+                KeyCode::Char('?') if filter.text.is_empty() => None,
+                KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown => {
+                    scroll.key(k);
+                    Some(Overlay::Help(HelpSheet { filter, scroll }))
                 }
-            }
-            Overlay::Confirm(c) => match k.code {
+                _ => {
+                    if k.code != KeyCode::Char('/') || !filter.text.is_empty() {
+                        filter.key(k);
+                    }
+                    Some(Overlay::Help(HelpSheet { filter, scroll: Scroll::default() }))
+                }
+            },
+            Overlay::Confirm(mut c) => match k.code {
                 KeyCode::Enter => {
                     let changed = After::Sheet(Reply::Changed);
                     match &c.act {
@@ -173,7 +177,10 @@ impl App {
                     }
                     None
                 }
-                _ => Some(Overlay::Confirm(c)),
+                _ => {
+                    c.scroll.key(k);
+                    Some(Overlay::Confirm(c))
+                }
             },
             Overlay::NewBot(n) => self.new_bot_key(n, k),
             Overlay::Folder(p) => self.folder_key(p, k),
@@ -217,15 +224,10 @@ impl App {
                 self.request_pairing_code();
                 Some(Overlay::Pair(PairCode::Loading))
             }
-            Overlay::LeadAgent(scroll) => {
-                let (width, height) = crossterm::terminal::size().unwrap_or((80, 24));
-                let max = super::super::view::lead_agent_scroll_max(width, height);
-                match k.code {
-                    KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q' | 'I') => None,
-                    KeyCode::Down | KeyCode::Char('j') => Some(Overlay::LeadAgent((scroll + 1).min(max))),
-                    KeyCode::Up | KeyCode::Char('k') => Some(Overlay::LeadAgent(scroll.saturating_sub(1))),
-                    _ => Some(Overlay::LeadAgent(scroll.min(max))),
-                }
+            Overlay::LeadAgent(_) if matches!(k.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q' | 'I')) => None,
+            Overlay::LeadAgent(mut scroll) => {
+                scroll.key(k);
+                Some(Overlay::LeadAgent(scroll))
             }
             Overlay::Usage(scroll) => self.usage_key(scroll, k),
             Overlay::UsageChooser { row, moving } => self.usage_chooser_key(row, moving, k),
@@ -284,7 +286,7 @@ impl App {
         Some(Overlay::Goto(g))
     }
 
-    pub(super) fn open_folder(&mut self, start: &str) {
+    pub(in crate::tui) fn open_folder(&mut self, start: &str) {
         let request_id = uuid::Uuid::new_v4().to_string();
         self.overlays.push(Overlay::Folder(FolderPicker {
             request_id: request_id.clone(),

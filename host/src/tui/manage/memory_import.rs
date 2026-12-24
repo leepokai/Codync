@@ -78,7 +78,7 @@ impl App {
         let MemoryMode::Import(i) = &mut m.mode else { return Overlay::Memory(m) };
         let count = i.notes.as_ref().map_or(0, Vec::len);
         match k.code {
-            KeyCode::Esc | KeyCode::Char('q') => m.mode = MemoryMode::Browse,
+            KeyCode::Esc | KeyCode::Char('q') => m.browse(),
             KeyCode::Down | KeyCode::Char('j') => i.cursor = (i.cursor + 1).min(count.saturating_sub(1)),
             KeyCode::Up | KeyCode::Char('k') => i.cursor = i.cursor.saturating_sub(1),
             KeyCode::Char(' ') => {
@@ -121,7 +121,7 @@ impl App {
                 && m.bot == bot
                 && matches!(m.mode, MemoryMode::Import(_))
             {
-                m.mode = MemoryMode::Browse;
+                m.browse();
             }
         }
         let count = |k: &str| v[k].as_array().map_or(0, Vec::len).to_string();

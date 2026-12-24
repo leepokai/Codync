@@ -532,11 +532,7 @@ fn to_fork(hub: &Hub, bot: &str, page: &str, question: &Question, reply: &BotRep
     let mut pages = hub.rounds.locked();
     let asked = hub.change_rounds(|c| {
         let (round, opened) = c.join(page, &question.recipient, &brings)?;
-        let asked_in = match &question.from {
-            _ if question.page == page => question.round,
-            Some(from) if from.page == page => from.round,
-            _ => round.n,
-        };
+        let asked_in = question.asked_in(page).unwrap_or(round.n);
         let round = c.came_back(round, asked_in, &question.asked)?;
         // Given here, maybe in a round that is over.
         if question.page == page {

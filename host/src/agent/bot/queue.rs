@@ -993,18 +993,7 @@ pub(super) mod turbo_tests {
     /// Something of a talk that wakes `actor`'s chat, held to `access`.
     fn brings(actor: &Actor, access: Access) {
         use crate::store::rounds::records::{How, News};
-        let news = News {
-            id: "n".into(),
-            how: How::Now,
-            from: "Bo".into(),
-            at: None,
-            topic: None,
-            text: "It builds.".into(),
-            level: access,
-            work: false,
-            hops: 1,
-            reading: false,
-        };
+        let news = News { hops: 1, ..News::new(How::Now, "Bo", "It builds.".into(), access) };
         let home = &actor.cfg.id;
         actor.hub.change_rounds(|c| c.bring(home, "p#1", "p", &json!({"id": "p"}), news)).expect("kept");
     }
@@ -1086,6 +1075,32 @@ pub(super) mod turbo_tests {
         assert_eq!(hub.routines.follow_up_chain(&chat), Some(3), "what it sets is the fourth in a row");
         fixture.actor.complete_group(Ok(None), false);
         assert_eq!(hub.routines.follow_up_chain(&chat), None);
+    }
+
+    /// A turn its agent didn't finish answered nobody: what it had of the records is there for the next one.
+    #[tokio::test]
+    async fn records_are_read_by_a_turn_that_ends_well_or_that_the_user_stopped() {
+        crate::agent::init_runtime();
+        for (reason, stopped, read) in [
+            ("end_turn", false, true),
+            ("refusal", false, false),
+            ("max_tokens", false, false),
+            ("cancelled", true, true),
+        ] {
+            let dir = fixture_dir("ends");
+            let cfg = turbo_cfg("ends", &dir, None, false);
+            let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+            let actor = &mut fixture.actor;
+            let (done_tx, _done_rx) = mpsc::unbounded_channel();
+            brings(actor, Access::Allow);
+            actor.queue.push_back(Queued::Records);
+            Box::pin(actor.next_in_queue(&done_tx)).await;
+            assert!(actor.turn.is_some(), "{reason}");
+            actor.stop_requested = stopped;
+            actor.finish_turn(&Ok(json!({"stopReason": reason})), None);
+            let left = crate::chat::team::conclusion::take(&actor.hub, &actor.cfg.id);
+            assert_eq!(left.is_none(), read, "{reason}");
+        }
     }
 
     /// Records are read once an agent has them, the bot's own or, with that one out of usage, the next in its list: a

@@ -367,7 +367,8 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
             state.read = state.read.max(shown);
             state.opened = true;
             state.turn = Some(running);
-            state.handed_on = false;
+            // One that goes on after a restart is the same turn.
+            state.handed_on &= of.cut_off;
             if let Some((answers, said)) = owed {
                 let about = of.about.clone().unwrap_or_else(|| of_round(&page, round.n));
                 state.owe(round.n, about, &answers, said);
@@ -621,12 +622,8 @@ pub fn rested(hub: &Hub, page: &str, side: &str) {
 /// The home's record that how `question` ended is of, where a turn in `round` reads it: that of the round it was asked
 /// in on this page. None when that is `round`'s own.
 fn of_answer(question: &Question, round: &Round) -> Option<String> {
-    let asked_in = match &question.from {
-        _ if question.page == round.page => question.round,
-        Some(from) if from.page == round.page => from.round,
-        _ => return None,
-    };
-    (asked_in != round.n).then(|| of_round(&round.page, asked_in))
+    let asked_in = question.asked_in(&round.page).filter(|n| *n != round.n)?;
+    Some(of_round(&round.page, asked_in))
 }
 
 /// The record that `report` is of in the home of `side`, which reads it on `page`: that of the work, which the home

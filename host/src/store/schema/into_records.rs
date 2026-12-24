@@ -8,18 +8,19 @@
 //!   page is an entry of its own behind it ([`cards`]);
 //! - each home has one record for a round and one for each piece of work it handed out ([`records`]), with what it hasn't
 //!   read ([`waiting`]);
-//! - what a side had handed on in a round that is still open goes home as that ends ([`said`]);
+//! - what a side had handed on in a round that is still open waits for its home ([`said`]);
 //! - such a round has its divider before its first message ([`dividers`]), and a capsule says whose mark it shows
 //!   ([`marks`]).
 
 use super::super::rounds::records::{How, News, Record, of_round, of_work};
-use super::super::rounds::{Change, Question};
+use super::super::rounds::{Change, Concluded, Question, Said};
 use super::super::{EntryKind, Lane, group_chat_member, next_rev};
-use crate::access::Level;
+use crate::access::{Level, stricter};
+use crate::chat::group::chats;
 use anyhow::Result;
 use codync_network::Access;
 use rusqlite::{Connection, OptionalExtension, Params, Transaction, params};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// Where a conclusion waited for its home: by the fork that handed it on, its round and the round's last message, or by
@@ -29,7 +30,7 @@ pub(super) const WAITING: &str = "conversation.conclusion.";
 const CARDS: &str = "conversation.cards.";
 
 /// A conclusion as it waited for its home.
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Conclusion {
     pub conversation: String,
@@ -42,6 +43,29 @@ pub(super) struct Conclusion {
     pub work: bool,
     #[serde(default)]
     pub hops: u8,
+}
+
+/// `said`, which the fork of `member` handed on in round `n` of `page`, waits for its home as any conclusion that did,
+/// for the next step ([`waiting`]). `title`: the task whose report it had read.
+pub(super) fn waits(c: &Connection, page: &str, member: &str, n: i64, title: Option<&str>, said: &Said) -> Result<()> {
+    let config = setup(c, page)?.unwrap_or_default();
+    let mut members = config["members"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    let other = members.find(|other| *other != member).map(|other| setup(c, other)).transpose()?.flatten();
+    let work = other.as_ref().is_some_and(|other| other["threadOf"] == member);
+    let peer = config["conversation"]["peer"]["name"].as_str();
+    let name = peer.or_else(|| other.as_ref().unwrap_or(&config)["name"].as_str());
+    let conclusion = Conclusion {
+        conversation: page.to_owned(),
+        from: title.filter(|_| work).or(name).unwrap_or_default().to_owned(),
+        topic: said.topic.clone(),
+        text: said.text.clone(),
+        level: said.level,
+        work,
+        hops: said.hops,
+    };
+    let key = format!("{WAITING}{}#{n}#{}", chats::id(page, member), uuid::Uuid::new_v4());
+    c.execute("INSERT INTO kv(k, v) VALUES(?1, ?2)", [key, serde_json::to_string(&conclusion)?])?;
+    Ok(())
 }
 
 fn pairs(c: &Connection, sql: &str, with: impl Params) -> Result<Vec<(String, String)>> {
@@ -61,12 +85,12 @@ fn rewrite(c: &Connection, id: &str, data: &Value) -> Result<()> {
 
 pub(super) fn migrate(tx: &Transaction<'_>) -> Result<()> {
     states(tx)?;
-    shown(tx)?;
+    let shown = shown(tx)?;
     said(tx)?;
     let mut c = Change::on(tx);
     dividers(tx, &mut c)?;
     records(tx, &mut c)?;
-    waiting(tx, &c)?;
+    waiting(tx, &c, shown)?;
     cards(tx, &mut c)?;
     marks(tx)?;
     tx.execute("INSERT INTO kv(k, v) VALUES('schema', '23') ON CONFLICT(k) DO UPDATE SET v = '23'", [])?;
@@ -128,9 +152,18 @@ fn is_there(c: &Connection, id: &str) -> Result<bool> {
     Ok(c.query_row(sql, [id], |r| r.get(0))?)
 }
 
+/// A conclusion that was shown in a home: its entry there, the page it is of and its words.
+struct Shown {
+    entry: String,
+    home: String,
+    page: String,
+    text: String,
+}
+
 /// What a home was shown of a conclusion leads to its page as its other capsules do, and shows the words by itself only
-/// where that page is gone.
-fn shown(tx: &Transaction<'_>) -> Result<()> {
+/// where that page is gone. Answers what each one showed.
+fn shown(tx: &Transaction<'_>) -> Result<Vec<Shown>> {
+    let mut all = Vec::new();
     let rows = pairs(
         tx,
         "SELECT id, data FROM entries WHERE json_valid(data)
@@ -140,6 +173,10 @@ fn shown(tx: &Transaction<'_>) -> Result<()> {
     for (id, data) in rows {
         let mut data: Value = serde_json::from_str(&data)?;
         let Some(conclusion) = data.as_object_mut().and_then(|data| data.remove("conclusion")) else { continue };
+        let word = |key: &str| conclusion[key].as_str().unwrap_or_default().to_owned();
+        if let Some(home) = home_of(tx, &id)? {
+            all.push(Shown { entry: id.clone(), home, page: word("conversation"), text: word("text") });
+        }
         let page = conclusion["conversation"].as_str().filter(|page| !page.is_empty());
         let page = page.map(|page| Ok::<_, anyhow::Error>(is_there(tx, page)?.then_some(page))).transpose()?.flatten();
         let state = if conclusion["failed"] == true { "failed" } else { "answered" };
@@ -158,31 +195,40 @@ fn shown(tx: &Transaction<'_>) -> Result<()> {
         data["conversation"] = to;
         rewrite(tx, &id, &data)?;
     }
-    Ok(())
+    Ok(all)
 }
 
-/// What a side had handed on in a round that is still open is owed to its home, whatever its fork hands on after it.
+/// What a side had handed on in a round that is still open goes home now, and stands for what it had read there.
 fn said(tx: &Transaction<'_>) -> Result<()> {
     // A page has one open round at most.
     for (page, round) in pairs(tx, "SELECT page, data FROM rounds WHERE state = 'open'", [])? {
-        let mut round: Value = serde_json::from_str(&round)?;
-        let about = of_round(&page, round["n"].as_i64().unwrap_or_default());
-        let mut any = false;
-        for side in round["sides"].as_object_mut().into_iter().flat_map(serde_json::Map::values_mut) {
+        // One that doesn't read is left out wherever a round is read.
+        let Ok(mut round) = serde_json::from_str::<Value>(&round) else { continue };
+        let n = round["n"].as_i64().unwrap_or_default();
+        let mut concluded = Vec::new();
+        for (member, side) in round["sides"].as_object_mut().into_iter().flatten() {
             let said = side.as_object_mut().and_then(|side| side.remove("said"));
-            let Some(Value::Array(said)) = said else { continue };
-            any = true;
-            // Round 0 is what was before: nothing that is handed on from now on stands for it.
-            let owed: Vec<Value> =
-                said.into_iter().map(|said| json!({"said": said, "round": 0, "about": about})).collect();
-            match side["owed"].as_array_mut() {
-                Some(before) => before.extend(owed),
-                None => side["owed"] = owed.into(),
+            let said = said.and_then(|said| serde_json::from_value::<Vec<Said>>(said).ok()).unwrap_or_default();
+            if said.is_empty() {
+                continue;
+            }
+            let title = side["reported"]["title"].as_str().map(str::to_owned);
+            for said in said {
+                waits(tx, &page, member, n, title.as_deref(), &said)?;
+                concluded.push(json!(Concluded { by: member.clone(), text: said.text, level: said.stamp }));
+            }
+            if let Some(owed) = side["owed"].as_array_mut() {
+                owed.retain(|owed| owed["round"] != n);
             }
         }
-        if any {
-            tx.execute("UPDATE rounds SET data = ?2 WHERE page = ?1 AND state = 'open'", [&page, &round.to_string()])?;
+        if concluded.is_empty() {
+            continue;
         }
+        match round["conclusions"].as_array_mut() {
+            Some(before) => before.extend(concluded),
+            None => round["conclusions"] = concluded.into(),
+        }
+        tx.execute("UPDATE rounds SET data = ?2 WHERE page = ?1 AND state = 'open'", [&page, &round.to_string()])?;
     }
     Ok(())
 }
@@ -265,13 +311,23 @@ fn home_of(tx: &Connection, id: &str) -> Result<Option<String>> {
 
 /// Each home's capsules of a round's questions become one, the newest, and so does that of each piece of work.
 fn records(tx: &Transaction<'_>, c: &mut Change<'_>) -> Result<()> {
-    for (_, data) in pairs(tx, "SELECT id, data FROM questions ORDER BY asked_at, rowid", [])? {
-        let kept: Value = serde_json::from_str(&data)?;
-        let question: Question = serde_json::from_value(kept.clone())?;
-        let id = of_round(&question.page, question.round);
+    for (id, data) in pairs(tx, "SELECT id, data FROM questions ORDER BY asked_at, rowid", [])? {
+        // One that doesn't read is left out wherever a question is read, and holds up no start.
+        let read = serde_json::from_str::<Value>(&data).and_then(|kept| {
+            let question: Question = serde_json::from_value(kept.clone())?;
+            Ok((kept, question))
+        });
+        let (kept, question) = match read {
+            Ok(read) => read,
+            Err(error) => {
+                tracing::warn!(id, error = format!("{error:#}"), "a question doesn't read");
+                continue;
+            }
+        };
+        let record = of_round(&question.page, question.round);
         for link in kept["links"].as_array().into_iter().flatten().filter_map(Value::as_str) {
             if let Some(home) = home_of(tx, link)? {
-                take_in(c, tx, &home, &id, &question.page, link)?;
+                take_in(c, tx, &home, &record, &question.page, link)?;
                 let data: String = tx.query_row("SELECT data FROM entries WHERE id = ?1", [link], |r| r.get(0))?;
                 let mut data: Value = serde_json::from_str(&data)?;
                 data["conversationAnchor"] = opens_at(tx, &question.page, question.round, &question.entry)?.into();
@@ -304,7 +360,7 @@ fn records(tx: &Transaction<'_>, c: &mut Change<'_>) -> Result<()> {
 }
 
 /// What waited for a home is in the record of the round or the work it came of, to be read at once.
-fn waiting(tx: &Transaction<'_>, c: &Change<'_>) -> Result<()> {
+fn waiting(tx: &Transaction<'_>, c: &Change<'_>, mut shown: Vec<Shown>) -> Result<()> {
     let rows = "SELECT k, v FROM kv WHERE substr(k, 1, length(?1)) = ?1 ORDER BY k";
     for (key, text) in pairs(tx, rows, [WAITING])? {
         tx.execute("DELETE FROM kv WHERE k = ?1", [&key])?;
@@ -322,33 +378,18 @@ fn waiting(tx: &Transaction<'_>, c: &Change<'_>) -> Result<()> {
         if !is_there(tx, home)? {
             continue;
         }
-        // The notice that showed it is its capsule.
-        let shown: Option<String> = tx
-            .query_row(
-                "SELECT id FROM entries WHERE bot_id = ?1 AND json_valid(data)
-                   AND json_extract(data, '$.conversation.brought') = 1
-                   AND json_extract(data, '$.conversation.name') = ?2 ORDER BY seq DESC LIMIT 1",
-                [home, &said.from],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(shown) = shown {
-            take_in(c, tx, home, &id, &said.conversation, &shown)?;
+        // The notice that showed it is its capsule. An outcome that came as it was had none: the round's own stays.
+        let of = |shown: &Shown| shown.home == home && shown.page == said.conversation && shown.text == said.text;
+        if let Some(at) = shown.iter().rposition(of) {
+            take_in(c, tx, home, &id, &said.conversation, &shown.swap_remove(at).entry)?;
         }
+        // It may repeat what others had said in its round.
+        let round = what.parse().ok().map(|n| c.round(&said.conversation, n)).transpose()?.flatten();
+        let level = round.map_or(said.level, |round| stricter(said.level, round.level()));
         let mut record = c.record(home, &id)?.unwrap_or_else(|| Record::new(home, &id));
         said.conversation.clone_into(&mut record.page);
-        record.news.push(News {
-            id: uuid::Uuid::new_v4().to_string(),
-            how: How::Now,
-            from: said.from,
-            at: None,
-            topic: said.topic,
-            text: said.text,
-            level: said.level,
-            work: said.work,
-            hops: said.hops,
-            reading: false,
-        });
+        let news = News::new(How::Now, &said.from, said.text, level);
+        record.news.push(News { topic: said.topic, work: said.work, hops: said.hops, ..news });
         c.save_record(&record)?;
     }
     Ok(())

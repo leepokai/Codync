@@ -76,6 +76,7 @@ pub(in crate::chat) fn coming(
         return None;
     }
     let work = conversation::own_work(hub, talk);
+    let level = crate::access::stricter(conversation::level(hub, talk, side), said.level);
     let mut to = conversation::capsule(hub, talk, &me);
     // Another bot goes by its own name, also for a report on what it asked for.
     if let Some(report) = reported.filter(|_| work) {
@@ -86,16 +87,11 @@ pub(in crate::chat) fn coming(
         id: of.about.unwrap_or_else(|| of_round(&talk.id, of.round)),
         page: talk.id.clone(),
         news: News {
-            id: uuid::Uuid::new_v4().to_string(),
-            how,
-            from: to["name"].as_str().unwrap_or(&talk.name).to_owned(),
             at: conversation::address(hub, talk, &me),
             topic: said.topic.clone(),
-            text: truncate(&said.text, MAX_BYTES),
-            level: crate::access::stricter(conversation::level(hub, talk, side), said.level),
             work,
             hops: said.hops,
-            reading: false,
+            ..News::new(how, to["name"].as_str().unwrap_or(&talk.name), truncate(&said.text, MAX_BYTES), level)
         },
         to,
     })
@@ -129,16 +125,10 @@ pub fn report_home(hub: &Hub, bot: &str, page: Option<&str>, report: &work::Repo
         id: of_work(&report.task),
         page: page.to_owned(),
         news: News {
-            id: uuid::Uuid::new_v4().to_string(),
-            how: How::Failed,
-            from: report.title.clone(),
             at: at(hub, page, bot),
-            topic: None,
-            text,
-            level: report.access(),
             work: true,
             hops: report.hops,
-            reading: false,
+            ..News::new(How::Failed, &report.title, text, report.access())
         },
         to,
     };
@@ -156,16 +146,9 @@ pub(in crate::chat) fn answer_home(hub: &Hub, bot: &str, question: &Question) {
         id: of_round(&question.page, question.round),
         page: question.page.clone(),
         news: News {
-            id: uuid::Uuid::new_v4().to_string(),
-            how: How::Failed,
-            from: question.name.clone(),
             at: at(hub, &question.page, bot),
-            topic: None,
-            text: truncate(&reply.words(), MAX_BYTES),
-            level: reply.hold().access(),
-            work: false,
             hops: reply.hops(),
-            reading: false,
+            ..News::new(How::Failed, &question.name, truncate(&reply.words(), MAX_BYTES), reply.hold().access())
         },
         to: json!({"id": question.page, "name": question.name, "state": question.state}),
     };
@@ -222,31 +205,28 @@ fn unread(hub: &Hub, home: &str) -> Vec<Record> {
     })
 }
 
+/// The entry a thread is given `news` in, with what came before it of the same record.
+fn entry_of(news: &News) -> String {
+    format!("record:{}", news.id)
+}
+
 /// What waits for `thread` goes to it as words, each record as one: its capsule from then on. One caller at a time, or two
-/// talks that end at once would each hand it the same. The entry's id is the news', so what a host that stopped in
-/// between had posted isn't posted again.
+/// talks that end at once would each hand it the same; what the prompt of a turn that starts has ([`take`]) is left to
+/// that. A host that stops between the words and their record finds them by their entry ([`recover`]).
 fn to_thread(hub: &Arc<Hub>, thread: &BotConfig) {
-    let _g = hub.handing_home.locked();
+    let held = hub.taken_home.locked();
+    let taken = held.get(&thread.id).map(Vec::as_slice).unwrap_or_default();
     for record in unread(hub, &thread.id) {
-        let news: Vec<&News> = record.news.iter().filter(|news| !news.reading).collect();
+        let news: Vec<&News> = record.news.iter().filter(|news| !news.reading && !taken.contains(&news.id)).collect();
         let Some(last) = news.last() else { continue };
         let ids: Vec<String> = news.iter().map(|news| news.id.clone()).collect();
         let told = format!("{}\n\n{THREAD_WOKEN}", prompt(&news));
         let line = format!("{}: {}", last.from, truncate(&last.text, LINE_BYTES));
         let capsule = record.capsule.as_ref().and_then(|id| hub.store.entry(id)).map(|e| e.data).unwrap_or_default();
-        let id = format!("record:{}", last.id);
+        let id = entry_of(last);
         let words = work::Concluded { id: &id, line: &line, told: &told, capsule: &capsule };
-        // Its turn that starts with them doesn't read them from its records too.
-        let given = hub.change_rounds(|c| c.reading(&thread.id, &ids)).and_then(|()| {
-            let posted = work::conclude(hub, thread, &words)?;
-            hub.change_rounds(|c| c.posted(&thread.id, &record.id, &record.page, &posted, &ids))
-        });
-        if given.is_err() {
-            let left = hub.change_rounds(|c| c.unread(&thread.id, &ids));
-            if let Err(error) = left {
-                tracing::warn!(thread = %thread.id, error = format!("{error:#}"), "couldn't leave a record unread");
-            }
-        }
+        let given = work::conclude(hub, thread, &words)
+            .and_then(|posted| hub.change_rounds(|c| c.posted(&thread.id, &record.id, &record.page, &posted, &ids)));
         match given {
             Ok(()) => news.iter().for_each(|news| delivered(hub, "thread", news)),
             // It reads them when it works again.
@@ -272,13 +252,20 @@ pub struct Taken {
     pub hops: u8,
 }
 
-/// What `home` hasn't read, for its turn that starts now. None when it has read everything.
+/// What `home` hasn't read, for its turn that starts now, which nothing else hands it until that turn has it
+/// ([`reading`]) or is over ([`read_over`]). None when it has read everything.
 pub fn take(hub: &Hub, home: &str) -> Option<Taken> {
+    let mut held = hub.taken_home.locked();
+    held.remove(home);
     let records = unread(hub, home);
     let news: Vec<&News> = records.iter().flat_map(|record| &record.news).filter(|news| !news.reading).collect();
+    let ids: Vec<String> = news.iter().map(|news| news.id.clone()).collect();
+    if !ids.is_empty() {
+        held.insert(home.to_owned(), ids.clone());
+    }
     (!news.is_empty()).then(|| Taken {
         prompt: prompt(&news),
-        ids: news.iter().map(|news| news.id.clone()).collect(),
+        ids,
         wakes: news.iter().any(|news| news.how.wakes()),
         work: news.iter().any(|news| news.work && news.how.wakes()),
         hops: news.iter().map(|news| news.hops).max().unwrap_or(0),
@@ -288,6 +275,7 @@ pub fn take(hub: &Hub, home: &str) -> Option<Taken> {
 /// A turn of `home` has the news `ids`, in one write with `put` (the row that marks it as running): a host that dies
 /// leaves them to be told, or with a turn that goes on.
 pub fn reading(hub: &Hub, home: &str, ids: &[String], put: &[Put]) {
+    let mut held = hub.taken_home.locked();
     let kept = hub.change_rounds(|c| {
         c.reading(home, ids)?;
         c.keep(&[], &[], put)
@@ -295,10 +283,12 @@ pub fn reading(hub: &Hub, home: &str, ids: &[String], put: &[Put]) {
     if let Err(error) = kept {
         crate::analytics::errors::host_error!(hub, "couldn't note a record was read", error: &error, home);
     }
+    held.remove(home);
 }
 
 /// A turn of `home` is over: what it had of its records is `read`, or left for the next one.
 pub fn read_over(hub: &Hub, home: &str, read: bool) {
+    hub.taken_home.locked().remove(home);
     // Most turns had none.
     if !hub.store.homes_reading().unwrap_or_default().iter().any(|reading| reading == home) {
         return;
@@ -369,9 +359,26 @@ pub fn forget(hub: &Hub, home: &str) {
 
 /// Before the bots' actors start: what a turn had that no actor goes on with is to be read again.
 pub fn recover(hub: &Hub) {
+    given(hub);
     let reading = hub.store.homes_reading().unwrap_or_default();
     for home in reading.iter().filter(|home| !crate::agent::bot::resumable(&hub.store, home)) {
         read_over(hub, home, false);
+    }
+}
+
+/// What the last host gave a thread as words, and stopped before it could note that, is read.
+fn given(hub: &Hub) {
+    for home in hub.store.homes_with_news().unwrap_or_default() {
+        for record in unread(hub, &home) {
+            let Some(at) = record.news.iter().rposition(|news| hub.store.entry(&entry_of(news)).is_some()) else {
+                continue;
+            };
+            let ids: Vec<String> = record.news[..=at].iter().map(|news| news.id.clone()).collect();
+            let entry = entry_of(&record.news[at]);
+            if let Err(error) = hub.change_rounds(|c| c.posted(&home, &record.id, &record.page, &entry, &ids)) {
+                tracing::warn!(home, error = format!("{error:#}"), "couldn't note what a thread was given");
+            }
+        }
     }
 }
 
@@ -392,18 +399,8 @@ mod tests {
 
     /// `text` from `from`, held to `level`.
     fn news(from: &str, how: How, text: &str, level: Access) -> News {
-        News {
-            id: uuid::Uuid::new_v4().to_string(),
-            how,
-            from: from.into(),
-            at: Some("bot:bo".into()),
-            topic: Some("Token format".into()),
-            text: text.into(),
-            level,
-            work: false,
-            hops: 2,
-            reading: false,
-        }
+        let (at, topic) = (Some("bot:bo".into()), Some("Token format".into()));
+        News { at, topic, hops: 2, ..News::new(how, from, text.into(), level) }
     }
 
     /// `news` of round `n` of page `c` came to `home`.
@@ -506,7 +503,7 @@ mod tests {
         let other = rusqlite::Connection::open(&db).expect("open");
         other.execute_batch(broken).expect("broken");
         restore(&hub);
-        assert!(told(&hub, "thread-1").is_empty() && take(&hub, "thread-1").is_some(), "kept");
+        assert!(told(&hub, "thread-1").is_empty() && !unread(&hub, "thread-1").is_empty(), "kept");
         other.execute_batch("DROP TRIGGER no_lines").expect("mended");
         restore(&hub);
         assert!(take(&hub, "thread-1").is_none(), "given");
@@ -535,6 +532,80 @@ mod tests {
             side.join().expect("handed");
         }
         assert_eq!(told(&hub, "thread-1").len(), 1);
+    }
+
+    /// A thread's turn starts with what waits for it: nothing hands it the same as words meanwhile. What comes in
+    /// between it is given.
+    #[tokio::test]
+    async fn what_a_starting_turn_has_is_not_given_a_second_time() {
+        let hub = hub();
+        works(&hub);
+        brought(&hub, "thread-1", 1, news("Bo", How::Quiet, "It builds.", Access::Allow));
+        let taken = take(&hub, "thread-1").expect("waits");
+        brought(&hub, "thread-1", 2, news("Cy", How::Now, "It broke.", Access::Allow));
+        wake(&hub, "thread-1");
+        let words = told(&hub, "thread-1");
+        assert_eq!(words.len(), 1);
+        assert!(words[0]["told"].as_str().is_some_and(|told| told.contains("It broke.")), "{words:?}");
+        reading(&hub, "thread-1", &taken.ids, &[]);
+        read_over(&hub, "thread-1", true);
+        assert!(take(&hub, "thread-1").is_none(), "it has read both");
+    }
+
+    /// Its turn ends while it is given something: that isn't of the turn, so it stays given, or waits.
+    #[tokio::test]
+    async fn a_turn_that_ends_takes_nothing_with_it_that_it_didnt_have() {
+        let hub = hub();
+        works(&hub);
+        brought(&hub, "thread-1", 1, news("Refactor", How::Now, "kept", Access::Allow));
+        let giving = work::with_boxes_held(&hub, || {
+            let (hub, handle) = (hub.clone(), tokio::runtime::Handle::current());
+            let giving = std::thread::spawn({
+                let hub = hub.clone();
+                move || {
+                    let _runtime = handle.enter();
+                    wake(&hub, "thread-1");
+                }
+            });
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            assert!(hub.store.homes_reading().expect("read").is_empty(), "no turn has it");
+            giving
+        });
+        giving.join().expect("handed");
+        assert_eq!(told(&hub, "thread-1").len(), 1);
+    }
+
+    /// The host stopped once a thread had the words, before their record said so.
+    #[tokio::test]
+    async fn words_a_thread_was_given_before_a_restart_arent_given_again() {
+        let hub = hub();
+        works(&hub);
+        let kept = news("Refactor", How::Now, "kept", Access::Allow);
+        brought(&hub, "thread-1", 1, kept.clone());
+        let words = json!({"text": "Refactor: kept", "told": "kept", "concluded": true, "conversation": {"id": "c"}});
+        let given = hub.add_entry_once(&entry_of(&kept), &Lane::main("thread-1"), EntryKind::User, 1, &words);
+        assert!(given.expect("kept").1);
+        recover(&hub);
+        assert!(take(&hub, "thread-1").is_none());
+        restore(&hub);
+        assert_eq!((told(&hub, "thread-1").len(), capsules(&hub, "thread-1").len()), (1, 1));
+    }
+
+    /// Nothing else has an outcome that came as it was once its page is gone: its capsule shows it.
+    #[tokio::test]
+    async fn an_outcome_shows_in_its_capsule_once_its_page_is_gone() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b", "Bo", "/tmp")).expect("saved");
+        brought(&hub, "b", 1, news("Ada", How::Original, "It ships.", Access::Allow));
+        let taken = take(&hub, "b").expect("waits");
+        reading(&hub, "b", &taken.ids, &[]);
+        read_over(&hub, "b", true);
+        hub.change_rounds(|c| c.forget("c")).expect("gone");
+        let shown = capsules(&hub, "b");
+        assert_eq!(
+            (&shown[0]["conversation"]["id"], &shown[0]["conversation"]["words"]),
+            (&Value::Null, &json!("It ships."))
+        );
     }
 
     /// A turn that failed, or whose host died, never read what it had: the next one takes it again. What comes while a

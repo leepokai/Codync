@@ -1211,6 +1211,30 @@ async fn a_home_hears_its_works_report_as_it_came_unless_its_fork_hands_somethin
     assert!(!heard.iter().any(|told| told.contains("It passes.")), "{heard:?}");
 }
 
+/// What a turn handed on stands for the report it read, also where a restart cuts that turn off: once, or twice, after
+/// which it doesn't go on.
+#[tokio::test]
+async fn what_a_cut_off_turn_handed_on_stands_for_the_report_it_read() {
+    for cuts in [1, 2] {
+        let talk = Talk::new();
+        let page = &talk.page;
+        talk.has_session(page, "a");
+        talk.works("a", "told", None, Some(Ok("It passes.")));
+        talk.reports("a", page, "told");
+        let (side, _) = talk.begins(page);
+        talk.hands_on(page, &side, "Built and tested.").unwrap();
+        talk.restarts();
+        if cuts == 1 {
+            talk.runs(page, Ok(Some("Done.")));
+        } else {
+            talk.begins(page);
+            talk.restarts();
+        }
+        assert!(talk.settles(page), "{cuts}");
+        assert_eq!(talk.homes_hear(), ["a: Built and tested."], "{cuts}");
+    }
+}
+
 /// A report whose fork didn't get to the end of reading it goes home by itself, beside what an earlier one left owed:
 /// each once, however that turn ended.
 #[tokio::test]
@@ -1345,7 +1369,7 @@ async fn a_conclusion_going_home_to_a_thread_holds_up_no_page() {
             submit(&hub, &chats::id(&page, &side), now).unwrap();
         });
         let until = std::time::Instant::now() + Duration::from_secs(10);
-        while talk.hub.store.homes_reading().unwrap().is_empty() {
+        while talk.hub.store.homes_with_news().unwrap().is_empty() {
             assert!(std::time::Instant::now() < until, "it is kept before it goes home");
             std::thread::sleep(Duration::from_millis(5));
         }

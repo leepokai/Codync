@@ -106,6 +106,10 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
             tracing::warn!(chat, error = format!("{error:#}"), "couldn't end a turn a restart cut off");
         }
     }
+    // What it had handed on stands for the reports it read, as at any turn's end.
+    if running.question.is_none() && round.side(side).handed_on {
+        work::reported(hub, side, &work::unread(&hub.store, side, running.why.reports()));
+    }
     let end = End::failed(Reason::Restart, INTERRUPTED);
     turn::comes_to_nothing(hub, &round.page, side, &running.why, running.question.as_deref(), true, &end);
 }

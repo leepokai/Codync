@@ -14,6 +14,7 @@ everywhere. How it works: [records](../../features/conversations/records.md).
 | Does the side that was asked hear something too? | Only what its fork hands on | It started nothing, so it is owed nothing |
 | The same words handed on twice? | Add nothing. With `now` they come sooner | A fork may repeat itself, and may find later that it is urgent |
 | What has a home read? | What a turn had that answered or that the user stopped. A failed one leaves it | Nothing is lost, and nothing is told twice |
+| May a turn that starts and a hand-over both take the same news to a thread? | No. What a starting turn's prompt has is left to that turn, and what a thread was given as words is never of its turn | Each thing is read once, and none goes with a turn that never had it |
 | A user's Stop in a chat? | Drops nothing that waits. It goes with the chat's next turn | The user stopped that turn, not the talk |
 | Stop on a page? | "Stopped" goes to whoever asked as it is, also into a chat | No fork may start on a page the user has just stopped |
 | Several questions a chat asked at once? | Its fork reads each answer as it comes | The chat can go on with the first, as before |
@@ -23,6 +24,7 @@ everywhere. How it works: [records](../../features/conversations/records.md).
 | How is a round on its page? | One divider, an entry kept up to date in place. A capsule's anchor is that entry | No message has to say its round, and a client that joins late has all of it |
 | How does a capsule move? | The old entry is marked `removed`, and a new one says `brought` | Clients draw entries in order, and an entry never changes its place |
 | Where does a conclusion show? | In an entry of its own on the page, where it was submitted | It is said there, by one side, at that time |
+| Does what a thread was told fold? | Never: it is marked `brought` | It is the thread's own task and answers |
 | Which talks fold? | Those that are over and brought nothing, in a row, also a single one and across time gaps. Work and a talk that waits never | They need nobody, and one line is less than one capsule only if it is always there |
 | What marks a thread of the reader's own bot? | The thread symbol, not that bot's avatar | That avatar is all over the chat already |
 | What marks a name? | The host says which bot's (`bot`) | A client can't tell whose thread a name is |

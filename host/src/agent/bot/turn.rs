@@ -756,8 +756,8 @@ impl Actor {
         self.keep_background_hold();
         self.turn = None;
         self.turn_carried = None;
-        // One the user stopped had them too.
-        let host_turn = self.end_host_turn(done.is_ok() || self.stop_requested);
+        // One the user stopped had them too. One its agent didn't finish answered nobody: the next one reads them.
+        let host_turn = self.end_host_turn(self.stop_requested || done.is_ok() && stop_reason == "end_turn");
         self.set_inflight(false);
         // Move the actor row off the finished turn before the bot reads as idle, so a crash right after keeps it idle.
         self.sync_row();

@@ -26,7 +26,8 @@ shows in four places and is never written twice.
 | Neither | Nothing | The capsule folds away |
 
 - Each call is one more conclusion, in order. The same words again add nothing, though `now` may bring them sooner. What
-  was handed on stays handed on when a later turn fails, the user stops the round or the host restarts.
+  was handed on stays handed on when a later turn fails, the user stops the round or the host restarts, and stands for
+  the report its turn read.
 - A fork that only told its bot of finished work brings nothing home. The side that was asked, and handed on nothing,
   tells its home nothing either: only whoever opened a talk is owed its outcome.
 - A late answer, and what a fork hands on as it reads one, belongs to the round its question was asked in. A report
@@ -51,8 +52,8 @@ JWTs for an hour. Ruled out opaque tokens: every service would have to call back
 - The level is the stricter of the conversation's and the fork's own turn. Below Allow the topic is left out, and the
   home is told these are that party's words ([below Allow](../conversations.md#below-allow-framed-not-held)).
 - **Once.** A turn marks what it has as being read in the write that marks the turn as running. A turn that answered, or
-  that the user stopped, has read it. One that failed leaves it for the next, and so does a host that dies, unless the
-  turn goes on.
+  that the user stopped, has read it. One that failed, or that its agent broke off (a refusal, no tokens left), leaves it
+  for the next, and so does a host that dies, unless the turn goes on.
 - A chat that is woken takes a turn. A thread at work gets it at its next step. A thread whose task ended keeps it until
   it works again: a conclusion never takes up ended work.
 
@@ -78,14 +79,14 @@ the last 2 rounds' records" opens to their topics and states. A capsule opens it
 | A divider: a notice, `style: "round"` | `data.round`: `{n, carries: [{n, topic, state}], topic, state, level, open, work}` |
 | A conclusion card: a notice of the page | `data.conclusion`: `{home, to, topic, text, level, foldable}` |
 
-`state` is `waiting`, `answered`, `passed`, `failed`, `done` or `stopped`. `id` is null and `words` holds the text where
-there is no page to open. `bot` is whose mark the capsule shows. `removed: true` on an entry hides it.
+`state` is `waiting`, `answered`, `passed`, `failed`, `done` or `stopped`. `id` is null and `words` holds what the home was
+handed, or the outcome that came as it was, where there is no page to open. `bot` is whose mark the capsule shows. `removed: true` on an entry hides it.
 
 ## In the store
 
 `records` has one row a home and record: `<page>#<n>` or `task:<id>`, with the capsule's entry and the news the
-home hasn't read (`store/rounds/records.rs`). Schema 23 makes them from what 2.66 development builds and earlier
-versions kept (`store/schema/into_records.rs`).
+home hasn't read (`store/rounds/records.rs`). Schema 23 makes them from what earlier versions kept
+(`store/schema/into_records.rs`).
 
 `record_delivered` counts what homes read, and how it came: `quiet`, `now`, `original` or `failed`. Many `original` mean
 forks hand on too little; `failed` should stay near zero. `conclusion_lost` counts what no home ever read.

@@ -602,6 +602,15 @@ impl Question {
         (!held).then(|| self.detail.as_deref().unwrap_or_default())
     }
 
+    /// The round of `page` it was asked in: there, or from there. None when neither was on that page.
+    pub fn asked_in(&self, page: &str) -> Option<i64> {
+        match &self.from {
+            _ if self.page == page => Some(self.round),
+            Some(from) if from.page == page => Some(from.round),
+            _ => None,
+        }
+    }
+
     /// The level what came of it so far is read at.
     pub fn level(&self) -> Access {
         stricter(self.asked.strictest(), self.others().strictest())
@@ -704,6 +713,11 @@ fn newest_round(c: &Connection, page: &str) -> Result<Option<Round>> {
     Ok(all(c, "SELECT data FROM rounds WHERE page = ?1 ORDER BY n DESC LIMIT 1", [page])?.pop())
 }
 
+fn questions_of(c: &Connection, page: &str, n: i64) -> Result<Vec<Question>> {
+    let sql = "SELECT data FROM questions WHERE page = ?1 AND round = ?2 ORDER BY asked_at, rowid";
+    Ok(all(c, sql, params![page, n])?)
+}
+
 fn question(c: &Connection, id: &str) -> Result<Option<Question>> {
     Ok(all(c, "SELECT data FROM questions WHERE id = ?1", [id])?.pop())
 }
@@ -760,8 +774,7 @@ impl Store {
 
     /// What was asked in round `n` of the page, oldest first.
     pub fn questions_of(&self, page: &str, n: i64) -> Result<Vec<Question>> {
-        let sql = "SELECT data FROM questions WHERE page = ?1 AND round = ?2 ORDER BY asked_at, rowid";
-        Ok(all(&self.db.locked(), sql, params![page, n])?)
+        questions_of(&self.db.locked(), page, n)
     }
 
     /// Runs `step` in one transaction: all it wrote is kept, or none. What it answered, and what the clients should
@@ -888,6 +901,11 @@ impl Change<'_> {
         edit(&mut round, &mut side);
         round.sides.insert(member.to_owned(), side);
         self.save_round(&round)
+    }
+
+    /// The page's round `n`, open or over.
+    pub fn round(&self, page: &str, n: i64) -> Result<Option<Round>> {
+        round(self.tx, page, n)
     }
 
     pub fn question(&self, id: &str) -> Result<Option<Question>> {

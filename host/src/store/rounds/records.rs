@@ -42,11 +42,21 @@ pub struct Record {
     /// What the home hasn't read to the end of a turn, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub news: Vec<News>,
+    /// The newest outcome that came as it was, for the capsule to show once its page is gone: no round has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub came: Option<String>,
 }
 
 impl Record {
     pub fn new(home: &str, id: &str) -> Self {
-        Self { home: home.to_owned(), id: id.to_owned(), page: String::new(), capsule: None, news: Vec::new() }
+        Self {
+            home: home.to_owned(),
+            id: id.to_owned(),
+            page: String::new(),
+            capsule: None,
+            news: Vec::new(),
+            came: None,
+        }
     }
 }
 
@@ -75,6 +85,24 @@ pub struct News {
     /// A turn of the home has it, and hasn't ended.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reading: bool,
+}
+
+impl News {
+    /// `text` from `from`, at `level`, which nobody has read.
+    pub fn new(how: How, from: &str, text: String, level: Access) -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            how,
+            from: from.to_owned(),
+            at: None,
+            topic: None,
+            text,
+            level,
+            work: false,
+            hops: 0,
+            reading: false,
+        }
+    }
 }
 
 /// How something comes home.
@@ -297,6 +325,9 @@ impl Change<'_> {
     pub fn bring(&mut self, home: &str, id: &str, page: &str, to: &Value, news: News) -> Result<()> {
         let mut record = self.record(home, id)?.unwrap_or_else(|| Record::new(home, id));
         page.clone_into(&mut record.page);
+        if !news.how.by_fork() {
+            record.came = Some(news.text.clone());
+        }
         record.news.push(news);
         self.move_capsule(&mut record, to.clone())?;
         self.save_record(&record)?;
@@ -371,17 +402,6 @@ impl Change<'_> {
         Ok(())
     }
 
-    /// Nothing of `home` has the news `ids` after all.
-    pub fn unread(&mut self, home: &str, ids: &[String]) -> Result<()> {
-        for mut record in rows(self.tx, READING, [home])? {
-            for news in record.news.iter_mut().filter(|news| ids.contains(&news.id)) {
-                news.reading = false;
-            }
-            self.save_record(&record)?;
-        }
-        Ok(())
-    }
-
     /// The turn of `home` that read is over: it has the news (`read`), or a later turn reads it. Answers what it was.
     pub fn read_over(&mut self, home: &str, read: bool) -> Result<Vec<News>> {
         let mut had = Vec::new();
@@ -413,7 +433,7 @@ impl Change<'_> {
         before.reverse();
         let mut carries = Vec::new();
         for round in &before {
-            let state = stands(round, &self.asked_in(page, round.n)?);
+            let state = stands(round, &super::questions_of(self.tx, page, round.n)?);
             carries.push(json!({"n": round.n, "topic": title(round), "state": state}));
         }
         let turn = self.max_turn(page)? + 1;
@@ -421,15 +441,10 @@ impl Change<'_> {
         self.add(&Lane::main(page), EntryKind::Notice, turn, &data)
     }
 
-    fn asked_in(&self, page: &str, n: i64) -> Result<Vec<Question>> {
-        let sql = "SELECT data FROM questions WHERE page = ?1 AND round = ?2 ORDER BY asked_at, rowid";
-        Ok(super::all(self.tx, sql, params![page, n])?)
-    }
-
     /// The divider and the capsules of round `n` of `page` say where it stands now.
     pub(super) fn show(&mut self, page: &str, n: i64) -> Result<()> {
         let Some(round) = super::round(self.tx, page, n)? else { return Ok(()) };
-        let state = stands(&round, &self.asked_in(page, n)?);
+        let state = stands(&round, &super::questions_of(self.tx, page, n)?);
         let level = Level::of(round.level()).word();
         // What isn't known yet stays unsaid, so what a capsule was made with stands.
         let mut shows = json!({"level": level});
@@ -496,14 +511,15 @@ impl Change<'_> {
             let sql = "SELECT data FROM rounds WHERE page = ?1 ORDER BY n";
             let rounds: Vec<Round> = super::all(self.tx, sql, [page])?;
             let handed = rounds.into_iter().filter(|round| of.is_none_or(|n| round.n == n)).flat_map(|r| r.conclusions);
-            let handed: Vec<String> = handed.filter(|c| c.by == record.home).map(|c| c.text).collect();
+            let handed = handed.filter(|c| c.by == record.home).map(|c| c.text);
+            let words: Vec<String> = handed.chain(record.came.take()).collect();
             record.page.clear();
             self.save_record(&record)?;
             let Some(entry) = &record.capsule else { continue };
             self.edit(entry, |data| {
                 data["conversation"]["id"] = Value::Null;
-                if !handed.is_empty() {
-                    data["conversation"]["words"] = handed.join("\n\n").into();
+                if !words.is_empty() {
+                    data["conversation"]["words"] = words.join("\n\n").into();
                 }
                 data["conversationAnchor"] = Value::Null;
                 true

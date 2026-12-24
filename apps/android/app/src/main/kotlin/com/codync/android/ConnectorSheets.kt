@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 @Composable internal fun Waiting(text: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Spinner()
-        Text(text, style = Type.body, color = Palette.secondary)
+        Text(tr(text), style = Type.body, color = Palette.secondary)
     }
 }
 
@@ -82,9 +82,11 @@ private enum class CustomMode { Command, Url, Config }
             }) {
                 row { SegmentedChoice(mode, listOf(CustomMode.Command to "Command", CustomMode.Url to "URL", CustomMode.Config to "Config"), { mode = it }) }
                 if (mode == CustomMode.Config) row {
+                    // interface-text-ok: the shape of what goes in, as JSON
                     PlainInput(config, { config = it }, "{ \"mcpServers\": { … } }", style = Type.callout.monospaced, minLines = 6, maxLines = 16)
                 } else {
                     row { PlainInput(name, { name = it }, "Name") }
+                    // interface-text-ok: an address and a command, as they are typed
                     row { PlainInput(target, { target = it }, if (mode == CustomMode.Url) "https://example.com/mcp" else "npx -y @scope/server", style = Type.callout.monospaced) }
                 }
             }
@@ -152,7 +154,7 @@ internal data class SkillRef(val id: String, val name: String, val description: 
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ModalHeader(skill.name) {
             when {
-                added -> Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { Symbol("checkmark", size = 16.dp, tint = Palette.secondary, contentDescription = "Added") }
+                added -> Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { Symbol("checkmark", size = 16.dp, tint = Palette.secondary, contentDescription = tr("Added")) }
                 adding -> Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Spinner() }
                 else -> IconButton("Add", "plus") {
                     adding = true; error = null
@@ -172,12 +174,12 @@ internal data class SkillRef(val id: String, val name: String, val description: 
                     val text = markdown
                     when {
                         text == null -> if (error == null) Spinner()
-                        text.isEmpty() -> Text("No instructions.", style = Type.body, color = Palette.secondary)
+                        text.isEmpty() -> Text(tr("No instructions."), style = Type.body, color = Palette.secondary)
                         else -> MarkdownText(text)
                     }
                 }
             }
-            error?.let { CardSection { row { Text(it, style = Type.footnote, color = Palette.danger) } } }
+            error?.let { CardSection { row { Text(tr(it), style = Type.footnote, color = Palette.danger) } } }
         }
     }
 }

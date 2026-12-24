@@ -306,7 +306,7 @@ The same screens, in `apps/android`, on the `design` module. A change still land
 
 ## Copy
 
-Catalogs are the seven files under `apps/ios/Kit/Sources/CodyncKit/Resources/Languages/`. Desktop tests require the same keys. Reuse a key. `Task` is the task caption. Do not pass a pre-translated sentence through `L10n.tr` when it still contains a key, and do not pass an untranslated `1 · Yes`.
+Every phrase is in all ten [catalogs](../guides/localization.md). Reuse a key. `Task` is the task caption. Do not pass a pre-translated sentence through `L10n.tr` when it still contains a key, and do not pass an untranslated `1 · Yes`.
 
 User-facing errors the host returns, and clients show as-is, include: `Add a trigger first`, `This workflow is paused`, `A run is already in progress`, `This workflow is a script. Edit the script to change its steps.`, `This step repeated too many times`, `Choose a bot for this step`, `This script is nested too deeply`, `This script uses "RegExp", which isn't available`, `This workflow's script didn't finish`, `Name your own bot in agent()`, and `workflow not found among yours`.
 

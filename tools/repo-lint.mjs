@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { docsLinks, docsPages, LINE_LIMIT, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
+import { interfaceText } from './interface-text.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
 import { GUIDE as MANUAL_GUIDE, manualBehind, manualMap } from './user-docs.mjs'
@@ -68,6 +69,16 @@ export const CHECKS = [
     pattern: '^[^#]*workspace[[:space:]]*=[[:space:]]*true',
     paths: ['host/crates/computer/Cargo.toml', 'host/crates/screen-protocol/Cargo.toml'],
     message: 'Write it out in this manifest: apps/screen-linux builds on this crate, and Dependabot reads it there without the workspace above, so one inherited setting stops every update of apps/screen-linux (docs/guides/dependency-updates.md).',
+  },
+  {
+    name: 'agent-outside-fallback',
+    // `start_agent(`, not `restart_agent(`.
+    pattern: String.raw`(^|[^A-Za-z_])start_agent\(|Acp::spawn(_shimmed)?\(`,
+    // Where the two ways down the chain start their agents, the start itself, the sign-in and model checks (an
+    // exception the page below names), and tests that start a fake agent on its own.
+    paths: ['host/src/*.rs', ':(exclude)host/src/agent/bot/session.rs', ':(exclude)host/src/chat/oneshot.rs', ':(exclude)host/src/agent/bot/launch.rs',
+      ':(exclude)host/src/agent/auth/agent.rs', ':(exclude)host/src/agent/auth/proxied.rs', ':(exclude)host/src/agent/bot/mod.rs', ':(exclude)host/src/agent/bot/updates.rs'],
+    message: 'Run the agent on the bot\'s fallback chain, never by starting it here: a turn of a bot, a thread or a side session through its actor (`Cmd`), a one-shot job through `chat::oneshot::one_shot` with `fallback::jobs::Jobs`. A new exception needs a reason on docs/features/agent-fallback/every-place.md.',
   },
   {
     name: 'maestro-transient-text',
@@ -154,6 +165,11 @@ export const CHECKS = [
     name: 'design-values',
     run: (src) => phoneDesignValues(src),
     message: "In the phones' views a padding, margin or gap is a step of `Space`, a corner one of `Radius`, a text's size a text style and a color a token of `Palette`; `node tools/phone-design-values.mjs --fix` writes a number that a token holds as that token. Something only drawn, or a size the system sets, says so with `// design-value-ok: <reason>` on its line or the line above (docs/design/visual-language.md#what-is-checked).",
+  },
+  {
+    name: 'interface-text',
+    run: (src) => interfaceText(src),
+    message: "Every text a person sees or hears in the phone apps goes through the translator, as a phrase of the ten catalogs in `CodyncKit/Resources/Languages/`: `tr(\"…\")` on Android (`translator()(\"…\")` where nothing is composed), `L10n.tr(\"…\")` on iPhone, and what is filled in after that (`fill(tr(\"… {host}\"), \"host\" to name)`, `L10n.fill(L10n.tr(\"… {host}\"), [\"host\": name])`). A new phrase goes in all ten. A name, a command or sample data says so with `// interface-text-ok: <reason>` on its line or the line above (docs/guides/localization.md#what-is-checked).",
   },
   {
     name: 'prompt-format',
@@ -613,6 +629,19 @@ const source = (cwd, staged, base, description) => {
       // Several rules read the same flow, and each read of the index starts a git.
       if (!texts.has(file)) texts.set(file, staged ? git(['show', `:${file}`]) : readFileSync(join(cwd, file), 'utf8'))
       return texts.get(file)
+    },
+    /** Many files as `[{ file, text }]`, for a rule that reads a whole app: one git for all of them when staged. */
+    readAll(files) {
+      const left = staged ? files.filter((file) => !texts.has(file)) : []
+      let out = left.length && execFileSync('git', ['cat-file', '--batch'], { cwd, input: left.map((file) => `:${file}\n`).join(''), maxBuffer: 256 << 20 })
+      for (const file of left) {
+        // `<object> blob <size>`, the text and a line break.
+        const from = out.indexOf('\n') + 1
+        const to = from + Number(out.toString('latin1', 0, from).split(' ')[2])
+        texts.set(file, out.toString('utf8', from, to))
+        out = out.subarray(to + 1)
+      }
+      return files.map((file) => ({ file, text: this.read(file) }))
     },
     /** A file's size in bytes, from the index when staged. */
     size: (file) => (staged ? Number(git(['cat-file', '-s', `:${file}`])) : lstatSync(join(cwd, file)).size),

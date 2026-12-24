@@ -108,7 +108,7 @@ export function LabeledRow({ label, top = false, className, children }: { label:
 function SchedulePreview({ preview, error }: { preview: RoutineSchedulePreview | null; error: string | null }) {
   const tr = useTr()
   const dateLocale = useIntlLocale()
-  if (error) return <Text size="callout" tone="danger" className="schedule-preview">{error}</Text>
+  if (error) return <Text size="callout" tone="danger" className="schedule-preview">{tr(error)}</Text>
   const nextRunAt = preview?.nextRunAt
   return (
     <VStack gap={8} className="schedule-preview" aria-live="polite">

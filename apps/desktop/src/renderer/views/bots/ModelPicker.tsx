@@ -91,7 +91,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const optionsError = selected?.optionsError
   const modelName = options.find((o) => o.id === value)?.label ?? value
   const effortShown = effort ? effort.values[effortLevel(effort, model.options[effort.id])] : undefined
-  const effortName = effortShown?.name ?? null
+  const effortName = effortShown ? tr(effortShown.name) : null
   const pick = (o: ModelOption, id: string) => set({ id: model.id, options: { ...model.options, [o.id]: id } })
   const pickEffort = (o: ModelOption, id: string) => {
     const level = effortSelection(o, id)
@@ -224,7 +224,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                 ) : null}
                 {models.loading || (found.length && listed) || custom ? null : (
                   <Text as="div" size="caption" tone="tertiary" className="model-picker-empty">
-                    {models.failure ?? (listed ? tr('No results') : tr("This agent doesn't advertise a model list. Leave Default or enter a model ID."))}
+                    {tr(models.failure ?? (listed ? 'No results' : "This agent doesn't advertise a model list. Leave Default or enter a model ID."))}
                   </Text>
                 )}
               </Results>
@@ -234,7 +234,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             {effort && effort.values.length > 1 ? (
               <div className="model-picker-effort">
                 <div className="model-picker-effort-head">
-                  <Text size="caption" tone="secondary">{effort.name}</Text>
+                  <Text size="caption" tone="secondary">{tr(effort.name)}</Text>
                   <Text size="caption" tone="text" weight="medium">{effortName}</Text>
                 </div>
                 <EffortTrack option={effort} chosen={effortShown?.id} onPick={(id) => pickEffort(effort, id)} />
@@ -243,16 +243,16 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             {rest.map((o) => (
               <DropdownMenu
                 key={o.id}
-                title={o.name}
+                title={tr(o.name)}
                 className="model-picker-setting"
-                items={() => o.values.map((v) => ({ title: v.name, verbatim: true, selected: v.id === chosen(o), action: () => pick(o, v.id) }))}
+                items={() => o.values.map((v) => ({ title: v.name, selected: v.id === chosen(o), action: () => pick(o, v.id) }))}
               >
-                <Text size="caption" tone="secondary" grow truncate>{o.name}</Text>
-                <Text size="caption" tone="text" truncate>{o.values.find((v) => v.id === chosen(o))?.name ?? ''}</Text>
+                <Text size="caption" tone="secondary" grow truncate>{tr(o.name)}</Text>
+                <Text size="caption" tone="text" truncate>{tr(o.values.find((v) => v.id === chosen(o))?.name ?? '')}</Text>
                 <Icon name="chevron.up.chevron.down" size={9} color="var(--tertiary)" />
               </DropdownMenu>
             ))}
-            {optionsError ? <div className="model-picker-extra"><Text size="caption" tone="attention">{optionsError}</Text></div> : null}
+            {optionsError ? <div className="model-picker-extra"><Text size="caption" tone="attention">{tr(optionsError)}</Text></div> : null}
             {children ? <div className="model-picker-extra">{children}</div> : null}
           </div>
         </div>

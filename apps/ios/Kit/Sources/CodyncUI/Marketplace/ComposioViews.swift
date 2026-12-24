@@ -87,7 +87,7 @@ struct ComposioConnectSheet: View {
                             }
                             .plainTextInput()
                             if let d = f.description {
-                                Text(d + (f.required ? "" : " (optional)")).font(.caption).foregroundStyle(Palette.secondary)
+                                Text(d + (f.required ? "" : L10n.tr(" (optional)"))).font(.caption).foregroundStyle(Palette.secondary)
                             }
                         }
                     }

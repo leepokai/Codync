@@ -79,6 +79,7 @@ export const canRemoveKey = (machines: CloudMachine[], provider: string) => !mac
 export const cloudKeyOutcome = (error: unknown): 'refused' | 'failed' =>
   error instanceof Error && 'code' in error && error.code === 'keyRefused' ? 'refused' : 'failed'
 
+/** What a computer is doing, in words the app translates where it shows them. */
 export interface StatusLine {
   text: string
   error: boolean
@@ -186,9 +187,9 @@ export const canCreate = (available: boolean, busy: boolean, count: number, limi
 export const limitNote = (count: number, limit: number) =>
   count >= limit ? `You can have up to ${limit} cloud computers. Delete one to make another.` : null
 
-/** The line under a provider's name in New cloud computer: what to fix, in the danger tone; else where it runs beside
- * its key, or without one what it costs. */
-export function providerDetail(p: CloudProvider, tr: (text: string) => string): StatusLine {
+/** The line under a provider's name in New cloud computer, in the app's language: what to fix, in the danger tone; else
+ * where it runs beside its key, or without one what it costs. */
+export function providerDetail(p: CloudProvider, tr: (text: string) => string): { text: string; error: boolean } {
   if (p.credential?.problem) return { text: tr(p.credential.problem), error: true }
   return { text: `${p.region} · ${p.credential?.hint ?? tr(p.plan || 'Add a key first')}`, error: false }
 }

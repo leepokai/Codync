@@ -364,7 +364,7 @@ public struct SearchField: View {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.tertiary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
+                .accessibilityLabel(L10n.tr("Clear search"))
             }
         }
         .font(.body)
@@ -403,7 +403,7 @@ public struct Disclosure<Label: View, Content: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityValue(L10n.tr(isExpanded ? "Expanded" : "Collapsed"))
             if isExpanded { content }
         }
     }

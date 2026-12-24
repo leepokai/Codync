@@ -26,7 +26,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.LinkState
@@ -57,7 +56,7 @@ import com.kyant.shapes.RoundedRectangle
                 card.id !in artifacts.failures -> Spinner(16.dp)
             }
             // The fade, and a cover that keeps touches off the artifact: they open the card or its menu.
-            Box(Modifier.matchParentSize().pointerInput(Unit) {}
+            Box(Modifier.matchParentSize().keepsTaps()
                 .background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Palette.bubbleAgent)))
         }
         Row(Modifier.fillMaxWidth().padding(start = Space.s14, end = Space.s14, bottom = Space.s12), verticalAlignment = Alignment.CenterVertically,

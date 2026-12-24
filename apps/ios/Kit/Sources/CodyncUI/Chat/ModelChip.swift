@@ -40,8 +40,8 @@ struct ModelChip: View {
         .readsModelName(of: shown, from: model)
         // Saving needs the computer, as the settings' Save does.
         .disabled(model.connection != .online)
-        .accessibilityLabel("Model")
-        .help("Model")
+        .accessibilityLabel(L10n.tr("Model"))
+        .help(L10n.tr("Model"))
         .codyncSheet(isPresented: $open) {
             ModelSheet(bot: bot, draft: $form.draft, pick: $pick, error: saveError)
         }

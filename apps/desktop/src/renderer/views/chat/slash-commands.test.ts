@@ -9,6 +9,16 @@ const installed = [
   { id: 'xlsx', name: 'xlsx', description: '' },
 ]
 
+const asWritten = (text: string) => text
+
+test('a capsule says Codync\'s commands in the app\'s language and an agent\'s in its own words', () => {
+  const bot = normalizeBot({ id: 'b', backend: 'claude', agentCommands: [{ name: 'Plan', description: 'Side question' }] })
+  const drawn = capsules(slashCommands(bot, '', [], [], true), (text) => `‹${text}›`)
+  assert.deepEqual([...drawn].map(([name, c]) => [name, c.title]), [['side', '‹Side question›'], ['new', '‹New session›'], ['plan', '‹Plan›'], ['Plan', 'Plan']])
+  assert.match(drawn.get('new')!.detail, /^‹Start over .*›$/)
+  assert.equal(drawn.get('Plan')!.detail, 'Side question')
+})
+
 test('a slash later in the text offers only the skills', () => {
   const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'offered', agentCommands: [{ name: 'review', description: '' }] })
   const all = slashCommands(bot, '', installed)
@@ -29,7 +39,7 @@ test('every command is a capsule with its source\'s symbol; a skill reaches past
   const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], agentCommands })
   const all = slashCommands(bot, '', installed, [], true)
   const shown = (map: ReturnType<typeof capsules>) => [...map].map(([name, c]) => [name, c.icon, c.reach])
-  assert.deepEqual(shown(capsules(all)), [
+  assert.deepEqual(shown(capsules(all, asWritten)), [
     ['side', 'questionmark.circle', 'start'],
     ['new', 'arrow.counterclockwise', 'start'],
     ['plan', 'list.bullet.clipboard', 'start'],
@@ -42,8 +52,7 @@ test('every command is a capsule with its source\'s symbol; a skill reaches past
     ['tidy', 'agent:claude', 'agentSkill'],
     ['later', 'agent:claude', 'start'],
   ])
-  assert.deepEqual(all.filter((c) => c.icon === capsules(all).get(c.name)?.icon).length, all.length, 'the list row shows the capsule\'s symbol')
-  assert.equal(capsules(all).get('plan')?.title, 'Plan')
+  assert.deepEqual(all.filter((c) => c.icon === capsules(all, asWritten).get(c.name)?.icon).length, all.length, 'the list row shows the capsule\'s symbol')
   assert.equal(markedAgent(agentMark('claude')), 'claude')
   assert.equal(markedAgent('terminal'), null)
 })
@@ -53,7 +62,7 @@ test('the agent\'s own skills the host hands over by file are offered later in t
   const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'unsupported', agentCommands })
   const all = slashCommands(bot, '', installed)
   assert.deepEqual(offeredAt(all, 'midText').map((c) => c.name), ['pdf', 'eli5'], 'not the agent\'s other commands')
-  assert.deepEqual([...capsules(all)].filter(([, c]) => c.reach !== 'start').map(([id, c]) => [id, c.reach]), [['pdf', 'codync'], ['eli5', 'agentSkill']])
+  assert.deepEqual([...capsules(all, asWritten)].filter(([, c]) => c.reach !== 'start').map(([id, c]) => [id, c.reach]), [['pdf', 'codync'], ['eli5', 'agentSkill']])
 })
 
 test('built-in commands come first, then only the bot\'s own skills, by name or title', () => {
@@ -147,7 +156,7 @@ test('without plan mode here, plan is still listed but unavailable, says why, an
   assert.equal(plan.name, 'plan')
   assert.equal(plan.detail, PLAN_UNAVAILABLE_DETAIL)
   assert.deepEqual(plan.unavailable, planUnavailable, 'picking it shows the host\'s words')
-  assert.equal(capsules([plan]).get('plan')?.title, 'Plan', 'a sent /plan still draws its capsule')
+  assert.equal(capsules([plan], asWritten).get('plan')?.title, 'Plan', 'a sent /plan still draws its capsule')
   assert.equal(builtInCommand(bot, '/plan', true), null, 'sent as typed: the host refuses it with its notice')
   assert.equal(slashCommands(normalizeBot({ id: 'b' }), 'plan', [], [], true)[0]!.unavailable, undefined, 'available elsewhere')
 })

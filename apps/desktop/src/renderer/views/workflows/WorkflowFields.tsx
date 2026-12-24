@@ -91,6 +91,7 @@ function TriggerFields({ node, readOnly, patch, onChange }: { node: Node; readOn
 }
 
 function ScheduleFields({ node, readOnly, onChange }: { node: Node; readOnly: boolean; onChange: (node: Node) => void }) {
+  const tr = useTr()
   const store = useStore()
   const [draft, setDraft] = useState<RoutineScheduleDraft | null>(null)
   const [preview, setPreview] = useState<RoutineSchedulePreview | null>(null)
@@ -154,7 +155,7 @@ function ScheduleFields({ node, readOnly, onChange }: { node: Node; readOnly: bo
     })()
   }
 
-  if (!draft) return error ? <Text size="caption" tone="danger">{error}</Text> : null
+  if (!draft) return error ? <Text size="caption" tone="danger">{tr(error)}</Text> : null
   return <RoutineScheduleFields schedule={draft} update={update} preview={preview} error={error} />
 }
 
@@ -202,7 +203,7 @@ function WebhookFields({ node }: { node: Node }) {
 
   return (
     <VStack gap={6}>
-      {error ? <Text size="caption" tone="danger">{error}</Text> : null}
+      {error ? <Text size="caption" tone="danger">{tr(error)}</Text> : null}
       <Text size="caption" mono lines={2}>{url || tr('Saving…')}</Text>
       <HStack gap={4}>
         <Text size="caption" mono grow>{shown && secret ? secret : '••••••••••••••••'}</Text>

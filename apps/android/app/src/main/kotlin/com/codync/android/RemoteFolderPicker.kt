@@ -69,7 +69,7 @@ import kotlinx.coroutines.CancellationException
             val shown = folders?.filter { filter.isEmpty() || folderName(it).contains(filter, ignoreCase = true) }
             if (!folders.isNullOrEmpty()) SearchField(filter, { filter = it }, prompt = "Filter this folder")
             when {
-                error != null -> Text(error.orEmpty(), style = Type.subheadline, color = Palette.danger)
+                error != null -> Text(tr(error.orEmpty()), style = Type.subheadline, color = Palette.danger)
                 shown == null -> Box(Modifier.fillMaxWidth().padding(Space.s24), contentAlignment = Alignment.Center) { Spinner(20.dp) }
                 shown.isEmpty() -> Text(tr(when {
                     !folders.isNullOrEmpty() -> "No matching folders."

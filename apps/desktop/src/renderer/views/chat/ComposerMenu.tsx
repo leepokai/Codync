@@ -7,7 +7,7 @@ import { usePresence } from '../../components/Overlay'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import type { Caret } from './command-capsules'
-import type { SlashCommand } from './slash-commands'
+import { shownWords, type SlashCommand } from './slash-commands'
 
 interface ComposerMenuState<T> {
   shown: T[]
@@ -116,8 +116,7 @@ export function CommandMenu({ menu, agentName }: { menu: ComposerMenuState<Slash
   return <ComposerMenu menu={menu} label={tr('Commands')} section={section} ownSection="Codync" row={(c) => ({
     key: `${c.action.kind}:${c.name}`,
     icon: <CommandIcon icon={c.icon} size={12} color="var(--secondary)" />,
-    title: c.action.kind === 'agent' ? c.title : tr(c.title),
-    detail: c.action.kind === 'agent' ? c.detail : tr(c.detail),
+    ...shownWords(c, tr),
     unavailable: !!c.unavailable,
   })} />
 }

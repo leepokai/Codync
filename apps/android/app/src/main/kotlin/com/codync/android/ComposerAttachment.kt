@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.OutgoingFile
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -55,9 +56,10 @@ private val THUMBNAIL = 112.dp
         loaded = true
     }
     val shown = image
+    val label = fill(tr("Image attachment: {name}"), "name" to file.name)
     if (shown != null || expectsImage && !loaded) Box(Modifier.size(THUMBNAIL)) {
         Box(Modifier.fillMaxSize().clip(RoundedRectangle(Radius.l)).background(Palette.surface)
-            .semantics { contentDescription = "Image attachment: ${file.name}" }, contentAlignment = Alignment.Center) {
+            .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
             if (shown != null) Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else Symbol("photo", size = 20.dp, tint = Palette.secondary)
         }
@@ -72,8 +74,9 @@ private val THUMBNAIL = 112.dp
 
 @Composable private fun RemoveButton(name: String, tint: Color, modifier: Modifier = Modifier, action: () -> Unit) {
     val (source, pressed) = rememberPress()
+    val label = fill(tr("Remove {name}"), "name" to name)
     Box(modifier.size(28.dp).pressScale(pressed).clickable(source, null, role = Role.Button, onClick = action)
-        .semantics { contentDescription = "Remove $name" }, contentAlignment = Alignment.Center) {
+        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Symbol("xmark", size = 15.dp, tint = tint)
     }
 }

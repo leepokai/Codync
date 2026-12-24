@@ -42,7 +42,8 @@ struct CallView: View {
                 line(message, color: Palette.danger)
             } else if session?.phase == .interrupted {
                 Button { session?.resume() } label: {
-                    line("Audio paused by another app. Tap to resume.", color: Palette.secondary)
+                    line("Audio paused by another app. Tap to resume.", color: Palette.secondary, as: .label)
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             } else if let download = session?.download {
@@ -176,14 +177,14 @@ struct CallView: View {
         cloudStartedAt = nil
     }
 
-    private func line(_ text: String, color: Color) -> some View {
+    private func line(_ text: String, color: Color, as role: GlassRole = .surface) -> some View {
         Text(L10n.tr(text))
             .font(.footnote.monospacedDigit())
             .foregroundStyle(color)
             .multilineTextAlignment(.center)
             .padding(.horizontal, Space.s12)
             .padding(.vertical, Space.s8)
-            .glass(in: Capsule())
+            .glass(in: Capsule(), as: role)
             .transition(.opacity)
     }
 
@@ -194,13 +195,13 @@ struct CallView: View {
                       working: bot?.isWorking == true, connecting: session?.phase.isConnecting ?? true,
                       reduceMotion: reduceMotion)
                 .frame(minWidth: Self.dotsWidth, maxWidth: Self.dotsMaxWidth, minHeight: Self.dotsHeight, maxHeight: Self.dotsHeight)
-                .accessibilityLabel(statusText)
+                .accessibilityLabel(L10n.tr(statusText))
             // Audio leaves the phone: say where.
             if let provider = session?.provider {
                 Text(provider.name)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(Palette.secondary)
-                    .accessibilityLabel("Voice by \(provider.name)")
+                    .accessibilityLabel(L10n.fill(L10n.tr("Voice by {name}"), ["name": provider.name]))
             }
             round("Call settings", "gearshape") { settings = true }
             let muted = session?.muted == true
@@ -215,8 +216,8 @@ struct CallView: View {
                     .background(Palette.dangerFill, in: Circle())
             }
             .buttonStyle(PressScale())
-            .accessibilityLabel("End call")
-            .help("End call")
+            .accessibilityLabel(L10n.tr("End call"))
+            .help(L10n.tr("End call"))
         }
         .padding(.leading, Space.s14)
         .padding(.trailing, Space.s8)
@@ -236,7 +237,7 @@ struct CallView: View {
         }
         .buttonStyle(.plain)
         .disabled(session?.phase != .speaking)
-        .accessibilityLabel(session?.phase == .speaking ? "Interrupt" : bot?.name ?? "")
+        .accessibilityLabel(session?.phase == .speaking ? L10n.tr("Interrupt") : bot?.name ?? "")
     }
 
     private func round(_ label: String, _ symbol: String, on: Bool = false, action: @escaping () -> Void) -> some View {
@@ -249,8 +250,8 @@ struct CallView: View {
                 .background(on ? Palette.accentFill : Self.buttonFill, in: Circle())
         }
         .buttonStyle(PressScale())
-        .accessibilityLabel(label)
-        .help(label)
+        .accessibilityLabel(L10n.tr(label))
+        .help(L10n.tr(label))
     }
 
     // The bar spans the screen.

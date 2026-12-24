@@ -32,16 +32,17 @@ export function ImportBotsSheet({ store, open, onClose, maxHeight }: {
 
 /** Bots from another app: the export steps, the bots and group chats in the file, then what came over. */
 function ImportBotsView({ model }: { model: BotImport }) {
+  const tr = useTr()
   const step = model.step
 
   return (
     <VStack className="import-sheet">
-      <ModalHeader icon="square.and.arrow.down" title="Import bots" subtitle="Bring your agents over from Grok Bot" />
+      <ModalHeader icon="square.and.arrow.down" title={tr('Import bots')} subtitle={tr('Bring your agents over from Grok Bot')} />
       <ScrollPage gap={16} className="import-body">
         {step.kind === 'start' ? <Start model={model} /> : null}
         {step.kind === 'review' ? <Review model={model} plan={step.plan} skipped={step.skipped} /> : null}
         {step.kind === 'done' ? <Done result={step.result} /> : null}
-        {model.error ? <Text size="footnote" tone="danger" className="fade-in">{model.error}</Text> : null}
+        {model.error ? <Text size="footnote" tone="danger" className="fade-in">{tr(model.error)}</Text> : null}
       </ScrollPage>
       <Footer model={model} />
     </VStack>

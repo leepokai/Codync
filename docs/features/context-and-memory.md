@@ -228,9 +228,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   acknowledgements. At most 10 changes and never more than a quarter of the lines taken out; it never takes out a
   line the user wrote, never writes one the user had forgotten (an add, a review's rewrite, a pointer below), and
   never rewrites a note.
-  A run waits, without failing, while the agent it runs on rests (`agent::fallback::rest`: a turn found its login at its
-  limit, or the model the run would use there with no next model of its family free; a model resting alone gives way to
-  the next, as a turn does, `chat/memory/dream_rest.rs`), and a model its agent no longer offers gives way to the agent's
+  A run goes down the bot's [fallback chain](agent-fallback/every-place.md) (`fallback::jobs`), the agent
+  picked for dreaming first: one that rests, or is near its limit with the bot's brake on, is passed over, and one that
+  fails for a reason that moves a turn on hands the run to the next. It waits, without failing, only when
+  every one rests or is near its limit. A model resting alone gives way to the next there, as a turn does, and a model its agent no longer offers gives way to the agent's
   default, as the bot's own turn does (`model_refused`; the turn, not dreaming, clears the stored model).
   **Failures** back off from twice the bot's quiet time (40 minutes by default), doubling up to 32 times it, and are
   never silent: the last one (`at`, `error` cut to 500 characters, `failures` in a row) is kept in kv
@@ -314,10 +315,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   false, a bot's write and dreaming add nothing to "yours" (`WorkOnly`, `codync_mem::files::check_person`); taking
   lines out stays open. Line-level routing of a fact about the user out of a bot's own `MEMORY.md` is the prompt's
   (the opening's and dreaming's), not a check: only notes are checked, by name.
-- **Dreaming's settings**, at the top of the dream log (`agent::fallback::dreaming` turns them into the job):
+- **Dreaming's settings**, at the top of the dream log (`fallback::jobs::Jobs::dreaming` turns them into the job):
   - **Agent**: Same as this bot (`dreamAgent` null, the default: the bot's agent and login, followed when the bot
-    changes agent) or Pick one (`dreamAgent`, a step like Thread settings' agent: agent, login and model, run alone,
-    with no fallbacks and no Fast mode; the apps start it on the bot's agent and login and that agent's cheapest
+    changes agent) or Pick one (`dreamAgent`, a step like Thread settings' agent: agent, login and model, without
+    Fast mode, the bot's own chain behind it; the apps start it on the bot's agent and login and that agent's cheapest
     model (a bot on a custom command: on the first agent here with a login; with none it stays Same as this bot), and
     show it in the same agent row as Thread settings, `AgentStepRow`).
   - **Model**, only while it follows the bot (`dreamModelRule`): Same as the bot (its model and options), Cheapest

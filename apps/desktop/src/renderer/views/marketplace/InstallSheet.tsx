@@ -71,7 +71,7 @@ export function InstallSheet({ backend, step, back }: {
   const phase = installPhase({ error: terminal.error, exitCode: terminal.exitCode, state: setup?.state ?? null, printed: terminal.latest !== '' || underway })
   const name = step === 'node' ? 'Node.js' : (backend?.name ?? tr('the agent'))
   const texts = installTexts(phase, { code: terminal.exitCode, error: terminal.error })
-  const detail = texts.raw ?? fill(tr(texts.detail), { name, computer: store.hostName, code: String(terminal.exitCode ?? '') })
+  const detail = texts.raw ? tr(texts.raw) : fill(tr(texts.detail), { name, computer: store.hostName, code: String(terminal.exitCode ?? '') })
 
   // Watching it is seeing how it went: no notice for it in Extensions.
   useEffect(() => {

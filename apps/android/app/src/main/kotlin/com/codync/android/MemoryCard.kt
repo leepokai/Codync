@@ -239,7 +239,7 @@ private fun CardRows.dreamRows(runs: List<DreamRun>, failure: DreamFailure?, lin
         }
         Text(tr("Tried {count} times in a row. It tries again later; until then nothing new is remembered.")
             .replace("{count}", "${failure.failures}"), style = Type.footnote, color = Palette.secondary)
-        SelectionContainer { Text(failure.error, style = Type.caption, color = Palette.tertiary) }
+        SelectionContainer { Text(tr(failure.error), style = Type.caption, color = Palette.tertiary) }
     }
 }
 

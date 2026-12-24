@@ -165,7 +165,7 @@ class GeminiLiveEngine(parent: CoroutineScope, settings: VoiceSettings, private 
                         hop { fail("Couldn't use the microphone. Check its permission and other audio apps.", VoiceFailureKind.Microphone) }
                     }
                 } catch (error: java.io.IOException) {
-                    return fail(error.message ?: "Couldn't use the microphone.", VoiceFailureKind.Microphone)
+                    return fail(error.message ?: "The microphone isn't available.", VoiceFailureKind.Microphone)
                 }
                 audioRunning = true
             }

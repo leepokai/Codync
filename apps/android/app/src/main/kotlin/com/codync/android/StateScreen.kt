@@ -19,11 +19,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -60,6 +62,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.codync.android.core.UsageReport
 import com.codync.android.core.WidgetKind
+import com.codync.android.core.fill
 import com.codync.android.core.teamSlots
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
@@ -140,8 +143,8 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
             CharacterAvatar("hex", "gray", 42.dp)
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-            Text("Codync, at a glance.", style = Type.title3.semibold, color = Palette.text)
-            Text("Your bots and usage, on every surface.", style = Type.footnote, color = Palette.secondary)
+            Text(tr("Codync, at a glance."), style = Type.title3.semibold, color = Palette.text)
+            Text(tr("Your bots and usage, on every surface."), style = Type.footnote, color = Palette.secondary)
         }
     }
 
@@ -161,15 +164,15 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
                 }))
         }
         if (installed == null) Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
-            Text("Couldn't check your widgets. You can still add one using the steps below.", style = Type.caption, color = Palette.secondary)
+            Text(tr("Couldn't check your widgets. You can still add one using the steps below."), style = Type.caption, color = Palette.secondary)
             SecondaryButton("Check again") { checkedAgain = runCatching { CodyncWidgets.installed(context) }.getOrNull() }
-        } else Text("Steps check themselves as you finish them.", style = Type.caption2, color = Palette.tertiary)
+        } else Text(tr("Steps check themselves as you finish them."), style = Type.caption2, color = Palette.tertiary)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.s14)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { SectionLabel("Choose your widget") }
-            Text("Sample data", style = Type.caption2, color = Palette.secondary)
+            Text(tr("Sample data"), style = Type.caption2, color = Palette.secondary)
         }
         ChoicePicker(kind, listOf("usage" to "Provider usage", "limits" to "Usage limits", "bots" to "Bots", "team" to "Team"), { kind = it })
         val report = remember(usage) { usage?.let { runCatching { UsageReport.decode(it) }.getOrNull() } }
@@ -185,27 +188,30 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
         Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent).padding(Space.s14),
             verticalArrangement = Arrangement.spacedBy(Space.s16), horizontalAlignment = Alignment.CenterHorizontally) {
             val small = size == "small" || kind == "team"
+            val title = tr(if (small) "Small widget" else if (size == "large") "Large widget" else "Medium widget")
+            val preview = fill(tr("{title} preview"), "title" to title)
+            // Taller where its letters are (Chinese, a larger text size), so the last line isn't cut.
             Box(Modifier.then(if (small) Modifier.width(158.dp) else Modifier.fillMaxWidth())
-                .height(if (size == "large" && kind != "team") 338.dp else 158.dp)
+                .heightIn(min = if (size == "large" && kind != "team") 338.dp else 158.dp).height(IntrinsicSize.Min)
                 .clip(RoundedRectangle(Radius.xl)).background(Palette.surface).padding(Space.s14)
-                .semantics { contentDescription = "${size.replaceFirstChar(Char::uppercase)} widget preview" }) {
+                .semantics { contentDescription = preview }) {
                 when (kind) {
                     "usage" -> providers.firstOrNull { it.id == provider }?.let {
                         ProviderWidgetCard(it, if (size == "large") ProviderLayout.Large else if (size == "medium") ProviderLayout.Medium else ProviderLayout.Small)
                     }
                     "limits" -> UsageLimitsCard(WidgetPreview.usage, wide = size != "small")
-                    "team" -> BotsTeamCard(teamSlots(WidgetPreview.bots, emptyList()))
-                    else -> BotsWidgetCard(WidgetPreview.bots, WidgetPreview.activities, wide = size != "small", large = size == "large")
+                    "team" -> BotsTeamCard(teamSlots(WidgetPreview.bots(translator()), emptyList()))
+                    else -> BotsWidgetCard(WidgetPreview.bots(translator()), WidgetPreview.activities, wide = size != "small", large = size == "large")
                 }
             }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
-                Text(if (kind == "team") "Small widget" else "${size.replaceFirstChar(Char::uppercase)} widget", style = Type.subheadline.medium, color = Palette.text)
-                Text(when (kind) {
+                Text(title, style = Type.subheadline.medium, color = Palette.text)
+                Text(tr(when (kind) {
                     "usage" -> "Small shows the tightest limit. Medium shows two windows. Large adds a summary and up to four limits."
                     "limits" -> "Every provider's limits in one widget. The tightest leads; small shows two more and medium up to four."
                     "team" -> "Four bots as characters with a dot for each one at work. Touch and hold the widget, then Edit Widget to choose who sits in each spot; empty spots show the bots that need you first."
                     else -> "See who needs you and who's still working. Large shows up to six bots."
-                }, style = Type.caption, color = Palette.secondary)
+                }), style = Type.caption, color = Palette.secondary)
             }
         }
     }
@@ -215,14 +221,14 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
         val revision by WidgetStore.changes.collectAsState()
         val original = remember(revision) { WidgetStore.originalIcons(context) }
         SegmentedChoice(original, listOf(false to "Character", true to "Original icon"), { WidgetStore.setOriginalIcons(context, it) })
-        Text("Applies to Usage in the app and in widgets.", style = Type.caption, color = Palette.secondary)
+        Text(tr("Applies to Usage in the app and in widgets."), style = Type.caption, color = Palette.secondary)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.s12)) {
         SectionLabel("Keep tasks in view")
         Row(Modifier.plainButton(action = keepInView), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             Symbol("lock.rectangle", size = 18.dp, tint = Palette.accent)
-            Text("Live updates on your Lock Screen", style = Type.subheadline, color = Palette.accent)
+            Text(tr("Live updates on your Lock Screen"), style = Type.subheadline, color = Palette.accent)
         }
     }
 
@@ -231,22 +237,23 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
         val kindToPin = when (kind) { "usage" -> WidgetKind.Provider; "limits" -> WidgetKind.Usage; "team" -> WidgetKind.Team; else -> WidgetKind.Bots }
         if (AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported)
             PrimaryButton("Add to Home Screen") { pinFailed = !CodyncWidgets.pin(context, kindToPin) }
-        if (pinFailed) Text("Your launcher couldn't add it. Add it from the Home Screen instead.", style = Type.footnote, color = Palette.danger)
+        if (pinFailed) Text(tr("Your launcher couldn't add it. Add it from the Home Screen instead."), style = Type.footnote, color = Palette.danger)
         WidgetSetupDemo(active)
     }
-    Text("Widgets show the latest report. Open Codync for live updates and approvals.", style = Type.caption2, color = Palette.tertiary)
+    Text(tr("Widgets show the latest report. Open Codync for live updates and approvals."), style = Type.caption2, color = Palette.tertiary)
 }
 
 @Composable internal fun SectionLabel(title: String) =
-    Text(title, Modifier.semantics { heading() }, style = Type.caption.medium, color = Palette.secondary)
+    Text(tr(title), Modifier.semantics { heading() }, style = Type.caption.medium, color = Palette.secondary)
 
 @Composable private fun SetupRow(title: String, complete: Boolean, status: String? = null, action: (() -> Unit)? = null) {
+    val state = tr(status ?: if (complete) "Complete" else "Not complete")
     Row(Modifier.fillMaxWidth().then(if (action != null) Modifier.clickable(role = Role.Button, onClick = action) else Modifier)
-        .semantics(mergeDescendants = true) { stateDescription = status ?: if (complete) "Complete" else "Not complete" }
+        .semantics(mergeDescendants = true) { stateDescription = state }
         .padding(Space.s14), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol(if (complete) "checkmark.circle.fill" else "circle", size = 18.dp, tint = if (complete) Palette.added else Palette.tertiary)
-        Text(title, Modifier.weight(1f), style = Type.footnote, color = if (complete) Palette.secondary else Palette.text)
-        if (status != null) Text(status, style = Type.caption2, color = Palette.tertiary)
+        Text(tr(title), Modifier.weight(1f), style = Type.footnote, color = if (complete) Palette.secondary else Palette.text)
+        if (status != null) Text(state, style = Type.caption2, color = Palette.tertiary)
     }
 }
 

@@ -49,12 +49,13 @@ import com.kyant.shapes.RoundedRectangle
 @Composable internal fun CommandList(commands: List<SlashCommand>, agentName: (String) -> String, agentRegistry: (String) -> String,
     pick: (SlashCommand) -> Unit, modifier: Modifier = Modifier) {
     val groups = SlashCommands.groups(commands)
+    val translate = translator()
     ComposerList(modifier) {
         for ((agent, rows) in groups) {
             if (groups.size > 1 || agent != null) Text(agent?.let(agentName) ?: "Codync",
                 Modifier.fillMaxWidth().semantics { heading() }.padding(start = Space.s14, end = Space.s14, top = Space.s8, bottom = Space.s2),
                 style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            for (command in rows) ComposerListRow(command.title, command.detail, { pick(command) }) {
+            for (command in rows) ComposerListRow(command.shownTitle(translate), command.shownDetail(translate), { pick(command) }) {
                 CommandIcon(command, agentRegistry, 17.dp, Palette.secondary)
             }
         }

@@ -128,7 +128,7 @@ import kotlinx.coroutines.delay
         Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s12, bottom = Space.s24), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
             if (previewError != null) LinkButton("Check schedule again", enabled = online) { checkAttempt++ }
             if (!loaded && error != null) LinkButton("Retry loading schedule") { loadAttempt++ }
-            if (draft.schedule.kind != "cron") previewError?.let { Text(it, style = Type.caption, color = Palette.danger) }
+            if (draft.schedule.kind != "cron") previewError?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
             error?.let { IconLabel(it, "exclamationmark.circle", Palette.danger, style = Type.callout) }
             if (!online) IconLabel("Connect to this computer to save your routine.", "wifi.slash", Palette.danger, style = Type.caption)
             if (loaded && online && (draft.name.isBlank() || draft.instruction.isBlank()))
@@ -153,7 +153,7 @@ import kotlinx.coroutines.delay
         listOf(DialogAction("Delete routine", destructive = true) { routine?.let { store.routineAction(botId, it.id, "deleteRoutine") { saved(null) } } })
     }
     CodyncSheet(choosingFolder, { choosingFolder = false }) {
-        FolderPicker(draft.folder ?: state.home.ifEmpty { null }, online, state.computerName,
+        FolderPicker(draft.folder ?: state.home.ifEmpty { null }, online, state.hostName,
             store::listDirs, store::selectWorkspace) { draft = draft.copy(folder = it); choosingFolder = false }
     }
     CodyncSheet(choosingZone, { choosingZone = false }) {

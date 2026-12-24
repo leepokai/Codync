@@ -4,6 +4,7 @@ import type { HostClient } from '../../client/host-client'
 import type { VoiceFailure } from '@shared/analytics'
 import type { CallCue } from '@shared/calls'
 import { Observable } from '../../lib/observable'
+import { fill } from '../../../shared/fill.ts'
 import { trNow } from '../../lib/tr-now.ts'
 import {
   addVoiceUsage,
@@ -35,7 +36,7 @@ export const onDeviceAvailable = () => window.codync.speech.available
 export const onDeviceUnavailableReason = () =>
   window.codync.platform === 'darwin'
     ? trNow("On-device speech isn't available in this build.")
-    : `On-device speech isn't available on ${window.codync.platform === 'win32' ? 'Windows' : 'Linux'}.`
+    : fill(trNow("On-device speech isn't available on {platform}."), { platform: window.codync.platform === 'win32' ? 'Windows' : 'Linux' })
 
 export const VoiceSettings = {
   /** The provider picked in the call settings; null for on-device. */

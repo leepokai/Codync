@@ -1,6 +1,7 @@
 """Self-check for host-tests.py: python3 tools/host-tests-test.py"""
 
 import importlib.util
+import itertools
 import os
 import pathlib
 import subprocess
@@ -67,4 +68,75 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ht.check(dep, record_point) == 1, "a manifest change beyond its version does"
     assert ht.toplevel(pathlib.Path(tmp, "host")).resolve() == pathlib.Path(tmp).resolve(), \
         "the tested checkout is the one the command runs in, not the script's own"
+
+# A pass covers only the host/ the tests started on. Runs the whole script, with a `node` that stands in for the queue
+# and for the tests: the "tests" pass, after doing what $WHILE_WAITING and $WHILE_TESTING say.
+with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as bin_dir:
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    stub = pathlib.Path(bin_dir, "node")
+    stub.write_text("""#!/bin/sh
+set -e
+case "$*" in
+  *work-queue.mjs*) cd "$REPO"; eval "$WHILE_WAITING" ;;
+  *temp-home.mjs*) printf '%s\\n' "$*" >> "$REPO/.git/ran"; cd "$REPO"; eval "$WHILE_TESTING" ;;
+esac
+""")
+    stub.chmod(0o755)
+    pathlib.Path(bin_dir, "cargo-nextest").symlink_to(stub)
+    source = pathlib.Path(tmp, "host/src/hub.rs")
+    source.parent.mkdir(parents=True)
+    commits = itertools.count(1)
+    ht.ROOT = pathlib.Path(tmp)
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=tmp, check=True, capture_output=True, text=True, env=env).stdout.strip()
+
+    def run(testing="", waiting="", dirty=None):
+        """Runs the host tests of a new commit to hub.rs (then `dirty` written over it, uncommitted); what it printed."""
+        source.write_text(f"fn n{next(commits)}() {{}}")
+        git("add", "-A")
+        git("commit", "-qm", "host")
+        if dirty:
+            source.write_text(dirty)
+        r = subprocess.run([sys.executable, pathlib.Path(__file__).with_name("host-tests.py"), "--base", "base"], cwd=tmp,
+                           capture_output=True, text=True, env={**env, "REPO": tmp, "WHILE_TESTING": testing, "WHILE_WAITING": waiting})
+        assert r.returncode == 0, r.stderr
+        return r.stdout
+
+    git("init", "-q", "-b", "dev")
+    git("commit", "-q", "--allow-empty", "-m", "base")
+    git("branch", "base")
+
+    out = run()
+    assert ht.passed("HEAD") and "recorded for the pre-push hook" in out, out
+
+    out = run(testing="echo 'fn untested() {}' > host/src/hub.rs; git commit -qam later")
+    assert not ht.passed("HEAD"), "a commit made while the tests ran was never tested"
+    assert not ht.passed("HEAD~1"), "nor is it known which of the two the tests were built from"
+    assert "HEAD moved" in out and "host-tests.py --base base" in out, out
+
+    out = run(dirty="fn tested() {}", testing="git commit -qam later")
+    assert not ht.passed("HEAD") and "HEAD moved" in out, out
+
+    out = run(testing="cp host/src/hub.rs .git/kept; echo 'fn x() {}' > host/src/hub.rs; cp .git/kept host/src/hub.rs")
+    assert not ht.passed("HEAD"), "an edit put back before the end may have been what the tests were built from"
+    assert "host/src/hub.rs" in out and "host-tests.py --base base" in out, out
+
+    out = run(testing="echo 'fn new() {}' > host/src/new.rs")
+    assert not ht.passed("HEAD") and "host/src/new.rs" in out, out
+    source.with_name("new.rs").unlink()
+
+    out = run(testing="echo x > notes.md")
+    assert ht.passed("HEAD"), "a file outside host/ is no part of what was tested"
+
+    out = run(dirty="fn uncommitted() {}")
+    assert not ht.passed("HEAD") and "uncommitted changes" in out, out
+
+    # What changes while it waits for its turn is tested, so it counts.
+    out = run(waiting="mkdir -p host/tests; echo 'fn t() {}' > host/tests/a_e2e.rs; git add -A; git commit -qm waited")
+    assert ht.passed("HEAD"), out
+    assert "binary_id(codync-host::a_e2e)" in pathlib.Path(tmp, ".git/ran").read_text().splitlines()[-1], \
+        "the tests are picked from what is there when they start"
 print("ok")

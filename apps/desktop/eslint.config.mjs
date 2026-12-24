@@ -1,4 +1,5 @@
 import { designValues } from './tools/design-values-tsx.mjs'
+import { interfaceText } from './tools/interface-text.mjs'
 import { rendererControls } from './tools/renderer-controls.mjs'
 // Rules an agent would otherwise have to remember from CLAUDE.md. Each message says what to do instead.
 import { defineConfig } from 'eslint/config'
@@ -154,6 +155,15 @@ export default defineConfig([
     ignores: ['src/renderer/views/island/**', 'src/renderer/demo/**'],
     plugins: { design: { rules: { values: designValues } } },
     rules: { 'design/values': 'error' },
+  },
+  {
+    // Text that would stay English: the types say what a constant, a function or a component's prop does with it. The
+    // demo tells its story in English.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.ts', 'src/shared/test-support/**', 'src/renderer/demo/**'],
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    plugins: { interface: { rules: { text: interfaceText } } },
+    rules: { 'interface/text': 'error' },
   },
   {
     // A promise nobody awaits or catches ends as an unhandled rejection report: await it, return it, `.catch` it, or

@@ -17,11 +17,13 @@ Who owns what: a login's **rest** is the computer's (every bot, chat, thread and
 bot's setting; where a conversation **is** on it (its head, the step it runs on, each login's parked session) is that
 conversation's own, the bot's chat or one thread.
 
-Code: `host/src/agent/fallback/` (the chain, `chain` (a head and the chain behind it), `login`, `reason`, `rest`,
+Code: `host/src/agent/fallback/` (the chain, `jobs`, `failed`, `chain` (a head and the chain behind it), `login`, `reason`, `rest`,
 `resend`, `network`, `carry`), `host/src/agent/bot/fallback.rs` (the actor's side; each agent's parked session in
 `fallback/park.rs`), `host/src/chat/chat_model.rs` (a pick in the bot's chat), `host/src/chat/work/thread_model.rs` (a
 pick in a thread), `host/src/chat/fallbacks.rs` (the bot's own tools), `codync_agent::models_chain` (each agent's
 models, in the order they stand in for each other).
+
+**Everything runs on this chain**: [every place](agent-fallback/every-place.md).
 
 ## What other projects taught
 
@@ -131,8 +133,7 @@ start or mid-turn), the actor holds that chunk in `pending_limit_notice` (also p
 handovers) until either further content arrives—when it is flushed verbatim as ordinary reply text—or the turn ends on
 `end_turn`/`refusal`, when `acp::refusal::end_turn_limit_result` turns it into `usageLimit` or `rateLimited` without
 leaking the warning into the chat or takeover notes, and `fallback::reason::resets_at` reads any `Resets in …` wait from
-the message. A background job (`chat::oneshot`: naming, dreaming, side questions) has no chain: it fails with that error
-instead of returning the notice as its reply. A refusal or reply that only mentions or quotes a limit in ordinary text
+the message. A one-shot job (`chat::oneshot`) goes to its next agent instead of returning the notice as its reply. A refusal or reply that only mentions or quotes a limit in ordinary text
 stays as is.
 
 ### The network
@@ -191,7 +192,7 @@ chain says what comes next instead of `Family::next` (`fallback::model_for`).
 
 The user can put one login in the chain more than once, each on another model (Claude Code on Opus, then on Sonnet,
 on the same account). Which failure moves to the next model on that login, and which past the whole login
-(`Actor::model_scoped`):
+(`Failing::model_scoped`):
 
 | Failure | Scope |
 |---|---|
@@ -204,7 +205,7 @@ A model's rest is kept as `rest_model.<login>.<model>` (`rest::record_model`, th
 reset, a backoff for a rate limit; `rest::model_key`: Claude Code's family, else the model's id), and a step rests
 while its login or the model it runs does (`fallback::step_rest`): `first_step`, the earliest-back step, the failure
 note, the resend and the thread rows all read it. A turn passes over a model-scoped failure by its step key
-(`relay.tried` holds `login` or `login\nmodel`), so the next step on the same login is still free. When a limit rests the whole login while the chain has another step on it (the login's own window and the model's both used up), the login rests until its own windows reset and the model's own used-up window rests that model apart (`Actor::rest_failed`), so the next model there comes back as soon as the login does.
+(`relay.tried` holds `login` or `login\nmodel`), so the next step on the same login is still free. When a limit rests the whole login while the chain has another step on it (the login's own window and the model's both used up), the login rests until its own windows reset and the model's own used-up window rests that model apart (`Failing::rest_login`), so the next model there comes back as soon as the login does.
 
 Moving between two steps on the same login is a change of model, not of agent: the session stays. The agent is
 stopped and reopens the same session (`session/load` or `session/resume`) on the new model (`select_model` sets it with

@@ -266,7 +266,7 @@ struct HandoffEditorView: View {
             }
             CardForm {
                 CardSection(footer: "Your next message starts a fresh conversation that begins with this.") {
-                    TextField("What the new conversation should know", text: $text, axis: .vertical)
+                    TextField(L10n.tr("What the new conversation should know"), text: $text, axis: .vertical)
                         .lineLimit(10...24)
                         .font(.footnote.monospaced())
                 }

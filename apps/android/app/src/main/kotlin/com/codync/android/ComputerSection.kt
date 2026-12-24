@@ -36,6 +36,7 @@ import com.codync.android.core.NotificationDot
 import com.codync.android.core.ComputerSelection
 import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 
@@ -132,7 +133,7 @@ internal class ComputerFilter(val states: List<AppState>, val hidden: String, va
             MenuItem("Reconnect", icon = "arrow.clockwise", divider = true, enabled = shown.isNotEmpty(), action = reconnect),
             MenuItem("Manage computers", icon = "desktopcomputer", action = manage),
         )
-    }, Modifier.size(44.dp).glass(Capsule()), label = "Computers, $summary. Filter conversations") {
+    }, Modifier.size(44.dp).glass(Capsule()), label = fill(translate("Computers, {filter}. Filter conversations"), "filter" to summary)) {
         // Filled while a computer is left out.
         Symbol(if (filtered) "line.3.horizontal.decrease.circle.fill" else "line.3.horizontal.decrease", size = 24.dp, tint = Palette.text)
     }

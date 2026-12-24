@@ -256,7 +256,7 @@ private struct ProviderVoiceSettings: View {
     private var keyEntry: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             HStack(spacing: Space.s8) {
-                SecureField("API key", text: $key, prompt: Text(provider.keyPrompt))
+                SecureField(L10n.tr("API key"), text: $key, prompt: Text(provider.keyPrompt))
                     .plainTextInput()
                     .textFieldStyle(.plain)
                     .onSubmit(test)

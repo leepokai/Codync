@@ -110,9 +110,10 @@ class ReactionPick(val emoji: List<String>, val chosen: List<String>, val toggle
     label: String? = null, content: @Composable BoxScope.() -> Unit) {
     var anchor by remember { mutableStateOf(Rect.Zero) }
     var open by remember { mutableStateOf(false) }
+    val said = label?.let { tr(it) }
     Box(modifier.onGloballyPositioned { anchor = it.boundsInRoot() }
         .clickable(enabled = enabled, role = Role.Button, interactionSource = null, indication = null) { open = true }
-        .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
+        .then(if (said != null) Modifier.semantics { contentDescription = said } else Modifier),
         contentAlignment = Alignment.Center, content = content)
     MenuOverlay(open, { open = false }, anchor, items, cover = true)
 }
@@ -137,10 +138,11 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
         open = true
     }
     val longPress = LocalViewConfiguration.current.longPressTimeoutMillis
+    val actions = tr("Actions")
     // One gesture for tap, hold and drag: a click detector would swallow the move after the hold.
     // A message reads as one node with its actions, as a clickable would merge it; a row that reorders keeps its own.
     val gestures = Modifier.semantics(mergeDescendants = reorder == null) {
-        if (enabled) { onClick { tap?.invoke(); true }; onLongClick("Actions") { hold(); true } }
+        if (enabled) { onClick { tap?.invoke(); true }; onLongClick(actions) { hold(); true } }
     }.pointerInput(reorder, enabled) {
         if (!enabled) return@pointerInput
         awaitEachGesture {

@@ -31,16 +31,9 @@ impl Computer {
 
     /// An `agy` in `dir` that logs its arguments to `<dir>/starts.log`.
     fn write_agy(dir: &Path) {
-        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/turbo_agent.py");
-        let script = format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\nexec {} -X utf8 -u '{}' \"$@\"\n",
-            dir.join("starts.log").display(),
-            common::python(),
-            fixture.display()
-        );
-        let agy = dir.join("agy");
-        std::fs::write(&agy, script).expect("write the test file");
-        std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
+        let log = dir.join("starts.log");
+        let agent = common::fixture_command("turbo_agent.py", "\"$@\"");
+        write_script(&dir.join("agy"), &format!("echo \"$*\" >> '{}'\nexec {agent}", log.display()));
     }
 
     /// How often the `agy` in `dir` was started as an agent (not for its version).
@@ -55,9 +48,7 @@ impl Computer {
         let path = std::env::join_paths([self.installed.as_path(), Path::new("/usr/bin"), Path::new("/bin")])
             .expect("test paths hold no path separator");
         let shell = self.root.join("shell");
-        let script = format!("#!/bin/sh\nPATH='{}'\nexport PATH\nexec /bin/sh -c \"$2\"\n", path.to_string_lossy());
-        std::fs::write(&shell, script).expect("write the test file");
-        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
+        write_script(&shell, &format!("PATH='{}'\nexport PATH\nexec /bin/sh -c \"$2\"", path.to_string_lossy()));
         let mut env = vec![
             ("HOME", home.as_os_str()),
             ("SHELL", shell.as_os_str()),
@@ -73,6 +64,12 @@ impl Drop for Computer {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// An executable shell script at `path` that runs `body`.
+fn write_script(path: &Path, body: &str) {
+    std::fs::write(path, format!("#!/bin/sh\n{body}\n")).expect("write the test file");
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
 }
 
 fn agy_path(hello: &Value) -> Value {
@@ -93,8 +90,8 @@ async fn antigravity_bot(host: &Host) -> String {
     id
 }
 
-/// The host checks `agy`'s version once, as here for its model list, and keeps the answer. An `agy` put ahead of it since is the one the agent list
-/// shows, and must be the one a bot talks to.
+/// The host checks `agy`'s version once, as here for its model list, and keeps the answer. An `agy` put ahead of it
+/// since is the one the agent list shows, and must be the one a bot talks to.
 #[tokio::test]
 async fn a_bot_runs_the_agy_the_agent_list_shows() {
     if common::python_missing() {

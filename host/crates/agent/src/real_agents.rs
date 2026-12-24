@@ -34,11 +34,10 @@ pub fn refused() -> bool {
 /// Refuses `cmd`, the installed CLI `backend`'s bot would run on, unless it is a stand-in. The command itself is read,
 /// not where the CLI is looked up, so nothing found or kept elsewhere lets a real one through.
 pub async fn check_cli(backend: &str, cmd: &Cmd) -> Result<()> {
-    let first = std::env::var_os(PATH_FIRST_VAR).unwrap_or_default();
-    if refused() && !runs_stand_in(backend, cmd, &first) {
-        return Err(refuse(backend, "installed CLI").await);
+    if !refused() || runs_stand_in(backend, cmd, &std::env::var_os(PATH_FIRST_VAR).unwrap_or_default()) {
+        return Ok(());
     }
-    Ok(())
+    Err(refuse(backend, "installed CLI").await)
 }
 
 /// Whether `cmd` runs one of `backend`'s CLIs from the folders `first` lists.
@@ -50,8 +49,8 @@ fn runs_stand_in(backend: &str, cmd: &Cmd, first: &OsStr) -> bool {
     })
 }
 
-/// Refuses `what` (`<agent id> registry build`, `<agent id> install`, `<agent id> installed CLI`): notes it in [`VAR`]'s file and gives the
-/// error the caller returns.
+/// Refuses `what` (`<agent id> registry build`, `<agent id> install`, `<agent id> installed CLI`): notes it in
+/// [`VAR`]'s file and gives the error the caller returns.
 pub async fn refuse(agent: &str, what: &str) -> Error {
     refuse_noting_in(note_file().as_deref(), agent, what).await
 }

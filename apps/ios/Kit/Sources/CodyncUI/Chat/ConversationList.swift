@@ -119,7 +119,7 @@ private struct ConversationCollection: UIViewRepresentable {
             view.keyboardDismissMode = .interactive
             view.allowsSelection = false
             view.delegate = self
-            if #available(iOS 26, *) { view.topEdgeEffect.style = .soft }
+            view.topEdgeEffect.style = .soft
             // Only the empty collection background; hosted rows arbitrate their own taps.
             let tap = UITapGestureRecognizer(target: view, action: #selector(ConversationCollectionView.dismissComposerKeyboard))
             tap.cancelsTouchesInView = false
@@ -388,29 +388,18 @@ struct JumpToLatest: View {
     var body: some View {
         ZStack {
             if visible {
-                jumpButton
+                Button(L10n.tr("Jump to latest"), systemImage: "arrow.down", action: action)
+                    .labelStyle(.iconOnly)
+                    // design-value-ok: its symbol's size, the only thing it shows
+                    .font(.system(size: 18, weight: .medium))
+                    .controlSize(.large)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
                     .help(L10n.tr("Jump to latest"))
                     .padding(.bottom, Space.s10)
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: visible)
-    }
-
-    @ViewBuilder private var jumpButton: some View {
-        if #available(iOS 26, *) {
-            Button(L10n.tr("Jump to latest"), systemImage: "arrow.down", action: action)
-                .labelStyle(.iconOnly)
-                // design-value-ok: its symbol's size, the only thing it shows
-                .font(.system(size: 18, weight: .medium))
-                .controlSize(.large)
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-        } else {
-            Button(L10n.tr("Jump to latest"), systemImage: "arrow.down", action: action)
-                .labelStyle(.iconOnly)
-                .buttonStyle(IconButtonStyle())
-                .glass(in: Circle())
-        }
     }
 }

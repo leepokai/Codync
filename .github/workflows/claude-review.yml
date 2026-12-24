@@ -178,9 +178,9 @@ jobs:
         if: steps.diff.outputs.due == 'now'
         timeout-minutes: 7
         env:
-          FFA_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_FFA }}
-          PERSONAL_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL }}
-          PERSONAL_SCHOOL_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL_SCHOOL }}
+          FFA_TOKEN: ""
+          PERSONAL_TOKEN: ""
+          PERSONAL_SCHOOL_TOKEN: ""
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"

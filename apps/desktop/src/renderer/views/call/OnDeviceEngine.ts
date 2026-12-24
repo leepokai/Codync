@@ -159,6 +159,7 @@ export class OnDeviceEngine extends VoiceEngine {
         if (this.phase === 'listening') this.level = e.value
         return
       case 'heard':
+      case 'last_words_missing':
         return
       case 'said':
         // Listening goes on while the bot works: more messages fold into its next turn.

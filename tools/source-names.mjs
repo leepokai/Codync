@@ -1,7 +1,7 @@
 // What the names in an app's Kotlin or Swift sources stand for: the functions, types and values they define, and
 // which of them a name or a call means where it stands. Read without a compiler (`source-tree.mjs`), so it knows names
 // and the types written beside them; where a name could mean two things it says nothing.
-import { named, receiver, Source } from './source-tree.mjs'
+import { itemsOf, named, receiver, Source } from './source-tree.mjs'
 
 const TYPE_WORDS = new Set(['class', 'struct', 'enum', 'extension', 'object', 'interface', 'protocol', 'actor'])
 const FUNCTION_WORDS = new Set(['fun', 'func', 'init'])
@@ -28,6 +28,8 @@ export class Names {
     this.calls = new Map()
     this.functions = new Map()
     this.types = new Map()
+    /** The types by what they are a kind of: `enum Phase: Codable` by `Codable`. */
+    this.kinds = new Map()
     this.assignments = new Map()
     /** The Kotlin values that belong to another type: `val Status.title`. */
     this.extensions = new Map()
@@ -115,6 +117,7 @@ export class Names {
       kindOf: typeNames(tokens, at + 1),
     })
     this.add(this.types, made.name, made)
+    for (const kind of new Set(made.kindOf)) this.add(this.kinds, kind, made)
     if (block) block.role = { type: made }
   }
 
@@ -150,7 +153,7 @@ export class Names {
       const at = tokens.findIndex(({ node }, j) => j > i && node?.kind === '(' && tokens[j - 2]?.text === '.')
       if (at < 0 || at > i + 5) return
       const { node } = tokens[at]
-      node.source.split(node.tokens, true).forEach((part, place) => {
+      itemsOf(node).forEach((part, place) => {
         const name = part.at(-1)
         if (named(name)) this.add(level.names, name.text, { source: level.source, level, kind: 'value', name: name.text, types: [], held: { by: tokens[at - 1].text, place } })
       })
@@ -179,7 +182,7 @@ export class Names {
 
   /** The parameters of a function or a type: what a call names each by, what it is called inside, and what it is when left out. */
   params(node) {
-    return node.source.split(node.tokens, true).map((tokens) => {
+    return itemsOf(node).map((tokens) => {
       const colon = tokens.findIndex(({ text }) => text === ':')
       const equals = tokens.findIndex(({ text }) => text === '=')
       const name = tokens[colon - 1]?.text
@@ -213,7 +216,7 @@ export class Names {
   /** What `name` is on a type, on its extensions and on its kinds: values, and parameters as `{ of, param }`. */
   members(type, name) {
     const parts = (this.types.get(type.name) ?? []).filter((one) => one.source === type.source || one.extends || type.extends)
-    const kinds = [...this.types.values()].flat().filter((one) => one.kindOf.includes(type.name) && one.name !== type.name)
+    const kinds = (this.kinds.get(type.name) ?? []).filter((one) => one.name !== type.name)
     return [
       ...[...parts, ...kinds].flatMap((part) => [...(part.block?.names.get(name) ?? []), param(part, name)].filter(Boolean)),
       ...(this.extensions.get(name) ?? []).filter(({ owner }) => owner === type.name),
@@ -243,7 +246,7 @@ export class Names {
       const [made] = this.resolve({ level: scope.level, made: scope.made, name, on, node: args })
       if (made?.kind === 'type') return made
       if (made?.kind === 'function') return this.typeNamed(made.makes ? [made.owner] : made.types, made.source)
-      if (!on) return args && this.typeOf({ level: args }, args.source.split(args.tokens, true)[0] ?? [])
+      if (!on) return args && this.typeOf({ level: args }, itemsOf(args)[0] ?? [])
       // A library's function of a list or a state gives what that holds.
       return this.typeOf(scope, on)
     }
@@ -351,7 +354,7 @@ function typeNames(tokens, at) {
 /** The names a pattern gives: `(a, b)`, `index, name`. */
 export function names(tokens) {
   const node = tokens.at(-1)?.node
-  const list = node ? node.source.split(node.tokens, true) : tokens.reduce((parts, token) => (token.text === ',' ? parts.push([]) : parts.at(-1).push(token), parts), [[]])
+  const list = node ? itemsOf(node) : tokens.reduce((parts, token) => (token.text === ',' ? parts.push([]) : parts.at(-1).push(token), parts), [[]])
   return list.map((part) => part.find(named)?.text).filter(Boolean)
 }
 
@@ -379,7 +382,7 @@ function handedTo(level, name) {
   const call = at - (args ? 2 : 1)
   if (around[call]?.text === 'when') return undefined
   const slot = opens > 0 && level.tokens[0].node ? place : undefined
-  if (EACH.has(around[call]?.text) && args) return { scope: { level: args }, tokens: args.source.split(args.tokens, true)[0] ?? [], slot }
+  if (EACH.has(around[call]?.text) && args) return { scope: { level: args }, tokens: itemsOf(args)[0] ?? [], slot }
   if (!DOTS.has(around[call - 1]?.text)) return name === 'it' && opens < 0 ? undefined : { scope: { level }, tokens: [] } // `row { Text(it) }` means the `it` around it.
   if (!HANDS_ON.has(around[call]?.text)) return { scope: { level }, tokens: [] }
   return { scope: { level: level.parent }, tokens: receiver(around, call - 1), slot }
@@ -415,7 +418,7 @@ export const unlabelled = (source, tokens) => (named(tokens[0]) && tokens[1]?.te
 /** What a call gives for `param`, by its name or its place, or undefined. */
 export function argument({ node }, params, param) {
   const { source } = node
-  const given = source.split(node.tokens, true)
+  const given = itemsOf(node)
   const label = (tokens) => (unlabelled(source, tokens) === tokens ? undefined : tokens[0].text)
   if (source.language !== 'swift') {
     const byPlace = given[params.indexOf(param)]

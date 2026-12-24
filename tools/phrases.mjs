@@ -56,12 +56,15 @@ export class Phrases {
 
   /** Whether a part of a sentence is part of a phrase. */
   within(part) {
-    return this.keys.some((key) => key.includes(part.trim()))
+    const words = part.trim()
+    return this.keys.some((key) => key.includes(words))
   }
 
   /** Whether a phrase has these words, or is a template that they fill with nothing left to translate. */
   written(text) {
-    if (this.exact.has(text) || (text.includes(HOLE) && this.keys.some((key) => pattern(text).test(key)))) return true
+    if (this.exact.has(text)) return true
+    const filled = text.includes(HOLE) && pattern(text)
+    if (filled && this.keys.some((key) => filled.test(key))) return true
     return this.templates.some(({ pattern, places }) =>
       pattern.exec(text)?.slice(1).every((value, i) => !worded(value) || (TRANSLATED.has(places[i]) && this.written(value))))
   }

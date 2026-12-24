@@ -190,6 +190,9 @@ export class Source {
 /** Whether a token is a name or a word of the language. */
 export const named = (token) => token !== undefined && !token.node && /^[A-Za-z_$]/.test(token.text)
 
+/** What a bracket holds between its commas: the arguments of a call, the parameters of a function. */
+export const itemsOf = (node) => node.source.split(node.tokens, true)
+
 /** What a member is read off: the tokens before the dot at `dot`, back to where that expression begins. */
 export function receiver(tokens, dot) {
   let from = dot

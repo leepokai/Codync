@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Entry
 import com.codync.android.core.SharedFile
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -207,7 +208,7 @@ internal fun detail(file: SharedFile, download: FileDownloadState?, audio: Share
     val size = tr(formatBytes(file.size))
     val progress = audio?.takeIf { it.duration > 0.0 }?.let { "${clock(it.elapsed)} / ${clock(it.duration)}" }
     return when (download) {
-        is FileDownloadState.Downloading -> tr("{received} of {size}").replace("{received}", tr(formatBytes(download.received))).replace("{size}", size)
+        is FileDownloadState.Downloading -> fill(tr("{received} of {size}"), "received" to tr(formatBytes(download.received)), "size" to size)
         is FileDownloadState.Failed -> "${tr(download.message)} ${tr("Tap to retry.")}"
         is FileDownloadState.Saved -> "${progress ?: size} · ${tr(if (download.to == FileDestination.Downloads) "Saved to Downloads" else "Downloaded")}"
         null -> progress ?: size

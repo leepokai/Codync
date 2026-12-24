@@ -217,12 +217,11 @@ internal fun callStartedWallClock(startedAt: Long?, nowElapsed: Long, nowWall: L
 
 /** The call's notification text: its state, then what the bot is doing (the computer's latest progress line). */
 internal fun callNotificationText(state: VoiceState, progress: String?, translate: (String) -> String, separator: String = " · "): String {
-    val status = when {
-        state.muted -> translate("Muted")
-        state.phase == VoicePhase.Starting -> translate("Connecting…")
-        state.phase == VoicePhase.Reconnecting -> translate("Reconnecting…")
-        state.phase == VoicePhase.Speaking -> translate("Speaking")
-        state.phase == VoicePhase.Interrupted -> translate("Paused. Tap to continue.")
+    val status = if (state.muted) translate("Muted") else when (state.phase) {
+        VoicePhase.Starting -> translate("Connecting…")
+        VoicePhase.Reconnecting -> translate("Reconnecting…")
+        VoicePhase.Speaking -> translate("Speaking")
+        VoicePhase.Interrupted -> translate("Paused. Tap to continue.")
         else -> translate("Listening") + " · " + (state.provider?.title ?: translate("On device"))
     }
     return if (progress.isNullOrBlank()) status else status + separator + translate(progress)

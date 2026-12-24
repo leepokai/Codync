@@ -55,7 +55,8 @@ const read = new WeakMap()
 export class Texts {
   constructor(program) {
     this.checker = program.getTypeChecker()
-    this.files = program.getSourceFiles().filter(checked)
+    // No JSON is linted, so its texts (every phrase of ten catalogs) aren't looked up.
+    this.files = program.getSourceFiles().filter((file) => checked(file) && !file.fileName.endsWith('.json'))
     this.used = new Map()
     this.maps = new Map()
     this.fields = this.written()
@@ -178,20 +179,13 @@ export class Texts {
   /** Where a body uses a name. */
   uses(body, name) {
     const symbol = this.checker.getSymbolAtLocation(name)
-    const found = []
-    const visit = (node) => {
-      if (ts.isIdentifier(node) && node.text === name.text && node !== name && this.symbolOf(node) === symbol) found.push(node)
-      ts.forEachChild(node, visit)
-    }
-    visit(body)
-    return found
+    return nodes(body, (node) => ts.isIdentifier(node) && node.text === name.text && node !== name && this.symbolOf(node) === symbol)
   }
 
   /** What becomes of the value of an expression. */
   end(node, body) {
     const { parent } = node
-    if (ts.isParenthesizedExpression(parent) || ts.isAsExpression(parent) || ts.isNonNullExpression(parent) || ts.isTemplateSpan(parent)) return this.end(parent, body)
-    if (ts.isTemplateExpression(parent)) return this.end(parent, body)
+    if (ts.isParenthesizedExpression(parent) || ts.isAsExpression(parent) || ts.isNonNullExpression(parent) || ts.isTemplateSpan(parent) || ts.isTemplateExpression(parent)) return this.end(parent, body)
     if (ts.isConditionalExpression(parent) && node !== parent.condition) {
       // `typeof icon === 'string' ? <Icon name={icon} /> : icon`: there it is an element.
       if (node === parent.whenFalse && parent.condition.getText() === `typeof ${node.getText()} === 'string'`) return undefined
@@ -211,13 +205,8 @@ export class Texts {
 
   /** What becomes of what a body keeps in an object: `last.current = { title }`, then `last.current.title`. */
   kept(property, body) {
-    const found = []
-    const visit = (node) => {
-      if (ts.isPropertyAccessExpression(node) && node.name.text === property.name.getText() && this.checker.getSymbolAtLocation(node)?.declarations?.includes(property)) found.push(node)
-      ts.forEachChild(node, visit)
-    }
-    visit(body)
-    return worst(found.map((node) => this.end(node, body)))
+    const uses = nodes(body, (node) => ts.isPropertyAccessExpression(node) && node.name.text === property.name.getText() && this.checker.getSymbolAtLocation(node)?.declarations?.includes(property))
+    return worst(uses.map((node) => this.end(node, body)))
   }
 
   symbolOf(node) {
@@ -237,7 +226,7 @@ export class Texts {
     const parts = pieces(node)
     if (parts) return this.filled(node, parts, seen)
     if (ts.isJsxAttribute(node) || ts.isPropertyAssignment(node)) return each([node.initializer])
-    if (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) return each([node.expression])
+    if (ts.isJsxExpression(node) || wraps(node)) return each([node.expression])
     if (ts.isConditionalExpression(node)) return each(chosen([node.whenTrue, node.whenFalse]))
     if (ts.isArrayLiteralExpression(node)) return each(node.elements)
     if (ts.isBinaryExpression(node)) return this.either(node, each)
@@ -319,7 +308,7 @@ export class Texts {
   /** The lists written out that an expression can be. */
   lists(node) {
     if (ts.isArrayLiteralExpression(node)) return [node]
-    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) return this.lists(node.expression)
+    if (wraps(node)) return this.lists(node.expression)
     if (ts.isConditionalExpression(node)) return [node.whenTrue, node.whenFalse].flatMap((one) => this.lists(one))
     if (ts.isElementAccessExpression(node)) return this.table(node.expression).flatMap((one) => this.lists(one))
     const made = ts.isIdentifier(node) || ts.isPropertyAccessExpression(node) ? this.declared(node)?.initializer : undefined
@@ -357,6 +346,20 @@ const checked = ({ isDeclarationFile, fileName }) => !isDeclarationFile && !UNCH
 /** Where a node stands: `ChatRows.tsx:12`. */
 const lineOf = (node) => `${basename(node.getSourceFile().fileName)}:${node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1}`
 
+/** The nodes in `root` that are `wanted`. */
+function nodes(root, wanted) {
+  const found = []
+  const visit = (node) => {
+    if (wanted(node)) found.push(node)
+    ts.forEachChild(node, visit)
+  }
+  visit(root)
+  return found
+}
+
+/** Whether a node is an expression with something written around it that changes nothing: `(a)`, `a!`, `a as B`. */
+const wraps = (node) => ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)
+
 /** Of the ends a text comes to, the one to tell: shown as it is anywhere counts. */
 const worst = (ends) => ends.find((end) => end === 'raw') ?? ends.find((end) => end === 'translated')
 
@@ -374,14 +377,8 @@ function chosen(sides) {
 
 /** What a class sets one of its own properties to. */
 function assigned(property) {
-  const found = []
-  const visit = (node) => {
-    if (ts.isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left)
-      && node.left.expression.kind === SyntaxKind.ThisKeyword && node.left.name.text === property.name.text) found.push(node.right)
-    ts.forEachChild(node, visit)
-  }
-  visit(property.parent)
-  return found
+  return nodes(property.parent, (node) => ts.isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left)
+    && node.left.expression.kind === SyntaxKind.ThisKeyword && node.left.name.text === property.name.text).map(({ right }) => right)
 }
 
 /** What a function returns. */

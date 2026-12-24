@@ -90,7 +90,8 @@ import kotlinx.coroutines.delay
  * follow the microphone's level; a spinner once a recording waits for its transcript.
  */
 @Composable private fun RecordingPill(dictation: Dictation, height: Dp) {
-    val (stop, listening) = tr("Stop dictating") to tr("Listening")
+    val stop = tr("Stop dictating")
+    val listening = tr("Listening")
     Row(Modifier.height(height).clip(Capsule()).background(Palette.bubbleAgent).padding(start = Space.s4, end = Space.s10),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         if (dictation.transcribing) {

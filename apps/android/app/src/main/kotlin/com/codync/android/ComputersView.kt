@@ -117,7 +117,7 @@ import com.kyant.shapes.RoundedRectangle
         accounts.store(recoloring)?.setColor(it)
     }
     val forgetting = confirmForget
-    ConfirmationDialog(tr("Remove {name}?").replace("{name}", forgetting?.computer?.name.orEmpty()), forgetting != null, { confirmForget = null },
+    ConfirmationDialog(fill(tr("Remove {name}?"), "name" to forgetting?.computer?.name.orEmpty()), forgetting != null, { confirmForget = null },
         "Its bots and conversations stay on that computer. You can pair again any time.") {
         listOfNotNull(forgetting?.let { target -> DialogAction("Remove", destructive = true) { accounts.removeComputer(target.computer.id) } })
     }

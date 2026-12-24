@@ -5,6 +5,7 @@
 import { PHONES } from './phone-design-values.mjs'
 import { CATALOG, Phrases, quoted, worded } from './phrases.mjs'
 import { enclosing, unlabelled } from './source-names.mjs'
+import { itemsOf } from './source-tree.mjs'
 import { TextFlow } from './text-flow.mjs'
 
 /**
@@ -21,11 +22,11 @@ const CLIENTS = [
     speaks: new Set(['spokenReset']),
     fills: new Set(['fill']),
     shows: {
-      ...{ Text: [0, 'text'], BasicText: [0, 'text'], onClick: [0, 'label'], onLongClick: [0, 'label'], CustomAccessibilityAction: [0, 'label'] },
+      Text: [0, 'text'], BasicText: [0, 'text'], onClick: [0, 'label'], onLongClick: [0, 'label'], CustomAccessibilityAction: [0, 'label'],
       // Notifications, shortcuts, toasts and the share sheet.
-      ...{ setContentTitle: [0], setContentText: [0], setSubText: [0], setTicker: [0], setBigContentTitle: [0], bigText: [0], setSummaryText: [0] },
-      ...{ setShortCriticalText: [0], setName: [0] },
-      ...{ addAction: [1], 'Action.Builder': [1], NotificationChannel: [1], setShortLabel: [0], setLongLabel: [0], makeText: [1], createChooser: [1] },
+      setContentTitle: [0], setContentText: [0], setSubText: [0], setTicker: [0], setBigContentTitle: [0], bigText: [0], setSummaryText: [0],
+      setShortCriticalText: [0], setName: [0],
+      addAction: [1], 'Action.Builder': [1], NotificationChannel: [1], setShortLabel: [0], setLongLabel: [0], makeText: [1], createChooser: [1],
     },
     labels: ['contentDescription', 'onClickLabel', 'onLongClickLabel', 'onDoubleClickLabel', 'stateDescription'],
     sets: ['contentDescription', 'stateDescription', 'paneTitle', 'subtitle', 'label'],
@@ -37,17 +38,17 @@ const CLIENTS = [
     speaks: new Set(['resetLine']),
     fills: new Set(['L10n.fill']),
     shows: {
-      ...{ Text: [0, 'verbatim'], Label: [0], LabeledContent: [0, 'value'], Button: [0], Toggle: [0], Picker: [0], Menu: [0], Link: [0], ShareLink: [0] },
-      ...{ TextField: [0], SecureField: [0], searchable: ['prompt'], Section: [0], DisclosureGroup: [0], Stepper: [0], DatePicker: [0], Tab: [0] },
-      ...{ ProgressView: [0], ContentUnavailableView: [0], navigationTitle: [0], alert: [0], confirmationDialog: [0], help: [0] },
-      ...{ accessibilityLabel: [0], accessibilityHint: [0], accessibilityValue: [0], accessibilityAction: ['named'], accessibilityCustomContent: [0, 1] },
-      ...{ UIAccessibilityCustomAction: ['name'], Announcement: [0], UNNotificationAction: ['title'], configurationDisplayName: [0], displayName: [0], description: [0] },
-      ...{ UIAction: ['title'], UIMenu: ['title'], UIKeyCommand: ['title'], UIBarButtonItem: ['title'], UIAlertAction: ['title'], UIAlertController: ['title', 'message'] },
+      Text: [0, 'verbatim'], Label: [0], LabeledContent: [0, 'value'], Button: [0], Toggle: [0], Picker: [0], Menu: [0], Link: [0], ShareLink: [0],
+      TextField: [0], SecureField: [0], searchable: ['prompt'], Section: [0], DisclosureGroup: [0], Stepper: [0], DatePicker: [0], Tab: [0],
+      ProgressView: [0], ContentUnavailableView: [0], navigationTitle: [0], alert: [0], confirmationDialog: [0], help: [0],
+      accessibilityLabel: [0], accessibilityHint: [0], accessibilityValue: [0], accessibilityAction: ['named'], accessibilityCustomContent: [0, 1],
+      UIAccessibilityCustomAction: ['name'], Announcement: [0], UNNotificationAction: ['title'], configurationDisplayName: [0], displayName: [0], description: [0],
+      UIAction: ['title'], UIMenu: ['title'], UIKeyCommand: ['title'], UIBarButtonItem: ['title'], UIAlertAction: ['title'], UIAlertController: ['title', 'message'],
     },
     labels: [],
     sets: [
-      ...['accessibilityLabel', 'accessibilityHint', 'accessibilityValue', 'title', 'subtitle', 'body', 'placeholder', 'text', 'prompt'],
-      ...['localizedReason', 'localizedCancelTitle', 'localizedFallbackTitle'],
+      'accessibilityLabel', 'accessibilityHint', 'accessibilityValue', 'title', 'subtitle', 'body', 'placeholder', 'text', 'prompt',
+      'localizedReason', 'localizedCancelTitle', 'localizedFallbackTitle',
     ],
   },
 ]
@@ -133,7 +134,7 @@ function* shown(flow, { language, shows, labels, sets }) {
 /** The arguments of a call in `slots`: a number is one's place, a word its name. */
 function args({ node }, slots, language) {
   let place = 0
-  return node.source.split(node.tokens, true).flatMap((tokens) => {
+  return itemsOf(node).flatMap((tokens) => {
     const value = unlabelled(node.source, tokens)
     const slot = value === tokens ? place : tokens[0].text
     if (value === tokens || language === 'kotlin') place++
@@ -146,7 +147,7 @@ function* translated(flow, { translators, speaks }) {
   for (const name of translators) {
     for (const { node, level } of flow.calls.get(name) ?? []) {
       if (speaks.has(enclosing(level, 'function')?.name)) continue
-      const [first] = node.source.split(node.tokens, true)
+      const [first] = itemsOf(node)
       if (first) yield flow.texts({ level: node }, first)
     }
   }

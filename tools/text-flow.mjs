@@ -2,14 +2,14 @@
 // a function's result, a property and, for a parameter, what each caller gives it. For `interface-text.mjs`.
 import { KEEPS_FAILURE, sentence } from './phrases.mjs'
 import { argument, enclosing, GIVES_BLOCK, HANDS_ON, lastSaid, lastStep, Names, unlabelled, unmarked } from './source-names.mjs'
-import { HOLE, receiver } from './source-tree.mjs'
+import { HOLE, itemsOf, receiver } from './source-tree.mjs'
 
 const CHOICES = new Set(['when', 'switch'])
 /** Calls that give the text they are called on back, or one like it. */
 const KEEPS = new Set([
-  ...['trim', 'uppercase', 'uppercased', 'lowercase', 'lowercased', 'capitalized', 'replaceFirstChar', 'replace', 'replacingOccurrences', 'take', 'takeIf'],
-  ...['orEmpty', 'ifBlank', 'ifEmpty', 'getOrDefault', 'joinToString', 'joined', 'filter', 'filterNotNull', 'firstOrNull', 'toString'],
-  ...['entries', 'chunked'],
+  'trim', 'uppercase', 'uppercased', 'lowercase', 'lowercased', 'capitalized', 'replaceFirstChar', 'replace', 'replacingOccurrences', 'take', 'takeIf',
+  'orEmpty', 'ifBlank', 'ifEmpty', 'getOrDefault', 'joinToString', 'joined', 'filter', 'filterNotNull', 'firstOrNull', 'toString',
+  'entries', 'chunked',
 ])
 /** Calls that hold what they are given. */
 const HOLDS = new Set(['listOf', 'listOfNotNull', 'mutableListOf', 'setOf', 'mapOf', 'linkedMapOf', 'mutableStateOf'])
@@ -159,7 +159,7 @@ export class TextFlow extends Names {
     const scope = { level: node }
     if (node.kind === 'string') return slot === undefined ? [{ node, words: node.words }, ...node.children.flatMap((hole, i) => this.filling(node, hole, i))] : []
     if (node.kind === '{') return this.said(scope, lastSaid(node), slot)
-    const parts = node.source.split(node.tokens, true)
+    const parts = itemsOf(node)
     if (node.kind === '(' && parts.length > 1) return slot === undefined ? [] : this.said(scope, parts[slot] ?? [])
     return parts.flatMap((part) => this.said(scope, entry(part, slot), slot))
   }
@@ -174,7 +174,7 @@ export class TextFlow extends Names {
   /** What a call gives back. */
   called(scope, { name, args, block, on }, slot) {
     if (this.translators.has(name)) return []
-    const items = args ? args.source.split(args.tokens, true) : []
+    const items = args ? itemsOf(args) : []
     const item = (tokens, slot) => this.said({ level: args }, unlabelled(args.source, tokens), slot)
     const given = () => items.flatMap((tokens) => item(tokens, slot))
     const answer = () => (block ? this.said({ level: block }, lastSaid(block), slot) : [])
@@ -222,7 +222,7 @@ export class TextFlow extends Names {
   /** What a builder's block appends. */
   appended(level) {
     const here = level.tokens.flatMap(({ node }, i) =>
-      node?.kind === '(' && /^append(?:Line)?$/.test(level.tokens[i - 1]?.text) ? this.said({ level: node }, node.source.split(node.tokens, true)[0] ?? []) : [])
+      node?.kind === '(' && /^append(?:Line)?$/.test(level.tokens[i - 1]?.text) ? this.said({ level: node }, itemsOf(node)[0] ?? []) : [])
     return [...here, ...level.children.flatMap((child) => this.appended(child))]
   }
 
@@ -270,7 +270,7 @@ export class TextFlow extends Names {
   carried({ by, place }, slot) {
     const has = ({ enumerated, block }) => enumerated && block.source.split(block.tokens).some((tokens) => tokens[0].text === 'case' && tokens.some(({ text }) => text === by))
     return (this.calls.get(by) ?? []).filter(({ on }) => on && (!on.length || this.types.get(on.at(-1).text)?.some(has))).flatMap(({ node }) => {
-      const tokens = node.source.split(node.tokens, true)[place]
+      const tokens = itemsOf(node)[place]
       return tokens ? this.said({ level: node }, unlabelled(node.source, tokens), slot) : []
     })
   }
@@ -310,7 +310,7 @@ export class TextFlow extends Names {
   /** What copies of a Kotlin data class are given: `state.copy(error = "…")`. */
   copied(type, name, slot) {
     return (this.calls.get('copy') ?? []).flatMap(({ node, level, on }) => {
-      const parts = node.source.split(node.tokens, true)
+      const parts = itemsOf(node)
       const part = parts.find(([label, equals]) => label.text === name && equals?.text === '=')
       if (!part || !on) return []
       const owner = this.typeOf({ level }, on)
@@ -322,7 +322,7 @@ export class TextFlow extends Names {
   /** What a Swift struct without an `init` of its own is made with. */
   memberwise(type, name, slot) {
     return (this.calls.get(type.name) ?? []).flatMap(({ node }) => {
-      const part = node.source.split(node.tokens, true).find(([label, colon]) => label.text === name && colon?.text === ':')
+      const part = itemsOf(node).find(([label, colon]) => label.text === name && colon?.text === ':')
       return part ? this.said({ level: node }, part.slice(2), slot) : []
     })
   }

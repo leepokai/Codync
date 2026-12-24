@@ -185,11 +185,11 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
         val sizes = listOf("small" to "Small", "medium" to "Medium", "large" to "Large").take(if (kind == "limits") 2 else 3)
         val size = sizeChoice.takeIf { shown -> sizes.any { it.first == shown } } ?: "medium"
         if (kind != "team") ChoicePicker(size, sizes, { picked -> sizeChoice = picked })
-        val title = tr(if (size == "small" || kind == "team") "Small widget" else if (size == "large") "Large widget" else "Medium widget")
-        val preview = fill(tr("{title} preview"), "title" to title)
         Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent).padding(Space.s14),
             verticalArrangement = Arrangement.spacedBy(Space.s16), horizontalAlignment = Alignment.CenterHorizontally) {
             val small = size == "small" || kind == "team"
+            val title = tr(if (small) "Small widget" else if (size == "large") "Large widget" else "Medium widget")
+            val preview = fill(tr("{title} preview"), "title" to title)
             // Taller where its letters are (Chinese, a larger text size), so the last line isn't cut.
             Box(Modifier.then(if (small) Modifier.width(158.dp) else Modifier.fillMaxWidth())
                 .heightIn(min = if (size == "large" && kind != "team") 338.dp else 158.dp).height(IntrinsicSize.Min)

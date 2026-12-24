@@ -2,25 +2,28 @@ import { test, expect, type Page } from '@playwright/test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { agent } from './fallback-bot.ts'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, openDetails, rosterRow, typeMessage, useEnglish } from './sandbox.ts'
 
 // What a bot does beside its chat goes down its fallback list as the chat does: its dreaming and a side question.
-const fixtures = resolve(__dirname, '../../../host/tests/fixtures')
+const memoryAgent = resolve(__dirname, '../../../host/tests/fixtures/memory_agent.py')
+
+type Bot = { id: string; sideUnavailable?: string | null }
 
 useEnglish()
 
 /** Runs `check` on the open chat of a Kimi Code bot that ran out of usage since its first answer (relay_agent.py) and
  * has Codex behind it (memory_agent.py). Kimi's files are in a temporary folder, the one place a side question's sandbox
  * lets it write. */
-async function onLimitedBot(name: string, check: (page: Page, bot: { id: string; sideUnavailable?: string | null }) => Promise<void>) {
+async function onLimitedBot(name: string, check: (page: Page, bot: Bot) => Promise<void>) {
   const { browser, page } = await attach()
   const folder = mkdtempSync(join(tmpdir(), 'background-fallback-'))
   let botId: string | undefined
   try {
-    const { bot } = await api<{ bot: { id: string; sideUnavailable?: string | null } }>(page, 'createBot', {
-      name, backend: 'kimi', command: `${fixtureCommand(join(fixtures, 'relay_agent.py'))} "${join(folder, 'own')}"`, connectors: [], skills: [], notify: false,
-      fallbacks: [{ backend: 'codex', command: fixtureCommand(join(fixtures, 'memory_agent.py')), model: null, modelOptions: {} }],
+    const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
+      name, backend: 'kimi', command: agent(`"${join(folder, 'own')}"`), connectors: [], skills: [], notify: false,
+      fallbacks: [{ backend: 'codex', command: fixtureCommand(memoryAgent), model: null, modelOptions: {} }],
     })
     botId = bot.id
     writeFileSync(join(folder, 'own.says'), 'Noted.')

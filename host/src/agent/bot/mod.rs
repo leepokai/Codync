@@ -1164,10 +1164,10 @@ def note(method, params):
 for line in sys.stdin:
     msg = json.loads(line)
     method, rid = msg.get("method"), msg.get("id")
-    if rid is None:
-        continue
     params = msg.get("params", {{}})
     note(method, params)
+    if rid is None:
+        continue
     if method == "initialize":
         # Build the result in pieces: deeply nested brace counts in one print call are easy to get wrong.
         caps = {{"loadSession": True, "sessionCapabilities": {{"resume": {{}}, "close": {{}}, "load": {{}}, "list": {{}}}}}}

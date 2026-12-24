@@ -383,6 +383,11 @@ pub fn get(store: &Store, id: &str) -> Option<BotConfig> {
     chats::group(store, id).filter(|group| group.conversation.is_some())
 }
 
+/// The conversation whose page `chat` is a side's fork on, and that side.
+pub fn of_fork<'a>(store: &Store, chat: &'a str) -> Option<(&'a str, &'a str)> {
+    chats::place(chat).filter(|(page, _)| get(store, page).is_some())
+}
+
 fn all(store: &Store) -> Vec<BotConfig> {
     let rows = store.bots().unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't list the conversations");

@@ -692,8 +692,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     // A group chat has no task: its turn's end is the room's (`chat::group`), or its page's, which waits for what the
     // turn left running (`rounds::ended`).
     let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else {
-        let page = chats::place(&cfg.id).filter(|(page, _)| conversation::get(&hub.store, page).is_some());
-        let Some((page, side)) = page else { return false };
+        let Some((page, side)) = conversation::of_fork(&hub.store, &cfg.id) else { return false };
         if matches!(outcome, Outcome::Waiting { .. }) {
             return true;
         }

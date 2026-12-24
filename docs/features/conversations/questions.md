@@ -41,7 +41,7 @@ whoever asked. A report its fork has nothing to add to answers with its own word
 **What an agent leaves running by itself** (a background command, a subagent) is part of the turn that left it. The
 question waits and the round stays open, while the other side may speak. When the agent begins a turn of its own about
 it, that turn is for that question; when it says nothing, it is asked once what came of it. A server left listening
-isn't such work.
+isn't such work, and a turn begun over it once the round is over is stopped: nobody waits for what it says.
 
 ## What a fork reads
 

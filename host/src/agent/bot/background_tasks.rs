@@ -4,12 +4,13 @@
 //! work keeps the agent running. In a thread its task waits on that work between turns, the list shows in the thread,
 //! and the turn the agent then begins is a turn of the thread's, whose last message is the task's report when nothing
 //! else still runs. A side's fork on a page is a thread in this: its question waits on that work, and its agent's own turn
-//! is one of its round's (`chat::rounds`).
+//! is one of its round's (`chat::rounds`), or is stopped once that round is over.
 
 use super::cmd::HostTurn;
 use super::{Actor, Done, inflight};
 use crate::analytics::{self, Event as Analytics};
-use crate::chat::team::Hold;
+use crate::chat::rounds;
+use crate::chat::team::{Hold, conversation};
 use crate::chat::work::{self, SettleWhy};
 use crate::hub::{BackgroundKind, BackgroundTask, BotStatus};
 use crate::store::Lane;
@@ -31,19 +32,31 @@ pub(super) fn own_turn_wait() -> Duration {
     *SET
 }
 
-/// A turn the agent began by itself, by the adapter's id for it.
+/// A turn the agent began by itself.
 pub(super) enum AgentTurn {
     /// No turn of the thread ran: it is one, and its end ends it.
-    Own(String),
+    Own(OwnTurn),
     /// A turn of the thread ran: that turn goes on with it, and ends once both have (`turn_ended`).
-    Joined(String),
+    Joined(OwnTurn),
 }
 
 impl AgentTurn {
-    fn id(&self) -> &str {
-        match self {
-            Self::Own(id) | Self::Joined(id) => id,
-        }
+    fn is(&self, turn: &OwnTurn) -> bool {
+        let (Self::Own(this) | Self::Joined(this)) = self;
+        this == turn
+    }
+}
+
+/// Which turn it is: the adapter's id for it, which each session of the agent's counts for itself, and its session.
+#[derive(PartialEq, Eq)]
+pub(super) struct OwnTurn {
+    id: String,
+    session: Option<String>,
+}
+
+impl OwnTurn {
+    fn of(id: &str, session: Option<&str>) -> Self {
+        Self { id: id.to_owned(), session: session.map(str::to_owned) }
     }
 }
 
@@ -53,7 +66,7 @@ impl Actor {
         let failure = task.failure();
         let Task { id, change, .. } = task;
         match change {
-            TaskChange::Started { kind: TaskKind::Turn, .. } => self.agent_turn_began(id, session),
+            TaskChange::Started { kind: TaskKind::Turn, .. } => self.agent_turn_began(OwnTurn::of(&id, session)).await,
             TaskChange::Started { kind, name, description, .. } => {
                 let kind = kind_of(kind);
                 let activity = description.filter(|d| *d != name);
@@ -66,7 +79,7 @@ impl Actor {
                     task.activity = Some(activity);
                 }
             }),
-            TaskChange::Ended(end) if self.agent_turn.as_ref().is_some_and(|t| t.id() == id) => {
+            TaskChange::Ended(end) if self.agent_turn.as_ref().is_some_and(|t| t.is(&OwnTurn::of(&id, session))) => {
                 self.agent_turn_ended(end, failure);
             }
             TaskChange::Ended(end) => self.background_ended(&id, end).await,
@@ -189,10 +202,12 @@ impl Actor {
 
     /// The agent began a turn by itself (to answer what its background work said as it ended): while no turn of the
     /// thread runs, it is one, so what it does shows and asks as a turn's does, and its end ends it as one.
-    fn agent_turn_began(&mut self, id: String, session: Option<&str>) {
+    async fn agent_turn_began(&mut self, own: OwnTurn) {
         if self.conn.is_none() {
             return;
         }
+        let session = own.session.clone();
+        let session = session.as_deref();
         // A bot's process also runs its routines' and groups' sessions: only its chat's own turns are the chat's.
         let in_chat = !self.cfg.is_thread();
         if in_chat && (session.is_none() || session != self.session_id.as_deref()) {
@@ -201,17 +216,24 @@ impl Actor {
         if in_chat && self.turn.is_some() && session != self.turn_session.as_deref() {
             return self.own_turn_unshown("busy");
         }
+        // A side on a page has a session for each round. That of one that is over stays open only while a server it left
+        // runs: what it read holds nothing that runs by now, so it takes no part in that.
+        let page = conversation::of_fork(&self.hub.store, &self.cfg.id).map(|(page, _)| page.to_owned());
+        if page.is_some() && session.is_some_and(|session| self.session_id.as_deref() != Some(session)) {
+            return self.stop_own_turn(session).await;
+        }
         self.own_turn_ends_in_place();
         self.own_turn_due = None;
         if self.turn.is_some() {
             self.part_text();
-            self.agent_turn = Some(AgentTurn::Joined(id));
+            self.agent_turn = Some(AgentTurn::Joined(own));
             return;
         }
-        // On a page it is a turn of the round, for what it left running there.
-        if let Some((page, side)) = crate::chat::group::chats::place(&self.cfg.id)
-            && let Some(turn) = crate::chat::rounds::own_turn(&self.hub, page, side)
-        {
+        if let Some(page) = page {
+            // It is a turn of the round, for what it left running there.
+            let Some(turn) = rounds::own_turn(&self.hub, &page, self.side()) else {
+                return self.stop_own_turn(session).await;
+            };
             self.lane = turn.lane.clone();
             self.hub.team.start_turn(&self.cfg.id, turn.asked.hops);
             self.hub.work.answering(&self.cfg.id, turn.asked.hops);
@@ -233,7 +255,7 @@ impl Actor {
         let turn = self.hub.store.max_turn(&self.lane.chat) + 1;
         self.turn = Some(turn);
         self.network.turn_began();
-        self.agent_turn = Some(AgentTurn::Own(id));
+        self.agent_turn = Some(AgentTurn::Own(own));
         work::thread_turn_starts(&self.hub, &self.cfg, &[]);
         if let Some(session) = session {
             self.turn_session = Some(session.to_owned());
@@ -265,6 +287,15 @@ impl Actor {
         let properties =
             json!({"agent": self.cfg.backend, "chat": chat, "afterEnd": ended_by.is_some(), "endedBy": ended_by});
         analytics::capture(&self.hub, Analytics::ThreadAgentTurn, properties.as_object().cloned().unwrap_or_default());
+    }
+
+    /// The agent began a turn by itself in `session` for a round that is over: nobody waits for its words, so it ends.
+    async fn stop_own_turn(&self, session: Option<&str>) {
+        self.own_turn_unshown("earlier_round");
+        let Some((conn, session)) = self.conn.as_ref().zip(session) else { return };
+        if let Err(error) = conn.acp.session(session).cancel().await {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't stop a turn of a round that is over");
+        }
     }
 
     /// A turn the agent began by itself that the chat doesn't show: nothing of it reaches the user.
@@ -389,6 +420,8 @@ fn kind_of(kind: TaskKind) -> BackgroundKind {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use super::super::queue::turbo_tests::wait_for_calls;
     use super::*;
 
     fn shell(id: &str) -> BackgroundTask {
@@ -419,24 +452,24 @@ mod tests {
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
         let actor = &mut fixture.actor;
         let id = actor.cfg.id.clone();
-        let own_turn_at = |actor: &mut Actor| {
+        let own_turn_at = async |actor: &mut Actor| {
             actor.turn = None;
             actor.turn_carried = None;
             actor.hold_turn();
             assert!(!hub.ceilings.holds(&id), "the turn between is free");
-            actor.agent_turn_began("own".into(), None);
+            actor.agent_turn_began(OwnTurn::of("own", None)).await;
             hub.ceilings.held(&id).carried
         };
         hub.set_runtime(&id, |r| r.background = vec![shell("build")]);
         actor.turn_carried = Some(Hold::message(Access::Ask));
         actor.hold_turn();
         actor.keep_background_hold();
-        assert_eq!(own_turn_at(actor), Access::Ask);
+        assert_eq!(own_turn_at(actor).await, Access::Ask);
         // Nothing runs any more as it ends: the next one starts from nothing.
         hub.set_runtime(&id, |r| r.background.clear());
         actor.agent_turn = None;
         actor.keep_background_hold();
-        assert_eq!(own_turn_at(actor), Access::Allow);
+        assert_eq!(own_turn_at(actor).await, Access::Allow);
         assert!(actor.network.asks(), "a card can ask about a domain in the agent's own turn too");
     }
 
@@ -460,7 +493,7 @@ mod tests {
         hub.ceilings.hold("own-moves", Hold::message(Access::Ask));
         hub.team.start_turn("own-moves", 3);
         hub.end_turn("own-moves");
-        actor.agent_turn_began("own".into(), Some(SID));
+        actor.agent_turn_began(OwnTurn::of("own", Some(SID))).await;
         actor.agent_turn = None;
 
         let limit = RpcError { code: -32603, message: "out of usage".into(), kind: Some("rate_limit".into()) };
@@ -490,8 +523,67 @@ mod tests {
         hub.end_turn(&id);
         assert_eq!(hub.team.chain_hops(&id), None, "between turns it sends nothing");
         actor.turn = None;
-        actor.agent_turn_began("own".into(), None);
+        actor.agent_turn_began(OwnTurn::of("own", None)).await;
         assert_eq!(hub.team.chain_hops(&id), Some(3));
+    }
+
+    /// A side on a page has a session for each round. A turn its agent begins in that of a round that is over is stopped:
+    /// it is no part of the turn that runs by then, nor of the round that is open.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_begun_for_a_round_that_is_over_is_stopped() {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::store::rounds::{Levels, RoundState};
+        use crate::store::{BotConfig, BotKind, Conversation};
+        use codync_network::Access;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-own-round-{}", uuid::Uuid::new_v4()));
+        let hub = hub();
+        for (id, name) in [("ada", "Ada"), ("bo", "Bo")] {
+            hub.store.save_bot(&bot(id, name, "/tmp")).expect("saved");
+        }
+        let page = BotConfig {
+            kind: BotKind::Group,
+            members: vec!["ada".into(), "bo".into()],
+            conversation: Some(Conversation::default()),
+            ..bot("page", "Ada and Bo", "/tmp")
+        };
+        hub.store.save_bot(&page).expect("saved");
+        let cfg = turbo_cfg(&crate::chat::group::chats::id("page", "bo"), &dir, Some("bo"), false);
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        // Bo had a turn in the round that is open, in another session than the fixture's.
+        hub.change_rounds(|c| {
+            let (round, _) = c.join("page", "ada", &Levels::default())?;
+            c.side("page", round.n, "bo", |_, state| state.turns = 1)
+        })
+        .expect("a round");
+        let now = "the open round's";
+        actor.session_id = Some(now.into());
+        for running in [Some(1), None] {
+            actor.turn = running;
+            actor.agent_turn_began(OwnTurn::of("own", Some(SID))).await;
+            assert!(actor.agent_turn.is_none() && actor.active_group.is_none() && actor.turn == running);
+        }
+        actor.agent_turn_began(OwnTurn::of("own", Some(now))).await;
+        assert!(actor.active_group.is_some(), "one for the open round is a turn of it");
+        // Each session counts its own turns: the one that was stopped ended, not this.
+        assert!(!actor.agent_turn.as_ref().is_some_and(|turn| turn.is(&OwnTurn::of("own", Some(SID)))));
+        assert!(actor.agent_turn.as_ref().is_some_and(|turn| turn.is(&OwnTurn::of("own", Some(now)))));
+
+        (actor.agent_turn, actor.active_group, actor.turn) = (None, None, None);
+        hub.change_rounds(|c| {
+            let mut round = c.open_round("page")?.expect("open");
+            round.state = RoundState::Settled;
+            c.save_round(&round)
+        })
+        .expect("over");
+        actor.agent_turn_began(OwnTurn::of("next", Some(now))).await;
+        assert!(actor.agent_turn.is_none() && actor.turn.is_none(), "nobody waits for what it says");
+        let stopped = wait_for_calls(&fixture.log, "session/cancel", 3, "turns that are stopped").await;
+        let sessions: Vec<_> = stopped.iter().map(|call| call["params"]["sessionId"].as_str()).collect();
+        assert_eq!(sessions, [Some(SID), Some(SID), Some(now)]);
     }
 
     #[test]

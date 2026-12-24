@@ -969,17 +969,28 @@ pub(super) mod turbo_tests {
         count: usize,
         label: &str,
     ) -> Vec<Value> {
+        wait_for_calls(log, "session/prompt", count, label).await;
+        calls(log)
+    }
+
+    /// The calls of `method` that reached an ACP process, once there are `count` of them.
+    pub(in crate::agent::bot) async fn wait_for_calls(
+        log: &std::path::Path,
+        method: &str,
+        count: usize,
+        label: &str,
+    ) -> Vec<Value> {
         tokio::time::timeout(PROCESS_EXIT, async {
             loop {
-                let calls = calls(log);
-                if calls.iter().filter(|c| c["method"] == "session/prompt").count() >= count {
-                    return calls;
+                let of_method: Vec<Value> = calls(log).into_iter().filter(|c| c["method"] == method).collect();
+                if of_method.len() >= count {
+                    return of_method;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("{label}: no prompt reached an ACP process"))
+        .unwrap_or_else(|_| panic!("{label}: no {method} reached an ACP process"))
     }
 
     async fn wait_for_exit(pid: u32) {

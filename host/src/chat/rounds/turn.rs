@@ -525,7 +525,7 @@ impl Page {
 }
 
 /// `side`'s agent on `page` begins a turn by itself, mostly about what it left running there, which the turn then is
-/// for. None unless a round is open there in which that session had a turn: what it says just shows.
+/// for. None unless a round is open there in which that session had a turn: nobody waits for what it says.
 pub fn own_turn(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
     let talk = conversation::get(&hub.store, page)?;
     let mut turn = {

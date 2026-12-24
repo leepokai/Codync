@@ -24,6 +24,7 @@ everywhere:
 | A report its fork has nothing to add to? | Answers the question with its own words. Several reports for one question share one turn | The outcome always arrives |
 | Words to whoever asked, while something started for it still runs? | Count as "so far". Naming the question in `replyTo` answers it at once | A fork can report on the way without ending its question |
 | What an agent leaves running in the background? | Is part of its turn: the question waits and the round stays open, while the page goes on. If the agent says nothing once it ended, it is asked once | Only that session can tell what came of it |
+| A turn an agent begins by itself in the session of a round that is over? | Is stopped | That session knows nothing of the open round, and nobody waits for what it says |
 | What somebody else asked for? | Goes to them alone. A report or an answer goes home by itself only when nobody waits for it | One matter reaches a home one way |
 | A fork that hands something on more than once in a round? | Its home hears all of it as one conclusion, in order, at the strictest of those turns' levels. The same words again add nothing | Nothing it handed on is lost, and its home is woken once |
 | An answer below Allow to what a chat itself asked? | Its fork there reads it, and the chat hears what the fork hands on, else the answer as it came, framed at its level. That also holds when the fork's turn failed or never ran | A chat is never held, and the outcome always arrives |

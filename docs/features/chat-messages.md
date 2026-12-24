@@ -214,7 +214,8 @@ paragraph of their own.
 - When such a turn fails for a reason that moves on (a usage limit, say), the bot's next agent takes it over: with no
   message to send again, it is asked to check what came of the work and tell the user ([the chain](agent-fallback.md)).
 - `thread_agent_turn` (`chat: bot`) counts them; `own_turn_unshown` is one no chat showed, because it began in another
-  of the bot's sessions (a routine's run) or while a turn of another session ran.
+  of the bot's sessions (a routine's run) or while a turn of another session ran. One begun for a round of a
+  [conversation](conversations/questions.md) that is over is stopped, and counted there too (`earlier_round`).
 
 ## While it works
 

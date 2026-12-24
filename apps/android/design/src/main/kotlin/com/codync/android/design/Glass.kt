@@ -68,12 +68,14 @@ enum class Edge { Top, Bottom }
  * (the stage's), strongest at the screen's edge, so the bar stays legible over it. Chrome of a
  * `GlassStage`, like the bar it sits under. It is whole over the first [solid] of its height (the bar's side), then
  * eases out along a smoothstep to nothing (the desktop's `.scroll-edge`): a linear ramp shows a band where it ends.
+ * Under [LocalGlassOverPage] it holds more of the ground: a title there lies on the wash alone.
  */
 @Composable fun ScrollEdge(edge: Edge, height: Dp, modifier: Modifier = Modifier, ground: Color = Palette.background,
     solid: Float = 0.6f) {
     val backdrop = LocalBackdrop.current
     val top = edge == Edge.Top
     val scrim = remember(solid, top) { edgeScrim(solid, top) }
+    val (atBar, atEnd) = if (LocalGlassOverPage.current) 0.9f to 0.65f else 0.85f to 0.45f
     Box(modifier.fillMaxWidth().height(height)
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
@@ -82,7 +84,7 @@ enum class Edge { Top, Bottom }
             drawRect(scrim, blendMode = BlendMode.DstIn)
         }
         .drawPlainBackdrop(backdrop, shape = { RoundedRectangle(0.dp) }, effects = { blur(10.dp.toPx()) }, onDrawSurface = {
-            val wash = listOf(ground.copy(alpha = 0.85f), ground.copy(alpha = 0.45f))
+            val wash = listOf(ground.copy(alpha = atBar), ground.copy(alpha = atEnd))
             drawRect(Brush.verticalGradient(if (top) wash else wash.reversed()))
         }))
 }
@@ -112,8 +114,9 @@ private fun edgeScrim(solid: Float, top: Boolean): Brush {
 }
 
 /**
- * Set over a page that needn't follow the app's theme (an artifact's): glass there holds enough of the app's own ground
- * for the app's ink to read on it, on a white page in the dark theme as on a black one in the light (iOS `glassOverPage`).
+ * Set over a page that needn't follow the app's theme (an artifact's): glass and scroll edges there hold enough of the app's
+ * own ground for the app's ink to read on it, on a white page in the dark theme as on a black one in the light (iOS
+ * `glassOverPage`).
  */
 val LocalGlassOverPage = staticCompositionLocalOf { false }
 

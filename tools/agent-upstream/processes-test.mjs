@@ -1,8 +1,9 @@
 // Self-check for the host's process tree (processes.mjs): node tools/agent-upstream/processes-test.mjs
 import assert from "node:assert/strict";
-import { descendants } from "./processes.mjs";
+// As a namespace, so the Prove check, which runs this beside the code from before the fix, sees it fail and not break.
+import * as processes from "./processes.mjs";
 
-const pids = (table, root) => descendants(table, root).map((p) => p.pid).sort((a, b) => a - b);
+const pids = (table, root) => processes.descendants(table, root).map((p) => p.pid).sort((a, b) => a - b);
 
 const unix = [{ pid: 1, ppid: 0 }, { pid: 10, ppid: 1 }, { pid: 11, ppid: 10 }, { pid: 12, ppid: 11 }, { pid: 20, ppid: 1 }];
 assert.deepEqual(pids(unix, 10), [11, 12], "children and theirs, no one else's");

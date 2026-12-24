@@ -101,7 +101,8 @@ the files, so one path is tested. `prompt-as-argument` (`tools/repo-lint.mjs`) r
   data folder, so the host gives a sandboxed Claude Code a folder of its own there (`CODYNC_LAUNCH_DIR`,
   `sandbox::prepare`), the only one it can see: the shared temporary folders would show each bot's files to the others.
 - **How long**: until that Claude Code exited, or failed to start. The adapter holds a lock on a file in the folder
-  meanwhile; the host as it starts, and each start of a Claude Code, remove the folders nobody holds (a crash).
+  meanwhile; the host as it starts, and each start of a Claude Code, remove the folders nobody holds (a crash). A sandboxed
+  bot's own folder goes with the bot.
 
 Codex takes its instructions and MCP servers over its protocol, not as arguments; the usage check's `claude -p /usage`
 passes one short line.

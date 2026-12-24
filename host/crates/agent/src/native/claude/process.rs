@@ -1,7 +1,7 @@
 //! One Claude Code process in `stream-json` mode: lines written to its stdin, lines read from its stdout, and the
 //! control channel on both (`control_request` / `control_response`, either side asking).
 
-use super::launch_files::Files;
+use super::launch_files::{self, Files};
 use crate::LockExt;
 use crate::acp::exit::{STDERR_FLUSH, STDERR_TAIL_LINES, push_tail};
 use anyhow::{Context, Result, bail};
@@ -71,7 +71,9 @@ impl Process {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true);
+            .kill_on_drop(true)
+            // Where this adapter's files go: a Codync that Claude Code starts keeps its own.
+            .env_remove(launch_files::DIR_ENV);
         #[cfg(unix)]
         command.env_remove(crate::shim::record::ENV);
         crate::process::own_tree(&mut command);

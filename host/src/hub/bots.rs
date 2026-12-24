@@ -5,6 +5,7 @@ use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow, bail};
+use codync_agent::native::claude::launch_files;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -319,9 +320,14 @@ impl Hub {
         } else {
             crate::network::publish(self);
         }
-        // Its shared files, artifacts and the files sent to it (a thread's, a group's) are unreachable once it is deleted.
-        let folders =
-            [crate::chat::files::root(id), crate::chat::artifacts::root(id), crate::chat::uploads::data_root(id)];
+        // Its shared files, artifacts and the files sent to it (a thread's, a group's) are unreachable once it is deleted,
+        // and nothing starts in its sandbox's launch folder any more.
+        let folders = [
+            crate::chat::files::root(id),
+            crate::chat::artifacts::root(id),
+            crate::chat::uploads::data_root(id),
+            launch_files::root(&crate::service::data_dir()).join(id),
+        ];
         let bot = id.to_owned();
         tokio::task::spawn_blocking(move || {
             if let Some(forget) = project_settings {
@@ -332,10 +338,7 @@ impl Hub {
                 if let Err(error) = std::fs::remove_dir_all(&folder)
                     && error.kind() != std::io::ErrorKind::NotFound
                 {
-                    tracing::warn!(
-                        error = format!("{error:#}"),
-                        "couldn't remove a deleted bot's shared files or artifacts"
-                    );
+                    tracing::warn!(error = format!("{error:#}"), "couldn't remove a deleted bot's files");
                 }
             }
         });

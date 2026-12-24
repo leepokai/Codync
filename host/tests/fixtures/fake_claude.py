@@ -42,6 +42,10 @@ def read_files(args):
 
 
 ARGS = read_files(sys.argv[1:])
+if "CODYNC_LAUNCH_DIR" in os.environ:
+    # The adapter's own: a Codync started from here would put its bots' files there.
+    sys.exit("CODYNC_LAUNCH_DIR reached Claude Code")
+
 if "FAKE_CLAUDE_LAUNCHES" in os.environ:
     with open(os.environ["FAKE_CLAUDE_LAUNCHES"], "a", encoding="utf-8") as launches:
         launches.write(json.dumps(ARGS) + "\n")

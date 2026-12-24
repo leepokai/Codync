@@ -350,6 +350,8 @@ async fn claude_code_in_the_sandbox_starts_with_files_only_it_can_reach() {
     assert!(args[at + 1].as_str().expect("text").contains("Be kind.\nBe brief."), "{args:?}");
     let own = place.root.join("data/launch").join(&bot);
     assert_eq!(std::fs::read_dir(&own).expect("the bot's own folder").count(), 1);
+    place.host.call("deleteBot", json!({"botId": bot})).await;
+    common::eventually("its folder goes with it", Duration::from_secs(20), async || !own.exists()).await;
 }
 
 /// Claude Code's own sandbox on: it takes the Codync sandbox's place, said in the chat, and gives it back.

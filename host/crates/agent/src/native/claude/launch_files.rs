@@ -1,6 +1,6 @@
 //! The files one Claude Code reads its long texts from (its prompt, settings and MCP servers), instead of taking them
 //! as arguments: Windows refuses an argument with a line break to npm's `claude.cmd` and any command line past 32,767
-//! characters (8,191 through `cmd`), and every process on the computer can read another's arguments.
+//! characters (8,191 through `cmd`).
 //!
 //! Each start gets a folder of its own, readable by this user only, removed once its Claude Code ended. The adapter
 //! holds a lock in it while it runs, so what one that crashed left is told apart and removed by [`sweep`].
@@ -19,9 +19,6 @@ const LOCK: &str = "lock";
 
 /// A folder this young may belong to a start that hasn't locked it yet.
 const SETTLING: Duration = Duration::from_mins(1);
-
-/// An agent's own folder this long empty isn't a running one's.
-const UNUSED: Duration = Duration::from_hours(24);
 
 /// A text Claude Code reads from a file: the flag that takes the file, the file's name, what is in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,30 +72,51 @@ impl Drop for Files {
         drop(self.lock.take());
         if let Err(error) = std::fs::remove_dir_all(&self.dir) {
             // `sweep` tries again.
-            tracing::debug!(target: "agent", %error, "couldn't remove Claude Code's launch files");
+            tracing::debug!(target: "agent", error = format!("{error:#}"), "couldn't remove Claude Code's launch files");
         }
     }
 }
 
-/// Removes from `root` what starts left whose adapter is gone without removing it (it crashed or was killed), and goes
-/// through the folders the app gave its sandboxed agents ([`DIR_ENV`]), which go once empty for a day.
-pub fn sweep(root: &Path) {
+/// [`sweep`] of `root` and of the folders in it that the app gave its sandboxed agents ([`DIR_ENV`]), which stay: they
+/// go with their bot.
+pub fn sweep_all(root: &Path) {
+    sweep(root);
     let Ok(entries) = std::fs::read_dir(root) else { return };
     for dir in entries.flatten().map(|entry| entry.path()) {
-        let Some(age) = age(&dir).filter(|age| *age > SETTLING) else { continue };
-        let lock = dir.join(LOCK);
-        if !lock.exists() {
+        if !is_start(&dir) && age(&dir).is_some() {
             sweep(&dir);
-            if age > UNUSED {
-                // Fails while something is in it, which then stays.
-                let _ = std::fs::remove_dir(&dir);
-            }
-        } else if OpenOptions::new().write(true).open(&lock).is_ok_and(|lock| lock.try_lock().is_ok())
-            && let Err(error) = std::fs::remove_dir_all(&dir)
-        {
-            tracing::debug!(target: "agent", %error, "couldn't remove launch files left behind");
         }
     }
+}
+
+/// Removes from `root` the folders of starts whose adapter is gone without removing them (it crashed or was killed), and
+/// touches nothing else there.
+fn sweep(root: &Path) {
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for dir in entries.flatten().map(|entry| entry.path()) {
+        if !is_start(&dir) || age(&dir).is_none_or(|age| age <= SETTLING) {
+            continue;
+        }
+        let lock = dir.join(LOCK);
+        let removed = if !lock.exists() {
+            // It died before it wrote anything.
+            std::fs::remove_dir(&dir)
+        } else if OpenOptions::new().write(true).open(&lock).is_ok_and(|lock| lock.try_lock().is_ok()) {
+            std::fs::remove_dir_all(&dir)
+        } else {
+            continue;
+        };
+        if let Err(error) = removed {
+            tracing::debug!(target: "agent", error = format!("{error:#}"), "couldn't remove launch files left behind");
+        }
+    }
+}
+
+/// Whether `dir` has the name [`Files::write`] gives a start's folder. A bot's id has dashes.
+fn is_start(dir: &Path) -> bool {
+    dir.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.len() == 32 && name.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
 /// How long ago something in the folder `dir` was made or removed; none for anything but a folder.
@@ -187,19 +205,32 @@ mod tests {
     }
 
     #[test]
-    fn a_sweep_goes_through_a_sandboxed_agents_folder_and_removes_it_once_unused() {
+    fn a_sweep_of_all_goes_through_a_sandboxed_agents_folder_and_keeps_it() {
         let root = root();
-        let own = root.join("bot");
-        let (running, args) = Files::write(&own, &[prompt("in use")]).unwrap();
-        aged(&own, UNUSED * 2);
+        let own = root.join("0b1c2d3e-bot");
+        let (mut crashed, _) = Files::write(&own, &[prompt("left")]).unwrap();
+        drop(crashed.lock.take());
+        let left = crashed.dir.clone();
+        std::mem::forget(crashed);
+        aged(&left, SETTLING * 2);
+        aged(&own, SETTLING * 2);
         sweep(&root);
-        assert_eq!(std::fs::read_to_string(&args[1]).unwrap(), "in use");
-        drop(running);
-        sweep(&root);
+        assert!(left.exists(), "a start looks through its own root only");
+        sweep_all(&root);
+        assert!(!left.exists());
         assert!(own.exists(), "its agent may start another session");
-        aged(&own, UNUSED * 2);
-        sweep(&root);
-        assert!(!own.exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_sweep_leaves_what_no_start_made() {
+        let root = root();
+        let theirs = root.join("project");
+        std::fs::create_dir_all(theirs.join("empty")).unwrap();
+        std::fs::write(theirs.join(LOCK), "").unwrap();
+        aged(&theirs, SETTLING * 2);
+        sweep_all(&root);
+        assert!(theirs.join(LOCK).exists() && theirs.join("empty").exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

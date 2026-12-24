@@ -15,6 +15,7 @@ use crate::access::Sender;
 use crate::chat::group::{GroupTurn, TurnKind, chats};
 use crate::chat::work::{self, external::StartedBy, peer::FROM, thread_reply::Asker};
 use crate::hub::Hub;
+use crate::network::addresses::Addresses;
 use crate::store::{BotConfig, BotKind, Conversation, Entry, EntryKind, Lane, Peer, PeerRule, Store};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::truncate;
@@ -300,17 +301,16 @@ fn thread_rule(hub: &Hub, from: &Sender, thread: &BotConfig) -> Level {
 /// What this computer's rules let the peer `rule` names do with `bot` now.
 fn peer_rule(hub: &Hub, rule: &PeerRule, bot: &str) -> Level {
     let Some(cfg) = hub.store.bot(bot).ok().flatten().map(|row| row.config) else { return Level::Ask };
-    let handle = hub.network.handle_of(&cfg.id);
     match rule {
         PeerRule::Computer { network, computer, agent, cloud } => {
             let Ok(slot) = hub.network.slot(Some(network)) else { return Level::Ask };
             let rules = crate::access::network_rules(&hub.store, network);
-            let to = handle.as_deref().unwrap_or(&cfg.id);
+            let Ok(to) = Addresses::read(&hub.store).map(|book| book.of_bot(&cfg)) else { return Level::Ask };
             let level =
-                Level::of(codync_network::rules::access(&rules, slot.node.default_access(), computer, agent, to));
+                Level::of(codync_network::rules::access(&rules, slot.node.default_access(), computer, agent, &to));
             match cloud {
                 Some(client) => {
-                    let names = [to];
+                    let names = [to.as_str()];
                     // An older computer names no client: only `cloud:*` rows apply then.
                     let client = Some(client.as_str()).filter(|c| !c.is_empty());
                     let through = super::assistant::letter_access(hub, client, &names, Some(&cfg));
@@ -330,7 +330,7 @@ fn peer_rule(hub: &Hub, rule: &PeerRule, bot: &str) -> Level {
                 return Level::Deny;
             }
             let rows = crate::access::rows_for(hub, &sender);
-            crate::access::on_bot_in(&rows, &sender, &cfg, handle.as_deref())
+            crate::access::on_bot_in(&rows, &sender, &cfg, hub.network.handle_of(&cfg.id).as_deref())
         }
     }
 }

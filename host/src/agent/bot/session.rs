@@ -635,7 +635,6 @@ impl Actor {
                 }
             }
         }
-        // A thread starts from its task alone, never from the chat (`context::render` gives it its own profile).
         if slot.is_none() {
             crate::chat::work::began(&self.hub, &self.cfg);
         }

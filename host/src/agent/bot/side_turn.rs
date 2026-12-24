@@ -77,7 +77,8 @@ impl Actor {
         {
             return Err(Unkept::NotResumed);
         }
-        let read = Hold::message(saved.read.ceiling());
+        // What others said to its session is kept apart (`conversation::with_others`).
+        let read = Hold::of_side(saved.read.ceiling());
         let now = conversation::hold(&self.hub, &talk, self.side()).joined(read);
         if now.without_row() != saved.carried.ceiling() || now.row != saved.row.ceiling() {
             return Err(Unkept::RowLowered);
@@ -112,7 +113,7 @@ impl Actor {
                 reply: tokio::sync::oneshot::channel().0,
                 answers: vec![],
             },
-            now,
+            conversation::with_others(&self.hub.store, &self.cfg.id, now),
         ))
     }
 }

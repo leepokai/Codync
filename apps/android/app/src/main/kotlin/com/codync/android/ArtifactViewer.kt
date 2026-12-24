@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,21 +93,24 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
     // starts below them. It runs on to the screen's bottom too, behind the message box and the navigation bar.
     GlassStage(Modifier.fillMaxSize().background(Palette.background)
         .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)).imePadding(), chrome = {
-        ScrollEdge(Edge.Top, headerBottom + 24.dp)
-        // The iPhone's sheet bar: Close and share as glass buttons at the corners, the title (tap to rename) between them.
-        Box(Modifier.padding(top = top)) {
-            FloatingScreenHeader({ HeaderButton("xmark", "Close artifact", action = close) }, {
-                Text(title, Modifier.padding(horizontal = HEADER_BUTTON + Space.s12).plainButton {
-                    naming = Naming("Rename artifact", title) { store.renameArtifact(bot.id, open.id, it) }
-                }, style = Type.body.semibold,
-                    color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }) { HeaderButton("square.and.arrow.up", "Share artifact") { store.shareArtifact(bot.id, open.id, title) } }
-        }
-        Box(Modifier.align(Alignment.BottomCenter).onSizeChanged { covered = with(density) { it.height.toDp() }.value.roundToInt() }.navigationBarsPadding()) {
-            // No card (a workflow step published it): nothing a message could reply to. A card in another chat of the
-            // bot's (its own, or a group's) still takes a message from this one (`chat::replies`).
-            val quote = (artifact?.entryId ?: open.entryId)?.let { artifactQuote(it, bot.id, open.id, title) }
-            if (quote != null) ArtifactMessage(bot, quote, title, artifactDraftKey(bot.id, open.id), state, store)
+        CompositionLocalProvider(LocalGlassOverPage provides true) {
+            // Whole down to the title's end, so that no part of the title lies where it fades.
+            ScrollEdge(Edge.Top, headerBottom + 24.dp, solid = 0.7f)
+            // The iPhone's sheet bar: Close and share as glass buttons at the corners, the title (tap to rename) between them.
+            Box(Modifier.padding(top = top)) {
+                FloatingScreenHeader({ HeaderButton("xmark", "Close artifact", action = close) }, {
+                    Text(title, Modifier.padding(horizontal = HEADER_BUTTON + Space.s12).plainButton {
+                        naming = Naming("Rename artifact", title) { store.renameArtifact(bot.id, open.id, it) }
+                    }, style = Type.body.semibold,
+                        color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }) { HeaderButton("square.and.arrow.up", "Share artifact") { store.shareArtifact(bot.id, open.id, title) } }
+            }
+            Box(Modifier.align(Alignment.BottomCenter).onSizeChanged { covered = with(density) { it.height.toDp() }.value.roundToInt() }.navigationBarsPadding()) {
+                // No card (a workflow step published it): nothing a message could reply to. A card in another chat of the
+                // bot's (its own, or a group's) still takes a message from this one (`chat::replies`).
+                val quote = (artifact?.entryId ?: open.entryId)?.let { artifactQuote(it, bot.id, open.id, title) }
+                if (quote != null) ArtifactMessage(bot, quote, title, artifactDraftKey(bot.id, open.id), state, store)
+            }
         }
     }) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

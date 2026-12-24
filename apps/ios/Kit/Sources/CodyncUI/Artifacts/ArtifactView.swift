@@ -99,6 +99,7 @@ struct ArtifactView: View {
                 GeometryReader { page in
                     ArtifactWebView(artifactId: target.id, html: html, cover: .init(page.safeAreaInsets, ground: ground))
                         .ignoresSafeArea()
+                        .overlay(alignment: .top) { HeaderWash(bar: page.safeAreaInsets.top).ignoresSafeArea() }
                 }
                 .transition(.opacity)
             } else if let failure = model.artifacts.failures[target.id] {
@@ -124,6 +125,26 @@ struct ArtifactView: View {
                 shareError = error.localizedDescription
             }
         }
+    }
+}
+
+/// The app's own ground between the page and the system bar, for a page that needn't follow the app's theme: the bar's scroll
+/// edge only blurs, in the page's color, and at rest shows nothing, which leaves the title white on a white page in the
+/// dark theme. Whole down to the title, then out along a smoothstep, as Android's `ScrollEdge` is over a page.
+private struct HeaderWash: View {
+    let bar: CGFloat
+
+    var body: some View {
+        LinearGradient(stops: Self.stops, startPoint: .top, endPoint: .bottom)
+            .frame(height: bar + Space.s24)
+            .allowsHitTesting(false)
+    }
+
+    private static let stops = (0...10).map { step in
+        let at = Double(step) / 10
+        let out = max(at - 0.6, 0) / 0.4
+        // design-value-ok: how much of its ground the wash holds, not a fill
+        return Gradient.Stop(color: Palette.background.opacity((0.9 - 0.25 * at) * (1 - out * out * (3 - 2 * out))), location: at)
     }
 }
 

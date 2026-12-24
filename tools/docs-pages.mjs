@@ -45,7 +45,8 @@ export const estimateTokens = (text) => {
 }
 
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n/
-const bodyTokens = (text) => estimateTokens(text.replace(FRONTMATTER, ''))
+export const withoutFrontmatter = (text) => text.replace(FRONTMATTER, '')
+const bodyTokens = (text) => estimateTokens(withoutFrontmatter(text))
 
 /** What is wrong with a page's description, or nothing. */
 const descriptionProblem = (text) => {
@@ -110,7 +111,7 @@ const anchorOf = (heading) => heading
   .replaceAll(' ', '-')
 
 /** The lines of a page outside its code blocks, as `[line number, text]`. */
-const proseLines = (text) => {
+export const proseLines = (text) => {
   let fence
   return text.split('\n').flatMap((line, i) => {
     const mark = line.match(/^\s*(```+|~~~+)/)?.[1]
@@ -123,7 +124,7 @@ const proseLines = (text) => {
 }
 
 /** A page's headings outside its code blocks, a repeated anchor numbered the way GitHub does. */
-const headingsOf = (text) => {
+export const headingsOf = (text) => {
   const seen = new Map()
   return proseLines(text).flatMap(([number, line]) => {
     const [, marks, title] = line.match(/^(#{1,6})\s+(.*?)\s*#*$/) ?? []
@@ -173,7 +174,7 @@ export const withContents = (text) => {
 }
 
 /** The relative links of a page, as `[line number, target]`. */
-const linksOf = (text) => proseLines(text).flatMap(([number, line]) =>
+export const linksOf = (text) => proseLines(text).flatMap(([number, line]) =>
   [...line.replace(/`[^`]*`/g, '').matchAll(/\]\(([^)\s]+)(?: "[^"]*")?\)/g)]
     .map(([, target]) => [number, target])
     .filter(([, target]) => !/^([a-z][a-z+.-]*:|\/|<)/i.test(target)))

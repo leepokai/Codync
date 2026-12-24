@@ -11,6 +11,7 @@ import { registerFileSaves } from './file-saves'
 import { keepArtifactsInFrame, registerArtifacts, registerContentSchemes } from './artifacts'
 import { registerPreviews } from './previews'
 import { registerRemoteKeyboard } from './remote-keyboard'
+import { keepSpellingDictionary } from './spelling'
 import { offerTextMenu, registerTextMenu } from './text-menu'
 import { registerHostProxy } from './host-proxy'
 import { watchWakes } from './stream-stamp'
@@ -276,6 +277,7 @@ if (yieldsToInstall()) {
     // A menu bar app: it keeps running with no window.
   })
   void app.whenReady().then(() => {
+    keepSpellingDictionary(session.defaultSession, (event) => track(host, event))
     registerAppearance()
     // Packaged builds take the icon from the bundle (resources/AppIcon.icon); a development run
     // would otherwise show Electron's.

@@ -175,6 +175,48 @@ async fn a_step_whose_agent_cant_start_goes_to_its_bots_next_agent() {
     );
 }
 
+/// A script step whose reply misses its schema is asked again with that reply and what was wrong with it: the agent that
+/// gave it may have run out since, and the bot's next one never saw the step.
+#[tokio::test]
+async fn a_step_asked_again_tells_the_next_agent_the_step_the_reply_and_what_was_wrong() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let agent = |name: &str| common::fixture_command("relay_agent.py", name);
+    let bot = json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}]});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let folder = host.workspace(&bot);
+    std::fs::create_dir_all(&folder).expect("the bot's folder");
+    for (file, holds) in [("primary.last", ""), ("primary.says", "Three files."), ("standin.says", r#"{"count":3}"#)] {
+        std::fs::write(folder.join(file), holds).expect("write the flag file");
+    }
+    let script = r#"export const meta = { name: "Count", description: "", phases: [{ title: "Count" }] }
+export default async function ({ agent, phase }) {
+  phase("Count")
+  const got = await agent("BOT", "Count the files", { schema: { type: "object", properties: { count: { type: "number" } } } })
+  return "found " + got.count
+}
+"#;
+    let created = host.call("createWorkflow", json!({"title": "Count", "script": script.replace("BOT", &bot)})).await;
+    let run = host.call("startWorkflowRun", json!({"id": created["workflow"]["id"], "requestId": "count-1"})).await;
+    let run = run["run"]["id"].as_str().expect("id is a string").to_owned();
+    let mut detail = Value::Null;
+    common::eventually("the run ends", Duration::from_secs(30), async || {
+        detail = host.call("workflowRun", json!({"runId": run})).await;
+        detail["run"]["status"] != "running"
+    })
+    .await;
+    assert_eq!((&detail["run"]["status"], &detail["run"]["output"]), (&json!("done"), &json!("found 3")), "{detail}");
+    let log = host.log(&bot, "standin.jsonl");
+    let prompt = log.iter().find(|r| r["method"] == "session/prompt").expect("the next agent got a prompt");
+    let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");
+    for told in ["Count the files", "Three files.", "It isn't JSON alone", "\"count\""] {
+        assert!(text.contains(told), "{told:?} isn't in {text}");
+    }
+}
+
 #[tokio::test]
 async fn a_manual_run_starts_from_the_steps_when_there_is_no_trigger() {
     let host = common::host::Host::start().await;

@@ -643,16 +643,13 @@ async function windowPicture(page: Page) {
   })
 }
 
-/** Saves the part of `target` the window shows as a PNG at `path`, cut out of a picture of the whole window. Use it, never
- * `locator.screenshot()` or a `clip`: for a picture of another size than the window Chromium resizes the page to it first,
- * and a capture that then gets no frame never returns and leaves the app at that size for every spec after it. */
-export async function shoot(target: Locator, path: string) {
-  await target.scrollIntoViewIfNeeded()
+/** The part of `target` the window shows, as a PNG in base64, cut out of a picture of the whole window. */
+async function pictureOf(target: Locator) {
   const box = await target.boundingBox()
   if (!box) throw new Error('Nothing to shoot: the element is not on the page.')
   const page = target.page()
   const whole = (await windowPicture(page)).toString('base64')
-  const part = await page.evaluate(async ({ whole, box }) => {
+  return page.evaluate(async ({ whole, box }) => {
     const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(whole), (c) => c.charCodeAt(0))]))
     const scale = bitmap.width / innerWidth
     const left = Math.max(0, box.x), top = Math.max(0, box.y)
@@ -663,8 +660,43 @@ export async function shoot(target: Locator, path: string) {
     canvas.getContext('2d')!.drawImage(bitmap, -left * scale, -top * scale)
     return canvas.toDataURL('image/png').split(',')[1]!
   }, { whole, box })
+}
+
+/** Saves the part of `target` the window shows as a PNG at `path`. Use it, never `locator.screenshot()` or a `clip`: for a
+ * picture of another size than the window Chromium resizes the page to it first, and a capture that then gets no frame
+ * never returns and leaves the app at that size for every spec after it. */
+export async function shoot(target: Locator, path: string) {
+  await target.scrollIntoViewIfNeeded()
+  const part = await pictureOf(target)
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, Buffer.from(part, 'base64'))
+}
+
+/** The least contrast (WCAG's, 1 to 21) a text or an icon in one color has with what the window shows behind it. */
+export async function contrast(mark: Locator) {
+  // It is hidden for the picture, which then has only its ground: the soft edges of letters are neither.
+  const ink = await mark.evaluate((el: HTMLElement) => {
+    el.style.visibility = 'hidden'
+    return getComputedStyle(el).color
+  })
+  const ground = await pictureOf(mark)
+  return mark.evaluate(async (el: HTMLElement, { ground, ink }) => {
+    el.style.visibility = ''
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(ground), (c) => c.charCodeAt(0))]))
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height + 1).getContext('2d')!
+    canvas.drawImage(bitmap, 0, 0)
+    canvas.fillStyle = ink
+    canvas.fillRect(0, bitmap.height, 1, 1)
+    /** The relative luminance of each pixel of `height` rows from `top`. */
+    const lights = (top: number, width: number, height: number) => {
+      const { data } = canvas.getImageData(0, top, width, height)
+      const light = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+      return Array.from({ length: width * height }, (_, i) =>
+        0.2126 * light(data[4 * i]! / 255) + 0.7152 * light(data[4 * i + 1]! / 255) + 0.0722 * light(data[4 * i + 2]! / 255))
+    }
+    const [own] = lights(bitmap.height, 1, 1) as [number]
+    return lights(0, bitmap.width, bitmap.height).reduce((least, its) => Math.min(least, (Math.max(own, its) + 0.05) / (Math.min(own, its) + 0.05)), 21)
+  }, { ground, ink })
 }
 
 /** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits two painted frames for the

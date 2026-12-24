@@ -14,6 +14,7 @@ use crate::usage;
 use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 
 /// The notice's text, which older clients show without the button. A translation key.
@@ -39,6 +40,12 @@ pub fn hops(hub: &Hub, turn: &str) -> u8 {
     hub.team.chain_hops(turn).unwrap_or(0).max(hub.work.hops(turn))
 }
 
+/// The row whose brakes hold `cfg`: a thread's bot's, as the thread's own has them as they were when it was made.
+fn held_by<'a>(hub: &Hub, cfg: &'a BotConfig) -> Cow<'a, BotConfig> {
+    let bot = (cfg.owner() != cfg.id).then(|| hub.store.bot(cfg.owner()).ok().flatten()).flatten();
+    bot.map_or(Cow::Borrowed(cfg), |row| Cow::Owned(row.config))
+}
+
 /// `turn`'s running turn, acting in `chat`, hands on to `agents` (its own bot, the recipient): past the user's own
 /// turn, once one of their agents (as their next turn starts, past a resting login) whose bot has the brake on
 /// (`pause_near_limit`) is past that bot's percent, the chain pauses with the user's notice and the bot is told
@@ -53,11 +60,12 @@ pub fn brake<'a>(
 ) -> Result<u8, &'static str> {
     let hops = hops(hub, turn);
     let near = |cfg: &BotConfig| {
-        cfg.pause_near_limit
+        let bot = held_by(hub, cfg);
+        bot.pause_near_limit
             && usage::above(
                 hub,
                 &fallback::starting(&hub.store, cfg, now_ms()),
-                f64::from(cfg.pause_near_limit_percent),
+                f64::from(bot.pause_near_limit_percent),
             )
     };
     if hops > 0 && agents.into_iter().any(near) {
@@ -71,16 +79,15 @@ pub fn brake<'a>(
 /// refused past that bot's `limits.conversationRounds` (Limit conversation rounds, off by default), the one brake on the
 /// rounds of a chain across every conversation, other computers' included. The refusal, for the sender.
 pub fn rounds(hub: &Hub, receiver: &BotConfig, hops: u8) -> Result<(), String> {
-    let owner = (receiver.owner() != receiver.id).then(|| hub.store.bot(receiver.owner()).ok().flatten()).flatten();
-    let limits = owner.as_ref().map_or(&receiver.limits, |row| &row.config.limits);
-    let Some(max) = limits.count(LimitKey::ConversationRounds).filter(|max| usize::from(hops) > *max) else {
+    let bot = held_by(hub, receiver);
+    let Some(max) = bot.limits.count(LimitKey::ConversationRounds).filter(|max| usize::from(hops) > *max) else {
         return Ok(());
     };
     analytics::capture(hub, Event::ConversationRoundsLimited, Map::from_iter([("limit".into(), json!(max))]));
-    let name = owner.as_ref().map_or(&receiver.name, |row| &row.config.name);
     Err(format!(
-        "this chain of messages already went {max} rounds, the most {name} takes (its Limit conversation rounds): tell \
-         your user where things stand and end your turn"
+        "this chain of messages already went {max} rounds, the most {} takes (its Limit conversation rounds): tell \
+         your user where things stand and end your turn",
+        bot.name
     ))
 }
 
@@ -131,4 +138,33 @@ pub fn continue_chain(hub: &Arc<Hub>, entry_id: &str) -> Result<Value> {
     // Saved, the message is in the chat even when the bot can't take it: with the button back, each press would add one.
     messages::hand_on(hub, &row.config, &entry)?;
     Ok(json!({"entry": entry}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::calls::context::tests::{bot, hub};
+
+    /// The switch and percent are the thread's bot's as the user has them now: its own row has them as they were when it
+    /// was made.
+    #[tokio::test]
+    async fn a_question_to_a_thread_pauses_by_its_bots_switch_as_it_is_now() {
+        let hub = hub();
+        hub.claude_usage_for_test(92.0);
+        hub.team.start_turn("b1", 1);
+        for (made_with, now, goes_on) in
+            [(Some(90), None, true), (None, Some(90), false), (Some(90), Some(95), true), (Some(95), Some(90), false)]
+        {
+            let paused_at = |cfg: BotConfig, percent: Option<u8>| BotConfig {
+                pause_near_limit: percent.is_some(),
+                pause_near_limit_percent: percent.unwrap_or(90),
+                ..cfg
+            };
+            hub.store.save_bot(&paused_at(bot("b1", "Mika", "/tmp"), now)).expect("saved");
+            let thread = BotConfig { thread_of: Some("b1".into()), ..bot("t1", "Mika", "/tmp") };
+            let thread = paused_at(thread, made_with);
+            let brake = brake(&hub, "b1", "b1", Via::Message, [&thread]);
+            assert_eq!(brake.is_ok(), goes_on, "made with {made_with:?}, now {now:?}");
+        }
+    }
 }

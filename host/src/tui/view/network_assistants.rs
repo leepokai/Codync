@@ -1,5 +1,7 @@
 //! The account's cloud assistant apps in the network sheet: the list, renaming one and forgetting one.
 
+use std::ops::Range;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use serde_json::Value;
@@ -7,9 +9,10 @@ use serde_json::Value;
 use super::super::app::Editor;
 use super::super::l10n::{fill, keys, tr};
 use super::super::manage::NetworkSheet;
-use super::buffer::{put, restyle};
+use super::super::md::width as w;
+use super::buffer::{entries, put, u};
+use super::form_rows::only_field;
 use super::network::{line, wrapped};
-use super::overlay::input_line;
 use super::style::theme;
 
 /// Its name, then its address and the domain it comes from (its label is its own claim, the domain isn't), and how
@@ -27,53 +30,37 @@ pub(super) fn assistant_text(a: &Value) -> String {
     parts.join(" · ")
 }
 
-pub(super) fn assistants(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) -> &'static str {
+/// The apps, then what they are. Returns the rows of the one `at` and the row after the page's last one.
+pub(super) fn assistants(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) -> (Range<u16>, u16) {
     let t = theme();
     let mut y = body.y;
     line(buf, body, &mut y, &tr("Cloud assistants"), t.bold);
     y += 1;
-    let room = usize::from(body.height).saturating_sub(6).max(1);
-    let off = at.saturating_sub(room - 1);
-    for (i, a) in n.cloud_assistants().iter().enumerate().skip(off).take(room) {
-        let sel = i == at;
-        if sel {
-            restyle(buf, Rect::new(body.x - 1, y, body.width + 2, 1), t.sel);
-        }
-        put(buf, body.x, y, body.width, &assistant_text(a), t.text.patch(if sel { t.sel } else { t.panel }));
-        y += 1;
-    }
+    let items = n.cloud_assistants().iter().map(|a| (String::new(), assistant_text(a)));
+    let picked = entries(buf, body, &mut y, items, at);
     y += 1;
     let note = tr("Assistant apps you connected to your Codync account, each with its own address on every computer.");
     wrapped(buf, body, &mut y, &note, t.secondary);
-    "n rename · x forget · esc back"
+    (picked, y)
 }
 
-pub(super) fn rename(buf: &mut Buffer, body: Rect, name: &Editor) -> &'static str {
+pub(super) fn rename(buf: &mut Buffer, body: Rect, y: &mut u16, name: &Editor) -> Range<u16> {
     let t = theme();
-    let mut y = body.y;
-    line(buf, body, &mut y, &tr("Rename assistant"), t.bold);
-    wrapped(
-        buf,
-        body,
-        &mut y,
-        &tr("Its new address is used on every computer. What it may do doesn't change."),
-        t.secondary,
-    );
-    y += 1;
-    input_line(buf, Rect::new(body.x, y, body.width, 1), y, name, "Name", true, false);
-    "↵ save · esc back"
+    wrapped(buf, body, y, &tr("Rename assistant"), t.bold);
+    let note = tr("Its new address is used on every computer. What it may do doesn't change.");
+    wrapped(buf, body, y, &note, t.secondary);
+    *y += 1;
+    only_field(buf, body, y, name, "Name")
 }
 
-pub(super) fn forget(buf: &mut Buffer, body: Rect, n: &NetworkSheet, client: &str) -> &'static str {
+pub(super) fn forget(buf: &mut Buffer, body: Rect, y: &mut u16, n: &NetworkSheet, client: &str) {
     let t = theme();
-    let mut y = body.y;
     let label = n.assistant(client).and_then(|a| a["label"].as_str()).unwrap_or_default();
-    line(buf, body, &mut y, &fill(&tr("Forget {name}?"), &[("name", label)]), t.red);
+    wrapped(buf, body, y, &fill(&tr("Forget {name}?"), &[("name", label)]), t.red);
     let note = tr(
         "It leaves your account on every computer, and its address is never used again. If it calls Codync again, it comes back with a new address.",
     );
-    wrapped(buf, body, &mut y, &note, t.text);
-    "↵ forget · esc cancel"
+    wrapped(buf, body, y, &note, t.text);
 }
 
 /// One line on the sheet's list: the apps' addresses, and the key that opens them.
@@ -84,8 +71,12 @@ pub(super) fn summary(buf: &mut Buffer, body: Rect, y: u16, n: &NetworkSheet) {
     }
     let names: Vec<String> =
         n.cloud_assistants().iter().map(|a| format!("{}@cloud", a["address"].as_str().unwrap_or_default())).collect();
-    let text = format!("{}: {}  ({})", tr("Cloud assistants"), names.join(", "), keys("g show"));
-    put(buf, body.x, y, body.width, &text, t.secondary.patch(t.panel));
+    // The key that opens them stays whole beside as many of them as fit.
+    let keys = format!("({})", keys("g show"));
+    let text = format!("{}: {}", tr("Cloud assistants"), names.join(", "));
+    let room = body.width.saturating_sub(u(w(&keys)) + 2);
+    let x = put(buf, body.x, y, room, &text, t.secondary.patch(t.panel)) + 2;
+    put(buf, x, y, body.right().saturating_sub(x), &keys, t.secondary.patch(t.panel));
 }
 
 #[cfg(test)]

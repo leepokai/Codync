@@ -77,8 +77,9 @@ The ramp is the platform's (macOS / iOS text styles; desktop `--text-*`, scaled 
 | Where nothing larger fits: a widget's notes, a badge, a tab's title | `mini` (10; desktop `--badge-text`) | regular; a title medium |
 
 A phone's widgets, Live Activities and the bar over a chat have a size of their own, so their words are the same styles
-at the default text size, whatever size the reader has set (iPhone `.fixedTextSize()`).
+at the default text size, whatever size the reader has set (iPhone `.fixedTextSize()`, Android `FixedTextSize`).
 
+- **A text never leaves its box**: it wraps, or ends in "…" ([which does what](visual-language/text-that-fits.md)).
 - Weight and ink do the hierarchy; size steps stay small. Never bold body text for emphasis inside UI.
 - **Monospace only for literal machine text** (a command, a path, a tool name, a key), in `secondary`; when it is a
   quote of what is asked, it sits in a well (`field`, `radius-s`, 8 × 10 padding).

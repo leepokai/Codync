@@ -74,6 +74,7 @@ node tools/ui-screenshots/post.mjs <n> --meant 'chat-*, thread: the composer has
 
 - **The iPhone's are drawn on the Mac that runs the pull request** (`run.mjs ios`, then `--from tools/ui-screenshots/out/ios` on both lines), when the comment asks for them: [the iPhone](ui-screenshots.md#the-iphone).
 - **One the change doesn't mean is a finding like any other**: fix it, push, and explain the rest from the new pictures.
+- **A text that doesn't fit its box** fails a check of its own (`desktop-text`, `android-text`): [what to do](ui-screenshots.md#text-that-fits).
 - **Every changed screen needs a reason**, or nothing is posted. `*` lets one reason cover the screens one change of style moves. `--not-meant` is for a difference nobody wanted that stays, with why.
 - **The comment shows them**: for each reason up to three of its screens, before and after. A push that changes the pictures again asks for new reasons, and the older comment is folded away.
 - **Nothing is held up by it.** While a change is unexplained, the gate's line says `pictures=unexplained:desktop,ios`, and it passes all the same: most changes are meant, and the pictures are there so that somebody looks.

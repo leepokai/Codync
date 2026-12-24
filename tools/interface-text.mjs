@@ -55,8 +55,8 @@ const CLIENTS = [
   {
     language: 'rust',
     files: ['host/src/tui/**/*.rs'],
-    translators: new Set(['tr', 'translate_with', 'keys', 'keys_in']),
-    lines: new Set(['keys', 'keys_in']),
+    translators: new Set(['tr', 'translate_with', 'keys']),
+    lines: new Set(['keys']),
     speaks: new Set(['reset_line']),
     // Every text of words is a phrase here, whether or not it ends a sentence.
     meant: (words) => / |^[A-Z][a-z]/.test(words.trim()),

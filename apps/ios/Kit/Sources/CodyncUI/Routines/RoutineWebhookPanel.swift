@@ -60,8 +60,6 @@ struct RoutineWebhookPanel: View {
                 Text(text)
                     .font(.footnote.monospaced())
                     .foregroundStyle(Palette.secondary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
                     .textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

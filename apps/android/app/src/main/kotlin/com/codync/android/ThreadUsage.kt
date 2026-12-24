@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,12 +40,9 @@ import com.codync.android.design.*
             task.context?.let { context ->
                 CardSection("Context") {
                     row {
-                        Row(Modifier.fillMaxWidth().testTag("thread-usage-context").semantics(mergeDescendants = true) {},
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(fill(tr("{percent}% full"), "percent" to context.percent.toString()), Modifier.weight(1f),
-                                style = Type.subheadline.medium, color = Palette.text)
-                            Text(context.line(translator()), style = Type.footnote.monospacedDigit, color = Palette.secondary)
-                        }
+                        WordsRow(Modifier.testTag("thread-usage-context").semantics(mergeDescendants = true) {}, words = {
+                            Text(fill(tr("{percent}% full"), "percent" to context.percent.toString()), style = Type.subheadline.medium, color = Palette.text)
+                        }) { Text(context.line(translator()), style = Type.footnote.monospacedDigit, color = Palette.secondary) }
                     }
                 }
             }
@@ -65,8 +60,7 @@ import com.codync.android.design.*
 @Composable private fun PlanWindow(window: UsageWindow) {
     val percent = window.reportedPercent
     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Space.s6)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(window.title), Modifier.weight(1f), style = Type.subheadline.medium, color = Palette.text, maxLines = 1)
+        WordsRow(words = { Text(tr(window.title), style = Type.subheadline.medium, color = Palette.text) }) {
             Text(usedText(percent), style = Type.footnote.monospacedDigit, color = Palette.secondary)
         }
         percent?.let {

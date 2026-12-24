@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
@@ -78,8 +77,7 @@ private enum class Surface { Widget, LiveUpdate, StatusBar }
     close: () -> Unit) {
     var surface by rememberSaveable { mutableStateOf(Surface.Widget) }
     Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding()) {
-        ScreenHeader(leading = { IconButton("Close", "xmark", action = close) },
-            title = { Text(tr("State"), style = Type.body.semibold, color = Palette.text) })
+        ScreenHeader("State", { IconButton("Close", "xmark", action = close) })
         SegmentedChoice(surface, listOf(Surface.Widget to "Widget", Surface.LiveUpdate to "Live update", Surface.StatusBar to "Status bar"),
             { surface = it }, Modifier.padding(horizontal = Space.s16).padding(bottom = Space.s8))
         AnimatedContent(surface, Modifier.weight(1f), transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },

@@ -106,10 +106,11 @@ private struct ChooserRow: View {
         })) {
             HStack(spacing: Space.s8) {
                 Mascot(provider: service.provider)
-                Text(service.name).font(.subheadline).foregroundStyle(Palette.text).lineLimit(1)
-                if hasNoReading {
-                    Text(L10n.tr("No reading yet")).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(1)
+                WrapLayout(spacing: Space.s8, lineSpacing: 0, fill: .greedy) {
+                    Text(service.name).foregroundStyle(Palette.text).lineLimit(1)
+                    if hasNoReading { Text(L10n.tr("No reading yet")).foregroundStyle(Palette.secondary) }
                 }
+                .font(.subheadline)
             }
         }
         .toggleStyle(.codync)
@@ -182,7 +183,7 @@ private struct ProviderLimits: View {
     }
 
     private func quiet(_ text: String) -> some View {
-        Text(text).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(1)
+        Text(text).font(.subheadline).foregroundStyle(Palette.secondary)
     }
 }
 
@@ -193,26 +194,28 @@ private struct WindowLimit: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s6) {
-            HStack(spacing: Space.s8) {
-                Text(L10n.tr(window.title)).foregroundStyle(Palette.text).lineLimit(1).layoutPriority(window.text == nil ? 0 : 1)
+            WordsRow(spacing: Space.s8) {
+                WrapLayout(spacing: Space.s8, lineSpacing: 0, fill: .greedy) {
+                    Text(L10n.tr(window.title)).foregroundStyle(Palette.text)
+                    if window.text == nil, let reset = window.resetsShort() { Text(L10n.resetLine(reset)).foregroundStyle(Palette.secondary) }
+                }
+            } beside: {
                 if let note = window.text {
-                    Text(note).foregroundStyle(Palette.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
+                    Text(note).foregroundStyle(Palette.secondary)
                 } else {
-                    Text(window.resetsShort().map(L10n.resetLine) ?? "")
-                        .foregroundStyle(Palette.secondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     Text("\(Int(window.percent.rounded()))%")
                         .fontWeight(.medium)
                         .monospacedDigit()
                         .foregroundStyle(Palette.text)
-                        .layoutPriority(1)
                         .accessibilityLabel(window.usedText)
                 }
             }
             .font(.subheadline)
+            // One stop for VoiceOver, which the bar has nothing to add to: "Session, resets 2h 24m, 38% used".
+            .accessibilityElement(children: .combine)
             if window.text == nil {
                 UsageTicks(percent: window.percent, tint: tint, height: 5)
+                    .accessibilityHidden(true)
             }
         }
     }

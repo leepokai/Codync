@@ -65,7 +65,7 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
   ]
   return (
     <div className="workflow-hud">
-      <HStack gap={8}>
+      <HStack gap={8} className="workflow-hud-line">
         {title ? <IconButton title="Undo" icon="arrow.uturn.backward" disabled={!canUndo} onClick={onUndo} /> : null}
         {title ? <IconButton title="Redo" icon="arrow.uturn.forward" disabled={!canRedo} onClick={onRedo} /> : null}
         {title ? (
@@ -116,7 +116,7 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
         {title && !previewLabel ? (
           <WorkflowTip label={live ? 'Stop' : 'Run workflow'} below>
             <Button className="workflow-run-now" label={live ? 'Stop' : 'Run workflow'} onClick={live ? onStop : onRun}>
-              {live ? tr('Stop') : <><Icon name="play.fill" size={12} /><span className="workflow-hud-label">{tr('Run workflow')}</span></>}
+              <Icon name={live ? 'stop.fill' : 'play.fill'} size={12} /><span className="workflow-hud-label">{tr(live ? 'Stop' : 'Run workflow')}</span>
             </Button>
           </WorkflowTip>
         ) : null}

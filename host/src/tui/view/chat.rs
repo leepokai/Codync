@@ -9,8 +9,9 @@ use super::super::app::{App, Bot, Click, Editor, Entry, Mark, SlashAction, Statu
 use super::super::l10n::{self, tr};
 use super::super::md::{truncate, width as w};
 use super::avatar::avatar;
-use super::buffer::{fill, hline, keys_in, put, put_line, restyle, rput, u};
+use super::buffer::{fill, hline, put, put_line, put_text, restyle, rput, text_lines, u};
 use super::conversation::{held_word, title};
+use super::foot::key_lines;
 use super::queue::queue_band;
 use super::set_cursor;
 use super::style::{rgb, spin, theme};
@@ -27,7 +28,8 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
             _ if app.bots.is_empty() => l10n::keys("n create your first bot").into(),
             _ => tr("Choose a bot"),
         };
-        put(buf, r.x + 2, r.y + 1, r.width.saturating_sub(2), &msg, t.dim);
+        let at = Rect::new(r.x + 2, r.y + 1, r.width.saturating_sub(3), r.height.saturating_sub(1));
+        put_text(buf, at, &msg, t.dim);
         return;
     };
     // Header.
@@ -43,25 +45,28 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         Mark::Error => (format!("× {}", tr("Error")), t.red),
         _ => (String::new(), t.dim),
     };
-    let mut sx = rput(buf, r.right() - 1, r.y, &status, ss.add_modifier(Modifier::BOLD));
+    let mut sx = rput(buf, x + 4, r.right() - 1, r.y, &status, ss.add_modifier(Modifier::BOLD));
     // What a conversation is held to; no other chat has a level.
     let held = b.level.as_deref().and_then(held_word);
     // It is named by its two sides already: only that level follows, so they get the rest.
     let held_label = held.map(|level| format!(" {} ", tr(level)));
     let held_width = held_label.as_deref().map_or(0, |label| u(w(label)) + 2);
-    let name_room = if b.conversation { sx.saturating_sub(x + 5 + held_width) } else { r.width / 3 };
+    let name_room = if b.conversation {
+        sx.saturating_sub(x + 5 + held_width)
+    } else {
+        (r.width / 3).min(sx.saturating_sub(x + 4))
+    };
     x = put(buf, x + 3, r.y, name_room, &title(app, &b, usize::from(name_room)), t.bold) + 2;
     // A server's name gets what the bot's leaves of the header (a conversation, which takes all of it, has no servers).
     sx = super::dev_servers::in_header(buf, r, x, sx, app, &b);
     let room = sx.saturating_sub(x + 2);
     if b.conversation {
-        if let Some(label) = held_label {
+        if let Some(label) = held_label.filter(|label| w(label) <= usize::from(room)) {
             put(buf, x, r.y, room, &label, t.chip());
         }
     } else if b.group {
         let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
-        let who = format!("{} · {}", tr("Group chat"), names.join(", "));
-        put(buf, x, r.y, room, &truncate(&who, usize::from(room)), t.secondary);
+        put(buf, x, r.y, room, &format!("{} · {}", tr("Group chat"), names.join(", ")), t.secondary);
     } else if !narrow {
         let (agent_id, profile) = b
             .agent_step
@@ -79,7 +84,7 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         let cwd = truncate(&b.folder(&app.home), usize::from(room).saturating_sub(w(&agent) + w(&mode) + w(&fast) + 6));
         put(buf, x, r.y, room, &format!("{agent} · {cwd} · {mode}{fast}"), t.secondary);
     } else if let Some(title) = super::fallbacks::chat_step_title(app, &b) {
-        put(buf, x, r.y, room, &truncate(&title, usize::from(room)), t.secondary);
+        put(buf, x, r.y, room, &title, t.secondary);
     }
     let mut top = r.y + 1;
     if !narrow {
@@ -99,7 +104,8 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let draft = app.draft();
     let inner = usize::from(r.width.saturating_sub(4)).max(1);
     let (clines, cursor) = composer_lines(&draft, inner);
-    let ch = u(clines.len().clamp(1, 8));
+    let prompt = if draft.text.is_empty() { prompt(app, &b, u(inner)) } else { vec![] };
+    let ch = u(clines.len().max(prompt.len()).clamp(1, 8));
     // The message it replies to, then attached files: a row each above the text.
     let quote = app.replying_to().map(Entry::quoted);
     let qh = u16::from(quote.is_some());
@@ -112,35 +118,26 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     // Held below Allow, what the user types in a conversation is held too; the bot's own chat never is.
     if let Some(level) = held {
         let held = l10n::fill(&tr("You type at {level} here too"), &[("level", &tr(level))]);
-        put(
-            buf,
-            r.x + 2,
-            box_top,
-            r.width.saturating_sub(4),
-            &format!(" {held} · {} ", l10n::keys("p private chat")),
-            t.dim,
-        );
+        let room = r.width.saturating_sub(4);
+        // The key to the private chat where it fits beside that.
+        let whole = format!(" {held} · {} ", l10n::keys("p private chat"));
+        let shown = if w(&whole) <= usize::from(room) { whole } else { format!(" {held} ") };
+        put(buf, r.x + 2, box_top, room, &shown, t.dim);
     }
     hline(buf, r.x, box_top + qh + fh + ch + 1, r.width, rule);
     if let Some(quote) = quote {
         let quote = super::roster::plain(&quote);
         let hint = if typing { String::new() } else { l10n::keys("esc cancel") };
-        let room = r.width.saturating_sub(u(w(&hint)) + 6);
-        put(
-            buf,
-            r.x + 3,
-            box_top + 1,
-            room,
-            &format!("↳ “{}”", truncate(&quote, usize::from(room).saturating_sub(3))),
-            t.secondary,
-        );
-        rput(buf, r.right() - 1, box_top + 1, &hint, t.dim);
+        let end = rput(buf, r.x + 3, r.right() - 1, box_top + 1, &hint, t.dim).saturating_sub(2);
+        let room = end.saturating_sub(r.x + 3);
+        let quote = truncate(&quote, usize::from(room).saturating_sub(4));
+        put(buf, r.x + 3, box_top + 1, room, &format!("↳ “{quote}”"), t.secondary);
     }
     if fh > 0 {
         let hint = if draft.text.is_empty() { l10n::keys("⌫ remove") } else { String::new() };
         let row = box_top + qh + 1;
-        put(buf, r.x + 3, row, r.width.saturating_sub(u(w(&hint)) + 6), &file_names(files, uploaded), t.secondary);
-        rput(buf, r.right() - 1, row, &hint, t.dim);
+        let end = rput(buf, r.x + 3, r.right() - 1, row, &hint, t.dim).saturating_sub(2);
+        put(buf, r.x + 3, row, end.saturating_sub(r.x + 3), &file_names(files, uploaded), t.secondary);
     }
     let comp_top = box_top + qh + fh;
     put(buf, r.x + 1, comp_top + 1, 1, "›", if typing { t.bold } else { t.dim });
@@ -150,30 +147,10 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     // Where the first composer line's text ends, so the chip on its right never covers it.
     let mut used = clines.get(first).map_or(0, |l| w(l));
     if draft.text.is_empty() {
-        let room = usize::from(r.width.saturating_sub(5));
-        // The apps' wording.
-        let placeholder = if let Some(pick) = &app.pick {
-            let picked = app.lane(&b.id).into_iter().find(|e| &e.id == pick);
-            let own = if picked.as_ref().is_some_and(|e| e.pending()) {
-                "its keys answer it"
-            } else if picked.as_ref().is_some_and(|e| e.artifact().is_some()) {
-                "j/k select · o open in browser · f save as HTML · ↵ reply · 1–6 react · c copy"
-            } else {
-                "j/k select · ↵ reply · 1–6 react · f download · c copy"
-            };
-            let quoted = picked.is_some_and(|e| e.quotes().is_some()).then_some("q show the quoted message");
-            let line = quoted.into_iter().chain([own, "esc back"]).collect::<Vec<_>>().join(" · ");
-            keys_in(&line, room)
-        } else if app.reply.is_some() {
-            tr("Reply…").into_owned()
-        } else if b.group {
-            tr("Ask everyone · @ to ask one bot").into_owned()
-        } else {
-            l10n::fill(&tr("Message {name}…"), &[("name", &b.name)])
-        };
-        let placeholder = truncate(&placeholder, room);
-        put(buf, r.x + 3, comp_top + 1, r.width.saturating_sub(4), &placeholder, t.dim);
-        used = w(&placeholder);
+        for (y, line) in (comp_top + 1..).zip(prompt.iter().take(usize::from(ch))) {
+            put(buf, r.x + 3, y, u(inner), line, t.dim);
+        }
+        used = prompt.first().map_or(0, |line| w(line));
     } else {
         // The commands the draft names stand out (the apps' capsules). Its lines hold its characters in order, new
         // lines left out, so each one's place in the draft gives its style.
@@ -199,7 +176,7 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     // Only a turn in this chat holds a message back; in a group a new one ends the round instead.
     let chip = chip(app, &b, typing, draft.text.is_empty());
     if (draft.text.is_empty() || !typing) && used + w(&chip) + 6 <= usize::from(r.width) {
-        rput(buf, r.right() - 1, comp_top + 1, &chip, t.dim);
+        rput(buf, r.x + 3 + u(used) + 2, r.right() - 1, comp_top + 1, &chip, t.dim);
     }
     if typing {
         let cy = comp_top + 1 + u(cursor.1.saturating_sub(first));
@@ -212,11 +189,11 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     // Transcript.
     let body = Rect::new(r.x, top + 1, r.width, strip_top.saturating_sub(top + 1));
     app.chat_height = usize::from(body.height);
-    let mut built = build_chat(app, &b, usize::from(body.width.saturating_sub(1)));
-    let h = usize::from(body.height);
+    let (width, h) = (usize::from(body.width.saturating_sub(1)), usize::from(body.height));
+    let mut built = build_chat(app, &b, width);
     // Only where the reader can scroll: they load at once in a shorter chat, which would move as the line left.
     if built.lines.len() > h && !app.history_complete(&b.id) {
-        built.say_older_load();
+        built.say_older_load(width);
     }
     let total = built.lines.len();
     let max = total.saturating_sub(h);
@@ -272,13 +249,45 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         }
     }
     if app.chat_scroll > 0 {
-        let s = format!(" ↓ {} ", l10n::fill(&tr("{count} more lines"), &[("count", &app.chat_scroll.to_string())]));
-        rput(buf, r.right() - 1, strip_top.saturating_sub(1), &s, t.btn);
+        // It floats over the end of the last line in sight.
+        let count = app.chat_scroll.to_string();
+        let more = format!(" ↓ {} ", l10n::fill(&tr("{count} more lines"), &[("count", &count)]));
+        let width = u(w(&more)).min(r.width - 1);
+        let chip = Rect::new(r.right() - 1 - width, strip_top.saturating_sub(1), width, 1);
+        fill(buf, chip, t.btn);
+        put(buf, chip.x, chip.y, chip.width, &more, t.btn);
     }
     if typing {
-        command_menu(buf, body, app);
+        // The keys are on it: in a low window it covers what waits over the composer.
+        let room = if body.height < MENU { Rect { height: box_top.saturating_sub(body.y), ..body } } else { body };
+        command_menu(buf, room, app);
     }
     find_bar(buf, body, app);
+}
+
+/// What an empty composer says, in the apps' words, or the picked message's keys, over lines of `width` cells.
+fn prompt(app: &App, b: &Bot, width: u16) -> Vec<String> {
+    let Some(pick) = &app.pick else {
+        let asks = if app.reply.is_some() {
+            tr("Reply…").into_owned()
+        } else if b.group {
+            tr("Ask everyone · @ to ask one bot").into_owned()
+        } else {
+            l10n::fill(&tr("Message {name}…"), &[("name", &b.name)])
+        };
+        return vec![truncate(&asks, usize::from(width))];
+    };
+    let picked = app.lane(&b.id).into_iter().find(|e| &e.id == pick);
+    let own = if picked.as_ref().is_some_and(|e| e.pending()) {
+        "its keys answer it"
+    } else if picked.as_ref().is_some_and(|e| e.artifact().is_some()) {
+        "j/k select · o open in browser · f save as HTML · ↵ reply · 1–6 react · c copy"
+    } else {
+        "j/k select · ↵ reply · 1–6 react · f download · c copy"
+    };
+    let quoted = picked.is_some_and(|e| e.quotes().is_some()).then_some("q show the quoted message");
+    let line = [Some(own), quoted, Some("esc back")].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    key_lines(&l10n::keys(&line), width)
 }
 
 /// The keys on the composer's right: what a message does while a turn runs, else what the chat's keys do; `b` only
@@ -334,20 +343,30 @@ fn find_hits(app: &mut App, built: &Built) -> Vec<(usize, usize, usize)> {
     hits
 }
 
+/// The find bar's keys, and the fewest cells its text gets before they go under it, on as many lines as they take.
+const FIND_KEYS: &str = "↵/↓ next · ↑ previous · esc close";
+const FIND_TEXT: usize = 16;
+
 /// The find bar over the top of the chat: the text, where the shown match stands, the keys.
 fn find_bar(buf: &mut Buffer, body: Rect, app: &App) {
     let Some(f) = app.find.as_ref() else { return };
     let t = theme();
-    let row = Rect::new(body.x, body.y, body.width, 1);
-    fill(buf, row, t.panel);
     let count = match (f.query.text.trim().is_empty(), f.matches) {
         (true, _) => String::new(),
         (false, 0) => tr("No results").into_owned(),
         (false, n) => format!("{}/{n}", f.active + 1),
     };
-    let hint = format!("{count}  {}", l10n::keys("↵/↓ next · ↑ previous · esc close"));
-    let rx = rput(buf, row.right() - 1, row.y, &hint, t.dim.patch(t.panel));
+    let keys = l10n::keys(FIND_KEYS);
+    let beside = 2 + FIND_TEXT + 2 + w(&count) + 2 + w(&keys) <= usize::from(body.width);
+    let under = if beside { vec![] } else { key_lines(&keys, body.width.saturating_sub(2)) };
+    let row = Rect { height: (1 + u(under.len())).min(body.height), ..body };
+    fill(buf, row, t.panel);
     let x = row.x + 1;
+    let hint = if beside { format!("{count}  {keys}") } else { count };
+    let rx = rput(buf, x + 4, row.right() - 1, row.y, &hint, t.dim.patch(t.panel));
+    for (y, line) in (row.y + 1..row.bottom()).zip(&under) {
+        put(buf, x, y, row.width - 2, line, t.dim.patch(t.panel));
+    }
     let room = rx.saturating_sub(x + 2);
     let text = &f.query.text;
     if text.is_empty() {
@@ -365,38 +384,54 @@ fn find_bar(buf: &mut Buffer, body: Rect, app: &App) {
     }
 }
 
-/// The `/` list over the bottom of the transcript: the commands matching what's typed, the
-/// highlighted one kept in view.
+/// The commands the `/` list shows at once.
+const MENU: u16 = 5;
+
+/// The `/` list at the bottom of `body`: the commands matching what's typed, the highlighted one kept in view, with
+/// all of what it does: beside its name, or under it where that has no room.
 fn command_menu(buf: &mut Buffer, body: Rect, app: &App) {
     let t = theme();
     let commands = app.slash_commands();
     let sel = app.slash_selected(commands.len());
-    let n = u(commands.len().min(5)).min(body.height);
+    let Some(picked) = commands.get(sel) else { return };
+    let hint = l10n::keys(match picked.action {
+        _ if app.unavailable(picked) => "↵ why",
+        SlashAction::Skill | SlashAction::Agent { .. } => "tab fill in",
+        _ => "↵ run",
+    });
+    let (x, right) = (body.x + 3, body.right() - 1);
+    let about = picked.about();
+    let beside = 1 + w(&picked.name) + 2 + w(&about) + 2 + w(&hint) <= usize::from(right - x);
+    // A skill can say more of itself than the chat has room for; the picked command itself always shows.
+    let rows = usize::from(body.height.saturating_sub(1)).min(4);
+    let under = if beside || rows == 0 { vec![] } else { text_lines(&about, right - x, rows) };
+    let n = u(commands.len()).min(MENU).min(body.height - u(under.len()));
     let start = sel.saturating_sub(usize::from(n).saturating_sub(1));
-    for (row, (i, c)) in commands.iter().enumerate().skip(start).take(usize::from(n)).enumerate() {
-        let y = body.bottom() - n + u(row);
-        let bg = if i == sel { t.sel } else { t.panel };
-        fill(buf, Rect::new(body.x, y, body.width, 1), bg);
+    let mut y = body.bottom() - n - u(under.len());
+    for (i, c) in commands.iter().enumerate().skip(start).take(usize::from(n)) {
+        let on = i == sel;
+        let bg = if on { t.sel } else { t.panel };
+        let rows = if on { 1 + u(under.len()) } else { 1 };
+        fill(buf, Rect::new(body.x, y, body.width, rows), bg);
         // One listed but unavailable here (Plan without plan mode) is dimmed; picking it says why.
-        let unavailable = app.unavailable(c);
-        let name = if unavailable {
-            t.dim
-        } else if i == sel {
-            t.bold
-        } else {
-            t.text
+        let (name, about) = match (app.unavailable(c), on) {
+            (true, _) => (t.dim, t.dim),
+            (false, true) => (t.bold, t.secondary),
+            (false, false) => (t.text, t.secondary),
         };
-        let x = put(buf, body.x + 3, y, 26, &truncate(&format!("/{}", c.name), 26), name.patch(bg)) + 2;
-        let hint = l10n::keys(match (i == sel, c.action) {
-            (false, _) => "",
-            (true, _) if unavailable => "↵ why",
-            (true, SlashAction::Skill | SlashAction::Agent { .. }) => "tab fill in",
-            (true, _) => "↵ run",
-        });
-        let rx = rput(buf, body.right() - 1, y, &hint, t.dim.patch(bg));
-        let room = usize::from(rx.saturating_sub(x + 1));
-        let about = if unavailable { t.dim } else { t.secondary };
-        put(buf, x, y, u(room), &truncate(&c.about(), room), about.patch(bg));
+        let end = if on { rput(buf, x + 8, right, y, &hint, t.dim.patch(bg)) - 1 } else { right };
+        // The picked one's whole name comes before what it does.
+        let room = end.saturating_sub(x);
+        let names = if on { room } else { room.min((body.width / 3).max(26)) };
+        let after = put(buf, x, y, names, &format!("/{}", c.name), name.patch(bg)) + 2;
+        if !on || beside {
+            put(buf, after, y, end.saturating_sub(after), &c.about(), about.patch(bg));
+        } else {
+            for (y, line) in (y + 1..).zip(&under) {
+                put(buf, x, y, right - x, line, about.patch(bg));
+            }
+        }
+        y += rows;
     }
 }
 

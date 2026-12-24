@@ -139,8 +139,9 @@ private struct GroupChatRow: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        HStack(spacing: Space.s8) {
+        WordsRow(spacing: Space.s8) {
             Button(action: open) { line }.buttonStyle(.plain)
+        } beside: {
             // The glyph near the card's edge.
             OutsideLimitInfo().padding(.trailing, -Space.s8)
         }
@@ -149,17 +150,17 @@ private struct GroupChatRow: View {
     private var line: some View {
         HStack(spacing: Space.s10) {
             WorkMark(status: reply.status.mark)
-            VStack(alignment: .leading, spacing: Space.s2) {
+            WordsRow(spacing: Space.s10) {
                 HStack(spacing: Space.s6) {
                     Image(systemName: "bubble.left.and.bubble.right").font(.footnote).foregroundStyle(Palette.secondary)
                         .accessibilityLabel(L10n.tr(model.bots[reply.group]?.isConversation == true ? "Conversation" : "Group chat"))
                     Text(model.bots[reply.group]?.name ?? L10n.tr("Group chat")).foregroundStyle(Palette.text).lineLimit(1)
                 }
                 Text(reply.line()).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let started = reply.startedAt {
-                Text(Date(milliseconds: started), style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(Palette.tertiary)
+            } beside: {
+                if let started = reply.startedAt {
+                    Text(Date(milliseconds: started), style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(Palette.tertiary)
+                }
             }
         }
         .contentShape(Rectangle())
@@ -183,8 +184,9 @@ private struct WorkRow: View {
 
     var body: some View {
         let offline = model.isOffline
-        HStack(spacing: Space.s8) {
+        WordsRow(spacing: Space.s8) {
             if let open { Button(action: open) { line }.buttonStyle(.plain) } else { line }
+        } beside: {
             // The glyph near the card's edge, unless an action is there.
             if outside { OutsideLimitInfo().padding(.trailing, actions.isEmpty ? -Space.s8 : 0) }
             if let primary = actions.first { button(primary).disabled(offline) }
@@ -203,7 +205,7 @@ private struct WorkRow: View {
             } else {
                 WorkMark(status: task.status)
             }
-            VStack(alignment: .leading, spacing: Space.s2) {
+            WordsRow(spacing: Space.s10) {
                 HStack(spacing: Space.s6) {
                     source
                     Text(task.title).foregroundStyle(Palette.text).lineLimit(1)
@@ -213,11 +215,11 @@ private struct WorkRow: View {
                     .foregroundStyle(task.status == .failed || task.status == .stopped ? Palette.danger : Palette.secondary)
                     .lineLimit(2)
                 if let place = task.whereLine(home: model.hello?.home ?? "") { WhereLabel(place: place) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            WorkElapsed(task: task)
-            if open != nil, task.status.hasEnded {
-                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Palette.tertiary)
+            } beside: {
+                WorkElapsed(task: task)
+                if open != nil, task.status.hasEnded {
+                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Palette.tertiary)
+                }
             }
         }
         .contentShape(Rectangle())

@@ -1,6 +1,7 @@
 package com.codync.android.screenshots
 
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.platform.isDebugInspectorInfoEnabled
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import com.codync.android.AccountContext
@@ -28,7 +29,11 @@ abstract class Screens {
     @get:Rule val test = TestName()
     private lateinit var app: StoryApp
 
-    @Before fun open() { app = StoryApp(compose) }
+    @Before fun open() {
+        // Compose then says what its modifiers were given: the fill of a box, the size of an icon.
+        isDebugInspectorInfoEnabled = MEASURES
+        app = StoryApp(compose)
+    }
     @After fun close() = app.close()
 
     /**
@@ -40,7 +45,7 @@ abstract class Screens {
         app.computers.forEach { it.twist() }
         app.start(width, height, paired, account)
         app.open()
-        app.picture(test.methodName, menu)
+        if (MEASURES) app.measure(test.methodName, menu) else app.picture(test.methodName, menu)
     }
 
     internal fun StoryApp.chat(bot: String) {
@@ -61,4 +66,9 @@ abstract class Screens {
     }
 
     private object Still : MotionDurationScale { override val scaleFactor = 0f }
+
+    private companion object {
+        /** Whether the texts are measured (TextFit.kt) in place of the pictures: -PtextFit. */
+        val MEASURES = !System.getProperty("codync.textFit").isNullOrEmpty()
+    }
 }

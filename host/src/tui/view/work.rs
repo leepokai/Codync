@@ -5,13 +5,13 @@ use crate::hub::Dot;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::text::Span;
 
 use super::super::app::{App, Background, Bot, GroupChat, Origin, Source, WorkStatus, WorkTask, word};
 use super::super::l10n::{fill, keys, tr};
 use super::super::manage::{CutIn, DetailRow, giving_way};
-use super::super::md::{self, truncate, width as w};
-use super::buffer::{centered, frame_box, put, put_keys, put_line, restyle, rput, u};
+use super::super::md::{truncate, width as w};
+use super::buffer::{centered, frame_box, put, put_text, restyle, rput, text_lines, u, window};
+use super::foot::{keys_foot, keys_height};
 use super::roster::{DOT, dot_style};
 use super::style::{spin, theme};
 use super::time::{elapsed, span};
@@ -23,7 +23,7 @@ pub(super) fn work_band(buf: &mut Buffer, r: Rect, bot: &Bot, bottom: u16, typin
     let Some(background) = Background::of(&bot.work).filter(|_| !bot.group) else { return bottom };
     let t = theme();
     let y = bottom.saturating_sub(1);
-    let hint_x = rput(buf, r.right() - 1, y, &band_keys(typing, background.stops.is_some()), t.dim);
+    let hint_x = rput(buf, r.x + 3, r.right() - 1, y, &band_keys(typing, background.stops.is_some()), t.dim);
     let (glyph, style) = mark(background.needs_you);
     put(buf, r.x + 1, y, 1, glyph, style);
     let room = hint_x.saturating_sub(r.x + 5);
@@ -50,11 +50,14 @@ fn band_keys(typing: bool, stops: bool) -> String {
     keys(&line.into_iter().flatten().collect::<Vec<_>>().join(" · "))
 }
 
-/// `Work · <what> · <time>` in `room` cells: the middle part gives way.
+/// `Work · <what> · <time>` in `room` cells: the middle part gives way, and where nothing would be left of it the word
+/// before it goes.
 fn band_text(what: &str, time: &str, room: usize) -> String {
     let head = format!("{} · ", tr("Work"));
     let tail = if time.is_empty() { String::new() } else { format!(" · {time}") };
-    format!("{head}{}{tail}", truncate(what, room.saturating_sub(w(&head) + w(&tail))))
+    let room = room.saturating_sub(w(&tail));
+    let head = if room < w(&head) + w(what).min(12) { "" } else { head.as_str() };
+    format!("{head}{}{tail}", truncate(what, room.saturating_sub(w(head))))
 }
 
 /// How long a task has run, or ran; empty for one that never began.
@@ -136,7 +139,7 @@ pub(in crate::tui) fn reply_row(
     let (glyph, glyph_style) = if needs_you { ("◆", t.amber) } else { (spin(app), t.secondary) };
     let x = put(buf, inner.x, y, 3, glyph, glyph_style.patch(base)) + 1;
     let edge = outside_mark(buf, inner, y, base);
-    let end = rput(buf, edge, y, &elapsed(reply.started_at), t.dim.patch(base)).saturating_sub(1);
+    let end = rput(buf, x, edge, y, &elapsed(reply.started_at), t.dim.patch(base)).saturating_sub(1);
     // One not in this terminal's roster (yet) reads as a group chat, as on the apps.
     let name = app.bots.get(&reply.group).map_or_else(|| tr("Group chat").into_owned(), |g| g.name.clone());
     let title = if selected { t.bold } else { t.text };
@@ -154,7 +157,7 @@ pub(in crate::tui) fn reply_row(
 /// At the end of a row outside the thread limit: a faint ⓘ (picking the row says what it means). Returns where the
 /// rest of the row's right side ends.
 fn outside_mark(buf: &mut Buffer, inner: Rect, y: u16, base: Style) -> u16 {
-    rput(buf, inner.right(), y, "ⓘ", theme().dim.patch(base)).saturating_sub(1)
+    rput(buf, inner.x, inner.right(), y, "ⓘ", theme().dim.patch(base)).saturating_sub(1)
 }
 
 /// A task's row on the Details page, on `base` (its background): its mark or place in line, its title, what it
@@ -179,16 +182,16 @@ pub(in crate::tui) fn work_row(
         x = put(buf, x, y, 14, source, t.dim.patch(base)) + 1;
     }
     let edge = if row.outside() { outside_mark(buf, inner, y, base) } else { inner.right() };
-    let mut right = rput(buf, edge, y, &time(task), t.dim.patch(base));
+    let mut right = rput(buf, x, edge, y, &time(task), t.dim.patch(base));
     // Its pull request's number in its state's color, before the time.
     if let Some(pr) = &task.pr {
         let gap = u16::from(right < edge);
-        right = rput(buf, right - gap, y, &format!("#{}", pr.number), pull_style(pr).patch(base));
+        right = rput(buf, x, right - gap, y, &format!("#{}", pr.number), pull_style(pr).patch(base));
     }
     // A plan's latest saved version, before the time.
     if let Some(doc) = &task.plan_doc {
         let gap = u16::from(right < edge);
-        right = rput(buf, right - gap, y, &format!("v{}", doc.version), t.secondary.patch(base));
+        right = rput(buf, x, right - gap, y, &format!("v{}", doc.version), t.secondary.patch(base));
     }
     let end = right.saturating_sub(1);
     let title = if selected { t.bold } else { t.text };
@@ -217,34 +220,31 @@ pub(super) fn cut_in(buf: &mut Buffer, area: Rect, app: &App, c: &CutIn) {
     let t = theme();
     let work = app.box_of(&c.bot).work;
     let threads = giving_way(work);
-    let r = centered(area, 76, u(threads.len()) + 8);
-    let cutting = work.iter().find(|i| i.id == c.task).map_or("", |i| i.title.as_str());
-    let title = fill(&tr("Let \"{title}\" cut in"), &[("title", &truncate(cutting, 40))]);
-    let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
-    if inner.height < 5 {
-        return;
-    }
     let why =
         tr("Every thread is busy. Pick the task that gives way: its thread closes and the task starts again later.");
-    let why =
-        md::wrap(&[Span::styled(why.into_owned(), t.secondary.patch(t.panel))], usize::from(inner.width), &[], &[]);
-    let mut y = inner.y;
-    for l in why.iter().take(2) {
-        put_line(buf, inner.x, y, inner.width, l);
-        y += 1;
-    }
-    y += 1;
+    let keys = "↵ cut in · esc cancel";
+    let width = centered(area, 76, 0).width.saturating_sub(4);
+    let height = u(text_lines(&why, width, usize::MAX).len() + 1 + threads.len()) + keys_height(width, None, keys);
+    let r = centered(area, 76, height + 2);
+    let cutting = work.iter().find(|i| i.id == c.task).map_or("", |i| i.title.as_str());
+    let title = tr("Let \"{title}\" cut in");
+    let room = usize::from(width).saturating_sub(w(&title) - w("{title}") + 2);
+    let title = fill(&title, &[("title", &truncate(cutting, room))]);
+    let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
+    let body = keys_foot(buf, inner, None, keys);
+    // Its first thread shows in the shortest window.
+    let above = Rect { height: body.height.saturating_sub(2), ..body };
+    let first = put_text(buf, above, &why, t.secondary.patch(t.panel)) + 1;
     let cursor = c.cursor.min(threads.len().saturating_sub(1));
-    for (i, task) in threads.into_iter().enumerate().take(usize::from(inner.bottom().saturating_sub(y + 2))) {
+    let rows = usize::from(body.bottom().saturating_sub(first));
+    for (y, (i, task)) in (first..).zip(threads.into_iter().enumerate().skip(window(cursor, rows)).take(rows)) {
         let selected = i == cursor;
         if selected {
             restyle(buf, Rect::new(inner.x - 1, y, inner.width + 2, 1), t.sel);
         }
         let base = if selected { t.sel } else { t.panel };
         work_row(buf, inner, y, (selected, base), app, &DetailRow::Thread(task));
-        y += 1;
     }
-    put_keys(buf, inner.x + 1, inner.bottom() - 1, inner.width - 1, "↵ cut in · esc cancel", t.dim.patch(t.panel));
 }
 
 #[cfg(test)]
@@ -263,6 +263,7 @@ mod tests {
         assert_eq!(band_text("Reading files", "1m05s", 60), "Work · Reading files · 1m05s");
         assert_eq!(band_text("Needs you · 2 working", "", 60), "Work · Needs you · 2 working");
         assert_eq!(band_text("Reading the whole repository", "12s", 36), "Work · Reading the whole repo… · 12s");
+        assert_eq!(band_text("Reading the whole repository", "12s", 20), "Reading the w… · 12s", "a narrow window");
         assert_eq!(band_keys(false, true), "B open · X stop");
         assert_eq!(band_keys(false, false), "B open", "several tasks, or none a thread has: the page stops them");
         assert_eq!(band_keys(true, true), "esc · B open · X stop", "typing: the keys wait for esc");

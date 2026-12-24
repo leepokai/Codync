@@ -4,10 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -108,7 +108,7 @@ private fun CardRows.sharedRows(shared: List<McpServer>, revealed: String?, togg
 private fun CardRows.footerRow(load: McpLoad.Loaded, refresh: () -> Unit) {
     row {
         Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s6), itemVerticalAlignment = Alignment.CenterVertically) {
                 if (load.status.checkedAt > 0) {
                     Text(tr("Checked {time}").replace("{time}", relativeDate(load.status.checkedAt)) + " ·", style = Type.caption, color = Palette.tertiary)
                 }
@@ -123,10 +123,11 @@ private fun CardRows.serverRow(server: McpServer, key: String, revealed: String?
     val hasReason = server.reason.isNotBlank()
     row(onClick = if (hasReason) ({ toggle(key) }) else null) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
-                Text(server.name, Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            WordsRow(gap = Space.s10, words = {
+                Text(server.name, style = Type.subheadline.semibold, color = Palette.text, maxLines = 1)
+            }) {
                 val (label, color) = stateText(server.state)
-                Text(tr(label), style = Type.footnote, color = color, maxLines = 1)
+                Text(tr(label), style = Type.footnote, color = color)
             }
             if (server.detail.isNotBlank()) Text(server.detail, style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (hasReason && revealed == key) Text(server.reason, style = Type.caption, color = Palette.secondary)

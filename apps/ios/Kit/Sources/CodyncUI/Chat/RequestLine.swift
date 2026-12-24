@@ -145,7 +145,7 @@ struct RequestLine: View {
                 Group {
                     if let data { ToolMark(data: data, fallback: icon, size: 14) } else { Image(systemName: icon).foregroundStyle(Palette.secondary) }
                 }
-                .font(.caption).frame(width: 16)
+                .font(.caption).fixedTextSize().frame(width: 16)
                 Text(name).font(literal ? .subheadline.monospaced() : .subheadline).foregroundStyle(Palette.text).lineLimit(1)
                 if let source { Text(source).font(.subheadline).foregroundStyle(Palette.tertiary).lineLimit(1) }
                 Spacer(minLength: Space.s8)

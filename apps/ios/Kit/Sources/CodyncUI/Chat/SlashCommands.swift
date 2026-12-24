@@ -24,6 +24,14 @@ struct SlashCommand: Identifiable, Equatable {
     var shownDetail: String { isAgents ? detail : L10n.tr(detail) }
     private var isAgents: Bool { if case .agent = action { true } else { false } }
 
+    /// One of Codync's own commands, whose words are the app's.
+    var isOwn: Bool {
+        switch action {
+        case .side, .newSession, .plan: true
+        case .skill, .agent: false
+        }
+    }
+
     /// A skill (Codync's, or the agent's own) is listed mid-text and a capsule there too; other commands only leading
     /// the message.
     var isSkill: Bool {

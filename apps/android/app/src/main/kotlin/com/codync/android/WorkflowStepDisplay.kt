@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -27,7 +26,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Graph
 import com.codync.android.core.WorkflowNode
@@ -37,6 +35,7 @@ import com.codync.android.design.Palette
 import com.codync.android.design.Radius
 import com.codync.android.design.Space
 import com.codync.android.design.Symbol
+import com.codync.android.design.Text
 import com.codync.android.design.Type
 import com.codync.android.design.medium
 import com.codync.android.design.plainButton
@@ -90,7 +89,7 @@ internal object StepDisplay {
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(title), style = Type.body.medium, color = Palette.text)
-            Text(tr(detail), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(tr(detail), style = Type.footnote, color = Palette.secondary)
         }
         if (lines == selected) Symbol("checkmark.circle.fill", size = 18.dp, tint = Palette.text)
     }
@@ -100,15 +99,10 @@ internal object StepDisplay {
     if (parents.isEmpty() && names.isEmpty()) return
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         for (name in names) {
-            Text(tr("From {name}").replace("{name}", tr(name)), style = Type.footnote, color = Palette.tertiary, maxLines = 1)
+            Text(tr("From {name}").replace("{name}", tr(name)), style = Type.footnote, color = Palette.tertiary)
         }
         for (parent in parents) {
-            Text(
-                tr("From step {number}").replace("{number}", parent.toString()),
-                style = Type.footnote,
-                color = Palette.tertiary,
-                maxLines = 1,
-            )
+            Text(tr("From step {number}").replace("{number}", parent.toString()), style = Type.footnote, color = Palette.tertiary)
         }
     }
 }

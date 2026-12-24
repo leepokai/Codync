@@ -40,6 +40,7 @@ public extension Font {
 }
 
 public extension View {
-    /// Text in a room that doesn't grow (a widget, a Live Activity, the bar over a chat): every style at its default size.
+    /// Text or a symbol in a room that doesn't grow (a widget, a Live Activity, the bar over a chat, an icon's slot):
+    /// every style at its default size.
     func fixedTextSize() -> some View { dynamicTypeSize(.large) }
 }

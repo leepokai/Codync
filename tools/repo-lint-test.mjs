@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { designValues, fixed, PHONES, phoneTokens } from './phone-design-values.mjs'
+import { textFit } from './phone-text-fit.mjs'
 import { CATALOG } from './phrases.mjs'
 import { lint } from './repo-lint.mjs'
 
@@ -202,26 +203,61 @@ try {
         '/* .padding(7.dp) */', 'Text(".padding(7.dp)")', 'Modifier.offset(y = (-3).dp)'],
     },
   }
-  for (const [language, { view, wrong, right }] of Object.entries(phones)) {
-    const values = () => lint(repo).find(([{ name }]) => name === 'design-values')?.[1] ?? []
-    for (const [line, says] of wrong) {
+  // And nothing there keeps a text from wrapping or ending in "…"; the message names what to write.
+  const texts = {
+    swift: {
+      view: phones.swift.view,
+      wrong: [
+        ['Text(name).fixedSize()', 'put what stands after words in `WordsRow`'],
+        ['Text(name).fixedSize(horizontal: true, vertical: false)', '`.layoutPriority(1)`'],
+        ['Image(systemName: "link").frame(width: 18)', '`.fixedTextSize()` before the `.frame`'],
+        ['Image(systemName: on ? "a" : "b").font(.body.weight(.medium)).foregroundStyle(ink).frame(width: 44, height: 44)', '`.fixedTextSize()` before the `.frame`'],
+        ['Image(systemName: "link")\n  // its slot\n  .frame(width: 18)', '`.fixedTextSize()` before the `.frame`'],
+      ],
+      right: ['Text(name).lineLimit(1)', 'Text(note).fixedSize(horizontal: false, vertical: true)', '// Text(name).fixedSize()', 'Text(".fixedSize()")',
+        'Image(systemName: "link").font(.body)', 'Image(systemName: "link").font(.body).fixedTextSize().frame(width: 18)', 'Image(systemName: "link").font(.system(size: 9)).frame(width: 18)',
+        'Image(systemName: "link").resizable().frame(width: 18)', 'Image(systemName: "link").frame(minWidth: 18)', 'Image(systemName: "link")\nText(name).frame(width: 18)'],
+    },
+    kotlin: {
+      view: phones.kotlin.view,
+      wrong: [
+        ['import androidx.compose.material3.Text', 'import `com.codync.android.design.Text`'],
+        ['import androidx.compose.material3.*', 'import `com.codync.android.design.Text`'],
+        ['import androidx.compose.foundation.text.BasicText', 'import `com.codync.android.design.Text`'],
+        ['androidx.compose.material3.Text(name)', 'import `com.codync.android.design.Text`'],
+        ['Text(name, maxLines = 1, overflow = TextOverflow.Clip)', 'leave `overflow` out'],
+        ['Text(name, softWrap = false)', '`maxLines = 1` ends it in "…"'],
+        ['Text(name, Modifier.wrapContentWidth(Alignment.Start, unbounded = true))', 'let the text wrap'],
+      ],
+      right: ['import com.codync.android.design.Text', 'import androidx.compose.material3.TextField', 'Text(name, maxLines = 1)', '// softWrap = false', 'Text("softWrap = false")',
+        'Modifier.wrapContentHeight(Alignment.Top, unbounded = true)'],
+    },
+  }
+  const tokensOf = (language) => Object.fromEntries(['Space', 'Radius'].map((group) => [group.toLowerCase(), phoneTokens(scale[language][1], PHONES[language], group)]))
+  const rules = [['design-values', phones, (text, language) => designValues(text, language, tokensOf(language))], ['text-fit', texts, textFit]]
+  for (const [rule, cases, read] of rules) {
+    for (const [language, { view, wrong, right }] of Object.entries(cases)) {
+      const said = (text) => read(`${text}\n`, language).map(({ line, message }) => `${line}: ${message}`)
+      for (const [line, says] of wrong) {
+        const found = said(`first\n${line}`)
+        check(found.length === 1 && found[0].startsWith('2: ') && found[0].includes(says), `${line} says "${says}": ${found}`)
+      }
+      check(!said(right.join('\n')).length, `${rule} in ${language}: lets what is right, comments and words pass: ${said(right.join('\n'))}`)
+      // An exception says why, on its line or the line above.
+      const [[line]] = wrong
+      const reason = `${rule.replace(/s$/, '')}-ok:`
+      for (const [excuse, passes] of [[`${line} // ${reason} drawn`, true], [`// ${reason} drawn\n${line}`, true], [`${line} // ${reason}`, false]]) {
+        check(!said(excuse).length === passes, `${excuse} ${passes ? 'passes' : 'fails'}: ${said(excuse)}`)
+      }
+      // The repository's lint runs it on the phone's sources.
       write(view, `first\n${line}\n`)
-      check(values().length === 1 && values()[0].startsWith(`${view}:2: `) && values()[0].includes(says), `${line} says "${says}": ${values()}`)
+      const found = lint(repo).find(([{ name }]) => name === rule)?.[1] ?? []
+      check(found.length === 1 && found[0].startsWith(`${view}:2: `), `${rule} runs on ${language}: ${found}`)
+      rmSync(join(repo, view))
     }
-    write(view, `${right.join('\n')}\n`)
-    check(!values().length, `${language}: lets tokens, sizes, comments and words pass: ${values()}`)
-    // An exception says why, on its line or the line above.
-    for (const [excuse, passes] of [[`${wrong[0][0]} // design-value-ok: drawn`, true], [`// design-value-ok: drawn\n${wrong[0][0]}`, true], [`${wrong[0][0]} // design-value-ok:`, false]]) {
-      write(view, `${excuse}\n`)
-      check(!values().length === passes, `${excuse} ${passes ? 'passes' : 'fails'}: ${values()}`)
-    }
-    rmSync(join(repo, view))
   }
   // `--fix` writes a number that a token holds as that token, and imports it.
-  const fix = (language, text, file) => {
-    const tokens = Object.fromEntries(['Space', 'Radius'].map((group) => [group.toLowerCase(), phoneTokens(scale[language][1], PHONES[language], group)]))
-    return fixed(text, language, designValues(text, language, tokens), file)
-  }
+  const fix = (language, text, file) => fixed(text, language, designValues(text, language, tokensOf(language)), file)
   check(fix('swift', 'view.padding(.top, min(items.count, 2) > 1 ? 8 : 0)', phones.swift.view).includes('min(items.count, 2) > 1 ? Space.s8 : 0'), 'fixes lengths only in a conditional')
   check(fix('swift', 'import SwiftUI\nview.padding(8).padding(9)\n', phones.swift.view) === 'import CodyncKit\nimport SwiftUI\nview.padding(Space.s8).padding(9)\n', 'fixes and imports in Swift')
   check(fix('kotlin', 'package a\n\nimport androidx.compose.ui.unit.dp\nimport b.C\n\nval x = PaddingValues(8.dp, 2.dp)\n', phones.kotlin.view)

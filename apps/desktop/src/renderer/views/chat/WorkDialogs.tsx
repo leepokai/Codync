@@ -48,7 +48,7 @@ export function CutInDialog({ bot, task, onClose }: { bot: Bot; task: WorkTask |
             }}
           >
             <WorkDot mark={WORK_MARK[giving.status]} />
-            <VStack as="span" gap={2} align="flex-start" grow shrink>
+            <VStack as="span" gap={2} align="flex-start" grow>
               <Text tone="text" truncate>{giving.title}</Text>
               <Text size="caption" tone="secondary" truncate>{taskLine(giving, tr)}</Text>
             </VStack>

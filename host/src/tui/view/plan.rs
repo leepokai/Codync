@@ -8,8 +8,9 @@ use ratatui::text::{Line, Span};
 use super::super::app::App;
 use super::super::l10n::{fill, keys, tr};
 use super::super::manage::{PlanFetched, PlanRead, PlanSheet};
-use super::super::md::{self, truncate};
-use super::buffer::{centered, frame_box, hline, put_keys, put_line, u};
+use super::super::md;
+use super::buffer::{centered, frame_box, put_line, u};
+use super::foot::ruled_foot;
 use super::style::theme;
 use super::time::when;
 
@@ -36,29 +37,20 @@ pub(super) fn plan(buf: &mut Buffer, area: Rect, app: &App, p: &PlanSheet) {
     let t = theme();
     let r = centered(area, 96, area.height.saturating_sub(4));
     let thread = app.task_of(&p.bot, &p.task).map_or_else(String::new, |task| task.title.clone());
-    let title = if thread.is_empty() {
-        tr("Plan").into_owned()
-    } else {
-        format!("{} · {}", tr("Plan"), truncate(&thread, 60))
-    };
+    let title = if thread.is_empty() { tr("Plan").into_owned() } else { format!("{} · {thread}", tr("Plan")) };
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
-    if inner.height < 6 {
-        return;
-    }
     let read = match &p.fetched {
         PlanFetched::Loaded(read) => Some(read),
         _ => None,
     };
-    hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    put_keys(buf, inner.x + 1, inner.bottom() - 1, inner.width - 1, &plan_keys(read), t.dim.patch(t.panel));
-
-    let body = Rect::new(inner.x, inner.y, inner.width, inner.height - 2);
+    let body = ruled_foot(buf, inner, None, &plan_keys(read));
     let width = usize::from(body.width);
     let lines: Vec<Line<'static>> = match &p.fetched {
         PlanFetched::Loading => vec![Line::from(Span::styled(format!(" {}", tr("Loading…")), t.dim))],
         PlanFetched::NoPlan => vec![Line::from(Span::styled(format!(" {}", tr("No plan saved yet")), t.dim))],
         PlanFetched::Failed(e) => {
-            vec![Line::from(Span::styled(format!(" {} · {}", tr(e), keys("r try again")), t.red))]
+            let failed = Span::styled(format!("{} · {}", tr(e), keys("r try again")), t.red);
+            md::wrap(&[failed], width, &[Span::raw(" ")], &[Span::raw(" ")])
         }
         PlanFetched::Loaded(read) => {
             let mut lines =

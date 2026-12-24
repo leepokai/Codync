@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,7 +68,7 @@ import kotlinx.coroutines.CancellationException
  */
 @Composable internal fun PlanLines(planning: Boolean, hold: String?, links: PlanLinks, open: (String) -> Unit) {
     var explaining by remember { mutableStateOf(false) }
-    if (planning) PlanLine("lock.fill", tr("Planning · read only"), Modifier.testTag("thread-plan-read-only"),
+    if (planning) PlanLine("lock.fill", tr("Planning · read only"), Modifier.testTag("thread-plan-read-only"), maxLines = Int.MAX_VALUE,
         action = hold?.let { { explaining = true } })
     for (task in links.working) PlanLine("arrow.triangle.branch", fill(tr("Working · {title}"), "title" to task.title), Modifier.testTag("thread-plan-working")) {
         open(task.id)
@@ -81,12 +80,12 @@ import kotlinx.coroutines.CancellationException
     if (hold != null) NoticeDialog("Planning · read only", explaining, { explaining = false }, hold)
 }
 
-/** One of [PlanLines]: a quiet line, a tap away from [action] when there is one. */
-@Composable private fun PlanLine(symbol: String, text: String, modifier: Modifier, action: (() -> Unit)?) {
+/** One of [PlanLines]: a quiet line, a tap away from [action] when there is one; one with a thread's title keeps to its line. */
+@Composable private fun PlanLine(symbol: String, text: String, modifier: Modifier, maxLines: Int = 1, action: (() -> Unit)?) {
     Row(modifier.then(if (action != null) Modifier.plainButton(action = action) else Modifier), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Symbol(symbol, size = 11.dp, tint = Palette.tertiary)
-        Text(text, style = Type.footnote, color = if (action != null) Palette.secondary else Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = Type.footnote, color = if (action != null) Palette.secondary else Palette.tertiary, maxLines = maxLines)
     }
 }
 
@@ -122,7 +121,7 @@ private sealed interface PlanReading {
     val plan = (reading as? PlanReading.Read)?.plan
     Column {
         ModalHeader({
-            Text(plan?.title?.ifEmpty { null } ?: tr("Plan"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            HeaderTitle(plan?.title?.ifEmpty { null } ?: tr("Plan"))
         }) {
             if (plan != null && plan.versions.size > 1) PlanVersionMenu(plan) { shown = it }
         }

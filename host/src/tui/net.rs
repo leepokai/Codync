@@ -59,11 +59,29 @@ pub struct Client {
     token: Option<Arc<str>>,
     /// Highest rev seen; the stream reconnects from here (0 = full catch-up).
     pub rev: Arc<AtomicI64>,
+    /// A test's host, asked in place of one over the network.
+    #[cfg(test)]
+    played: Option<Arc<Played>>,
 }
+
+/// What a played host answers a method called with a body.
+#[cfg(test)]
+type Played = dyn Fn(&str, &Value) -> Result<Value, String> + Send + Sync;
 
 impl Client {
     pub fn new(base: &str, token: Option<&str>) -> Self {
-        Self { base: base.trim_end_matches('/').into(), token: token.map(Into::into), rev: Arc::default() }
+        Self {
+            base: base.trim_end_matches('/').into(),
+            token: token.map(Into::into),
+            rev: Arc::default(),
+            #[cfg(test)]
+            played: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn played(host: impl Fn(&str, &Value) -> Result<Value, String> + Send + Sync + 'static) -> Self {
+        Self { played: Some(Arc::new(host)), ..Self::new("", None) }
     }
 
     pub fn token(&self) -> Option<String> {
@@ -77,6 +95,10 @@ impl Client {
     }
 
     pub async fn call(&self, method: &str, body: &Value) -> Result<Value, String> {
+        #[cfg(test)]
+        if let Some(host) = &self.played {
+            return host(method, body);
+        }
         let prepared;
         let body = if method == "setIcon" {
             prepared = icons::prepare(body).await.map_err(|e| format!("{e:#}"))?;

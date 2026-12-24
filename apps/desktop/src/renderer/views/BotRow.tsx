@@ -26,12 +26,12 @@ export const BotRow = memo(function BotRow({ bot, store, usingComputer, members,
     <HStack gap={10} className="bot-row">
       <AvatarWithStatus bot={bot} members={members} size={30} face={rowFace(bot, members, store, agent, portrait)} />
       <VStack gap={2} className="bot-row-text">
-        <HStack align="baseline" gap={4} shrink>
+        <HStack align="baseline" gap={4}>
           {bot.pinned ? <Icon name="pin.fill" size={10} color="var(--tertiary)" /> : null}
           <Text size="body" weight={bot.dot ? 'semibold' : 'medium'} tone="text" truncate>{bot.name}</Text>
           {usingComputer ? <Icon name="cursorarrow.motionlines" size={10} color="var(--accent)" title={tr('Using the computer')} /> : null}
         </HStack>
-        <HStack gap={6} shrink>
+        <HStack gap={6}>
           <HStack align="stretch" grow>
             <Preview bot={bot} store={store} />
           </HStack>
@@ -50,15 +50,15 @@ function Preview({ bot, store }: { bot: Bot; store: BotStore }) {
   const line = rosterLine(bot, tr)
   if (line?.kind === 'needsYou') {
     return (
-      <HStack as="span" gap={6} shrink>
+      <HStack as="span" gap={6}>
         <ThinkingOrb state="listening" size={16} color="var(--warning)" />
-        <Text size="callout" tone="attention" truncate>{line.text}</Text>
+        <Text size="callout" tone="attention" lines={2}>{line.text}</Text>
       </HStack>
     )
   }
   if (line?.kind === 'working') {
     return (
-      <HStack as="span" gap={6} shrink>
+      <HStack as="span" gap={6}>
         <ThinkingOrb size={13} color="var(--secondary)" />
         <Text size="callout" tone="secondary" truncate>{line.text}</Text>
       </HStack>

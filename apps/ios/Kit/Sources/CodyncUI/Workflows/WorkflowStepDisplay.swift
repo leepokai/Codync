@@ -18,25 +18,13 @@ struct WorkflowSourceLine: View {
     var numbers: [Int]
 
     var body: some View {
-        let labels = HStack(spacing: Space.s12) { labelTexts }
-        let stacked = VStack(alignment: .leading, spacing: Space.s2) { labelTexts }
-        ViewThatFits(in: .horizontal) {
-            labels
-            stacked
+        WrapLayout(spacing: Space.s12, lineSpacing: Space.s2, fill: .greedy) {
+            ForEach(numbers, id: \.self) { number in
+                Text(L10n.tr("From step {number}").replacingOccurrences(of: "{number}", with: "\(number)"))
+            }
         }
-    }
-
-    @ViewBuilder private var labelTexts: some View {
-        ForEach(numbers, id: \.self) { number in
-            source(L10n.tr("From step {number}").replacingOccurrences(of: "{number}", with: "\(number)"))
-        }
-    }
-
-    private func source(_ text: String) -> some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(Palette.tertiary)
-            .lineLimit(1)
+        .font(.caption)
+        .foregroundStyle(Palette.tertiary)
     }
 }
 
@@ -73,7 +61,6 @@ struct WorkflowDisplaySheet: View {
                     Text(L10n.tr(mode.detail))
                         .font(.caption)
                         .foregroundStyle(Palette.secondary)
-                        .lineLimit(2)
                 }
                 Spacer(minLength: Space.s8)
                 if display == mode {

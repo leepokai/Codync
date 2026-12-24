@@ -43,7 +43,7 @@ export function AnalyticsSheet() {
               <IconSlot width={20} className="settings-analytics-icon">
                 <Icon name={d.icon} size={15} color="var(--secondary)" />
               </IconSlot>
-              <VStack gap={2} grow className="settings-stack">
+              <VStack gap={2} grow="words" className="settings-stack">
                 <span>{tr(d.title)}</span>
                 <Text size="footnote" tone="secondary">{tr(d.detail)}</Text>
               </VStack>

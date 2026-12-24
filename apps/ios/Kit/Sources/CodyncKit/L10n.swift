@@ -129,6 +129,16 @@ public enum L10n {
     private static let hant = load("zh-Hant")
     private static let catalogs = Dictionary(uniqueKeysWithValues: [AppLanguage.ja, .ko, .fr, .de, .es, .ptBR, .ru, .it].map { ($0, load($0.catalogName)) })
 
+    #if DEBUG
+    /// Every phrase of the app's own in English, `counted`.
+    public static let phrases = Set(hans.keys.map(counted))
+
+    /// Words with each number in them as 0, and a phrase's gaps too: "2 connected" is the phrase "%d connected".
+    public static func counted(_ words: String) -> String {
+        words.replacing(/\{\w+\}|%(\d+\$)?[@d]|\d+([.,]\d+)*/, with: "0")
+    }
+    #endif
+
     /// A missing or malformed table is logged and left empty, so the interface stays in English.
     static func load(_ name: String) -> [String: String] {
         guard let url = Bundle.module.url(forResource: name, withExtension: "json") else {

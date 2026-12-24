@@ -26,7 +26,6 @@ struct SetupTerminalView: View {
                 Text(title)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Palette.text)
-                    .lineLimit(1)
             } trailing: {
                 EmptyView()
             }

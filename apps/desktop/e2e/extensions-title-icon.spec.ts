@@ -6,8 +6,8 @@ test('the Extensions title leads with its rail icon, the computer capsule beside
   const { browser, page } = await attach()
   try {
     await openPage(page, 'Extensions')
-    const titles = appPage(page).locator('.market-heading-titles')
-    const [icon, title, capsule] = [titles.locator('> *').nth(0), titles.locator('> *').nth(1), titles.locator('> *').nth(2)]
+    const titles = appPage(page).locator('.market-heading > :first-child > *')
+    const [icon, title, capsule] = [titles.nth(0), titles.nth(1), titles.nth(2)]
     await expect(title).toHaveText('Extensions')
     const rail = page.locator('.nav-rail').getByRole('button', { name: 'Extensions', exact: true })
     // Same symbol as the rail entry: its mask on macOS, its fallback drawing elsewhere.

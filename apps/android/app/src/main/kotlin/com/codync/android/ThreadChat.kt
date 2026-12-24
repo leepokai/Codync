@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -369,12 +368,12 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                 if (bot.plain) AgentIcon(agentRegistry(state, task.agentOf(bot) ?: bot.backend), 18.dp) else BotAvatar(bot, state.bots, 22.dp, animated = false)
                 Text(task.title, Modifier.semantics { heading() }, style = Type.footnote.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s12, Alignment.CenterHorizontally), itemVerticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.testTag("thread-status").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                     // The word beside it says the same.
                     Box(Modifier.clearAndSetSemantics {}) { WorkMark(task.status) }
                     Text(tr(task.status.title), style = Type.footnote, color = Palette.secondary, maxLines = 1)
-                    WorkElapsed(task)
+                    Box(Modifier.goneWithoutRoom(whole = true)) { WorkElapsed(task) }
                 }
                 startedByLine(task, translator())?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
                 groupLine(task, translator(), state.bots)?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }

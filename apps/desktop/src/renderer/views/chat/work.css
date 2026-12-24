@@ -83,25 +83,14 @@
   font-size: var(--text-body);
   text-align: left;
 }
-/* Its lines start at the leading edge, so each needs the row's width as its own limit to end with an ellipsis
- * (before the status's own 60% below, which must win over it). */
-.work-row-open .truncate {
-  max-width: 100%;
-}
 /* A task's title with where it came from before it. */
 .work-row-title {
   max-width: 100%;
   min-width: 0;
 }
-/* The title gives way first when the row is narrow; how it stands beside it keeps up to 60% of the line,
- * and never shrinks with it: a fraction of a pixel less would end it with an ellipsis. */
-.work-row-name {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.work-row-title .work-row-line {
-  flex: 0 0 auto;
-  min-width: 0;
+/* The title gives way first when the row is narrow; how it stands beside it keeps up to 60% of the line. */
+.work-row-line {
+  flex-shrink: 1;
   max-width: 60%;
 }
 /* A status read whole (why a task waits near the usage limit): its own line, wrapping. */

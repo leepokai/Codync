@@ -286,20 +286,20 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
         // The key is on the computer: say so, and offer test / replace / remove.
         <div className="settings-row">
           <Icon name="key.fill" size={13} color="var(--secondary)" />
-          <VStack grow className="settings-stack">
+          <VStack grow="words" className="settings-stack">
             <Text tone="text" truncate>{tr(`Key saved`)}</Text>
             <Text size="caption" tone="tertiary" truncate>{tr('Stays on {name}').replaceAll('{name}', () => store.hostName)}</Text>
           </VStack>
           {busy ? (
             <Spinner />
           ) : (
-            <>
+            <HStack gap={10}>
               <IconButton title="Test key" icon="checkmark.seal" onClick={test} />
               {canEditKey ? <>
                 <IconButton title="Replace key" icon="pencil" onClick={() => { setReplacing(true); setResult(null) }} />
                 <IconButton title="Remove key" icon="trash" onClick={remove} />
               </> : null}
-            </>
+            </HStack>
           )}
         </div>
       ) : !canEditKey ? (

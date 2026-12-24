@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -372,7 +372,8 @@ private val unresolvedReported = mutableSetOf<String>()
             SendStatus.Delivering -> Text(tr("Delivered to the computer"), style = Type.caption2, color = Palette.tertiary)
             SendStatus.Waiting, SendStatus.Held -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                 val cancel = tr("Don't send")
-                Text(tr("Waiting for the computer to come online"), style = Type.caption2, color = Palette.tertiary)
+                Text(tr("Waiting for the computer to come online"), Modifier.weight(1f, fill = false), style = Type.caption2, color = Palette.tertiary,
+                    textAlign = TextAlign.End)
                 Box(Modifier.clickable(role = Role.Button) { store.cancelQueued(send) }.semantics { contentDescription = cancel }) {
                     Symbol("xmark.circle", size = 14.dp, tint = Palette.tertiary)
                 }
@@ -493,7 +494,7 @@ private val unresolvedReported = mutableSetOf<String>()
     val theirs = entry.botReactions.mapValues { (_, ids) -> ids.mapNotNull { id -> state.bots.firstOrNull { it.id == id } } }
         .filterValues { it.isNotEmpty() }
     if (mine.isEmpty() && theirs.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         for (emoji in mine) {
             val (source, pressed) = rememberPress()
             val label = fill(tr("Remove reaction {emoji}"), "emoji" to emoji)
@@ -608,9 +609,11 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
         ResendState.Sent -> fill(tr("Resent at {time}"), "time" to time)
         ResendState.Cancelled -> tr("Resend cancelled")
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-        Symbol("clock.arrow.circlepath", size = 14.dp, tint = Palette.secondary)
-        Text(line, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s6), itemVerticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+            Symbol("clock.arrow.circlepath", size = 14.dp, tint = Palette.secondary)
+            Text(line, style = Type.footnote, color = Palette.secondary)
+        }
         if (resend.state == ResendState.Pending) { if (cancel.busy) Spinner(14.dp) else SecondaryButton("Cancel", action = cancel.cancel) }
     }
 }

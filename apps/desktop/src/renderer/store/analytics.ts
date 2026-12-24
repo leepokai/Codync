@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { ApprovalRow, Link, Screen, SetupTerminalFailure } from '@shared/analytics'
+import type { ApprovalRow, Link, Screen, SetupTerminalFailure, TextPart } from '@shared/analytics'
 import { AnalyticsQueue } from '../lib/analytics-queue'
 
 /** This window's app-level analytics; `AppModel` connects it to this computer's host once it answers. */
@@ -45,6 +45,15 @@ export function reportApprovalOutcomeOverflow(row: ApprovalRow) {
   if (approvalOutcomeOverflowReported) return
   approvalOutcomeOverflowReported = true
   analytics.track({ event: 'approval_outcome_overflow', row })
+}
+
+const overflowingParts = new Set<TextPart>()
+
+/** `text_overflow`, once per app session and part: a text ran past what it stands on. */
+export function reportTextOverflow(part: TextPart) {
+  if (overflowingParts.has(part)) return
+  overflowingParts.add(part)
+  analytics.track({ event: 'text_overflow', part })
 }
 
 /** Opens an outbound link in the browser, counted by what it leads to, and as `link_open_failed` when nothing opened it. */

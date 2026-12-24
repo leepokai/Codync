@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::{After, App, Bot, Confirm, ConfirmAct, Entry, FIELDS, Field, Form, Kind, Overlay, cycle};
 use crate::sandbox::Network;
 use crate::tui::l10n::{fill, tr};
+use crate::tui::manage::Scroll;
 
 /// What holds the bot, or what the user chose to.
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -327,6 +328,7 @@ impl App {
             note: "Turn this off only if you trust every app you connect.".into(),
             button: "Don't isolate",
             act: ConfirmAct::AppsBare(id.to_owned()),
+            scroll: Scroll::default(),
         }));
     }
 

@@ -57,7 +57,7 @@ export function AuthorizedDevicesSection({ store }: { store: BotStore }) {
                     <IconSlot width={18} tone="secondary">
                       <Icon name={deviceIcon(device.platform)} size={13} />
                     </IconSlot>
-                    <VStack grow className="settings-stack">
+                    <VStack grow="words" className="settings-stack">
                       <span>{device.name}</span>
                       <Text size="caption" tone="tertiary">{deviceDetail(device, tr)}</Text>
                     </VStack>

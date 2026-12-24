@@ -49,10 +49,10 @@ A new one goes in all ten catalogs in the same change. Then give it to the clien
 - **A sentence for a person ends with its period, one for a log doesn't** (`Couldn't open the file.`, `unexpected frame 12`).
   What an app's own code throws or hands to a callback may be written in English there: whoever shows it translates it,
   so a value that keeps one is called `error`, `failure`, `loadError`, `sendFailure`….
-- **A line of keys** in the terminal goes through `keys` (`put_keys`, `keys_in` and `form_footer` draw one): a key stands for
-  itself and what it does is a phrase of its own, the apps' button label where there is one, so `esc close` needs only
-  `Close`. Write a key in lower case (`esc`, `tab`, `^k`, `j/k`), one wording for one act, and how to close the page last: a
-  line too long for its page loses the parts before that.
+- **A line of keys** in the terminal goes through `keys`; a sheet's foot (`view/foot.rs`) is given the English line and does
+  it. A key stands for itself and what it does is a phrase of its own, the apps' button label where there is one, so
+  `esc close` needs only `Close`. Write a key in lower case (`esc`, `tab`, `^k`, `j/k`), one wording for one act, and how to
+  close the page last.
 - The terminal writes a day with `date` and `weekday` (`host/src/tui/view/time.rs`), which know each language's order and names.
 - What Android reads from the package by itself (the names in the widget picker and Quick Settings) stands in
   `apps/android/app/src/main/res/values/strings.xml`. The build writes that file for every other language from the catalogs

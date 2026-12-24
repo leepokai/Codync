@@ -35,7 +35,7 @@ struct ProjectSettingsOfferRow: View {
         if model.answering[entry.id] != nil {
             Spinner(size: 14)
         } else {
-            HStack(spacing: Space.s10) {
+            WrapLayout(spacing: Space.s10) {
                 Button(L10n.tr("Use project settings")) { model.answerProjectSettings(entry, on: true) }
                     .buttonStyle(.primary)
                 Button(L10n.tr("Not now")) { model.answerProjectSettings(entry, on: false) }

@@ -107,14 +107,14 @@ export function InstallSheet({ backend, step, back }: {
             {step === 'node'
               ? <span className="agent-tile install-tile"><Icon name="shippingbox" size={22} color="var(--text)" /></span>
               : <AgentTile registry={backend?.registry ?? backend?.id} icon={26} tile={44} />}
-            <VStack gap={2} grow shrink>
+            <VStack gap={2} grow>
               <Text size="headline" weight="semibold" tone="text" truncate>{name}</Text>
               <Text size="caption" tone="tertiary" truncate>{fill(tr('On {name}'), { name: store.hostName })}</Text>
             </VStack>
           </HStack>
           <HStack gap={12} align="flex-start" className="install-status" role="status" aria-live="polite">
             <PhaseMark phase={phase} />
-            <VStack gap={2} grow shrink>
+            <VStack gap={2} grow>
               <Text size="body" weight="medium" tone="text">{tr(texts.title)}</Text>
               <Text size="subheadline" tone={texts.raw ? 'danger' : 'secondary'} lines={3} className="selectable">{detail}</Text>
               {(phase === 'installing' || phase === 'needsInput') && terminal.latest ? (

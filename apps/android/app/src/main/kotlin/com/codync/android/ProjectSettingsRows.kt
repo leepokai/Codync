@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -51,7 +50,7 @@ import com.codync.android.design.*
             label = "Project settings offer") { shown ->
             when {
                 shown == ProjectSettingsOffer.Ask && busy -> Spinner(14.dp)
-                shown == ProjectSettingsOffer.Ask -> Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+                shown == ProjectSettingsOffer.Ask -> SideBySide(alignment = Alignment.CenterHorizontally) {
                     PrimaryButton("Use project settings") { answer(true) }
                     SecondaryButton("Not now") { answer(false) }
                 }
@@ -105,11 +104,13 @@ import com.codync.android.design.*
     Disclosure(open, toggle, Modifier.fillMaxWidth(), label = {
         Row(Modifier.weight(1f).semantics { heading() }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             AgentIcon(agentRegistry(state, agent), 18.dp)
-            Text(backendName(state, agent), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            AnimatedVisibility(!open, Modifier.weight(1f), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-                Text(summary(groups.flatMap { it.files }.statusSummary()), style = Type.caption,
-                    color = if (groups.any { it.hasProblem }) Palette.attention else Palette.secondary, textAlign = TextAlign.End, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
+            WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
+                Text(backendName(state, agent), style = Type.body.semibold, color = Palette.text, maxLines = 1)
+            }) {
+                AnimatedVisibility(!open, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
+                    Text(summary(groups.flatMap { it.files }.statusSummary()), style = Type.caption,
+                        color = if (groups.any { it.hasProblem }) Palette.attention else Palette.secondary)
+                }
             }
         }
     }) {
@@ -125,11 +126,14 @@ import com.codync.android.design.*
 /** One category's files: a heading that folds them (its title, count and status summary), then the files while [open]. */
 @Composable private fun ProjectGroup(group: ProjectSettingsGroup, open: Boolean, toggle: () -> Unit) {
     Disclosure(open, toggle, Modifier.fillMaxWidth(), label = {
-        Text(tr(group.category.title), style = Type.body, color = Palette.text)
-        Text("${group.files.size}", Modifier.padding(start = Space.s6), style = Type.caption, color = Palette.tertiary)
-        Text(summary(group.summary), Modifier.weight(1f).padding(start = Space.s8), style = Type.caption,
-            color = if (group.hasProblem) Palette.attention else Palette.secondary, textAlign = TextAlign.End, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
+        WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
+            SideBySide(gap = Space.s6) {
+                Text(tr(group.category.title), style = Type.body, color = Palette.text)
+                Text("${group.files.size}", style = Type.caption, color = Palette.tertiary)
+            }
+        }) {
+            Text(summary(group.summary), style = Type.caption, color = if (group.hasProblem) Palette.attention else Palette.secondary)
+        }
     }) {
         Column(Modifier.padding(top = Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
             group.files.forEach { file -> key(file.path) { ProjectFileRow(file) } }

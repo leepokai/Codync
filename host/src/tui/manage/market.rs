@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::super::app::{After, App, Confirm, ConfirmAct, Editor, Overlay, fuzzy};
 use super::super::connections::Step;
 use super::super::l10n::{fill, tr};
-use super::{Fields, Input, Market, Reply, Row, Submit, TABS, Tab, ctrl, reconnect, s};
+use super::{Fields, Input, Market, Reply, Row, Scroll, Submit, TABS, Tab, ctrl, reconnect, s};
 use crate::analytics::reported::{ConnectorFrom, ConnectorState, Reported};
 
 /// Registry rows kept loaded under the cursor on Connectors, about the list's height.
@@ -305,6 +305,7 @@ pub(super) fn remove_confirm(id: String, name: &str, skill: bool) -> Confirm {
         note: String::new(),
         button: "Remove",
         act: if skill { ConfirmAct::RemoveSkill(id) } else { ConfirmAct::RemoveConnector(id) },
+        scroll: Scroll::default(),
     }
 }
 

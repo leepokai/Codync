@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -205,7 +204,7 @@ private data object ThreadsPage
         ScrollEdge(Edge.Top, top + 64.dp)
         // The Bots tab's header: the title over how the shown computers are connected, then the computers to show, Search and New thread.
         val summary = connectionSummary(shown)
-        ListHeader(app, account, "Threads", summary.filled(tr(summary.template)), searching, query, { query = it }, { searching = false; query = "" },
+        ListHeader(app, account, "Threads", TitleLine.Words(summary.filled(tr(summary.template))), searching, query, { query = it }, { searching = false; query = "" },
             Modifier.statusBarsPadding()) {
             ComputerFilterHeader(filter.states, filter.hidden, filter.setHidden, filter.reconnect, filter.manage, options)
             HeaderButton("magnifyingglass", "Search") { searching = true }

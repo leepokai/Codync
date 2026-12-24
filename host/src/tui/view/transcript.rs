@@ -35,9 +35,10 @@ pub(super) struct Built {
 
 impl Built {
     /// Says over the rest that older messages load.
-    pub(super) fn say_older_load(&mut self) {
-        let line = format!(" ↑ {}", tr("Loading earlier messages"));
-        let says = [Line::from(Span::styled(line, theme().dim)), Line::default()];
+    pub(super) fn say_older_load(&mut self, width: usize) {
+        let says = Span::styled(format!("↑ {}", tr("Loading earlier messages")), theme().dim);
+        let mut says = md::wrap(&[says], width, &[Span::raw(" ")], &[Span::raw("   ")]);
+        says.push(Line::default());
         let by = says.len();
         self.lines.splice(0..0, says);
         let buttons = self.buttons.iter_mut().map(|(line, ..)| line);
@@ -291,8 +292,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
                     format!(" ▤ {}: {}", tr("Artifact"), truncate(&title, width.saturating_sub(10))),
                     t.text,
                 )));
-                let how = tr("Select this message, then press o to open it in the browser or f to save it.");
-                out.lines.push(Line::from(Span::styled(format!("   {how}"), t.dim)));
+                let how = "Select this message, then press o to open it in the browser or f to save it.";
+                out.lines.extend(card_keys(how, width));
             } else if let Some(files) = e.data["files"].as_array().filter(|files| !files.is_empty()) {
                 for file in files {
                     let name = file["name"].as_str().map_or_else(|| tr("File"), Cow::Borrowed);
@@ -301,8 +302,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
                         format!(" ▤ {} · {}", truncate(&name, width.saturating_sub(18)), file_size(size)),
                         t.text,
                     )));
-                    let how = tr("Select this message, then press f to download it.");
-                    out.lines.push(Line::from(Span::styled(format!("   {how}"), t.dim)));
+                    out.lines.extend(card_keys("Select this message, then press f to download it.", width));
                 }
                 // A message's voice note: the terminal can't play it, so its line, then the message.
                 if e.data["voiceNote"] == true {
@@ -447,6 +447,11 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
         _ => {}
     }
     super::conversation::cards(out, app, e, width);
+}
+
+/// The keys of a file or an artifact, under it.
+fn card_keys(keys: &'static str, width: usize) -> Vec<Line<'static>> {
+    md::wrap(&[Span::styled(tr(keys), theme().dim)], width, &[Span::raw("   ")], &[Span::raw("   ")])
 }
 
 /// A quiet line from the computer.

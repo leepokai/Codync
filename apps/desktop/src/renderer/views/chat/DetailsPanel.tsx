@@ -208,8 +208,8 @@ function GroupMembersList({ group, editGroup }: { group: Bot; editGroup: () => v
           <Action className="member-open press" title={tr("Open {name}'s own chat").replaceAll('{name}', () => bot.name)} onClick={() => store.setSelection(bot.id)}>
             <BotAvatar bot={bot} size={32} />
             <VStack as="span" gap={2} grow>
-              <span className="member-name">{bot.name}</span>
-              {isWorking(bot) ? <Text size="compactSecondary" tone="secondary" className="member-name">{tr(bot.activity || 'Working…')}</Text> : null}
+              <Text tone="text" truncate>{bot.name}</Text>
+              {isWorking(bot) ? <Text size="compactSecondary" tone="secondary" truncate>{tr(bot.activity || 'Working…')}</Text> : null}
             </VStack>
           </Action>
           {group.members.length > 1 && !group.conversation ? <IconButton title={tr('Remove {name} from the group').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => store.removeMember(group, bot.id)} /> : null}
@@ -220,7 +220,7 @@ function GroupMembersList({ group, editGroup }: { group: Bot; editGroup: () => v
           <span className="member-add-icon">
             <Icon name="plus" size={16} color="var(--secondary)" />
           </span>
-          <Text tone="secondary" className="member-name">{tr(`Add Member`)}</Text>
+          <Text tone="secondary" grow>{tr(`Add Member`)}</Text>
         </Action>
       )}
     </div>

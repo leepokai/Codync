@@ -1,18 +1,19 @@
 //! A bot's Details page: what it does. Threads (the tasks its threads work on now), the event box (what waits for
 //! one), what it does later, its routines, and what ended in the last day (`docs/plans/event-box.md`).
 
+use ratatui::style::Style;
 use serde_json::Value;
 
 use super::{
-    App, Buffer, Rect, centered, footer, frame_box, name_of, outside_note, page_tabs, put, row, rput, s, theme, u,
+    App, Buffer, Rect, centered, frame_box, keys_foot, name_of, outside_note, page_tabs, paged, put, put_text, row,
+    rput, s, text_lines, theme,
 };
 
 use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{DetailRow, DetailSection, DetailsPage, Offers, Page, WorkAct, has_webhook};
-use crate::tui::md::truncate;
 use crate::tui::view::{reply_row, when_future, work_row};
 
-/// What the page draws, top to bottom, and the rows it takes.
+/// What the page draws, top to bottom.
 enum Part<'a> {
     Gap,
     Heading(&'a DetailSection<'a>),
@@ -21,15 +22,6 @@ enum Part<'a> {
     /// A place of the bot not in use.
     Free,
     Note(&'static str),
-}
-
-impl Part<'_> {
-    fn height(&self) -> usize {
-        match self {
-            Self::Row(_, DetailRow::FollowUp(_) | DetailRow::Routine(_)) => 2,
-            _ => 1,
-        }
-    }
 }
 
 /// The page's parts: each section under its heading, a gap between two. In Threads the free rows follow the seated
@@ -88,75 +80,104 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
         Part::Row(at, row) if *at == l.cursor => Some(*row),
         _ => None,
     });
-    // The page can outgrow the sheet: it starts as far down as keeps the picked row in sight.
-    let room = usize::from(outside_note(buf, inner, picked).saturating_sub(inner.y));
-    let mut end = 0;
-    for part in &parts {
-        end += part.height();
-        if matches!(part, Part::Row(at, _) if *at == l.cursor) {
-            break;
-        }
-    }
-    let (mut y, bottom) = (0, end.max(room));
-    for part in &parts {
-        let top = y;
-        y += part.height();
-        if top < bottom - room || y > bottom {
-            continue;
-        }
-        let at = inner.y + u(top - (bottom - room));
-        match part {
-            Part::Gap => {}
-            Part::Heading(section) => {
-                let x = put(buf, inner.x, at, inner.width, &tr(section.title), t.bold.patch(t.panel));
-                put(buf, x + 2, at, inner.right().saturating_sub(x + 2), &section.count, t.dim.patch(t.panel));
-            }
-            Part::Free => {
-                put(buf, inner.x, at, inner.width, &format!("· {}", tr("Free")), t.dim.patch(t.panel));
-            }
-            Part::Note(note) => {
-                put(buf, inner.x, at, inner.width, &tr(note), t.secondary.patch(t.panel));
-            }
-            Part::Row(i, DetailRow::FollowUp(follow_up)) => follow_up_row(buf, inner, at, *i == l.cursor, follow_up),
-            Part::Row(i, DetailRow::Routine(it)) => routine_row(buf, inner, at, *i == l.cursor, it, &l.runs),
-            Part::Row(i, DetailRow::GroupChat(reply)) => {
-                let selected = *i == l.cursor;
-                let base = row(buf, inner, at, selected);
-                reply_row(buf, inner, at, (selected, base), app, reply);
-            }
-            Part::Row(i, item) => {
-                let selected = *i == l.cursor;
-                let base = row(buf, inner, at, selected);
-                work_row(buf, inner, at, (selected, base), app, item);
+    let note = outside_note(picked).map(|note| (note.into(), t.secondary));
+    let inner = keys_foot(buf, inner, note, &keys(picked, Offers::of(app.bots.get(&l.bot))));
+    paged(buf, inner, &l.scroll, |buf, r| {
+        let (mut y, mut on) = (r.y, r.y..r.y);
+        for part in &parts {
+            let top = y;
+            y = match part {
+                Part::Gap => y + 1,
+                Part::Heading(section) => {
+                    let x = put(buf, r.x, y, r.width, &tr(section.title), t.bold.patch(t.panel));
+                    put(buf, x + 2, y, r.right().saturating_sub(x + 2), &section.count, t.dim.patch(t.panel));
+                    y + 1
+                }
+                Part::Free => {
+                    put(buf, r.x, y, r.width, &format!("· {}", tr("Free")), t.dim.patch(t.panel));
+                    y + 1
+                }
+                Part::Note(note) => {
+                    let rest = Rect { y, height: r.bottom().saturating_sub(y), ..r };
+                    put_text(buf, rest, &tr(note), t.secondary.patch(t.panel))
+                }
+                Part::Row(i, item) => detail_row(buf, r, y, *i == l.cursor, app, l, item),
+            };
+            if matches!(part, Part::Row(i, _) if *i == l.cursor) {
+                on = top..y;
             }
         }
-    }
-    footer(buf, inner, None, &keys(picked, Offers::of(app.bots.get(&l.bot))));
+        (on, y)
+    });
 }
 
-/// A follow-up the bot set for itself: a clock where a routine has its on/off dot, and when it happens.
-fn follow_up_row(buf: &mut Buffer, inner: Rect, y: u16, selected: bool, follow_up: &Value) {
+/// Draws a row the cursor moves over from row `y` on; returns the row after it.
+fn detail_row(
+    buf: &mut Buffer,
+    r: Rect,
+    y: u16,
+    selected: bool,
+    app: &App,
+    l: &DetailsPage,
+    item: &DetailRow<'_>,
+) -> u16 {
+    match item {
+        DetailRow::FollowUp(follow_up) => follow_up_row(buf, r, y, selected, follow_up),
+        DetailRow::Routine(it) => routine_row(buf, r, y, selected, it, &l.runs),
+        DetailRow::GroupChat(reply) => {
+            let base = row(buf, r, y, selected);
+            reply_row(buf, r, y, (selected, base), app, reply);
+            y + 1
+        }
+        item => {
+            let base = row(buf, r, y, selected);
+            work_row(buf, r, y, (selected, base), app, item);
+            y + 1
+        }
+    }
+}
+
+/// A follow-up the bot set for itself: a clock where a routine has its on/off dot, what it is for (whole while it is
+/// picked, else what fits on a line) and when it happens. Returns the row after it.
+fn follow_up_row(buf: &mut Buffer, inner: Rect, mut y: u16, selected: bool, follow_up: &Value) -> u16 {
     let t = theme();
-    let base = row(buf, inner, y, selected);
-    put(buf, inner.x, y, 2, "◷", t.dim.patch(base));
-    let room = usize::from(inner.width.saturating_sub(2));
-    let note = s(follow_up, "note").lines().next().unwrap_or_default();
-    put(buf, inner.x + 2, y, u(room), &truncate(note, room), t.bold.patch(base));
+    let (note, room) = (s(follow_up, "note"), inner.width.saturating_sub(2));
+    let first = || vec![note.lines().next().unwrap_or_default().to_owned()];
+    let words = if selected { text_lines(note, room, usize::MAX) } else { first() };
+    for (i, words) in words.iter().enumerate() {
+        let base = row(buf, inner, y, selected);
+        put(buf, inner.x, y, 2, if i == 0 { "◷" } else { "" }, t.dim.patch(base));
+        put(buf, inner.x + 2, y, room, words, t.bold.patch(base));
+        y += 1;
+    }
     let at = follow_up["at"].as_i64().unwrap_or_default();
     let when = if at <= crate::store::now_ms() {
         tr("Follow-up due now").into_owned()
     } else {
         fill(&tr("Follow-up at {time}"), &[("time", &when_future(at))])
     };
-    put(buf, inner.x + 2, y + 1, u(room), &truncate(&when, room), t.secondary.patch(t.panel));
+    put(buf, inner.x + 2, y, room, &when, t.secondary.patch(t.panel));
+    y + 1
 }
 
-fn routine_row(buf: &mut Buffer, inner: Rect, y: u16, selected: bool, it: &Value, runs: &[Value]) {
+/// What a routine's row says under its name: when it runs, or what keeps it from running.
+fn routine_words(it: &Value) -> (String, Style) {
+    let t = theme();
+    let triggers = it["triggerDescriptions"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    let when = triggers.map(|text| tr(text).into_owned()).collect::<Vec<_>>().join(" · ");
+    match (waiting_for(it), it["lastError"].as_str()) {
+        (Some(waiting), _) => (waiting, t.red),
+        (None, Some(e)) => (format!("{when} · {}", tr(e)), t.red),
+        (None, None) => (when, t.secondary),
+    }
+}
+
+/// A routine: whether it is on, its name and when it runs next, over [`routine_words`]. Returns the row after it.
+fn routine_row(buf: &mut Buffer, inner: Rect, y: u16, selected: bool, it: &Value, runs: &[Value]) -> u16 {
     let t = theme();
     let base = row(buf, inner, y, selected);
     let on = it["enabled"] == true;
     put(buf, inner.x, y, 2, if on { "●" } else { "○" }, if on { t.bold } else { t.dim }.patch(base));
-    put(buf, inner.x + 2, y, inner.width / 2, s(it, "name"), t.bold.patch(base));
     // A retry still waiting comes before the schedule's next run.
     let retry = runs
         .iter()
@@ -166,21 +187,12 @@ fn routine_row(buf: &mut Buffer, inner: Rect, y: u16, selected: bool, it: &Value
         .map(|ms| fill(&tr("Retrying at {time}"), &[("time", &when_future(ms))]))
         .or_else(|| it["nextRunAt"].as_i64().map(|ms| fill(&tr("Next {when}"), &[("when", &when_future(ms))])))
         .unwrap_or_else(|| if on { String::new() } else { tr("Off").into_owned() });
-    rput(buf, inner.right(), y, &next, t.dim.patch(base));
-    let when: Vec<String> = it["triggerDescriptions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(|text| tr(text).into_owned())
-        .collect();
-    let (line, style) = match (waiting_for(it), it["lastError"].as_str()) {
-        (Some(waiting), _) => (waiting, t.red),
-        (None, Some(e)) => (format!("{} · {}", when.join(" · "), tr(e)), t.red),
-        (None, None) => (when.join(" · "), t.secondary),
-    };
-    let room = usize::from(inner.width.saturating_sub(2));
-    put(buf, inner.x + 2, y + 1, u(room), &truncate(&line, room), style.patch(t.panel));
+    let end = rput(buf, inner.x + 16, inner.right(), y, &next, t.dim.patch(base));
+    put(buf, inner.x + 2, y, end.saturating_sub(inner.x + 4), s(it, "name"), t.bold.patch(base));
+    let (words, style) = routine_words(it);
+    let under = Rect::new(inner.x + 2, y + 1, inner.width.saturating_sub(2), inner.bottom().saturating_sub(y + 1));
+    // One without words keeps the line.
+    put_text(buf, under, &words, style.patch(t.panel)).max(y + 2)
 }
 
 /// A routine waiting for its agent (`needsSetup`): what the user has to do, as its row's second line.
@@ -194,10 +206,11 @@ fn waiting_for(it: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use crossterm::event::KeyCode;
     use serde_json::json;
 
     use super::*;
-    use crate::tui::app::{Msg, Threads, screen, test_app};
+    use crate::tui::app::{Msg, Overlay, Threads, screen, test_app};
 
     fn page(app: &App, list: &DetailsPage) -> Vec<String> {
         let area = Rect::new(0, 0, 100, 36);
@@ -219,8 +232,8 @@ mod tests {
         let at = |text: &str| lines.iter().position(|line| line.contains(text));
         let note = at("◷ Check the build").expect("the note's first line, after its clock");
         assert_eq!(at("Later"), Some(note - 1), "under its heading");
-        assert!(!lines[note].contains("then the deploy"));
-        assert!(lines[note + 1].contains("Follow-up due now"));
+        assert_eq!(at("then the deploy"), Some(note + 1), "the picked one shows its whole note");
+        assert_eq!(at("Follow-up due now"), Some(note + 2));
         assert!(at("● Morning summary") > Some(note), "the routines come after");
         assert!(at("x cancel follow-up").is_some(), "the keys of what is picked");
         // An idle bot's page has no threads, no box, and no agent or instructions: those are in Settings.
@@ -355,5 +368,29 @@ mod tests {
         let lines = page(&app, &list);
         assert!(lines.iter().any(|line| line.contains("40 Item 39")), "{lines:?}");
         assert!(!lines.iter().any(|line| line.contains("Threads")), "the top scrolled away");
+    }
+
+    #[tokio::test]
+    async fn a_follow_up_longer_than_the_window_shows_from_its_first_line_and_reads_on() {
+        let mut app = test_app();
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "b", "name": "B"}})));
+        let note: Vec<String> = (1..=9).map(|i| format!("Look at build {i}.")).collect();
+        app.overlays.push(Overlay::Details(DetailsPage {
+            bot: "b".into(),
+            routines: Some(vec![]),
+            follow_ups: vec![json!({"id": "f", "at": 0, "note": note.join("\n")})],
+            ..Default::default()
+        }));
+        let shown = |app: &App| {
+            let Some(Overlay::Details(list)) = app.overlays.last() else { panic!("the page is open") };
+            let area = Rect::new(0, 0, 40, 12);
+            screen(area, |buf| draw(buf, area, app, list)).join("\n")
+        };
+        assert!(shown(&app).contains("◷ Look at build 1."), "{}", shown(&app));
+        assert!(!shown(&app).contains("Look at build 9."));
+        for _ in 0..3 {
+            app.on_key(KeyCode::PageDown.into());
+        }
+        assert!(shown(&app).contains("Look at build 9."), "{}", shown(&app));
     }
 }

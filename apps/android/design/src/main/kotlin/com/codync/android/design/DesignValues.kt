@@ -1,5 +1,9 @@
 package com.codync.android.design
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -33,4 +37,13 @@ object Radius {
     val xl = 22.dp
     /** An icon's or a logo's tile, rounded as an app icon is. */
     fun tile(size: Dp) = size * 0.28f
+}
+
+/**
+ * Text in a room that doesn't grow (a header, a tab's title): the reader's text size counts only up to [most] times the
+ * default one (iOS `fixedTextSize()`).
+ */
+@Composable fun FixedTextSize(most: Float = 1f, content: @Composable () -> Unit) {
+    val own = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides if (own.fontScale <= most) own else Density(own.density, most), content = content)
 }

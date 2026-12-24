@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -64,16 +63,17 @@ import com.kyant.shapes.RoundedRectangle
         Box(Modifier.size(32.dp).clip(RoundedRectangle(Radius.tile(32.dp))).background(Palette.bubbleAgent).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
             if (backend != null) AgentIcon(backend.registry ?: backend.id, 18.dp) else Symbol("shippingbox", size = 18.dp, tint = Palette.secondary)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        WordsRow(Modifier.weight(1f), words = {
             Text(tr(title).replace("{name}", backend?.name ?: "Node.js"), style = Type.subheadline.semibold, color = Palette.text)
             Text(tr(detail).replace("{computer}", computer), style = Type.caption, color = Palette.secondary)
-        }
-        // A failed install is news until it's opened or put away: the coral dot, as on the desktop.
-        if (failed) NotificationDotView(NotificationDot.Failed)
-        if (notice.state != AgentSetup.State.Done) {
-            Text(tr(if (failed) "Details" else "Answer"), Modifier.clip(Capsule()).background(if (failed) Palette.bubbleAgent else Palette.accentFill)
-                .plainButton(action = open).padding(horizontal = Space.s14, vertical = Space.s8),
-                style = Type.subheadline.semibold, color = if (failed) Palette.text else Palette.onAccent)
+        }) {
+            // A failed install is news until it's opened or put away: the coral dot, as on the desktop.
+            if (failed) NotificationDotView(NotificationDot.Failed)
+            if (notice.state != AgentSetup.State.Done) {
+                Text(tr(if (failed) "Details" else "Answer"), Modifier.clip(Capsule()).background(if (failed) Palette.bubbleAgent else Palette.accentFill)
+                    .plainButton(action = open).padding(horizontal = Space.s14, vertical = Space.s8),
+                    style = Type.subheadline.semibold, color = if (failed) Palette.text else Palette.onAccent)
+            }
         }
         IconButton("Dismiss", "xmark", action = dismiss)
     }

@@ -96,7 +96,8 @@ public struct CloudComputerSection: View {
         return HStack(spacing: Space.s12) {
             ProviderIcon(machine.hosting.provider)
             VStack(alignment: .leading, spacing: Space.s2) {
-                Text(verbatim: machine.name).foregroundStyle(Palette.text).lineLimit(1)
+                // The app numbers the names it gives, at their end.
+                Text(verbatim: machine.name).foregroundStyle(Palette.text).lineLimit(2)
                 Text("\(machine.hosting.providerName) · \(machine.hosting.region) · \(state)")
                     .font(.caption)
                     .foregroundStyle(Palette.secondary)

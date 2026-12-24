@@ -3,10 +3,11 @@
 //! (`other_computers_view`).
 
 use super::other_computers_view::{self, Shown};
-use super::{App, Buffer, Rect, centered, footer, frame_box, name_of, page_tabs, put, row, rput, theme, u, window};
+use super::{
+    App, Buffer, Rect, centered, failed, frame_box, keys_foot, name_of, page_tabs, put, row, rput, theme, window,
+};
 use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{ComputerLine, ComputerPage, Page};
-use crate::tui::md::truncate;
 use crate::tui::view::computer_access;
 
 pub fn draw(buf: &mut Buffer, area: Rect, app: &App, page: &ComputerPage) {
@@ -15,12 +16,13 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, page: &ComputerPage) {
     let title = name_of(app, &page.bot);
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let inner = page_tabs(buf, inner, Page::Computer);
+    let inner = keys_foot(buf, inner, failed(page.error.as_deref()), &keys(app, page));
     let mut rows = own_rows(app, &page.bot);
     rows.extend(other_computers_view::rows(app, page));
+    let rows: Vec<Shown> = rows.into_iter().flat_map(|row| row.whole(inner.width)).collect();
     let lines = page.lines();
     let picked = rows.iter().position(|r| r.line.is_some_and(|l| lines.get(page.cursor) == Some(&l))).unwrap_or(0);
-    let h = usize::from(inner.height.saturating_sub(3));
-    let width = usize::from(inner.width);
+    let h = usize::from(inner.height);
     for (y, shown) in (inner.y..).zip(rows.iter().skip(window(picked, h)).take(h)) {
         let base = if shown.line.is_some() {
             row(buf, inner, y, shown.line == lines.get(page.cursor).copied())
@@ -30,12 +32,11 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, page: &ComputerPage) {
         let right = if shown.right.is_empty() {
             inner.right()
         } else {
-            rput(buf, inner.right(), y, &shown.right, shown.right_style.patch(base))
+            rput(buf, inner.x + 14, inner.right(), y, &shown.right, shown.right_style.patch(base))
         };
-        let room = usize::from(right.saturating_sub(inner.x + 1)).min(width);
-        put(buf, inner.x, y, u(room), &truncate(&shown.left, room), shown.style.patch(base));
+        let room = if shown.right.is_empty() { inner.width } else { right.saturating_sub(inner.x + 2) };
+        put(buf, inner.x, y, room, &shown.left, shown.style.patch(base));
     }
-    footer(buf, inner, page.error.as_deref(), &keys(app, page));
     if let Some(add) = &page.add {
         other_computers_view::add_folder(buf, area, app, add);
     }

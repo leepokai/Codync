@@ -4,7 +4,7 @@
 .access-onboarding-header img { margin-bottom: var(--space-8); }
 .access-onboarding-picker .segmented { border-radius: var(--radius-pill); padding: var(--space-2); }
 .access-onboarding-picker .segmented-thumb { border-radius: var(--radius-pill); transition: transform 460ms var(--spring); }
-.access-onboarding-picker .segmented-option { border-radius: var(--radius-pill); min-width: 0; padding: var(--space-12) var(--space-4); white-space: normal; overflow-wrap: anywhere; }
+.access-onboarding-picker .segmented-option { border-radius: var(--radius-pill); min-width: 0; padding: var(--space-12) var(--space-4); overflow-wrap: anywhere; }
 .access-onboarding-stage { display: grid; align-items: start; margin-top: var(--space-32); }
 .access-onboarding-panel { grid-area: 1 / 1; min-width: 0; visibility: hidden; opacity: 0; transition: opacity 220ms var(--ease-out), transform 420ms var(--ease-out), visibility 420ms; }
 .access-onboarding-panel.before { transform: translateX(-24px) scale(.98); }

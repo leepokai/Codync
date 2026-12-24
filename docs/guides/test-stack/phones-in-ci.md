@@ -14,7 +14,7 @@ Two workflows run the phones' end-to-end tests: `.github/workflows/android-e2e.y
 
 A pull request into `dev` runs none of the iPhone's jobs: a change developed on a Mac walks its iPhone flows on the worktree's simulator ([minimal e2e](e2e-checks.md#minimal-e2e-by-the-computers-os)), and the account's five macOS runners stay free. `tools/pr-gate.py` follows the same split: into `dev` it never waits for them (they don't start), into `main` it isn't settled until `iOS Kit / test`, every `iOS e2e / iPhone simulator · i of n` its checks name and `iOS e2e / iphone-reconnect` have passed on the head commit (`RELEASE_CHECKS`; a shard count change needs no gate change), and `release-pr` waits up to seven hours for them.
 
-The phones' [UI screenshots](../ui-screenshots.md#in-ci) run apart from these: Android's need no emulator and are drawn on every pull request into `dev` that can change one, the iPhone's on a release pull request and every night.
+The phones' [UI screenshots](../ui-screenshots.md#in-ci) run apart from these: Android's need no emulator and are drawn, and their [texts measured](../ui-screenshots.md#text-that-fits), on every pull request into `dev` that can change one, the iPhone's on a release pull request and every night.
 
 | When you | Read |
 |---|---|

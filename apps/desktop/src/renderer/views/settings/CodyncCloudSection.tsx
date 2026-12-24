@@ -117,7 +117,7 @@ function MachineRow({ machine, model, ask }: { machine: CloudMachine; model: Clo
   return (
     <HStack gap={10} className="settings-row">
       <ProviderIcon provider={machine.provider} size={20} />
-      <VStack grow className="settings-stack">
+      <VStack grow="words" className="settings-stack">
         <Text tone="text" truncate>{machine.name}</Text>
         <Text size="caption" tone="secondary" truncate>
           {`${machine.providerName} · ${machine.region} · `}

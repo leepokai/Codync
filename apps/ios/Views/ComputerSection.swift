@@ -57,17 +57,18 @@ struct ComputerSection: View {
     private var heading: some View {
         HStack(spacing: Space.s4) {
             ComputerBadge(store.computer, size: 20)
-            Text(store.hostName)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
-            // The connection sits at the trailing edge, before the heading's buttons.
-            Spacer(minLength: Space.s8)
-            Text(L10n.tr(store.statusText))
-                .font(.subheadline)
-                .foregroundStyle(store.isUnreachable ? Palette.warning : Palette.tertiary)
-                .lineLimit(1)
-                .contentTransition(.opacity)
+            // The connection sits at the trailing edge, before the heading's buttons; under the name where both don't fit.
+            WordsRow(spacing: Space.s8) {
+                Text(store.hostName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(1)
+            } beside: {
+                Text(L10n.tr(store.statusText))
+                    .font(.subheadline)
+                    .foregroundStyle(store.isUnreachable ? Palette.warning : Palette.tertiary)
+                    .contentTransition(.opacity)
+            }
             if store.connection == .online {
                 RouteIcon(route: store.hostRoute, cloud: store.computer.cloud).font(.footnote).foregroundStyle(Palette.tertiary)
             }
@@ -80,6 +81,7 @@ struct ComputerSection: View {
             Button(action: toggle) {
                 Image(systemName: "chevron.down")
                     .font(.subheadline.weight(.semibold))
+                    .fixedTextSize()
                     .foregroundStyle(Palette.tertiary)
                     .rotationEffect(.degrees(collapsed ? -90 : 0))
                     .frame(width: 40, height: 40)
@@ -105,6 +107,7 @@ struct ComputerSection: View {
                 Button(action: extensions) {
                     Image(systemName: "square.grid.2x2")
                         .font(.subheadline.weight(.semibold))
+                        .fixedTextSize()
                         .foregroundStyle(Palette.secondary)
                         .frame(width: 44, height: 40)
                         .contentShape(Rectangle())
@@ -138,6 +141,7 @@ struct ComputerSection: View {
             Button(action: retry) {
                 Image(systemName: "arrow.clockwise")
                     .font(.subheadline.weight(.semibold))
+                    .fixedTextSize()
                     .foregroundStyle(Palette.secondary)
                     .frame(width: 44, height: 40)
                     .contentShape(Rectangle())

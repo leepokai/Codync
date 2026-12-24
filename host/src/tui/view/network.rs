@@ -1,18 +1,22 @@
 //! The network sheet: this computer's network of the user's computers.
 
+use std::borrow::Cow;
+use std::ops::Range;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::text::Span;
 use serde_json::Value;
 
 use super::super::app::Editor;
 use super::super::l10n::{self, fill, tr};
 use super::super::manage::{CONNECTORS, NetworkSheet, Recovery, Setup, SetupField, Step, connector_name};
-use super::super::md;
-use super::buffer::{centered, frame_box, hline, put, put_keys, put_line, restyle, rput};
+use super::super::md::{self, width as w};
+use super::buffer::{centered, frame_box, paged, put, put_text, restyle, rput, tabs, text_lines, u};
+use super::foot::ruled_foot;
+use super::form_rows::{FormRows, only_field};
 use super::network_assistants;
-use super::network_rules::{rule_form, rules};
+use super::network_rules::{self, rule_form, rules};
 use super::overlay::input_line;
 use super::style::theme;
 use super::time::clock;
@@ -21,205 +25,221 @@ pub(super) fn network(buf: &mut Buffer, area: Rect, n: &NetworkSheet) {
     let t = theme();
     let r = centered(area, 84, area.height.saturating_sub(4).min(26));
     let inner = frame_box(buf, r, t.text, t.panel, Some((&tr("Network"), t.text)));
-    if inner.height < 8 {
-        return;
-    }
-    hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    let body = Rect::new(inner.x, inner.y, inner.width, inner.height - 2);
-    let keys = match &n.step {
-        Step::List => list(buf, body, n),
-        Step::Create(s) => setup(buf, body, s, false),
-        Step::Join(s) => setup(buf, body, s, true),
-        Step::Recovery(r) => recovery(buf, body, r),
-        Step::Invite(invite) => invite_step(buf, body, n, invite.as_ref()),
-        Step::Recover(code) => recover(buf, body, code),
-        Step::Remove { computer, cascade } => remove(buf, body, computer, *cascade),
-        Step::Leave => leave(buf, body, n),
-        Step::Rules(at) => rules(buf, body, n, *at),
-        Step::NewRule(form) => rule_form(buf, body, n, form),
-        Step::Assistants(at) => network_assistants::assistants(buf, body, n, *at),
-        Step::RenameAssistant { name, .. } => network_assistants::rename(buf, body, name),
-        Step::ForgetAssistant { client, .. } => network_assistants::forget(buf, body, n, client),
+    let said = match &n.error {
+        Some(error) => Some((tr(error), t.red)),
+        None => n.busy.then(|| (tr("Working…"), t.dim)),
     };
-    if let Some(e) = &n.error {
-        put(buf, inner.x, inner.bottom() - 3, inner.width, &tr(e), t.red.patch(t.panel));
-    } else if n.busy {
-        put(buf, inner.x, inner.bottom() - 3, inner.width, &tr("Working…"), t.dim.patch(t.panel));
-    }
-    put_keys(buf, inner.x + 1, inner.bottom() - 1, inner.width - 1, keys, t.dim.patch(t.panel));
+    let said = said.or_else(|| picked(n, inner.width).map(|words| (words.into(), t.secondary)));
+    let body = ruled_foot(buf, inner, said, keys(n));
+    paged(buf, body, &n.scroll, |buf, all| {
+        let mut y = all.y;
+        // The rows the keys are on: none on a step that only says something.
+        let mut on = y..y;
+        match &n.step {
+            Step::List => return list(buf, all, n, body.height),
+            Step::Rules(at) => return rules(buf, all, n, *at),
+            Step::Assistants(at) => return network_assistants::assistants(buf, all, n, *at),
+            Step::Create(s) => on = setup(buf, all, &mut y, s, false),
+            Step::Join(s) => on = setup(buf, all, &mut y, s, true),
+            Step::NewRule(form) => on = rule_form(buf, all, &mut y, n, form),
+            Step::Recover(code) => on = recover(buf, all, &mut y, code),
+            Step::RenameAssistant { name, .. } => on = network_assistants::rename(buf, all, &mut y, name),
+            Step::Recovery(r) => recovery(buf, all, &mut y, r),
+            Step::Invite(invite) => invite_step(buf, all, &mut y, n, invite.as_ref()),
+            Step::Remove { computer, cascade } => remove(buf, all, &mut y, computer, *cascade),
+            Step::Leave => leave(buf, all, &mut y, n),
+            Step::ForgetAssistant { client, .. } => network_assistants::forget(buf, all, &mut y, n, client),
+        }
+        (on, y)
+    });
 }
 
-fn recovery(buf: &mut Buffer, body: Rect, r: &Recovery) -> &'static str {
+/// The picked computer in words, where it doesn't fit whole in `width` cells.
+fn picked(n: &NetworkSheet, width: u16) -> Option<String> {
+    let Step::List = &n.step else { return None };
+    let words = computer_words(n.computers().get(n.cursor)?);
+    let cut = w(&words[0]) > NAME;
+    let words = words.join(" · ");
+    (cut || w(&words) + 4 > usize::from(width)).then_some(words)
+}
+
+/// The keys of the sheet's step.
+fn keys(n: &NetworkSheet) -> &'static str {
+    match &n.step {
+        Step::List if n.view.is_none() => "esc close",
+        Step::List => match (n.joined(), n.may("canInvite"), n.may("canRecover")) {
+            (false, ..) => "c create network · J join with invite · esc close",
+            (true, true, false) => "i invite · p make admin · x remove · w rules · c new · J join · L leave · esc",
+            (true, true, true) => "i invite · x remove · o recover · w rules · c new · J join · L leave · esc",
+            (true, false, _) => "o recover ownership · w rules · c new · J join · L leave · esc",
+        },
+        Step::Create(_) | Step::Join(_) => "↵ done · tab next · ←→ connector · esc back",
+        Step::Recovery(_) => "y copy · s I saved it",
+        Step::Invite(_) => "y copy · n new invite · esc back",
+        Step::Recover(_) => "↵ recover · esc back",
+        Step::Remove { .. } => "↵ remove · c on/off · esc cancel",
+        Step::Leave => "↵ leave · esc cancel",
+        Step::Rules(at) => network_rules::keys(n, *at),
+        Step::NewRule(_) => "↵ add · tab next · ←→ change · esc back",
+        Step::Assistants(_) => "n rename · x forget · esc back",
+        Step::RenameAssistant { .. } => "↵ save · esc back",
+        Step::ForgetAssistant { .. } => "↵ forget · esc cancel",
+    }
+}
+
+fn recovery(buf: &mut Buffer, body: Rect, y: &mut u16, r: &Recovery) {
     let t = theme();
-    let mut y = body.y;
-    line(buf, body, &mut y, &tr("Save your recovery code"), t.bold);
-    y += 1;
-    line(buf, body, &mut y, &r.code, t.bold);
-    y += 1;
+    wrapped(buf, body, y, &tr("Save your recovery code"), t.bold);
+    *y += 1;
+    wrapped(buf, body, y, &r.code, t.bold);
+    *y += 1;
     let note = tr(
         "It makes another computer the owner of {network} if {name} is lost. It's shown only once and kept on no computer.",
     );
-    wrapped(buf, body, &mut y, &fill(&note, &[("network", &r.network), ("name", &r.computer)]), t.secondary);
-    "y copy · s I saved it"
+    wrapped(buf, body, y, &fill(&note, &[("network", &r.network), ("name", &r.computer)]), t.secondary);
 }
 
-fn invite_step(buf: &mut Buffer, body: Rect, n: &NetworkSheet, invite: Option<&(String, i64)>) -> &'static str {
+fn invite_step(buf: &mut Buffer, body: Rect, y: &mut u16, n: &NetworkSheet, invite: Option<&(String, i64)>) {
     let t = theme();
-    let mut y = body.y;
-    line(buf, body, &mut y, &tr("Invite a computer"), t.bold);
-    y += 1;
+    wrapped(buf, body, y, &tr("Invite a computer"), t.bold);
+    *y += 1;
     match invite {
-        None => line(buf, body, &mut y, &tr("Getting an invite…"), t.dim),
+        None => wrapped(buf, body, y, &tr("Getting an invite…"), t.dim),
         Some((code, until)) => {
-            wrapped(buf, body, &mut y, code, t.bold);
-            y += 1;
+            wrapped(buf, body, y, code, t.bold);
+            *y += 1;
             let note = fill(
                 &tr("One use. Works until {time} while {name} stays on."),
                 &[("time", &clock(*until)), ("name", &n.computer())],
             );
-            line(buf, body, &mut y, &note, t.secondary);
-            line(buf, body, &mut y, &tr("On the other computer, choose Join with invite under Network."), t.secondary);
+            wrapped(buf, body, y, &note, t.secondary);
+            let join = tr("On the other computer, choose Join with invite under Network.");
+            wrapped(buf, body, y, &join, t.secondary);
         }
     }
-    "y copy · n new invite · esc back"
 }
 
-fn recover(buf: &mut Buffer, body: Rect, code: &Editor) -> &'static str {
+fn recover(buf: &mut Buffer, body: Rect, y: &mut u16, code: &Editor) -> Range<u16> {
     let t = theme();
-    let mut y = body.y;
-    line(buf, body, &mut y, &tr("Recover ownership"), t.bold);
-    wrapped(buf, body, &mut y, &tr("For when the owner is lost: this computer becomes the owner."), t.secondary);
-    y += 1;
-    input_line(buf, Rect::new(body.x, y, body.width, 1), y, code, "Recovery code", true, false);
-    "↵ recover · esc back"
+    wrapped(buf, body, y, &tr("Recover ownership"), t.bold);
+    wrapped(buf, body, y, &tr("For when the owner is lost: this computer becomes the owner."), t.secondary);
+    *y += 1;
+    only_field(buf, body, y, code, "Recovery code")
 }
 
-fn leave(buf: &mut Buffer, body: Rect, n: &NetworkSheet) -> &'static str {
+fn leave(buf: &mut Buffer, body: Rect, y: &mut u16, n: &NetworkSheet) {
     let t = theme();
-    let mut y = body.y;
     let network = n.name();
-    line(buf, body, &mut y, &tr("Leave {network}?").replace("{network}", network), t.red);
+    wrapped(buf, body, y, &tr("Leave {network}?").replace("{network}", network), t.red);
     let note = tr(
         "This computer stops being in {network}. The others keep listing it until the owner or an admin removes it there; rejoining needs a new invite.",
     );
-    wrapped(buf, body, &mut y, &note.replace("{network}", network), t.text);
-    "↵ leave · esc cancel"
+    wrapped(buf, body, y, &note.replace("{network}", network), t.text);
 }
 
-fn remove(buf: &mut Buffer, body: Rect, computer: &str, cascade: bool) -> &'static str {
+fn remove(buf: &mut Buffer, body: Rect, y: &mut u16, computer: &str, cascade: bool) {
     let t = theme();
-    let mut y = body.y;
-    line(buf, body, &mut y, &tr("Remove {name} from the network?").replace("{name}", computer), t.red);
-    line(buf, body, &mut y, &tr("It can't come back with its current key."), t.text);
-    y += 1;
+    wrapped(buf, body, y, &tr("Remove {name} from the network?").replace("{name}", computer), t.red);
+    wrapped(buf, body, y, &tr("It can't come back with its current key."), t.text);
+    *y += 1;
     let mark = if cascade { "◉" } else { "○" };
-    line(buf, body, &mut y, &format!("{mark} {}", tr("Also remove the computers it invited")), t.text);
-    line(buf, body, &mut y, &format!("  {}", tr("For a stolen computer.")), t.secondary);
-    "↵ remove · c on/off · esc cancel"
+    wrapped(buf, body, y, &format!("{mark} {}", tr("Also remove the computers it invited")), t.text);
+    wrapped(buf, body, y, &format!("  {}", tr("For a stolen computer.")), t.secondary);
 }
 
-/// The computers, or how to start; then the cloud assistants switch. Returns the key hints.
-fn list(buf: &mut Buffer, body: Rect, n: &NetworkSheet) -> &'static str {
+/// The computers, or how to start; then the cloud assistants switch. `window` rows of it show at once. Returns the
+/// picked computer's row and the row after the page's last one.
+fn list(buf: &mut Buffer, body: Rect, n: &NetworkSheet, window: u16) -> (Range<u16>, u16) {
     let t = theme();
     let mut y = body.y;
+    let mut picked = y..y + 1;
     if n.view.is_none() {
         put(buf, body.x, y, body.width, &tr("Loading…"), t.dim.patch(t.panel));
-        return "esc close";
+        return (picked, y + 1);
     }
     if let Some(current) = n.current() {
         y = networks_line(buf, body, y, n);
         let me = n.computer();
         let role = role_name(n.role());
         let connector = current["connector"].as_str().map_or_else(|| tr(CONNECTORS[0].0), connector_name);
-        put(buf, body.x, y, body.width, &format!("{me} · {role} · {connector}"), t.secondary.patch(t.panel));
-        y += 2;
-        let rule_rows = n.rules().len().min(3);
-        // A gap, the sessions' title, at least one of them and, with more, how many.
-        let session_rows = match n.sessions().len() {
-            0 => 0,
-            1 => 3,
-            _ => 4,
-        };
-        let room = usize::from(body.height).saturating_sub(9 + rule_rows + session_rows).max(1);
-        let off = n.cursor.saturating_sub(room.saturating_sub(1));
-        for (i, c) in n.computers().iter().enumerate().skip(off).take(room) {
-            computer_row(buf, body, y, c, i == n.cursor);
+        wrapped(buf, body, &mut y, &format!("{me} · {role} · {connector}"), t.secondary);
+        y += 1;
+        let computers: Vec<[String; 4]> = n.computers().iter().map(computer_words).collect();
+        let columns = computer_columns(&computers, body.width);
+        for (i, words) in computers.iter().enumerate() {
+            computer_row(buf, body, y, (words, columns), i == n.cursor);
+            if i == n.cursor {
+                picked = y..y + 1;
+            }
             y += 1;
         }
-        if rule_rows > 0 {
+        if !n.rules().is_empty() {
             y += 1;
-            put(buf, body.x, y, body.width, &tr("Who may message bots here"), t.bold.patch(t.panel));
-            y += 1;
-            for rule in n.rules().iter().take(rule_rows) {
-                line(buf, body, &mut y, &format!("  {}", n.rule_text(rule)), t.secondary);
+            wrapped(buf, body, &mut y, &tr("Who may message bots here"), t.bold);
+            let under = Rect { x: body.x + 2, width: body.width.saturating_sub(2), ..body };
+            for rule in n.rules().iter().take(RULES) {
+                wrapped(buf, under, &mut y, &n.rule_text(rule), t.secondary);
             }
-            if n.rules().len() > rule_rows {
-                line(buf, body, &mut y, &format!("  {}", l10n::keys("w show")), t.dim);
+            if n.rules().len() > RULES {
+                line(buf, under, &mut y, &l10n::keys("w show"), t.dim);
             }
         }
     } else {
-        put(buf, body.x, y, body.width, &tr("Not in a network."), t.bold.patch(t.panel));
-        y += 1;
+        wrapped(buf, body, &mut y, &tr("Not in a network."), t.bold);
         let note = tr("Connect your computers so bots on one can message bots on another.");
         wrapped(buf, body, &mut y, &note, t.secondary);
     }
-    // The cloud switch keeps a gap, its line and one of its note's.
-    let switch = n.says("assistantsAvailable");
+    // Under the sessions, a free line over each: the limit on their wakes, the assistants' addresses, the cloud switch.
+    let wakes = n.session_wakes().map(session_wakes);
+    let cloud = n.says("assistantsAvailable").then(|| assistants(n.says("assistants")));
     let apps = u16::from(!n.cloud_assistants().is_empty()) * 2;
-    let wakes = n.session_wakes();
-    let wake_rows = if wakes.is_some() { 3 } else { 0 };
-    y = sessions(buf, body, y + 1, if switch { 3 } else { 0 } + apps + wake_rows, n);
-    if let Some(l) = wakes {
-        session_wakes(buf, body, y + 1, l);
-        y += wake_rows;
+    let switches = [&wakes, &cloud].into_iter().flatten().map(|switch| switch.height(body.width) + 1).sum::<u16>();
+    // As many sessions as leave those in the window, and one at least.
+    let rest = (body.y + window).saturating_sub(y + 2 + switches + apps);
+    y = sessions(buf, body, y + 1, rest.max(2), n);
+    if let Some(wakes) = wakes {
+        y = wakes.draw(buf, body, y + 1);
     }
     if apps > 0 {
-        y += 1;
         network_assistants::summary(buf, body, y + 1, n);
-        y += 1;
+        y += 2;
     }
-    if switch {
-        assistants(buf, body, y + 1, n.says("assistants"));
+    if let Some(cloud) = cloud {
+        y = cloud.draw(buf, body, y + 1);
     }
-    match (n.joined(), n.may("canInvite"), n.may("canRecover")) {
-        (false, ..) => "c create network · J join with invite · esc close",
-        (true, true, false) => "i invite · p make admin · x remove · w rules · c new · J join · L leave · esc",
-        (true, true, true) => "i invite · x remove · o recover · w rules · c new · J join · L leave · esc",
-        (true, false, _) => "o recover ownership · w rules · c new · J join · L leave · esc",
-    }
+    (picked, y)
 }
 
 /// The networks this computer is in, the shown one bracketed; switching only when there are several.
 fn networks_line(buf: &mut Buffer, body: Rect, y: u16, n: &NetworkSheet) -> u16 {
     let t = theme();
-    let mut x = body.x;
-    for (i, net) in n.networks().iter().enumerate() {
+    let several = n.networks().len() > 1;
+    let end = if several {
+        rput(buf, body.x + 12, body.right(), y, &l10n::keys("←→ network"), t.dim.patch(t.panel)) - 1
+    } else {
+        body.right()
+    };
+    let label = |(i, net): (usize, &Value)| {
         let name = net["name"].as_str().unwrap_or_default();
         let (text, style) =
             if i == n.net { (format!("‹ {name} ›"), t.bold) } else { (format!("  {name}  "), t.secondary) };
-        x = put(buf, x, y, body.right().saturating_sub(x), &text, style.patch(t.panel));
-    }
-    if n.networks().len() > 1 {
-        rput(buf, body.right(), y, &l10n::keys("←→ network"), t.dim.patch(t.panel));
-    }
+        (text, style.patch(t.panel))
+    };
+    let labels: Vec<(String, Style)> = n.networks().iter().enumerate().map(label).collect();
+    tabs(buf, Rect::new(body.x, y, end - body.x, 1), &labels, n.net);
     y + 1
 }
 
-/// This computer's coding agents' sessions, one line each in the host's order (running, then the
-/// most recent, the older ones dimmed last) as many as fit above `below` rows, then how many more
-/// there are.
-fn sessions(buf: &mut Buffer, body: Rect, mut y: u16, below: u16, n: &NetworkSheet) -> u16 {
+/// This computer's coding agents' sessions under their title, one line each in the host's order (running, then the
+/// most recent, the older ones dimmed last), as many as `room` rows hold, then how many more there are.
+fn sessions(buf: &mut Buffer, body: Rect, mut y: u16, room: u16, n: &NetworkSheet) -> u16 {
     let t = theme();
     let all = n.sessions();
     if all.is_empty() {
         return y.saturating_sub(1);
     }
-    // The heading only with room for a session under it, above what keeps its place below.
-    if body.bottom().saturating_sub(y + below) < 2 {
-        return y.saturating_sub(1);
-    }
     line(buf, body, &mut y, &tr("Agents"), t.bold);
-    let room = usize::from(body.bottom().saturating_sub(y + below));
+    let room = usize::from(room);
     // The last row says how many more when they don't all fit.
     let fit = if all.len() > room { room.saturating_sub(1) } else { all.len() };
     for s in &all[..fit] {
@@ -279,67 +299,135 @@ fn sessions(buf: &mut Buffer, body: Rect, mut y: u16, below: u16, n: &NetworkShe
     y
 }
 
-/// The computer's limit on a session's wakes by push: off, or how many an hour; then what it does.
-fn session_wakes(buf: &mut Buffer, body: Rect, mut y: u16, l: crate::store::Limit) {
-    let t = theme();
-    if y >= body.bottom() {
-        return;
+/// A switch of the list: how it stands and its keys beside its label, or under it where they have no room, each on a line
+/// of its own if need be; then what it does.
+struct Switch {
+    label: Cow<'static, str>,
+    on: bool,
+    state: String,
+    keys: Cow<'static, str>,
+    about: Cow<'static, str>,
+}
+
+impl Switch {
+    /// The lines its state and its keys take under its label in `width` cells: none, one or two.
+    fn under(&self, width: u16) -> u16 {
+        let both = w(&self.state) + 2 + w(&self.keys);
+        let fits = |before: usize| before + both <= usize::from(width);
+        if fits(w(&self.label) + 2) { 0 } else { 2 - u16::from(fits(2)) }
     }
-    put(buf, body.x, y, body.width, &tr("Limit session wake-ups"), t.text.patch(t.panel));
-    let keys = if l.on { "  u · - +" } else { "  u" };
-    let x = rput(buf, body.right(), y, keys, t.dim.patch(t.panel));
-    let state =
-        if l.on { format!("◉ {} · {} {}", tr("On"), tr("Per hour"), l.at) } else { format!("○ {}", tr("Off")) };
-    rput(buf, x, y, &state, if l.on { t.text } else { t.secondary }.patch(t.panel));
-    y += 1;
-    let about = tr(
-        "A coding agent session on this computer is woken by new letters at most this many times an hour. Off: every letter can wake it.",
-    );
-    wrapped(buf, body, &mut y, &about, t.secondary);
+
+    fn height(&self, width: u16) -> u16 {
+        1 + self.under(width) + u(text_lines(&self.about, width, usize::MAX).len())
+    }
+
+    /// Draws it from row `y` on; returns the row after it.
+    fn draw(&self, buf: &mut Buffer, body: Rect, mut y: u16) -> u16 {
+        let t = theme();
+        if y >= body.bottom() {
+            return y;
+        }
+        put(buf, body.x, y, body.width, &self.label, t.text.patch(t.panel));
+        let state = if self.on { t.text } else { t.secondary }.patch(t.panel);
+        let (keys, under) = (t.dim.patch(t.panel), self.under(body.width));
+        if under == 0 {
+            let x = rput(buf, body.x, body.right(), y, &self.keys, keys);
+            rput(buf, body.x, x - 2, y, &self.state, state);
+        } else if y + under < body.bottom() {
+            y += under;
+            let x = put(buf, body.x + 2, y + 1 - under, body.width - 2, &self.state, state) + 2;
+            let x = if under > 1 { body.x + 2 } else { x };
+            put(buf, x, y, body.right().saturating_sub(x), &self.keys, keys);
+        }
+        y += 1;
+        wrapped(buf, body, &mut y, &self.about, t.secondary);
+        y
+    }
+}
+
+/// The computer's limit on a session's wakes by push: off, or how many an hour.
+fn session_wakes(l: crate::store::Limit) -> Switch {
+    Switch {
+        label: tr("Limit session wake-ups"),
+        on: l.on,
+        state: if l.on {
+            format!("◉ {} · {} {}", tr("On"), tr("Per hour"), l.at)
+        } else {
+            format!("○ {}", tr("Off"))
+        },
+        keys: if l.on { "u · - +" } else { "u" }.into(),
+        about: tr(
+            "A coding agent session on this computer is woken by new letters at most this many times an hour. Off: every letter can wake it.",
+        ),
+    }
 }
 
 /// The cloud assistants switch, for a computer in a Codync account (only there can they reach it).
-fn assistants(buf: &mut Buffer, body: Rect, mut y: u16, on: bool) {
-    let t = theme();
-    if y >= body.bottom() {
-        return;
+fn assistants(on: bool) -> Switch {
+    Switch {
+        label: tr("Cloud assistants"),
+        on,
+        state: if on { format!("◉ {}", tr("On")) } else { format!("○ {}", tr("Off")) },
+        keys: l10n::keys("a on/off").into(),
+        about: if on {
+            tr(
+                "ChatGPT or Claude in your Codync account can message this computer's bots. Codync's cloud can read these calls.",
+            )
+        } else {
+            tr("Let ChatGPT or Claude message this computer's bots through your Codync account.")
+        },
     }
-    put(buf, body.x, y, body.width, &tr("Cloud assistants"), t.text.patch(t.panel));
-    let x = rput(buf, body.right(), y, &format!("  {}", l10n::keys("a on/off")), t.dim.patch(t.panel));
-    let state = if on { format!("◉ {}", tr("On")) } else { format!("○ {}", tr("Off")) };
-    rput(buf, x, y, &state, if on { t.text } else { t.secondary }.patch(t.panel));
-    y += 1;
-    let about = if on {
-        tr(
-            "ChatGPT or Claude in your Codync account can message this computer's bots. Codync's cloud can read these calls.",
-        )
-    } else {
-        tr("Let ChatGPT or Claude message this computer's bots through your Codync account.")
-    };
-    wrapped(buf, body, &mut y, &about, t.secondary);
 }
 
-fn computer_row(buf: &mut Buffer, body: Rect, y: u16, c: &Value, sel: bool) {
+/// The network's rules listed under its computers; `w` shows them all.
+const RULES: usize = 3;
+
+/// The most cells a computer's name gets on its row.
+const NAME: usize = 20;
+
+/// Fewer cells than this say nothing of a computer's bots.
+const BOTS: u16 = 10;
+
+/// A computer in words: its name, its role, how it stands and its bots.
+fn computer_words(c: &Value) -> [String; 4] {
+    let name = c["name"].as_str().unwrap_or_default();
+    let state = if c["me"] == true {
+        tr("This computer").into_owned()
+    } else if c["online"] == true {
+        format!("● {}", tr("Online"))
+    } else {
+        format!("○ {}", tr("Away"))
+    };
+    let bots: Vec<&str> = c["agents"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str()).collect();
+    let offered = if bots.is_empty() { tr("No bots").into_owned() } else { bots.join(", ") };
+    [name.to_owned(), role_name(c["role"].as_str().unwrap_or_default()), state, offered]
+}
+
+/// The cells of the computers' columns in `width`: their names give way last, their bots and roles first.
+fn computer_columns(computers: &[[String; 4]], width: u16) -> [u16; 4] {
+    let widest = |column: usize| u(computers.iter().map(|words| w(&words[column])).max().unwrap_or_default());
+    let (state, room) = (widest(2), width.saturating_sub(2));
+    let role = Some(widest(1)).filter(|role| role + state + 16 <= room).unwrap_or_default();
+    let taken = state + 2 + if role > 0 { role + 2 } else { 0 };
+    let name = widest(0).min(u(NAME)).min(room.saturating_sub(taken));
+    let bots = Some(room.saturating_sub(name + taken + 2)).filter(|bots| *bots >= BOTS).unwrap_or_default();
+    [name, role, state, bots]
+}
+
+fn computer_row(buf: &mut Buffer, body: Rect, y: u16, (words, columns): (&[String; 4], [u16; 4]), sel: bool) {
     let t = theme();
     let base = if sel { t.sel } else { t.panel };
     if sel {
         restyle(buf, Rect::new(body.x - 1, y, body.width + 2, 1), t.sel);
     }
-    let name = c["name"].as_str().unwrap_or_default();
-    let state = if c["me"] == true {
-        tr("This computer")
-    } else if c["online"] == true {
-        format!("● {}", tr("Online")).into()
-    } else {
-        format!("○ {}", tr("Away")).into()
-    };
-    let bots: Vec<&str> = c["agents"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str()).collect();
-    let offered = if bots.is_empty() { tr("No bots").into_owned() } else { bots.join(", ") };
     put(buf, body.x, y, 2, if sel { "▸" } else { " " }, t.secondary.patch(base));
-    put(buf, body.x + 2, y, 20, name, t.bold.patch(base));
-    put(buf, body.x + 22, y, 8, &role_name(c["role"].as_str().unwrap_or_default()), t.text.patch(base));
-    put(buf, body.x + 30, y, 16, &state, t.secondary.patch(base));
-    put(buf, body.x + 46, y, body.width.saturating_sub(46), &md::truncate(&offered, 60), t.secondary.patch(base));
+    let mut x = body.x + 2;
+    for ((word, column), style) in words.iter().zip(columns).zip([t.bold, t.text, t.secondary, t.secondary]) {
+        if column > 0 {
+            put(buf, x, y, column, word, style.patch(base));
+            x += column + 2;
+        }
+    }
 }
 
 fn role_name(role: &str) -> String {
@@ -351,45 +439,55 @@ fn role_name(role: &str) -> String {
     .into_owned()
 }
 
-fn setup(buf: &mut Buffer, body: Rect, s: &Setup, join: bool) -> &'static str {
+/// The fields of a network to create or, with an invite, to join; then what the connector means. Returns the rows of the
+/// field in use.
+fn setup(buf: &mut Buffer, body: Rect, y: &mut u16, s: &Setup, join: bool) -> Range<u16> {
     let t = theme();
-    let mut y = body.y;
     let title = if join { "Join with invite" } else { "Create network" };
-    put(buf, body.x, y, body.width, &tr(title), t.bold.patch(t.panel));
-    y += 2;
-    for field in s.fields(join) {
-        let active = field == s.field;
-        let label = match field {
+    wrapped(buf, body, y, &tr(title), t.bold);
+    *y += 1;
+    let mut on = *y..*y;
+    let label = |field: SetupField| {
+        tr(match field {
             SetupField::Invite => "Invite",
             SetupField::Network => "Network name",
             SetupField::Name => "Computer name",
             SetupField::Connector => "Connector",
             SetupField::Relay => "Relay address",
-        };
-        let style = if active { t.bold } else { t.secondary };
-        put(buf, body.x, y, 18, &tr(label), style.patch(t.panel));
-        let r = Rect::new(body.x + 18, y, body.width.saturating_sub(18), 1);
+        })
+    };
+    let labels: Vec<_> = s.fields(join).into_iter().map(label).collect();
+    let rows = FormRows::of(labels.iter().map(AsRef::as_ref), body.width);
+    for (field, label) in s.fields(join).into_iter().zip(&labels) {
+        let (top, active) = (*y, field == s.field);
+        let r = rows.label(buf, body, y, label, active);
         match field {
             SetupField::Invite => {
-                input_line(buf, r, y, &s.invite, "Paste the invite from the other computer.", active, false);
+                input_line(buf, r, r.y, &s.invite, "Paste the invite from the other computer.", active, false);
             }
             SetupField::Network => {
                 // interface-text-ok: a sample name
                 let hint = if join { "From the invite" } else { "home" };
-                input_line(buf, r, y, &s.network, hint, active, false);
+                input_line(buf, r, r.y, &s.network, hint, active, false);
             }
-            SetupField::Name => input_line(buf, r, y, &s.name, "Host name", active, false),
-            SetupField::Relay => input_line(buf, r, y, &s.relay, "https://relay.example.com", active, false),
+            SetupField::Name => input_line(buf, r, r.y, &s.name, "Host name", active, false),
+            SetupField::Relay => input_line(buf, r, r.y, &s.relay, "https://relay.example.com", active, false),
             SetupField::Connector => {
                 let shown = format!("‹ {} ›", tr(CONNECTORS[s.connector].0));
-                put(buf, r.x, y, r.width, &shown, if active { t.bold } else { t.text }.patch(t.panel));
+                put(buf, r.x, r.y, r.width, &shown, if active { t.bold } else { t.text }.patch(t.panel));
             }
         }
-        y += 1;
+        if active {
+            on = top..*y;
+        }
     }
-    y += 1;
-    wrapped(buf, body, &mut y, &tr(CONNECTORS[s.connector].2), t.secondary);
-    "↵ done · tab next · ←→ connector · esc back"
+    *y += 1;
+    wrapped(buf, body, y, &tr(CONNECTORS[s.connector].2), t.secondary);
+    if s.field == SetupField::Connector {
+        // What the choice means is part of it.
+        on.end = *y;
+    }
+    on
 }
 
 pub(super) fn line(buf: &mut Buffer, body: Rect, y: &mut u16, text: &str, style: Style) {
@@ -400,15 +498,8 @@ pub(super) fn line(buf: &mut Buffer, body: Rect, y: &mut u16, text: &str, style:
 }
 
 pub(super) fn wrapped(buf: &mut Buffer, body: Rect, y: &mut u16, text: &str, style: Style) {
-    let t = theme();
-    let width = usize::from(body.width);
-    for l in md::wrap(&[Span::styled(text.to_owned(), style.patch(t.panel))], width, &[], &[]) {
-        if *y >= body.bottom() {
-            return;
-        }
-        put_line(buf, body.x, *y, body.width, &l);
-        *y += 1;
-    }
+    let below = Rect { y: *y, height: body.bottom().saturating_sub(*y), ..body };
+    *y = put_text(buf, below, text, style.patch(theme().panel));
 }
 
 #[cfg(test)]

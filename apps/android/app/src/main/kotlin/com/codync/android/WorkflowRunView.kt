@@ -19,7 +19,6 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -182,11 +181,12 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
             Box(Modifier.size(32.dp).clip(RoundedCornerShape(Radius.tile(32.dp))).background(Palette.background), contentAlignment = Alignment.Center) {
                 Symbol(stepSymbol(NodeKind.fromWire(step.kind)), size = 16.dp, tint = Palette.text)
             }
-            Text(title, Modifier.weight(1f), style = Type.body.medium, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            RunPill(step.status, ink)
+            WordsRow(Modifier.weight(1f), words = {
+                Text(title, style = Type.body.medium, color = Palette.text, maxLines = 2)
+            }) { RunPill(step.status, ink) }
         }
         step.error?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
-        if (step.status == "approval") Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+        if (step.status == "approval") SideBySide {
             PrimaryButton("Approve", enabled = !busy) { onDecide(true) }
             SecondaryButton("Reject", enabled = !busy) { onDecide(false) }
         }
@@ -224,7 +224,7 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
     Row(Modifier.clip(Capsule()).background(ink.copy(alpha = 0.14f)).padding(horizontal = Space.s8, vertical = Space.s4),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         if (mark != null) Symbol(mark, size = 12.dp, tint = ink)
-        Text(tr(stepStatusLabel(status)), style = Type.footnote.medium, color = ink, maxLines = 1)
+        Text(tr(stepStatusLabel(status)), style = Type.footnote.medium, color = ink)
     }
 }
 

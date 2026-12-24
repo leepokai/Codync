@@ -9,10 +9,11 @@ use super::super::app::{App, Entry, Folder, Kind, ThreadItem, WorkStatus, WorkTa
 use super::super::l10n::{self, fill, tr};
 use super::super::manage::{Fetched, PlanLink, ThreadSheet};
 use super::super::md::{self, truncate};
-use super::buffer::{centered, frame_box, hline, put, put_keys, put_line, rput, u};
+use super::buffer::{centered, frame_box, hline, put, put_line, put_lines, put_text, rput, u};
 use super::chat::{composer_lines, file_names};
 use super::conversation::held_word;
-use super::queue::{QueueKeys, queued_rows};
+use super::foot::draw_keys;
+use super::queue::{QueueKeys, draw_queued, queued_rows};
 use super::set_cursor;
 use super::step::{push_nested, thread_user_step};
 use super::style::theme;
@@ -54,7 +55,7 @@ fn window_title(label: &str) -> &str {
 /// A plan thread's heading lines under how it stands: that it only reads, and that the OS sandbox holds it where its
 /// host says so; then, on a plan or a working thread started from one, a line per link (`picked`: the one `l` picked,
 /// which `↵` opens).
-fn plan_heading(task: &WorkTask, links: &[PlanLink], picked: Option<usize>) -> Vec<Line<'static>> {
+fn plan_heading(task: &WorkTask, links: &[PlanLink], picked: Option<usize>, width: usize) -> Vec<Line<'static>> {
     let t = theme();
     let mut out = vec![];
     if task.is_plan() {
@@ -62,7 +63,7 @@ fn plan_heading(task: &WorkTask, links: &[PlanLink], picked: Option<usize>) -> V
         if task.sandboxed {
             line.push(Span::styled(format!(" · {}", tr(super::super::app::PLAN_HOLD)), t.dim.patch(t.panel)));
         }
-        out.push(Line::from(line));
+        out.extend(md::wrap(&line, width, &[], &[Span::raw("  ")]));
     }
     for (i, link) in links.iter().enumerate() {
         let on = picked == Some(i);
@@ -208,10 +209,12 @@ fn thread_composer(buf: &mut Buffer, inner: Rect, app: &App, s: &ThreadSheet, bo
     let first = lines.len().saturating_sub(rows).min(cursor.1.saturating_sub(rows - 1));
     let top = bottom.saturating_sub(u(rows));
     put(buf, inner.x, top, 1, "›", if s.typing { t.bold } else { t.dim }.patch(t.panel));
+    let x = inner.x + 2;
     if s.draft.text.is_empty() {
-        put(buf, inner.x + 2, top, inner.width.saturating_sub(2), &tr("Message this thread"), t.dim.patch(t.panel));
-        if !s.typing {
-            rput(buf, inner.right(), top, &l10n::keys("i type"), t.dim.patch(t.panel));
+        let (says, key) = (tr("Message this thread"), l10n::keys("i type"));
+        put(buf, x, top, inner.width.saturating_sub(2), &says, t.dim.patch(t.panel));
+        if !s.typing && 2 + md::width(&says) + 2 + md::width(&key) <= usize::from(inner.width) {
+            rput(buf, x, inner.right(), top, &key, t.dim.patch(t.panel));
         }
     } else {
         for (i, line) in lines.iter().skip(first).take(rows).enumerate() {
@@ -227,19 +230,13 @@ fn thread_composer(buf: &mut Buffer, inner: Rect, app: &App, s: &ThreadSheet, bo
     } else {
         let row = top.saturating_sub(1);
         let hint = if s.typing && s.draft.text.is_empty() { l10n::keys("⌫ remove") } else { String::new() };
-        let room = rput(buf, inner.right(), row, &hint, t.dim.patch(t.panel)).saturating_sub(inner.x + 2);
-        put(buf, inner.x + 2, row, room, &file_names(&s.files, &s.uploaded), t.secondary.patch(t.panel));
+        let end = rput(buf, x, inner.right(), row, &hint, t.dim.patch(t.panel)).saturating_sub(2);
+        put(buf, x, row, end.saturating_sub(x), &file_names(&s.files, &s.uploaded), t.secondary.patch(t.panel));
         row
     };
     let keys = if s.typing { QueueKeys::AfterEsc } else { QueueKeys::Ready };
     let waiting = queued_rows(&app.thread_entries.queued(&s.thread), keys, app.recalls_queued().then_some("E edit"));
-    let strip = top.saturating_sub(u(waiting.len()));
-    for (i, (text, hint)) in waiting.iter().enumerate() {
-        let y = strip + u(i);
-        let room = rput(buf, inner.right(), y, hint, t.dim.patch(t.panel)).saturating_sub(inner.x + 1);
-        put(buf, inner.x, y, room, &truncate(text, usize::from(room)), t.secondary.patch(t.panel));
-    }
-    strip
+    draw_queued(buf, Rect { height: top.saturating_sub(inner.y), ..inner }, &waiting, t.panel)
 }
 
 /// A thread's transcript: its task's title, how it stands and where it works, then its entries as step rows
@@ -252,21 +249,17 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     if inner.height < 6 {
         return;
     }
+    // The heading's title and facts take the lines they need, as far as the transcript keeps most of the sheet.
+    let mut top = inner.y;
     let task = s.task(app);
     let live = task.is_some_and(|task| task.status.live());
     let talks = task.is_some_and(|task| task.talk);
     if let Some(task) = task {
-        put(
-            buf,
-            inner.x,
-            inner.y,
-            inner.width,
-            &truncate(&task.title, usize::from(inner.width)),
-            t.bold.patch(t.panel),
-        );
+        let title = Rect { height: if inner.height < 12 { 1 } else { 2 }, ..inner };
+        top = put_text(buf, title, &task.title, t.bold.patch(t.panel));
         let (glyph, style) = mark(task.status == WorkStatus::NeedsYou);
         let style = if live { style } else { t.dim };
-        let x = put(buf, inner.x, inner.y + 1, 1, if live { glyph } else { "·" }, style.patch(t.panel)) + 1;
+        let x = put(buf, inner.x, top, 1, if live { glyph } else { "·" }, style.patch(t.panel)) + 1;
         let secondary = t.secondary.patch(t.panel);
         let mut line = vec![Span::styled(standing(task), secondary)];
         // On a fallback: what it runs on and why ("↪ Using Codex: Claude Code reached its usage limit, resets 15:00").
@@ -321,25 +314,26 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
             line.extend([Span::styled(" · ", secondary), Span::styled(format!("{} {full}", tr("Context")), secondary)]);
         }
         let room = inner.right().saturating_sub(x);
-        let used: usize = line.iter().map(|span| md::width(&span.content)).sum();
-        if let Some(place) = place(app, task, usize::from(room).saturating_sub(used + 3)) {
-            line.push(Span::styled(format!(" · {place}"), secondary));
+        // Where it has no room after the rest, it starts the next line with its dot.
+        if let Some(place) = place(app, task, usize::from(room).saturating_sub(2)) {
+            line.push(Span::styled(format!(" ·\u{a0}{place}"), secondary));
         }
-        put_line(buf, x, inner.y + 1, room, &Line::from(line));
+        let facts = Rect::new(x, top, room, (inner.height / 4).max(1));
+        top = put_lines(buf, facts, &md::wrap(&line, usize::from(room), &[], &[]));
     } else {
-        put(buf, inner.x, inner.y, inner.width, &tr("Work"), t.bold.patch(t.panel));
+        put(buf, inner.x, top, inner.width, &tr("Work"), t.bold.patch(t.panel));
+        top += 2;
     }
     // A plan's read-only line, and the links between a plan and its working threads; at most a few, so the
     // transcript keeps its room.
     let links = app.thread_links(s);
-    let extra = task.map(|task| plan_heading(task, &links, s.link)).unwrap_or_default();
-    let shown = extra.len().min(usize::from(inner.height.saturating_sub(8)));
-    for (i, line) in extra.iter().take(shown).enumerate() {
-        put_line(buf, inner.x, inner.y + 2 + u(i), inner.width, line);
+    let extra = task.map(|task| plan_heading(task, &links, s.link, usize::from(inner.width))).unwrap_or_default();
+    let shown = extra.len().min(usize::from((inner.bottom() - top).saturating_sub(6)));
+    for (y, line) in (top..).zip(extra.iter().take(shown)) {
+        put_line(buf, inner.x, y, inner.width, line);
     }
-    let top = inner.y + 2 + u(shown);
+    let top = top + u(shown);
     hline(buf, inner.x, top, inner.width, t.dim.patch(t.panel));
-    let foot = inner.bottom() - 1;
     let items = app.thread_items(&s.bot, &s.thread);
     let pickable = picks(&items);
     let keys = if talks && s.typing {
@@ -356,22 +350,16 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     } else {
         Keys::Reading { lines: !pickable.is_empty() }
     };
-    put_keys(
-        buf,
-        inner.x + 1,
-        foot,
-        inner.width.saturating_sub(1),
-        &thread_keys(
-            live,
-            s.pr(task).is_some(),
-            task.is_some_and(|t| app.renames(t)),
-            keys,
-            task.map(FallbackKeys::of).unwrap_or_default(),
-            PlanKeys { plan: task.is_some_and(|t| t.is_plan() && t.plan_doc.is_some()), links: !links.is_empty() },
-            task.map(|t| OptionKeys::of(app, t)).unwrap_or_default(),
-        ),
-        t.dim.patch(t.panel),
+    let keys = thread_keys(
+        live,
+        s.pr(task).is_some(),
+        task.is_some_and(|t| app.renames(t)),
+        keys,
+        task.map(FallbackKeys::of).unwrap_or_default(),
+        PlanKeys { plan: task.is_some_and(|t| t.is_plan() && t.plan_doc.is_some()), links: !links.is_empty() },
+        task.map(|t| OptionKeys::of(app, t)).unwrap_or_default(),
     );
+    let foot = draw_keys(buf, inner, &l10n::keys(&keys)).bottom();
     // Between the transcript and the keys: what waits in the thread over its composer.
     let mut bottom = foot;
     if talks {
@@ -382,10 +370,10 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         bottom = bottom.saturating_sub(1);
         let (glyph, style) = mark(false);
         put(buf, inner.x, bottom, 1, glyph, style.patch(t.panel));
-        let room =
-            rput(buf, inner.right(), bottom, &elapsed(Some(*since)), t.dim.patch(t.panel)).saturating_sub(inner.x + 3);
+        let x = inner.x + 2;
+        let end = rput(buf, x, inner.right(), bottom, &elapsed(Some(*since)), t.dim.patch(t.panel)).saturating_sub(1);
         let line = format!("{} · {what}", tr("Background"));
-        put(buf, inner.x + 2, bottom, room, &truncate(&line, usize::from(room)), t.secondary.patch(t.panel));
+        put(buf, x, bottom, end.saturating_sub(x), &line, t.secondary.patch(t.panel));
     }
     if bottom < foot {
         bottom = bottom.saturating_sub(1);
@@ -423,7 +411,8 @@ fn detail_lines(
     let t = theme();
     let mut out: Vec<Line<'static>> = vec![];
     if let Fetched::Failed(error) = &s.fetched {
-        out.push(Line::from(Span::styled(format!(" {} · {}", tr(error), l10n::keys("r try again")), t.red)));
+        let failed = Span::styled(format!("{} · {}", tr(error), l10n::keys("r try again")), t.red);
+        out.extend(md::wrap(&[failed], width, &[Span::raw(" ")], &[Span::raw(" ")]));
     }
     let bot = app.bots.get(&s.bot);
     let sends_now = app.next_out_of(s);
@@ -732,8 +721,9 @@ mod tests {
         let heading = |task: &str| {
             let sheet = ThreadSheet::new("a".into(), task.into(), "thread".into());
             let lines = screen(area, |buf| thread_details(buf, area, &app, &sheet));
-            let standing = lines.iter().find(|line| line.contains("Working")).expect("how it stands");
-            standing.trim().trim_matches('│').trim().to_owned()
+            let bare = |line: &String| line.trim().trim_matches('│').trim().replace('\u{a0}', " ");
+            let from = lines.iter().position(|line| line.contains("Working")).expect("how it stands");
+            lines[from..].iter().map(bare).take_while(|line| !line.starts_with('─')).collect::<Vec<_>>().join("\n")
         };
         assert_eq!(heading("i"), "◷ Working · ⎇ codync/fix-login");
         assert_eq!(heading("j"), "◷ Working", "a host that names no folder");
@@ -742,8 +732,8 @@ mod tests {
         assert_eq!(heading("o"), "◷ Working · Own folder", "the folder Codync made, not its path");
         let far = heading("k");
         assert!(
-            far.starts_with("◷ Working · /private/tmp/x") && far.ends_with("x…/gitrepo"),
-            "its last name stays: {far}"
+            far.starts_with("◷ Working\n· /private/tmp/x") && far.ends_with("x…/gitrepo"),
+            "on a line of its own, its last name kept: {far}"
         );
     }
 
@@ -766,7 +756,7 @@ mod tests {
                 .expect("how it stands");
             let row: String = (0..width).map(|x| buf[(x, y)].symbol()).collect();
             let at = (0..width).find(|&x| buf[(x, y)].symbol() == "#").expect("its number");
-            (row.trim().trim_matches('│').trim().to_owned(), buf[(at, y)].fg)
+            (row.trim().trim_matches('│').trim().replace('\u{a0}', " "), buf[(at, y)].fg)
         };
         let t = theme();
         for (id, state, color) in
@@ -890,7 +880,7 @@ mod tests {
         let area = Rect::new(0, 0, 100, 24);
         let draw = |app: &App, sheet: &ThreadSheet| {
             let lines = screen(area, |buf| thread_details(buf, area, app, sheet));
-            lines.iter().map(|line| line.trim().trim_matches('│').trim().to_owned()).collect::<Vec<_>>()
+            lines.iter().map(|line| line.trim().trim_matches('│').trim().replace('\u{a0}', " ")).collect::<Vec<_>>()
         };
         let mut own = ThreadSheet::new("a".into(), "i".into(), "thread-1".into());
         let at = |lines: &[String], text: &str| lines.iter().position(|line| line.contains(text));
@@ -1059,7 +1049,8 @@ mod tests {
         let lines = draw(&app, &plan);
         let read_only = at(&lines, "▤ Planning · read only · The OS sandbox keeps it from changing your files")
             .expect("the read-only line");
-        assert_eq!(at(&lines, "↳ Working · Fix login"), Some(read_only + 1), "its working thread: {lines:?}");
+        assert_eq!(lines[read_only + 1], "in its usual mode.", "whole");
+        assert_eq!(at(&lines, "↳ Working · Fix login"), Some(read_only + 2), "its working thread: {lines:?}");
         let keys = lines.iter().find(|line| line.contains("T full text")).cloned().unwrap_or_default();
         assert!(keys.contains("P plan · l links"), "{keys}");
         let context = at(&lines, "From the chat").expect("the chat it opened from, folded");
@@ -1085,7 +1076,7 @@ mod tests {
             if let Some(hold) = hold {
                 row["hold"] = hold;
             }
-            plan_heading(&WorkTask::parse(&row).expect("a plan"), &[], None)
+            plan_heading(&WorkTask::parse(&row).expect("a plan"), &[], None, 200)
                 .iter()
                 .map(Line::to_string)
                 .collect::<Vec<_>>()

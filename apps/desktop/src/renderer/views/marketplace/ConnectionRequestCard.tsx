@@ -81,7 +81,7 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
         <RequestLogo request={request} />
         <VStack gap={2} grow>
           <Text size="body" weight="semibold" tone="text" truncate>{request.title}</Text>
-          {entry.data.text ? <Text size="subheadline" tone="secondary" lines={2} title={entry.data.text}>{entry.data.text}</Text> : null}
+          {entry.data.text ? <Text size="subheadline" tone="secondary" lines={2}>{entry.data.text}</Text> : null}
         </VStack>
         {pending ? (
           <HStack gap={6} className="request-card-trailing">

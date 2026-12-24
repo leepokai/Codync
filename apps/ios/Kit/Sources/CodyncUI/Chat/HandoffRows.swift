@@ -93,11 +93,11 @@ struct ResendRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: Space.s10) {
+        WordsRow(spacing: Space.s10) {
             Label(line, systemImage: "clock.arrow.circlepath")
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
-            Spacer(minLength: Space.s8)
+        } beside: {
             if resend.state == .pending {
                 Button(L10n.tr("Cancel")) { model.cancelResend(entry.botId) }
                     .buttonStyle(.secondary)

@@ -15,6 +15,7 @@ struct DictationEngineMenu: View {
         } label: {
             Image(systemName: "chevron.up")
                 .font(.caption2.weight(.semibold))
+                .fixedTextSize()
                 .foregroundStyle(Palette.secondary)
                 .frame(width: 14, height: height)
                 // The capsule's end is part of the tap area, away from the mic.

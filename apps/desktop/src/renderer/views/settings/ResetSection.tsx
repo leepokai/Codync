@@ -63,7 +63,7 @@ export function ResetSection({ store }: { store: BotStore }) {
         {[
           credentials ? (
             <HStack key="credentials" gap={8} className="settings-row settings-appear">
-              <VStack grow className="settings-stack">
+              <VStack grow="words" className="settings-stack">
                 <Text>{tr('Saved credentials')}</Text>
                 <Text size="caption" tone="secondary">{tr('Keys and tokens saved in Codync for agents, connectors and voice chat.')}</Text>
               </VStack>
@@ -73,7 +73,7 @@ export function ResetSection({ store }: { store: BotStore }) {
             </HStack>
           ) : null,
           <HStack key="everything" gap={8} className="settings-row">
-            <VStack grow className="settings-stack">
+            <VStack grow="words" className="settings-stack">
               <Text>{tr('All data')}</Text>
               <Text size="caption" tone="secondary">{tr('Every account, bot, conversation, key and setting on this computer.')}</Text>
             </VStack>

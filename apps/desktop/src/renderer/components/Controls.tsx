@@ -137,7 +137,7 @@ export function ChoicePicker<T extends string | number>({ selection, options, on
       items={() => options.map((o) => ({ title: tr(o.label), detail: o.detail, leading: o.leading, selected: o.id === selection, action: () => onChange(o.id) }))}
     >
       {chosen?.leading}
-      <span className="choice-label">{label}</span>
+      <Text lines={2} grow className="choice-label">{label}</Text>
       <Icon name="chevron.down" size={10} weight="semibold" color="var(--secondary)" />
     </DropdownMenu>
   )
@@ -287,14 +287,13 @@ export function Hairline({ className, style }: { className?: string; style?: CSS
   return <Separator className={`hairline ${className ? ` ${className}` : ''}`} style={style} />
 }
 
-/** A row's title with an optional note under it (rows, fields and switches share it). `shrink` off keeps the title's
- * words whole beside a long value. */
-export function RowLabel({ label, detail, labelId, detailId, grow = false, shrink = true }: { label: ReactNode; detail?: string | null; labelId?: string; detailId?: string; grow?: boolean; shrink?: boolean }) {
+/** A row's title with an optional note under it (rows, fields and switches share it). */
+export function RowLabel({ label, detail, labelId, detailId, grow = false }: { label: ReactNode; detail?: string | null; labelId?: string; detailId?: string; grow?: boolean | 'words' }) {
   const tr = useTr()
   const heading = typeof label === 'string' ? tr(label) : label
   const note = detail ? tr(detail) : detail
   return (
-    <VStack as="span" gap={2} grow={grow} shrink={shrink}>
+    <VStack as="span" gap={2} grow={grow}>
       <Text id={labelId} tone="text">{heading}</Text>
       {note ? <span id={detailId} className="detail-note" title={note}>{note}</span> : null}
     </VStack>
@@ -302,14 +301,14 @@ export function RowLabel({ label, detail, labelId, detailId, grow = false, shrin
 }
 
 /** Label on the left, value on the right: the replacement for `LabeledContent`. Text goes in `value`, where a long one
- * wraps beside the label (or ends in an ellipsis, `truncate`); controls go in `children`, after the text if any. */
+ * wraps beside the label (or ends in an ellipsis, `truncate`); controls go in `children`, after the text if any. What
+ * would leave the label less than a few words' room stands under it. */
 export function ValueRow({ label, detail, value, truncate = false, children }: { label: string; detail?: string | null; value?: string; truncate?: boolean; children?: ReactNode }) {
-  const text = value === undefined ? null : <Text tone="secondary" truncate={truncate} className="value-row-text" title={truncate ? value : undefined}>{value}</Text>
+  const text = value === undefined ? null : <Text tone="secondary" truncate={truncate} className="value-row-text">{value}</Text>
   return (
-    <div className={`value-row${truncate ? ' truncated' : ''}`}>
-      <RowLabel label={label} detail={detail} shrink={false} />
-      <Spacer min={12} />
-      {text && !children ? text : <HStack as="span" shrink={text !== null} className="value-row-value">{text}{children}</HStack>}
+    <div className="value-row">
+      <RowLabel label={label} detail={detail} grow="words" />
+      {text && !children ? text : <HStack as="span" className="value-row-value">{text}{children}</HStack>}
     </div>
   )
 }

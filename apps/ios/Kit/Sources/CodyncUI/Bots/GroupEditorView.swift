@@ -55,7 +55,7 @@ public struct GroupEditorView: View {
                             .foregroundStyle(Palette.text)
                             .multilineTextAlignment(.center)
                             .padding(.top, Space.s6)
-                        TextField("What this group works on", text: $about, axis: .vertical)
+                        TextField(L10n.tr("What this group works on"), text: $about, axis: .vertical)
                             .textFieldStyle(.plain)
                             .lineLimit(1...4)
                             .font(.subheadline)
@@ -75,7 +75,7 @@ public struct GroupEditorView: View {
                             .transition(.opacity)
                         }
                         if adding {
-                            TextField("Search bots", text: $query)
+                            TextField(L10n.tr("Search bots"), text: $query)
                                 .fieldBox(fill: Palette.surface)
                                 .onSubmit { if let first = candidates.first { toggle(first.id) } }
                                 .padding(.vertical, Space.s6)
@@ -86,7 +86,7 @@ public struct GroupEditorView: View {
                                     }
                                 }
                                 .buttonStyle(PressScale())
-                                .accessibilityLabel("Add \(bot.name)")
+                                .accessibilityLabel(L10n.fill(L10n.tr("Add {name}"), ["name": bot.name]))
                             }
                         } else if !candidates.isEmpty {
                             Button { withAnimation(Motion.layout) { adding = true } } label: {
@@ -134,7 +134,7 @@ public struct GroupEditorView: View {
     /// "Alice, Bob" when no name is typed.
     private var defaultName: String {
         let names = picked.map(\.name)
-        return names.isEmpty ? "Name" : names.joined(separator: ", ")
+        return names.isEmpty ? L10n.tr("Name") : names.joined(separator: ", ")
     }
 
     private func toggle(_ id: String) {

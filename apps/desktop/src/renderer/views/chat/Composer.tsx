@@ -172,7 +172,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const trigger = caret && caret.start !== caret.end ? null : slashTrigger(draft, caret?.end ?? draft.length)
   const allCommands = slashCommands(bot, '', plugins.installedSkills, members, store.hasPlanThreads)
   const offered = chatCommands(allCommands, !!thread)
-  const capsules = capsulesOf(offered)
+  const capsules = capsulesOf(offered, tr)
   const commands = trigger === null ? [] : offeredAt(matching(offered, trigger.query), trigger.place)
 
   const run = (command: SlashCommand) => {
@@ -230,10 +230,10 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
 
   const trailing: Trailing = onInterrupt && !draft && !files.length ? 'interrupt' : working && !draft && !files.length ? 'stop' : onCall && !draft && !files.length ? 'call' : 'send'
   const [symbol, label] = ({
-    interrupt: ['stop.fill', 'Interrupt'],
+    interrupt: ['stop.fill', tr('Interrupt')],
     stop: ['stop.fill', tr('Stop')],
     call: ['waveform', tr('Call')],
-    send: ['arrow.up', 'Send'],
+    send: ['arrow.up', tr('Send')],
   } as const)[trailing]
   const enabled = trailing !== 'send' || canSend
 

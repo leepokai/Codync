@@ -14,7 +14,7 @@ const path = app.isPackaged
   ? join(process.resourcesPath, 'account-config.json')
   : join(__dirname, '../../resources/account-config.json')
 export const buildConfig = JSON.parse(readFileSync(path, 'utf8')) as BuildConfig
-if (buildConfig.environment !== 'main' && buildConfig.environment !== 'dev') throw new Error('The app build environment is missing.')
+if (buildConfig.environment !== 'main' && buildConfig.environment !== 'dev') throw new Error('The app build environment is missing')
 export const identity = environmentProfile(buildConfig.environment)
 
 // Before the single-instance lock, preferences, account restore or Chromium session is created.

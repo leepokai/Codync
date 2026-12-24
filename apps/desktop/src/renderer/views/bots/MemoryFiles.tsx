@@ -79,7 +79,7 @@ export function MemoryFileSheet({ memory, target, items, hasNote, openNote }: {
     <ModalHeader title={baseName(target.name)} trailing={edit.draft ? <EditActions edit={edit} />
       : items && file ? <MoreButton items={() => items(file)} /> : null} />
     <CardForm>
-      {memory.error ? <CardSection><p role="alert" className="memory-error">{memory.error}</p></CardSection> : null}
+      {memory.error ? <CardSection><p role="alert" className="memory-error">{tr(memory.error)}</p></CardSection> : null}
       <VStack gap={6}>
         {folder ? <Text size="caption" tone="tertiary">{folder}</Text> : null}
         <CardSection>

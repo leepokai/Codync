@@ -162,7 +162,7 @@ struct MemoryCard: View {
                 let limit = lines(run.id)
                 ForEach(run.added, id: \.id) { Text(L10n.tr("+ \($0.text)")).foregroundStyle(Palette.added).lineLimit(limit) }
                 ForEach(run.archived, id: \.id) { Text(L10n.tr("− \($0.text)")).foregroundStyle(Palette.removed).lineLimit(limit) }
-                ForEach(run.files ?? [], id: \.version) { Label("Added to \($0.name)", systemImage: "doc.text").foregroundStyle(Palette.secondary) }
+                ForEach(run.files ?? [], id: \.version) { Label(L10n.fill(L10n.tr("Added to {name}"), ["name": $0.name]), systemImage: "doc.text").foregroundStyle(Palette.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -180,7 +180,7 @@ struct MemoryCard: View {
             Text(L10n.tr("Tried {count} times in a row. It tries again later; until then nothing new is remembered.")
                 .replacingOccurrences(of: "{count}", with: "\(failure.failures)"))
                 .font(.footnote).foregroundStyle(Palette.secondary)
-            Text(failure.error).font(.caption).foregroundStyle(Palette.tertiary).textSelection(.enabled)
+            Text(L10n.tr(failure.error)).font(.caption).foregroundStyle(Palette.tertiary).textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, Space.s6)

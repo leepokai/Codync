@@ -40,7 +40,7 @@ function PlanBody({ botId, taskId, version, latest, pick }: { botId: string; tas
   if (error !== null && !fetched) {
     return isNoPlanYet(error)
       ? <Text as="div" size="footnote" tone="tertiary" className="plan-panel-note">{tr('No plan saved yet')}</Text>
-      : <Text as="div" size="footnote" tone="danger" className="plan-panel-note" role="alert">{error}</Text>
+      : <Text as="div" size="footnote" tone="danger" className="plan-panel-note" role="alert">{tr(error)}</Text>
   }
   if (!fetched) return <div className="plan-panel-note" aria-label={tr('Loading')}><Spinner /></div>
   const versions = (): MenuItem[] => fetched.versions.map((v) => ({

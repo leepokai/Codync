@@ -104,7 +104,7 @@ test('the Chinese notice names which side has to update', (t) => {
 test('how to update a computer this app cannot update is in the app language', (t) => {
   testLanguage(t, 'zh-Hans')
   assert.equal(updateNeededText.how('linux'), '请在那台电脑上运行 codync-host update。')
-  assert.equal(updateNeededText.how('macos'), '请在那台 Mac 上打开 Codync，选择 Check for Updates。')
+  assert.equal(updateNeededText.how('macos'), '请在那台 Mac 上打开 Codync，选择「检查更新」。')
   assert.equal(updateNeededText.how('windows'), '请在那台电脑上更新 Codync。')
   assert.equal(updateNeededText.how('linux', true), 'Codync Cloud 会在它下次休眠前更新它。')
 })

@@ -79,7 +79,7 @@ export function PairingCode({ name, cloud, requestCode, renew = 0 }: { name: str
         </>
       ) : error ? (
         <>
-          <Text as="div" size="caption" tone="danger" className="pairing-note fade-in">{error}</Text>
+          <Text as="div" size="caption" tone="danger" className="pairing-note fade-in">{tr(error)}</Text>
           <IconButton title="Try again" icon="arrow.clockwise" onClick={() => void load()} />
         </>
       ) : (

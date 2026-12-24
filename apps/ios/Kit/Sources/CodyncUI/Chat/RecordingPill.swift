@@ -28,7 +28,7 @@ struct RecordingPill: View {
                     .foregroundStyle(Palette.text)
                 LevelDots(level: dictation.level, speaking: false, working: false, reduceMotion: reduceMotion)
                     .frame(width: 32, height: 12)
-                    .accessibilityLabel("Listening")
+                    .accessibilityLabel(L10n.tr("Listening"))
             }
         }
         .padding(.leading, Space.s4)

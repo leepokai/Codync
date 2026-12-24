@@ -42,6 +42,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       - run: |
           node tools/repo-lint-test.mjs
+          node tools/interface-text-test.mjs
           node tools/docs-pages-test.mjs
           node tools/user-docs-test.mjs
           node tools/commit-msg-test.mjs

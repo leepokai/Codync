@@ -33,6 +33,7 @@ import com.codync.android.core.CloudComputer
 import com.codync.android.core.CloudMachine
 import com.codync.android.core.GroupDraft
 import com.codync.android.core.LinkState
+import com.codync.android.core.fill
 import com.codync.android.design.*
 
 private enum class Root { Loading, AwaitingAccount, Welcome, CloudStart, Choose, Pairing, Tabs }
@@ -295,7 +296,7 @@ private fun computerChoice(state: AppState): String =
     val picker: @Composable () -> Unit = {
         if (state != null && states.size > 1) DropdownMenu({
             states.map { other -> MenuItem(other.computer.name, selected = other.computer.id == state.computer.id, verbatim = true) { accounts.noteActive(other.computer.id) } }
-        }, label = "Computer: ${state.computer.name}") { ComputerBadge(state.hello?.text("device"), 28.dp, state.computer.color) }
+        }, label = fill(tr("Computer: {name}"), "name" to state.computer.name)) { ComputerBadge(state.hello?.text("device"), 28.dp, state.computer.color) }
     }
     if (state == null || store == null) UsageScreen(null, {}, {}, { _, _ -> }, {}, picker)
     else key(state.computer.id) { UsageScreen(state, store::refreshUsage, store::reloadUsage, { id, shown -> store.setUsageShown(id, shown) }, store::setUsageOrder, picker) }

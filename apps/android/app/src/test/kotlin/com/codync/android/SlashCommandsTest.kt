@@ -166,7 +166,7 @@ class SlashCommandsTest {
         val commands = SlashCommands.list(bot, "", skills, planThreads = true)
         /** The leading capsule's symbol and label, then the rest of the text in the same run, as the bubble draws it. */
         fun leading(text: String): List<String>? {
-            val pieces = SlashCommands.sentPieces(text, SlashCommands.marks(text, commands, later = true))
+            val pieces = SlashCommands.sentPieces(text, SlashCommands.marks(text, commands, later = true)) { it }
             val first = pieces.firstOrNull() as? SentPiece.Capsule ?: return null
             if (first.start != 0) return null
             val rest = pieces.drop(1).joinToString("") { (it as? SentPiece.Words)?.text ?: "" }
@@ -185,7 +185,7 @@ class SlashCommandsTest {
         assertNull(leading("hi /pdf"))
         val long = "/pdf merge these four files into one and keep their page order as it is"
         assertEquals("the words follow the capsule in one run, so their lines wrap back under it", 2,
-            SlashCommands.sentPieces(long, SlashCommands.marks(long, commands, later = true)).size)
+            SlashCommands.sentPieces(long, SlashCommands.marks(long, commands, later = true)) { it }.size)
     }
 
     @Test fun `each agent command shows the agent's logo or the symbol of its source`() {
@@ -240,12 +240,12 @@ class SlashCommandsTest {
         assertEquals("starting it, the agent's skill is a capsule that goes as typed, so nothing after it asks", listOf(0 until 5),
             SlashCommands.capsuleWords("/tidy this with /pdf", all, later = true))
         assertEquals("typed in full", listOf(0 until 5), SlashCommands.capsuleWords("/tidy", all, later = false))
-        assertEquals("it leads its bubble as a capsule", SentPiece.Words(" this"), SlashCommands.sentPieces("/tidy this", SlashCommands.marks("/tidy this", all, later = true)).last())
+        assertEquals("it leads its bubble as a capsule", SentPiece.Words(" this"), SlashCommands.sentPieces("/tidy this", SlashCommands.marks("/tidy this", all, later = true)) { it }.last())
         assertFalse("picking it fills it in", all.first { it.name == "tidy" }.newSession)
         val plugin = SlashCommands.list(bot.copy(agentCommands = listOf(AgentCommand("eli5:eli5", "Explain", skill = true))), "", skills)
         assertEquals("a plugin's skill leads as one capsule, name and all", listOf(0 until 10),
             SlashCommands.capsuleWords("/eli5:eli5 this", plugin, later = true))
-        assertEquals(SentPiece.Words(" this"), SlashCommands.sentPieces("/eli5:eli5 this", SlashCommands.marks("/eli5:eli5 this", plugin, later = true)).last())
+        assertEquals(SentPiece.Words(" this"), SlashCommands.sentPieces("/eli5:eli5 this", SlashCommands.marks("/eli5:eli5 this", plugin, later = true)) { it }.last())
         assertEquals("a group has no agent commands", listOf("pdf"),
             SlashCommands.list(Bot("g", "Team", kind = "group", members = listOf("b"), agentCommands = bot.agentCommands), "", skills, listOf(bot),
                 place = SlashPlace.MidText).map { it.name })

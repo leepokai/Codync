@@ -16,7 +16,7 @@ struct SetupTerminalView: View {
     @State private var session = TermSession()
     @State private var copied = false
 
-    private var title: String { method?.name ?? "Sign in to \(backend.name)" }
+    private var title: String { method?.name ?? L10n.fill(L10n.tr("Sign in to {name}"), ["name": backend.name]) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -84,7 +84,7 @@ struct SetupTerminalView: View {
                 // A clean finish needs no word: Done says it. Only a failed one keeps its line.
                 if code != 0 {
                     Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Palette.warning)
-                    Text("Ended with an error (\(code)).").foregroundStyle(Palette.secondary)
+                    Text(L10n.fill(L10n.tr("Ended with an error ({code})."), ["code": "\(code)"])).foregroundStyle(Palette.secondary)
                 }
             } else {
                 ThinkingOrb(size: 14, color: Palette.secondary)

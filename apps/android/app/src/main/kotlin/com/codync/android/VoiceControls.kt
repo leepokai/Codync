@@ -72,6 +72,9 @@ internal fun openAppSettings(context: android.content.Context) =
     val bot = state.bots.firstOrNull { it.id == call.botId }
     var settings by remember { mutableStateOf(false) }
     val speaking = voice.phase == VoicePhase.Speaking
+    val status = tr(statusText(voice, bot?.status == "working"))
+    val face = if (speaking) tr("Interrupt") else bot?.name.orEmpty()
+    val hangUp = tr("End call")
     Column(Modifier.padding(horizontal = 12.dp).animateContentSize(Motion.layoutSize), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth().glass(Capsule()).padding(start = 14.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -80,25 +83,26 @@ internal fun openAppSettings(context: android.content.Context) =
                 infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "Pulse")
             Box(Modifier.graphicsLayer { val s = if (speaking) pulse else 1f; scaleX = s; scaleY = s }
                 .plainButton { if (speaking) store.interruptVoice() else if (state.selectedBot != call.botId) store.openBot(call.botId) }
-                .semantics { contentDescription = if (speaking) "Interrupt" else bot?.name.orEmpty() }) {
+                .semantics { contentDescription = face }) {
                 if (bot != null) BotAvatar(bot, state.bots, 34.dp)
             }
             LevelDots(voice.level, speaking, bot?.status == "working", voice.phase.connecting,
-                Modifier.weight(1f).height(20.dp).semantics { contentDescription = statusText(voice, bot?.status == "working") })
+                Modifier.weight(1f).height(20.dp).semantics { contentDescription = status })
             // Audio leaves the phone: say where.
             voice.provider?.let { provider ->
-                Text(provider.title, Modifier.semantics { contentDescription = "Voice by ${provider.title}" },
+                val label = fill(tr("Voice by {name}"), "name" to provider.title)
+                Text(provider.title, Modifier.semantics { contentDescription = label },
                     style = Type.caption2.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             RoundButton("Call settings", "gearshape") { settings = true }
             RoundButton(if (voice.muted) "Unmute" else "Mute", if (voice.muted) "mic.slash" else "mic", on = voice.muted, action = store::muteVoice)
             Box(Modifier.size(46.dp).clip(Capsule()).background(Palette.dangerFill).plainButton { store.endVoice() }
-                .semantics { contentDescription = "End call" }, contentAlignment = Alignment.Center) {
+                .semantics { contentDescription = hangUp }, contentAlignment = Alignment.Center) {
                 Symbol("xmark", size = 18.dp, tint = Palette.onDanger)
             }
         }
         voice.searchResult?.let { CallSearchView(it) }
-        val failure = voice.error ?: if (voice.phase == VoicePhase.Failed) "Voice audio unavailable" else null
+        val failure = voice.error ?: if (voice.phase == VoicePhase.Failed) "Couldn't start voice audio. Check the microphone and installed voices." else null
         when {
             failure != null -> CallLine(failure, Palette.danger)
             voice.phase == VoicePhase.Interrupted -> CallLine("Audio paused by another app. Tap to resume.", Palette.secondary, store::resumeVoice)
@@ -109,13 +113,14 @@ internal fun openAppSettings(context: android.content.Context) =
 }
 
 @Composable private fun CallLine(text: String, color: Color, action: (() -> Unit)? = null) {
-    Text(text, Modifier.glass(Capsule()).then(if (action != null) Modifier.plainButton(action = action) else Modifier)
+    Text(tr(text), Modifier.glass(Capsule()).then(if (action != null) Modifier.plainButton(action = action) else Modifier)
         .padding(horizontal = 12.dp, vertical = 8.dp), style = Type.footnote, color = color, textAlign = TextAlign.Center)
 }
 
 @Composable private fun RoundButton(label: String, systemImage: String, on: Boolean = false, action: () -> Unit) {
+    val said = tr(label)
     Box(Modifier.size(46.dp).clip(Capsule()).background(if (on) Palette.accentFill else Palette.background).plainButton(action = action)
-        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        .semantics { contentDescription = said }, contentAlignment = Alignment.Center) {
         Symbol(systemImage, size = 20.dp, tint = if (on) Palette.onAccent else Palette.text)
     }
 }

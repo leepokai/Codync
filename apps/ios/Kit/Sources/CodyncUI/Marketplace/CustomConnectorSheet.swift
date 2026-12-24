@@ -50,12 +50,14 @@ struct CustomConnectorSheet: View {
             CardSection(footer: footer) {
                 SegmentedChoice(selection: $mode, options: [(id: .command, label: "Command"), (id: .url, label: "URL"), (id: .config, label: "Config")])
                 if mode == .config {
+                    // interface-text-ok: the shape of what goes in, as JSON
                     TextField("{ \"mcpServers\": { … } }", text: $config, axis: .vertical)
                         .lineLimit(6...16)
                         .font(.callout.monospaced())
                         .plainTextInput()
                 } else {
                     TextField(L10n.tr("Name"), text: $name)
+                    // interface-text-ok: an address and a command, as they are typed
                     TextField(mode == .url ? "https://example.com/mcp" : "npx -y @scope/server", text: $target)
                         .font(.callout.monospaced())
                         .plainTextInput()
@@ -63,6 +65,7 @@ struct CustomConnectorSheet: View {
             }
             if mode == .url {
                 CardSection("Headers", footer: L10n.tr("Optional, one Name: value per line. Leave empty if the service has you sign in. Saved on {name} only.").replacingOccurrences(of: "{name}", with: model.hostName)) {
+                    // interface-text-ok: a header, as it is typed
                     TextField("Authorization: Bearer …", text: $envText, axis: .vertical)
                         .lineLimit(2...6)
                         .font(.callout.monospaced())

@@ -124,7 +124,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   )
   const ownRest = saved ? restOf(saved, draft, Date.now()) : null
   const fastShown = (draft.backend !== 'custom' && models.catalog?.fastMode) || draft.fastMode || (saved?.backend === draft.backend && fastModeShown(saved))
-  const refusal = saved ? fastModeRefusal(saved) : null
+  const refusal = saved ? fastModeRefusal(saved, tr) : null
   // Every agent's logins, then a custom command.
   const seats = [
     ...loginSeats({ backends, on: draft, tr, pick: (b, loginProfile) => onChange((d) => withBackend(d, { backend: b.id, loginProfile })) }),
@@ -352,7 +352,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
             if (s) setViewingSkill({ id: s.id, name: s.name, description: s.description })
           }}
         />
-        {error ? <Text size="footnote" tone="danger" className="fade-in">{error}</Text> : null}
+        {error ? <Text size="footnote" tone="danger" className="fade-in">{tr(error)}</Text> : null}
       </div>
       <FormSheet open={viewingSkill !== null} onClose={() => setViewingSkill(null)}>
         {viewingSkill ? <SkillSheet key={viewingSkill.name} skill={viewingSkill} /> : null}

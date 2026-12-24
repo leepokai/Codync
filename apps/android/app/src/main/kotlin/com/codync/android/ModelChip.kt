@@ -96,7 +96,7 @@ import java.io.IOException
  * the chip shows the id.
  */
 @Composable internal fun modelChipName(state: AppState, store: AppStore, login: Login, model: ThreadSetup.Model): String? =
-    rememberModelCatalog(state, store::agentModels, login.backend, login.loginProfile).catalog.chipText(model, tr("Default"))
+    rememberModelCatalog(state, store::agentModels, login.backend, login.loginProfile).catalog.chipText(model, translator())
 
 /**
  * The model chip itself: the agent's logo ([registry]) and [model] (null: the agent's default), with ↪ while it runs on a
@@ -104,7 +104,8 @@ import java.io.IOException
  */
 @Composable internal fun ModelChipLabel(registry: String, model: String?, modifier: Modifier = Modifier, enabled: Boolean = true,
     fallback: Boolean = false, back: Boolean = false, open: () -> Unit) {
-    ChipLabel(modifier.clip(Capsule()).clickable(enabled = enabled, role = Role.Button, onClick = open).semantics { contentDescription = "Model" }) {
+    val label = tr("Model")
+    ChipLabel(modifier.clip(Capsule()).clickable(enabled = enabled, role = Role.Button, onClick = open).semantics { contentDescription = label }) {
         if (fallback) FallbackMark(back)
         AgentIcon(registry, 14.dp)
         Text(model ?: tr("Default"), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

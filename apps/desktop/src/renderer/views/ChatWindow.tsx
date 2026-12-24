@@ -778,7 +778,7 @@ function ChatSplitView() {
         onClose={() => setNewSessionBot(null)}
       />
       <NameDialog naming={naming} placeholder="Section name" limit={limitSectionName} clean={sectionName} onClose={() => setNaming(null)} />
-      <Dialog open={errorMessage !== null} title={tr('Something went wrong')} message={errorMessage} actions={[]} cancel="OK" onClose={() => app.clearErrors()} />
+      <Dialog open={errorMessage !== null} title={tr('Something went wrong')} message={tr(errorMessage ?? '')} actions={[]} cancel="OK" onClose={() => app.clearErrors()} />
       <SignInCodeDialog />
     </div>
     </OpenNetwork.Provider>

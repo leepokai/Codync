@@ -53,7 +53,7 @@ export function AppFloorCard() {
   const updates = useUpdates()
   const tr = useTr()
   if (!floor.message) return null
-  return <UpdateNotice title={tr('Update this app')} detail={floor.message} button={updates && <UpdateButton updates={updates} kind="primary" />} />
+  return <UpdateNotice title={tr('Update this app')} detail={tr(floor.message)} button={updates && <UpdateButton updates={updates} kind="primary" />} />
 }
 
 function UpdateNotice({ title, detail, button, updating = false }: { title: string; detail: string; button: ReactNode; updating?: boolean }) {

@@ -143,7 +143,7 @@ function CreateLayout({ title, preview, name, placeholder, onName, canCreate, co
           }}
         />
         {children}
-        {error ? <Text size="footnote" tone="danger" className="fade-in">{error}</Text> : null}
+        {error ? <Text size="footnote" tone="danger" className="fade-in">{tr(error)}</Text> : null}
       </ScrollPage>
       <HStack gap={8} className="create-footer">
         {computer ? (

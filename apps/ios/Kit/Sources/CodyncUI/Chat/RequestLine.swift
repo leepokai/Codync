@@ -161,7 +161,7 @@ struct RequestLine: View {
         }
         .buttonStyle(RowStyle())
         .padding(.horizontal, -Space.s8)
-        .accessibilityValue(expanded.map { $0 ? "Expanded" : "Collapsed" } ?? "")
+        .accessibilityValue(expanded.map { L10n.tr($0 ? "Expanded" : "Collapsed") } ?? "")
     }
 }
 

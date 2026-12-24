@@ -68,8 +68,8 @@ export function AccessRuleSheet({ store }: { store: BotStore }) {
     <VStack className="network-sheet">
       <ModalHeader
         icon="list.bullet"
-        title="Add rule"
-        subtitle="Who may do what here"
+        title={tr('Add rule')}
+        subtitle={tr('Who may do what here')}
         trailing={busy ? <Spinner /> : <IconButton title="Add rule" icon="checkmark" onClick={() => void save()} />}
       />
       <VStack gap={16} className="network-sheet-body">
@@ -85,7 +85,7 @@ export function AccessRuleSheet({ store }: { store: BotStore }) {
           </ValueRow>
         </CardSection>
         <Reveal show={problem !== null}>
-          <Text size="caption" tone="danger">{problem}</Text>
+          <Text size="caption" tone="danger">{problem && tr(problem)}</Text>
         </Reveal>
       </VStack>
     </VStack>

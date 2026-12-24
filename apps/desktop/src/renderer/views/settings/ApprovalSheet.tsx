@@ -63,7 +63,7 @@ export function ApprovalSheet({ approval }: { approval: Approval }) {
           </>
         )}
         <Reveal show={error !== null}>
-          <Text as="div" size="caption" tone="danger" className="settings-centered">{error}</Text>
+          <Text as="div" size="caption" tone="danger" className="settings-centered">{error && tr(error)}</Text>
         </Reveal>
         <HStack align="stretch" gap={12}>
           <Button kind="secondary" onClick={() => void decide(false)} disabled={busy}>

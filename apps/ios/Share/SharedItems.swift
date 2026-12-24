@@ -70,7 +70,7 @@ enum SharedItems {
     @MainActor private static func file(_ provider: NSItemProvider, folder: URL) async -> IncomingFile {
         let suggested = provider.suggestedName
         guard let type = provider.registeredContentTypes.first(where: { $0.conforms(to: .data) }) else {
-            return IncomingFile(name: suggested ?? "file", content: .unreadable)
+            return IncomingFile(name: suggested ?? "file", content: .unreadable) // interface-text-ok: a file's name
         }
         let copied: URL? = await withCheckedContinuation { done in
             _ = provider.loadFileRepresentation(for: type, openInPlace: false) { url, _, _ in
@@ -79,6 +79,7 @@ enum SharedItems {
                 })
             }
         }
+        // interface-text-ok: a file's name
         guard let copied else { return IncomingFile(name: suggested ?? "file", content: .unreadable) }
         let name = copied.lastPathComponent
         let size = (try? FileManager.default.attributesOfItem(atPath: copied.path())[.size] as? Int) ?? 0

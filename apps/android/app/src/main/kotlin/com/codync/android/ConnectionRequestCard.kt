@@ -45,7 +45,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
     openApp: (String, ComposioApp) -> Unit, install: (String, MarketConnector) -> Unit) {
     val request = entry.data["connectionRequest"]?.let { runCatching { WireJson.decodeFromJsonElement<ConnectionRequest>(it) }.getOrNull() }
     if (request == null || request.botId != entry.botId && state.bots.none { it.id == request.botId }) {
-        Text("This connection request needs a newer app.", style = Type.body, color = Palette.secondary); return
+        Text(tr("This connection request needs a newer app."), style = Type.body, color = Palette.secondary); return
     }
     val scope = rememberCoroutineScope()
     var value by remember(entry.id) { mutableStateOf("") }
@@ -120,13 +120,13 @@ import kotlinx.serialization.json.decodeFromJsonElement
         if (pending && request.kind == "login") {
             Box(Modifier.pill(Palette.bubbleAgent)) { PlainInput(username, { username = it }, "Username or email") }
             Box(Modifier.pill(Palette.bubbleAgent)) { PlainInput(value, { value = it }, "Password or op:// reference", secret = true) }
-            Text("Saved securely on this computer. The bot types it into the sign-in page but never sees it.", style = Type.caption, color = Palette.secondary)
+            Text(tr("Saved securely on this computer. The bot types it into the sign-in page but never sees it."), style = Type.caption, color = Palette.secondary)
         } else if (pending && request.kind == "secret") {
-            Text("${request.field ?: "Credential"} · ${request.location.orEmpty()}", style = Type.caption, color = Palette.secondary)
+            Text("${request.field ?: tr("Credential")} · ${request.location.orEmpty()}", style = Type.caption, color = Palette.secondary)
             Box(Modifier.pill(Palette.bubbleAgent)) { PlainInput(value, { value = it }, "Credential or op:// reference", secret = true) }
-            Text("Saved securely on this computer. Never added to the conversation.", style = Type.caption, color = Palette.secondary)
+            Text(tr("Saved securely on this computer. Never added to the conversation."), style = Type.caption, color = Palette.secondary)
         }
-        error?.let { Text(it, style = Type.footnote, color = Palette.danger) }
+        error?.let { Text(tr(it), style = Type.footnote, color = Palette.danger) }
     }
     CodyncSheet(agent, { agent = null }) { AgentSheet(it, state, store, recheck = request.loginProfile == null, openLoginProfile = request.loginProfile) }
 }

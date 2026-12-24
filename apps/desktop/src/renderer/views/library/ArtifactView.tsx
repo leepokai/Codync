@@ -73,7 +73,7 @@ function OpenArtifact({ botId, artifactId, kept = false, replaces, close }: Comp
       </>}
       onComposerHeight={cover}
       composer={<>
-        {error ? <Text as="div" size="caption" tone="danger" role="alert" className="artifact-error">{error}</Text> : null}
+        {error ? <Text as="div" size="caption" tone="danger" role="alert" className="artifact-error">{tr(error)}</Text> : null}
         {replying ? <ArtifactMessage botId={botId} artifact={replying} box={box} /> : null}
       </>}
     >
@@ -83,7 +83,7 @@ function OpenArtifact({ botId, artifactId, kept = false, replaces, close }: Comp
         ) : failed ? (
           <VStack gap={6} className="artifact-state">
             <Text size="body" weight="semibold">{tr("Couldn't open the artifact")}</Text>
-            <Text size="caption" tone="secondary">{failed}</Text>
+            <Text size="caption" tone="secondary">{tr(failed)}</Text>
           </VStack>
         ) : (
           <div className="artifact-state">

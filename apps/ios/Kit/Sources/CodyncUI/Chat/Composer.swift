@@ -262,8 +262,8 @@ struct Composer: View {
         .buttonStyle(PressScale())
         .disabled(!enabled)
         .keyboardShortcut(state == .send ? KeyboardShortcut(.return, modifiers: .command) : nil)
-        .accessibilityLabel(label)
-        .help(label)
+        .accessibilityLabel(L10n.tr(label))
+        .help(L10n.tr(label))
         .animation(Motion.reduced(Motion.morph, reduceMotion), value: state)
         .animation(Motion.reduced(Motion.morph, reduceMotion), value: canSend)
     }
@@ -289,8 +289,8 @@ struct Composer: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(PressScale())
-                    .accessibilityLabel("Dictate")
-                    .help("Dictate")
+                    .accessibilityLabel(L10n.tr("Dictate"))
+                    .help(L10n.tr("Dictate"))
                     DictationEngineMenu(height: buttonSize)
                 }
                 // The mic and its engine menu share one light capsule.
@@ -447,7 +447,7 @@ struct Composer: View {
                 }
                 return items
             } label: { addLabel }
-                .accessibilityLabel("Add files")
+                .accessibilityLabel(L10n.tr("Add files"))
     }
 
     /// The camera card grows out of the + and shrinks back into it; the keyboard and dictation make way for it.

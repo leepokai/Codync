@@ -26,7 +26,7 @@ public struct UIStory: Decodable, Sendable {
         do {
             self = try JSONDecoder().decode(Self.self, from: Data(contentsOf: URL(filePath: path)))
         } catch {
-            fatalError("Can't read the UI story \(path): \(error)")
+            fatalError("Can't read the UI story \(path): \(error)") // interface-text-ok: only a screenshot run has one
         }
     }
 

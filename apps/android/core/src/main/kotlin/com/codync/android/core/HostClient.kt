@@ -223,9 +223,9 @@ data class Bot(
     /** An agent bot unless its agent said it has no Fast mode, or one that has it on (so it can be turned off). */
     val fastModeShown: Boolean get() = kind != "group" && (fastMode || fastModeSupport != "unsupported")
 
-    /** Why Fast mode isn't in effect, when the agent turned it off itself. */
-    val fastModeRefusal: String? get() = if (fastMode && fastModeSupport == "refused")
-        "The agent turned it off: ${fastModeIssue ?: "not available"}. Switch it off and on to try again." else null
+    /** Why Fast mode isn't in effect, when the agent turned it off itself, looked up with [tr]. */
+    fun fastModeRefusal(tr: (String) -> String): String? = if (fastMode && fastModeSupport == "refused")
+        fill(tr("The agent turned it off: {reason}. Switch it off and on to try again."), "reason" to (fastModeIssue ?: tr("not available"))) else null
 
     /** A group's bots, in member order, from [bots]. */
     fun memberBots(bots: List<Bot>): List<Bot> = members.mapNotNull { id -> bots.firstOrNull { it.id == id } }

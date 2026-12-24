@@ -75,7 +75,7 @@ public struct UpdateNeededCard: View {
                                            os: store.hello?.os, instructions: action == nil,
                                            cloud: store.cloudHosting != nil, translate: { L10n.tr($0) })
         if case let .available(last?) = offer { return "\(text) \(L10n.tr(UpdateNeededText.notUpdated(last, host: store.hostName)))" }
-        return inReview ? "\(text) That version is still in App Store review; it'll be there soon." : text
+        return inReview ? "\(text) \(L10n.fill(L10n.tr("That version is still in {store} review; it'll be there soon."), ["store": "App Store"]))" : text
     }
 
     /// What this app can do about a computer that's behind; nil when the app itself is.

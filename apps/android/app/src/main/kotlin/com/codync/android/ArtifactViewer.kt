@@ -133,6 +133,6 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
 @Composable private fun ArtifactFailure(detail: String?) {
     Column(Modifier.padding(Space.s32), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         Text(tr("Couldn't open the artifact"), style = Type.headline, color = Palette.text, textAlign = TextAlign.Center)
-        if (detail != null) Text(detail, style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
+        if (detail != null) Text(tr(detail), style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
     }
 }

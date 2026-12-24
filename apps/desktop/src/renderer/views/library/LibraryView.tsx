@@ -41,7 +41,7 @@ export function LibraryView({ botId, openArtifact }: { botId: string; openArtifa
   }, [store, store.client, botId, shared])
   return (
     <VStack gap={20}>
-      {error ? <Text size="caption" tone="danger" role="alert">{error}</Text> : null}
+      {error ? <Text size="caption" tone="danger" role="alert">{tr(error)}</Text> : null}
       {items.length === 0 ? (
         <VStack gap={4} className="outlined-card library-empty">
           <Text size="callout" weight="semibold">{tr('Library is empty')}</Text>

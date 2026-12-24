@@ -16,7 +16,7 @@ enum SpeechStandIn: String {
 
     static let current = UserDefaults.standard.string(forKey: "speechStandIn").flatMap(SpeechStandIn.init(rawValue:))
 
-    private static let said = "Run the tests again."
+    private static let said = "Run the tests again." // interface-text-ok: what a test says into the microphone
     /// The microphone that is open.
     @MainActor private static var microphone: Task<Void, Never>?
     /// Said once per launch: a call opens the microphone again after each reply, and would go on talking to the bot.

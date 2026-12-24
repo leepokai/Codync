@@ -779,8 +779,8 @@ def hand_on(text, session, reply):
     quiet = not reply or reply == "(pass)" or reply.startswith("Heard thread: status please")
     if session not in sides or quiet or "AWAIT:sideanswer" in text or note(text, "restart") is not None:
         return
-    # A record, or a message shown again, may quote an earlier question's words.
-    lines = re.search(r"REPORTS:(\d+)", strip_tags(text, "record", "group_chat"))
+    # A record, a message shown again and a report may quote an earlier question's words.
+    lines = re.search(r"REPORTS:(\d+)", strip_tags(text, "record", "group_chat", "task_report"))
     asked = has(text, "bot_request") or has(text, "thread_question") or "goes to them as your answer" in text
     if lines:
         reply = "\n\n".join(f"Report line {i + 1}: nothing blocks the release." for i in range(int(lines.group(1))))

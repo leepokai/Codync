@@ -639,6 +639,7 @@ fn ask(
         text,
         hops: 1,
         origin: None,
+        others: None,
         asker: None,
     };
     lifetime.entry = Some(super::conversation::open(hub, &conversation.id, &new)?);

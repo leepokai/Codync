@@ -233,10 +233,10 @@ function checkout() {
   return stdout?.trim() || basename(process.cwd())
 }
 
-/** A turn for heavy work that isn't a flow run: `what` it is. What it waits for goes to stderr. */
-export async function takeHeavyTurn(what, { pid, alone: quiet } = {}) {
+/** A turn for heavy work that isn't a flow run: `what` it is. What it waits for goes to stderr; `signal` ends the wait. */
+export async function takeHeavyTurn(what, { pid, alone: quiet, signal } = {}) {
   if (heavyLimit() === Infinity) return { leave: () => {} }
-  return takeTurn({ label: `${what} (${checkout()})`, pid, alone: quiet }, { say: console.error })
+  return takeTurn({ label: `${what} (${checkout()})`, pid, alone: quiet }, { signal, say: console.error })
 }
 
 function show() {

@@ -238,8 +238,8 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@invalid', ...args], { encoding: 'utf8' }).trim()
   git('init', '--quiet')
   const tools = join(repo, 'tools/ui-screenshots')
-  for (const file of ['changed.mjs', 'compare.mjs', 'png.mjs', 'report.mjs', 'run.mjs', 'package.json', 'package-lock.json', '.gitignore', 'node_modules']) cpSync(join(import.meta.dirname, file), join(tools, file), { recursive: true })
-  // A platform whose one screen is the file app/screen, and which notes where it drew.
+  for (const file of ['changed.mjs', 'command.mjs', 'compare.mjs', 'png.mjs', 'report.mjs', 'run.mjs', 'text-fit.mjs', 'package.json', 'package-lock.json', '.gitignore', 'node_modules']) cpSync(join(import.meta.dirname, file), join(tools, file), { recursive: true })
+  // A platform whose one screen is the file app/screen, with room for ten letters, and which notes where it drew.
   write(join(tools, 'desktop.mjs'), `
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -247,11 +247,21 @@ import { PNG } from './png.mjs'
 export const sources = ['app']
 export const except = ['app/*.test']
 export const drawnBy = () => process.env.DRAWN_BY ?? ''
+async function stop() {
+  process.kill(process.pid, 'SIGTERM')
+  await new Promise((resolve) => setImmediate(() => setImmediate(resolve)))
+}
+export async function measure(root, out, { signal }) {
+  const text = readFileSync(root + '/app/screen', 'utf8')
+  if (process.env.STOP) await stop()
+  signal.throwIfAborted()
+  if (text.length <= 10) return
+  mkdirSync(out, { recursive: true })
+  writeFileSync(out + '/screen.png', '')
+  throw new Error('screen: "' + text + '" runs out of its box')
+}
 export async function take(root, out, head) {
-  if (root !== head && process.env.STOP) {
-    process.kill(process.pid, 'SIGTERM')
-    await new Promise((resolve) => setImmediate(() => setImmediate(resolve)))
-  }
+  if (root !== head && process.env.STOP) await stop()
   if (root !== head && process.env.MEANWHILE) execFileSync(process.execPath, process.argv.slice(1), { env: { ...process.env, MEANWHILE: '', GITHUB_OUTPUT: '' } })
   appendFileSync(process.env.TAKEN, (root === head ? 'after' : 'before') + '\\n')
   const text = readFileSync(root + '/app/screen', 'utf8')
@@ -343,6 +353,22 @@ export async function take(root, out, head) {
   assert.deepEqual(take(broken).taken, ['after', 'before'], 'a broken base isn\'t kept')
   write(join(repo, 'app/screen'), 'broken again')
   assert.notEqual(take(first).status, 0, 'the change itself must be drawn')
+
+  // The texts are measured on the checkout as it is. One that doesn't fit fails the run, which names it and what to do
+  // and leaves its picture until the next; a run stopped from outside says nothing about any text.
+  const measure = (text, env = {}) => {
+    write(join(repo, 'app/screen'), text)
+    const { status, stdout, stderr } = spawnSync(process.execPath, [join(tools, 'text-fit.mjs'), 'desktop'], { encoding: 'utf8', env: { ...process.env, ...env } })
+    const out = join(tools, 'out/desktop-text')
+    return { status, stdout, stderr, pictures: existsSync(out) ? readdirSync(out) : [] }
+  }
+  const fits = { status: 0, stdout: 'Desktop screens: every text fits\n', stderr: '', pictures: [] }
+  assert.deepEqual(measure('a name'), fits)
+  const cut = measure('a name that goes on')
+  assert.deepEqual([cut.status, cut.stdout, cut.pictures], [1, '', ['screen.png']])
+  assert.match(cut.stderr, /^Desktop screens: screen: "a name that goes on" runs out of its box\. What to do: docs\/guides\/ui-screenshots\.md#text-that-fits\. Pictures: .*desktop-text\n$/)
+  assert.deepEqual(measure('a name'), fits, 'a text that fits again leaves no picture')
+  if (process.platform !== 'win32') assert.deepEqual(measure('a name that goes on', { STOP: '1' }), { status: 143, stdout: '', stderr: '', pictures: [] })
 }
 
 // The desktop's pictures are kept by the browser that drew them: the installed one, not the one its lock file asks for.

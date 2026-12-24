@@ -30,5 +30,7 @@ On the iPhone `.textSelection` roughly doubled what a long row cost as it scroll
 - A row's words that are no message (a failure, a conclusion, what a thread was told) get Copy and Select Text from
   `.copyActions`.
 - The one exception is `CodeBox`: the command of a permission card, and what a tool answered in an opened step.
+- Such plain text gives up a whole line when its row is a rounding error too low, which selectable text didn't. So
+  `ConversationCell` keeps every row as high as its words.
 
 A chat that keeps drawing late as it scrolls is counted as `chat_scroll_stuttered`.

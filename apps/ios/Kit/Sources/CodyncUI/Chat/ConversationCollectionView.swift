@@ -1,3 +1,4 @@
+import CodyncKit
 import UIKit
 
 /// Only one owner moves the list: the reader, a jump animation, or passive end-following.
@@ -22,8 +23,8 @@ class ConversationCollectionView: UICollectionView {
     private(set) var updatingViewport = false
     /// The row the reader is opening or closing something in, and its height so far, until other rows come or go.
     var toggled: (row: UIView, height: CGFloat)?
-    /// That row's new height moved the list or its end: whether it follows from here on.
-    var toggledRowResized: ((_ follows: Bool) -> Void)?
+    /// That row's new height moved the list or its end, or iOS moved the list for the reader: whether it follows from here on.
+    var followingChanged: ((_ follows: Bool) -> Void)?
     private var needsViewportFollow = false
     private(set) var scrollingToEnd = false
     private var displayLink: CADisplayLink?
@@ -94,7 +95,7 @@ class ConversationCollectionView: UICollectionView {
         toggled = (row, row.frame.height)
         if following { contentOffset.y = min(max(contentOffset.y, row.frame.minY - adjustedContentInset.top), endOffset) }
         // Close to the end isn't at it: brought down that last bit, what opened would lose its start under the title.
-        toggledRowResized?(opened ? following && endOffset - contentOffset.y < 1 : followingAfterInteraction())
+        followingChanged?(opened ? following && endOffset - contentOffset.y < 1 : followingAfterInteraction())
     }
 
     override func didMoveToWindow() {
@@ -113,6 +114,23 @@ class ConversationCollectionView: UICollectionView {
     }
 
     private var movedByReader: Bool { isTracking || isDragging || isDecelerating }
+
+    /// iOS moves the list for an assistive technology with this, no finger on it: to a message out of sight, or by a page.
+    /// Leaving the newest messages that way stops following as a drag does, before the next layout would go back down.
+    override func setContentOffset(_ offset: CGPoint, animated: Bool) {
+        let before = contentOffset.y
+        // To the end is also where UIKit itself moves a list whose rows got shorter.
+        let toEnd = endOffset - offset.y < Self.nearEnd
+        super.setContentOffset(offset, animated: animated)
+        // After it: a move that was still on its way ends first, and settles at the end.
+        if following, !toEnd, offset.y < before {
+            followingChanged?(false)
+            if following { Analytics.shared.capture(.chatScrollUndone) }
+        } else if !following, toEnd, offset.y > before, !animated {
+            // An animated move settles when it ends.
+            followingChanged?(true)
+        }
+    }
 
     func followingAfterScroll(from previousOffset: CGFloat) -> Bool {
         // Returning from overscroll moves upward too, but is not reading older messages.

@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.scrollBy
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.*
@@ -84,7 +86,18 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
     }) {
         // At the end ([Follow.atEnd]) new content rises from the composer's edge (iOS `ConversationContainer`); scrolled
         // away, rows show under the composer again.
-        val clipped = Modifier.fillMaxSize().drawWithContent {
+        // TalkBack and Switch Access scroll with this action, no finger on the list: following ends and resumes as with a drag.
+        val scrolled = Modifier.semantics {
+            scrollBy { _, y ->
+                scope.launch {
+                    if (y < 0) follow.following = false
+                    list.animateScrollBy(y)
+                    follow.following = !list.canScrollForward
+                }
+                true
+            }
+        }
+        val clipped = scrolled.fillMaxSize().drawWithContent {
             if (follow.atEnd) clipRect(bottom = size.height - bottom.toPx()) { this@drawWithContent.drawContent() }
             else drawContent()
         }

@@ -10,7 +10,7 @@ Every `.codyncSheet` puts its content in a `NavigationStack` of its own (`SheetS
 
 The conversation keeps the native glass buttons over the chat with a soft top scroll-edge effect, so messages blur out under the header instead of running sharp behind it.
 
-iPhone conversation scrolling leaves dragging, deceleration, and bottom rubber-band return to UIKit. Passive bottom-following must not move the offset during those gestures, and returning from bottom overscroll does not count as reading history or show Jump to latest. Desktop keeps browser scrolling; the terminal uses line-based scrolling, so neither shares this UIKit-specific behavior.
+iPhone conversation scrolling leaves dragging, deceleration, and bottom rubber-band return to UIKit. Passive bottom-following must not move the offset during those gestures, and returning from bottom overscroll does not count as reading history or show Jump to latest. On both phones an assistive technology (VoiceOver, TalkBack) scrolling away from the newest message, with no finger on the list, stops following as a drag does. Desktop keeps browser scrolling; the terminal uses line-based scrolling, so neither shares this UIKit-specific behavior.
 
 What the reader opens in a row (a conclusion shown in place, **Show more**) is read from its start: at the end of the chat, the list follows it down only until the row's start is at the top, then stops following; closed again, a list back at its end follows as before. The row tells its list right before it opens or closes: `rowWillToggle` (iPhone), `LocalRowWillToggle` (Android), `data-toggles-row` (desktop). The terminal shows a picked row taller than the chat from its start.
 

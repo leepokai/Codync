@@ -321,27 +321,28 @@ impl Hub {
             crate::network::publish(self);
         }
         // Its shared files, artifacts and the files sent to it (a thread's, a group's) are unreachable once it is deleted,
-        // and nothing starts in its sandbox's launch folder any more.
-        let folders = [
-            crate::chat::files::root(id),
-            crate::chat::artifacts::root(id),
-            crate::chat::uploads::data_root(id),
-            launch_files::root(&crate::service::data_dir()).join(id),
-        ];
-        let bot = id.to_owned();
-        tokio::task::spawn_blocking(move || {
-            if let Some(forget) = project_settings {
+        // and nothing starts in its sandbox's launch folder any more. Only a bot there was has folders: `id` is what the
+        // caller sent, and names what is removed.
+        if let Some(forget) = project_settings {
+            let folders = [
+                crate::chat::files::root(id),
+                crate::chat::artifacts::root(id),
+                crate::chat::uploads::data_root(id),
+                launch_files::root(&crate::service::data_dir()).join(id),
+            ];
+            let bot = id.to_owned();
+            tokio::task::spawn_blocking(move || {
                 forget();
-            }
-            crate::chat::memory::files::remove_bot(&bot);
-            for folder in folders {
-                if let Err(error) = std::fs::remove_dir_all(&folder)
-                    && error.kind() != std::io::ErrorKind::NotFound
-                {
-                    tracing::warn!(error = format!("{error:#}"), "couldn't remove a deleted bot's files");
+                crate::chat::memory::files::remove_bot(&bot);
+                for folder in folders {
+                    if let Err(error) = std::fs::remove_dir_all(&folder)
+                        && error.kind() != std::io::ErrorKind::NotFound
+                    {
+                        tracing::warn!(error = format!("{error:#}"), "couldn't remove a deleted bot's files");
+                    }
                 }
-            }
-        });
+            });
+        }
         crate::usage::bots_changed(self);
         self.leave_groups(id)
     }

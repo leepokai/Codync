@@ -12,7 +12,7 @@
 use super::super::bots::drop_kept;
 use super::super::entries::{ENTRY_COLS, row_entry};
 use super::super::rounds::{
-    Back, Cause, Change, Concluded, Lead, Place, Question, Reason, Reported, Round, RoundState, Running, Said,
+    Back, Cause, Change, Concluded, Lead, Levels, Place, Question, Reason, Reported, Round, RoundState, Running, Said,
     SideState, State, UnderWay, Via,
 };
 use super::super::{Entry, EntryKind, INTERRUPTED, Lane, group_chat_member, is_side_id, next_rev, now_ms};
@@ -409,7 +409,9 @@ fn go_on(tx: &Transaction<'_>, page: &Page) -> Result<Vec<String>> {
         params![page.id, since],
     )?;
     let held = held.iter().map(|(_, word)| level(Some(word))).chain(speaking.values().map(|turn| turn.read.ceiling()));
-    let (mut round, _) = c.join(&page.id, opener.map_or("", String::as_str), held.fold(Access::Allow, stricter))?;
+    // The host before didn't keep whose words held a page: they all count as others'.
+    let levels = Levels::of_others(held.fold(Access::Allow, stricter));
+    let (mut round, _) = c.join(&page.id, opener.map_or("", String::as_str), &levels)?;
     (round.since, round.sides) = (since, sides);
     c.save_round(&round)?;
     // The newest first: work its recipient handed out since is for that one.
@@ -454,7 +456,7 @@ fn record_waiting(c: &mut Change<'_>, tx: &Transaction<'_>, page: &Page, last: i
         n: 1,
         opener: first.by.clone(),
         state: RoundState::Settled,
-        level: conclusions.iter().map(|c| c.level).fold(Access::Allow, stricter),
+        levels: Levels::of_others(conclusions.iter().map(|c| c.level).fold(Access::Allow, stricter)),
         since: last,
         topic: kept_at(tx, &format!("conversation.topic.{}", page.id))?,
         conclusions,
@@ -573,6 +575,7 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         links: request.links.clone(),
         waiter: asker.as_ref().map(|asker| waiting_thread(c, asker)).transpose()?.flatten(),
         back: asker.map_or_else(|| Back::Bot { bot: request.from.clone() }, Back::Thread),
+        asked: holding(level(entry.data[FIELD].as_str())),
         begun: request.status != RequestStatus::Queued,
         under_way: None,
         answer: answer.map(|text| outward(&text)),
@@ -643,7 +646,7 @@ fn drop_old(c: &Connection, pages: &HashSet<String>, speaking: &HashSet<String>)
             c.execute("DELETE FROM bots WHERE id = ?1", [fork])?;
         }
     }
-    for old in ["started", "settled", "ready", "draft", "boundary", "ceiling"] {
+    for old in ["started", "settled", "ready", "draft", "boundary", "ceiling", "others"] {
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("conversation.{old}.*")])?;
     }
     c.execute("DELETE FROM kv WHERE substr(k, 1, length(?1)) = ?1", [RELAYING])?;
@@ -804,7 +807,7 @@ mod tests {
         assert!(left.is_empty(), "{left:?}");
 
         let record = store.rounds_over(PAGE, 5).expect("read").pop().expect("a record");
-        assert_eq!((record.n, record.conclusions.len(), record.level), (1, 1, Access::Auto));
+        assert_eq!((record.n, record.conclusions.len(), record.level()), (1, 1, Access::Auto));
         assert_eq!((record.conclusions[0].by.as_str(), record.conclusions[0].text.as_str()), ("a", "Green."));
         let waits = store.kv_get(&format!("conversation.conclusion.{}#4", fork_of(PAGE, "a")));
         assert!(waits.expect("it still wakes its home").contains(PAGE));
@@ -887,7 +890,7 @@ mod tests {
             (turn.why, turn.question.as_deref(), turn.cut, turn.hops),
             (Cause::Question, Some("spoken"), false, 2)
         );
-        assert_eq!((side.read, side.opened, round.level), (1, false, Access::Auto));
+        assert_eq!((side.read, side.opened, round.level()), (1, false, Access::Auto));
 
         let fresh = question("fresh");
         assert!(fresh.waits() && !fresh.begun);
@@ -966,7 +969,9 @@ mod tests {
         assert!(row(&fork_of(HELD, "b")).is_some(), "its fork is there for its agent");
         let turn = store.open_round(HELD).expect("read").expect("open").side("b").turn.expect("a turn");
         assert_eq!((turn.why, turn.question.as_deref()), (Cause::Question, Some("asks")));
-        assert!(store.question("asks").expect("read").expect("asked").waits());
+        let asks = store.question("asks").expect("read").expect("asked");
+        assert!(asks.waits());
+        assert_eq!(asks.asked, Access::Auto, "its answer is read no freer than it was asked");
         let rows = store.history(HELD, i64::MAX, 20).expect("read");
         let levels: Vec<_> = rows.iter().map(|e| (e.id.as_str(), e.data[FIELD].as_str())).collect();
         assert_eq!(levels, [("free", None), ("asks", Some("auto"))], "each held as it was");

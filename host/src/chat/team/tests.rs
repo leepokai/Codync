@@ -3,6 +3,7 @@ use crate::chat::group::chats;
 use crate::chat::messages;
 use crate::chat::rounds::End;
 use crate::hub::BotStatus;
+use crate::store::rounds::Levels;
 use crate::store::{EntryKind, INTERRUPTED, Lane, Store};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -68,6 +69,11 @@ impl Fixture {
     fn sending(&self, bot: &str) {
         self.hub.set_runtime(bot, |r| r.status = BotStatus::Working);
         self.hub.team.start_turn(bot, 0);
+    }
+
+    /// Somebody else's words, held to `level`, come into `page`'s round.
+    fn holds(&self, page: &str, level: Access) {
+        self.hub.change_rounds(|c| c.join(page, "x", &Levels::of_others(level))).unwrap();
     }
 
     /// The user presses Stop in `bot`'s chat.
@@ -880,7 +886,8 @@ async fn an_answer_behind_a_long_turn_waits_and_is_read_where_it_was_asked() {
     f.shutdown().await;
 }
 
-/// An answer that comes at a level goes to the thread that asked, marked with it: the turn that reads it is held to it.
+/// An answer given in a round that others' words hold goes to the thread that asked, marked with their level: the turn
+/// that reads it is held to it.
 #[tokio::test]
 async fn an_answer_at_a_level_goes_to_the_thread_marked_with_it() {
     let f = Fixture::new();
@@ -889,8 +896,7 @@ async fn an_answer_at_a_level_goes_to_the_thread_marked_with_it() {
     f.hub.team.start_turn("thread-r", 0);
     let receipt = ask(&f.hub, "a", "thread-r", "b", "BLOCK ping").unwrap();
     f.until(|| f.prompts().len() == 1).await;
-    // What the answering turn read since holds it.
-    f.hub.ceilings.set(&chats::id(&f.conversation(&receipt), "b"), Access::Ask);
+    f.holds(&f.conversation(&receipt), Access::Ask);
     f.release("b");
     let answer = || told(&f, "thread-r").into_iter().find(|d| d["text"].to_string().contains("reply: BLOCK ping"));
     f.until(|| answer().is_some()).await;
@@ -930,7 +936,7 @@ async fn an_answer_to_a_threads_question_carries_what_its_turn_read() {
     working_threads(&f, &[("thread-u", None)]);
     let talk = conversation::handed(&f.hub, "a", "thread-u", "thread-u").unwrap();
     let lane = Lane::main(&talk.id);
-    f.hub.change_rounds(|c| c.join(&talk.id, "thread-u", Access::Allow)).unwrap();
+    f.hub.change_rounds(|c| c.join(&talk.id, "thread-u", &Levels::default())).unwrap();
     let held = json!({"text": "from outside", "final": true, "author": "thread-u", "level": "ask"});
     f.hub.add_entry(&lane, EntryKind::Agent, 1, &held).unwrap();
     f.hub.add_entry(&lane, EntryKind::User, 1, &json!({"text": "go on"})).unwrap();
@@ -1124,7 +1130,7 @@ async fn an_answer_goes_back_only_as_far_as_the_row_that_way_lets_it() {
     assert_eq!(conversation::level(&f.hub, &talk, "thread-y"), Access::Allow, "the other way is its own row");
     for closed in ["read", "deny"] {
         rule(closed);
-        let no_way_back = || (Came::NoAnswer(NO_WAY_BACK.into()), Hold::FREE);
+        let no_way_back = || (Came::NoAnswer(NO_WAY_BACK.into()), Hold::FREE, Levels::default());
         assert_eq!(hears(), no_way_back(), "{closed}");
         assert_eq!(failed(), no_way_back(), "{closed}");
         assert!(conversation::closed_to(&f.hub, &talk, "thread-x"));
@@ -1234,8 +1240,7 @@ async fn a_held_answer_in_a_freer_round_keeps_its_hold() {
     f.until(|| f.prompts_of("a").len() == 1).await;
     let receipt = ask(&f.hub, "a", &chats::id(&page, "a"), "c", "BLOCK HOLD_REPLY work").unwrap();
     f.until(|| f.prompts_of("c").len() == 1).await;
-    // What the answering turn read since holds it.
-    f.hub.ceilings.set(&chats::id(&f.conversation(&receipt), "c"), Access::Ask);
+    f.holds(&f.conversation(&receipt), Access::Ask);
     f.release("a");
     f.until(|| !f.hub.rounds.has_turn(&page, "a")).await;
     std::fs::remove_file(f.dir.join("a/release")).unwrap();
@@ -1244,7 +1249,7 @@ async fn a_held_answer_in_a_freer_round_keeps_its_hold() {
     f.until(|| f.prompts_of("a").len() == 2).await;
     let side = chats::id(&page, "a");
     assert_eq!(f.hub.ceilings.access(&side), Access::Ask, "{:?}", f.hub.ceilings.held(&side));
-    f.until(|| f.hub.store.open_round(&page).unwrap().is_some_and(|round| round.level == Access::Ask)).await;
+    f.until(|| f.hub.store.open_round(&page).unwrap().is_some_and(|round| round.level() == Access::Ask)).await;
     assert_eq!(conversation::level(&f.hub, &f.page("a", "b"), "b"), Access::Ask, "the other side's next turn too");
     f.release("a");
     f.until(|| f.settled(&page)).await;
@@ -1302,8 +1307,8 @@ async fn a_held_answer_reaches_the_chat_that_asked_when_its_fork_hands_on_nothin
     f.shutdown().await;
 }
 
-/// An answer the recipient's turn gave while held (it read a reply from a computer under Ask) passes on held though
-/// the conversation itself is at Allow: the stricter of the two holds the sender's turn, in its side session.
+/// An answer from a round that others' words hold (a reply from a computer under Ask came into it) passes on held though
+/// the rule between the two is Allow: the stricter of the two holds the sender's turn, in its side session.
 #[tokio::test]
 async fn an_answer_from_a_held_turn_keeps_its_hold_past_a_freer_conversation() {
     let f = Fixture::new();
@@ -1312,8 +1317,7 @@ async fn an_answer_from_a_held_turn_keeps_its_hold_past_a_freer_conversation() {
     let receipt = f.message("BLOCK work").unwrap();
     let conversation = f.conversation(&receipt);
     f.until(|| f.prompts_of("b").iter().any(|p| p.contains("BLOCK work"))).await;
-    // What the answering turn read since holds it.
-    f.hub.ceilings.set(&format!("groupchat-{conversation}.b"), Access::Ask);
+    f.holds(&conversation, Access::Ask);
     std::fs::write(f.dir.join("b").join("release"), "").unwrap();
     f.until(|| f.ended(&receipt, "completed")).await;
     let relayed = |p: &String| p.contains("b replied to your send_message request");
@@ -1353,8 +1357,8 @@ async fn a_limit_an_app_set_holds_what_its_thread_asks_whatever_its_rule_is_now(
     f.shutdown().await;
 }
 
-/// Only the matching side session answers by `replyTo` from a turn held to Ask (it read a reply from
-/// a computer under Ask): the answer goes on at that turn's level and stays marked so in the conversation.
+/// Only the matching side session answers by `replyTo`. From a round held to Ask (a reply from a computer under Ask came
+/// into it) the answer goes on at that level and stays marked so in the conversation.
 #[tokio::test]
 async fn an_answer_from_a_held_turn_goes_back_at_its_level() {
     let f = Fixture::new();
@@ -1363,7 +1367,7 @@ async fn an_answer_from_a_held_turn_goes_back_at_its_level() {
     let conversation = f.conversation(&receipt);
     f.until(|| f.prompts_of("b").iter().any(|p| p.contains("BLOCK work"))).await;
     let held = format!("groupchat-{conversation}.b");
-    f.hub.ceilings.set(&held, Access::Ask);
+    f.holds(&conversation, Access::Ask);
     let answer = Message { to: "a", text: "the answer", reply_to: receipt["requestId"].as_str() };
     f.hub.ceilings.set("thread-t", Access::Ask);
     assert!(send(&f.hub, "b", "thread-t", answer).await.is_err());
@@ -1414,7 +1418,7 @@ async fn held_words_hold_the_round_they_are_read_in() {
         let prompt = f.prompts_of("b").into_iter().rfind(|p| p.contains(text)).unwrap();
         (answer().unwrap().data["level"].clone(), prompt)
     };
-    f.hub.change_rounds(|c| c.join(&page, "a", Access::Allow)).unwrap();
+    f.hub.change_rounds(|c| c.join(&page, "a", &Levels::default())).unwrap();
     held("a", "HELD WORDS");
     let (level, prompt) = answered("@b BLOCK go on", None).await;
     assert!(prompt.contains("HELD WORDS"), "read whole: {prompt}");

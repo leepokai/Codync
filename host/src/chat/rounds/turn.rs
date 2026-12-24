@@ -3,7 +3,7 @@
 //! runs in the background then is part of it: the agent begins a turn by itself about that ([`own_turn`]), or is asked
 //! what came of it ([`rested`]).
 
-use super::ask::{self, End};
+use super::ask::{self, End, Heard};
 use super::{Busy, Coming, Due, Left, Page, Pages, Speaking, Turn, go, opening, settle};
 use crate::access::stricter;
 use crate::agent::bot::Cmd;
@@ -13,7 +13,7 @@ use crate::chat::team::{self, BotReply, Hold, conclusion, conversation};
 use crate::chat::work::{self, Report};
 use crate::hub::Hub;
 use crate::prompt::{NoteKind, note};
-use crate::store::rounds::{Back, Cause, Question, Reason, Reported, Round, RoundState, Running, Said, Via};
+use crate::store::rounds::{Back, Cause, Levels, Question, Reason, Reported, Round, RoundState, Running, Said, Via};
 use crate::store::{BotConfig, INTERRUPTED, Lane};
 use anyhow::{Result, anyhow};
 use codync_network::Access;
@@ -24,7 +24,7 @@ use tokio::sync::oneshot;
 type Ends = oneshot::Receiver<Result<Option<String>>>;
 
 impl Turn {
-    pub(super) const fn new(why: Cause, question: Option<String>, token: u64) -> Self {
+    pub(super) fn new(why: Cause, question: Option<String>, token: u64) -> Self {
         Self {
             why,
             question,
@@ -34,7 +34,7 @@ impl Turn {
             reads: vec![],
             owed: None,
             reported: None,
-            held: Access::Allow,
+            brings: Levels::default(),
             begun: false,
         }
     }
@@ -195,10 +195,14 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
         return Ok(Ready::Runs { afresh: false });
     }
     let afresh = state.turns == 0 && session;
-    let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, whole: afresh || !session };
     let open = hub.store.open_questions()?;
     let question = of.question.as_ref().and_then(|id| open.iter().find(|q| q.id == *id && q.waits()));
-    let (lead, hops, brings) = match &of.why {
+    let whole = afresh || !session;
+    let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, whole };
+    // Asked in an earlier round maybe, its question's words hold this one too.
+    let mut brings =
+        question.filter(|q| q.place() != page).map_or_else(Levels::default, |q| Levels::from(&q.place(), q.asked));
+    let (lead, hops, hold) = match &of.why {
         Cause::User => (opening::Lead::User, 0, Hold::FREE),
         Cause::Question => {
             let Some(question) = question else {
@@ -219,11 +223,14 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             of.reads = read.iter().map(|q| q.id.clone()).collect();
             let replies: Vec<BotReply> = read.iter().map(|q| BotReply::of(hub, q, side)).collect();
             let hops = replies.iter().map(BotReply::hops).max().unwrap_or(0);
-            let brings = replies.iter().fold(Hold::FREE, |hold, reply| hold.joined(reply.hold().of_answer()));
+            let hold = replies.iter().fold(Hold::FREE, |hold, reply| hold.joined(reply.hold().of_answer()));
+            for (question, reply) in read.iter().zip(&replies) {
+                brings.join(&ask::brings(question, reply, &page));
+            }
             if question.is_none() {
                 of.owed = asked_at_home(&read, &replies, hops);
             }
-            (opening::Lead::Answers { replies, question }, hops, brings)
+            (opening::Lead::Answers { replies, question }, hops, hold)
         }
         Cause::Report(tasks) => {
             let reports = reports(hub, side, tasks);
@@ -231,9 +238,9 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
                 return Ok(Ready::Over);
             }
             let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
-            let brings = reports.iter().fold(Hold::FREE, |hold, r| hold.joined(Hold::message(r.access())));
+            brings.join(&Levels::of_others(strictest(&reports)));
             of.reported = reports.last().map(|r| Reported { title: r.title.clone(), failed: r.failed() });
-            (opening::Lead::Work { prompt: work::report_prompt(&reports), question }, hops, brings)
+            (opening::Lead::Work { prompt: work::report_prompt(&reports), question }, hops, Hold::FREE)
         }
         Cause::FollowUp(id) => {
             let Some(prompt) = hub.routines.begin_follow_up(hub, side, id)? else { return Ok(Ready::Over) };
@@ -249,8 +256,8 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             (opening::Lead::Work { prompt, question }, hops, Hold::FREE)
         }
     };
-    let said = opening::said(hub, &told, &lead, rules.joined(brings))?;
-    of.held = brings.joined(said.read).without_row();
+    let said = opening::said(hub, &told, &lead, rules.joined(hold), brings)?;
+    of.brings = said.brings;
     turn.asked.lead = Some(said.lead);
     turn.asked.hops = hops;
     turn.asked.hold = said.hold;
@@ -277,10 +284,12 @@ pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
     let me = side_of(hub, &talk, side)?;
     let round = open_round(hub, &page)?;
     let state = round.side(side);
-    let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, whole: true };
+    let question = of.question.as_ref().map(|id| hub.store.question(id)).transpose()?.flatten();
+    let question = question.as_ref().filter(|q| q.waits());
+    let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, whole: true };
     let lead = turn.asked.lead.clone().unwrap_or_default();
-    let said = opening::said(hub, &told, &opening::Lead::Made(lead), turn.asked.hold)?;
-    of.held = stricter(of.held, said.read.without_row());
+    let said = opening::said(hub, &told, &opening::Lead::Made(lead), turn.asked.hold, of.brings.clone())?;
+    of.brings = said.brings;
     turn.prompt = said.prompt;
     turn.shown = said.shown;
     turn.asked.hold = said.hold;
@@ -300,13 +309,13 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
         follow_up: matches!(of.why, Cause::FollowUp(_)).then(|| hub.routines.follow_up_chain(side)).flatten(),
         ..Running::of(of.why.clone(), of.question.clone(), turn.asked.hops)
     };
-    let (level, shown, cut) = (of.held, turn.shown, of.cut_off);
+    let (brings, shown, cut) = (of.brings.clone(), turn.shown, of.cut_off);
     let (owed, reported) = (of.owed.take(), of.reported.take());
     let (round, asked, reads) = (of.round, of.question.clone().filter(|_| of.why == Cause::Question), of.reads.clone());
     let _pages = hub.rounds.locked();
     let saved = hub.change_rounds(|c| {
         c.side(&page, round, side, |round, state| {
-            round.held(level);
+            round.levels.join(&brings);
             state.turns += u32::from(!cut);
             state.read = state.read.max(shown);
             state.opened = true;
@@ -366,8 +375,8 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     }
     let Some(of) = &turn.page else { return };
     let page = &turn.lane.chat;
-    let chat = chats::id(page, side);
-    let held = hub.ceilings.answers_at(&chat);
+    // What came into its round meanwhile counts too, whether its agent read it or not.
+    let heard = Heard::on(hub, page, side);
     let read = of.why.tasks();
     let reports = reports(hub, side, read);
 
@@ -377,6 +386,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     let open = ask::open_questions(hub);
     let question = of.question.as_ref().and_then(|id| open.iter().find(|q| q.id == *id && q.waits()));
     let fate = question.map(|question| {
+        let held = heard.besides(question);
         let said = Outcome { result, read, reports: &reports, begun: of.begun, held };
         said.fate(hub, &pages, &open, question)
     });
@@ -399,6 +409,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         // What an earlier turn left running ended during this one, whose words are the last on it.
         let waited = waited.as_ref().map(|id| c.question(id)).transpose()?.flatten().filter(Question::waits);
         if let Some((mut waited, said)) = waited.zip(said.as_ref()) {
+            let held = heard.besides(&waited);
             waited.under_way.get_or_insert_default().say(said.clone(), held);
             c.save(&waited)?;
         }
@@ -407,6 +418,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         match fate {
             Fate::Over(end) => ask::finish(c, &mut question, end, line.as_ref())?,
             Fate::Waits | Fate::UnderWay => {
+                let held = heard.besides(&question);
                 let so_far = question.under_way.get_or_insert_default();
                 if let Some(said) = &said {
                     so_far.say(said.clone(), held);
@@ -531,7 +543,7 @@ fn asked_at_home(read: &[Question], replies: &[BotReply], hops: u8) -> Option<Sa
         } else {
             continue;
         }
-        level = stricter(level, question.held);
+        level = stricter(level, question.level());
     }
     Said::of(answers.join("\n\n"), level, hops)
 }

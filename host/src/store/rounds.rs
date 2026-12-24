@@ -8,7 +8,7 @@ use super::entries::{ENTRY_COLS, SPOKEN, insert, row_entry};
 use super::model::{Entry, EntryKind, Lane};
 use super::{Put, Store};
 use crate::LockExt;
-use crate::access::{holding, stricter};
+use crate::access::stricter;
 use crate::chat::team::RequestStatus;
 use crate::chat::work::thread_reply::Asker;
 use anyhow::Result;
@@ -19,6 +19,10 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+
+mod levels;
+
+pub use levels::Levels;
 
 /// The tables, made with the others (`Store::open`). `rounds_open`: a page has one open round at most. A question is
 /// `open` until whoever asked heard how it ended, so what a host looks at while it runs is a handful of rows.
@@ -45,8 +49,9 @@ pub struct Round {
     /// Whose words, report or follow-up opened it: `user`, a side, or an outside party.
     pub opener: String,
     pub state: RoundState,
-    /// The strictest anything said or read in it was held to: every later turn of it is held as strictly.
-    pub level: Access,
+    /// What was said or read in it, which holds every later turn of it as strictly.
+    #[serde(default)]
+    pub levels: Levels,
     /// The page's newest entry before it (its `seq`): what comes after belongs to it.
     pub since: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -255,6 +260,9 @@ pub struct Question {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead: Option<Lead>,
     pub back: Back,
+    /// The level its words carry: whatever becomes of it is read at that at least.
+    #[serde(default)]
+    pub asked: Access,
     /// The chain's handoffs so far.
     pub hops: u8,
     /// Its capsules, in its sides' chats and threads.
@@ -269,7 +277,8 @@ pub struct Question {
     /// Its turn is over and only work or somebody away still stands between it and its answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub under_way: Option<UnderWay>,
-    /// The answer, whole, until whoever asked read it, and the level of the turn it came from.
+    /// The answer, whole, until whoever asked read it, and what holds it beside the question's own words: what others
+    /// had said to whoever gave it ([`Levels::besides`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
     #[serde(default)]
@@ -386,9 +395,17 @@ pub enum Back {
     /// A thread that asked its own bot.
     #[serde(rename_all = "camelCase")]
     Own { bot: String, thread: String, task: String },
-    /// An agent on another computer (its address there): its letter, and the name it is answered under.
+    /// An agent on another computer (its address there): its letter, and the name it is answered under. `asked_in`: what
+    /// that computer calls the place it was asked from, which only tells that agent's questions apart.
     #[serde(rename_all = "camelCase")]
-    Computer { network: String, address: String, letter: String, signed: String },
+    Computer {
+        network: String,
+        address: String,
+        letter: String,
+        signed: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        asked_in: Option<String>,
+    },
     /// A cloud assistant's or a session's mailbox here, and the address its reply is from.
     #[serde(rename_all = "camelCase")]
     Mailbox { asker: String, mailbox: String, signed: String },
@@ -409,7 +426,7 @@ impl Back {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UnderWay {
-    /// What its recipient said last, and the level of the turn that said it.
+    /// What its recipient said last, and what holds that beside the question's own words ([`Question::held`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
     pub held: Access,
@@ -418,7 +435,7 @@ pub struct UnderWay {
 }
 
 impl UnderWay {
-    /// Its recipient said `text`, on a turn held to `held`.
+    /// Its recipient said `text`, which others' words hold to `held`.
     pub fn say(&mut self, text: String, held: Access) {
         (self.said, self.held) = (Some(text), held);
     }
@@ -435,6 +452,9 @@ pub struct Letter {
     pub session: Option<ToSession>,
     /// When it stops waiting (ms): no answer may ever come.
     pub until: i64,
+    /// The level of the turn that asked, which its computer holds it to.
+    #[serde(default)]
+    pub level: Access,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -453,6 +473,22 @@ impl Question {
     pub fn text(&self, store: &Store) -> String {
         let asked = store.entry(&self.entry);
         asked.and_then(|e| Some(e.data["text"].as_str()?.to_owned())).unwrap_or_default()
+    }
+
+    /// Where it was asked from, as its round tells its askers apart ([`Levels`]).
+    pub fn place(&self) -> String {
+        let from = self.from.as_ref().filter(|_| !self.for_home);
+        place(from.map(|from| from.page.as_str()), &self.back, &self.asker)
+    }
+
+    /// What others than whoever asked had said on the way to what came of it so far.
+    pub fn others(&self) -> Access {
+        if self.waits() { self.under_way.as_ref().map_or(Access::Allow, |so_far| so_far.held) } else { self.held }
+    }
+
+    /// The level what came of it so far is read at.
+    pub fn level(&self) -> Access {
+        stricter(self.asked, self.others())
     }
 
     /// Whether its answer is on its way back to the page it was asked from.
@@ -489,14 +525,26 @@ impl Question {
     }
 }
 
+/// Where `asker` asks something from: a `page` here, or, asked from no page, its own chat, a thread's task, or what
+/// another computer calls it.
+pub fn place(page: Option<&str>, back: &Back, asker: &str) -> String {
+    match (page, back) {
+        (Some(page), _) => page.to_owned(),
+        (None, Back::Thread(thread)) => thread.task_id.clone(),
+        // Under its agent's address, so it is never taken for a place here.
+        (None, Back::Computer { address, asked_in: Some(there), .. }) => format!("{address} {there}"),
+        (None, _) => asker.to_owned(),
+    }
+}
+
 impl Round {
     pub fn side(&self, member: &str) -> SideState {
         self.sides.get(member).cloned().unwrap_or_default()
     }
 
-    /// Holds the rest of it at least as strictly as `level`.
-    pub fn held(&mut self, level: Access) {
-        self.level = stricter(self.level, holding(level));
+    /// The strictest anything said or read in it was held to.
+    pub fn level(&self) -> Access {
+        self.levels.strictest()
     }
 }
 
@@ -522,6 +570,10 @@ fn open_round(c: &Connection, page: &str) -> Result<Option<Round>> {
 
 fn round(c: &Connection, page: &str, n: i64) -> Result<Option<Round>> {
     Ok(all(c, "SELECT data FROM rounds WHERE page = ?1 AND n = ?2", params![page, n])?.pop())
+}
+
+fn newest_round(c: &Connection, page: &str) -> Result<Option<Round>> {
+    Ok(all(c, "SELECT data FROM rounds WHERE page = ?1 ORDER BY n DESC LIMIT 1", [page])?.pop())
 }
 
 fn question(c: &Connection, id: &str) -> Result<Option<Question>> {
@@ -554,6 +606,11 @@ impl Store {
     /// The questions that wait, or whose asker hasn't heard how they ended, oldest first.
     pub fn open_questions(&self) -> Result<Vec<Question>> {
         open_questions(&self.db.locked())
+    }
+
+    /// The page's newest round, open or over.
+    pub fn newest_round(&self, page: &str) -> Result<Option<Round>> {
+        newest_round(&self.db.locked(), page)
     }
 
     pub fn question(&self, id: &str) -> Result<Option<Question>> {
@@ -610,37 +667,57 @@ impl Change<'_> {
         open_round(self.tx, page)
     }
 
-    /// The page's open round, which `opener` opens when none is, held at least as strictly as `level`; and whether it
-    /// was opened here, from what is said on the page next.
-    pub fn join(&mut self, page: &str, opener: &str, level: Access) -> Result<(Round, bool)> {
-        if let Some(mut round) = self.open_round(page)? {
-            let before = round.level;
-            round.held(level);
-            if round.level != before {
-                self.save_round(&round)?;
-            }
-            return Ok((round, false));
+    /// The page's newest round, open or over.
+    pub fn newest_round(&self, page: &str) -> Result<Option<Round>> {
+        newest_round(self.tx, page)
+    }
+
+    /// The page's open round, which `opener` opens when none is, held by `levels` too; and whether it was opened here,
+    /// from what is said on the page next.
+    pub fn join(&mut self, page: &str, opener: &str, levels: &Levels) -> Result<(Round, bool)> {
+        if let Some(round) = self.open_round(page)? {
+            return Ok((self.hold(round, levels)?, false));
         }
         let n =
             self.tx.query_row("SELECT COALESCE(MAX(n), 0) + 1 FROM rounds WHERE page = ?1", [page], |r| r.get(0))?;
-        let mut round = Round {
+        let round = Round {
             page: page.to_owned(),
             n,
             opener: opener.to_owned(),
             state: RoundState::Open,
-            level: Access::Allow,
+            levels: levels.clone(),
             since: self.last_seq(page)?,
             topic: None,
             conclusions: Vec::new(),
             sides: BTreeMap::new(),
         };
-        round.held(level);
         self.save_round(&round)?;
         Ok((round, true))
     }
 
+    /// `round`, held by `levels` too.
+    pub fn hold(&mut self, mut round: Round, levels: &Levels) -> Result<Round> {
+        let before = round.levels.clone();
+        round.levels.join(levels);
+        if round.levels != before {
+            self.save_round(&round)?;
+        }
+        Ok(round)
+    }
+
+    /// Something asked in round `n` of `round`'s page came back into `round`, with what held that round where it is
+    /// over: it was asked, and may be answered, in the words said there. `asked`: the level it was asked at, for a round
+    /// nothing is kept of.
+    pub fn came_back(&mut self, round: Round, n: i64, asked: Access) -> Result<Round> {
+        if n == round.n {
+            return Ok(round);
+        }
+        let held = self::round(self.tx, &round.page, n)?.map_or_else(|| Levels::of_others(asked), |then| then.levels);
+        self.hold(round, &held)
+    }
+
     pub fn save_round(&mut self, round: &Round) -> Result<()> {
-        let held = |c: &Self| anyhow::Ok(c.open_round(&round.page)?.map_or(Access::Allow, |open| open.level));
+        let held = |c: &Self| anyhow::Ok(c.open_round(&round.page)?.map_or(Access::Allow, |open| open.level()));
         let before = held(self)?;
         self.tx.execute(
             "INSERT INTO rounds(page, n, state, data) VALUES(?1, ?2, ?3, ?4)
@@ -790,6 +867,7 @@ mod tests {
                 via: Via::ToBot,
                 lead: None,
                 back: Back::Bot { bot: "asker".to_owned() },
+                asked: Access::Allow,
                 hops: 1,
                 links: vec![],
                 waiter: None,
@@ -814,7 +892,8 @@ mod tests {
         let store = temp_store();
         let before = store.insert_entry(&Lane::main("p"), EntryKind::Agent, 1, &json!({"text": "hi"})).unwrap().seq;
         let join = |opener: &str, level| {
-            let ((round, opened), news) = store.change_rounds(|c| c.join("p", opener, level)).unwrap();
+            let levels = Levels::from(opener, level);
+            let ((round, opened), news) = store.change_rounds(|c| c.join("p", opener, &levels)).unwrap();
             (round, opened, news.releveled)
         };
         let (first, opened, releveled) = join("a", Access::Allow);
@@ -824,9 +903,9 @@ mod tests {
         assert!(!opened, "the next words join it");
         assert_eq!(releveled, ["p"], "the clients draw the level it is held to now");
         let (held, _, releveled) = join("a", Access::Auto);
-        assert_eq!((held.n, held.level), (1, Access::Ask), "and never loosen it");
+        assert_eq!((held.n, held.level()), (1, Access::Ask), "and never loosen it");
         assert_eq!(releveled, Vec::<String>::new());
-        assert_eq!(store.open_round("p").unwrap().unwrap().level, Access::Ask);
+        assert_eq!(store.open_round("p").unwrap().unwrap().level(), Access::Ask);
 
         let ((), news) = store
             .change_rounds(|c| {
@@ -838,7 +917,7 @@ mod tests {
         assert_eq!(news.releveled, ["p"], "over, it holds nothing");
         assert!(store.open_round("p").unwrap().is_none());
         let (next, opened, _) = join("user", Access::Allow);
-        assert!(opened && next.n == 2 && next.level == Access::Allow, "the next starts from the rules again");
+        assert!(opened && next.n == 2 && next.level() == Access::Allow, "the next starts from the rules again");
         assert_eq!(store.rounds_over("p", 5).unwrap().iter().map(|r| r.n).collect::<Vec<_>>(), [1]);
         assert_eq!(store.open_rounds().unwrap().len(), 1);
     }
@@ -886,7 +965,7 @@ mod tests {
         let store = temp_store();
         let page = Lane::main("p");
         let failed = store.change_rounds(|c| {
-            let (round, _) = c.join("p", "a", Access::Allow)?;
+            let (round, _) = c.join("p", "a", &Levels::default())?;
             let entry = c.add(&page, EntryKind::Agent, 1, &json!({"text": "look"}))?;
             c.save(&asked("q", "p", round.n, &entry, vec![]))?;
             Err::<(), _>(anyhow!("the capsule couldn't be written"))

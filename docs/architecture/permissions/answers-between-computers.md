@@ -1,0 +1,53 @@
+---
+description: Read before changing at which level an answer goes back, above all to or from an agent on another computer, or when one is read too strictly, too freely or doesn't come because of its level.
+---
+# Answers between computers
+
+Whoever answers may ask others on the way, so its answer can repeat what any of them said. It goes back at the level this
+computer holds those others to. Part of [permissions](../permissions.md#message-levels); how letters travel is in
+[codync-network](../../features/codync-network.md).
+
+## What an answer carries
+
+What others than whoever asked had said in its [round](../../features/conversations.md#rounds) by then. A round keeps
+the levels of what was said and read in it apart by where each came from (`Round::levels`, `store/rounds/levels.rs`):
+
+- **What was asked there**, by where it was asked from (`Question::place`): a page, a bot's chat, a thread's task, or what
+  another computer calls such a place. All that one bot asks another shares one page, so a chat and a thread of one bot
+  are told apart here.
+- **An answer's own words**, by the page they were given on.
+- **All else** (what others had said on the way to an answer, a report) together.
+
+All of it holds each turn of the round (`Levels::strictest`). An answer goes back at the rest of what came from where its
+question was asked (`Levels::besides`, kept as `Question::held`), since whoever asked said that itself. They are kept
+apart also at the same level: by default two computers hold each other at *Auto*, and comparing levels wouldn't tell
+whose words hold an answer. One nobody else had a part in carries none, however strict the two computers are with each
+other.
+
+The rules between a page's two sides are no part of it. How whoever asked reads the answer is its own computer's rule, read
+as it is then (`team::heard`); here on one computer the question's own level counts too (`Question::level`).
+
+**Over several rounds.** An answer to something asked in an earlier round brings along what held that one
+(`Change::came_back`). Held words of an earlier round are read by a turn held as strictly, unless its answer would carry
+them to somebody new (`opening::Past`): then it is only told that they are there. So what others once said on a page doesn't
+go with every later answer there.
+
+## What the letters say
+
+- **A question** goes at the level of the turn that asked (`Letter::level`). Where that holds anything, it names where it
+  was asked too (`meta.askedIn`: a page or thread's task of the asking computer, or `here` for a question back on the two
+  sides' own page). The name tells that computer's questions apart and decides nothing about where an answer goes. A
+  2.65.0 host also says how others' words in it are held (`meta.others`), which joins its level.
+- **An answer** goes at what it carries, and says so (`meta.others`). One that names no level comes from an agent that
+  can't: a coding agent's session, or a computer from before 2.65.0. Neither is ever told held words from here (the first
+  is refused them, the second never takes them), so it has none to repeat and nothing is guessed for it.
+
+## Where the level can't go along
+
+A computer from before 2.65.0 can't read a letter with a level (`Node::reads_levels`), and one whose agent has no mode
+careful enough refuses it (`Refused`). Then the asker hears why, in the host's words and with none of the answer's, also
+when the letter had to wait for its computer first (`remote::send_back`, `remote::follow`), so nobody waits for good. A
+*question* with a level waits for its computer to update instead, a day at most
+([ceilings](../../features/codync-network.md#ceilings-auto-and-ask)).
+
+A next host that has to hand an answer over again does so at the same level: the question keeps it.

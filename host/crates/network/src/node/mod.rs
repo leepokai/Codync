@@ -12,7 +12,7 @@ use crate::guard::Guard;
 use crate::reach::{Held, Reach};
 use crate::roster::{self, Change, Role, Roster};
 use crate::rules::{self, Rule};
-use crate::types::{Address, Connector, Letter, Message, Peer, Sent};
+use crate::types::{Address, Connector, Letter, Message, Peer, Refused, Sent};
 use crate::wire::{self, ALPN, Agent, Request, Response, Ticket};
 use anyhow::{Context, Result, anyhow, bail};
 use iroh::endpoint::Connection;
@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 
 pub use calls::{AWAY_WITHIN, Call, CallError, Calling, Frame, IncomingCall};
-pub use outbox::Went;
+pub use outbox::{LETTER_WAITS, Went};
 
 /// How long an invite stays good.
 pub const INVITE_FOR: Duration = Duration::from_hours(1);
@@ -47,6 +47,9 @@ struct Inner {
     /// This start of the node, and how many offers it has made since ([`wire::Edition`]).
     run: String,
     offers: AtomicU64,
+    /// It offers and reads as an older version does ([`Node::go_as_older`]).
+    #[cfg(any(test, feature = "test-support"))]
+    older: AtomicBool,
     /// Names the app also sends as without offering them (`set_senders`).
     senders: Mutex<Vec<String>>,
     /// The app offered its agents since the node started: until then, letters wait at the sender.
@@ -113,6 +116,8 @@ impl Node {
             agents: Mutex::default(),
             run: wire::random_hex(8),
             offers: AtomicU64::new(0),
+            #[cfg(any(test, feature = "test-support"))]
+            older: AtomicBool::new(false),
             senders: Mutex::default(),
             ready: AtomicBool::new(false),
             heard: Mutex::default(),
@@ -381,10 +386,11 @@ impl Node {
             remember(&mut locked(&self.inner.asked), (envelope.id.clone(), id, envelope.from.clone()), HEARD_MAX);
         }
         let name = |id: &EndpointId| roster.as_ref().map_or_else(|| "this computer".into(), |r| r.name(id));
+        let refused = |reason: String| Err(Refused { computer: name(&id), reason }.into());
         if local {
             return match self.inner.take(id, envelope).await {
                 Response::Stored => Ok(Sent::Delivered),
-                Response::Refused { reason } => bail!("{} refused it: {reason}", name(&id)),
+                Response::Refused { reason } => refused(reason),
                 Response::Later { reason } => bail!("{reason}"),
                 _ => bail!("{} gave an unexpected answer", name(&id)),
             };
@@ -410,14 +416,14 @@ impl Node {
             self.inner.drain(id).await;
             return match self.inner.went(&letter) {
                 Some(Went::Taken) => Ok(Sent::Delivered),
-                Some(Went::Refused(reason)) => bail!("{} refused it: {reason}", name(&id)),
+                Some(Went::Refused(reason)) => refused(reason),
                 // Still waiting (that computer is away again, or still starting), or taken back.
                 Some(Went::Expired) | None => Ok(Sent::Queued),
             };
         }
         match self.inner.call(id, &Request::deliver(envelope.clone())).await {
             Ok(Response::Stored) => Ok(Sent::Delivered),
-            Ok(Response::Refused { reason }) => bail!("{} refused it: {reason}", name(&id)),
+            Ok(Response::Refused { reason }) => refused(reason),
             Ok(Response::Later { reason }) => {
                 tracing::debug!(to = %name(&id), reason, "queued for a computer that is starting");
                 self.inner.queue(id, envelope)?;
@@ -440,6 +446,19 @@ impl Node {
         if let Ok(peer) = self.inner.member(computer) {
             remember(&mut locked(&self.inner.asked), (id.to_owned(), peer, from.to_owned()), HEARD_MAX);
         }
+    }
+
+    /// Whether the computer called `computer` can read a letter that carries a level ([`Letter::level`]), as far as it
+    /// said. One that can't never takes such a letter.
+    pub fn reads_levels(&self, computer: &str) -> bool {
+        self.inner.member(computer).ok().is_none_or(|id| self.inner.reads_levels(&id))
+    }
+
+    /// From now on offers its agents, and takes letters, as a computer from before letters carried a level does
+    /// ([`Self::reads_levels`]).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn go_as_older(&self) {
+        self.inner.older.store(true, Ordering::Relaxed);
     }
 
     /// Takes back letter `id` while it still waits for a computer that is away: what it asked was given up. False when
@@ -493,10 +512,10 @@ impl Inner {
     fn offer(&self) -> wire::Offer {
         let agents = locked(&self.agents);
         let count = self.offers.fetch_add(1, Ordering::Relaxed);
-        wire::Offer {
-            agents: agents.iter().map(|(agent, _)| agent.clone()).collect(),
-            edition: Some(wire::Edition { run: self.run.clone(), count }),
-        }
+        let edition = Some(wire::Edition { run: self.run.clone(), count });
+        #[cfg(any(test, feature = "test-support"))]
+        let edition = edition.filter(|_| !self.older.load(Ordering::Relaxed));
+        wire::Offer { agents: agents.iter().map(|(agent, _)| agent.clone()).collect(), edition }
     }
 
     fn member(&self, computer: &str) -> Result<EndpointId> {

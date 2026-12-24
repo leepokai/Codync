@@ -253,8 +253,8 @@ that level; `deny` read off a letter counts as `ask`, and a letter carrying a le
 refused like one under a ceiling. A held turn's `send_message` to `bot:<id>` to a session or a cloud assistant on this computer is
 refused too: neither can be held. A letter that carries a level goes as its own request, `deliverHeld`, which a host
 from before codync-network 0.6 can't read: it never takes such a letter unheld, and the letter waits in the outbox as
-for a computer that is away until that host updates (a day at most). That is the one concession to older peers, and
-it is a refusal, not compatibility code.
+for a computer that is away until that host updates (a day at most). An answer doesn't wait: its asker there hears why
+it can't come. Both are refusals, not compatibility code.
 
 ### The private chat is never held
 
@@ -274,9 +274,10 @@ composer there says so under the box ("You type at Ask here") with a link to the
 
 A message in the conversation may itself be held further than the conversation is: its writer's turn had read a third
 party's words under Ask. It keeps that level for good. In its own round the turn that reads it, the user's own
-included, is held to it and reads every word; in a later round a freer turn is only told that it is there, unless the
-user quotes it. An answer by `replyTo` carries the level of the turn that gave it, a thread's included, and so
-does the answer to a thread's question (`send_message` to `coordinator`): it goes back as that turn ends, however long the turn took.
+included, is held to it and reads every word. In a later round it is only said to be there, to a freer turn and to one
+whose answer would bring it to somebody new, unless the user quotes it. An answer goes back at the level of its question
+and of what others than whoever asked had said in the round ([to another
+computer](../architecture/permissions/answers-between-computers.md) only the second), a thread's included. The answer to a thread's question (`send_message` to `coordinator`) goes back as that turn ends, however long the turn took.
 
 ## Conclusions
 

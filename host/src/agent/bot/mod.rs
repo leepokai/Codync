@@ -1031,15 +1031,20 @@ impl Actor {
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
         }
-        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. In a
-        // conversation this computer's own row holds each turn by itself, so what it says doesn't carry it.
-        let held = self.hub.ceilings.held(&self.cfg.id);
-        let conversation = self.side_hold().is_some();
-        if kind == EntryKind::Agent && conversation {
+        if kind != EntryKind::Agent || !self.cfg.is_group_chat() {
+            return;
+        }
+        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. On a page of
+        // two sides the rules hold each turn by themselves, as they are then: it carries what was said there.
+        let page = self.two_bot_conversation();
+        if page.is_some() {
             data["sideReply"] = true.into();
         }
-        let held = if conversation { held.without_row() } else { held.access() };
-        if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.is_ceiling() {
+        let held = match page {
+            Some(page) => crate::chat::rounds::Heard::on(&self.hub, &page.id, self.side()).level(),
+            None => self.hub.ceilings.access(&self.cfg.id),
+        };
+        if held.is_ceiling() {
             crate::chat::work::level::stamp(data, held);
         }
     }

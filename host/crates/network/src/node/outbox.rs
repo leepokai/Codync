@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 use tokio::task::JoinHandle;
 
 /// A letter for a computer that is away waits this long, then goes.
-const KEEP_FOR: Duration = Duration::from_hours(24);
+pub const LETTER_WAITS: Duration = Duration::from_hours(24);
 const MAX_WAITING: usize = 200;
 const RETRY_EVERY: Duration = Duration::from_secs(30);
 /// How often it checks whether the computer slept.
@@ -140,7 +140,7 @@ impl Inner {
     /// Says hello to every computer letters wait for and every one with no open connection: one
     /// that gets through opens a connection and flushes that computer's letters.
     pub(super) async fn retry(self: &Arc<Self>) {
-        self.give_up(KEEP_FOR);
+        self.give_up(LETTER_WAITS);
         let mut due: HashSet<EndpointId> = locked(&self.outbox).iter().map(|q| q.to).collect();
         due.extend(self.unconnected());
         self.hello_each(due).await;
@@ -196,7 +196,7 @@ mod tests {
     use super::super::Node;
     use super::super::testing::{agent, until};
     use super::*;
-    use crate::types::{Address, Connector, Letter, Message, Sent};
+    use crate::types::{Address, Connector, Letter, Message, Refused, Sent};
     use crate::wire;
     use std::sync::atomic::{AtomicU64, Ordering};
     use tokio::sync::mpsc::Receiver;
@@ -271,8 +271,8 @@ mod tests {
         *locked(&desk.inner.agents) = vec![agent("reviewer")];
         desk.inner.ready.store(true, Ordering::Release);
         let refused = laptop.send(Letter::new("lead", to("nobody"), "second")).await;
-        let error = format!("{:#}", refused.expect_err("the desk has no agent called nobody"));
-        assert!(error.contains("refused"), "{error}");
+        let error = refused.expect_err("the desk has no agent called nobody");
+        assert!(error.is::<Refused>(), "{error:#}");
         assert!(!laptop.inner.waits_for(desk.id()), "the first one went");
         for node in [&desk, &laptop] {
             node.shutdown().await;

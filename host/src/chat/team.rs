@@ -14,7 +14,7 @@ use crate::chat::work::thread_reply::{self, Asker};
 use crate::hub::Hub;
 use crate::network::Recipient;
 use crate::prompt::{Element, NoteKind, Outcome, Tag, note};
-use crate::store::rounds::{Back, Lead, Question, Reason, State, Via};
+use crate::store::rounds::{Back, Lead, Levels, Question, Reason, State, Via};
 use crate::store::{BotConfig, BotRow, Entry, Store};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::truncate;
@@ -121,6 +121,9 @@ pub struct BotReply {
     /// of the turn that answered when that is stricter: a thread that asked is held to it; below Allow, the reply goes
     /// to the asker's fork, never into its private chat.
     hold: Hold,
+    /// What of that holds a round the reply is read in, which has the question's own words: the answer's, by the page it
+    /// was given on, and what others had said on the way to it.
+    levels: Levels,
     /// An agent elsewhere answered: this computer's own row doesn't apply.
     elsewhere: bool,
     via: Via,
@@ -151,7 +154,7 @@ impl BotReply {
             State::Failed if question.reason.is_none_or(Reason::quotes) => Came::Failed(detail()),
             State::Failed => Came::NoAnswer(detail()),
         };
-        let (outcome, hold) = heard(hub, question, sender, came);
+        let (outcome, hold, levels) = heard(hub, question, sender, came);
         Self {
             id: question.id.clone(),
             quote: truncate(&question.text(&hub.store), REQUEST_QUOTE_BYTES),
@@ -160,6 +163,7 @@ impl BotReply {
             outcome,
             hops: question.hops,
             hold,
+            levels,
             elsewhere: question.letter.is_some(),
             via: question.via,
         }
@@ -176,6 +180,7 @@ impl BotReply {
             outcome: Came::Answered("answer".into()),
             hops: 0,
             hold: Hold::message(access),
+            levels: Levels::of_others(access),
             elsewhere: true,
             via: Via::ToBot,
         }
@@ -188,6 +193,11 @@ impl BotReply {
 
     pub fn hold(&self) -> Hold {
         self.hold
+    }
+
+    /// What holds a round it is read in, beside the question's own words.
+    pub const fn levels(&self) -> &Levels {
+        &self.levels
     }
 
     pub fn hops(&self) -> u8 {
@@ -336,19 +346,22 @@ fn asking_side(hub: &Hub, question: &Question, sender: &str) -> Option<(BotConfi
     Some((talk, side))
 }
 
-/// `came`, of `question`, as whoever asked it hears it now, and what holds that turn: the stricter of what this
-/// computer's rules let the other side do with the side that asked now, and the answering turn's own level
-/// ([`under_row`]). Where the user closed the way back, only that no answer comes.
-fn heard(hub: &Hub, question: &Question, sender: &str, came: Came) -> (Came, Hold) {
-    let so_far = question.under_way.as_ref().filter(|_| question.waits());
-    let held = Hold::message(so_far.map_or(question.held, |u| u.held));
-    let Some((talk, side)) = asking_side(hub, question, sender) else {
-        return under_row(came, Hold::message(Access::Ask).joined(held));
+/// `came`, of `question`, as whoever asked it hears it now; what holds that turn, the stricter of what this computer's
+/// rules let the other side do with the side that asked now and the level of what it says ([`under_row`]); and what of
+/// that holds a round it is read in ([`BotReply::levels`]). Where the user closed the way back, only that no answer
+/// comes.
+fn heard(hub: &Hub, question: &Question, sender: &str, came: Came) -> (Came, Hold, Levels) {
+    let rules = match asking_side(hub, question, sender) {
+        Some((talk, side)) if conversation::closed_to(hub, &talk, &side) => {
+            return (Came::NoAnswer(NO_WAY_BACK.into()), Hold::FREE, Levels::default());
+        }
+        Some((talk, side)) => conversation::rules(hub, &talk, &side),
+        None => Hold::message(Access::Ask),
     };
-    if conversation::closed_to(hub, &talk, &side) {
-        return (Came::NoAnswer(NO_WAY_BACK.into()), Hold::FREE);
-    }
-    under_row(came, conversation::hold(hub, &talk, &side).joined(held))
+    let (came, hold) = under_row(came, rules.joined(Hold::message(question.level())));
+    let mut levels = Levels::from(&question.page, rules.without_row());
+    levels.join(&Levels::of_others(question.others()));
+    (came, hold, levels.read_at(hold.without_row()))
 }
 
 /// What asks `question`'s recipient, for a turn held to `access`.
@@ -459,7 +472,7 @@ pub async fn send(hub: &Arc<Hub>, from: &str, turn: &str, message: Message<'_>) 
     }
     if let Some(answering) = rounds::answering(hub, turn, to, reply_to)? {
         check_message(text)?;
-        return rounds::answer(hub, &answering, turn, text);
+        return rounds::answer(hub, &answering, text);
     }
     if crate::store::is_thread_side_id(turn) {
         bail!("only answer the open request in this conversation");

@@ -11,6 +11,10 @@ everywhere:
 | Do the user's rules make a round stricter? | No. A round's level is only what was said, reported or read in it. The rules are read again at every turn | A rule the user changes applies from the next turn, in the same round too |
 | A running turn, when a stricter message comes? | Goes on as it was held. The next turn is held further | It hasn't read that message |
 | Stricter words from an earlier round? | Only said to be there, and so is a record's topic when any of its conclusions is. What the user quotes is read whole and holds the turn | Else a freer turn would read them, or an old message would hold a new round |
+| To a turn held as strictly? | It reads them, unless its answer would bring them to somebody new | Else whatever was once said on a page would hold every later answer |
+| Which level does an answer carry? | Its question's, and that of what others than whoever asked had said in the round. A round keeps its levels apart by where each came from; to another computer only the second goes | Whoever asked knows its own words, and by default two computers hold each other at Auto: the level alone doesn't tell whose words it is about |
+| An answer that names no level, from a coding agent's session or an older Codync? | Brings none | Neither is ever told held words from here |
+| A held turn asks the one whose own words hold it? | At that level too, like whatever else it sends on | Nobody can tell which words a turn passes on |
 | Who hears "under way"? | Forks. A chat, a thread, an outside party or another computer that asked hears the final answer | A fork could end its own part meanwhile. The others would be woken, or sent a letter, for nothing |
 | Does a thread's question to its bot wait for the work it led to? | No, the bot's word is the answer | [Nothing waits for itself](../unified-conversations.md#4-how-results-come-back) |
 | A report its fork has nothing to add to? | Answers the question with its own words. Several reports for one question share one turn | The outcome always arrives |

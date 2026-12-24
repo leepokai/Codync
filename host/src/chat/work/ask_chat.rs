@@ -187,7 +187,7 @@ const UNHEARD: &str = "Your chat's turn on your question was stopped, failed or 
 pub fn told(hub: &Hub, bot: &str, task: &str, question: &Question) {
     let Some(hub) = hub.me() else { return };
     let answer = question.answer.as_deref().filter(|_| question.state == State::Answered);
-    let hold = if answer.is_some() { Hold::message(question.held) } else { Hold::FREE };
+    let hold = if answer.is_some() { Hold::message(question.level()) } else { Hold::FREE };
     let words = Words {
         text: answer.unwrap_or(UNHEARD),
         now: true,
@@ -220,7 +220,7 @@ pub fn told(hub: &Hub, bot: &str, task: &str, question: &Question) {
     }
     if answer.is_some() {
         let by = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == task).and_then(|t| t.started_by);
-        msg_level::record_cross_domain(&hub, None, by.as_ref(), "answer", Level::of(question.held), "sent");
+        msg_level::record_cross_domain(&hub, None, by.as_ref(), "answer", Level::of(question.level()), "sent");
     }
 }
 
@@ -379,14 +379,14 @@ mod tests {
         let hub = hub();
         boxed(&hub);
         for question in ["Which one?", "Or prod?"] {
-            put(&hub, "thread-x", &json!({"question": question})).expect("asked");
+            put(&hub, "thread-1", &json!({"question": question})).expect("asked");
         }
-        let [earlier, newest] = asked(&hub, "thread-x").try_into().expect("two");
+        let [earlier, newest] = asked(&hub, "thread-1").try_into().expect("two");
         ends(&hub, &earlier, &answer("The staging one."));
-        assert!(rounds::waits(&hub, "thread-x"), "the newest question still waits");
+        assert!(rounds::waits(&hub, "thread-1"), "the newest question still waits");
         ends(&hub, &newest, &answer("Prod after all."));
-        assert!(!rounds::waits(&hub, "thread-x"), "answered");
-        assert_eq!(told_by(&hub, "x"), ["The staging one.", "Prod after all."], "both passed on as words");
+        assert!(!rounds::waits(&hub, "thread-1"), "answered");
+        assert_eq!(told_by(&hub, "i1"), ["The staging one.", "Prod after all."], "both passed on as words");
     }
 
     /// A thread whose turn ends as its answer comes finds the wait or the answer, never neither: it would report

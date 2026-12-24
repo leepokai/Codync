@@ -24,15 +24,20 @@ use serde_json::{Value, json};
 /// What a link row in a bot's chat shows of the request.
 const LINK_BYTES: usize = 200;
 
-/// What holds `bot`'s fork in `conversation` now (docs/features/conversations.md#the-one-rule): the strictest of what
-/// this computer's rules let the other side do with it, read again at every turn, what its open round is held to
-/// ([`round_level`]) and what its threads act as ([`threads_act_as`]). Read and Deny close the direction (no request gets
-/// this far), so they hold as Ask, and so does a rule that can't be read. Between this computer's own bots its row holds
-/// the turn alone, never what that turn answers, reports or sends on, where the row applies again ([`super::Hold::row`]);
-/// all the rest goes on with it.
+/// What holds `bot`'s fork in `conversation` now (docs/features/conversations.md#the-one-rule): the strictest of what the
+/// rules say now ([`rules`]) and what its open round is held to ([`round_level`]).
 pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
+    rules(hub, conversation, bot).joined(super::Hold::message(round_level(hub, conversation)))
+}
+
+/// What the rules hold `bot`'s side of `conversation` to now: what this computer's let the other side do with it, read
+/// again at every turn, and what its threads act as ([`threads_act_as`]). Read and Deny close the direction (no request
+/// gets this far), so they hold as Ask, and so does a rule that can't be read. Between this computer's own bots its row
+/// holds the turn alone, never what that turn answers, reports or sends on, where the row applies again
+/// ([`super::Hold::row`]); all the rest goes on with it.
+pub(super) fn rules(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
     let Some(c) = &conversation.conversation else { return super::Hold::FREE };
-    let held = crate::access::stricter(round_level(hub, conversation), threads_act_as(hub, conversation, bot));
+    let held = threads_act_as(hub, conversation, bot);
     match &c.peer {
         Some(peer) => {
             let rule = peer.rule.as_ref().map_or(Level::Ask, |rule| peer_rule(hub, rule, bot));
@@ -56,7 +61,7 @@ fn round_level(hub: &Hub, conversation: &BotConfig) -> Access {
             tracing::warn!(chat = %conversation.id, error = format!("{error:#}"), "couldn't read a round's level");
             Access::Ask
         },
-        |round| round.map_or(Access::Allow, |round| round.level),
+        |round| round.map_or(Access::Allow, |round| round.level()),
     )
 }
 
@@ -141,7 +146,7 @@ pub fn closed_to(hub: &Hub, conversation: &BotConfig, bot: &str) -> bool {
 /// The stricter of what the threads among `conversation`'s sides act as now (an outside app's thread: the app's level
 /// for its bot), so a thread speaks no more freely than it may itself, and of how far the other's words may go to `bot`
 /// ([`between_threads`]).
-fn threads_act_as(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
+pub(crate) fn threads_act_as(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
     conversation
         .members
         .iter()
@@ -803,7 +808,8 @@ mod tests {
         assert_eq!(level(&hub, &here, "b"), Access::Ask, "closed holds as Ask, never free");
         crate::access::set_local(&hub.store, Level::Allow).expect("set");
         // Something held joins the round: the rest of it is held as far, both ways, in the same conversation.
-        let (mut round, _) = hub.change_rounds(|c| c.join(&here.id, "a", Access::Ask)).expect("opened");
+        let held = crate::store::rounds::Levels::of_others(Access::Ask);
+        let (mut round, _) = hub.change_rounds(|c| c.join(&here.id, "a", &held)).expect("opened");
         for side in ["a", "b"] {
             assert_eq!(level(&hub, &here, side), Access::Ask, "the rule is Allow, the round is Ask");
         }

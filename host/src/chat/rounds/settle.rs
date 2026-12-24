@@ -110,7 +110,7 @@ impl Closed {
         let turns: u32 = round.sides.values().map(|side| side.turns).sum();
         let submissions: usize = round.sides.values().map(|side| side.said.len()).sum();
         let properties = json!({
-            "kind": conversation::kind(hub, &talk), "level": round.level.word(), "turns": turns,
+            "kind": conversation::kind(hub, &talk), "level": round.level().word(), "turns": turns,
             "how": round.state.word(), "topic": round.topic.is_some(), "conclusions": round.conclusions.len(),
             // How often a fork handed something on, all of it one conclusion of its side.
             "submissions": submissions,

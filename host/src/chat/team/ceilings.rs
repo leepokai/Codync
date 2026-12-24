@@ -244,11 +244,6 @@ impl Ceilings {
         crate::access::stricter(held.said, held.carried)
     }
 
-    /// The level what `bot`'s turn answers or reports goes back at ([`Hold::without_row`]).
-    pub fn answers_at(&self, bot: &str) -> Access {
-        self.held(bot).without_row()
-    }
-
     /// Whether `bot` works under a ceiling.
     pub fn holds(&self, bot: &str) -> bool {
         self.access(bot).is_ceiling()

@@ -22,7 +22,7 @@ mod tests;
 
 #[cfg(test)]
 pub use ask::count_waiting;
-pub use ask::{Ask, End, ask, asked_of, end, gone, heard, task_over, unheard, waiting, waits, work_over};
+pub use ask::{Ask, End, Heard, ask, asked_of, end, gone, heard, task_over, unheard, waiting, waits, work_over};
 pub(crate) use ask::{answer, answering, end_after, open_questions, refused, takes_long, took, wait_over};
 pub use opening::PAGE;
 pub use restart::{restore, sweep, waited_for};
@@ -37,10 +37,9 @@ use crate::chat::group::{self, chats};
 use crate::chat::team::conversation;
 use crate::chat::work::Report;
 use crate::hub::Hub;
-use crate::store::rounds::{Cause, Question, Reported, Round, Said, USER};
+use crate::store::rounds::{Cause, Levels, Question, Reported, Round, Said, USER};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::anyhow;
-use codync_network::Access;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -145,9 +144,8 @@ pub struct Turn {
     owed: Option<Said>,
     /// The newest of the reports it reads.
     reported: Option<Reported>,
-    /// The strictest of what it reads there, which holds the rest of its round. The rules are no part of it: every
-    /// turn reads them as they are then.
-    held: Access,
+    /// What it reads there beside what its round has, which holds the rest of that round.
+    brings: Levels,
     /// It began ([`started`]).
     begun: bool,
 }
@@ -337,15 +335,15 @@ async fn run(hub: &Arc<Hub>, page: &str) {
     settle::settle(hub, page);
 }
 
-/// Joins `page`'s round with something held to `level`, or opens one, and gives `due`'s side its turn. False when it is
-/// no side of that page any more, or the round couldn't be kept.
-fn wake(hub: &Hub, page: &str, level: Access, due: Due) -> bool {
+/// Joins `page`'s round with something that holds it by `levels`, or opens one, and gives `due`'s side its turn. False
+/// when it is no side of that page any more, or the round couldn't be kept.
+fn wake(hub: &Hub, page: &str, levels: &Levels, due: Due) -> bool {
     if !chats::member_of(hub, page, &due.side) {
         return false;
     }
     let by = due.why.word();
     let mut pages = hub.rounds.locked();
-    let joined = hub.change_rounds(|c| c.join(page, &due.side, level));
+    let joined = hub.change_rounds(|c| c.join(page, &due.side, levels));
     if joined.is_ok() {
         pages.page(page).add(due);
         go(hub, &mut pages, page);
@@ -365,7 +363,7 @@ fn wake(hub: &Hub, page: &str, level: Access, due: Due) -> bool {
 /// `round_opened`: what kind of page, what opened it (`Cause::word`), at which level.
 fn opened_by(hub: &Hub, round: &Round, by: &str) {
     let kind = conversation::get(&hub.store, &round.page).map(|page| conversation::kind(hub, &page));
-    let properties = json!({"kind": kind, "by": by, "level": round.level.word()});
+    let properties = json!({"kind": kind, "by": by, "level": round.level().word()});
     analytics::capture(hub, Event::RoundOpened, properties.as_object().cloned().unwrap_or_default());
 }
 
@@ -375,7 +373,7 @@ pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value) -> anyhow::Result<En
     let members = group::members(hub, page);
     let mut pages = hub.rounds.locked();
     let (id, round) = hub.change_rounds(|c| {
-        let (round, opened) = c.join(&page.id, USER, Access::Allow)?;
+        let (round, opened) = c.join(&page.id, USER, &Levels::default())?;
         let id = c.add(&Lane::main(&page.id), EntryKind::User, c.max_turn(&page.id)? + 1, data)?;
         Ok((id, opened.then_some(round)))
     })?;
@@ -402,11 +400,11 @@ pub fn user_wrote(hub: &Hub, page: &BotConfig) {
 /// ([`wake`]): its home takes it.
 pub fn report(hub: &Hub, side: &str, page: &str, question: Option<String>, report: &Report) -> bool {
     let due = Due::new(side, Cause::Report(vec![report.task.clone()]), question);
-    wake(hub, page, report.access(), due)
+    wake(hub, page, &Levels::of_others(report.access()), due)
 }
 
 /// The follow-up `id` that `side` set on `page` for `question` is due there. False when it can't be ([`wake`]): its home
 /// takes it.
 pub fn follow_up(hub: &Hub, side: &str, page: &str, question: Option<String>, id: String) -> bool {
-    wake(hub, page, Access::Allow, Due::new(side, Cause::FollowUp(id), question))
+    wake(hub, page, &Levels::default(), Due::new(side, Cause::FollowUp(id), question))
 }

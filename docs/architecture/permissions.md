@@ -130,8 +130,9 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   before (`Round::level`). Of earlier rounds it reads
   [what its hold covers](../features/conversations/questions.md#what-a-fork-reads). This computer's own row holds each
   of its turns again, so what a turn says there carries every level but the row.
-- An answer with `replyTo` in the matching conversation goes back at the level of the turn that gave it, a thread's as much as the side
-  session's (`Ceilings::answers_at`), and keeps that level on its message in the conversation.
+- An answer goes back at the level of its question and of what others than whoever asked had said in the round by then
+  (`rounds::Heard`), a thread's as much as a side session's. To another computer it carries only the second:
+  [answers between computers](permissions/answers-between-computers.md).
 - Work a turn leaves running in the background holds the turn its agent later begins about it as that turn was held
   (`inflight::background_hold`), whatever ran in between and after a host restart.
 - A conversation is with one party: two clients of a cloud assistant behind one computer's address, or one address in
@@ -161,7 +162,7 @@ Every way another party's words reach a turn, and what holds the turn for them:
 |---|---|---|
 | Messages in a thread, batched or after a restart | `data.level` on each | `entries_hold` → `turn_carried` |
 | A message steered into a running turn | `data.level` | `join_hold`; a stricter one waits for a turn of its own |
-| Replies, reports, answers to a question | the turn that gave them (`answers_at`) | `turn_carried`, one level a batch |
+| Reports, and answers to a question | the turn that gave a report; [its question's and what others had said](permissions/answers-between-computers.md) for an answer; the rules now | `turn_carried`, one level a batch; on a page `rounds::ready` |
 | A round's lines, and what they quote | the level on each, the round's so far, the rules now | `rounds::ready` (`group::raised`) → `active_group`; `side_hold` |
 | The same lines read again by a new session (a lost session, a fallback agent) | as above | `settle_session` |
 | A group's lines | the level on each | not read when stricter (`group::covers`) |
@@ -177,8 +178,7 @@ A turn under a ceiling calls only the host tools in `UNDER_CEILING` (`host/src/c
 `send_message`, `send_file`, `request_decision`, `react`, `publish_artifact`, and tools that only read (`list_*`,
 `work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`), and the messaging tools
 `send_message` to `coordinator` and `send_message` to `bot:<id>`: their own rules check them, and they carry the turn's level on (it
-holds the round the words join or open). `send_message` to `bot:<id>` then reaches only this computer's bots,
-since a letter to another computer carries no level yet. Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
+holds the round the words join or open). Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
 refused, and so is any tool added later until it is listed. The check runs on every bot tool call
 (`api::bots::call`, `Ceilings::check_tool`). A thread's own `send_message` to `thread:<taskId>` and `work_status` carry the sender's level
 rather than being blocked by `Ceilings::check_tool`.

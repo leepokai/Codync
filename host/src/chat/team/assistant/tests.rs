@@ -4,6 +4,7 @@ use super::*;
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::chat::team::control::tasks::Shape;
+use crate::chat::team::mailbox::NOT_THE_USERS;
 use crate::remote::cloud::Owner;
 use crate::store::now_ms;
 use std::sync::Mutex;
@@ -88,6 +89,7 @@ async fn the_cloud_assistant_needs_the_switch_and_the_account_and_reads_replies_
     // read_replies, deprecated, still finds it, until a later read acknowledges it.
     let replies = call(hub, "user_1", "read_replies", &json!({"requestId": request})).await;
     assert_eq!(replies["result"]["replies"][0]["reply"], "reply: review this", "{replies}");
+    assert!(replies["result"]["note"].as_str().unwrap().contains(NOT_THE_USERS), "{replies}");
     assert_eq!(call(hub, "user_1", "read_replies", &json!({})).await["result"]["replies"], json!([]));
     assert!(reply(hub, &gpt_box(), &request).is_none(), "acknowledged by the next read");
     // The bot's conversation with it shows who asked.
@@ -1010,7 +1012,8 @@ async fn a_threads_answers_come_back_as_a_bots_do() {
         assert!(std::time::Instant::now() < deadline, "{now}");
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     };
-    assert!(done["result"].to_string().contains("look"), "{done}");
+    let result = done["result"].to_string();
+    assert!(result.contains("look") && result.contains(NOT_THE_USERS), "{done}");
     f.shutdown().await;
 }
 

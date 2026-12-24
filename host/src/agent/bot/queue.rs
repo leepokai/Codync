@@ -927,6 +927,7 @@ mod turbo_tests {
     use crate::chat::calls::context::tests::hub;
     use crate::chat::group::{Asked, GroupTurn, TurnKind};
     use crate::chat::team::control::Level;
+    use crate::store::rounds::Levels;
     use codync_agent::acp::{Incoming, copilot};
     use codync_agent::modes::BYPASS as TURBO;
     use codync_mem::cache_ttl::{CacheTtl, Source};
@@ -1149,7 +1150,7 @@ mod turbo_tests {
         talk.conversation = Some(crate::store::Conversation::default());
         hub.store.save_bot(&talk).expect("a conversation");
         hub.change_rounds(|c| {
-            let (round, _) = c.join(&page.chat, "other", Access::Allow)?;
+            let (round, _) = c.join(&page.chat, "other", &Levels::default())?;
             // It had a turn in it, so its session goes on.
             c.side(&page.chat, round.n, &me, |_, state| state.turns = 1)
         })

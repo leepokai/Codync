@@ -325,10 +325,10 @@ no compatibility layer. Letters between computers keep their format.
 
 ## Data and upgrade
 
-**Built with rounds** (`store/rounds.rs`): two tables. `rounds`: page, number, opener, level, state, topic, conclusions,
-and per participant what it read, was told and handed on, and the turn it is in. `questions`: who asked, from which
-round, whom, the state with its reason, the question the asking turn was itself answering, and where the answer goes. A
-task and a follow-up keep the page and the question they were started for.
+**Built with rounds** (`store/rounds.rs`): two tables. `rounds`: page, number, opener, what holds it, state, topic,
+conclusions, and per participant what it read, was told and handed on, and the turn it is in. `questions`: who asked,
+from which round, whom, the state with its reason, the question the asking turn was itself answering, and where the
+answer goes. A task and a follow-up keep the page and the question they were started for.
 
 **Still to come**: a card keeps the question it was set for, and a task every page and question it was updated for. A
 task's later words become one list, each with who said it and when, and a stop keeps who made it: today there are two

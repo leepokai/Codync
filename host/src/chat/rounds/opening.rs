@@ -2,21 +2,23 @@
 //! part, how to talk there, the last rounds' records and the newest messages, with how many there are before them. Each
 //! later turn brings only what is new, and after a summary of its session (or a session lost) all of it goes again from
 //! what is true then. A message of this round is whole and holds the turn as strictly as it was held itself; one of an
-//! earlier round, or a record, that is held further than the turn is only said to be there.
+//! earlier round, or a record, that is held further than the turn, or that the answer would carry others' words by, is
+//! only said to be there ([`Past`]).
 
+use crate::access::stricter;
 use crate::chat::group::{self, HISTORY_LINES, LINE_CHARS, MESSAGE_IDS, PASS, REACTIONS, WITHHELD, chats};
 use crate::chat::team::{self, BotReply, Hold, conversation};
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag};
-use crate::store::rounds::{Cause, Concluded, Question, Reason, Round, SideState, State};
+use crate::store::rounds::{Cause, Concluded, Levels, Question, Reason, Round, SideState, State};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::Result;
 use codync_agent::acp::truncate;
 use codync_network::Access;
 
 /// The records of earlier rounds a fork reads as it enters one.
-const RECORDS: i64 = 5;
+const RECORDS: usize = 5;
 /// How much of what was asked a record quotes.
 const QUOTE_BYTES: usize = 300;
 
@@ -77,6 +79,8 @@ pub(super) struct Told<'a> {
     pub round: &'a Round,
     pub me: &'a BotConfig,
     pub state: &'a SideState,
+    /// What the turn is part of answering.
+    pub question: Option<&'a Question>,
     /// Its session is new: it has read nothing of this.
     pub whole: bool,
 }
@@ -88,17 +92,60 @@ pub(super) struct Words {
     pub lead: String,
     /// The newest message it shows (its `seq`).
     pub shown: i64,
-    /// What holds the turn that reads it, and how much of that is by the messages of this round it reads.
+    /// What holds the turn that reads it.
     pub hold: Hold,
-    pub read: Hold,
+    /// What it reads there holds the rest of the round by, beside what its round has.
+    pub brings: Levels,
     pub whole: bool,
     /// The user's newest message, which a turn on their words answers.
     pub answers: Vec<String>,
 }
 
-/// The prompt of a turn of `told`'s side for `lead`, held to `hold` before the messages it reads there.
-pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold) -> Result<Words> {
-    let Told { talk, round, me, state, .. } = *told;
+/// How much a turn reads of what was said in earlier rounds.
+struct Past {
+    /// Held further than this, it isn't read.
+    hold: Hold,
+    /// Where the question the turn is on was asked from, and what its answer carries of others' words already: one that
+    /// would add to that isn't read either, or whatever others once said on a page would go with each later answer.
+    asked_from: Option<String>,
+    carries: Access,
+    /// What was read of it, which holds this round from now on.
+    read: Levels,
+}
+
+impl Past {
+    /// Whether the turn reads words held to `level`, of a round held by `levels`.
+    fn reads(&mut self, level: Access, levels: &Levels) -> bool {
+        if !level.is_ceiling() {
+            return true;
+        }
+        let levels = levels.read_at(self.hold.access());
+        let adds = |place: &String| stricter(self.carries, levels.besides(place)) != self.carries;
+        let reads = self.hold.reads(level) && !self.asked_from.as_ref().is_some_and(adds);
+        if reads {
+            self.read.join(&levels);
+        }
+        reads
+    }
+
+    /// What holds the reading of message `e`, and of the one it quotes. `rounds`: the ones before this, oldest first.
+    fn hold_of(&mut self, hub: &Hub, rounds: &[Round], e: &Entry) -> Hold {
+        let quoted = e.data["replyTo"]["id"].as_str().and_then(|id| hub.store.entry(id));
+        let all = std::iter::once(e).chain(quoted.as_ref()).all(|e| {
+            let level = group::held_at(e);
+            match rounds.iter().rev().find(|round| round.since < e.seq) {
+                Some(round) => self.reads(level, &round.levels),
+                None => self.reads(level, &Levels::of_others(level)),
+            }
+        });
+        if all { self.hold } else { Hold::FREE }
+    }
+}
+
+/// The prompt of a turn of `told`'s side for `lead`, held to `hold` and by what it `brings` before the messages it reads
+/// there.
+pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut brings: Levels) -> Result<Words> {
+    let Told { talk, round, me, state, question, .. } = *told;
     let whole = told.whole || !state.opened;
     let lane = Lane::main(&talk.id);
     let after = if whole { 0 } else { state.read };
@@ -117,10 +164,20 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold) -> R
         let reads = if mine { whole } else { !(closed && e.data["author"].is_string()) };
         reads && !lead.says(e)
     });
-    let (now, earlier): (Vec<&Entry>, Vec<&Entry>) = lines.iter().partition(|e| e.seq > round.since);
-    let read = group::raised(hub, now.into_iter());
-    let hold = hold.joined(read);
-    group::count_withheld(hub, earlier.iter().filter(|e| !group::covers(Some(hold), e)).count());
+    let acts_as = conversation::threads_act_as(hub, talk, &me.id);
+    // The round is held by all that was said in it; one said when the rules held its side further holds it as that.
+    let raised = group::raised(hub, lines.iter().filter(|e| e.seq > round.since)).access();
+    let mut levels = round.levels.clone();
+    levels.join(&brings);
+    if raised > stricter(levels.strictest(), acts_as) {
+        brings.join(&Levels::of_others(raised));
+        levels.join(&brings);
+    }
+    let hold = hold.joined(Hold::message(stricter(brings.strictest(), raised)));
+    let asked_from = question.map(Question::place);
+    let carries = asked_from.as_ref().map_or(Access::Allow, |place| stricter(levels.besides(place), acts_as));
+    let mut past = Past { hold, asked_from, carries, read: Levels::default() };
+    let rounds = hub.store.rounds_over(&talk.id, HISTORY_LINES)?;
 
     let lead = lead.words(hub, talk, me, hold);
     let name = work::side_name(&hub.store, me);
@@ -129,7 +186,8 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold) -> R
     let mut out = Vec::new();
     if whole {
         out.push(opening(hub, talk, me, &name, &with));
-        out.extend(records(hub, talk, me, hold, closed)?);
+        let last = rounds.len().saturating_sub(RECORDS);
+        out.extend(records(hub, talk, me, &rounds[last..], &mut past, closed)?);
     } else {
         out.push(format!("This is your conversation with {with}, as before."));
     }
@@ -146,11 +204,15 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold) -> R
         (false, false) => room.ours("New messages here since your last turn (oldest first):"),
     };
     let room = if before > 0 { room.ours(format!("{before} earlier ones aren't shown.")) } else { room };
+    let mut withheld = 0;
     let room = lines.iter().fold(room, |room, e| {
         // What was said in this round is read whole and holds the turn; an older line may be cut, and says so.
-        let (reading, clip) = if e.seq > round.since { (None, None) } else { (Some(hold), Some(LINE_CHARS)) };
-        room.child(&group::line(hub, talk, e, me, reading, clip))
+        let past = (e.seq <= round.since).then(|| past.hold_of(hub, &rounds, e));
+        withheld += usize::from(!group::covers(past, e));
+        room.child(&group::line(hub, talk, e, me, past, past.map(|_| LINE_CHARS)))
     });
+    group::count_withheld(hub, withheld);
+    brings.join(&past.read);
     out.push(room.to_string());
     out.push(lead.clone());
     out.push(format!("It's your turn, {name}."));
@@ -160,7 +222,7 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold) -> R
         lead,
         shown,
         hold,
-        read,
+        brings,
         whole,
         answers: user.map(|e| e.id.clone()).into_iter().collect(),
     })
@@ -218,17 +280,26 @@ fn opening(hub: &Hub, talk: &BotConfig, me: &BotConfig, name: &str, with: &str) 
     out.join("\n")
 }
 
-/// The last rounds here, oldest first, each as one `<record>`: what was asked and what became of it, and what each side
-/// handed on. Words held further than `hold` are only said to be there. `closed`: the user closed the way from the other
+/// The last `rounds` here, oldest first, each as one `<record>`: what was asked and what became of it, and what each side
+/// handed on. Words that `past` doesn't read are only said to be there. `closed`: the user closed the way from the other
 /// side, whose words are left out, as its messages are.
-fn records(hub: &Hub, talk: &BotConfig, me: &BotConfig, hold: Hold, closed: bool) -> Result<Option<String>> {
+fn records(
+    hub: &Hub,
+    talk: &BotConfig,
+    me: &BotConfig,
+    rounds: &[Round],
+    past: &mut Past,
+    closed: bool,
+) -> Result<Option<String>> {
     let open_to_me = |by: &str| !closed || by == me.id;
-    let rounds = hub.store.rounds_over(&talk.id, RECORDS)?;
     let mut records = Vec::new();
     let mut withheld = 0;
-    for round in &rounds {
+    for round in rounds {
+        // Whoever handed something on named it.
+        let named = |c: &Concluded| past.reads(c.level, &round.levels) && open_to_me(&c.by);
+        let topic = round.topic.as_ref().filter(|_| round.conclusions.iter().all(named));
         let mut read = |words: &str, level: Access| {
-            if hold.reads(level) {
+            if past.reads(level, &round.levels) {
                 words.to_owned()
             } else {
                 withheld += 1;
@@ -236,9 +307,7 @@ fn records(hub: &Hub, talk: &BotConfig, me: &BotConfig, hold: Hold, closed: bool
             }
         };
         let mut record = Element::new(Tag::Record).attr("round", round.n.to_string());
-        // Whoever handed something on named it.
-        let named = |c: &Concluded| hold.reads(c.level) && open_to_me(&c.by);
-        if let Some(topic) = round.topic.as_ref().filter(|_| round.conclusions.iter().all(named)) {
+        if let Some(topic) = topic {
             record = record.attr("topic", topic);
         }
         record = record.attr("state", round.state.word());

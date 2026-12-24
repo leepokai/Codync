@@ -41,7 +41,7 @@ one's. Your instructions above were your own chat's; from here on, this holds:";
 
 impl Actor {
     /// The conversation this actor's chat answers in, when it is a two-bot one.
-    fn two_bot_conversation(&self) -> Option<BotConfig> {
+    pub(super) fn two_bot_conversation(&self) -> Option<BotConfig> {
         let group = self.cfg.is_group_chat().then(|| chats::group_id(&self.cfg.id)).flatten()?;
         conversation::get(&self.hub.store, group)
     }

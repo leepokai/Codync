@@ -89,3 +89,5 @@ steps move to cheaper models.
 - **A local relay for every worktree.** A change to `cloud/` already runs on the worktree's local
   Worker. Everything else keeps using `dev-api`, which catches a new app or host that doesn't work
   with the deployed cloud.
+
+A line for the trial.

@@ -33,8 +33,9 @@ permission can be written into `TCC.db`.
   14. Use both, since Apple's servers [behave otherwise](mac-helper.md#the-older-recognizer).
 - The network goes and comes with `sudo ifconfig en0 down` and `up`.
 - macOS's speech service starts cold after `sudo killall assistantd` and a wait of 10 s: macOS starts it again no sooner.
-- On a busy computer it stands still for seconds, and the stop then comes before all of the recording was heard. Hear a
-  sentence that came out short again before you believe it.
+- On a busy computer it stands still again and again, for up to seconds: the microphone loses sound, or the stop comes
+  before all of the recording was heard. A short timer in it that comes late shows when. Hear a sentence that came out short
+  again before you believe it.
 
 ## On a real iPhone
 

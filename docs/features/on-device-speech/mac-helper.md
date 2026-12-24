@@ -44,5 +44,7 @@ Nothing outside the helper can tell which one hears, except by `engine` in the a
 | No network at the start | Goes on | "Speech recognition isn't available for this language right now." |
 
 Heard side by side with the helper from before December 2026, on the same recordings, on macOS 14.8 and 15 (Apple silicon)
-and 15 (Intel): the words are the same, now with punctuation, and a call sends a sentence 1 to 2 s sooner and no longer cuts
-it at a short pause.
+and 15 (Intel): of 40 people reading Chinese, 17 to 20 % of the characters were wrong or missing, now 9 to 10 %; of 16 each
+in English, German, Japanese and Dutch, 9 to 10 % of the letters, now 6 to 8 %. There is punctuation, the last words come
+0.1 to 0.4 s after the stop instead of 0.6 s, and a call sends a sentence up to 2 s sooner and no longer cuts it at a short
+pause.

@@ -16,8 +16,11 @@ the first of these that has it:
 A picture shown lately is kept in memory, so its row has it at once when it scrolls back (`ChatPictures.swift`,
 `ChatPictures.kt`).
 
-**Known limit**: a GIF, a HEIC, and a picture sent before a host that says sizes have neither the first time a chat shows
-them. That once the row still grows, counted as `chat_picture_moved`.
+**Known limit**: some pictures have neither the first time a chat shows them. That once the row still grows, counted as
+`chat_picture_moved`; from then on the phone has the file.
+
+- A GIF or a HEIC, and a picture sent before a host that says sizes.
+- On the iPhone also a picture in messages it saved before the version that reads sizes: that one kept no size it didn't know.
 
 ## Text in a row isn't selectable in place
 

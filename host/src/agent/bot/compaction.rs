@@ -10,21 +10,20 @@ use super::background_tasks::own_turn_wait;
 use super::cache_ttl::Turn;
 use super::fallback::context_window;
 use super::rebase::Rebase;
-use super::{Actor, Adapter, Conn, Done, Queued};
+use super::{Actor, Adapter, Conn, Done, NoticeStyle, Queued};
 use crate::agent::fallback::login;
 use crate::analytics::{CompactionFailure, RebaseCause};
 use crate::chat::{context, handoff, memory};
 use crate::store::{BotConfig, EntryKind, Store, now_ms};
 use codync_agent::acp::StopReason;
-use codync_agent::events::CompactionState;
+use codync_agent::events::{Compaction, CompactionState};
 use codync_mem::compaction::{self as rules, Cache, Conversation, Decision, Threshold};
 use serde_json::{Value, json};
 
 /// Context use below which a fall isn't read as a compaction: a short session has little to summarize.
 const COMPACTED_FROM: u64 = 20_000;
-/// How long a compaction no turn runs is waited for, one the agent began by itself or one in place (`in_place`): longer
-/// than any summary takes, so one whose end the agent never tells holds nothing for good.
-pub(super) const AGENT_COMPACTS: Duration = Duration::from_mins(10);
+/// How long a compaction no turn runs is waited for, one the agent began by itself or one in place (`in_place`).
+pub(super) const AGENT_COMPACTS: Duration = codync_agent::compaction::LONGEST;
 /// What a chat shows while Codync compacts it.
 pub(super) const SUMMARIZING: &str = "Summarizing the earlier conversation…";
 
@@ -411,8 +410,9 @@ impl Actor {
 
     /// Whether the compaction Codync asked for in session `sid`, now answered with `done`, went through: one stopped (by
     /// the user, or the agent answering `cancelled`) or failed didn't, also where the agent `told` of that and answers
-    /// as if done (Claude Code). An agent that sends no `compaction_update`, and whose usage didn't visibly fall, still
-    /// ran the command it lists for compacting: it counts, so the loop guard and the next turn's instructions see it.
+    /// as if done (Claude Code). Nor did one that is answered before it is over (Kimi Code), unless the agent `told` that
+    /// it is. Any other agent that sends no `compaction_update`, and whose usage didn't visibly fall, still ran the
+    /// command it lists for compacting: it counts, so the loop guard and the next turn's instructions see it.
     pub(super) fn settle_asked(
         &mut self,
         sid: &str,
@@ -421,10 +421,12 @@ impl Actor {
         stopped: bool,
     ) -> bool {
         let cancelled = stopped || done.as_ref().is_ok_and(|answer| StopReason::of(answer) == StopReason::Cancelled);
+        let answers_early = !codync_agent::compaction::done_when_answered(&self.cfg.backend);
         let failure = match done {
             _ if cancelled => Some(CompactionFailure::Cancelled),
             Err(_) => Some(CompactionFailure::TurnFailed),
             Ok(_) if told == Some(CompactionState::Failed) => Some(CompactionFailure::Failed),
+            Ok(_) if answers_early && told != Some(CompactionState::Done) => Some(CompactionFailure::Unfinished),
             Ok(_) if self.compaction_notice.is_none() && self.conn.as_ref().is_some_and(|c| !c.reports_compaction) => {
                 Some(CompactionFailure::Unconfirmed)
             }
@@ -445,6 +447,24 @@ impl Actor {
             *due = Instant::now() + own_turn_wait();
         }
         ok
+    }
+
+    /// The agent said how a compaction of its session goes: what a turn that ends with nothing else said has to tell of
+    /// one that `failed` ([`Self::tell_not_compacted`]).
+    pub(super) fn note_not_compacted(&mut self, compaction: &Compaction) {
+        self.not_compacted = (compaction.state == CompactionState::Failed).then(|| match &compaction.error {
+            Some(why) => format!("The conversation wasn't summarized: {why}"),
+            None => "The conversation wasn't summarized.".into(),
+        });
+    }
+
+    /// The user's own compaction, in the chat or a thread, came to nothing and the agent ended its turn without a word:
+    /// the chat says so.
+    pub(super) fn tell_not_compacted(&mut self) {
+        let Some(line) = self.not_compacted.take() else { return };
+        if self.turn_text.as_deref().is_some_and(|text| self.is_compact(text)) {
+            self.notice(&line, NoticeStyle::Error);
+        }
     }
 
     /// Tells when a compaction Claude Code reported in the turn that just ended, whoever started it, left no summary:

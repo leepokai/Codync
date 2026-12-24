@@ -1,5 +1,5 @@
 import { test, expect, type Locator } from '@playwright/test'
-import { api, artifactBot, attach, setViewport, shoot } from './sandbox.ts'
+import { animationsDone, api, artifactBot, attach, contrast, frames, setViewport, shoot } from './sandbox.ts'
 
 // Publish through the real host/MCP path, so the viewer has the same card and reply target as a real artifact.
 test('artifact keyboard navigation preserves renaming, menus and the message box', async () => {
@@ -123,6 +123,39 @@ test('an artifact starts below the viewer header and scrolls under its blur', ()
     await frame.contentFrame().locator('html').evaluate(() => window.scrollTo(0, 300))
     await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => window.scrollY)).toBe(300)
     await shoot(layer, test.info().outputPath('artifact-scrolled.png'))
+  }))
+
+// An artifact brings its own colors: a white page in the dark app, a black one in the light. At its top nothing has scrolled
+// under the header yet, and there it lies on the page itself.
+test("an artifact's title and buttons read over a light and a dark page, at its top and scrolled", () =>
+  inViewer('Artifact title', 'tall-artifact', async (layer) => {
+    const page = layer.page()
+    const cdp = await page.context().newCDPSession(page)
+    const html = layer.locator('iframe').contentFrame().locator('html')
+    const title = layer.getByTitle('Rename artifact').getByText('Tall report')
+    const buttons = ['Close artifact', 'Share artifact'].map((name) => layer.getByRole('button', { name, exact: true }).locator('[data-symbol]'))
+    await expect(title).toBeVisible()
+    for (const theme of ['light', 'dark']) {
+      await cdp.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-color-scheme', value: theme }, { name: 'prefers-reduced-transparency', value: 'no-preference' }],
+      })
+      for (const ground of ['white', 'black']) {
+        for (const scrolled of [0, 300]) {
+          await html.evaluate((_, { ground, scrolled }) => {
+            document.body.style.background = ground
+            document.body.querySelectorAll('p').forEach((row) => { row.style.background = 'none' })
+            window.scrollTo(0, scrolled)
+          }, { ground, scrolled })
+          await expect.poll(() => html.evaluate(() => window.scrollY)).toBe(scrolled)
+          await frames(page, 2)
+          await animationsDone(layer)
+          const at = `${theme} app, ${ground} page at ${scrolled}`
+          expect(await contrast(title), `the title, ${at}`).toBeGreaterThanOrEqual(4.5)
+          for (const button of buttons) expect(await contrast(button), `a button, ${at}`).toBeGreaterThanOrEqual(3)
+          await shoot(layer, test.info().outputPath(`title-${theme}-${ground}-${scrolled}.png`))
+        }
+      }
+    }
   }))
 
 // Chromium has no obscured inset (WebKit's on the iPhone), so the viewer moves a page's own top bar below its header.

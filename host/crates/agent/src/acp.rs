@@ -29,6 +29,7 @@ pub mod codebuddy;
 pub mod copilot;
 pub(crate) mod exit;
 pub mod first_session;
+mod kimi;
 mod late_stop;
 pub mod models;
 pub mod provider_auth;
@@ -166,7 +167,21 @@ impl Writer {
 }
 
 /// In-flight requests by JSON-RPC id. A std mutex: it's never held across an `.await`.
-type Pending = Arc<std::sync::Mutex<HashMap<i64, oneshot::Sender<Result<Value, Value>>>>>;
+type Pending = Arc<std::sync::Mutex<HashMap<i64, Waiter>>>;
+
+/// Who waits for a request's answer.
+struct Waiter {
+    answer: oneshot::Sender<Result<Value, Value>>,
+    /// The compaction it asks for, in an agent that answers before it is over ([`kimi`]).
+    compaction: Option<kimi::Asked>,
+}
+
+/// What the reader of an agent's output remembers from one line to the next.
+#[derive(Default)]
+struct Heard {
+    calls: calls::Calls,
+    compactions: kimi::Compactions,
+}
 
 /// A JSON-RPC error answer (downcast from `request`'s error to read the code).
 #[derive(Debug)]
@@ -405,9 +420,9 @@ impl Acp {
             tokio::spawn(async move {
                 let read = async {
                     let mut lines = BufReader::new(stdout).lines();
-                    let mut calls = calls::Calls::default();
+                    let mut heard = Heard::default();
                     while let Ok(Some(line)) = lines.next_line().await {
-                        dispatch(&line, &mut calls, &tx, &pending, &requests_writer);
+                        dispatch(&line, &mut heard, &tx, &pending, &requests_writer);
                     }
                 };
                 // Once the agent exited by itself, what it wrote last is read for a moment, not until stdout closes: a
@@ -486,7 +501,7 @@ impl Acp {
     pub async fn send(&self, method: &str, params: Value) -> Result<Answer> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
-        self.pending.locked().insert(id, tx);
+        self.pending.locked().insert(id, Waiter { answer: tx, compaction: kimi::Asked::by(method, &params) });
         let turn = if opens_session(method) { self.opening.locked().take() } else { None };
         let answer = Answer { id, pending: self.pending.clone(), rx: Some(rx), _turn: turn };
         self.write(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await?;
@@ -592,7 +607,7 @@ pub(super) enum Dispatched {
 /// `inbox`.
 fn dispatch(
     line: &str,
-    calls: &mut calls::Calls,
+    heard: &mut Heard,
     inbox: &mpsc::UnboundedSender<Incoming>,
     pending: &Pending,
     requests_writer: &Weak<Writer>,
@@ -606,14 +621,20 @@ fn dispatch(
     match (method, msg.get("id").cloned()) {
         (Some(method), Some(id)) if !id.is_null() => {
             if method == PERMISSION {
-                calls.permission(&mut msg["params"]);
+                heard.calls.permission(&mut msg["params"]);
             }
             let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
             queued(inbox.send(Incoming::Request(request)).is_ok())
         }
         (Some(method), _) if method == "session/update" => {
-            calls.update(&mut msg["params"]);
-            queued(inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok())
+            heard.calls.update(&mut msg["params"]);
+            let ended = heard.compactions.update(&mut msg["params"], pending);
+            let sent = queued(inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok());
+            // Behind the update: the app reads that it is over before the answer that waited for it.
+            if let Some(ended) = ended {
+                ended.answer(pending);
+            }
+            sent
         }
         (Some(method), _) => {
             let incoming = match copilot::model_call(&method, &msg["params"]) {
@@ -623,17 +644,18 @@ fn dispatch(
             queued(inbox.send(incoming).is_ok())
         }
         (None, Some(id)) => {
-            if let Some(id) = id.as_i64()
-                && let Some(waiter) = pending.locked().remove(&id)
-            {
-                let res = match msg.get("error") {
-                    Some(err) => Err(err.clone()),
-                    None => Ok(msg["result"].clone()),
-                };
-                let _ = waiter.send(res);
+            let Some(id) = id.as_i64() else { return Dispatched::None };
+            heard.compactions.meet(&msg["result"]);
+            if msg.get("error").is_none() && heard.compactions.keep(id, &msg["result"], pending) {
                 return Dispatched::Answered(id);
             }
-            Dispatched::None
+            let Some(waiter) = pending.locked().remove(&id) else { return Dispatched::None };
+            let res = match msg.get("error") {
+                Some(err) => Err(err.clone()),
+                None => Ok(msg["result"].clone()),
+            };
+            let _ = waiter.answer.send(res);
+            Dispatched::Answered(id)
         }
         _ => Dispatched::None,
     }

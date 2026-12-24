@@ -107,6 +107,9 @@ fn compaction(c: &Compaction) -> Value {
     if let Some(summary) = &c.summary {
         u["summary"] = json!({"type": "text", "text": summary});
     }
+    if let Some(error) = &c.error {
+        u["error"] = error.as_str().into();
+    }
     u
 }
 

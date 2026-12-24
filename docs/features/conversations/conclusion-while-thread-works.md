@@ -8,7 +8,8 @@ that side's turn ends (`conclusion::settle`), though the thread works on: its re
 waited for the report. The rest is as for every [conclusion](../conversations.md#conclusions).
 
 - **It waits** while another question is open there, a card waits there or a side session's turn runs; the thread's own
-  turn doesn't hold it. `conversation_settled` says `waited_for_report: true` when it came home only with the report.
+  turn doesn't hold it. A report that comes before that side's turn ends takes it along. `conversation_settled` says
+  `waited_for_report: true` when it came home only with the report.
 - **Once.** The thread's report doesn't bring it again, nor does its stop or a host restart. What the side submits in a
   later turn is a new conclusion.
 - **The exchange goes on.** The thread's next question, and its report, reach the same side session, which knows what it

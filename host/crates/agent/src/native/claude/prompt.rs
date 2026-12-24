@@ -30,11 +30,6 @@ fn block(b: &Value) -> Option<Value> {
     }
 }
 
-/// Whether `prompt` runs Claude Code's `/compact`, alone or with what its summary should keep.
-pub fn compacts(prompt: &Value) -> bool {
-    prompt[0]["text"].as_str().is_some_and(|text| text.split_whitespace().next() == Some("/compact"))
-}
-
 /// Where Claude Code keeps its sessions: `$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`.
 fn projects_dir() -> Option<PathBuf> {
     let base =
@@ -99,14 +94,6 @@ mod tests {
         assert_eq!(content[2]["text"], "<context ref=\"file:///a.md\">\n# A\n</context>");
         assert_eq!(content[3]["text"], "[@b.rs](file:///b.rs)");
         assert_eq!(content.as_array().map(Vec::len), Some(4));
-    }
-
-    #[test]
-    fn only_the_command_itself_compacts() {
-        let says = |text: &str| compacts(&json!([{"type": "text", "text": text}]));
-        assert!(says("/compact") && says("/compact keep every path"));
-        assert!(!says("/compacted") && !says("run /compact"));
-        assert!(!compacts(&json!([])));
     }
 
     #[test]

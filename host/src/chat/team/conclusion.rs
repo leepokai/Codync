@@ -188,7 +188,8 @@ pub struct Said {
     /// [`Ended::failed`].
     #[serde(default)]
     failed: bool,
-    /// Something its side submitted waited for the thread's report, which only another open question makes it do.
+    /// Something its side submitted came home only with the thread's report: another question was open there or a card
+    /// waited until then, or the report came before that turn ended.
     #[serde(default)]
     waited_for_report: bool,
     /// What its side submitted before is home already, ahead of the thread's report ([`Delivery::Ahead`]): the exchange
@@ -397,9 +398,9 @@ pub fn look_again(hub: &Hub) {
     }
 }
 
-/// Conversation `talk` may have settled: each side's conclusion goes home, and the exchange ends, unless its thread works on. `read`: how far the
-/// sides that wait had read, where no turn's end tells it ([`look_again`]): a message past it may have lost its turn
-/// to a host restart, so the exchange ends before it and the next one shows it.
+/// Conversation `talk` may have settled: each side's conclusion goes home, and the exchange ends, unless its thread
+/// works on. `read`: how far the sides that wait had read, where no turn's end tells it ([`look_again`]): a message
+/// past it may have lost its turn to a host restart, so the exchange ends before it and the next one shows it.
 fn settle(hub: &Hub, talk: &BotConfig, read: Option<i64>) {
     let group = &talk.id;
     // Both conclusions cover the same snapshot, even if handing one home starts more work immediately.
@@ -438,8 +439,8 @@ fn turn_runs(hub: &Hub, id: &str) -> bool {
     runtime.turn_runs() && !runtime.turn_ended()
 }
 
-/// What `members`' sides of `talk` have waiting goes to their homes, and ends the exchange at `newest` (not `Ahead`). `guard`: the
-/// hold on what waits, let go before a home is woken, which may take a box's lock.
+/// What `members`' sides of `talk` have waiting goes to their homes, and ends the exchange at `newest` (not `Ahead`).
+/// `guard`: the hold on what waits, let go before a home is woken, which may take a box's lock.
 fn hand_over(
     hub: &Hub,
     guard: MutexGuard<'_, ()>,
@@ -1300,6 +1301,35 @@ mod tests {
         assert!(ended(), "the work is over: what comes next starts from the chat as it is then");
         let lost = hub.analytics.take_events().iter().any(|e| e["event"] == "conclusion_lost");
         assert!(!lost, "its side did submit");
+    }
+
+    /// `conversation_settled` tells what came home only with the thread's report from what didn't wait for it.
+    #[tokio::test]
+    async fn only_what_came_home_with_the_report_says_it_waited_for_it() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let thread = BotConfig { thread_of: Some("a".into()), ..bot("b", "Bo", "/tmp") };
+        for cfg in [&bot("a", "Ada", "/tmp"), &thread] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let talk = conversation::handed(&hub, "a", "b", "task").expect("made");
+        let tasks = json!([{"id": "task", "title": "Check", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 0, "thread": "b"}]);
+        hub.store.kv_set("work.a", &tasks.to_string()).expect("saved");
+        let ends = |ended: &Ended<'_>| {
+            hub.add_entry(&Lane::main(&talk.id), EntryKind::User, 1, &json!({"text": "hi"}));
+            turn_ended(&hub, "a", &talk.id, ended);
+        };
+        let report = Ended { said: Some("done"), report: true, ..submits(None) };
+        ends(&submits(Some("told it to use dev")));
+        // The report is there before this turn ends.
+        ends(&Ended { waiting: &["report"], ..submits(Some("told it to use 2.0")) });
+        ends(&report);
+        ends(&report);
+        let events = hub.analytics.take_events();
+        let settled = events.iter().filter(|e| e["event"] == "conversation_settled");
+        let waited: Vec<_> = settled.map(|e| &e["properties"]["waited_for_report"]).collect();
+        assert_eq!(waited, [false, true, false]);
     }
 
     /// The host stopped before a conversation settled, and a message that came last never had its turn: what was

@@ -814,6 +814,9 @@ pub enum CompactionFailure {
     /// The turn ended without an error, but the agent said the compaction failed (Claude Code answers a failed one as
     /// done): nothing is rebased.
     Failed,
+    /// Kimi Code answers before it has compacted, and never said that it was done: nothing is rebased. Above zero, its
+    /// words changed.
+    Unfinished,
     /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.
     Unconfirmed,
     /// Claude Code compacted, but its summary never came: the chat's line and the next handoff go without it.

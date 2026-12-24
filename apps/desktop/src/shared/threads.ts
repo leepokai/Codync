@@ -1,6 +1,7 @@
 // A thread (host/src/chat/work/): where a task of a bot's box is worked, with its own session (`work.ts`). Its own
 // transcript is read from the task's details and never enters a chat.
 
+import { heldLevel } from './agent-mode.ts'
 import { fill } from './fill.ts'
 import type { Entry } from './models'
 
@@ -33,10 +34,6 @@ export function mergeThreadEntries(held: Entry[], incoming: Entry[]): Entry[] {
 /** What the thread was told (its task, another thread's words, an outside app's): the user didn't type it. */
 export const isTold = (e: Entry) => e.kind === 'user' && (e.data.from === 'host' || !!e.data.mcp)
 
-/** The level a turn was really lowered to, as the host says it, in the words the pickers use; null for none (or a word
- * this app doesn't know). */
-export const heldLevel = (held: unknown): string | null => (held === 'ask' ? 'Ask' : held === 'auto' ? 'Auto' : null)
-
 /** Which thread wrote a message, through `tr`. A title the host hides never shows. */
 export function threadSource(from: NonNullable<Entry['data']['fromThread']>, tr: (s: string) => string): string {
   const app = from.app?.label
@@ -49,7 +46,7 @@ function toldBy(e: Entry, tr: (s: string) => string): string | null {
   const { fromThread: from, mcp } = e.data
   if (from) return threadSource(from, tr)
   if (mcp) return fill(tr('From {app}'), { app: mcp.label })
-  if (e.data.botReply) return tr('From another bot')
+  if (e.data.botReply) return tr('From another bot or thread')
   return e.data.relay ? tr('From the chat') : null
 }
 
@@ -60,7 +57,7 @@ const NOT_READ: Record<string, string> = { queued: 'Queued', failed: 'Failed to 
 export function toldLine(e: Entry, tr: (s: string) => string): string[] {
   const who = toldBy(e, tr)
   if (!who) return []
-  const level = heldLevel(e.data.held)
+  const level = heldLevel(e.data.held)?.label
   const unread = NOT_READ[e.data.status ?? '']
   return [who, ...(level ? [fill(tr('Held to {level} for this turn'), { level: tr(level) })] : []), ...(unread ? [tr(unread)] : [])]
 }

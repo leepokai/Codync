@@ -522,7 +522,8 @@ pub(super) fn to_local_session(
     let failed = || crate::analytics::network_session(hub, crate::analytics::SessionAction::AskFailed, to.kind);
     // A session may never answer, so a thread doesn't wait for it; an answer that comes still goes to it.
     let asker = crate::chat::work::thread_reply::asking(hub, turn);
-    let rule = PeerRule::Sender { from: crate::access::Sender::Session(to.address.clone()).word() };
+    // Its row says how its answer is read ([`replied`]).
+    let rule = PeerRule::Sender { from: to.sender().word() };
     let (address, floor) = (&to.address, Access::Allow);
     let asked = Asked { source, id: &id, address, peer: address, rule: &rule, body: message, floor, origin, asker };
     let entry = open_request(hub, asked, session, hops).inspect_err(|_| failed())?;
@@ -560,12 +561,13 @@ pub(super) fn session_replied(hub: &Hub, session: &Session, reply_to: &str, to: 
         }
         Answer::WrongBot(asker) => {
             let handle = hub.network.handle_of(&asker).unwrap_or(asker);
-            anyhow::bail!("letter {reply_to} came from {handle}: answer it with botId {handle}");
+            anyhow::bail!("letter {reply_to} came from {handle}: answer it with to \"bot:{handle}\"");
         }
         Answer::Unknown => return Ok(false),
     };
     let hops = waiter.hops;
-    replied(hub, reply_to, waiter, body, None, hops, None);
+    // Its letter carries no level: the row it has now is the one its answer is read at.
+    replied(hub, reply_to, waiter, body, None, hops, Some(Access::Allow));
     crate::analytics::network_session(hub, crate::analytics::SessionAction::Answered, session.kind);
     Ok(true)
 }
@@ -768,8 +770,8 @@ fn send_back(hub: &Arc<Hub>, to: &Return, mut body: String, status: RequestStatu
 }
 
 /// The outcome of a request this computer's bot sent: it ends and the sender gets a reply turn where it asked, also
-/// when the other side's user stopped the work. `heard`: what this computer's rules let the other computer do as its
-/// answer came in; none for a session's answer and for this host's own word that no answer comes.
+/// when the other side's user stopped the work. `heard`: the level the other side's answer came in at, which is read no
+/// looser than the rules say now; none for this host's own word that no answer comes, which nothing holds.
 fn replied(
     hub: &Hub,
     id: &str,
@@ -788,8 +790,8 @@ fn replied(
         }
         return;
     };
-    // Read at the sender's side of the conversation, as the rules say now; this host's own word that none comes isn't
-    // the other side's.
+    // Read at the sender's side of the conversation, as the rules say now: another computer's rule, a session's row or a
+    // cloud assistant's.
     let access = heard.map_or(Access::Allow, |heard| {
         crate::access::stricter(heard, super::answered_at(hub, &entry, &sender).access())
     });
@@ -824,7 +826,7 @@ fn replied(
         hold: super::Hold::message(access),
         entry: Some(entry.clone()),
         elsewhere: true,
-        via: super::Via::MessageBot,
+        via: super::Via::ToBot,
     };
     let asker = super::conversation::asker(hub, &entry);
     super::send_reply(hub, &sender, origin.as_deref(), asker.as_ref(), reply);

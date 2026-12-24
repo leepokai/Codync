@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Mistral Vibe misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Mistral Vibe
 
 Rules: [README](README.md).

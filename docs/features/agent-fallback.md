@@ -70,7 +70,9 @@ What their issues taught, and the answer here:
   shows: the bot's own agent and fallbacks, or Thread settings' threads' agent and theirs. A login whose list hasn't
   come (the rows and the head's picker load their logins' lists) and that runs its default model already is shown but
   can't be picked ("Model list not loaded"), so no step is added twice for the host to drop. In a row, the models other
-  steps run on its login can't be picked, and its agent list leaves out a login whose models all run elsewhere. A host
+  steps run on its login can't be picked: the desktop dims them (tooltip *Already in this list*; one still takes the
+  highlight under the pointer), the phones say so beside them, and the terminal skips them. The row's agent list
+  leaves out a login whose models all run elsewhere. A host
   from before 2.64.3 refuses a fourth fallback ("a bot has at most 3 fallbacks"); the apps show that error by the form
   and keep the draft ([compatibility](../reference/compatibility.md)).
 - Everything else is the bot's for every step: folder, approvals, connectors, skills, computer use, memory, fast mode
@@ -344,6 +346,8 @@ counted as three bytes each, which holds for CJK text (a character is three byte
 small side for Latin text. The summary, the plan and the ledger always go; the messages share what they leave, and the
 newest message always goes.
 
+A thread or side session that can't open as a fork is told its chat the same way: [how](agent-fallback/session-that-cant-fork.md).
+
 ## The bot sets its own
 
 The `chat` server's `list_agents` (agents on this computer, signed in, resting; `agent` adds its model ids) and
@@ -432,8 +436,10 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   On a fallback the bot's chat panel shows its Permissions, Fast mode and Summarize long chats as they are, not as
   choices, with "The bot's own settings, which its fallbacks follow. Change them in Settings." under them: they are
   the bot's, which every step follows (the mode as each step's closest, Fast mode where the step's agent has it), so
-  the panel names the bot's mode as its own agent lists it. The terminal UI's chat header already names the mode and
-  Fast mode on any step.
+  the panel and terminal header name the mode on the running agent. The host reports it as `runningMode`
+  (a thread's `permissions.mode`), separate from the saved `mode`. A matching session takes precedence over
+  a cached list. Codync's Approve automatically remains visible while the host auto-approves the agent's
+  requests. An unrecognized id in a native catalog selects no preset and shows “Not available”.
 - **Threads list**: ↪ on a row whose thread runs on a fallback, and **Switch back** in its menu.
 - **Resend when the limit resets**: a switch per computer (Settings → Computers on the desktop, Manage computers on
   the phones, the command palette in the terminal), on by default.
@@ -472,7 +478,7 @@ All additive (no `minApp` change):
   Only usage limits show the reset time. Manual moves use `state` instead.
 - Analytics: `agent_fell_back {agent, reason, done_bytes}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `fallback_reason_missing {agent}`; `thread_fallbacks_stale {agent}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
-  cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
+  cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model, `chat` when it can't fork)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.
   Both carry `loginProfile: true` when a login profile is involved (the step left or the one taking over; never
   which), which tells a move to another login profile of the same agent from one to another agent.

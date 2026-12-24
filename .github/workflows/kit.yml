@@ -1,14 +1,18 @@
 name: iOS Kit
 
 # The iPhone app's Swift package (apps/ios/Kit): models, client, stores and screens. On every release pull request
-# (dev into main), whatever it changed, where tools/pr-gate.py requires it, and every night on dev: a change developed
-# on a Mac runs these on its own simulator (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os), so pull
-# requests into dev don't wait for a macOS runner. A schedule only runs once this file is on `main`.
+# (dev into main), whatever it changed, where tools/pr-gate.py requires it, and every night on dev (kit-nightly.yml,
+# which calls this file): a change developed on a Mac runs these on its own simulator
+# (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os), so pull requests into dev don't wait for a macOS runner.
 on:
   pull_request:
     branches: [main]
-  schedule:
-    - cron: "0 21 * * *" # 05:00 in Taiwan, with ios-e2e.yml
+  workflow_call:
+    inputs:
+      ref:
+        description: "The branch to test; empty is the one that started the run"
+        type: string
+        default: ""
   workflow_dispatch:
 
 # A newer push to the same PR supersedes the run in progress; the nightly run always finishes.
@@ -30,8 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Schedules run from the default branch, so the nightly run checks out dev.
-          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          ref: ${{ inputs.ref }}
       - name: Lint the app's UI rules (apps/ios/.swiftlint.yml)
         working-directory: apps/ios
         run: |
@@ -40,6 +43,11 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
+      # With made-up packages: this runner's Xcode builds a reviewed plugin and refuses any other.
+      - name: Xcode refuses a package plugin nobody reviewed
+        run: python3 ../../../tools/trust-swift-plugins-xcode-test.py
+      - name: Trust the reviewed package plugins
+        run: python3 ../../../tools/trust-swift-plugins.py
       - name: Test on an iPhone simulator
         run: |
           DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+\(([0-9A-F-]{36})\)' | grep -oE '[0-9A-F-]{36}')

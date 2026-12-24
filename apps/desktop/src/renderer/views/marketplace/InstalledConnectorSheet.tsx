@@ -96,14 +96,10 @@ function SetupSection({ details }: { details: ConnectorDetails }) {
   const signIn = details.signIn === 'oauth' ? tr(details.auth === 'signedIn' ? 'Signed in' : 'Signed out') : details.keys.join(', ')
   return (
     <CardSection title="Setup">
-      <ValueRow label="Installed from" detail={details.registryName ?? null}>
-        <Text tone="secondary">{tr(sourceLabel(details.source))}</Text>
-      </ValueRow>
-      {details.url ? <ValueRow label="Address"><Text tone="secondary" truncate title={details.url}>{details.url}</Text></ValueRow> : null}
-      {details.command ? <ValueRow label="Command"><Text tone="secondary" truncate title={details.command}>{details.command}</Text></ValueRow> : null}
-      <ValueRow label="Sign-in" detail={signIn || null}>
-        <Text tone="secondary">{tr(signInLabel(details.signIn))}</Text>
-      </ValueRow>
+      <ValueRow label="Installed from" detail={details.registryName ?? null} value={tr(sourceLabel(details.source))} />
+      {details.url ? <ValueRow label="Address" value={details.url} truncate /> : null}
+      {details.command ? <ValueRow label="Command" value={details.command} truncate /> : null}
+      <ValueRow label="Sign-in" detail={signIn || null} value={tr(signInLabel(details.signIn))} />
     </CardSection>
   )
 }

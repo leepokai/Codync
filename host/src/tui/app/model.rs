@@ -266,9 +266,19 @@ impl Entry {
         if self.is_final() { self.data["artifact"]["id"].as_str() } else { None }
     }
 
-    /// A line that folds away a longer text: a handoff, or a voice call's conversation (`o` shows it).
+    /// A line that folds away a longer text: a handoff, a long message or conclusion, or a voice call's conversation
+    /// (`o` shows it).
     pub fn unfolds(&self) -> bool {
+        self.folds_text() || self.folds_card()
+    }
+
+    pub(super) fn folds_text(&self) -> bool {
         crate::tui::view::unfoldable(self).is_some() || (self.kind == Kind::Notice && self.call().is_some())
+    }
+
+    /// Whether a conclusion on this message is long enough to fold.
+    pub(super) fn folds_card(&self) -> bool {
+        self.data["reports"].as_array().is_some_and(|reports| reports.iter().any(|r| r["foldable"] == true))
     }
 
     /// The voice call this was said in, or that this line ends (`chat::calls`).
@@ -301,15 +311,13 @@ impl Entry {
     /// a message of it (`data.conversation`), or what it settled on (`data.conclusion`).
     pub fn conversation(&self) -> Option<&str> {
         let of = |field: &str, key: &str| self.data[field][key].as_str().filter(|id| !id.is_empty());
-        (self.kind == Kind::Notice)
-            .then(|| of("conversation", "id").or_else(|| of("conclusion", "conversation")))
-            .flatten()
+        self.capsule().then(|| of("conversation", "id").or_else(|| of("conclusion", "conversation"))).flatten()
     }
 
     /// Whether it is a capsule: one that says what a conversation settled on may lead nowhere (a report that came home
     /// without its conversation).
     pub fn capsule(&self) -> bool {
-        self.kind == Kind::Notice
+        (self.kind == Kind::Notice || (self.kind == Kind::User && self.data["from"] == "host"))
             && (self.data["conversation"]["id"].is_string() || self.data["conclusion"].is_object())
     }
 
@@ -348,6 +356,17 @@ impl Entry {
     /// A message of the user's waiting for its turn: it shows above the composer, not in the chat.
     pub fn queued(&self) -> bool {
         self.kind == Kind::User && self.data["status"] == "queued"
+    }
+
+    /// Whether no list shows it: a queued message the user took back (`unqueue`), or an option pressed on a choice card
+    /// that the agent hasn't read yet, which only its card shows (`answer_waits`).
+    pub fn hidden(&self) -> bool {
+        self.data["removed"] == true || (self.queued() && self.data["from"] == "decision")
+    }
+
+    /// A choice card whose answer the agent hasn't read yet.
+    pub fn answer_waits(&self) -> bool {
+        self.kind == Kind::Decision && !self.data[decision::ANSWER_WAITS].is_null()
     }
 
     /// Another computer's bot asking to use this computer (a `remoteGrant` stored action's card, `actionKind`): it

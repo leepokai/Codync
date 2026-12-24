@@ -65,6 +65,8 @@ pub fn refusal(error: &anyhow::Error) -> &'static str {
         ("required", "missing_argument"),
         ("Give append", "missing_argument"),
         ("changed since", "conflict"),
+        // `search_history` from an id that isn't in the chats it reads; a thread's own were refused so before 2.65.0.
+        ("in your chat", "unknown_message"),
     ]
     .into_iter()
     .find_map(|(shape, code)| text.contains(shape).then_some(code))
@@ -83,5 +85,6 @@ mod tests {
         assert_eq!(refusal(&anyhow::Error::from(Refusal::NotAsked)), "not_asked");
         assert_eq!(refusal(&anyhow::anyhow!("old isn't in notes.md. Read it again.")), "stale_old");
         assert_eq!(refusal(&anyhow::anyhow!("{}", crate::chat::memory::MEMORY_OFF)), "memory_off");
+        assert_eq!(refusal(&anyhow::anyhow!("no message e5 in your chat")), "unknown_message");
     }
 }

@@ -1,12 +1,29 @@
+---
+description: Read when you ask why cloud computers update as they do. A design that was not adopted, kept as a record.
+---
+
 # Codync Cloud: versions and updates
 
-**Not adopted** (owner, 2026-10-24): the built design is the [cloud soft update](codync-cloud.md#cloud-soft-update-雲端弱更新-the-default)
+**Not adopted** (2026-10-24): the built design is the [cloud soft update](codync-cloud.md#cloud-soft-update-雲端弱更新-the-default)
 (apps' versions in the cloud, `host_releases`, floors through `/v1/host/state`). The "Decision" below is this
 alternative's own proposal, kept as a record.
 
 Proposed 2026-10-24, part of [Codync Cloud](codync-cloud.md). How a cloud computer's host stays current, what
 happens when the user's phone or desktop app is older or newer than it, and what Codync does in an emergency.
 Self-hosted computers keep today's rules ([compatibility](../reference/compatibility.md)).
+
+## Contents
+
+- [Decision](#decision)
+- [Why *latest* never strands the user's apps](#why-latest-never-strands-the-users-apps)
+- [What the user sees](#what-the-user-sees)
+- [Cloud soft update (雲端弱更新, the default)](#cloud-soft-update-雲端弱更新-the-default)
+- [Cloud hard update (雲端強更新, emergencies only)](#cloud-hard-update-雲端強更新-emergencies-only)
+- [Pulling back a bad release](#pulling-back-a-bad-release)
+- [Changes](#changes)
+- [Dropped from the earlier plan](#dropped-from-the-earlier-plan)
+- [Rejected alternatives](#rejected-alternatives)
+- [Known edges](#known-edges)
 
 ## Decision
 
@@ -44,7 +61,7 @@ section).
 |---|---|---|---|
 | New release, apps current | nothing | updates itself | updates the next time it goes to sleep |
 | Release raises `minApp`, phone older | blocking *Update this app*, one tap to the App Store | — | updates as usual |
-| An app updated first and needs a newer host (its `minHost` rose past the host) | *Your cloud computer is updating*, with *Update now* | same | the app asks it to update to at least its `minHost`; it updates as soon as no bot is working (or at once on *Update now*), waiting for *latest* to get there if needed |
+| An app updated first and needs a newer host (its `minHost` rose past the host) | *Your cloud computer is updating*, with *Update now* | same | the app asks it to update to at least its `minHost`; it updates as soon as that interrupts no bot (or at once on *Update now*), waiting for *latest* to get there if needed |
 | Phone unused for months comes back | *Update this app* if the host's `minApp` moved past it, otherwise the reminder | — | — |
 | Emergency fix (hard update) | *Update this app* only if the app itself is affected | same | updates within minutes, even mid-task |
 
@@ -62,8 +79,8 @@ cloud computers:
 - **When an app needs a newer host**: the phone or desktop app updates on its own schedule, and a release can raise
   its `minHost` past the cloud host (several devices: the highest `minHost` counts; each device asks for its own).
   The app then calls `installHostUpdate { atLeast: <its minHost> }` once per connection (owner's devices only; on a
-  computer at home it stays local-only). The host installs *latest* once no bot is working, or at once with
-  `force` (*Update now*). If *latest* is still below `atLeast` (the App Store, TestFlight or Google Play got the app
+  computer at home it stays local-only). The host installs *latest* once that
+  [interrupts no bot](../guides/updates.md#what-an-update-waits-for), or at once with `force` (*Update now*). If *latest* is still below `atLeast` (the App Store, TestFlight or Google Play got the app
   before the gate marked its release, a window of up to ~5 minutes for the App Store), the host keeps the target
   and checks every 2 minutes, for up to a day, until *latest* reaches it. A newer target replaces an older one.
   Waking a sleeping cloud computer for this costs nothing extra: the app's connection wakes it, it updates right

@@ -15,7 +15,7 @@ use crate::store::{BotConfig, Entry, EntryKind};
 use anyhow::Result;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use tokio::sync::oneshot;
 
@@ -84,6 +84,12 @@ fn own_message(e: &Entry) -> bool {
     e.kind == EntryKind::User.as_str() && e.data["from"] != "host"
 }
 
+/// The option of approval `card` that refuses its call alone, which its turn goes on after; none offered dismisses it.
+fn refusal(card: &Entry) -> Option<String> {
+    let mut options = card.data["options"].as_array().into_iter().flatten();
+    options.find(|o| o["kind"] == "reject_once")?["optionId"].as_str().map(str::to_owned)
+}
+
 /// What became of the bot's folder (`folder` on the reply and the event).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,6 +141,7 @@ impl Actor {
         if stopped {
             self.cancel_turn().await;
         } else if !running {
+            self.stop_in_place().await;
             self.finish_rewind().await;
         }
     }
@@ -153,9 +160,9 @@ impl Actor {
         Ok(entry)
     }
 
-    /// The rewind waiting, once no turn runs.
+    /// The rewind waiting, once no turn runs, nor a compaction in place.
     pub(super) async fn finish_rewind(&mut self) {
-        if self.turn.is_some() {
+        if self.turn.is_some() || self.in_place.is_some() {
             return;
         }
         let Some(pending) = self.rewinding.take() else { return };
@@ -205,6 +212,10 @@ impl Actor {
             work::unhear(&self.hub, &self.cfg, &user.map(|e| work::written(&e.data)).collect::<Vec<_>>());
         }
         self.drop_open_card_if(|card| gone.contains(&card));
+        for waited in removed.iter().filter(|e| e.data["status"] == "queued") {
+            self.answer_taken_back(waited);
+        }
+        self.tell_threads_cards_taken_back(&removed);
         self.forget_session();
         self.drop_parked();
         self.drop_handoff();
@@ -213,6 +224,40 @@ impl Actor {
         self.hub.emit_bot(&self.cfg.id);
         let text = entry.data["text"].as_str().unwrap_or_default().to_owned();
         Ok((Rewound { text, removed: removed.len(), folder }, removed))
+    }
+
+    /// The waiting cards of other actors (a thread's, in this chat: `work::card_actor`) among `removed` no longer wait,
+    /// and leave no thread stuck on what no one can answer any more (#847): each hears which of its choice cards went,
+    /// an approval's call is refused, and the messages a sign-in or folder trust card held go out again, so its agent
+    /// goes on, or asks on a card of its own if it still must.
+    fn tell_threads_cards_taken_back(&self, removed: &[Entry]) {
+        use crate::chat::decision::{self, Status};
+        let mut taken: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for card in removed {
+            let actor = work::card_actor(card);
+            if actor == self.cfg.id {
+                continue;
+            }
+            let pending = Status::of(&card.data) == Some(Status::Pending);
+            let request = &card.data["connectionRequest"];
+            let let_go = if pending && decision::is_card(card) {
+                taken.entry(actor.clone()).or_default().push(card.id.clone());
+                Ok(())
+            } else if pending && card.kind == EntryKind::Permission.as_str() {
+                crate::chat::side::cards::press(&self.hub, card, refusal(card))
+            } else if request["status"] == "pending" {
+                let held = request["entryIds"].as_array().into_iter().flatten().filter_map(Value::as_str);
+                crate::market::agent_sign_in::send_again(&self.hub, held)
+            } else {
+                Ok(())
+            };
+            if let Err(error) = let_go {
+                tracing::warn!(thread = actor, error = format!("{error:#}"), "couldn't let a card a rewind took go");
+            }
+        }
+        for (actor, ids) in taken {
+            let _ = self.hub.send_cmd(&actor, super::Cmd::CardsTakenBack { ids });
+        }
     }
 
     /// `recallStopped`, ↑ in the empty box right after a Stop: the message the stopped turn started with comes back to

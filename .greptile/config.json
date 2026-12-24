@@ -7,5 +7,5 @@
     "open",
     "push"
   ],
-  "instructions": "This repository is public. Comment on a security problem only when the pull request adds it or makes it worse; never describe one that already exists in the base branch. Follow REVIEW.md for what is P0/P1, what is a P2 or P3, what evidence a comment needs and what is not reported; post at most three P2/P3 comments per review."
+  "instructions": "This repository is public. Comment on a security problem only when the pull request adds it or makes it worse; never describe one that already exists in the base branch. Follow REVIEW.md for what each severity means, what evidence a comment needs and what is not reported. A P2 is wrong behavior that is no P0/P1. You have no badge below P2, so post a nit as a P2 whose text starts with 'Nit:', at most three nits per review."
 }

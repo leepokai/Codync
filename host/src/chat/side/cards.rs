@@ -142,7 +142,11 @@ impl Waiting {
     /// chat is on, and tells the user it needs them.
     pub(crate) fn ask(&mut self, cfg: &BotConfig, request: Request, permission: &Permission) -> Result<()> {
         let title = permission.tool.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| "Use a tool".into());
-        let mut data = crate::agent::bot::permission_card(permission, &title, &cfg.cwd);
+        let held = self.hub.ceilings.access(&cfg.id);
+        let (mut data, cut) = crate::agent::bot::approval_card(permission, &title, &cfg.cwd, held);
+        if cut {
+            crate::analytics::approval_cut(&self.hub, &cfg.backend);
+        }
         data["side"] = true.into();
         let turn = self.hub.store.live_turn(&cfg.id);
         let card = self

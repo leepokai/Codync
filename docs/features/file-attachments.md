@@ -1,13 +1,28 @@
+---
+description: Read before you change how users attach files, or how a bot shares one.
+---
+
 # File attachments
 
-Files travel in both directions: users attach inputs, and bots explicitly share generated outputs.
+Files go both ways: users attach them, and bots share what they made.
+
+## Contents
+
+- [Files from the user](#files-from-the-user)
+- [The camera card](#the-camera-card)
+- [Files from a bot](#files-from-a-bot)
+
+## Files from the user
 
 - Composer: the **+** button at the bottom left of the message box. iPhone and Android: a menu with Camera, Photos
   (sent as JPEG) and Files (plus Paste when the clipboard has an image); desktop: an open panel.
 - Camera (iPhone and Android, [the camera card](#the-camera-card)): the live camera in a card in the box's place; the
   shutter attaches the photo. Files and images can
   also be dropped on the box or pasted: ⌘V / Ctrl+V on the desktop takes a copied image or file
-  (`apps/desktop/src/renderer/views/chat/use-composer-files.ts`); on the phones through Paste in the
+  (`apps/desktop/src/renderer/views/chat/use-composer-files.ts`, deciding in `composer-files.ts`'s `pasteAction`),
+  and text copied with it still goes into the field, marked as pasted. When the paste event holds no files, the
+  computer's clipboard is read for them, unless the clipboard has text too (a file's name), which the field takes
+  as text; on the phones through Paste in the
   + menu or the field's own Paste (its edit menu, ⌘V on a keyboard), which attaches the clipboard's images and
   pastes its text as text. iPhone: SwiftUI's `TextField` has no image paste before iOS 27, and its `UITextView`
   offers Paste for an image only while it edits rich text, so `ComposerPaste.swift` turns that on while the
@@ -53,7 +68,7 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
   On every client a Copy image or Copy name started while an earlier Copy image is still fetching or converting takes its place:
   the earlier one leaves the clipboard alone and shows and reports nothing (`CopyRequests`). On desktop a Copy name
   also waits for a picture the clipboard is still writing, so the picture can't land after the name.
-  Right-click on a picture, in the chat or the viewer, opens its message's own menu (reactions, Reply, what it did) with Copy turned into Copy image and Copy name. iPhone and
+  Right-click on a picture, in the chat or the viewer, opens its message's own menu (reactions and Reply) with Copy turned into Copy image and Copy name. iPhone and
   Android open a picture in a sheet that zooms the same way (pinch, drag once zoomed in, double-tap
   to 2.5x and back; at fit size a swipe down still closes it), with Copy image (the picture
   itself; iPhone puts the file's own bytes on the pasteboard, plus a PNG copy when it is not PNG,
@@ -76,8 +91,8 @@ of the + (`Motion.layout`). iPhone: `CameraCard` + `CameraCapture` (AVFoundation
 state and photo handoff in CodyncKit's `ComposerCamera.swift`; Android: `CameraCard.kt` (CameraX `Preview` +
 `ImageCapture`) and `ComposerCamera.kt`. Both are in the bot's box and a thread's box where it takes files.
 
-- Controls along the bottom, over the picture: Back (closes with no photo), the shutter, and "…" (the system menu on
-  iPhone, `DropdownMenu` on Android) with Front camera / Back camera where the device has both, and Flash (Auto, On,
+- Controls along the bottom, over the picture: Back, or Android's own (no photo), the shutter, and "…" (the system menu
+  on iPhone, `DropdownMenu` on Android) with Front camera / Back camera where the device has both, and Flash (Auto, On,
   Off) where the lens has one.
 - The shutter takes one photo and closes the card with it among the box's files, named `camera-<seconds>.jpg`: upright
   for how the phone was held (the EXIF turn applied), at most 4096 pixels on its long side, JPEG at 0.85 quality, as a
@@ -136,7 +151,9 @@ clients need Control access. It returns `{data: <base64>, size}` in chunks of at
 Updated clients show a filename, size, file icon and download action. File extension
 only selects the icon; it never restricts saving or changes bytes. Desktop uses its
 native Save dialog, iPhone hands the verified temporary file to the native share
-sheet (including Save to Files), Android saves it to Downloads/Codync through MediaStore
+sheet (including Save to Files; a picture also offers Save Image, which hands Photos the file's own
+bytes so a GIF stays animated; the system saves it without a permission prompt, though the share sheet
+needs `NSPhotoLibraryAddUsageDescription` in the app), Android saves it to Downloads/Codync through MediaStore
 (no storage permission from Android 10, its minimum; a name already there gets a number) and offers
 Share (the system share sheet, which holds no save of its own) as a separate action in the card's
 menu, the Library row's menu and the picture viewer, and the terminal's selected-message `f` action saves

@@ -12,7 +12,7 @@ import {
   type ScreenState,
   type Usage,
   normalizeBot,
-  withoutRemoved,
+  shownEntries,
 } from '@shared/models'
 import type { NetworkView, RecoveryCode } from '@shared/network'
 import { changedToNotice, type AgentSetup } from '@shared/agent-setups'
@@ -21,7 +21,7 @@ import type { CloudPlacement } from '../lib/cloud-computer'
 import type { RunDetail, WorkflowDetail, WorkflowStep, WorkflowSummary } from '../views/workflows/workflow'
 import { readAccessGroups } from '../lib/access-rules'
 import { rosterOrder } from '../lib/computer-roster'
-import { HOST_UPDATE_WAIT, hostVersionLine, offerHostUpdate, type HostUpdate, type HostUpdateOffer, type HostVersionLine } from '../lib/host-update'
+import { CloudUpdateWait, HOST_UPDATE_WAIT, hostVersionLine, offerHostUpdate, type HostUpdate, type HostUpdateOffer, type HostVersionLine } from '../lib/host-update'
 import { Observable } from '../lib/observable'
 import { ComposerDrafts } from '@shared/composer-drafts'
 import { DraftFiles, indexedDbShelf } from './draft-files'
@@ -140,8 +140,6 @@ export class BotMirror extends Observable {
   selection: string | null = null
   /** Permission cards whose answer is on its way, with the chosen option. */
   answering = new Map<string, string>()
-  /** Pasted text of queued messages brought back to a draft (`recallQueued`), by draft key, sent with its next message. */
-  readonly recalledPasted = new Map<string, string[]>()
   /** The last message brought back to a box: its draft key, and when (the box's outline flashes). */
   lastRecall: { draftKey: string; at: number; text: string; via: 'button' | 'key' } | null = null
 
@@ -160,6 +158,14 @@ export class BotMirror extends Observable {
   /** The computer turned the channel's handshake down for a version (`refusalMismatch`), until a `hello` gets through. */
   protected versionRefused: VersionMismatch | null = null
   protected saveTimer: ReturnType<typeof setTimeout> | null = null
+  /** This cloud computer has been behind this app for longer than its update takes (`cloudUpdateWait`). */
+  protected cloudUpdateStalled = false
+  protected readonly cloudUpdateWait = new CloudUpdateWait((stalled) => {
+    if (stalled === this.cloudUpdateStalled) return
+    this.cloudUpdateStalled = stalled
+    if (stalled) analytics.track({ event: 'cloud_update_stalled' })
+    this.changed()
+  })
   /** What the mirror was synced under (`syncStamp`): from the cache, then from each hello. Null: nothing held yet. */
   protected cacheStamp: string | null = null
 
@@ -178,6 +184,7 @@ export class BotMirror extends Observable {
       (files) => analytics.track({ event: 'draft_files_restore_failed', files }),
       () => this.setError(trNow("Couldn't keep the draft's files on this device. They're still here; keep this window open until you send them.")))
     this.loadCache()
+    this.subscribe(() => this.cloudUpdateWait.note(this.cloudUpdateWaitRuns))
   }
 
   // MARK: drafts (text and files together)
@@ -269,7 +276,7 @@ export class BotMirror extends Observable {
     if (!this.hello || this.hello.threadKeepDays === days) return
     this.hello = { ...this.hello, threadKeepDays: days }
     // The computer deletes what the new choice no longer keeps: list them again.
-    this.olderThreads.reset()
+    this.olderThreads.reset(true)
     this.changed()
   }
 
@@ -314,8 +321,25 @@ export class BotMirror extends Observable {
   }
 
   /** A Codync Cloud computer older than this app's `minHost`: the cloud updates it on its own (this app's `Codync-App` header asks for it). */
-  get isCloudUpdating() {
+  get awaitsCloudUpdate() {
     return this.mismatch?.kind === 'updateHost' && this.cloudHosting !== null
+  }
+
+  /** The wait for a cloud update runs (`cloudUpdateWait`): behind this app, and the link isn't on its way back (a computer
+   *  that restarts to update drops it, and one asleep isn't updating), so time spent reconnecting never counts. */
+  get cloudUpdateWaitRuns() {
+    const link = this.connection.kind
+    return this.awaitsCloudUpdate && link !== 'connecting' && link !== 'computerOffline'
+  }
+
+  /** The cloud is moving this computer to the host this app needs, and that hasn't taken longer than it should. */
+  get isCloudUpdating() {
+    return this.awaitsCloudUpdate && !this.cloudUpdateStalled
+  }
+
+  /** The cloud's update of this computer never landed: the card says so instead of spinning for good. */
+  get isCloudUpdateStalled() {
+    return this.awaitsCloudUpdate && this.cloudUpdateStalled
   }
 
   get mismatch(): VersionMismatch | null {
@@ -413,7 +437,7 @@ export class BotMirror extends Observable {
   /** A bot's or group's chat, trace entries included. */
   allEntries(botId: string) {
     const list = this.entries.get(botId)
-    return list ? withoutRemoved(list) : []
+    return list ? shownEntries(list) : []
   }
 
   /** Not while everything is fetched again (`refetchAll`): a page would sit below entries about to go. */

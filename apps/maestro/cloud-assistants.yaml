@@ -3,11 +3,10 @@
 # ⋯ menu. The host must already
 # hold the account's ChatGPT (chatgpt@cloud) and Claude (claude@cloud) apps, as the sandbox's own local cloud gives
 # them (apps/desktop/e2e/cloud-assistants.spec.ts seeds the same rows), with one letter waiting for ChatGPT (a bot's
-# message_bot to chatgpt@cloud); the script stops the flow when they're missing.
+# send_message to chatgpt@cloud); the script stops the flow when they're missing.
 # The phone must be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it
 # apart from `welcome`. The flow renames and forgets on the account, so seed again before each phone, one at a time:
-#   maestro --device "<simulator udid or adb serial>" test --include-tags network \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+#   node tools/maestro-run.mjs --flows cloud-assistants.yaml
 # maestro-run: not in CI: needs the account's cloud assistant apps from a Codync cloud (a sandbox's `--local-cloud`
 # with seeded `assistant_clients` rows, as apps/desktop/e2e/cloud-assistants.spec.ts does) and a letter waiting; CI's
 # host runs with CODYNC_CLOUD=off.

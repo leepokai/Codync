@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 use super::{
-    After, AgentSwitch, App, Brake, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay,
-    Runs, SHAPES, Scope, Threads, Toggle, cycle, merge_toggles, pressed,
+    After, AgentSwitch, App, Brake, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, IdlePart, MAX_THREADS,
+    Overlay, Runs, SHAPES, Scope, Threads, Toggle, cycle, merge_toggles, pressed,
 };
 use crate::tui::manage::Page;
 
@@ -86,6 +86,7 @@ impl App {
             agent_compact_size: b.agent_compact_size,
             idle_compaction: b.idle_compaction,
             idle_compaction_via: b.idle_compaction_via.clone(),
+            idle_choices: b.idle_choices.clone(),
             cache_warming: b.cache_warming,
             color: COLORS.iter().position(|c| *c == b.color).unwrap_or(7),
             shape: SHAPES.iter().position(|s| *s == b.shape).unwrap_or(0),
@@ -230,6 +231,13 @@ impl App {
                 f.type_compaction(scope, Some(c));
             }
             KeyCode::Backspace if let Field::Compaction(scope) = field => f.type_compaction(scope, None),
+            KeyCode::Char(c)
+                if let Field::Idle(part) = field
+                    && c.is_ascii_digit() =>
+            {
+                f.type_idle(part, Some(c));
+            }
+            KeyCode::Backspace if let Field::Idle(part) = field => f.type_idle(part, None),
             KeyCode::Char(c) if field == Field::MaxThreads && c.is_ascii_digit() => {
                 let top = self.threads_limit.min(MAX_THREADS);
                 f.max_threads = f.max_threads.map(|n| n.typed(c.to_digit(10).and_then(|d| u8::try_from(d).ok()), top));
@@ -258,6 +266,7 @@ impl App {
                         | Field::Permissions(_)
                         | Field::Compaction(_)
                         | Field::IdleCompaction
+                        | Field::Idle(_)
                         | Field::CacheWarming
                         | Field::Notify
                         | Field::NotifyLevel
@@ -336,6 +345,7 @@ impl App {
                     Field::Permissions(scope) => self.cycle_mode(&mut f, scope, d),
                     Field::Compaction(scope) => f.cycle_compaction(scope, d),
                     Field::IdleCompaction => f.idle_compaction = f.idle_compaction.map(AgentSwitch::toggled),
+                    Field::Idle(part) => f.step_idle(part, d),
                     Field::CacheWarming => f.cache_warming = f.cache_warming.map(AgentSwitch::toggled),
                     Field::Notify => f.notify = !f.notify,
                     Field::NotifyLevel => f.notification_level = super::notify_level::step(f.notification_level, d),
@@ -469,6 +479,8 @@ impl Form {
             "reachableByAssistants": self.reachable_by_assistants.unwrap_or(true),
             "compaction": self.compaction_saved(Scope::Chat),
             "idleCompaction": self.idle_compaction.and_then(AgentSwitch::own),
+            "idleCompactionAfter": self.idle_saved(IdlePart::Time),
+            "idleCompactionSize": self.idle_saved(IdlePart::Size),
             "cacheWarming": self.cache_warming.and_then(AgentSwitch::own),
             "avatarColor": COLORS[self.color],
             "avatarShape": SHAPES[self.shape],

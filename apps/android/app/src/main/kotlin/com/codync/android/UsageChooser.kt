@@ -41,7 +41,7 @@ import com.kyant.shapes.RoundedRectangle
 import com.kyant.shapes.UnevenRoundedRectangle
 import kotlinx.coroutines.launch
 
-private val CardCorner = 20.dp
+private val CardCorner = Radius.l
 
 /** Readings and rows trade places with a short fade (iOS: the `List`'s, under `Motion.layout`). */
 internal fun LazyItemScope.trading(): Modifier = Modifier.animateItem(Motion.fade(), Motion.layoutOffset, Motion.fade())
@@ -72,7 +72,7 @@ internal fun LazyListScope.chooserRows(report: UsageReport, services: List<Usage
         ChooserSlot(service, report.hasNoReading(service), reorder, setShown, first = index == 0, last = index == services.lastIndex)
     }
     item(key = "note") {
-        Text(tr("On by default for the agents your bots run."), trading().padding(start = 16.dp, top = 8.dp), style = Type.caption, color = Palette.secondary)
+        Text(tr("On by default for the agents your bots run."), trading().padding(start = Space.s16, top = Space.s8), style = Type.caption, color = Palette.secondary)
     }
 }
 
@@ -85,7 +85,7 @@ internal fun LazyListScope.chooserRows(report: UsageReport, services: List<Usage
     Box(Modifier.onSizeChanged { reorder.heights[service.id] = it.height }.then(if (lifted) Modifier.zIndex(1f) else trading())
         .background(Palette.surface, UnevenRoundedRectangle(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))) {
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).graphicsLayer { translationY = reorder.translation(service.id) }
-            .then(if (lifted) Modifier.clip(RoundedRectangle(14.dp)).background(Palette.bubbleUser) else Modifier),
+            .then(if (lifted) Modifier.clip(RoundedRectangle(Radius.m)).background(Palette.bubbleUser) else Modifier),
             verticalAlignment = Alignment.CenterVertically) {
             DragHandle(service.name, reorder.handle(service.id)) { reorder.move(service.id, it) }
             ChooserSwitch(service, hasNoReading) { setShown(service.id, it) }
@@ -94,8 +94,8 @@ internal fun LazyListScope.chooserRows(report: UsageReport, services: List<Usage
 }
 
 @Composable private fun RowScope.ChooserSwitch(service: UsageService, hasNoReading: Boolean, change: (Boolean) -> Unit) {
-    CodyncSwitch(service.shown, change, Modifier.weight(1f).heightIn(min = 52.dp).padding(end = 16.dp)) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    CodyncSwitch(service.shown, change, Modifier.weight(1f).heightIn(min = 52.dp).padding(end = Space.s16)) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             ProviderMascot(service.provider, 20.dp)
             Text(service.name, Modifier.weight(1f, fill = false), style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (hasNoReading) Text(tr("No reading yet"), style = Type.subheadline, color = Palette.secondary, maxLines = 1)

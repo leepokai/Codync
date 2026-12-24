@@ -3,6 +3,7 @@
 //! as requests.
 
 use super::Reader;
+use super::approval::{self, McpCalls};
 use super::config::{self, Config};
 use super::input;
 use super::question;
@@ -72,6 +73,8 @@ pub struct Session {
     totals: Mutex<Value>,
     /// Each running command's output so far, and when the client last got it.
     output: Mutex<HashMap<String, (String, Option<Instant>)>>,
+    /// The running MCP calls, which Codex's approvals of them go on.
+    mcp_calls: Mutex<McpCalls>,
     ended: AtomicBool,
 }
 
@@ -144,6 +147,7 @@ impl Session {
             early_cancel: Mutex::default(),
             totals: Mutex::default(),
             output: Mutex::default(),
+            mcp_calls: Mutex::default(),
             ended: AtomicBool::new(false),
         });
         let mut reader = Reader::new();
@@ -453,6 +457,8 @@ impl Session {
         if line["method"] == "thread/tokenUsage/updated" {
             *self.totals.lock().await = line["params"]["tokenUsage"]["total"].clone();
         }
+        // Before any request after this line is asked: Codex starts an MCP call before asking to approve it.
+        self.mcp_calls.lock().await.saw(&line);
         for event in reader.read(line).events {
             match event {
                 Event::TurnEnded(end) => {
@@ -534,29 +540,40 @@ impl Session {
                 raw.insert(key.to_owned(), params[key].clone());
             }
         }
-        self.ask_permission(&params["itemId"], kind, title.as_str().unwrap_or(kind), Value::Object(raw), true).await
+        let call = pending_call(&params["itemId"], kind, title.as_str().unwrap_or(kind), &Value::Object(raw));
+        self.ask_permission(call, true).await
     }
 
     /// Codex's approval of an MCP tool call (an empty form marked `codex_approval_kind: mcp_tool_call`) as
-    /// `session/request_permission`, its answer as Codex's elicitation reply: once, for the session where Codex offers
-    /// it, refused, or cancelled.
+    /// `session/request_permission` on the running call it is about (`McpCalls::claim`), its answer as Codex's
+    /// elicitation reply: once, for the session where Codex offers it, refused, or cancelled. One whose call can't be
+    /// told apart gets a card of its own, marked with why (`_meta.codync.unmatchedApproval`).
     async fn tool_approval(&self, params: &Value) -> Value {
-        static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let meta = &params["_meta"];
+        let (server, tool, arguments) = (&params["serverName"], &meta["tool_name"], &meta["tool_params"]);
         // Titled as other agents title an MCP call, so a plan thread's gate knows Codync's own tools.
-        let tool = meta["tool_name"].as_str().unwrap_or("a tool");
-        let title = format!("{tool} ({} MCP Server)", params["serverName"].as_str().unwrap_or("an"));
-        let id = format!("codex-mcp-approval-{}", ASKED.fetch_add(1, Ordering::Relaxed));
-        let raw = json!({"server": params["serverName"], "tool": meta["tool_name"], "arguments": meta["tool_params"],
-            "message": params["message"]});
-        let picked = self.ask_permission(&id.into(), "other", &title, raw, offers_session(meta)).await;
-        tool_approval_reply(picked.as_deref(), meta)
+        let title = format!("{} ({} MCP Server)", tool.as_str().unwrap_or("a tool"), server.as_str().unwrap_or("an"));
+        // A request with no thread is the session's own.
+        let thread = params["threadId"].as_str().unwrap_or(&self.id);
+        let claimed = self.mcp_calls.lock().await.claim(thread, server, tool, arguments);
+        let raw = json!({"server": server, "tool": tool, "arguments": arguments, "message": params["message"]});
+        let call = match claimed {
+            Ok(id) => pending_call(&id.into(), "other", &title, &raw),
+            Err(why) => {
+                tracing::debug!(target: "agent", reason = why.as_str(), "no running MCP call for Codex's approval");
+                let id = format!("codex-mcp-approval-{}", uuid::Uuid::new_v4());
+                let mut call = pending_call(&id.into(), "other", &title, &raw);
+                call["_meta"] = json!({"codync": {"unmatchedApproval": why.as_str()}});
+                call
+            }
+        };
+        let picked = self.ask_permission(call, approval::offers_session(meta)).await;
+        approval::reply(picked.as_deref(), meta)
     }
 
-    /// Asks the client about one tool call, with "for this session" where `session` offers it: the option picked, `None`
+    /// Asks the client about `tool_call`, with "for this session" where `session` offers it: the option picked, `None`
     /// if cancelled.
-    async fn ask_permission(&self, id: &Value, kind: &str, title: &str, raw: Value, session: bool) -> Option<String> {
-        let tool_call = json!({"toolCallId": id, "title": title, "kind": kind, "status": "pending", "rawInput": raw});
+    async fn ask_permission(&self, tool_call: Value, session: bool) -> Option<String> {
         let option = |id: &str, name: &str, kind: &str| json!({"optionId": id, "name": name, "kind": kind});
         let mut options = vec![option("allow-once", "Yes", "allow_once")];
         if session {
@@ -578,7 +595,7 @@ impl Session {
         if params["mode"] != "form" || !params["requestedSchema"].is_object() {
             return json!({"action": "decline"});
         }
-        if is_tool_approval(params) {
+        if approval::is_tool_approval(params) {
             return self.tool_approval(params).await;
         }
         self.form(&params["message"], &params["requestedSchema"]).await
@@ -602,29 +619,9 @@ impl Session {
     }
 }
 
-/// Whether an MCP elicitation is Codex's own approval of a tool call: marked so, with nothing to fill in.
-fn is_tool_approval(params: &Value) -> bool {
-    params["_meta"]["codex_approval_kind"] == "mcp_tool_call"
-        && params["requestedSchema"]["properties"].as_object().is_none_or(Map::is_empty)
-}
-
-/// Whether Codex's MCP tool approval offers to remember the answer for the session (its `persist`).
-fn offers_session(meta: &Value) -> bool {
-    let persist = &meta["persist"];
-    persist == "session" || persist.as_array().is_some_and(|p| p.iter().any(|m| m == "session"))
-}
-
-/// Codex's reply to its MCP tool approval for the option picked: "for this session" only where its `persist` offers
-/// it (else once); a refusal declines, a cancelled card cancels.
-fn tool_approval_reply(picked: Option<&str>, meta: &Value) -> Value {
-    match picked {
-        Some("allow-always") if offers_session(meta) => {
-            json!({"action": "accept", "content": null, "_meta": {"persist": "session"}})
-        }
-        Some("allow-once" | "allow-always") => json!({"action": "accept", "content": null, "_meta": null}),
-        Some(_) => json!({"action": "decline", "content": null, "_meta": null}),
-        None => json!({"action": "cancel", "content": null, "_meta": null}),
-    }
+/// A permission request's `toolCall` for the call `id`, waiting on the answer.
+fn pending_call(id: &Value, kind: &str, title: &str, raw: &Value) -> Value {
+    json!({"toolCallId": id, "title": title, "kind": kind, "status": "pending", "rawInput": raw})
 }
 
 /// Codex's decision for the option picked: a refusal goes on with the turn, a cancelled card ends it.
@@ -642,9 +639,7 @@ fn decision(picked: Option<&str>) -> &'static str {
 /// gives it, and the client switches it to the mode it wants (`session/set_mode`).
 fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
     let mut config = codex_config();
-    for (name, server) in input::mcp_servers(&params["mcpServers"]) {
-        config.insert(format!("mcp_servers.{name}"), server);
-    }
+    add_servers(&mut config, &params["mcpServers"]);
     let mut out = json!({"cwd": params["cwd"], "config": config});
     // Inside the app's sandbox Codex runs none of its own (Seatbelt can't nest).
     if crate::footprint::outer_sandbox() && !config.contains_key("sandbox_mode") {
@@ -662,6 +657,16 @@ fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
         }
     }
     out
+}
+
+/// Adds Codync's MCP `servers` to the `config` overrides: in the `mcp_servers` table of a client that sent one, which
+/// would replace them otherwise (Codex applies the overrides in no set order).
+fn add_servers(config: &mut Map<String, Value>, servers: &Value) {
+    let servers = input::mcp_servers(servers);
+    match config.get_mut("mcp_servers").and_then(Value::as_object_mut) {
+        Some(table) => table.extend(servers),
+        None => config.extend(servers.into_iter().map(|(name, server)| (format!("mcp_servers.{name}"), server))),
+    }
 }
 
 /// The config the client gave this adapter in `CODEX_CONFIG` (a JSON object), as `config` overrides.
@@ -748,24 +753,14 @@ mod tests {
     }
 
     #[test]
-    fn codexs_mcp_tool_approval_is_a_permission_card_and_only_its_offered_session_grant_is_kept() {
-        let approval = json!({"mode": "form", "serverName": "chat", "message": "Allow save_plan?",
-            "requestedSchema": {"type": "object", "properties": {}},
-            "_meta": {"codex_approval_kind": "mcp_tool_call", "tool_name": "save_plan", "persist": ["session", "always"]}});
-        assert!(is_tool_approval(&approval));
-        let mut form = approval.clone();
-        form["requestedSchema"]["properties"] = json!({"name": {"type": "string"}});
-        assert!(!is_tool_approval(&form), "a form with a field is the server's own question");
-        assert!(!is_tool_approval(&json!({"mode": "form", "requestedSchema": {"properties": {}}})));
-
-        let meta = &approval["_meta"];
-        assert_eq!(tool_approval_reply(Some("allow-once"), meta)["action"], "accept");
-        assert_eq!(tool_approval_reply(Some("allow-always"), meta)["_meta"], json!({"persist": "session"}));
-        assert_eq!(tool_approval_reply(Some("allow-always"), &json!({}))["_meta"], Value::Null, "not offered: once");
-        assert!(offers_session(meta) && offers_session(&json!({"persist": "session"})));
-        assert!(!offers_session(&json!({"persist": "always"})), "no card option it would quietly drop");
-        assert_eq!(tool_approval_reply(Some("reject"), meta)["action"], "decline");
-        assert_eq!(tool_approval_reply(None, meta)["action"], "cancel");
+    fn codyncs_servers_join_a_table_the_client_sent() {
+        let servers = json!([{"name": "chat", "command": "/bin/codync", "args": [], "env": []}]);
+        let mut config = Map::new();
+        config.insert("mcp_servers".into(), json!({"tracker": {"enabled": false}}));
+        add_servers(&mut config, &servers);
+        assert_eq!(config.len(), 1, "no key beside the table to be replaced by it: {config:?}");
+        assert_eq!(config["mcp_servers"]["tracker"], json!({"enabled": false}));
+        assert_eq!(config["mcp_servers"]["chat"]["command"], "/bin/codync");
     }
 
     #[test]

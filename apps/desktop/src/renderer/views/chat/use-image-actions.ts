@@ -67,7 +67,7 @@ export function imageCopyItems(store: BotStore, source: ImageSource, from: Image
 export function messageCopyItems(store: BotStore, entry: Entry, selection = ''): MenuItem[] {
   const picture = selection ? undefined : copiedPicture(entry)
   if (picture) return imageCopyItems(store, picture, 'menu')
-  return [textCopyItem(entry.data.text, selection)]
+  return selection || entry.data.text ? [textCopyItem(entry.data.text, selection)] : []
 }
 
 /** A message's plain Copy: the `selection` its menu opened on, else its whole `text` (which a picture copy still in progress can't land over). */
@@ -84,7 +84,7 @@ export function textCopyItem(text: string | undefined, selection = ''): MenuItem
   }
 }
 
-/** A message's own menu minus its Copy (Reply, what it did, …) and its reactions: a picture in it shows these with its own copy items. */
+/** A message's own menu minus its Copy (Reply, Delete) and its reactions: a picture in it shows these with its own copy items. */
 export interface MessageMenu {
   items: () => MenuItem[]
   reactions?: ReactionPick

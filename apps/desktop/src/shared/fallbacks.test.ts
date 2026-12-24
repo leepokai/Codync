@@ -76,6 +76,9 @@ test('the banner names the fallback, and when the own agent is back if it says',
   const called = (login: { backend: string; loginProfile?: string | null }, own: boolean) =>
     `${name(login.backend)}${login.loginProfile ? ' (Work)' : own ? ' (Default login profile)' : ''}`
   assert.equal(stepBanner(normalizeBot({ id: 'b', backend: 'claude' }), called, now), null)
+  const switched = normalizeBot({ id: 'b', backend: 'claude', mode: 'bypassPermissions', runningMode: 'workspace', agentStep: step })
+  assert.equal(switched.runningMode, 'workspace')
+  assert.equal(switched.mode, 'bypassPermissions')
   const resting = normalizeBot({ id: 'b', backend: 'claude', agentStep: step, resting: [{ agent: 'claude', until: at3, reason: 'usageLimit' }] })
   assert.equal(stepBanner(resting, called, now), `Using Codex: Claude Code reached its usage limit, resets ${time(at3)}`)
   const failing = normalizeBot({ id: 'b', backend: 'claude', agentStep: step, resting: [{ agent: 'claude', until: now - 1, reason: 'usageLimit' }] })

@@ -13,7 +13,6 @@ import { AppLogo, ErrorText, Field, filled } from './pieces'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
 
-
 /**
  * Connects one app: Composio's sign-in page (opened here, finished anywhere),
  * or a form for apps that use a key.
@@ -47,7 +46,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
         if (cancelled) return
         setPlan(plan)
         if (plan.status !== 'redirect' || !plan.connection) return
-        if (plan.url && URL.canParse(plan.url)) window.codync.app.openExternal(plan.url)
+        if (plan.url && URL.canParse(plan.url)) void window.codync.app.openExternal(plan.url)
         // Polls until the sign-in finishes (or the sheet goes away).
         for (let i = 0; i < 300; i++) {
           await sleep(2000)

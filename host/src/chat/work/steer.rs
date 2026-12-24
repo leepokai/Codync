@@ -57,6 +57,7 @@ fn waiting<'a>(tasks: &'a mut [Task], id: &str) -> Result<&'a mut Task> {
 /// Closes the work of the threads that gave their task up, then looks over the box.
 fn settle(hub: &Arc<Hub>, bot: &str, released: Option<String>) {
     if let Some(thread) = released {
+        super::thread::answers_left(hub, &thread);
         // Its turn's end clears it away; with no turn running, the dispatcher does at once.
         let _ = hub.stop_bot(&thread);
     }
@@ -380,7 +381,7 @@ pub fn stop_by(hub: &Arc<Hub>, bot: &str, id: Option<&str>, by: Stopper) -> Resu
 }
 
 /// Takes a waiting task, or one that ended, out of the box. A waiting routine run is cancelled, and the bot whose
-/// request waited hears it was.
+/// request waited hears it was; so does the app that wrote into a thread set aside since (a host restart, a new brief).
 pub fn drop_task(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
     super::archive::bring_back(hub, bot, id)?;
     let dropped = tasks::change(hub, bot, |tasks| {
@@ -392,6 +393,7 @@ pub fn drop_task(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
         Ok(task)
     })?;
     if dropped.status == Status::Waiting {
+        super::exchange::app_answered(hub, &dropped, &dropped.asked);
         sources::deliver(hub, bot, &dropped);
         // The group it came from last heard that it started, and no report will tell it more.
         if let Some(group) = dropped.chat.group() {

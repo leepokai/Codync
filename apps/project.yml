@@ -86,6 +86,17 @@ schemes:
       config: DevDebug
     archive:
       config: DevRelease
+  Screenshots:
+    build:
+      targets:
+        iOS: [test]
+        Screenshots: [test]
+    test:
+      config: DevDebug
+      # The app takes the pictures itself: no film of the screen beside them.
+      captureScreenshotsAutomatically: false
+      targets:
+        - Screenshots
   Screen:
     build:
       targets:
@@ -186,9 +197,9 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save pictures your bots share to your photo library.
         INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing code shown on your computer, and take photos to send to your bots.
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: Talk to your bots in a voice call.
-        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Your words are transcribed on this iPhone and sent to your bot as a message.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictate messages and talk to your bots in voice calls.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Codync connects to the computer running your bots on your local network.
         # Portrait everywhere except the screen viewer (AppDelegate + OrientationLock).
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
@@ -256,3 +267,17 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: $(CODYNC_APP_NAME)
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
+  # Draws the iPhone app's main screens from a made-up story and takes their pictures (docs/guides/ui-screenshots.md):
+  # a UI test, run by tools/ui-screenshots/ios.mjs.
+  Screenshots:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - ios-screenshots
+    dependencies:
+      - target: iOS
+    settings:
+      base:
+        PRODUCT_NAME: Screenshots
+        PRODUCT_BUNDLE_IDENTIFIER: $(CODYNC_IOS_BUNDLE_ID).Screenshots
+        GENERATE_INFOPLIST_FILE: YES

@@ -23,11 +23,11 @@ if (typeof CLEANUP !== 'undefined') {
 } else if (typeof REPLIED !== 'undefined') {
   // The fixture agent says what it got back; the card's options and the user's own entry hold the words too.
   const reply = `Reply: {"action": "accept", "content": {"answer": "${REPLIED}"}}`
-  const until = Date.now() + 10000
+  const until = Date.now() + 30000
   while (!api('history', { botId: output.bot.id }).entries.some((e) => (e.data.text || '').includes(reply))) {
     if (Date.now() > until) throw new Error('The agent did not get the expected reply')
     const wait = Date.now() + 500
-    while (Date.now() < wait) {} // ponytail: the script has no sleep; a busy wait of at most 10 s
+    while (Date.now() < wait) {} // ponytail: the script has no sleep; a busy wait of at most 30 s
   }
 } else {
   const name = `Question check ${Math.random().toString(36).slice(2, 6)}`

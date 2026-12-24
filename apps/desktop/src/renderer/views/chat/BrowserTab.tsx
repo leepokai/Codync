@@ -1,7 +1,8 @@
+import { Action, EntryForm, TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import { devServerAddress } from '@shared/dev-servers'
 import type { Bot } from '@shared/models'
-import { previewAddress } from '@shared/panel-layout'
+import { linkPreview, newMultiTab, previewAddress } from '@shared/panel-layout'
 import { IconButton } from '../../components/Controls'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -11,6 +12,16 @@ import './browser-tab.css'
 
 /** The address each bot's browser tab shows, kept while the app runs: a tab left and shown again is where it was. */
 const shown = new Map<string, string>()
+
+/** A new Browser tab of `botId`'s panel showing `link` (a reply's link, from its menu), or null when `linkPreview` refuses it. */
+export function browserTabFor(botId: string, link: string): string | null {
+  const address = linkPreview(link, location.origin)
+  if (!address) return null
+  const tab = newMultiTab('browser')
+  shown.set(`${botId}/${tab}`, address)
+  analytics.track({ event: 'preview_opened', from: 'link' })
+  return tab
+}
 
 /**
  * A web page beside the chat: what one of the bot's dev servers serves, or any address typed. Only http and https
@@ -45,9 +56,9 @@ export function BrowserTab({ bot, tab }: { bot: Bot; tab: string }) {
   return (
     <div className="browser-tab">
       <div className="browser-bar">
-        <form className="browser-form" onSubmit={(e) => { e.preventDefault(); open(typed, 'address') }}>
-          <input className="browser-address selectable" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={tr('Web address')} aria-label={tr('Web address')} aria-invalid={refused} spellCheck={false} autoCapitalize="off" />
-        </form>
+        <EntryForm className="browser-form" onSubmit={(e) => { e.preventDefault(); open(typed, 'address') }}>
+          <TextInput className="browser-address selectable" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={tr('Web address')} aria-label={tr('Web address')} aria-invalid={refused} spellCheck={false} autoCapitalize="off" />
+        </EntryForm>
         <IconButton title="Refresh" icon="arrow.clockwise" size={26} disabled={!address} onClick={() => setTurn((t) => t + 1)} />
         <IconButton title="Open in browser" icon="safari" size={26} disabled={!address} onClick={() => window.codync.app.openExternal(address)} />
       </div>
@@ -61,10 +72,10 @@ export function BrowserTab({ bot, tab }: { bot: Bot; tab: string }) {
             <div className="browser-servers">
               <Text as="div" size="caption" weight="semibold" tone="secondary">{tr('Dev servers')}</Text>
               {servers.map((server) => (
-                <button key={server.id} className="panel-choice press" onClick={() => open(server.at, 'dev_server')}>
+                <Action key={server.id} className="panel-choice press" onClick={() => open(server.at, 'dev_server')}>
                   <Text size="body" tone="text" grow truncate>{server.name}</Text>
                   <Text size="caption" tone="secondary" tabular>{server.at.replace(/^https?:\/\//, '')}</Text>
-                </button>
+                </Action>
               ))}
             </div>
           ) : null}

@@ -29,6 +29,9 @@ public enum Palette {
     public static let background = Color(light: 0xFFFFFF, dark: 0x0A0A0A)
     public static let surface = Color(light: 0xF4F4F4, dark: 0x141414)
     public static let bubbleAgent = Color(light: 0xF0F0F0, dark: 0x1C1C1C)
+    /// The app's own ground in the glass over a page that needn't follow its theme (an artifact's): in the dark a step
+    /// above `background`, so the glass floats on a dark page too.
+    public static let glass = Color(light: 0xFFFFFF, dark: 0x1C1C1C)
     public static let bubbleUser = Color(light: 0xE2E2E2, dark: 0x363636)
     public static let border = Color(light: 0xE6E6E6, dark: 0x262626)
     public static let text = Color(light: 0x141414, dark: 0xF2F2F2)
@@ -37,6 +40,8 @@ public enum Palette {
     /// The `field` fill step (docs/design/visual-language.md): a tint of the ink for wells, badges and tracks, so it
     /// shows on a card and on the page alike.
     public static let field = text.opacity(0.06)
+    /// The `field-strong` step: pressed, a chosen control, a field on a field.
+    public static let fieldStrong = text.opacity(0.12)
     /// Ink used for fills (primary buttons, the send button, the unread dot).
     public static let accentFill = Color(light: 0x000000, dark: 0xFFFFFF)
     /// Ink readable as text and tint on the background.
@@ -44,12 +49,20 @@ public enum Palette {
     public static let onAccent = Color(light: 0xFFFFFF, dark: 0x000000)
     public static let accentDim = Color(light: 0xD9D9D9, dark: 0x333333)
     public static let danger = Color(light: 0xC23A2B, dark: 0xF0A7A7)
+    /// The ground of a destructive button and of what ends something at once (a call, a turn): a red that keeps its
+    /// white words readable in both themes.
+    public static let dangerFill = Color(hex: 0xC23A2B)
+    public static let onDanger = Color(hex: 0xFFFFFF)
+    /// Behind an error in the conversation.
+    public static let dangerTint = danger.opacity(0.12)
     public static let warning = Color(hex: 0xF0A030)
     /// The failed dot (`NotificationDot.failed`): a soft coral red that sits with the amber, not `danger`.
     public static let dotFailed = Color(light: 0xC4503E, dark: 0xE07A66)
     public static let onWarning = Color(hex: 0x000000)
     /// A bot that needs you, in widgets and Live Activities: readable amber in both modes.
     public static let attention = Color(light: 0x936000, dark: 0xECAF52)
+    /// Behind the message a search opened.
+    public static let findMatch = attention.opacity(0.18)
     public static let codeBackground = Color(light: 0xF4F4F4, dark: 0x111111)
     public static let added = Color(light: 0x2E7D32, dark: 0x8FD18B)
     public static let removed = Color(light: 0xC62828, dark: 0xF0A7A7)
@@ -57,6 +70,15 @@ public enum Palette {
     public static let pullOpen = Color(light: 0x1F883D, dark: 0x3FB950)
     public static let pullMerged = Color(light: 0x8250DF, dark: 0xA371F7)
     public static let pullClosed = Color(light: 0xCF222E, dark: 0xF85149)
+    /// What must not follow the theme: paper, a knob, a screen and what lies on a picture; in a mask, what shows.
+    public static let white = Color(hex: 0xFFFFFF)
+    public static let black = Color(hex: 0x000000)
+    /// The dark disc or tag on a picture, whose words are white.
+    public static let shade = black.opacity(0.6)
+    /// The dim behind a dialog.
+    public static let scrim = black.opacity(0.35)
+    /// Under what floats over the page: a dialog, a call's bar, a row being moved.
+    public static let shadow = black.opacity(0.15)
 }
 
 public enum AvatarPalette {

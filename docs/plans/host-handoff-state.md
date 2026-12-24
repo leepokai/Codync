@@ -1,9 +1,8 @@
 # Host handoff state: the database as the source of truth
 
-**Status: approved** (2026-12-12; the owner approved the design and every recommendation, see
-[decisions](#decisions)). Phases 0 through 3 are **Built**. Phase 4 is not built yet. The owner asked for the host's in-memory working state to be recorded through one
-database mechanism, so that whatever a new host needs from the old one goes through a single consistent design and
-fewer things are forgotten ("盡量把在 RAM 裡面的工作狀態都 DUMP 出來透過統一 DB 架構紀錄，未來 host 有新的需要交接的資料也可以透過一致化的架構減少錯誤").
+**Status: approved** (2026-12-12; see
+[decisions](#decisions)). Phases 0 through 3 are **Built**. Phase 4 is not built yet. The host persists in-memory work through a single database mechanism so a replacement host can recover it
+consistently, including new kinds of state.
 
 Sources of truth this plan builds on (read them first; this page only says what changes):
 [agents that outlive a host restart](../architecture/agent-shim.md), [architecture](../architecture/overview.md),
@@ -206,8 +205,9 @@ actions(id TEXT PRIMARY KEY, bot TEXT, call TEXT UNIQUE, kind TEXT, version INTE
   compare-and-set, then the waiters are woken. It works after a restart, when no actor holds the card.
 - **The bridge waits across a restart.** The `codync-host mcp` bridge sends `callId` with every tool call. When the
   answer breaks off after the request went out, it asks `awaitAction {callId}` (which waits through a host that isn't
-  listening yet, as `host_call` does) and returns the row's result. Only when no row has that key does it fall back to
-  the unanswered text (`mcp/unanswered.rs`, #1195). `awaitAction` only reads, and only the row's own bot may read it.
+  listening yet, as `host_call` does; one still starting holds it until its API is ready, `api::startup`) and returns
+  the row's result. Only when no row has that key does it fall back to the unanswered text
+  (`mcp/unanswered.rs`, #1195). `awaitAction` only reads, and only the row's own bot may read it.
 - **Executing what was approved: prepare, approve, execute(payload).** The handler's locals die with a host, so each
   kind's payload carries everything its execution needs, and the result goes into the row; the live call and a
   restored one read the same result. Execution starts on the press, not in the waiting handler.
@@ -459,7 +459,7 @@ Each phase is its own PR into `dev`, through after-code-change.
 
 ## Decisions
 
-Made by the owner on 2026-12-12 ("幫我實作都使用你的建議就好": every recommendation taken).
+All recommendations approved on 2026-12-12.
 
 1. **The shim keeps an agent when its host crashes**, from phase 3. On any disconnect, not only `Detach`, it waits up
    to 10 minutes (as `UNATTENDED` does) for a host to attach, then stops the agent. Writing state as it changes is what

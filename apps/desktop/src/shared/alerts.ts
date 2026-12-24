@@ -3,13 +3,12 @@
 
 export type AlertKind = 'done' | 'needsInput' | 'failed'
 
-/** How much this computer, or a bot on every device, sounds for (host `NotificationLevel`). */
+/** Which alerts this computer or bot receives (host `NotificationLevel`). */
 export type NotificationLevel = 'all' | 'important' | 'needed'
 /** This app's own setting: a level, or no notifications at all. */
 export type DeviceLevel = NotificationLevel | 'off'
 
-/** Whether an alert shows here. A silent one has no quiet place to go on a desktop, so it isn't shown; a host from
- * before levels names none, and everything shows. */
+/** Whether an alert shows here. Hosts without levels omit rings and show every enabled alert. */
 export const alertShows = (level: DeviceLevel, rings?: readonly NotificationLevel[]): boolean =>
   level !== 'off' && (rings === undefined || rings.includes(level))
 

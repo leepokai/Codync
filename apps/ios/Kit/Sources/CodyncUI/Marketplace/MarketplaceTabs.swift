@@ -3,23 +3,23 @@ import SwiftUI
 
 extension MarketplaceView {
     var extensionRail: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             ForEach(ExtensionSection.allCases) { item in
                 let on = section == item
                 Button {
                     withAnimation(Motion.morph) { section = item }
                 } label: {
-                    HStack(spacing: 10) {
+                    HStack(spacing: Space.s10) {
                         Image(systemName: item.icon)
                         Text(L10n.tr(item.title))
                     }
                     .font(.subheadline.weight(on ? .semibold : .regular))
                     .foregroundStyle(on ? Palette.text : Palette.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(on ? Palette.bubbleAgent : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, Space.s12)
+                    .padding(.vertical, Space.s8)
+                    .background(on ? Palette.bubbleAgent : Color.clear, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                 }
                 .buttonStyle(PressScale())
                 .accessibilityAddTraits(on ? .isSelected : [])
@@ -31,7 +31,7 @@ extension MarketplaceView {
     }
 
     @ViewBuilder var tabBody: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s12) {
             switch section {
             case .agents: agentsTab
             case .logins: loginsTab
@@ -52,9 +52,9 @@ extension MarketplaceView {
             NodeNotice { addingNode = true }
         }
         if disabledCount > 0 {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s12) {
                 Text(L10n.tr("Show disabled and not installed agents")).foregroundStyle(Palette.text)
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 Toggle(L10n.tr("Show disabled and not installed agents"), isOn: $showDisabled)
                     .labelsHidden()
                     .toggleStyle(.codync)
@@ -68,11 +68,11 @@ extension MarketplaceView {
             let pinnedAgents = pinnedIds.compactMap { id in agents.first { $0.id == id } }
             if !pinnedAgents.isEmpty {
                 Text(L10n.tr("Pinned")).font(.headline).foregroundStyle(Palette.text)
-                LazyVGrid(columns: agentColumns, spacing: 10) {
+                LazyVGrid(columns: agentColumns, spacing: Space.s10) {
                     ForEach(pinnedAgents) { b in agentCard(b) }
                 }
             }
-            LazyVGrid(columns: agentColumns, spacing: 10) {
+            LazyVGrid(columns: agentColumns, spacing: Space.s10) {
                 ForEach(agents.filter { !pinnedIds.contains($0.id) }) { b in agentCard(b) }
             }
         }
@@ -159,8 +159,8 @@ extension MarketplaceView {
     /// Two tiles across on a phone. One flexible column stretches each icon into a full-width card.
     private var agentColumns: [GridItem] {
         sizeClass == .compact
-            ? [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-            : [GridItem(.adaptive(minimum: 160), spacing: 10)]
+            ? [GridItem(.flexible(), spacing: Space.s10), GridItem(.flexible(), spacing: Space.s10)]
+            : [GridItem(.adaptive(minimum: 160), spacing: Space.s10)]
     }
 }
 

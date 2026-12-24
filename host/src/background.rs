@@ -18,6 +18,16 @@ pub fn start(hub: &Arc<Hub>, bind: std::net::IpAddr) -> JoinSet<()> {
         let hub = hub.clone();
         move |installed| crate::analytics::agent_build_installed(&hub, &installed)
     });
+    if !hub.built_in_schedules() {
+        tracing::info!(
+            "a test's host: no check-in, dreaming or idle compaction on its own clock (CODYNC_BUILT_IN_SCHEDULES=on runs them)"
+        );
+    }
+    if !crate::test_host::users_mcp_servers() {
+        tracing::info!(
+            "a test's host: agents get Codync's MCP servers alone (CODYNC_USER_MCP_SERVERS=on adds the user's own)"
+        );
+    }
     tokio::spawn({
         let hub = hub.clone();
         async move {

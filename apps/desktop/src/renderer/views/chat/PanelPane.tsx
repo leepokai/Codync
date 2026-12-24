@@ -1,10 +1,15 @@
+import { usePanelTabs } from './use-panel-tabs'
+import { Tab, TabStrip } from '../../components/Choices'
+import { Action } from '../../components/Primitives'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { fill } from '@shared/fill'
 import type { Bot } from '@shared/models'
 import { multiTabs, multiView, type PanelPane as Pane } from '@shared/panel-layout'
 import { IconButton } from '../../components/Controls'
+import { PartyMark } from './PartyMark'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { BrowserTab } from './BrowserTab'
 import { TerminalTab } from './TerminalTab'
 import { useTr } from '../../lib/use-language'
@@ -15,6 +20,9 @@ export interface PaneView {
   id: string
   label: string
   icon: string
+  /** The bot of the thread the tab shows, whose avatar marks it in the symbol's place, and what runs the thread. */
+  bot?: Bot
+  agent?: string
   key?: string
   verbatim?: boolean
 }
@@ -38,13 +46,14 @@ export function MultiTab({ bot, thread, tab }: { bot: Bot; thread?: string | nul
 
 /**
  * One pane of the panel beside a conversation: its views as tabs, each with its own close button, sharing the row's
- * width as a browser's do (a narrow tab shows its close button only while hovered or shown; more than fit at their
- * narrowest scroll sideways), then `+`, which shows the chooser in place of a view: every view of the bot, opened by a click or
+ * width until they reach their minimum and scroll sideways. The trailing `+` shows the chooser in place of a view,
+ * with every view of the bot opened by a click or
  * by its key while the pane has the focus. `flush`: the view shown fills the pane itself (a web page). `first`: the
  * pane the sheet gives the focus to, so the keys scroll it. `actions`: the panel's own buttons, at the end of the row.
  */
-export function PanelPane({ pane, views, show, close, choose, flush, first, actions, children }: {
+export function PanelPane({ pane, reorder, views, show, close, choose, flush, first, actions, children }: {
   pane: Pane
+  reorder: (pane: Pane) => void
   views: readonly PaneView[]
   show: (view: string) => void
   close: (view: string) => void
@@ -55,6 +64,7 @@ export function PanelPane({ pane, views, show, close, choose, flush, first, acti
   children: ReactNode
 }) {
   const tr = useTr()
+  const { bar, tabs, drag } = usePanelTabs(pane, reorder)
   const choosing = pane.shown === null
   const choices = views.filter((v) => v.key)
   const name = (v: PaneView) => (v.verbatim ? v.label : tr(v.label))
@@ -67,41 +77,44 @@ export function PanelPane({ pane, views, show, close, choose, flush, first, acti
   }
   return (
     <section className="panel-pane" onKeyDown={onKey}>
-      <div className="panel-tabs">
+      <div ref={bar} className="panel-tabs">
         {/* Its tabs share its width (`--tabs` caps it at each one's widest), down to each one's narrowest, then scroll. */}
-        <div className="panel-tabs-row" role="tablist" aria-label={tr('Conversation details')} style={{ '--tabs': pane.tabs.length } as CSSProperties}>
-          {pane.tabs.flatMap((id) => views.find((v) => v.id === id) ?? []).map((v) => (
-            <span key={v.id} className={v.id === pane.shown ? 'panel-tab on' : 'panel-tab'}>
-              <button role="tab" aria-selected={v.id === pane.shown} className="panel-tab-pick" title={v.verbatim ? v.label : undefined} onClick={() => show(v.id)}>
-                {v.verbatim ? <Icon name={v.icon} size={11} color="var(--secondary)" className="panel-tab-icon" /> : null}
+        <TabStrip
+          value={pane.shown}
+          onChange={show}
+          trailing={<IconButton title="Open a view" icon="plus" size={26} onClick={choose} />}
+          className="panel-tabs-row" label={tr('Conversation details')} style={{ '--tabs': pane.tabs.length } as CSSProperties}>
+          {tabs.flatMap((id) => views.find((v) => v.id === id) ?? []).map((v) => (
+            <span key={v.id} {...drag(v.id)} className={v.id === pane.shown ? 'panel-tab on' : 'panel-tab'}>
+              <Tab value={v.id} className="panel-tab-pick" title={v.verbatim ? v.label : undefined}>
+                {v.bot ? <PartyMark bot={v.bot} agent={v.agent} size={16} className="panel-tab-icon" /> : v.verbatim ? <Icon name={v.icon} size={11} color="var(--secondary)" className="panel-tab-icon" /> : null}
                 <span className="panel-tab-name">{name(v)}</span>
-              </button>
-              <button className="panel-tab-close" title={fill(tr('Close {name}'), { name: name(v) })} aria-label={fill(tr('Close {name}'), { name: name(v) })} onClick={() => close(v.id)}>
+              </Tab>
+              <Action className="panel-tab-close" title={fill(tr('Close {name}'), { name: name(v) })} aria-label={fill(tr('Close {name}'), { name: name(v) })} onClick={() => close(v.id)}>
                 <Icon name="xmark" size={8} weight="bold" />
-              </button>
+              </Action>
             </span>
           ))}
-        </div>
-        <IconButton title="Open a view" icon="plus" size={26} onClick={choose} />
+        </TabStrip>
         <span className="panel-tabs-space" />
         {actions}
       </div>
       {/* The column is the sheet's scroller, so it takes the focus when the sheet opens: the card around it never
           scrolls, and a first PageDown aimed at the card would move nothing. */}
-      <div className={flush && !choosing ? 'details-scroll scroll-edges flush' : 'details-scroll scroll-edges'} tabIndex={-1} data-autofocus={first ? true : undefined}>
+      <ScrollPage className={flush && !choosing ? 'details-scroll flush' : 'details-scroll'} tabIndex={-1} data-autofocus={first ? true : undefined}>
         {choosing ? (
           <div className="panel-chooser fade-in">
             <Text as="div" size="body" weight="semibold" tone="text" className="panel-chooser-title">{tr('Open a view')}</Text>
             {choices.map((v) => (
-              <button key={v.id} className="panel-choice press" onClick={() => show(v.id)}>
+              <Action key={v.id} className="panel-choice press" onClick={() => show(v.id)}>
                 <span className="panel-choice-icon"><Icon name={v.icon} size={15} color="var(--secondary)" /></span>
                 <Text size="body" tone="text" grow>{tr(v.label)}</Text>
                 <kbd className="panel-key">{v.key?.toUpperCase()}</kbd>
-              </button>
+              </Action>
             ))}
           </div>
         ) : children}
-      </div>
+      </ScrollPage>
     </section>
   )
 }

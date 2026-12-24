@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import type { Entry } from '@shared/models'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -17,7 +18,7 @@ export function RoutineNotice({ entry, count, open }: { entry: Entry; count: num
   const retrying = store.answering.has(entry.id)
   return (
     <HStack gap={4} justify="center">
-      <button
+      <Action
         className="chat-routine-notice"
         onClick={() => {
           analytics.track({ event: 'routine_notice_opened', count })
@@ -27,7 +28,7 @@ export function RoutineNotice({ entry, count, open }: { entry: Entry; count: num
         <Icon name="clock.arrow.circlepath" size={10} />
         {tr(entry.data.text ?? 'Routine')}
         {count > 1 && <Text tone="tertiary" tabular>({count})</Text>}
-      </button>
+      </Action>
       {entry.data.retry && (retrying ? <Spinner size={10} /> : <IconButton title={tr('Try again')} icon="arrow.clockwise" size={20} onClick={() => store.retryRoutineRun(entry)} />)}
     </HStack>
   )

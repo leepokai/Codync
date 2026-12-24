@@ -3,40 +3,44 @@
 use super::fast_mode::Listing;
 use super::own_tool::Spelling;
 use super::tool_entry::{
-    HubNames, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
+    HubNames, STEP_TEXT, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
 };
-use super::{Actor, Adapter, Reacted, Seg, SegKind};
+use super::turn::tool_open;
+use super::{Actor, Adapter, Reacted, Seg, SegKind, approval_request};
 use crate::agent::elicitation::Declined;
+use crate::agent::project_settings;
 use crate::analytics::{Citations, CitedVia};
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
-use codync_agent::events::{Event, ToolCall, Update};
+use codync_agent::events::{CompactionState, Event, ToolCall, Update};
 use codync_agent::native::codex::citations;
 use codync_agent::pi::ToolsMissing;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-/// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd`: pending,
-/// with the agent's own options (`chat::side` posts a side agent's this way too).
-pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str) -> Value {
+/// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd` and held to
+/// `held`: pending, with the agent's own options. [`approval_request::complete`] adds the rest of the request.
+pub(super) fn permission_card(permission: &Permission, title: &str, cwd: &str, held: codync_network::Access) -> Value {
     let tool = &permission.tool;
-    let mut detail = json!({"output": "", "diffs": []});
-    merge_tool_content(&mut detail, tool.content.as_deref());
-    json!({
+    let mut card = json!({
         "title": title,
         // The call it asks for: once allowed, its tool entry holds what it returned.
         "toolCallId": tool.id,
         "toolKind": tool.kind.as_deref().unwrap_or("other"),
         "command": permission.command,
-        "detail": detail["output"],
-        "diffs": detail["diffs"],
+        "detail": "",
+        "diffs": [],
         "cwd": cwd,
         "options": permission.options.iter().map(|o| json!({"optionId": o.id, "name": o.name, "kind": o.kind})).collect::<Vec<_>>(),
         "status": "pending",
         "selected": Value::Null,
-    })
+    });
+    if held.is_ceiling() {
+        hold_permission_card(&mut card, held);
+    }
+    card
 }
 
 impl Actor {
@@ -53,14 +57,12 @@ impl Actor {
                 self.exit_tail = Some(tail);
                 self.background_lost();
             }
-            Some(Incoming::Update(update)) => {
-                if !self.on_session_wide(&update).await
-                    && update.session.as_deref() == self.turn_session.as_deref()
-                    && self.turn.is_some()
-                {
+            Some(Incoming::Update(update)) if self.turn.is_some() && update.session == self.turn_session => {
+                if !self.on_session_wide(&update).await {
                     self.on_update(update.event);
                 }
             }
+            Some(Incoming::Update(update)) => self.on_update_at_rest(update).await,
             Some(Incoming::Notification { .. }) => {}
             Some(Incoming::Request(request)) if self.turn.is_some() => match request.permission() {
                 Some(permission) => self.on_permission(request, permission).await,
@@ -73,8 +75,19 @@ impl Actor {
         self.hold_own_turn().await;
     }
 
+    /// An update that is no part of a running turn: what is about the agent, and what it did by itself to the context of
+    /// the chat's own session (it compacted an idle chat, or counted it again), as no turn's end records that.
+    pub(super) async fn on_update_at_rest(&mut self, update: Update) {
+        if self.on_session_wide(&update).await {
+            return;
+        }
+        if let Some(sid) = update.session.filter(|sid| self.session_id.as_ref() == Some(sid)) {
+            self.on_context(&sid, update.event);
+        }
+    }
+
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed
-    /// itself, its commands, or work it runs in the background. Returns whether it was one.
+    /// itself, its commands, work it runs in the background, or a hook that failed. Returns whether it was one.
     pub(super) async fn on_session_wide(&mut self, update: &Update) -> bool {
         let sid = update.session.as_deref();
         match (&update.event, sid) {
@@ -82,6 +95,7 @@ impl Actor {
             (Event::ModeChanged { mode }, Some(sid)) => self.note_current_mode(sid, mode.as_deref()),
             (Event::Commands(commands), _) => self.note_commands(commands),
             (Event::Task(task), sid) => self.on_task(task.clone(), sid).await,
+            (Event::HookFailed(failure), _) => project_settings::hook_failed(&self.hub, &self.cfg, failure),
             _ => return false,
         }
         true
@@ -122,6 +136,10 @@ impl Actor {
 
     pub(super) fn on_update(&mut self, event: Event) {
         self.heard = Instant::now();
+        // A reply means Codex has saved the prompt. Don't wait for a long-running tool or the end of the turn.
+        if matches!(event, Event::Text { .. } | Event::Thought { .. } | Event::ToolStarted(_)) {
+            self.file_codex_session();
+        }
         let turn = self.turn.unwrap_or(0);
         match event {
             Event::Text { text, notice } => {
@@ -176,8 +194,9 @@ impl Actor {
                     "diffs": [],
                     "locations": call.locations.unwrap_or_default(),
                 });
-                merge_tool_content(&mut data, call.content.as_deref());
+                merge_tool_content(&mut data, call.content.as_deref(), STEP_TEXT);
                 merge_subagent(&mut data, call.parent, call.subagent);
+                self.mark_made_by(&mut data, call.made_by);
                 self.label_tool(&mut data, call.input.as_ref(), true);
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
@@ -195,23 +214,9 @@ impl Actor {
                 self.set_activity(&working);
             }
             Event::ToolUpdated(call) => self.change_tool(*call),
-            Event::Compaction(compaction) => {
-                if let Some(conn) = self.conn.as_mut() {
-                    conn.reports_compaction = true;
-                }
-                // Claude's adapter carries the summary on one of its completed updates.
-                if compaction.done {
-                    self.compacted(&compaction.id, compaction.summary);
-                }
-            }
-            Event::Usage(usage) => {
-                if let Some(info) = &usage.claude_rate_limit {
-                    let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
-                    crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
-                    self.note_overage(info);
-                }
-                if let Some(used) = usage.used {
-                    self.track_usage(used, usage.size.unwrap_or(0));
+            event @ (Event::Compaction(_) | Event::Usage(_) | Event::ModelCall(_)) => {
+                if let Some(sid) = self.turn_session.clone() {
+                    self.on_context(&sid, event);
                 }
             }
             Event::Plan { entries } => {
@@ -231,11 +236,50 @@ impl Actor {
         }
     }
 
+    /// What the agent reports of the context of its session `sid`: that it compacts it, how full it is, or what of it a
+    /// model call found in the cache.
+    fn on_context(&mut self, sid: &str, event: Event) {
+        match event {
+            Event::Compaction(compaction) => {
+                let at_rest = self.turn_in(sid).is_none();
+                let chats = self.session_id.as_deref() == Some(sid);
+                if let Some(conn) = self.conn.as_mut() {
+                    conn.reports_compaction = true;
+                    match compaction.state {
+                        CompactionState::Running if at_rest => conn.own_compaction = Some(Instant::now()),
+                        // Not a workflow step's, in a session of its own: the chat's may still run then.
+                        CompactionState::Done | CompactionState::Failed if chats => conn.own_compaction = None,
+                        _ => {}
+                    }
+                }
+                if let Some(asked) = self.asked_in(sid) {
+                    asked.told = Some(compaction.state);
+                }
+                // Claude's adapter carries the summary on one of its completed updates.
+                if compaction.state == CompactionState::Done {
+                    self.compacted(sid, &compaction.id, compaction.summary);
+                }
+            }
+            Event::Usage(usage) => {
+                if let Some(info) = &usage.claude_rate_limit {
+                    let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
+                    crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
+                    self.note_account(info);
+                }
+                if let Some(used) = usage.used {
+                    self.track_usage(sid, used, usage.size.unwrap_or(0));
+                }
+            }
+            Event::ModelCall(call) => self.note_call(sid, call),
+            _ => {}
+        }
+    }
+
     /// Whether the turn has a call `id` on screen that hasn't ended: a `tool_call` of that id is the same call sent
     /// again (`WorkBuddy` sends one as its arguments start to stream and one once they are whole), not another.
     fn tool_running(&self, id: &str) -> bool {
         let entry = self.tools.get(id).and_then(|entry| self.hub.store.entry(entry));
-        entry.is_some_and(|e| matches!(e.data["status"].as_str(), Some("pending" | "in_progress")))
+        entry.is_some_and(|e| tool_open(&e.data))
     }
 
     /// Writes what an update changed about a tool call on the call's entry.
@@ -244,6 +288,9 @@ impl Actor {
         self.last_chunk_unrecognized_limit = false;
         if let Some(conn) = self.conn.as_mut() {
             conn.sources.extend(call.sources);
+        }
+        if let Some(subagent) = &call.subagent {
+            self.hear_of_subagent(subagent);
         }
         let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
         let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
@@ -255,8 +302,9 @@ impl Actor {
         if let Some(locations) = call.locations {
             e.data["locations"] = locations;
         }
-        merge_tool_content(&mut e.data, call.content.as_deref());
+        merge_tool_content(&mut e.data, call.content.as_deref(), STEP_TEXT);
         merge_subagent(&mut e.data, call.parent, call.subagent);
+        self.mark_made_by(&mut e.data, call.made_by);
         self.label_tool(&mut e.data, call.input.as_ref(), true);
         mark_bookkeeping(&self.cfg, &mut e.data);
         crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
@@ -286,16 +334,20 @@ impl Actor {
                 self.hub.store.entry(eid)?.data["title"].as_str().map(str::to_owned)
             })
             .unwrap_or_else(|| "Use a tool".into());
-        let mut data = permission_card(&permission, &title, &self.cfg.cwd);
         let held = self.hub.ceilings.access(&self.cfg.id);
-        if held.is_ceiling() {
-            hold_permission_card(&mut data, held);
-        }
+        let mut data = permission_card(&permission, &title, &self.cfg.cwd, held);
         // A call already on screen reported its label when it started.
         let report = !self.tools.contains_key(&tool.id);
         self.label_tool(&mut data, tool.input.as_ref(), report);
+        let running = self.tools.get(&tool.id).and_then(|id| self.hub.store.entry(id)).map(|e| e.data);
+        if approval_request::complete(&mut data, tool, running.as_ref()) {
+            crate::analytics::approval_cut(&self.hub, &self.cfg.backend);
+        }
         let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
         if let Some(card) = self.show_card(&shown, data) {
+            if let Some(why) = permission.unmatched {
+                crate::analytics::approval_unmatched(&self.hub, &self.cfg.backend, why);
+            }
             // Dropped unanswered, the request tells the agent `cancelled`.
             self.perms.insert(card, request);
         }
@@ -498,7 +550,13 @@ impl Actor {
         }
         self.close_seg();
         let saved = self.add(EntryKind::Agent, turn, data);
-        self.record_sent(saved, text)?;
+        if self.cfg.in_box() && !crate::chat::work::direct(&self.hub, &self.cfg) {
+            // A local bubble cannot replace a separate report owed to the coordinator.
+            saved.ok_or_else(|| anyhow::anyhow!("couldn't save the message"))?;
+            self.last_text = None;
+        } else {
+            self.record_sent(saved, text)?;
+        }
         self.set_activity("Working…");
         Ok(())
     }
@@ -589,14 +647,31 @@ impl Actor {
                     self.last_text = Some(e.id.clone());
                     self.turn_notes.push(e.id.clone());
                 }
-                self.seg =
-                    Seg::Open { kind, entry_id: e.id, buf: text.to_owned(), flushed: Instant::now(), dirty: false };
+                self.seg = Seg::Open {
+                    kind,
+                    entry_id: e.id,
+                    buf: text.to_owned(),
+                    flushed: Instant::now(),
+                    dirty: false,
+                    parted: false,
+                };
             }
             return;
         }
-        if let Seg::Open { buf, dirty, .. } = &mut self.seg {
+        if let Seg::Open { buf, dirty, parted, .. } = &mut self.seg {
+            if std::mem::take(parted) {
+                buf.push_str("\n\n");
+            }
             buf.push_str(text);
             *dirty = true;
+        }
+    }
+
+    /// A turn the agent began by itself joined the running one, or ended while that goes on: both speak in one message,
+    /// each in a paragraph of its own.
+    pub(super) fn part_text(&mut self) {
+        if let Seg::Open { parted, .. } = &mut self.seg {
+            *parted = true;
         }
     }
 
@@ -605,6 +680,11 @@ impl Actor {
         self.unheard.clear();
         if self.agent_text.len() < AGENT_TEXT_KEPT {
             self.agent_text.push_str(text);
+        }
+        // What an agent says of a compaction no one asked it for answers no one: the compaction's line tells of it. A
+        // turn of its own that joined speaks to the chat.
+        if self.compacts_unasked() && self.agent_turn.is_none() {
+            return;
         }
         self.append(SegKind::Text, text);
         self.set_activity("Writing a reply…");
@@ -703,6 +783,48 @@ mod tests {
             card["options"].as_array().unwrap().iter().map(|o| o["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["allow_once", "reject_once"]);
         assert_eq!(card["ceiling"], "ask");
+    }
+
+    /// Codex's adapter marks an approval it couldn't put on a running call: its card is reported, with the agent and
+    /// why; one that is on its call isn't.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_approval_that_fits_no_call_is_reported_and_one_on_its_call_isnt() {
+        use crate::agent::bot::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_agent::acp::Acp;
+        use codync_network::Access;
+        use serde_json::Value;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-unmatched-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("unmatched", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.turn = Some(1);
+        let ask = |id: &str, meta: &Value| {
+            let call = json!({"toolCallId": id, "title": "echo", "_meta": meta});
+            let options = json!([{"optionId": "yes", "name": "Yes", "kind": "allow_once"}]);
+            json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission",
+                "params": {"sessionId": SID, "toolCall": call, "options": options}})
+        };
+        let alone = ask("alone", &json!({"codync": {"unmatchedApproval": "ambiguous"}}));
+        let asks = dir.join("asks.jsonl");
+        std::fs::write(&asks, format!("{}\n{alone}\n", ask("on-its-call", &Value::Null))).expect("written");
+        // An agent that asks both, then waits.
+        let agent = format!("cat '{}' -", asks.display());
+        let (_agent, mut asked) = Acp::spawn(&agent, &actor.cfg.cwd, &[]).expect("it starts");
+        for _ in 0..2 {
+            actor.on_incoming(asked.recv().await).await;
+        }
+
+        assert_eq!(actor.perms.len(), 2, "both ask the user");
+        let events = actor.hub.analytics.take_events();
+        let told: Vec<_> = events.iter().filter(|e| e["event"] == "approval_unmatched").collect();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["properties"]["agent"], actor.cfg.backend);
+        assert_eq!(told[0]["properties"]["reason"], "ambiguous");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// What an agent sends through `send_message` comes as its model wrote it: a citation links the page a search of

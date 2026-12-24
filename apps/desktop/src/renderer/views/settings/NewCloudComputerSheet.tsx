@@ -1,3 +1,4 @@
+import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useState, type ReactNode } from 'react'
 import { CardForm, CardSection, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -77,15 +78,15 @@ function ProviderRow({ provider, model, pick, openKey }: { provider: CloudProvid
   const detail = providerDetail(provider, tr)
   return (
     <HStack gap={4} className="cloud-provider-row">
-      <button className="cloud-provider-pick" disabled={model.busy !== null} onClick={pick}>
+      <Action className="cloud-provider-pick" disabled={model.busy !== null} onClick={pick}>
         <span className="cloud-provider-tile">
           <ProviderIcon provider={provider.provider} size={16} />
         </span>
-        <VStack as="span" gap={1} grow>
+        <VStack as="span" gap={2} grow>
           <Text tone="text" truncate>{provider.name}</Text>
           <Text size="caption" tone={detail.error ? 'danger' : 'secondary'} lines={2}>{detail.text}</Text>
         </VStack>
-      </button>
+      </Action>
       {model.busy === `removeKey:${provider.provider}` ? (
         <span className="cloud-provider-menu"><Spinner /></span>
       ) : isReady(provider) ? (
@@ -134,7 +135,7 @@ function NameStep({ model, provider, back, name, setName }: { model: CloudComput
       trailing={model.busy === 'create' ? <Spinner /> : <IconButton title="Create" icon="checkmark" disabled={!ready} onClick={() => void create()} />}
     >
       <CardSection title="Name" footer={<Text size="caption" tone="secondary">{placementLine({ providerName: provider.name, region: provider.region }, tr)}</Text>}>
-        <input
+        <TextInput
           autoFocus
           value={name}
           placeholder={suggested}

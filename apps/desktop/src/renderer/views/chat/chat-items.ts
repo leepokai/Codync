@@ -10,7 +10,7 @@ export type ChatItem =
   /** Approvals in a row that ended alike, as one line. */
   | { id: string; kind: 'requests'; entry: Entry; entries: Entry[] }
   /** One routine's runs in a row, as one counted line; `entry` is the latest (it has the routine's current name). */
-  | { id: string; kind: 'routineRuns'; entry: Entry; count: number }
+  | { id: string; kind: 'routineRuns'; entry: Entry; entries: Entry[] }
 
 /**
  * The routine whose run this line announces. The failure notices (`retry`; `error` style from hosts before 2.21) and
@@ -35,7 +35,8 @@ const HOUR = 3_600_000
  * Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's messages
  * arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Requests in a row in
  * one conversation fold into one capsule, so do approvals in a row that ended alike, and one routine's runs
- * in a row however far apart: the line stands where its latest run would, with that run's separator before it.
+ * in a row however far apart: the line stands where its latest run would, with that run's separator before it. A
+ * separator's id is `sep-` and the id of the row after it (`rowIndex` finds that row once the separator is gone).
  */
 export function buildChat(entries: Entry[]): ChatItem[] {
   const out: ChatItem[] = []
@@ -48,7 +49,8 @@ export function buildChat(entries: Entry[]): ChatItem[] {
     const routine = routineRun(e)
     const previous = out.at(-1)
     if (routine && (previous?.kind === 'entry' || previous?.kind === 'routineRuns') && routineRun(previous.entry) === routine) {
-      out[out.length - 1] = { id: previous.id, kind: 'routineRuns', entry: e, count: previous.kind === 'routineRuns' ? previous.count + 1 : 2 }
+      const runs = previous.kind === 'routineRuns' ? previous.entries : [previous.entry]
+      out[out.length - 1] = { id: previous.id, kind: 'routineRuns', entry: e, entries: [...runs, e] }
       const before = out.at(-2)
       if (before?.kind === 'separator') out[out.length - 2] = { ...before, date: e.createdAt }
       else if (dateBeforeLine === null || e.createdAt - dateBeforeLine > HOUR) out.splice(-1, 0, { id: `sep-${previous.id}`, kind: 'separator', date: e.createdAt })

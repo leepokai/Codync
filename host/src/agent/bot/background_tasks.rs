@@ -1,9 +1,9 @@
-//! What an agent does between the host's prompts. A bot's own chat hears only of the turns its agent begins by itself
-//! (`Background::OwnTurns`), each a turn of the chat's, whose last message is the reply. The rest is a thread's:
-//! what its agent reports running apart from its turn ([`Event::Task`], `Background::Reported`): a command
-//! or a workflow it started in the background, a monitor. Its task waits on that work between turns, the list shows
-//! in the thread, and the turn the agent begins by itself once such work ends is a turn of the thread's, whose last
-//! message is the task's report when nothing else still runs.
+//! What an agent does between the host's prompts: what it reports running apart from its turn ([`Event::Task`]: a
+//! command, a workflow or a subagent it started in the background, a monitor), and the turns it begins by itself once
+//! such work ends. In a bot's own chat such a turn is a turn of the chat's, whose last message is the reply, and the
+//! work keeps the agent running. In a thread its task waits on that work between turns, the list shows in the thread,
+//! and the turn the agent then begins is a turn of the thread's, whose last message is the task's report when nothing
+//! else still runs.
 
 use super::cmd::HostTurn;
 use super::{Actor, Done, inflight};
@@ -17,9 +17,10 @@ use codync_agent::events::{Task, TaskChange, TaskEnd, TaskKind};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
-/// How long after its background work ended a thread's agent has to begin its own turn about it before the host asks
-/// for the report (`work::settle`); `CODYNC_OWN_TURN_WAIT_SECS` sets it for the end-to-end test.
-fn own_turn_wait() -> Duration {
+/// How long after its background work ended an agent has to begin its own turn about it before the host asks a thread
+/// for its report (`work::settle`), and a chat is free for its rebase; `CODYNC_OWN_TURN_WAIT_SECS` sets it for the
+/// end-to-end test.
+pub(super) fn own_turn_wait() -> Duration {
     static SET: std::sync::LazyLock<Duration> = std::sync::LazyLock::new(|| {
         std::env::var("CODYNC_OWN_TURN_WAIT_SECS")
             .ok()
@@ -77,6 +78,18 @@ impl Actor {
         self.agent_turn.is_some() || !self.hub.runtime(&self.cfg.id).background.is_empty()
     }
 
+    /// Whether the agent is about to begin a turn by itself, about work that just ended.
+    pub(super) fn owes_own_turn(&self) -> bool {
+        self.own_turn_due.is_some_and(|due| Instant::now() < due)
+    }
+
+    /// Whether what the agent runs is answered in this very conversation, so no fresh one is offered meanwhile. In a
+    /// bot's own chat a command alone isn't: it may be a server, meant to stay.
+    pub(super) fn answers_later(&self) -> bool {
+        let serving = if self.cfg.is_thread() { 0 } else { usize::MAX };
+        self.owes_own_turn() || awaited(&self.hub.runtime(&self.cfg.id).background, serving)
+    }
+
     /// Whether the thread's task waits on what the agent still runs: a turn it began by itself, or reported work
     /// ([`waits_on_background`](Self::waits_on_background)).
     pub(super) async fn awaits_background(&self) -> bool {
@@ -121,39 +134,55 @@ impl Actor {
         // An end the adapter reports twice (with its output file the second time) is one.
         let Some(task) = ended else { return };
         self.capture(task.kind, end.as_str());
+        if end == TaskEnd::Lost
+            && let Some(in_place) = &mut self.in_place
+        {
+            in_place.lost(1);
+        }
         self.idle_from_now();
+        // The agent hears nothing of a stop, or of work it lost track of, so no turn of its own follows. Otherwise it
+        // begins one by itself about what the work said, within `own_turn_wait`.
+        let answered = matches!(end, TaskEnd::Completed | TaskEnd::Failed);
+        if !self.cfg.is_thread() {
+            // Its own chat may be free for the rebase then. A turn that runs answers what ended in it, unless it is a
+            // compaction, which that turn follows.
+            if answered && (self.turn.is_none() || self.compacting.is_some()) {
+                self.own_turn_due = Some(Instant::now() + own_turn_wait());
+            } else if self.turn.is_none() {
+                self.check_rebase(analytics::RebaseCause::BackgroundEnd).await;
+            }
+            return;
+        }
         if self.turn.is_some() || self.awaits_background().await {
             return;
         }
-        // The bot's own chat may be free for the rebase now (queued here, started on the actor's next tick).
-        if !self.cfg.is_thread() {
-            self.check_rebase(analytics::RebaseCause::BackgroundEnd).await;
-        }
-        // The agent hears nothing of a stop, or of work it lost track of, so no turn of its own follows: the thread is
-        // asked for its report now. Otherwise the agent begins a turn by itself about what the work said, whose end is
-        // the report; if it doesn't within `own_turn_wait`, the host asks (`tend_background`).
-        if matches!(end, TaskEnd::Stopped | TaskEnd::Lost) && !self.held() {
+        // The thread's report: the end of the turn the agent begins, else asked for, now where none follows or once it
+        // began none (`tend_own_turn`).
+        if !answered && !self.held() {
             work::settle(&self.hub, &self.cfg, SettleWhy::BackgroundStopped);
         } else {
             self.own_turn_due = Some(Instant::now() + own_turn_wait());
         }
     }
 
-    /// On the actor's tick, for a thread between turns: the agent never began its own turn after its background work
-    /// ended, so nothing runs any more and the thread is asked for its report (`work::settle`), once it waits on no one.
-    /// While it still seems to (a server's command read as a command it waits on, when what listens couldn't be read),
-    /// the wait starts again rather than leaving the task working with no one left to settle it.
+    /// On the actor's tick, between turns: the agent never began its own turn after its background work ended, so none
+    /// follows. The bot's own chat is free for its rebase; a thread is asked for its report (`work::settle`), once it
+    /// waits on no one. While it still seems to (a server's command read as a command it waits on, when what listens
+    /// couldn't be read), the wait starts again rather than leaving the task working with no one left to settle it.
     pub(super) async fn tend_own_turn(&mut self) {
-        if !self.cfg.is_thread() || self.turn.is_some() || self.held() {
+        if self.turn.is_some() || self.in_place.is_some() || self.own_turn_due.is_none() || self.owes_own_turn() {
             return;
         }
-        if self.own_turn_due.is_some_and(|due| Instant::now() >= due) {
-            if self.awaits_background().await {
-                self.own_turn_due = Some(Instant::now() + own_turn_wait());
-            } else {
-                self.own_turn_due = None;
-                work::settle(&self.hub, &self.cfg, SettleWhy::BackgroundEnded);
-            }
+        if !self.cfg.is_thread() {
+            self.own_turn_due = None;
+            self.check_rebase(analytics::RebaseCause::BackgroundEnd).await;
+        } else if self.held() {
+            // Asked once what it waits for came.
+        } else if self.awaits_background().await {
+            self.own_turn_due = Some(Instant::now() + own_turn_wait());
+        } else {
+            self.own_turn_due = None;
+            work::settle(&self.hub, &self.cfg, SettleWhy::BackgroundEnded);
         }
     }
 
@@ -171,8 +200,10 @@ impl Actor {
         if in_chat && self.turn.is_some() && session != self.turn_session.as_deref() {
             return self.own_turn_unshown("busy");
         }
+        self.own_turn_ends_in_place();
         self.own_turn_due = None;
         if self.turn.is_some() {
+            self.part_text();
             self.agent_turn = Some(AgentTurn::Joined(id));
             return;
         }
@@ -191,6 +222,8 @@ impl Actor {
         self.turn = Some(turn);
         self.network.turn_began();
         self.agent_turn = Some(AgentTurn::Own(id));
+        self.hub.team.start_own_turn(&self.cfg.id);
+        work::thread_turn_starts(&self.hub, &self.cfg, &[]);
         if let Some(session) = session {
             self.turn_session = Some(session.to_owned());
         }
@@ -255,6 +288,7 @@ impl Actor {
         let done = match self.agent_turn.take() {
             Some(AgentTurn::Own(_)) => Some(own),
             Some(AgentTurn::Joined(_)) => {
+                self.part_text();
                 if let Err(error) = own {
                     self.joined_failure.get_or_insert(error);
                 }
@@ -268,14 +302,22 @@ impl Actor {
     }
 
     /// The agent stopped (or crashed): the work it ran in the background is gone with it, and so is a turn it began
-    /// by itself. Between turns, the task that waited on that work fails.
+    /// by itself, or a compaction in place. Between turns, the thread's task that waited on that work fails.
     pub(super) fn background_lost(&mut self) {
         self.end_agent_turn(Err(anyhow::anyhow!("its agent stopped")));
-        if self.hub.runtime(&self.cfg.id).background.is_empty() {
+        let lost = self.hub.runtime(&self.cfg.id).background;
+        for task in &lost {
+            self.capture(task.kind, TaskEnd::Lost.as_str());
+        }
+        if let Some(in_place) = &mut self.in_place {
+            in_place.lost(lost.len());
+        }
+        self.end_in_place();
+        if lost.is_empty() {
             return;
         }
         self.hub.set_runtime(&self.cfg.id, |r| r.background.clear());
-        if self.turn.is_none() {
+        if self.turn.is_none() && self.cfg.is_thread() {
             let why = "its agent stopped while its background work still ran".to_owned();
             self.turn_over(work::Outcome::Failed(work::Failure::Agent, why));
         }
@@ -302,7 +344,8 @@ impl Actor {
     }
 
     pub(super) fn capture(&self, kind: BackgroundKind, outcome: &str) {
-        let properties = json!({"agent": self.cfg.backend, "kind": kind, "outcome": outcome});
+        let chat = self.cfg.chat_kind();
+        let properties = json!({"agent": self.cfg.backend, "chat": chat, "kind": kind, "outcome": outcome});
         analytics::capture(&self.hub, Analytics::ThreadBackground, properties.as_object().cloned().unwrap_or_default());
     }
 }
@@ -384,6 +427,28 @@ mod tests {
         actor.keep_background_hold();
         assert_eq!(own_turn_at(actor), Access::Allow);
         assert!(actor.network.asks(), "a card can ask about a domain in the agent's own turn too");
+    }
+
+    /// A chain of bots with no message of the user's in between keeps its count through a turn an agent begins by
+    /// itself, so the user's limit on rounds still ends it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_the_agent_begins_itself_is_as_far_into_its_chain_as_the_one_before() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        use codync_network::Access;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-own-chain-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("thread-chain", &dir, Some("owner"), false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        let id = actor.cfg.id.clone();
+        hub.team.start_turn(&id, 3);
+        hub.end_turn(&id);
+        assert_eq!(hub.team.chain_hops(&id), None, "between turns it sends nothing");
+        actor.turn = None;
+        actor.agent_turn_began("own".into(), None);
+        assert_eq!(hub.team.chain_hops(&id), Some(3));
     }
 
     #[test]

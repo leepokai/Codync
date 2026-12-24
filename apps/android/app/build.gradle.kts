@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import java.time.Duration
 import java.util.zip.ZipFile
 import java.util.Properties
 
@@ -17,10 +18,14 @@ detekt {
     source.setFrom("src/main/kotlin")
 }
 
+// -PuiScreenshots=<folder> draws the app's screens there in place of the unit tests (tools/ui-screenshots/android.mjs). What
+// a computer's own settings or the next release would change in the app is then the same everywhere.
+val uiScreenshots = providers.gradleProperty("uiScreenshots").orNull
+
 // Private deployments opt in as one tuple; never silently mix account providers.
 val deployment = Properties().apply {
     val local = rootProject.file("codync.local.properties")
-    if (local.exists()) local.inputStream().use(::load)
+    if (local.exists() && uiScreenshots == null) local.inputStream().use(::load)
 }
 fun deploymentValue(name: String): String? = providers.gradleProperty(name).orNull ?: deployment.getProperty(name)
 val accountOverrides = listOf("codyncCloudUrl", "codyncClerkPublishableKey", "codyncPushRelayUrl")
@@ -39,7 +44,7 @@ val firebaseConfig = deploymentValue("codyncGoogleServicesFile")?.takeIf(String:
 check(firebaseConfig == null || firebaseConfig.isFile) { "The configured Firebase file does not exist." }
 if (firebaseConfig != null) apply(plugin = "com.google.gms.google-services")
 
-val productVersion = rootProject.file("../project.yml").readLines()
+val productVersion = if (uiScreenshots != null) "9.0.0" else rootProject.file("../project.yml").readLines()
     .first { it.trimStart().startsWith("MARKETING_VERSION:") }
     .substringAfter(':').trim()
 // Play needs a rising integer per upload; deriving it from the version needs no counter, and
@@ -99,7 +104,9 @@ fun javaString(value: String): String = "\"" + value.replace("\\", "\\\\").repla
 
 android {
     namespace = "com.codync.android"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     defaultConfig {
         applicationId = deploymentValue("codyncApplicationId") ?: "com.pokai.Codync.android"
         minSdk = 29
@@ -108,7 +115,7 @@ android {
         versionName = productVersion
         testInstrumentationRunner = if (releaseTests) "com.codync.android.VoiceReleaseRunner" else "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "PUSH_RELAY_URL", javaString(deploymentValue("codyncPushRelayUrl") ?: upstreamRelay))
-        buildConfigField("boolean", "PUSH_CONFIGURED", (firebaseConfig != null).toString())
+        buildConfigField("boolean", "PUSH_CONFIGURED", (firebaseConfig != null || uiScreenshots != null).toString())
     }
     if (uploadKeystore != null) signingConfigs.create("upload") {
         storeFile = uploadKeystore
@@ -151,6 +158,7 @@ android {
     buildFeatures.resValues = true
     sourceSets.getByName("main").assets.directories.add(rootProject.file("../ios/Kit/Sources/CodyncKit/Resources/Languages").path)
     sourceSets.getByName("main").assets.directories.add(rootProject.file("../ios/Kit/Sources/CodyncUI/Resources/Announcements").path)
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("../ios/Kit/Sources/CodyncUI/Resources/ArtifactPage").path)
     sourceSets.getByName("androidTest").assets.directories.add(rootProject.file("../../docs/reference/fixtures").path)
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
@@ -167,11 +175,47 @@ afterEvaluate {
         googleServicesJsonFiles.set(listOf(firebaseConfig))
     }
 }
+// The bare-address cases every client's renderer checks (MarkdownLinkTest).
+android.testOptions.unitTests.all {
+    it.systemProperty("codync.bareLinks", rootProject.file("../../docs/reference/fixtures/bare-links.json").absolutePath)
+}
 kotlin.compilerOptions {
     jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     // A Kotlin warning fails the build; a deprecation stays a warning, since its replacement can change behavior (README).
     allWarningsAsErrors.set(true)
     freeCompilerArgs.add("-Xwarning-level=DEPRECATION:warning")
+}
+
+// The Android the pictures are drawn with. Robolectric would fetch it itself, past Gradle's cache and mirror.
+val robolectricSdk = configurations.create("robolectricSdk") { isCanBeConsumed = false }
+android.testOptions.unitTests.isIncludeAndroidResources = uiScreenshots != null
+android.testOptions.unitTests.all { test ->
+    val pictures = "com/codync/android/screenshots/**"
+    if (uiScreenshots == null) test.exclude(pictures) else {
+        test.include(pictures)
+        test.outputs.upToDateWhen { false }
+        test.outputs.doNotCacheIf("The pictures aren't Gradle's own output") { true }
+        test.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        test.systemProperty("codync.uiScreenshots", rootProject.file(uiScreenshots).absolutePath)
+        test.systemProperty("codync.uiStory", rootProject.file("../../docs/reference/fixtures/ui-story.json").absolutePath)
+        val sdk = robolectricSdk.incoming.files
+        test.inputs.files(sdk)
+        test.jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Drobolectric.dependency.dir=${sdk.singleFile.parent}") })
+        test.systemProperty("robolectric.offline", "true")
+        // Blur, lens and shadow as the phone's graphics chip draws them; without it they are missing.
+        test.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+        // The app brings its own Conscrypt, for Android; Robolectric's needs a native library of its own.
+        test.systemProperty("robolectric.conscryptMode", "OFF")
+        // No name resolves: a picture that came from the network would not be the same twice.
+        test.systemProperty("jdk.net.hosts.file", "/dev/null")
+        // A process a class: nothing one screen leaves behind reaches another class's.
+        test.forkEvery = 1
+        // A runner's four processors are its own; a Mac's are shared with whoever else works on it.
+        test.maxParallelForks = if (providers.environmentVariable("CI").isPresent) 4 else 2
+        test.maxHeapSize = "1500m"
+        // A screen that never comes to rest ends the run instead of holding it.
+        test.timeout = Duration.ofMinutes(20)
+    }
 }
 
 dependencies {
@@ -183,6 +227,7 @@ dependencies {
     implementation(libs.commonmark)
     implementation(libs.commonmark.tables)
     implementation(libs.commonmark.strikethrough)
+    implementation(libs.commonmark.autolink)
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
     implementation(libs.clerk)
@@ -214,9 +259,17 @@ dependencies {
     debugImplementation(libs.compose.test.manifest)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
+    // The pictures of the app's screens (-PuiScreenshots).
+    testImplementation(libs.robolectric)
+    add(robolectricSdk.name, libs.robolectric.sdk)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.test)
+    testImplementation(libs.androidx.test.junit)
+    testImplementation(libs.work.testing)
+    testImplementation(testFixtures(project(":core")))
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.test)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
-    androidTestImplementation(libs.mockwebserver.app)
+    androidTestImplementation(libs.mockwebserver)
 }

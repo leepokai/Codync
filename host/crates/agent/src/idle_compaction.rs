@@ -11,15 +11,20 @@
 //!   <https://code.claude.com/docs/en/settings-reference#idlecompaction>
 //! - oh-my-pi: `compaction.idleEnabled` (default `true`); its SDK, RPC and ACP sessions never run idle work unless the
 //!   embedder asks (`enableIdleMaintenance`). <https://github.com/can1357/oh-my-pi/blob/main/docs/compaction.md>
-//! - Hermes Agent: its cache-edge compaction runs only where the TUI or a messaging gateway polls it, never in its ACP
-//!   adapter; `compression.idle_compact_after_seconds` (default off) compacts on the next message in ACP, not while
-//!   idle. <https://github.com/NousResearch/hermes-agent/tree/main/agent/prompt_cache_lifecycle>
+//! - Hermes Agent: at the end of its keep-warm pings it compacts a chat that grew to half its own threshold, over ACP
+//!   too (its ACP server hands the chat to its gateway, which watches idle ones; 1.0.8), with nothing to configure and
+//!   no message, only the chat's new size. It can't be kept off, so an app has to hear that size while no turn runs.
+//!   `compression.idle_compact_after_seconds` (default off) is a time of the user's own for the same.
+//!   <https://github.com/NousResearch/hermes-agent/tree/main/agent/prompt_cache_lifecycle>
 //! - OpenCode: the experimental `idle_compaction` flag (default off, `experimental.idle_compaction` or
-//!   `OPENCODE_FLAGS`), armed in its core runner at a turn's end, so in ACP too: kept off per process ([`keep_off`]).
+//!   `OPENCODE_FLAGS`; gone since 2.6.7), armed in its core runner at a turn's end, so in ACP too: kept off per process
+//!   ([`keep_off`]).
 
 use crate::project_mcp::ClaudeHome;
-use crate::user_config::{json_file, merge_opencode_config, opencode_configs, set, var, yaml_file};
-use serde_json::Value;
+use crate::user_config::{
+    OPENCODE_CONFIG_CONTENT, json_file, merge_inline_config, opencode_configs, set, var, yaml_file,
+};
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// Whether agent `id` has an idle compaction of its own.
@@ -70,7 +75,7 @@ pub fn keep_off(id: &str, env: &mut Vec<(String, String)>) {
         let kept: Vec<&str> = flags.split(',').map(str::trim).filter(|f| *f != "idle_compaction").collect();
         set(env, OPENCODE_FLAGS, kept.join(","));
     }
-    merge_opencode_config(env, |config| config["experimental"]["idle_compaction"] = false.into());
+    merge_inline_config(env, OPENCODE_CONFIG_CONTENT, &json!({"experimental": {"idle_compaction": false}}));
 }
 
 /// Turns Claude Code's own idle compaction off in a session's `settings` (an app's settings source, above the user's
@@ -82,8 +87,6 @@ pub fn claude_settings_off(settings: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::user_config::OPENCODE_CONFIG_CONTENT;
-    use serde_json::json;
     use std::path::PathBuf;
 
     fn scratch() -> PathBuf {

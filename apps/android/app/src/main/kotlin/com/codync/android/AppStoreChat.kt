@@ -10,6 +10,22 @@ import kotlinx.serialization.json.*
 // Conversations: opening a bot, history, sending and its retries.
 
 /** Opens a chat on this computer (the account closes any other computer's) or, with null, closes it. */
+internal fun AppStore.openExchange(id: String, anchor: String?) {
+    openBot(id)
+    mutableState.update { state -> state.copy(conversationJump = anchor?.let { id to it }) }
+}
+
+internal fun AppStore.pageToExchange(botId: String, anchor: String, reveal: (String) -> Unit) = action(historyKey(botId)) {
+    val found = { state.value.entries.any { it.botId == botId && it.id == anchor } }
+    val jump = botId to anchor
+    try {
+        pageUntil(found, more = { state.value.conversationJump == jump && botId !in state.value.historyEnd }) { pageHistory(botId) }
+        if (found() && state.value.conversationJump == jump) reveal(anchor)
+    } finally {
+        mutableState.update { it.copy(conversationJump = it.conversationJump.takeUnless { request -> request == jump }) }
+    }
+}
+
 fun AppStore.openBot(id: String?) {
     if (id == null && state.value.selectedBot == null) return
     // Leaving a chat drops the call "Talk to Codync" asked for there, waiting or not (iOS `cancelVoiceCallRequest`).
@@ -22,7 +38,7 @@ fun AppStore.openBot(id: String?) {
         mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
         heldChat = null
     }
-    mutableState.update { it.copy(selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },
+    mutableState.update { it.copy(conversationJump = null, selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, callRequest = it.callRequest.takeUnless { leaving },
         detailsRequest = it.detailsRequest.takeUnless { leaving }, cardRequest = it.cardRequest.takeUnless { leaving }) }
     if (id != null) { opened(this); acknowledgeVisible() }
     // The open chat swaps its preview for its window.
@@ -35,8 +51,6 @@ fun AppStore.openBot(id: String?) {
 private fun AppState.backFrom(id: String?): String? =
     if (bots.none { it.id == id && it.conversation != null }) null
     else (if (bots.any { it.id == selectedBot && it.conversation != null }) backTo else selectedBot).takeUnless { it == id }
-
-fun AppStore.showTrace(show: Boolean) { mutableState.update { it.copy(trace = show) } }
 
 /**
  * Starts a call in [botId]'s open chat once this computer is connected (iOS `requestVoiceCall`); the chat takes it
@@ -125,7 +139,7 @@ fun AppStore.takeCallRequest(botId: String): Boolean {
     return true
 }
 
-/** The chat being read (iOS `ReadingConversation`): the open one, still on screen under Full conversation. */
+/** The chat being read (iOS `ReadingConversation`): the open one. */
 internal val AppState.readingChats: List<String> get() = listOfNotNull(selectedBot)
 
 /** What is read now: the open chat, and the threads a thread chat on screen shows (their thread bots' ids, which
@@ -421,7 +435,8 @@ fun AppStore.decide(entry: Entry, option: String) = action("decision:" + entry.i
     delay(2_000)
 }
 
-/** A queued message goes now: into the running turn when the agent can take it, else as the next turn (the host decides). */
+/** A queued message, or the answer a choice card waits with, goes now: into the running turn when the agent can take it,
+ *  else as the next turn (the host decides). */
 internal fun AppStore.steer(entry: Entry) = command("steer", body("botId" to entry.botId, "entryId" to entry.id), queuedKey(entry))
 
 /** A queued message never goes out: gone at once, back if the computer refuses (its error shows). */
@@ -434,11 +449,11 @@ internal fun AppStore.unqueue(entry: Entry) {
     })
 }
 
-/** [entries] as the screens read them, without the messages taken back: for good once the computer says so (the mirror keeps
- *  its copy, for its rev guard), and those [pending] (with the `rev` each had) until its newer copy says what became of them
- *  (removed, or sent because the agent had taken it first). */
+/** [entries] as the screens read them: what they list ([Entry.isShown]; the mirror keeps the rest, for its rev guard),
+ *  without the messages just taken back here ([pending], with the `rev` each had) until the computer's newer copy says what
+ *  became of them (removed, or sent because the agent had taken it first). */
 internal fun withRemovals(entries: List<Entry>, pending: Map<String, Long>): List<Entry> =
-    entries.filterNot { it.isRemoved || pending[it.id] == it.rev }
+    entries.filter { it.isShown && pending[it.id] != it.rev }
 
 /** Carries on with the bot's current conversation instead of the handoff. */
 internal fun AppStore.keepConversation(entry: Entry) = command("keepConversation", body("entryId" to entry.id), "handoff:" + entry.id)

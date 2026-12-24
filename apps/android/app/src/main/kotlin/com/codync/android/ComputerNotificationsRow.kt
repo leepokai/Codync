@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.codync.android.core.NotificationLevel
 import com.codync.android.design.*
 
@@ -62,10 +61,10 @@ import com.codync.android.design.*
             RowLabel("Push notifications", "bell", chevron = true)
             Text(tr("Turn on notifications in Settings"), style = Type.footnote, color = Palette.secondary)
         }
-        levels == true || (levels == null && !level.fitsSwitch) -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        levels == true || (levels == null && !level.fitsSwitch) -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             // A long level name doesn't fit beside the title: the menu moves under it rather than breaking the word.
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                verticalArrangement = Arrangement.spacedBy(Space.s8), itemVerticalAlignment = Alignment.CenterVertically) {
                 // Its own width, not the line's: the title then shares the line with a menu that fits.
                 RowLabel("Push notifications", "bell", modifier = Modifier.width(IntrinsicSize.Max))
                 Box(Modifier.weight(1f).width(IntrinsicSize.Max), contentAlignment = Alignment.CenterEnd) {
@@ -74,7 +73,7 @@ import com.codync.android.design.*
                     }
                 }
             }
-            Text(tr(level.summary), style = Type.footnote, color = Palette.secondary)
+            Text(tr(level.detail), style = Type.footnote, color = Palette.secondary)
         }
         else -> CodyncSwitch(level != NotificationLevel.Off, { onChange(if (it) NotificationLevel.All else NotificationLevel.Off) },
             Modifier.fillMaxWidth()) {

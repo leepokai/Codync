@@ -18,8 +18,8 @@ struct Composer: View {
     var onCall: (() -> Void)?
     /// Interrupts the bot while it is speaking in a voice call.
     var onInterrupt: (() -> Void)?
-    /// An artifact's viewer: every message is about the artifact (a reply to its card), from a draft of its own.
-    var artifact: Artifact?
+    /// Over an artifact's page: every message is about the artifact, and the box folds into a button.
+    var about: ArtifactBox?
     /// Under a task's thread: Stop while it runs, which asks before it stops the thread.
     var stopThread: (() -> Void)?
     /// A new thread's box: its own draft, what it runs on in the row, and its send.
@@ -50,8 +50,10 @@ struct Composer: View {
     @State private var starting: Task<Void, Never>?
     /// Why a Plan item just chosen opens no plan thread here (the bot's `planUnavailable`), shown as a notice.
     @State private var planHeldBack: String?
+    @Namespace private var ownGlass
 
     private var bot: Bot? { model.bots[botId] }
+    private var artifact: Artifact? { about?.artifact }
     private var draftKey: String { start?.draftKey ?? thread?.draftKey ?? artifact.map(BotStore.artifactDraftKey) ?? botId }
     /// Files going out with the next message, kept with the draft.
     private var files: [OutgoingFile] { model.composerFiles(for: draftKey) }
@@ -89,14 +91,19 @@ struct Composer: View {
     }
 
     private var placeholder: String {
+        if case .downloading = dictation.phase { return SpeechDownload.waiting }
         let name = bot?.name ?? ""
         if start != nil { return L10n.tr("What should it work on?") }
         if thread != nil { return L10n.tr("Message this thread") }
-        if let artifact { return L10n.tr("Message about “{title}”").replacingOccurrences(of: "{title}", with: artifact.title) }
+        if let artifact { return Self.placeholder(about: artifact) }
         if replyingTo != nil { return L10n.tr("Reply…") }
         if bot?.isGroup == true { return L10n.tr("Ask everyone · @ to ask one bot") }
         let key = working ? "Queue a message for {name}" : "Ask {name}"
         return L10n.tr(key).replacingOccurrences(of: "{name}", with: name)
+    }
+
+    static func placeholder(about artifact: Artifact) -> String {
+        L10n.tr("Message about “{title}”").replacingOccurrences(of: "{title}", with: artifact.title)
     }
 
     /// The group's bots whose name holds the `@partial` at the end of the draft.
@@ -125,27 +132,27 @@ struct Composer: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s6) {
             if !queued.isEmpty {
                 QueuedMessages(entries: queued)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Space.s16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if !commands.isEmpty {
                 CommandList(commands: commands, agentName: model.backendName, agentRegistry: model.agentRegistry, pick: run)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Space.s16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if !suggestions.isEmpty {
                 MentionList(members: suggestions, pick: mention)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Space.s16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if camera {
                 CameraCard(attach: { append([$0]) == 1 }, close: { showCamera(false) })
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-                    .padding(.bottom, 16)
+                    .padding(.horizontal, Space.s16)
+                    .padding(.top, Space.s6)
+                    .padding(.bottom, Space.s16)
                     .transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
             } else {
                 field.transition(.opacity)
@@ -170,8 +177,9 @@ struct Composer: View {
             }
             box
         }
-        .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay { RecallFlash(count: recallFlash, shape: RoundedRectangle(cornerRadius: 24, style: .continuous)) }
+        .glass(in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+        .glassEffectID(about.map { _ in ArtifactBox.glassID }, in: about?.glass ?? ownGlass)
+        .overlay { RecallFlash(count: recallFlash, shape: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)) }
         // Lines, not the text: an animated transaction on every keystroke breaks IME composition.
         .animation(Motion.layout, value: draft.count(where: \.isNewline))
         .animation(Motion.layout, value: files.map(\.id))
@@ -192,9 +200,9 @@ struct Composer: View {
                 photoItems = []
                 Task { await addPhotos(items) }
             }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 16)
+        .padding(.horizontal, Space.s16)
+        .padding(.top, Space.s6)
+        .padding(.bottom, Space.s16)
     }
 
     private enum Trailing: Equatable {
@@ -220,12 +228,12 @@ struct Composer: View {
         case .send: ("arrow.up", "Send", 14)
         }
         let fill: Color = switch state {
-        case .interrupt: Palette.danger
+        case .interrupt: Palette.dangerFill
         case .send: canSend ? Palette.accentFill : Palette.accentDim
         case .stop, .call: Palette.accentFill
         }
         let ink: Color = switch state {
-        case .interrupt: .white
+        case .interrupt: Palette.onDanger
         case .send: canSend ? Palette.onAccent : Palette.tertiary
         case .stop, .call: Palette.onAccent
         }
@@ -298,21 +306,26 @@ struct Composer: View {
     /// Two layers, as on the desktop: the field on top; under it the + for files, what the bot runs on, the mic and
     /// send / stop / call.
     private var box: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            TextField(placeholder, text: $input.text, selection: $input.selection, axis: .vertical)
-                .lineLimit(1...8)
-                .font(.body)
-                .textFieldStyle(.plain)
-                .focused($focused)
-                // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
-                .pastesImages(pasteTarget)
-                // Each command it names stands on a capsule where it acts (a skill anywhere).
-                .commandCapsules(capsuleCommands, later: true, text: input.text, agentRegistry: model.agentRegistry)
-                // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
-                .onSubmit(newline)
-                .padding(.horizontal, 10)
-                .padding(.top, 8)
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            HStack(alignment: .top, spacing: 0) {
+                // Over an artifact's page the system's faint placeholder doesn't read.
+                TextField(placeholder, text: $input.text, selection: $input.selection,
+                          prompt: about.map { _ in Text(placeholder).foregroundStyle(Palette.secondary) }, axis: .vertical)
+                    .lineLimit(1...8)
+                    .font(.body)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
+                    .pastesImages(pasteTarget)
+                    // Each command it names stands on a capsule where it acts (a skill anywhere).
+                    .commandCapsules(capsuleCommands, later: true, text: input.text, agentRegistry: model.agentRegistry)
+                    // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
+                    .onSubmit(newline)
+                    .padding(.horizontal, Space.s10)
+                    .padding(.top, Space.s8)
+                if let about { foldButton(about) }
+            }
+            HStack(spacing: Space.s8) {
                 if canAttach { addButton }
                 Spacer(minLength: 0)
                 // A bot's own chat: a group's bots each run on their own; a thread, on its task's agent, fixed.
@@ -329,15 +342,19 @@ struct Composer: View {
                 }
             }
         }
-        .padding(8)
+        .padding(Space.s8)
         .onChange(of: draftKey, initial: true) {
             dictation.stop()
             draft = model.composerDraft(for: draftKey)
         }
         .onChange(of: input.text) { old, new in
-            guard let place = input.edited(from: old, commands: capsuleCommands) else { return }
-            Analytics.shared.capture(.skillChipRemoved(place, old.count - new.count > 1 ? .several : .one))
+            let place = input.edited(from: old, commands: capsuleCommands)
+            // Saved in the same step, as the box is now. Saved as `new`, a capsule's rest (`/pd`) came back into the box
+            // from the store, which took the empty box in turn, and so on until SwiftUI stopped them.
+            model.setComposerDraft(draft, for: draftKey)
+            if let place { capsuleTaken(place, deleted: old.count - new.count > 1 ? .several : .one, rest: new) }
         }
+        .onAppear { if about?.takesKeyboard == true { focused = true } }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }
         .onChange(of: replyingTo?.id) { if replyingTo != nil { focused = true } }
@@ -345,7 +362,6 @@ struct Composer: View {
             dictation.stop()
             starting?.cancel()
         }
-        .onChange(of: draft) { _, value in model.setComposerDraft(value, for: draftKey) }
         // A queued message brought back here: its quote returns, and the box's outline flashes once.
         .onChange(of: model.lastRecall) { _, recall in
             guard let recall, recall.draftKey == draftKey else { return }
@@ -361,16 +377,45 @@ struct Composer: View {
         }
     }
 
+    /// Reports a capsule Backspace took out whole, once the update is over: `rest` is the box's text as the key alone left it.
+    private func capsuleTaken(_ place: AnalyticsEvent.ChipPlace, deleted: AnalyticsEvent.ChipDeletion, rest: String) {
+        let key = draftKey
+        Task {
+            let cameBack = [draft, model.composerDraft(for: key)].contains(rest)
+            Analytics.shared.capture(.skillChipRemoved(place, deleted, cameBack ? .cameBack : .gone))
+        }
+    }
+
+    /// Folds the box over an artifact's page away, once the words still on their way are in it.
+    private func foldButton(_ about: ArtifactBox) -> some View {
+        Button {
+            dictation.finishToFold {
+                // The store's copy follows the box a view update late, and the box is gone by then.
+                model.setComposerDraft(draft, for: draftKey)
+                about.fold(.button)
+            }
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Palette.secondary)
+                .frame(width: buttonSize, height: buttonSize)
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(L10n.tr("Collapse"))
+        .help(L10n.tr("Collapse"))
+    }
+
     /// The quoted message, one line, with a way to drop the reply.
     private func quoteBar(_ target: ReplyQuote) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             QuoteLine(text: target.text)
             Spacer(minLength: 0)
             IconButton("Cancel reply", systemImage: "xmark") { replyingTo = nil }
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 6)
-        .padding(.top, 6)
+        .padding(.leading, Space.s16)
+        .padding(.trailing, Space.s6)
+        .padding(.top, Space.s6)
     }
 
     /// The camera, photos, files or the clipboard, from a system menu; dropping files on the box works too. In a bot's own chat on a
@@ -421,7 +466,7 @@ struct Composer: View {
 
     private var fileChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 ForEach(files) { file in
                     ComposerAttachment(file: file) {
                         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
@@ -430,8 +475,8 @@ struct Composer: View {
                     }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
+            .padding(.horizontal, Space.s10)
+            .padding(.top, Space.s8)
         }
     }
 
@@ -538,6 +583,8 @@ struct Composer: View {
                                           thread: thread) else { return }
             draft = ""
             replyingTo = nil
+            // The page has the screen again while the bot works on it.
+            about?.fold(.sent)
         }
     }
 

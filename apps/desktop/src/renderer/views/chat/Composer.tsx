@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { artifactDraftKey, artifactQuote, type Artifact } from '@shared/artifacts'
 import { isGroup, isWorkingIn, type Bot, type ReplyQuote } from '@shared/models'
@@ -7,6 +8,7 @@ import { RecordingPill } from '../../components/RecordingPill'
 import { Dialog, Sheet, usePresence } from '../../components/Overlay'
 import { VoiceChatSettingsView } from '../settings/VoiceChatSettingsView'
 import { HStack, VStack } from '../../components/Stack'
+import { arrowsOnTab } from '../../lib/arrows-on-tab'
 import { useModel } from '../../lib/observable'
 import type { OutgoingFile } from '../../store/outgoing-files'
 import { useTr } from '../../lib/use-language'
@@ -49,10 +51,27 @@ export interface ThreadBox {
   recallLast?: () => boolean
 }
 
+/** The box over an artifact, which folds away into a button (`ArtifactMessage`). */
+export interface ArtifactBox {
+  artifact: Artifact
+  /** What the button is called too. */
+  placeholder: string
+  /** The field takes the focus: the user opened the box, a draft left in it didn't. */
+  focus: boolean
+  /** Asked to fold away. `folded` is the answer, once words still being dictated are in the draft: they'd go with the box.
+   * `stay`, when those words failed to come. */
+  folding: boolean
+  fold: (by: 'button' | 'escape') => void
+  folded: () => void
+  stay: () => void
+  /** A message went out. */
+  sent: () => void
+}
+
 /**
  * The message box under a chat: send, or stop while the bot (or the group) is working there. A leading `/` lists
  * the commands (a group's are its bots'), a `/` later in the text the skills, and a picked command shows as a capsule; in a group, typing `@` lists its bots. While `reply` is set, the
- * message it quotes sits at the top of the box and goes out with the next send. Under an artifact, `about` is the
+ * message it quotes sits at the top of the box and goes out with the next send. Over an artifact, `about` is the
  * artifact: the box keeps a draft of its own, and every message replies to the artifact's card. For a `thread` it is
  * the same box, writing there: text, dictation and files where the thread takes them, without what only the chat takes
  * (replies, calls).
@@ -60,7 +79,7 @@ export interface ThreadBox {
 export function Composer({ botId, reply = null, about = null, thread = null, cancelReply, recallLast, onCall, onInterrupt }: {
   botId: string
   reply?: ReplyQuote | null
-  about?: Artifact | null
+  about?: ArtifactBox | null
   thread?: ThreadBox | null
   cancelReply?: () => void
   /** ↑ in the empty box: the chat's last queued message comes back to it; false when none waits. */
@@ -72,12 +91,12 @@ export function Composer({ botId, reply = null, about = null, thread = null, can
 }) {
   const store = useStore()
   // Remount transient editor state (selection, attachments, IME) when its destination changes.
-  return <DestinationComposer key={JSON.stringify([store.contextId, store.computer.id, botId, about?.id, thread?.draftKey])}
+  return <DestinationComposer key={JSON.stringify([store.contextId, store.computer.id, botId, about?.artifact.id, thread?.draftKey])}
     botId={botId} reply={reply} about={about} thread={thread} cancelReply={cancelReply} recallLast={thread?.recallLast ?? recallLast} onCall={onCall} onInterrupt={onInterrupt} />
 }
 
 function DestinationComposer({ botId, reply, about, thread, cancelReply, recallLast, onCall, onInterrupt }: {
-  botId: string; reply: ReplyQuote | null; about: Artifact | null; thread: ThreadBox | null; cancelReply?: () => void; recallLast?: () => boolean
+  botId: string; reply: ReplyQuote | null; about: ArtifactBox | null; thread: ThreadBox | null; cancelReply?: () => void; recallLast?: () => boolean
   onCall?: (() => void) | null; onInterrupt?: (() => void) | null
 }) {
   const store = useStore()
@@ -85,7 +104,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const plugins = useModel(pluginsFor(store))
   const bot = store.bots.get(botId) ?? null
   const drafts = store.composerDrafts
-  const draftKey = thread?.draftKey ?? (about ? artifactDraftKey(about) : botId)
+  const draftKey = thread?.draftKey ?? (about ? artifactDraftKey(about.artifact) : botId)
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(draftKey))
   const setDraft = (text: string) => drafts.set(draftKey, text)
   const [voiceSettings, setVoiceSettings] = useState(false)
@@ -93,8 +112,6 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const field = useRef<HTMLDivElement>(null)
   /** Where the caret is in the draft; null while the box isn't focused (a query then ends the draft). */
   const [caret, setCaret] = useState<Caret | null>(null)
-  /** Text pasted into this draft since the last send. */
-  const pasted = useRef<string[]>([])
   const working = thread ? thread.working : !!bot && isWorkingIn(bot, botId)
   // A thread says itself whether it takes files: one about to start may have no bot yet.
   const canAttach = thread ? !!thread.files : !!bot
@@ -113,7 +130,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const placeholder = thread
     ? thread.placeholder
     : about
-    ? tr('Message about “{title}”').replace('{title}', about.title)
+    ? about.placeholder
     : reply
     ? tr('Reply…')
     : bot && isGroup(bot)
@@ -130,8 +147,20 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   }, [reply])
   // A thread opened or about to start is there to be written to.
   useEffect(() => {
-    if (thread) field.current?.focus({ preventScroll: true })
+    if (thread && !arrowsOnTab()) field.current?.focus({ preventScroll: true })
   }, [])
+  useEffect(() => {
+    if (about?.focus) field.current?.focus({ preventScroll: true })
+  }, [about?.focus])
+  const foldWaits = useRef(false)
+  useEffect(() => {
+    const waited = foldWaits.current
+    foldWaits.current = !!about?.folding && dictation.busy
+    if (!about?.folding) return
+    if (dictation.busy) dictation.finish()
+    else if (waited && dictation.error) about.stay()
+    else about.folded()
+  }, [about?.folding, dictation.busy])
 
   const suggestions = mentionSuggestions(draft, members)
   const mention = (member: Bot) => {
@@ -184,13 +213,13 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
     if (command) return run(command)
     const sent = () => {
       cancelReply?.()
-      pasted.current = []
       setDraft('')
       attach.clear()
-      field.current?.focus()
+      if (about) about.sent()
+      else field.current?.focus()
     }
-    const allPasted = [...store.takeRecalledPasted(draftKey), ...pasted.current]
-    if (!thread) store.send(draft, botId, { files, pasted: allPasted, replyTo: reply ?? (about && artifactQuote(about)) })
+    const pasted = drafts.takePasted(draftKey)
+    if (!thread) store.send(draft, botId, { files, pasted, replyTo: reply ?? (about && artifactQuote(about.artifact)) })
     const waits = thread?.send(draft, files)
     if (!waits) return sent()
     setStarting(true)
@@ -210,7 +239,12 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
 
   return (
     <VStack>
-      <div className="composer" {...attach.drop}>
+      <div className="composer" {...attach.drop} onKeyDown={(e) => {
+        // A menu open over the box takes Escape first, and an input method keeps its own.
+        if (!about || e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return
+        e.stopPropagation()
+        about.fold('escape')
+      }}>
         <div className="composer-surface">
           <CommandMenu menu={commandMenu} agentName={(id) => store.backendName(id)} />
           <MentionMenu menu={mentionMenu} />
@@ -260,31 +294,28 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
               }}
               onPaste={(e) => {
                 // Pasted text is sent marked as pasted: memory never takes it as the user's own words.
-                if (e.clipboardData.types.includes('text/plain') && !e.clipboardData.files.length) pasted.current.push(e.clipboardData.getData('text/plain'))
+                const text = e.clipboardData.getData('text/plain')
+                // A paste with text always leaves it to the field, files or not (`pasteAction`).
+                if (text) drafts.addPasted(draftKey, [text])
                 attach.paste(e)
               }}
             />
+            {about ? <IconButton title="Collapse" icon="chevron.down" size={24} className="composer-fold" onClick={() => about.fold('button')} /> : null}
             <div className="composer-toolbar">
             {canAttach ? <AddFilesButton pick={attach.pick} /> : null}
             <span className="composer-toolbar-space" />
             {thread ? thread.controls : bot && !isGroup(bot) ? <BotRunOptions bot={bot} /> : null}
-            {dictation.listening || dictation.transcribing ? (
-              <RecordingPill
-                startedAt={dictation.startedAt}
-                sample={() => dictation}
-                onStop={() => dictation.finish()}
-                transcribing={dictation.transcribing}
-                className="composer-recording"
-              />
+            {dictation.phase !== 'idle' ? (
+              <RecordingPill dictation={dictation} className="composer-recording" />
             ) : dictation.available ? (
               <HStack as="span" gap={0} className="composer-mic-group">
-                <button className="press composer-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(draft)}>
+                <Action className="press composer-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(draft)}>
                   <Icon name="mic" size={13} weight="medium" />
-                </button>
+                </Action>
                 <DictationEngineMenu />
               </HStack>
             ) : null}
-            <button
+            <Action
               className={trailing === 'interrupt' ? 'press composer-send interrupt' : 'press composer-send'}
               disabled={!enabled}
               aria-label={label}
@@ -302,7 +333,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
                   <Icon name={name} size={name === 'stop.fill' ? 12 : name === 'waveform' ? 15 : 14} weight="bold" />
                 </span>
               ))}
-            </button>
+            </Action>
             </div>
           </div>
         </div>
@@ -333,9 +364,9 @@ export function ComposerFiles({ files, remove }: { files: OutgoingFile[]; remove
 export function AddFilesButton({ pick }: { pick: () => void }) {
   const tr = useTr()
   return (
-    <button className="press composer-add" aria-label={tr('Add files')} title={tr('Add files')} onClick={pick}>
+    <Action className="press composer-add" aria-label={tr('Add files')} title={tr('Add files')} onClick={pick}>
       <Icon name="plus" size={13} weight="medium" color="var(--text)" />
-    </button>
+    </Action>
   )
 }
 

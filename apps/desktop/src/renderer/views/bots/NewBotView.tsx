@@ -1,3 +1,4 @@
+import { TextInput, ToggleAction } from '../../components/Primitives'
 import { useState, type ReactNode } from 'react'
 import { isGroup, type Bot } from '@shared/models'
 import { BotAvatar, CharacterAvatar, GroupAvatar } from '../../components/Avatar'
@@ -5,6 +6,7 @@ import { Button, ChoicePicker, Spinner } from '../../components/Controls'
 import { ModalHeader, useDismiss } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { useStore } from '../../store/context'
 import { useTr } from '../../lib/use-language'
 import type { ComputerChoice } from '../computer-choice'
@@ -78,12 +80,12 @@ export function NewGroupView({ computer }: { computer: ComputerChoice | null }) 
           {bots.map((bot) => {
             const on = members.includes(bot.id)
             return (
-              <button key={bot.id} className="press create-member" aria-pressed={on} onClick={() => toggle(bot.id)}>
+              <ToggleAction key={bot.id} className="press create-member" pressed={on} onClick={() => toggle(bot.id)}>
                 <span className={`swatch ${on ? 'on' : ''}`}>
                   <BotAvatar bot={bot} size={44} animated={false} />
                 </span>
                 <Text size="caption" tone={on ? 'text' : 'secondary'} truncate className="create-member-name">{bot.name}</Text>
-              </button>
+              </ToggleAction>
             )
           })}
         </HStack>
@@ -127,9 +129,9 @@ function CreateLayout({ title, preview, name, placeholder, onName, canCreate, co
   return (
     <VStack className="create-sheet">
       <ModalHeader title={tr(title)} />
-      <VStack align="center" gap={20} className="create-body scroll-edges">
+      <ScrollPage align="center" gap={20} className="create-body">
         {preview}
-        <input
+        <TextInput
           className="field-box create-name"
           autoFocus
           value={name}
@@ -142,7 +144,7 @@ function CreateLayout({ title, preview, name, placeholder, onName, canCreate, co
         />
         {children}
         {error ? <Text size="footnote" tone="danger" className="fade-in">{error}</Text> : null}
-      </VStack>
+      </ScrollPage>
       <HStack gap={8} className="create-footer">
         {computer ? (
           <HStack gap={8} shrink>

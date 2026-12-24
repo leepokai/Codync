@@ -8,10 +8,13 @@ use crate::acp::content_text;
 use crate::native::codex::citations::Sources;
 use serde_json::Value;
 use std::path::PathBuf;
+use std::time::Duration;
 
 pub(crate) mod claude;
+mod devin;
+mod subagent;
 mod task;
-pub use claude::Subagent;
+pub use subagent::{Subagent, SubagentEnd};
 pub use task::{Task, TaskChange, TaskEnd, TaskKind};
 
 /// One `session/update`: the session it is about and what it says.
@@ -48,6 +51,9 @@ pub enum Event {
     Plan { entries: Value },
     /// How much of its context the session uses (`usage_update`).
     Usage(Usage),
+    /// A model call of the session ended, from an agent that tells each (GitHub Copilot's raw events, which it sends a
+    /// client that asked for them: [`events_meta`](crate::acp::copilot::events_meta)).
+    ModelCall(ModelCall),
     /// The agent summarized the session's context (`compaction_update`).
     Compaction(Compaction),
     /// The session's config options changed (`config_option_update`): the update as sent, which
@@ -68,6 +74,9 @@ pub enum Event {
     /// The agent's own report that a turn ended (Claude Code's `result`, Codex's `turn/completed`). Over ACP the
     /// answer to `session/prompt` says it instead, so no ACP update reads as this.
     TurnEnded(TurnEnd),
+    /// A hook of the user's or the project's failed without a say in what the agent does (`hook_failed`, Codync's
+    /// Claude Code adapter, when the session asks for `include-hook-events`).
+    HookFailed(HookFailure),
     /// An update this crate doesn't know: as sent.
     Other(Value),
 }
@@ -92,7 +101,7 @@ impl Event {
             }),
             "compaction_update" => Self::Compaction(Compaction {
                 id: u["compactionId"].as_str().unwrap_or_default().to_owned(),
-                done: u["status"] == "completed",
+                state: CompactionState::parse(u["status"].as_str()),
                 summary: Some(content_text(&u["summary"])).filter(|s| !s.trim().is_empty()),
             }),
             "config_option_update" => Self::ConfigOptions(u.clone()),
@@ -100,6 +109,11 @@ impl Event {
             "available_commands_update" => Self::Commands(
                 u["availableCommands"].as_array().into_iter().flatten().filter_map(Command::parse).collect(),
             ),
+            "hook_failed" => Self::HookFailed(HookFailure {
+                event: u["event"].as_str().unwrap_or_default().to_owned(),
+                exit_code: u["exitCode"].as_i64(),
+                error: u["error"].as_str().unwrap_or_default().to_owned(),
+            }),
             kind if kind.starts_with("async_task_") => {
                 Task::parse(u).map_or_else(|| Self::Other(u.clone()), Self::Task)
             }
@@ -127,7 +141,10 @@ pub struct ToolCall {
     pub locations: Option<Value>,
     /// The tool call that launched the subagent making this call (Claude's adapter only).
     pub parent: Option<String>,
-    /// What this call, a subagent's launch, says about its subagent (Claude's adapter only).
+    /// The subagent that made this call, by its own id (Devin's adapter only). Devin never says such a call ended.
+    pub made_by: Option<String>,
+    /// What this update says about a subagent: Claude's adapter on the call that launched it, Devin's in an update of
+    /// the subagent's own id, which is no call's.
     pub subagent: Option<Subagent>,
     /// The tool's input as the agent sent it (ACP's `rawInput`; the whole `input` of a native tool call).
     pub input: Option<Value>,
@@ -148,11 +165,23 @@ impl ToolCall {
             content: u["content"].as_array().map(|items| items.iter().map(ToolContent::parse).collect()),
             locations: Some(&u["locations"]).filter(|l| !l.is_null()).cloned(),
             parent: claude::parent(u),
-            subagent: claude::subagent(u),
+            made_by: devin::made_by(u),
+            subagent: claude::subagent(u).or_else(|| devin::subagent(u)),
             input: Some(&u["rawInput"]).filter(|v| !v.is_null()).cloned(),
             sources: Sources::parse(&u["_meta"]["codync"]["sources"]),
         }
     }
+}
+
+/// A hook that failed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HookFailure {
+    /// The event it ran on, by the agent's name (`PreToolUse`).
+    pub event: String,
+    pub exit_code: Option<i64>,
+    /// What it wrote to stderr, cut short.
+    pub error: String,
 }
 
 /// How a turn ended, in the agent's own report.
@@ -212,14 +241,54 @@ pub struct Usage {
     pub claude_rate_limit: Option<Value>,
 }
 
-/// A compaction of a session's context, under way or done.
+/// The tokens one model call sent, and what became of them in the provider's prompt cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModelCall {
+    /// All it sent, those read from the cache and written to it included.
+    pub input: u64,
+    pub cached_read: u64,
+    pub cached_write: u64,
+    /// How long the provider keeps that cache, where its answer says so.
+    pub cached_for: Option<Duration>,
+}
+
+/// A compaction of a session's context.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Compaction {
     pub id: String,
-    pub done: bool,
+    pub state: CompactionState,
     /// The summary the context became, when the agent says it (Claude's adapter, once done).
     pub summary: Option<String>,
+}
+
+/// How far a compaction is (ACP's `CompactionStatus`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CompactionState {
+    #[default]
+    Running,
+    Done,
+    /// It failed or was cancelled: the context is as it was.
+    Failed,
+}
+
+impl CompactionState {
+    fn parse(status: Option<&str>) -> Self {
+        match status {
+            Some("completed") => Self::Done,
+            Some("failed" | "cancelled") => Self::Failed,
+            _ => Self::Running,
+        }
+    }
+
+    /// ACP's word for it.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "in_progress",
+            Self::Done => "completed",
+            Self::Failed => "failed",
+        }
+    }
 }
 
 /// A `/` command the agent offers, as it names it.

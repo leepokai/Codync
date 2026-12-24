@@ -1,6 +1,6 @@
 //! The MCP Tasks extension (`io.modelcontextprotocol/tasks`, [MCP access](../../../../../docs/features/mcp-access.md#tasks)):
-//! for a client that declares it on a call, the tools that start work (`thread_launch`, `thread_send` on a thread
-//! that will run, `routine_run`, `workflow_run`, and `message_bot` to a bot) answer with a task. The work itself (a
+//! for a client that declares it on a call, the tools that start work (`thread_launch`, `routine_run`,
+//! `workflow_run`, and `send_message` to a bot or a thread) answer with a task. The work itself (a
 //! thread, a run, a reply letter) is what lasts: a task's record (`mcp.task.<id>`) only names it and who made it, so
 //! `tasks_get` reads where it stands at once, `tasks_update` answers its choice cards, `tasks_cancel` stops it, and
 //! `tasks_watch` (the stdio server's listen) and `tasks_listen` (the cloud's) follow it. Only the caller that made a
@@ -11,7 +11,7 @@ use super::clients::Principal;
 use super::threads::{self, not_own};
 use super::{Caller, denied, invalid, text};
 use crate::analytics::Event;
-use crate::chat::work::{self, external};
+use crate::chat::work::{self, SEND, external};
 use crate::hub::Hub;
 use crate::store::now_ms;
 use anyhow::Result;
@@ -71,7 +71,7 @@ pub enum Work {
     Workflow {
         run: String,
     },
-    /// A `message_bot` request, whose outcome comes as a reply letter (`replyTo` it) to `mailbox`; `asker` runs it.
+    /// A `send_message` request, whose outcome comes as a reply letter (`replyTo` it) to `mailbox`; `asker` runs it.
     Letter {
         request: String,
         asker: String,
@@ -207,13 +207,22 @@ pub fn of_result(hub: &Arc<Hub>, p: &Principal, tool: &str, args: &Value, made: 
             let note = format!("Thread started (botId {bot}, taskId {task}): thread_read reads its steps.");
             (Work::Thread { bot, task }, String::new(), note)
         }
-        "thread_send" => {
-            let (Some(bot), Some(task)) = (named(&args["botId"]), named(&args["taskId"])) else { return Ok(made) };
-            if external::target(hub, &bot, &task).is_none_or(|t| t.status.ended()) {
+        SEND => {
+            let (Some(bot), Some(task)) = (named(&made["thread"]["botId"]), named(&made["thread"]["taskId"])) else {
                 return Ok(made);
+            };
+            if let Some(entry) = named(&made["entryId"]) {
+                // Into its own thread, whose end answers it.
+                if external::target(hub, &bot, &task).is_none_or(|t| t.status.ended()) {
+                    return Ok(made);
+                }
+                (Work::Thread { bot, task }, entry, "Message sent: the thread works on it.".to_owned())
+            } else {
+                let (Some(request), Some(inbox)) = (named(&made["requestId"]), &p.inbox) else { return Ok(made) };
+                let note = format!("Sent to {}: the task ends with its reply.", made["name"].as_str().unwrap_or("it"));
+                let (asker, mailbox) = (inbox.asker.clone(), inbox.mailbox.clone());
+                (Work::Letter { request, asker, mailbox }, String::new(), note)
             }
-            let entry = named(&made["entryId"]).unwrap_or_default();
-            (Work::Thread { bot, task }, entry, "Message sent: the thread works on it.".to_owned())
         }
         "routine_run" => {
             let (Some(bot), Some(run)) = (named(&args["botId"]), named(&made["run"]["run"]["id"])) else {
@@ -302,6 +311,7 @@ pub async fn update(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Val
     let (cfg, _, target) = threads::resolve(hub, me.principal, &json!({"botId": bot, "taskId": task}))?;
     let Some(thread) = target.thread.as_deref() else { return Ok(json!({})) };
     threads::may_act(hub, me, &cfg, &target)?;
+    threads::not_followed(&target)?;
     let open = hub.store.open_cards(&cfg.id, thread).unwrap_or_default();
     let mut answered = 0;
     for (key, response) in responses {
@@ -330,7 +340,7 @@ pub async fn cancel(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Val
     let record = load_to_act(hub, me.principal, id)?;
     let Work::Thread { bot, task } = &record.work else {
         return Err(denied(format!(
-            "this task is a routine's or a workflow's run, or a message to a bot: only the user stops it. {ACT_DIRECTLY}"
+            "this task is a routine's or a workflow's run, or a message someone answers in their own time: only the user stops it. {ACT_DIRECTLY}"
         )));
     };
     let (cfg, task, target) = threads::resolve_to_act(hub, me, &json!({"botId": bot, "taskId": task}))?;

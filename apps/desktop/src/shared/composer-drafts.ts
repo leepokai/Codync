@@ -9,6 +9,7 @@ function chatOf(key: string): string | null {
 /** Text belongs to a chat, independent of a mounted editor or transcript cache. */
 export class ComposerDrafts {
   private values = new Map<string, string>()
+  private pasted = new Map<string, string[]>()
   private listeners = new Set<() => void>()
   private retired = false
 
@@ -50,16 +51,31 @@ export class ComposerDrafts {
     this.save()
   }
 
+  /** `texts` went into the draft without being typed: pasted, or in a message brought back to it. Kept while the app runs. */
+  addPasted(bot: string, texts: string[]) {
+    this.pasted.set(bot, [...(this.pasted.get(bot) ?? []), ...texts])
+  }
+
+  /** What was pasted into the draft since its last message, taken for the one it goes out as. */
+  takePasted(bot: string): string[] {
+    const pasted = this.pasted.get(bot) ?? []
+    this.pasted.delete(bot)
+    return pasted
+  }
+
   /** The chat's draft and its artifacts' (`artifactDraftKey`). */
   removeBot(bot: string) {
     if (this.retired) return
-    for (const key of [...this.values.keys()]) if (key === bot || key.startsWith(`${bot}/`)) this.values.delete(key)
+    for (const kept of [this.values, this.pasted]) {
+      for (const key of [...kept.keys()]) if (key === bot || key.startsWith(`${bot}/`)) kept.delete(key)
+    }
     this.save()
   }
 
   clear() {
     if (this.retired) return
     this.values.clear()
+    this.pasted.clear()
     this.save()
   }
 

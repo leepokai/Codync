@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import type { Bot } from '@shared/models'
 import { useEffect, useRef, useState } from 'react'
 import { RowLabel, Switch } from '../../components/Controls'
@@ -69,16 +70,16 @@ function ScreenPreview({ store, bot }: { store: BotStore; bot: Bot }) {
   const live = session?.phase.kind === 'live'
   usePauseWhenIdle(live, () => setPrompt('paused'), 'bot_computer')
   return (
-    <div ref={area} className="computer-tab-screen">
+    <div ref={area} className="computer-tab-screen on-black">
       <video ref={video} className="screen-viewer-video" autoPlay muted playsInline hidden={!session?.video} />
       {asking ? <ScreenPrompt compact kind={asking} onClick={() => setPrompt(null)} /> : null}
       {notice ? <Notice {...notice} compact /> : null}
       {live ? (
-        <button className="computer-tab-open" title={tr('Open the screen')} aria-label={tr('Open the screen')}
+        <Action className="computer-tab-open" title={tr('Open the screen')} aria-label={tr('Open the screen')}
           onClick={() => app.openScreen(store.computer.id, agentId === bot.id ? bot.id : null)}>
           {holder ? <span className="computer-tab-agent">{fill(tr('{name} is using the computer'), { name: holder })}</span> : null}
           <span className="computer-tab-expand"><Icon name="arrow.up.left.and.arrow.down.right" size={11} weight="semibold" /></span>
-        </button>
+        </Action>
       ) : null}
     </div>
   )

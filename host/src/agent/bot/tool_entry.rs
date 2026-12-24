@@ -7,20 +7,44 @@ use super::tool_label::{self, Fallback, Names};
 use crate::chat::memory::files;
 use crate::hub::Hub;
 use crate::store::BotConfig;
-use codync_agent::acp;
 use codync_agent::events::{Subagent, ToolContent};
 use codync_agent::mcp_names::Renamed;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-/// Folds a tool call's content, when the update carries it, into `{output, diffs}` on an entry's data.
-pub(super) fn merge_tool_content(data: &mut Value, content: Option<&[ToolContent]>) {
-    let Some(items) = content else { return };
+/// The most of a step's output, and of each file's change on it, its entry keeps, in bytes. An approval card's is
+/// [`tool_input::MAX_CARD`]: the user answers on what it shows.
+pub(super) const STEP_TEXT: usize = 6000;
+
+/// `text` up to the last line that ends within `max` bytes, then how many more lines it has. When a long line would leave
+/// more than half of `max` empty, it is cut inside, and says how many characters are missing. `None` when it all fits.
+fn cut_lines(text: &str, max: usize) -> Option<String> {
+    if text.len() <= max {
+        return None;
+    }
+    let start = &text[..text.floor_char_boundary(max)];
+    Some(match start.rfind('\n') {
+        Some(end) if end >= max / 2 => {
+            format!("{}\n… {} more lines", &text[..end], text[end + 1..].lines().count())
+        }
+        _ => format!("{start}… {} more characters", text[start.len()..].chars().count()),
+    })
+}
+
+/// Folds a tool call's content, when the update carries it, into `{output, diffs}` on an entry's data, each text up to
+/// `max` bytes. Whether one didn't fit.
+pub(super) fn merge_tool_content(data: &mut Value, content: Option<&[ToolContent]>, max: usize) -> bool {
+    let Some(items) = content else { return false };
     let mut out = String::new();
     let mut diffs = vec![];
+    let mut cut = false;
     for item in items {
         match item {
-            ToolContent::Diff { path, old_text, new_text } => diffs.push(diff_summary(path, old_text, new_text)),
+            ToolContent::Diff { path, old_text, new_text } => {
+                let (diff, diff_cut) = diff_summary(path, old_text, new_text, max);
+                cut |= diff_cut;
+                diffs.push(diff);
+            }
             ToolContent::Text(t) if !t.is_empty() => {
                 if !out.is_empty() {
                     out.push('\n');
@@ -31,11 +55,14 @@ pub(super) fn merge_tool_content(data: &mut Value, content: Option<&[ToolContent
         }
     }
     if !out.is_empty() {
-        data["output"] = acp::truncate(&out, 6000).into();
+        let short = cut_lines(&out, max);
+        cut |= short.is_some();
+        data["output"] = short.unwrap_or(out).into();
     }
     if !diffs.is_empty() {
         data["diffs"] = diffs.into();
     }
+    cut
 }
 
 /// Who made a call, and what a subagent's launch says about it: `parent`, the call that launched the subagent making
@@ -61,8 +88,9 @@ pub(super) fn merge_subagent(data: &mut Value, parent: Option<String>, subagent:
     }
 }
 
-/// Changed-region summary: trims the common prefix/suffix and reports the middle.
-fn diff_summary(path: &str, old: &str, new: &str) -> Value {
+/// Changed-region summary: trims the common prefix/suffix and reports the middle, up to `max` bytes of it, and whether
+/// it didn't fit.
+fn diff_summary(path: &str, old: &str, new: &str, max: usize) -> (Value, bool) {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
     let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
@@ -77,26 +105,29 @@ fn diff_summary(path: &str, old: &str, new: &str) -> Value {
             unified.push('\n');
         }
     }
-    json!({
+    let short = cut_lines(&unified, max);
+    let cut = short.is_some();
+    let diff = json!({
         "path": path,
         "added": added.len(),
         "removed": removed.len(),
         "isNew": old.is_empty(),
         "startLine": prefix + 1,
-        "patch": acp::truncate(&unified, 6000),
-    })
+        "patch": short.unwrap_or(unified),
+    });
+    (diff, cut)
 }
 
 /// A call of Codync's MCP server `server` (of `tool`, when given), read from its `tool` label, which names the server
 /// as Codync requested it whatever the agent knows it by. An outside server of the same name is drawn `mcp`.
-fn calls(data: &Value, server: &str, tool: Option<&str>) -> bool {
+pub(super) fn calls(data: &Value, server: &str, tool: Option<&str>) -> bool {
     let label = &data["tool"];
     label["server"] == server && label["icon"] != "mcp" && tool.is_none_or(|tool| label["name"] == tool)
 }
 
 /// Composing the bot's message: the `chat` MCP server's `send_message`.
 fn sends_message(data: &Value) -> bool {
-    calls(data, "chat", Some("send_message"))
+    calls(data, "chat", Some("send_message")) && data["tool"]["icon"] == "message"
 }
 
 /// Keeping the bot's memory: a call of the `memory` MCP server, or one that names a file in a memory folder the
@@ -126,7 +157,10 @@ fn hands_back(data: &Value) -> bool {
 /// them; it reads the label, so [`merge_label`] runs first. Always written, so clients tell an older host's unflagged
 /// call from one that isn't bookkeeping.
 pub(super) fn mark_bookkeeping(cfg: &BotConfig, data: &mut Value) {
-    let flag = sends_message(data) || keeps_memory(cfg, data) || hands_back(data);
+    let flag = calls(data, "chat", Some("report_conclusion"))
+        || sends_message(data)
+        || keeps_memory(cfg, data)
+        || hands_back(data);
     data["bookkeeping"] = flag.into();
 }
 
@@ -172,6 +206,10 @@ pub(super) fn merge_label(
     renamed: &Renamed,
     names: &dyn Names,
 ) -> Option<(Fallback, String, String)> {
+    if calls(data, "chat", Some("report_conclusion")) {
+        redact_submission(data);
+        return None;
+    }
     if let Some(kept) = input.and_then(tool_input::kept) {
         data["input"] = kept;
     }
@@ -206,10 +244,20 @@ pub(super) fn merge_label(
         let server = own_tool::unread(title_of(data), input?, renamed)?;
         return Some((Fallback::Unread, server.to_owned(), String::new()));
     };
+    if label.server == "chat" && label.name == "report_conclusion" {
+        redact_submission(data);
+    }
     let new = data["tool"]["server"] != label.server.as_str() || data["tool"]["name"] != label.name.as_str();
     let why = fallback.filter(|_| new).map(|f| (f, label.server.clone(), label.name.clone()));
     data["tool"] = serde_json::to_value(&label).expect("a label is plain strings");
     why
+}
+
+fn redact_submission(data: &mut Value) {
+    if let Some(map) = data.as_object_mut() {
+        map.retain(|k, _| matches!(k.as_str(), "status" | "toolCallId" | "toolKind" | "author" | "level" | "tool"));
+    }
+    data["title"] = "Report conclusion".into();
 }
 
 fn title_of(data: &Value) -> &str {
@@ -389,11 +437,24 @@ mod tests {
 
     #[test]
     fn diff_counts_changed_middle() {
-        let d = diff_summary("f", "a\nb\nc\n", "a\nB\nB2\nc\n");
+        let (d, _) = diff_summary("f", "a\nb\nc\n", "a\nB\nB2\nc\n", STEP_TEXT);
         assert_eq!(d["added"], 2);
         assert_eq!(d["removed"], 1);
         assert_eq!(d["startLine"], 2);
         assert_eq!(d["patch"], "-b\n+B\n+B2\n");
+    }
+
+    #[test]
+    fn a_long_line_after_a_short_one_shows_its_start() {
+        let long = "x".repeat(10_000);
+        let mut data = json!({});
+        assert!(merge_tool_content(&mut data, Some(&[ToolContent::Text(format!("ok\n{long}"))]), STEP_TEXT));
+        let (shown, left) = data["output"].as_str().expect("text").split_once('…').expect("a cut");
+        assert_eq!(shown.len(), STEP_TEXT);
+        assert_eq!(left, format!(" {} more characters", 10_003 - STEP_TEXT));
+        let (diff, cut) = diff_summary("f", "old\n", &long, STEP_TEXT);
+        assert!(cut);
+        assert!(diff["patch"].as_str().expect("a patch").starts_with("-old\n+xxxx"));
     }
 
     #[test]
@@ -403,7 +464,7 @@ mod tests {
             ToolContent::Text("ok".into()),
             ToolContent::Diff { path: "/a.rs".into(), old_text: String::new(), new_text: "x\n".into() },
         ];
-        merge_tool_content(&mut data, Some(&content));
+        merge_tool_content(&mut data, Some(&content), STEP_TEXT);
         assert_eq!(data["output"], "ok");
         assert_eq!(data["diffs"][0]["isNew"], true);
     }

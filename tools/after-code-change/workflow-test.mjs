@@ -104,5 +104,13 @@ check(!x.ran('read-docs') && x.result.pr?.merged === true, `other docs go straig
 x = await run({ ...outside, ship: true }, docsOnly)
 check(x.ran('read-docs') && x.result.pr?.merged === true, `outside docs without a score are read before they merge: ${x.result.next}`)
 
+// CI draws the iPhone's screens only for a release: the walk of our own change does on a Mac, never of outside code.
+x = await run({ change: 'ours', ship: false }, answers({ phone: 'ios' }))
+check(x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the walk on a Mac draws the iPhone\'s screens')
+x = await run({ change: 'ours', ship: false }, answers({ phone: 'android' }))
+check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the walk on another computer draws no iPhone screen')
+x = await run(outside, answers({ phone: 'ios' }))
+check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'outside code is never built for the iPhone here')
+
 if (failures) process.exit(1)
 console.log('ok')

@@ -67,7 +67,7 @@ impl Host {
                 "createBot",
                 json!({
                     "name": name, "backend": backend, "notify": false,
-                    "command": common::python_agent(&agent),
+                    "command": format!("{} --report",common::python_agent(&agent)),
                 }),
             )
             .await;
@@ -82,9 +82,22 @@ impl Host {
     /// A bot on the fixture agent started with `flags`.
     async fn fixture_bot(&self, name: &str, flags: &str) -> String {
         let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
-        let command = format!("{} {flags}", common::python_agent(&agent));
+        let command = format!("{} --report {flags}", common::python_agent(&agent));
         let bot = json!({"name": name, "backend": "custom", "notify": false, "command": command});
         self.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
+    }
+
+    /// A bot whose usage limit moved its chat, with one message in it, to its fallback: the fixture agent with `flags`.
+    async fn fallen_back(&self, name: &str, flags: &str) -> String {
+        let fallback = common::fixture_command("team_agent.py", &format!("--report {flags}"));
+        let bot = json!({"name": name, "backend": "custom", "notify": false,
+            "command": common::fixture_command("relay_agent.py", "primary"),
+            "fallbacks": [{"backend": "codex", "command": fallback}]});
+        let id = self.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+        std::fs::write(common::folder(&self.home, name).join("primary.limit"), "").expect("write the test file");
+        self.call("send", json!({"botId": id, "text": "what we talked about"})).await;
+        self.wait_for(&id, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+        id
     }
 
     /// The session each of `bot`'s `session/fork` requests copied, oldest first.
@@ -174,7 +187,11 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
         (&row["name"], &row["kind"], &row["members"]),
         (&json!("lead ⇄ reviewer"), &json!("group"), &json!([lead, reviewer]))
     );
-    assert_eq!(row["conversation"], json!({"level": "allow", "threads": []}), "what its capsule draws");
+    assert_eq!(
+        row["conversation"],
+        json!({"level": "allow", "threads": [], "counterparts":{(lead.as_str()):"reviewer",(reviewer.as_str()):"lead"},"topic":null}),
+        "what its capsule draws"
+    );
     let permission =
         host.wait_for(&conversation, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
     // Stopping the sender leaves the recipient's approval and the accepted request alone.
@@ -213,7 +230,7 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     assert_eq!(finals(&lead_history), ["Message queued", "Relayed: reply: PERMISSION review the changes"]);
     let prompts = host.prompts("lead");
     assert_eq!(prompts.len(), 2);
-    assert!(prompts[1].as_str().unwrap().contains("reviewer replied to your message_bot request"));
+    assert!(prompts[1].as_str().unwrap().contains("reviewer replied to your send_message request"));
 }
 
 /// A routine's run asks another bot: the answer comes back to the run's own thread, which waits for it, and the run's
@@ -260,7 +277,7 @@ async fn a_runs_request_cut_off_by_a_restart_answers_the_run() {
     .await
     .expect("the reviewer took the request");
     host.restart().await;
-    let cut = "couldn't finish your message_bot request";
+    let cut = "couldn't finish your send_message request";
     let prompts =
         || std::fs::read_to_string(common::folder(&host.home, "lead").join("prompts.jsonl")).unwrap_or_default();
     tokio::time::timeout(FLOW, async {
@@ -275,8 +292,27 @@ async fn a_runs_request_cut_off_by_a_restart_answers_the_run() {
 }
 
 #[tokio::test]
-async fn a_conversation_and_a_room_begin_as_forks_of_the_bots_own_chat() {
+async fn a_request_queued_during_approval_keeps_the_same_fork() {
     let host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.forking_bot("reviewer").await;
+    host.call("send", json!({"botId": reviewer, "text": "context"})).await;
+    host.wait_for(&reviewer, |e| e["data"]["final"] == true).await;
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE {reviewer}")})).await;
+    let link = host.wait_for(&lead, |e| e["data"]["conversation"].is_object()).await;
+    let talk = link["data"]["conversation"]["id"].as_str().expect("a conversation");
+    let card = host.wait_for(talk, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE {reviewer} follow-up")})).await;
+    host.wait_for(talk, |e| e["data"]["text"] == "follow-up").await;
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    host.wait_for(talk, |e| e["data"]["text"] == "reply: follow-up").await;
+    host.wait_finished().await;
+    assert_eq!(host.forked("reviewer"), ["session"]);
+}
+
+#[tokio::test]
+async fn a_conversation_and_a_room_begin_as_forks_of_the_bots_own_chat() {
+    let mut host = Host::start().await;
     let lead = host.bot("lead").await;
     let reviewer = host.forking_bot("reviewer").await;
     host.call("send", json!({"botId": reviewer, "text": "what we talked about"})).await;
@@ -309,26 +345,34 @@ async fn a_conversation_and_a_room_begin_as_forks_of_the_bots_own_chat() {
     assert!(first.contains("This is your chat in one group chat"), "where it now is, after the copy: {first}");
     assert!(!first.contains("<bot_profile"), "the copied history holds the profile: {first}");
 
-    // The next request goes on in that session: nothing is forked or said again.
+    // A conclusion survives restart. The next exchange copies the home as it is when asked again.
+    let concluded = host.wait_for(&reviewer, |e| e["data"]["conclusion"].is_object()).await;
+    let conversation = &concluded["data"]["conclusion"]["conversation"];
+    host.restart().await;
+    host.call("send", json!({"botId": reviewer, "text": "use the new deadline"})).await;
+    host.wait_for(&reviewer, |e| e["data"]["text"] == "reply: use the new deadline").await;
+    assert_eq!(host.forked("reviewer").len(), 1, "home turns do not fork");
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
-    tokio::time::timeout(FLOW, async {
-        while host.prompts("reviewer").len() <= prompts.len() {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+    host.wait_for(&reviewer, |e| {
+        e["id"] != concluded["id"] && e["data"]["conclusion"]["conversation"] == *conversation
     })
-    .await
-    .expect("the second request");
+    .await;
     host.wait_finished().await;
-    assert_eq!(host.forked("reviewer").len(), 1);
+    assert_eq!(host.forked("reviewer"), ["session", "session"]);
+    let copies = host.fixture_log("reviewer", "copies.jsonl");
+    assert!(!copies[0].as_str().unwrap().contains("use the new deadline"));
+    assert!(copies[1].as_str().unwrap().contains("use the new deadline"));
+    let history = host.call("history", json!({"botId": conversation})).await;
+    assert_eq!(finals(&history).iter().filter(|s| **s == "Answer for the requesting bot").count(), 2);
     let again = host.prompts("reviewer");
-    assert!(!again.last().unwrap().as_str().unwrap().contains("began as a copy"));
+    assert!(again.last().unwrap().as_str().unwrap().contains("began as a copy"));
 
     // A room's session is a fork of the bot's own chat too, knowing it: nothing of it is repeated each turn.
     let group = json!({"name": "Room", "kind": "group", "members": [reviewer]});
     let group = host.call("createBot", group).await["bot"]["id"].as_str().unwrap().to_owned();
     host.call("send", json!({"botId": group, "text": "hello room"})).await;
     host.wait_for(&group, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
-    assert_eq!(host.forked("reviewer"), ["session", "session"], "the chat's own session, again");
+    assert_eq!(host.forked("reviewer"), ["session", "session", "session"], "the chat's own session, again");
     let room = host.prompts("reviewer");
     let room = room.last().unwrap().as_str().unwrap();
     assert!(room.contains("began as a copy of your own chat"), "{room}");
@@ -365,6 +409,40 @@ async fn a_fork_opens_with_the_servers_its_source_opened_with() {
     assert_ne!(whose, reviewer, "answering for its own chat, never its source's");
 }
 
+/// A bot its usage limit moved to its fallback answers another bot there from a copy of the session it is on now.
+#[tokio::test]
+async fn a_bot_on_its_fallback_answers_another_bot_from_a_fork_of_its_chat_there() {
+    let host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.fallen_back("reviewer", "--fork").await;
+
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
+    host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
+    assert_eq!(host.forked("reviewer"), ["session"], "the session its chat has on the fallback");
+}
+
+/// Where the fallback can't copy a session, the side session is told what the chat holds, as the chat's own next agent
+/// would be; and where the chat holds nothing, it is told that.
+#[tokio::test]
+async fn a_side_session_that_cant_be_a_fork_is_told_the_chat_or_that_there_is_none() {
+    let host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.fallen_back("reviewer", "").await;
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
+    host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
+    let prompts = host.prompts("reviewer");
+    let asked = prompts.last().unwrap().as_str().unwrap();
+    assert!(asked.contains("This is your own chat so far") && asked.contains("what we talked about"), "{asked}");
+    assert!(asked.contains("search_history with from"), "{asked}");
+
+    let new = host.bot("newcomer").await;
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {new}")})).await;
+    host.wait_finished().await;
+    let prompts = host.prompts("newcomer");
+    let asked = prompts[0].as_str().unwrap();
+    assert!(asked.contains("holds nothing of your own chat") && !asked.contains("This is your own chat"), "{asked}");
+}
+
 #[tokio::test]
 async fn a_conversation_whose_fork_the_agent_refuses_starts_new() {
     let host = Host::start().await;
@@ -380,7 +458,8 @@ async fn a_conversation_whose_fork_the_agent_refuses_starts_new() {
     let opened: Vec<&str> = opened.iter().filter_map(|r| r["method"].as_str()).collect();
     assert_eq!(opened, ["session/new", "session/fork", "session/new"]);
     let prompts = host.prompts("reviewer");
-    assert!(!prompts.last().unwrap().as_str().unwrap().contains("began as a copy"));
+    let asked = prompts.last().unwrap().as_str().unwrap();
+    assert!(!asked.contains("began as a copy") && asked.contains("what we talked about"), "told it instead: {asked}");
 }
 
 #[tokio::test]

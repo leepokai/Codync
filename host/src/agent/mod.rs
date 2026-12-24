@@ -14,6 +14,7 @@ pub mod login_profiles;
 pub mod mcp_status;
 pub mod new_bot;
 pub mod own_memory;
+pub mod own_servers;
 pub mod project_settings;
 pub mod server_notice;
 pub mod session_messaging;

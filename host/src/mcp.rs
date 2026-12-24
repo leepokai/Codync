@@ -157,7 +157,7 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
             ("codync", crate::chat::team::assistant::INSTRUCTIONS.to_owned(), crate::chat::team::assistant::tools())
         }
     };
-    // The client's name from `initialize` (`clientInfo.name`): which agent the network server serves.
+    // The client's name (`client_name`): which agent the network server serves.
     let client: Arc<OnceLock<String>> = Arc::default();
     // Requests still running, by id: a cancelled one stops, and its host call with it (a team change's card expires).
     let mut running = std::collections::HashMap::<String, tokio::task::AbortHandle>::new();
@@ -175,16 +175,19 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
         let key = id.to_string();
         let (replies, token, bot, available_tools) =
             (replies.clone(), token.clone(), bot.clone(), available_tools.clone());
+        // Read before the request runs beside the ones after it, so none of those is answered as from an unknown client.
+        if let Some(agent) = client_name(&msg["params"])
+            && client.set(agent.to_owned()).is_ok()
+            && matches!(server, Server::Network)
+            && push::wanted(agent, |k| std::env::var_os(k))
+        {
+            tokio::spawn(push::run(port));
+        }
         let (instructions, client) = (instructions.clone(), client.clone());
         let request = tokio::spawn(async move {
             let params = &msg["params"];
             let reply = match msg["method"].as_str().unwrap_or_default() {
                 "initialize" => {
-                    let agent = params["clientInfo"]["name"].as_str().unwrap_or_default().to_owned();
-                    let first = client.set(agent.clone()).is_ok();
-                    if first && matches!(server, Server::Network) && push::wanted(&agent, |k| std::env::var_os(k)) {
-                        tokio::spawn(push::run(port));
-                    }
                     let info = json!({
                         "protocolVersion": params["protocolVersion"].as_str().unwrap_or(PROTOCOL_VERSION),
                         "capabilities": capabilities(server),
@@ -235,6 +238,18 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
     // The agent is gone: replies still pending have no one to read them.
     Ok(())
 }
+
+/// The client's name: `initialize`'s `clientInfo`, or the one a stateless client (2026-07-28) sends in every
+/// request's `_meta` instead, as it never sends `initialize`. A blank one is none.
+fn client_name(params: &Value) -> Option<&str> {
+    [&params["clientInfo"], &params["_meta"][CLIENT_INFO]]
+        .into_iter()
+        .filter_map(|info| info["name"].as_str())
+        .find(|name| !name.trim().is_empty())
+}
+
+/// Where a stateless client's request carries its `clientInfo`.
+const CLIENT_INFO: &str = "io.modelcontextprotocol/clientInfo";
 
 /// What `server` offers: its tools, and for the `codync` server the Tasks extension.
 fn capabilities(server: Server) -> Value {
@@ -299,11 +314,11 @@ pub(crate) fn chat_tools() -> Value {
         list.extend(crate::chat::artifacts::tools());
         list.extend(crate::chat::profile::tools());
         list.extend(crate::chat::fallbacks::tools());
+        list.push(crate::chat::team::conclusion::submission::tool());
         list.push(crate::chat::reactions::tool());
         list.push(crate::chat::skills::tool());
         list.extend(crate::dev_servers::tools());
         list.extend(crate::chat::work::tools());
-        list.push(crate::chat::work::ask_chat::tool());
         list.extend(crate::chat::work::plan::tools::tools());
     }
     tools
@@ -377,6 +392,7 @@ async fn network_body(client: &str, params: &Value) -> Value {
         session,
         process: PROCESS.clone(),
         cwd: std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
+        named: Some(!client.is_empty()),
     };
     let mut body = json!({"agent": caller});
     if let Some(app) = APP_TOKEN.get() {
@@ -394,7 +410,7 @@ fn read_cursor(result: &Value) -> Option<String> {
 /// The network server's answer to an agent the host runs for a bot (`BOT_ENV` set): nothing.
 fn refuse_bot(bot: Option<std::ffi::OsString>) -> Option<Value> {
     bot.map(|_| {
-        let text = "You are a Codync bot: message others with your team tools (list_bots, message_bot).";
+        let text = "You are a Codync bot: message others with your team tools (list_bots, chat.send_message).";
         json!({"content": [{"type": "text", "text": text}], "isError": true})
     })
 }
@@ -663,22 +679,26 @@ pub(crate) mod tests {
             .filter_map(|t| t["name"].as_str().map(str::to_owned))
             .collect();
         // One list for every chat, a plan thread's too, so a session forked from another lists what that one does.
-        for kept in ["request_decision", "send_file", "publish_artifact", "start_dev_server", "ask_chat", "save_plan"] {
+        for kept in
+            ["request_decision", "send_file", "publish_artifact", "start_dev_server", "send_message", "save_plan"]
+        {
             assert!(names.iter().any(|n| n == kept), "{kept} missing from {names:?}");
         }
-        for gone in ["send_message", "react", "save_skill", "add_task", "set_name", "set_fallbacks"] {
+        for gone in ["react", "save_skill", "add_task", "set_name", "set_fallbacks"] {
             assert!(thread_may(ChatOf::Bot, gone), "the chat calls {gone}");
             assert!(!thread_may(ChatOf::Thread, gone), "a thread calls {gone}");
             assert!(!thread_may(ChatOf::Plan, gone), "a plan thread calls {gone}");
         }
-        assert!(thread_may(ChatOf::Thread, "ask_chat"));
+        assert!(thread_may(ChatOf::Thread, "send_message"));
+        assert!(!thread_may(ChatOf::Plan, "send_message"));
+        assert!(!names.iter().any(|n| matches!(n.as_str(), "ask_chat" | "tell_thread")));
         assert!(!thread_may(ChatOf::Bot, "save_plan"), "a plan thread's tool, refused elsewhere");
         assert!(thread_may(ChatOf::Plan, "save_plan"));
         assert_eq!(ChatOf::of("groupchat-g.b"), ChatOf::Group);
         // A thread's side session acts for no box and doesn't talk as the thread itself (its reply there is its
         // answer).
         assert_eq!(ChatOf::of("groupchat-g.thread-1"), ChatOf::ThreadSide);
-        for gone in ["add_task", "steer_task", "tell_thread", "send_message", "ask_chat", "work_status"] {
+        for gone in ["add_task", "steer_task", "tell_thread", "work_status"] {
             assert!(!thread_may(ChatOf::ThreadSide, gone), "a thread's side session calls {gone}");
         }
         assert!(!thread_may(ChatOf::Group, crate::chat::work::plan::tools::OPEN));

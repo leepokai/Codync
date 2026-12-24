@@ -26,6 +26,7 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
     let mut options = claude_options(cfg, sandboxed);
     codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
+    crate::agent::own_servers::claude_options(&mut options);
     acp::claude::session_meta(system, &options)
 }
 
@@ -56,7 +57,12 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
     if !crate::agent::session_messaging::open(cfg) {
         acp::claude::refuse_peer_sessions(&mut settings);
     }
-    json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
+    let mut options = json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}});
+    if crate::agent::project_settings::linked(cfg).is_some() {
+        // Claude Code says how each hook ended, so a project's that fails here is counted.
+        options["extraArgs"]["include-hook-events"] = Value::Null;
+    }
+    options
 }
 
 /// Codex's `CODEX_CONFIG`: its `/compact` takes no instructions, so the keep-list is its config's `compact_prompt`;
@@ -145,15 +151,18 @@ fn model_choice<'a>(
     (model, options)
 }
 
-/// The agent didn't take `model`: refused (an error answer), `NoModel`; any other failure (it timed out or quit) stays
-/// what it was, so a session that never answered isn't read as a model the agent dropped (`model_refused`).
+/// The agent didn't take `model`: refused (an error answer), `NoModel`; any other failure (it timed out or quit, as an
+/// adapter says of the agent behind it with [`acp::NO_ANSWER`]) stays what it was, so a session that never answered
+/// isn't read as a model the agent dropped (`model_refused`).
 fn model_error(model: &str, e: anyhow::Error) -> anyhow::Error {
     tracing::warn!(model, error = format!("{e:#}"), "couldn't set model");
     let message = format!("Couldn't select model {model}");
-    if e.chain().any(|cause| cause.downcast_ref::<acp::RpcError>().is_some()) {
-        return acp::Failure::error(acp::FailureKind::NoModel, format!("{message}: {e:#}"));
-    }
-    e.context(message)
+    let Some(answer) = e.chain().find_map(|cause| cause.downcast_ref::<acp::RpcError>()) else {
+        return e.context(message);
+    };
+    let unanswered = answer.kind.as_deref() == Some(acp::NO_ANSWER);
+    let kind = if unanswered { acp::FailureKind::Timeout } else { acp::FailureKind::NoModel };
+    acp::Failure::error(kind, format!("{message}: {e:#}"))
 }
 
 /// The agent refused option `id`=`value` of `model` (an effort level that model doesn't have).
@@ -252,8 +261,10 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
 }
 
 /// Whether an agent is asked to report the work it runs apart from its turn ([`Event::Task`](codync_agent::events::Event::Task)).
-/// A thread's is: its task waits on that work, and the user follows it there. A bot's own chat hears only of the turns
-/// its agent begins by itself (after such work, or a message from another of the user's sessions), to show them.
+/// A thread's is: its task waits on that work, and the user follows it there. A bot's own chat asks for the turns its
+/// agent begins by itself (after such work, or a message from another of the user's sessions), to show them, and hears
+/// of the work itself with them where the adapter tells it apart from those turns (Codync's own for Claude Code), so
+/// that the host never stops an agent under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Background {
     Reported,
@@ -274,6 +285,12 @@ pub(crate) async fn start_agent(
     background: Background,
 ) -> Result<Conn> {
     crate::agent::shim::cleared().await;
+    if !cwd.is_empty() && !tokio::fs::metadata(cwd).await.is_ok_and(|meta| meta.is_dir()) {
+        return Err(super::StartFailure::error(
+            super::StartKind::MissingFolder,
+            format!("folder {cwd} does not exist"),
+        ));
+    }
     let turn = acp::first_session::turn(backend).await;
     let (acp, mut rx) = match crate::agent::shim::shim() {
         Some(shim) => Acp::spawn_shimmed(command, cwd, env, shim).await?,
@@ -281,14 +298,16 @@ pub(crate) async fn start_agent(
     };
     acp.until_session(turn);
     let mut meta = serde_json::Map::from_iter([("parameterizedModelPicker".to_owned(), true.into())]);
-    // Claude's adapter reads it; every other agent passes over a `_meta` key it doesn't know.
+    // Claude's adapter reads the first, Copilot the second; every other agent passes over a `_meta` key it doesn't know.
     let asks = match background {
         Background::Reported => acp::claude::background_tasks_meta(),
         Background::OwnTurns => acp::claude::own_turns_meta(),
         Background::Unreported => Value::Null,
     };
-    if let Value::Object(asks) = asks {
-        meta.extend(asks);
+    for asks in [asks, acp::copilot::events_meta()] {
+        if let Value::Object(asks) = asks {
+            meta.extend(asks);
+        }
     }
     let init = tokio::time::timeout(
         budget,
@@ -349,6 +368,7 @@ impl Conn {
             loaded: HashMap::new(),
             spent: false,
             idle_held: false,
+            stopped_last: false,
             started: Instant::now(),
             opening: false,
             fast_options: HashMap::new(),
@@ -356,6 +376,7 @@ impl Conn {
             modes: HashMap::new(),
             mode_set: HashSet::new(),
             reports_compaction: false,
+            own_compaction: None,
             sources: codync_agent::native::codex::citations::Sources::default(),
             usage: HashMap::new(),
             renamed: HashMap::new(),
@@ -382,6 +403,13 @@ mod tests {
         let hung = model_error("gpt-old", acp::Failure::error(acp::FailureKind::Timeout, "no answer"));
         assert_eq!(kind(&hung), Some(acp::FailureKind::Timeout));
         assert_eq!(format!("{hung:#}"), "Couldn't select model gpt-old: no answer");
+        let quiet = acp::RpcError {
+            code: acp::INTERNAL_ERROR,
+            message: "Claude Code didn't answer set_model within 30s".into(),
+            kind: Some(acp::NO_ANSWER.into()),
+        };
+        let behind_adapter = model_error("fable", quiet.into());
+        assert_eq!(kind(&behind_adapter), Some(acp::FailureKind::Timeout), "the agent behind its adapter hung");
     }
 
     #[tokio::test]
@@ -825,5 +853,39 @@ mod tests {
         let options = &claude_options(&cfg, false);
         assert_eq!(options["extraArgs"]["thinking-display"], "summarized");
         assert!(options.get("thinking").is_none(), "whether Claude thinks stays Claude Code's");
+    }
+
+    #[test]
+    fn claude_reports_its_hooks_where_the_projects_settings_are_used() {
+        let mut cfg: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/bots/a", "projects": ["/code/app"]}),
+        )
+        .unwrap();
+        assert!(claude_options(&cfg, false)["extraArgs"].get("include-hook-events").is_none());
+        cfg.project_settings = Some(crate::store::ProjectChoice { project: "/code/app".into(), on: true });
+        assert_eq!(claude_options(&cfg, false)["extraArgs"].get("include-hook-events"), Some(&Value::Null));
+    }
+
+    #[tokio::test]
+    async fn start_agent_reports_a_missing_folder_in_plain_words() {
+        let missing = std::env::temp_dir().join(format!("codync-missing-{}", uuid::Uuid::new_v4()));
+        let missing_str = missing.to_string_lossy().into_owned();
+        let Err(err) = start_agent(
+            "claude",
+            Server::Custom,
+            "echo hi",
+            &missing_str,
+            &[],
+            Duration::from_secs(5),
+            Background::Unreported,
+        )
+        .await
+        else {
+            panic!("missing folder must fail to start");
+        };
+        let failure = err.downcast_ref::<super::super::StartFailure>().expect("StartFailure");
+        assert_eq!(failure.kind, super::super::StartKind::MissingFolder);
+        assert_eq!(failure.kind.category(), "missing_folder");
+        assert!(format!("{err:#}").contains(&missing_str), "{err:#}");
     }
 }

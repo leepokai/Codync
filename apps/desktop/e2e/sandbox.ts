@@ -1,9 +1,9 @@
-import { chromium, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
+import { chromium, errors, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { SANDBOX_PREFIX, sandboxName } from '../src/shared/dev-sandbox.ts'
 import type { HostSnapshot } from '../src/shared/ipc.ts'
@@ -16,6 +16,8 @@ const steerAgent = join(root, 'host/tests/fixtures/steer_agent.py')
 export const echoAgent = join(root, 'host/tests/fixtures/mode_agent.py')
 // A scripted agent that puts tasks in its box and is the thread that works them (host/tests/fixtures/work_agent.py).
 export const workAgent = join(root, 'host/tests/fixtures/work_agent.py')
+// A scripted agent that publishes artifacts and sends files (host/tests/fixtures/artifact_agent.py).
+const artifactAgent = join(root, 'host/tests/fixtures/artifact_agent.py')
 // The stand-in agent CLIs a `--cdp` sandbox's host puts first on its search path (host/tests/fixtures/bin/README.md).
 const standIns = join(root, 'host/tests/fixtures/bin')
 
@@ -58,9 +60,18 @@ export function sandbox() {
 /** The sandbox host's bearer header, for its loopback API. */
 export const hostAuth = () => ({ Authorization: `Bearer ${readFileSync(join(sandbox().home, 'token'), 'utf8').trim()}` })
 
-/** Runs `run` on the sandbox host's own store (its SQLite database), opened for it alone. */
+/** The records of a JSON Lines log a scripted agent writes, none while it has written nothing (no file yet). Only lines
+ * that end in a newline count: the agent opens the file before it writes, so a read in between finds it empty or a line
+ * half written, which `JSON.parse` throws on, and a throw inside `expect.poll` ends the poll instead of retrying it. */
+export function jsonLines<T = any>(path: string): T[] {
+  if (!existsSync(path)) return []
+  return readFileSync(path, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as T)
+}
+
+/** Runs `run` on the sandbox host's own store (its SQLite database), opened for it alone. The running host writes there
+ * too: `run` waits its turn instead of failing with "database is locked". */
 export function hostStore<T>(run: (db: DatabaseSync) => T): T {
-  const db = new DatabaseSync(join(sandbox().home, 'codync.db'))
+  const db = new DatabaseSync(join(sandbox().home, 'codync.db'), { timeout: 10_000 })
   try {
     return run(db)
   } finally {
@@ -185,7 +196,7 @@ export async function connect(options: { timeout?: number } = {}): Promise<{ bro
 
 /**
  * On CI's burn-in, slows the app down while this connection is open: each repeat of a test takes the next rate of
- * CODYNC_E2E_CPU_THROTTLE ("1,2,4"), since a race only shows at some speeds (docs/guides/test-stack.md#burn-in). Not in
+ * CODYNC_E2E_CPU_THROTTLE ("1,2,4"), since a race only shows at some speeds (docs/guides/test-stack/ci-jobs.md#burn-in). Not in
  * the run's global setup, which runs in no test.
  */
 async function slowDown(page: Page) {
@@ -296,6 +307,15 @@ export async function echoBot(page: Page, name: string, project?: string) {
   return bot
 }
 
+/** A bot on the scripted agent that publishes the artifact or sends the files a message names (`make-artifact`: one called
+ * `Weekly report`), and ends each turn with `Done.`. */
+export async function artifactBot(page: Page, name: string) {
+  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+    name, backend: 'custom', command: fixtureCommand(artifactAgent), connectors: [], skills: [], notify: false,
+  })
+  return bot
+}
+
 /** A bot on the scripted agent that adds a task to its box for `ADD <title>|<brief>`; it asks before it acts. As
  * `backend` (an agent the host knows by name gets that agent's sign-in card when it needs one). */
 export async function workBot(page: Page, name: string, backend = 'custom') {
@@ -348,7 +368,7 @@ export async function agents(page: Page) {
 /** Why a spec that needs a stand-in agent skips itself on Windows. */
 export const NO_STAND_INS = 'The stand-in agents are scripts: not on Windows.'
 
-/** Whether the sandbox host runs `agent` from a stand-in script (docs/guides/test-stack.md#stand-in-agents). */
+/** Whether the sandbox host runs `agent` from a stand-in script (docs/guides/test-stack/stand-ins.md). */
 export const isStandIn = (agent: Agent) => agent.path === join(standIns, agent.id)
 
 /** The agent `id`, which must be the sandbox's stand-in of that name: no real agent runs and no real account is touched. */
@@ -543,6 +563,13 @@ export async function typeMessage(page: Page, text: string) {
   await box.press('Enter')
 }
 
+/** The running turn's steps in the open chat, its working line unfolded (with thinking details on). */
+export async function openSteps(page: Page): Promise<Locator> {
+  const line = page.locator('.working').first()
+  await line.locator('.working-toggle').click()
+  return line.locator('.working-steps')
+}
+
 /** Opens Settings from the rail, on its General page. */
 export async function openGeneralSettings(page: Page) {
   await openPage(page, 'Settings')
@@ -605,15 +632,39 @@ export async function animationsDone(locator: Locator) {
   })
 }
 
-/** Saves the part of `target` the window shows as a PNG at `path`. Use it, never `locator.screenshot()`: for an element that
- * doesn't fit the window Chromium lays the whole page out at that element's size first, and a capture that then gets no
- * frame leaves the app at that size for every spec after it. */
-export async function shoot(target: Locator, path?: string) {
+/** A PNG of the whole window. At a window size a test emulates, Chromium resizes the app's real window for each capture, and
+ * on Linux such a capture now and then gets no frame and never returns, though the app goes on drawing. The next one finds
+ * the size already set, comes at once and has it put back: a capture takes 0.1 s, so one that takes 5 s is taken again. */
+async function windowPicture(page: Page) {
+  const take = () => page.screenshot({ timeout: 5_000 })
+  return take().catch((error) => {
+    if (error instanceof errors.TimeoutError) return take()
+    throw error
+  })
+}
+
+/** Saves the part of `target` the window shows as a PNG at `path`, cut out of a picture of the whole window. Use it, never
+ * `locator.screenshot()` or a `clip`: for a picture of another size than the window Chromium resizes the page to it first,
+ * and a capture that then gets no frame never returns and leaves the app at that size for every spec after it. */
+export async function shoot(target: Locator, path: string) {
   await target.scrollIntoViewIfNeeded()
   const box = await target.boundingBox()
   if (!box) throw new Error('Nothing to shoot: the element is not on the page.')
   const page = target.page()
-  await page.screenshot({ path, clip: box })
+  const whole = (await windowPicture(page)).toString('base64')
+  const part = await page.evaluate(async ({ whole, box }) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(whole), (c) => c.charCodeAt(0))]))
+    const scale = bitmap.width / innerWidth
+    const left = Math.max(0, box.x), top = Math.max(0, box.y)
+    const width = Math.min(innerWidth, box.x + box.width) - left, height = Math.min(innerHeight, box.y + box.height) - top
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(width * scale)
+    canvas.height = Math.round(height * scale)
+    canvas.getContext('2d')!.drawImage(bitmap, -left * scale, -top * scale)
+    return canvas.toDataURL('image/png').split(',')[1]!
+  }, { whole, box })
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, Buffer.from(part, 'base64'))
 }
 
 /** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits two painted frames for the

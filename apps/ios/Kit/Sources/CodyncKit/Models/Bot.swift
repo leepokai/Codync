@@ -111,6 +111,11 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// What *Compact while idle* runs: the agent's own compact command (`/compact`), or nil where it has none and Codync
     /// starts a new session with a summary.
     public var idleCompactionVia: String?
+    /// The user's own time (minutes) and size (tokens) for *Compact while idle*; nil: the recommended ones.
+    public var idleCompactionAfter: Int?
+    public var idleCompactionSize: Int?
+    /// What to show beside them. Nil where the bot has no such switch, or from a host without them: no rows to show.
+    public var idleCompactionAdvice: IdleAdvice?
     /// The agent's own keep-warm pings (*Keep the cache warm*). Nil for an agent that sends none, or where its state is
     /// unknown (`cacheWarmingFrom` is then `.agent`).
     public var cacheWarming: Bool?
@@ -132,6 +137,7 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var startedAt: Int64?
     /// Where the running turn talks: the bot's own chat, or a group.
     public var workingChat: String?
+    public var runningMode: String?
     /// The fallback it runs on; nil on its own agent.
     public var agentStep: AgentStep?
     /// Agents of its chain resting now.
@@ -248,6 +254,7 @@ public extension Bot {
         public var level: String?
         /// The members that are threads, which no list shows.
         public var threads: [Side]?
+        public var counterparts: [String: String]?
 
         public init(peer: Peer? = nil, level: String? = nil, threads: [Side]? = nil) {
             self.peer = peer
@@ -373,6 +380,9 @@ extension Bot {
         idleCompaction = (try? c.decodeIfPresent(Bool.self, forKey: .idleCompaction)).flatMap { $0 }
         idleCompactionFrom = (try? c.decodeIfPresent(SettingSource.self, forKey: .idleCompactionFrom)).flatMap { $0 }
         idleCompactionVia = (try? c.decodeIfPresent(String.self, forKey: .idleCompactionVia)).flatMap { $0 }
+        idleCompactionAfter = (try? c.decodeIfPresent(Int.self, forKey: .idleCompactionAfter)).flatMap { $0 }
+        idleCompactionSize = (try? c.decodeIfPresent(Int.self, forKey: .idleCompactionSize)).flatMap { $0 }
+        idleCompactionAdvice = (try? c.decodeIfPresent(IdleAdvice.self, forKey: .idleCompactionAdvice)).flatMap { $0 }
         cacheWarming = (try? c.decodeIfPresent(Bool.self, forKey: .cacheWarming)).flatMap { $0 }
         cacheWarmingFrom = (try? c.decodeIfPresent(SettingSource.self, forKey: .cacheWarmingFrom)).flatMap { $0 }
         memoryRev = try c.decodeIfPresent(Int64.self, forKey: .memoryRev)
@@ -384,6 +394,7 @@ extension Bot {
         activity = try c.decodeIfPresent(String.self, forKey: .activity) ?? ""
         startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt)
         workingChat = try c.decodeIfPresent(String.self, forKey: .workingChat)
+        runningMode = try c.decodeIfPresent(String.self, forKey: .runningMode)
         agentStep = try? c.decodeIfPresent(AgentStep.self, forKey: .agentStep)
         resting = (try? c.decodeIfPresent([AgentRest].self, forKey: .resting)) ?? []
         agentCommands = (try? c.decodeIfPresent([AgentCommand].self, forKey: .agentCommands)) ?? []

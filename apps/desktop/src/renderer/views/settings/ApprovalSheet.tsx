@@ -11,7 +11,6 @@ import { spacedCode } from '../../lib/account-copy'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
 
-
 /**
  * A device asks for access through the account (spec §4.2 B). The code is the only thing that
  * tells a real request from a cloud swapping keys, so it's big and Approve is never the default.
@@ -50,7 +49,7 @@ export function ApprovalSheet({ approval }: { approval: Approval }) {
         </VStack>
         {request.code ? (
           <>
-            <Text as="div" size={48} weight="semibold" mono tone="text" className="selectable settings-appear" aria-label={tr('Code {value}').replaceAll('{value}', request.code.split('').join(' '))}>
+            <Text as="div" size="display" weight="semibold" mono tone="text" className="selectable settings-appear" aria-label={tr('Code {value}').replaceAll('{value}', request.code.split('').join(' '))}>
               {spacedCode(request.code)}
             </Text>
             <Text as="div" size="callout" tone="secondary" className="settings-centered">

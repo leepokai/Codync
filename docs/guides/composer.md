@@ -1,8 +1,20 @@
+---
+description: "Read before you change the desktop message box: drafts, keys, attachments or queued messages."
+---
+
 # Composer behavior and regression checks
 
 The Electron composer keeps the draft behavior previously fixed in `080b602`
 (per-conversation drafts) and `f0abd80` (Shift-Return). Drafts also survive restarting
 the client.
+
+## Contents
+
+- [Text and keyboard](#text-and-keyboard)
+- [Attachments](#attachments)
+- [Queued messages](#queued-messages)
+- [Draft lifetime](#draft-lifetime)
+- [Verification](#verification)
 
 ## Text and keyboard
 
@@ -16,9 +28,14 @@ the client.
   ([commands](../features/marketplace.md#commands)) that copies as its `/<name>`. Drawing a
   capsule replaces the element's children, which the browser's undo can't follow, so the
   field keeps its own undo and redo (`composer-history.ts`: ⌘Z / Ctrl+Z, ⇧⌘Z,
-  Ctrl+Shift+Z / Ctrl+Y and the Edit menu; letters typed in a row are one step).
+  Ctrl+Shift+Z / Ctrl+Y and the Edit menu; letters typed in a row are one step). Its
+  right-click menu, with the spelling suggestions, is the one of
+  [every desktop text field](../design/ui-conventions.md#text-fields-right-click-menu-desktop).
 - The call, send, stop and interrupt actions share one button. Its symbol and
   colors transition without replacing the button or losing keyboard focus.
+- Over an open artifact it is the same composer with a draft of its own, and it folds
+  into a button: Collapse, a sent message, Escape on the desktop and Back on Android fold it
+  ([the artifact viewer](../features/artifacts/viewer.md#message-button-and-box)).
 - Attachment rows, mention suggestions and the conversation inspector animate
   both opening and closing. Rapid toggles cancel pending reveal callbacks.
   Reduced Motion removes these transitions.
@@ -47,6 +64,10 @@ ImageIO creates display-sized thumbnails off the main actor; the desktop app
 back to the filename chip, as do non-image files. Multiple attachments scroll
 horizontally and remain removable individually.
 
+On the desktop ⌘V / Ctrl+V in the field attaches a copied image or file; text
+copied with it still goes into the field as plain text, marked as pasted, as
+on the phones (`pasteAction` in `views/chat/composer-files.ts`).
+
 On the iPhone a copied image goes in through the field's own Paste (its edit
 menu, ⌘V) or **Paste** in the + menu. To offer Paste, the composer only checks
 whether the clipboard holds an image (`hasImages`, and `changeCount` while the
@@ -70,14 +91,17 @@ While the bot works anywhere (its own chat, a room, a routine), the user's queue
 wait above the box, oldest first, one line each: the desktop's tray tucked under the composer's top edge
 (`views/chat/QueuedMessages.tsx`), the phones' card over the box (`Chat/QueuedMessages.swift`,
 `QueuedMessages.kt`), the terminal's band over its input (`view/queue.rs`). An idle bot takes the next message at once,
-so the chat keeps showing that one.
+so the chat keeps showing that one. An option pressed on a choice card that waits for the turn is in none of these lists
+(`isShown` on the desktop, iPhone and Android, `Entry::hidden` in the terminal): its card says that it waits and has its
+*Send now* ([choice cards](../features/chat-messages.md#choice-cards)).
 
 A long queue stays bounded, so the chat keeps its room. The desktop's tray stops at about four and a half rows and the
-phones' card at 190 pt/dp, and they scroll, staying where they are with the oldest row (next to go) in view, except
+phones' scrolling area at 190 pt/dp. When the rows overflow, a caption above them shows the total and a down arrow
+while more rows are below. At the end only the total remains. The oldest row (next to go) stays in view except
 that a message sent from that device scrolls to its new row. The terminal shows at most three rows and counts the rest.
 
 Each row has icon-only Edit (`pencil`), Send now (`arrow.turn.down.right`) and Remove (`trash`); the terminal has `S`
-(send the oldest now), `D` (take back the newest) and `Y` (edit the newest; `E` on a thread's page). On the terminal a host older than
+(send the oldest now, or with none the answer a choice card waits with), `D` (take back the newest) and `Y` (edit the newest; `E` on a thread's page). On the terminal a host older than
 2.39.0 has none of them, so the rows only show (the desktop, iPhone and Android, whose `minHost` is 2.58.1, only wait for the host's
 `hello`); one older than 2.59.1 has no Edit, on every client. Remove hides the message at once and
 brings it back if the host refuses. While Send now waits on the agent (the entry's `steering`), the desktop, iPhone
@@ -111,6 +135,13 @@ computer, independently of transcript caches. iOS uses its account-scoped
 SharedStore defaults with a separate map per computer. Start over and Delete account on iOS erase
 these values with the rest of the account data; signing out keeps them. Retired desktop/iOS stores cannot
 write late edits over a newly opened store.
+
+The iPhone's box (`Chat/Composer.swift`) owns its text, the store keeps a copy, and each follows the other. When the
+text changes, one watcher takes out a command that Backspace cut into and saves the box as it then is, in the same
+step; another puts a draft saved from elsewhere (a rewind's message, a recalled queued message) into the box. Never
+save the text the change came with: that is the command less its last letter (`/pd`), which the second watcher puts
+back into the box while the emptied box is saved in turn, and so on until SwiftUI stops them. Android has no such
+loop: `CommandEdits` (`MessageComposer.kt`) doesn't save the edit that took a command out, only the text it leaves.
 
 The terminal saves text under `CODYNC_HOME` (normally `~/.codync`), in a private,
 atomically replaced `tui-drafts-<URL hash>.json` file for each host endpoint.
@@ -146,6 +177,9 @@ retired stores, and send acknowledgements arriving after new text is entered.
 
 The desktop's `e2e/command-capsules.spec.ts` walks the `/` list mid-text, picking, stepping over
 and removing a capsule, undo, Shift-Return, sending and `/plan`'s capsule in the box and the bubble.
+On the iPhone, `ComposerCapsuleTests.swift` puts the real box in a window and presses Backspace twice after `/new `:
+the first takes the space, the second the whole command, out of the box and its saved draft. On both phones the
+`command-chip` Maestro flow picks a skill, erases it, picks it again and sends it with words after it.
 
 For a host-free visual check using the actual Electron renderer components:
 

@@ -25,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -54,10 +53,10 @@ import com.kyant.shapes.RoundedRectangle
     open: (() -> Unit)? = null, icon: @Composable () -> Unit, add: () -> Unit) {
     // The whole row opens the item's details; without it the row does what its button does.
     val rowAction = open ?: if (added || busy) null else add
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).then(if (rowAction != null) Modifier.plainButton(action = rowAction) else Modifier)
-        .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).then(if (rowAction != null) Modifier.plainButton(action = rowAction) else Modifier)
+        .padding(horizontal = Space.s12, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s14)) {
         Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) { icon() }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(title), style = Type.body.medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(tr(subtitle), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -67,7 +66,7 @@ import com.kyant.shapes.RoundedRectangle
                 Symbol("checkmark", size = 16.dp, tint = Palette.secondary, contentDescription = tr("Added"))
             }
             else -> Text(tr(addLabel), Modifier.clip(Capsule()).background(Palette.bubbleAgent).plainButton(action = add)
-                .padding(horizontal = 16.dp, vertical = 7.dp), style = Type.subheadline.semibold, color = Palette.text)
+                .padding(horizontal = Space.s16, vertical = Space.s8), style = Type.subheadline.semibold, color = Palette.text)
         }
     }
 }
@@ -88,15 +87,15 @@ import com.kyant.shapes.RoundedRectangle
         else -> "Installed"
     }
     Box(modifier) {
-    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent.copy(alpha = 0.45f)).plainButton(action = action)
-        .semantics(mergeDescendants = true) {}.padding(horizontal = 10.dp, vertical = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(64.dp).clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
+    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).plainButton(action = action)
+        .semantics(mergeDescendants = true) {}.padding(horizontal = Space.s10, vertical = Space.s16),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Box(Modifier.size(64.dp).clip(RoundedRectangle(Radius.tile(64.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
             AgentIcon(backend.registry ?: backend.id, 34.dp)
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(backend.name, style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 when (install?.state) {
                     AgentSetup.State.Running -> ThinkingOrb(size = 11.dp, color = Palette.secondary)
                     AgentSetup.State.NeedsInput -> Symbol("exclamationmark.bubble.fill", size = 13.dp, tint = Palette.attention)
@@ -115,7 +114,7 @@ import com.kyant.shapes.RoundedRectangle
 /** A cloud provider's logo by the cloud's id for it (`boat`), Boat in its brand blue (in dark mode too, like the agents'
  * tints); the cloud symbol for a provider this app doesn't know. */
 @Composable internal fun ProviderIcon(provider: String, size: Dp) {
-    val tint = if (provider == "boat") Color(0xFF263FA9) else Palette.text
+    val tint = cloudBrand(provider) ?: Palette.text
     val res = providerIconRes(provider)
     if (res != null) Image(painterResource(res), null, Modifier.size(size).clearAndSetSemantics {}, colorFilter = ColorFilter.tint(tint))
     else Symbol("cloud", size = size, tint = tint)
@@ -125,14 +124,14 @@ import com.kyant.shapes.RoundedRectangle
 @Composable internal fun SkeletonRows() {
     val dim by rememberInfiniteTransition(label = "Skeleton").animateFloat(1f, 0.5f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "Dim")
     val loading = tr("Loading…")
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Text(loading, style = Type.footnote, color = Palette.secondary)
         Column(Modifier.graphicsLayer { alpha = dim }.clearAndSetSemantics { contentDescription = loading }) {
             repeat(4) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(46.dp).clip(RoundedRectangle(12.dp)).background(Palette.bubbleAgent))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(horizontal = Space.s12, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.s14)) {
+                    Box(Modifier.size(46.dp).clip(RoundedRectangle(Radius.tile(46.dp))).background(Palette.bubbleAgent))
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                         Box(Modifier.size(120.dp, 12.dp).clip(Capsule()).background(Palette.bubbleAgent))
                         Box(Modifier.size(190.dp, 10.dp).clip(Capsule()).background(Palette.bubbleAgent))
                     }
@@ -146,8 +145,8 @@ import com.kyant.shapes.RoundedRectangle
 @Composable internal fun ServiceLogo(website: String?, name: String, registryName: String? = null, size: Dp = 46.dp, site: String? = null) {
     val domain = site ?: serviceDomain(website, name, registryName)
     var loaded by remember(domain) { mutableStateOf(false) }
-    val shape = RoundedRectangle(size * 0.26f)
-    Box(Modifier.size(size).clip(shape).background(if (loaded) Color.White else Palette.bubbleAgent).clearAndSetSemantics {},
+    val shape = RoundedRectangle(Radius.tile(size))
+    Box(Modifier.size(size).clip(shape).background(if (loaded) Palette.white else Palette.bubbleAgent).clearAndSetSemantics {},
         contentAlignment = Alignment.Center) {
         if (!loaded) Text(name.firstOrNull()?.uppercase() ?: "?", style = Type.system(size.value * 0.4f, FontWeight.SemiBold), color = Palette.text)
         if (domain != null) AsyncImage("https://www.google.com/s2/favicons?domain=$domain&sz=128", null, imageLoader = LocalNetworkImages.current,
@@ -166,7 +165,7 @@ internal fun serviceDomain(website: String?, name: String, registryName: String?
 
 /** An app's logo from Composio, a letter tile until it loads. */
 @Composable internal fun AppLogo(url: String?, name: String, size: Dp = 46.dp) {
-    Box(Modifier.size(size).clip(RoundedRectangle(size * 0.28f)).background(Palette.bubbleAgent).clearAndSetSemantics {},
+    Box(Modifier.size(size).clip(RoundedRectangle(Radius.tile(size))).background(Palette.bubbleAgent).clearAndSetSemantics {},
         contentAlignment = Alignment.Center) {
         Text(name.take(1).uppercase(), style = Type.system(size.value * 0.4f, FontWeight.SemiBold), color = Palette.secondary)
         if (url != null) AsyncImage(url, null, imageLoader = LocalNetworkImages.current,
@@ -175,7 +174,7 @@ internal fun serviceDomain(website: String?, name: String, registryName: String?
 }
 
 @Composable internal fun TileIcon(systemImage: String) {
-    Box(Modifier.fillMaxSize().clip(RoundedRectangle(12.dp)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().clip(RoundedRectangle(Radius.tile(46.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
         Symbol(systemImage, size = 20.dp, tint = Palette.text)
     }
 }
@@ -203,8 +202,8 @@ internal fun serviceDomain(website: String?, name: String, registryName: String?
 
 /** A quiet "nothing here" message. */
 @Composable internal fun MarketEmpty(icon: String, title: String, detail: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = Space.s40), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Symbol(icon, size = 30.dp, tint = Palette.tertiary)
         Text(tr(title), style = Type.body.semibold, color = Palette.text)
         Text(tr(detail), style = Type.subheadline, color = Palette.secondary)

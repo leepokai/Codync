@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { callConversation, withCallEntries, type CallMessage } from '@shared/calls'
 import type { Entry } from '@shared/models'
 import { useEffect, useRef } from 'react'
@@ -7,6 +8,7 @@ import { Icon } from '../../components/Icon'
 import { ModalHeader } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { useFetched } from '../../lib/use-fetched'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
@@ -21,12 +23,12 @@ export function CallLineRow({ entry, open }: { entry: Entry; open: () => void })
   const tr = useTr()
   const title = tr(entry.data.text || 'Voice chat')
   return (
-    <button className="press call-line-row" onClick={open} title={tr('Open the call')} aria-label={`${title}${callLength(entry.data.callSeconds)}`}>
+    <Action className="press call-line-row" onClick={open} title={tr('Open the call')} aria-label={`${title}${callLength(entry.data.callSeconds)}`}>
       <Icon name="waveform" size={10} color="var(--secondary)" />
       <Text size="footnote" tone="text" truncate>{title}</Text>
       <Text size="footnote" tone="secondary" tabular>{callLength(entry.data.callSeconds)}</Text>
       <Icon name="chevron.right" size={10} color="var(--tertiary)" />
-    </button>
+    </Action>
   )
 }
 
@@ -51,7 +53,7 @@ export function CallConversationView({ botId, lineId }: { botId: string; lineId:
   return (
     <div className="bot-conversation">
       <ModalHeader title={tr(line?.data.text || 'Voice chat')} />
-      <div className="bot-conversation-scroll scroll-edges" ref={scroller}>
+      <ScrollPage className="bot-conversation-scroll" ref={scroller}>
         <VStack className="bot-conversation-rows">
           {line ? <CallHeader botId={botId} line={line} /> : null}
           {error ? <Text as="div" size="footnote" tone="danger" className="call-note">{error}</Text> : null}
@@ -63,7 +65,7 @@ export function CallConversationView({ botId, lineId }: { botId: string; lineId:
             </div>
           ))}
         </VStack>
-      </div>
+      </ScrollPage>
     </div>
   )
 }

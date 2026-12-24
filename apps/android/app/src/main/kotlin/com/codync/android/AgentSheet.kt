@@ -217,11 +217,11 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
     CardForm {
         CardSection {
             row {
-                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(52.dp).clip(RoundedRectangle(14.dp)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
+                Row(Modifier.padding(vertical = Space.s4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s14)) {
+                    Box(Modifier.size(52.dp).clip(RoundedRectangle(Radius.tile(52.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
                         AgentIcon(backend.registry ?: backend.id, 30.dp)
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                         Text(backend.name, style = Type.title3.semibold, color = Palette.text)
                         backend.description?.takeIf(String::isNotEmpty)?.let {
                             Text(tr(it), style = Type.subheadline, color = Palette.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -333,9 +333,9 @@ private fun statusText(backend: AgentBackend, setUp: Boolean, auth: AgentAuth?, 
 
 @Composable internal fun OptionRow(title: String, detail: String, icon: String, busy: Boolean = false, enabled: Boolean = true, action: () -> Unit) {
     Row(Modifier.fillMaxWidth().plainButton(enabled = enabled, action = action), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { Symbol(icon, size = 20.dp, tint = Palette.secondary) }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(title), style = Type.body.medium, color = Palette.text)
             Text(tr(detail), style = Type.subheadline, color = Palette.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
@@ -352,13 +352,13 @@ private fun statusText(backend: AgentBackend, setUp: Boolean, auth: AgentAuth?, 
 
 @Composable private fun SetupStepRow(number: Int, title: String, detail: String, done: Boolean, action: Pair<String, () -> Unit>?) {
     val doneLabel = tr("Done")
-    Row(Modifier.padding(vertical = 4.dp).semantics(mergeDescendants = true) { stateDescription = if (done) doneLabel else "" },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.padding(vertical = Space.s4).semantics(mergeDescendants = true) { stateDescription = if (done) doneLabel else "" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.size(26.dp).clip(Capsule()).background(if (done) Palette.accentFill else Palette.bubbleAgent), contentAlignment = Alignment.Center) {
             if (done) Symbol("checkmark", size = 13.dp, tint = Palette.onAccent)
             else Text("$number", style = Type.caption.semibold, color = Palette.secondary)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(title), style = Type.body.medium, color = Palette.text)
             Text(tr(detail), style = Type.subheadline, color = Palette.secondary)
         }
@@ -368,7 +368,7 @@ private fun statusText(backend: AgentBackend, setUp: Boolean, auth: AgentAuth?, 
 
 /** The capsule action at the end of a setup row. */
 @Composable internal fun StepAction(label: String, enabled: Boolean = true, action: () -> Unit) =
-    Text(tr(label), Modifier.clip(Capsule()).background(Palette.bubbleAgent).plainButton(enabled = enabled, action = action).padding(horizontal = 14.dp, vertical = 7.dp),
+    Text(tr(label), Modifier.clip(Capsule()).background(Palette.bubbleAgent).plainButton(enabled = enabled, action = action).padding(horizontal = Space.s14, vertical = Space.s8),
         style = Type.subheadline.semibold, color = Palette.text)
 
 /** Keys an agent reads from its environment, kept on the computer (iOS `AgentKeysForm`). */
@@ -394,14 +394,14 @@ private fun statusText(backend: AgentBackend, setUp: Boolean, auth: AgentAuth?, 
             else IconButton("Save", "checkmark", enabled = method.complete(values, saved)) { save(values.filterValues(String::isNotEmpty)) }
         }
         CardForm(Modifier.weight(1f)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
                 CardSection(method.name) {
                     for (v in method.vars) row {
                         NotedInput(values[v.name].orEmpty(), { values = values + (v.name to it) }, if (v.name in saved) "Saved (type to replace)" else v.name,
                             tr(v.label) + if (v.optional) tr(" (optional)") else "", secret = v.secret)
                     }
                 }
-                Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.padding(horizontal = Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
                     method.description?.let { Text(tr(it), style = Type.caption, color = Palette.tertiary) }
                     Text("Saved on ${state.hostName} only and given to ${backend.name} when it starts.", style = Type.caption, color = Palette.tertiary)
                     method.link?.let { WebLink("Get a key", it, Type.caption) }

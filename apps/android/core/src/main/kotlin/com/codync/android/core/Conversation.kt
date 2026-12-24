@@ -38,6 +38,8 @@ data class Entry(
     val decisionStatus: DecisionStatus? get() = DecisionStatus.entries.firstOrNull { it.wire == status }
     /** A choice card's options, in order. */
     val choices: List<String> get() = (data["choices"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+    /** An answered choice card whose answer the agent hasn't read yet (the computer says why; the card only that it waits). */
+    val answerWaits: Boolean get() = data.text("answerWaits") != null
     /** The index of a choice card's suggested option. */
     val recommended: Int? get() = (data["recommended"] as? JsonPrimitive)?.intOrNull
     /** Files the bot shared in this message. */
@@ -50,8 +52,11 @@ data class Entry(
     val artifact: ArtifactCard? get() = (data["artifact"] as? JsonObject)?.let { runCatching { WireJson.decodeFromJsonElement<ArtifactCard>(it) }.getOrNull() }
     /** A message of the user's waiting behind the bot's work: the computer hasn't given it to the agent yet. */
     val isQueued: Boolean get() = kind == "user" && status == "queued"
-    /** A queued message the user took back (`unqueue`): the app's state leaves it out (`withRemovals`). */
+    /** A queued message the user took back (`unqueue`): it never went out. */
     val isRemoved: Boolean get() = data["removed"]?.jsonPrimitive?.booleanOrNull == true
+    /** Whether the screens list it: not a message taken back, nor an option pressed on a choice card that the agent
+     *  hasn't read yet, which only its card shows ([answerWaits]). The app's state leaves the rest out (`withRemovals`). */
+    val isShown: Boolean get() = !isRemoved && !(isQueued && data.text("from") == "decision")
     /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
     val isSteering: Boolean get() = data["steering"]?.jsonPrimitive?.booleanOrNull == true
     /** Of memory and context, only a fresh conversation gets a line: memory lives in the bot's memory settings, a

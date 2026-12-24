@@ -74,7 +74,7 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
 /** The Agent card's first row while the bot runs on a fallback ([step]): which one, until when, and Switch back. */
 @Composable internal fun FallbackBanner(state: AppState, store: AppStore, bot: Bot, step: AgentStep) {
     val name = loginNamer(state)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         AgentIcon(agentRegistry(state, step.agent), 22.dp)
         // The phrase is translated before its names go in: a login profile named "Work while traveling" stays whole.
         val banner = bot.stepBannerPhrase(name, RelativeTime::clock, default = tr("Default"))
@@ -116,7 +116,7 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
     // The step the chat runs on, by its login and model, so "In use" goes with it when it moves; Thread settings' threads
     // each run their own.
     val running = bot?.agentStep?.takeUnless { threads }?.let { Fallback(it.agent, model = it.model, loginProfile = it.loginProfile) }
-    Column(modifier.fillMaxWidth().animateContentSize(Motion.layoutSize), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxWidth().animateContentSize(Motion.layoutSize), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr(if (threads) "Threads' fallbacks" else "Fallbacks"), style = Type.body, color = Palette.text)
             IconButton("About fallbacks", "info.circle") { about = true }
@@ -153,12 +153,12 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
                     MenuItem(names[c.step.login].orEmpty(), verbatim = true, detail = detail, enabled = !c.unknown, divider = i == firstOther && i > 0) { add(c.step, open = !c.suggested) }
                 } + listOfNotNull(MenuItem("Why another login?", icon = "info.circle", divider = true) { aboutLogins = true }.takeIf { choices.any { it.suggested } })
             }, label = tr("Add fallback")) {
-                Box(Modifier.padding(8.dp)) { Symbol("plus", size = 15.dp, tint = Palette.secondary) }
+                Box(Modifier.padding(Space.s8)) { Symbol("plus", size = 15.dp, tint = Palette.secondary) }
             }
         }
         if (list.isEmpty()) Text(tr("No fallbacks yet."), style = Type.subheadline, color = Palette.secondary)
         // By the row's id, not its login: picking another agent keeps the row (and its open picker) where it is.
-        if (list.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (list.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
             val shown = reorder.shown
             for ((place, id) in shown.withIndex()) key(id) {
                 val index = ids.indexOf(id)
@@ -172,7 +172,7 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
                         .holdToDrag(list.size > 1) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); reorder.handle(id) }
                         .semantics(mergeDescendants = true) { if (list.size > 1) customActions = moveActions(translate) { by -> shift(ids, list, id, by, ::reorderTo) } }) {
                         // Lifted by its shadow alone: scaled up, the card around the list would clip its place number.
-                        Box(Modifier.graphicsLayer { translationY = reorder.translation(id) }.then(if (lifted) Modifier.shadow(6.dp, RoundedRectangle(14.dp)).background(Palette.surface, RoundedRectangle(14.dp)) else Modifier)) {
+                        Box(Modifier.graphicsLayer { translationY = reorder.translation(id) }.then(if (lifted) Modifier.shadow(6.dp, RoundedRectangle(Radius.m)).background(Palette.surface, RoundedRectangle(Radius.m)) else Modifier)) {
                             FallbackRow(state, store, place + 1, fallback, own, taken(head, list, index), bot, running?.sameStep(fallback) == true, added == id,
                                 { if (index in list.indices) change(list.toMutableList().apply { set(index, it) }) }) {
                                 FallbackRowOrder(ids.toList(), list).removing(id)?.let { left ->
@@ -269,10 +269,10 @@ private fun Modifier.holdToDrag(enabled: Boolean, lift: () -> ContextDrag): Modi
     val rest = bot?.restOf(fallback.login)
             val suggested = agentBackends(state).firstOrNull { it.id == head.backend && it.isEnabled }?.suggestedLogins(head, taken.map { it.login }).orEmpty() +
         listOfNotNull(fallback.login.takeIf { it.backend == head.backend })
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
             // On the summary line (its 8dp padding).
-            Text("$number", Modifier.padding(top = 8.dp), style = Type.subheadline.monospacedDigit, color = Palette.secondary)
+            Text("$number", Modifier.padding(top = Space.s8), style = Type.subheadline.monospacedDigit, color = Palette.secondary)
             Box(Modifier.weight(1f)) {
                 AgentModelPicker(state, store::agentModels, fallback.backend, fallback.model, fallback.modelOptions, false, null,
                     { model, options -> edit(fallback.copy(model = model, modelOptions = options)) }, null, agents = agents,
@@ -285,8 +285,8 @@ private fun Modifier.holdToDrag(enabled: Boolean, lift: () -> ContextDrag): Modi
                     unavailable = agents.map { it.login }.filter { it != fallback.login && landing(it) == Landing.Unknown }.toSet(),
                     taken = taken.filter { it.login == fallback.login }.map { chainModel(it.model).orEmpty() }.toSet())
             }
-            if (inUse) Text("In use", Modifier.padding(top = 6.dp).clip(Capsule()).background(Palette.accentFill)
-                .padding(horizontal = 8.dp, vertical = 3.dp), style = Type.caption.medium, color = Palette.onAccent)
+            if (inUse) Text("In use", Modifier.padding(top = Space.s6).clip(Capsule()).background(Palette.accentFill)
+                .padding(horizontal = Space.s8, vertical = Space.s2), style = Type.caption.medium, color = Palette.onAccent)
             IconButton("Remove", "trash", action = remove)
         }
         if (rest != null) Text(tr(rest.line(RelativeTime.clock(rest.until))), style = Type.caption, color = Palette.secondary)

@@ -1,3 +1,4 @@
+import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import { agentEnabled, type Backend } from '@shared/models'
 import { Button, ChoicePicker, Spinner } from '../../components/Controls'
@@ -5,6 +6,7 @@ import { Icon } from '../../components/Icon'
 import { Dialog, SheetPage } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { useApp, useStore } from '../../store/context'
 import { useScreenViewed } from '../../store/analytics'
 import type { ComputerChoice } from '../computer-choice'
@@ -135,7 +137,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
       <Spacer />
       <Button kind="secondary" onClick={() => setShowCredentials(true)}><Icon name="lock.shield" size={12} />{tr('Credentials')}</Button>
       {installedCount > 0 ? (
-        <button className="press market-installed" onClick={() => setShowInstalled(true)}>
+        <Action className="press market-installed" onClick={() => setShowInstalled(true)}>
           <HStack as="span" align="center" className="market-installed-logos">
             {installedConnectorPreview.map((c) => (
               <ServiceLogo key={c.id} name={c.name} registryName={c.registryName} size={26} />
@@ -151,7 +153,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
             <Text size="caption" tone="secondary">{tr(`Connectors & skills`)}</Text>
           </VStack>
           <Icon name="chevron.right" size={10} weight="semibold" color="var(--tertiary)" />
-        </button>
+        </Action>
       ) : null}
     </div>
   )
@@ -159,7 +161,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   const searchField = (
     <div className="market-search">
       <Icon name="magnifyingglass" size={13} color="var(--secondary)" />
-      <input
+      <TextInput
         value={search}
         placeholder={tr('Search agents, connectors and skills')}
         aria-label={tr('Search agents, connectors and skills')}
@@ -170,7 +172,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
         }}
       />
       {search ? (
-        <button
+        <Action
           aria-label={tr('Clear search')}
           title={tr('Clear search')}
           className="market-search-clear"
@@ -180,7 +182,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
           }}
         >
           <Icon name="xmark.circle.fill" size={13} />
-        </button>
+        </Action>
       ) : null}
     </div>
   )
@@ -295,7 +297,7 @@ function InstalledView({ back }: { back: () => void }) {
     <SheetPage>
       <ScreenHeader title="Connectors & skills" onBack={back} />
       <div className="market-installed-body">
-        <div className="market-scroll scroll-edges">
+        <ScrollPage className="market-scroll">
           <div className="market-page-content">
             {empty ? <EmptyState icon="shippingbox" title="Nothing installed" detail="Connectors and skills you add show up here." /> : null}
             {plugins.installedConnectors.length ? (
@@ -339,7 +341,7 @@ function InstalledView({ back }: { back: () => void }) {
               </MarketSection>
             ) : null}
           </div>
-        </div>
+        </ScrollPage>
       </div>
       <Dialog
         open={removing !== null}
@@ -383,7 +385,7 @@ function EmptyState({ icon, title, detail }: { icon: string; title: string; deta
 function RemoveButton({ title, onClick }: { title: string; onClick: () => void }) {
   const tr = useTr()
   return (
-    <button
+    <Action
       title={tr('Remove')}
       aria-label={fill(tr('Remove {name}'), { name: title })}
       className="market-remove"
@@ -393,6 +395,6 @@ function RemoveButton({ title, onClick }: { title: string; onClick: () => void }
       }}
     >
       <Icon name="trash" size={13} />
-    </button>
+    </Action>
   )
 }

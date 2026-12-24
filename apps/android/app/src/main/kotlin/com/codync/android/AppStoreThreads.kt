@@ -76,16 +76,18 @@ internal fun AppStore.receiveThreads(events: List<MirrorEvent>) = mutableState.u
 
 /**
  * The user writes [text] to the thread of [botId]'s task [taskId], with the files of its box's draft [draftKey], which
- * leaves the draft. It shows at once (`AppState.threadSends`), and one the computer refuses (a task that takes no
- * message, one that ended too long ago) stays with why, to send again or drop.
+ * leaves the draft (none: words on one of its cards, no files). It shows at once (`AppState.threadSends`), and one the
+ * computer refuses (a task that takes no message, one that ended too long ago) stays with why, to send again or drop.
  */
-internal fun AppStore.sendToThread(botId: String, taskId: String, draftKey: String, text: String) {
-    val files = state.value.drafts[draftKey]?.files.orEmpty()
+internal fun AppStore.sendToThread(botId: String, taskId: String, text: String, draftKey: String? = null) {
+    val files = draftKey?.let { state.value.drafts[it]?.files }.orEmpty()
     if (text.isBlank() && files.isEmpty()) return
     val send = PendingSend(UUID.randomUUID().toString(), botId, text.trim(), System.currentTimeMillis(), files = files)
     lastSentNonce = send.nonce
-    mutableState.update { it.copy(drafts = it.drafts - draftKey) }
-    persistDrafts()
+    if (draftKey != null) {
+        mutableState.update { it.copy(drafts = it.drafts - draftKey) }
+        persistDrafts()
+    }
     deliverToThread(taskId, send)
 }
 

@@ -1,0 +1,46 @@
+# A long message in a conversation between bots folds inside its bubble (desktop e2e/message-fold.spec.ts): its first
+# lines fade out above Show more, which unfolds the whole message, and Show less folds it again. The sender
+# (team_agent.py) asks the receiver (long_reply_agent.py, LONG_AGENT), whose twelve-paragraph answer folds. The phone must
+# already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
+#   -e TEAM_AGENT="$PWD/host/tests/fixtures/team_agent.py" -e LONG_AGENT="$PWD/host/tests/fixtures/long_reply_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - conversation
+onFlowComplete:
+  - runScript:
+      file: message-fold.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: message-fold.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.sender}
+- extendedWaitUntil:
+    visible: ".*Fold line 12.*"
+    timeout: 30000
+# The answer is tall: the line that opens the conversation sits under the bar until the chat is pulled down.
+- swipe:
+    start: 50%, 40%
+    end: 50%, 85%
+- waitForAnimationToEnd
+- takeScreenshot: mf-sender
+- tapOn: ".*Messaged.*${output.receiver}.*"
+- extendedWaitUntil:
+    visible: "Show more"
+    timeout: 20000
+- takeScreenshot: mf-folded
+- tapOn: "Show more"
+- extendedWaitUntil:
+    visible: "Show less"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: mf-unfolded
+# Unfolded it is read from its start, so Show less is further down, under the message box.
+- swipe:
+    start: 50%, 70%
+    end: 50%, 20%
+- waitForAnimationToEnd
+- tapOn: "Show less"
+- extendedWaitUntil:
+    visible: "Show more"
+    timeout: 10000

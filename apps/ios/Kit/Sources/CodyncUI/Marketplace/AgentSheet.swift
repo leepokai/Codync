@@ -8,14 +8,14 @@ struct NodeNotice: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Space.s12) {
             Image(systemName: "shippingbox")
                 .font(.body)
                 .foregroundStyle(Palette.secondary)
-                .padding(.top, 1)
+                .padding(.top, Space.s2)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s10) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr("Node.js isn't on {name}").replacingOccurrences(of: "{name}", with: model.hostName)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
                     Text(L10n.tr("Some agents need it to run. Codync can add a copy just for them."))
                         .font(.caption)
@@ -26,15 +26,15 @@ struct NodeNotice: View {
                     .buttonStyle(.plain)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.onAccent)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, Space.s14)
+                    .padding(.vertical, Space.s8)
                     .background(Palette.accentFill, in: Capsule())
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(Palette.bubbleAgent.opacity(0.45), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, Space.s14)
+        .padding(.vertical, Space.s12)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .transition(.opacity)
     }
 }
@@ -176,18 +176,18 @@ struct AgentSheet: View {
     private var overview: some View {
         CardForm {
             CardSection {
-                HStack(spacing: 14) {
+                HStack(spacing: Space.s14) {
                     AgentIcon(registry: backend.registry ?? backend.id, size: 30)
                         .frame(width: 52, height: 52)
-                        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
+                        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.tile(52), style: .continuous))
+                    VStack(alignment: .leading, spacing: Space.s2) {
                         Text(backend.name).font(.title3.weight(.semibold))
                         if let d = backend.description, !d.isEmpty {
                             Text(L10n.tr(d)).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(3)
                         }
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, Space.s4)
             }
             if curated {
                 CardSection {
@@ -218,13 +218,13 @@ struct AgentSheet: View {
             }
             CardSection {
                 if manage {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: Space.s12) {
+                        VStack(alignment: .leading, spacing: Space.s2) {
                             Text(L10n.tr("Enabled")).font(.body.weight(.medium)).foregroundStyle(Palette.text)
                             Text(L10n.tr("When off, it's hidden from the agent pickers. Bots already set to it keep running it."))
                                 .font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(3)
                         }
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Space.s8)
                         Toggle(L10n.tr("Enabled"), isOn: Binding(get: { backend.isEnabled }, set: { Task { await toggleEnabled($0) } }))
                             .labelsHidden()
                             .toggleStyle(.codync)
@@ -473,19 +473,19 @@ struct SetupOptionRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s12) {
                 Image(systemName: icon)
                     .font(.body)
                     .foregroundStyle(Palette.secondary)
                     .frame(width: 26)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr(title)).font(.body.weight(.medium)).foregroundStyle(Palette.text)
                     if let detail {
                         Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(3)
                     }
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.s8)
                 if busy {
                     ThinkingOrb(size: 16, color: Palette.secondary)
                 } else if detail != nil {
@@ -508,8 +508,8 @@ struct StepAction: View {
             .buttonStyle(.plain)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.text)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
+            .padding(.horizontal, Space.s14)
+            .padding(.vertical, Space.s8)
             .background(Palette.bubbleAgent, in: Capsule())
             .fixedSize()
     }
@@ -550,10 +550,10 @@ private struct AgentKeysForm: View {
 
     private var form: some View {
         CardForm {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.s6) {
                 CardSection(method.name) {
                     ForEach(vars, id: \.name) { v in
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: Space.s4) {
                             let prompt = Text(saved.contains(v.name) ? "Saved (type to replace)" : v.name)
                             Group {
                                 if v.secret {
@@ -567,7 +567,7 @@ private struct AgentKeysForm: View {
                         }
                     }
                 }
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Space.s6) {
                     if let d = method.description { Text(d) }
                     Text(L10n.tr("Saved on \(model.hostName) only and given to \(backend.name) when it starts."))
                     if let link = method.link, let url = URL(string: link) {
@@ -576,7 +576,7 @@ private struct AgentKeysForm: View {
                 }
                 .font(.caption)
                 .foregroundStyle(Palette.tertiary)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, Space.s4)
             }
             if !saved.isEmpty {
                 CardSection {
@@ -621,9 +621,9 @@ private struct SetupStepRow: View {
     let action: (label: String, run: () -> Void)?
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             // The step reads as one element; its action stays a button of its own.
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s12) {
                 ZStack {
                     Circle().fill(done ? Palette.accentFill : Palette.bubbleAgent)
                     if done {
@@ -634,18 +634,18 @@ private struct SetupStepRow: View {
                 }
                 .frame(width: 26, height: 26)
                 .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr(title)).font(.body.weight(.medium)).foregroundStyle(Palette.text)
                     Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary).textSelection(.enabled)
                 }
             }
             .accessibilityElement(children: .combine)
             .accessibilityValue(done ? "Done" : "")
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if let action {
                 StepAction(label: action.label, action: action.run)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.s4)
     }
 }

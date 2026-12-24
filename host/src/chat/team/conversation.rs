@@ -1,16 +1,19 @@
 //! Two bots' conversation: a group whose members are exactly the two sides (`BotConfig::conversation`), which a
-//! `message_bot` request opens and the user reads and writes like any group. Each request is a message there, and each
+//! `send_message` request opens and the user reads and writes like any group. Each request is a message there, and each
 //! of this computer's two bots gets a row in its own chat linking to it. The request wakes only its recipient, in its
 //! chat for the conversation (`chat::group::speak`), and stays open until the recipient answers it
-//! (`message_bot(replyTo)`, or anything it says to its peer from there), or its turns there are over with nothing left
-//! running ([`turn_ended`]), which sends its last words instead, so a sender always hears.
+//! (`send_message` with `replyTo`, or anything it says to its peer from there), or its turns there are over with nothing
+//! left running ([`turn_ended`]), which sends its last words instead, so a sender always hears.
+//!
+//! A side can be a thread, or an outside party (an app, a session, a cloud assistant). A thread an outside party
+//! started is itself its side of their conversation ([`with_app`]).
 
 use super::{RequestStatus, no_reply};
 use crate::LockExt;
 use crate::access::Level;
 use crate::access::Sender;
 use crate::chat::group::{GroupTurn, TurnKind, chats};
-use crate::chat::work::{self, peer::FROM, thread_reply::Asker};
+use crate::chat::work::{self, external::StartedBy, peer::FROM, thread_reply::Asker};
 use crate::hub::Hub;
 use crate::store::{BotConfig, BotKind, Conversation, EntryKind, Lane, Peer, PeerRule, Store};
 use anyhow::{Result, anyhow};
@@ -46,12 +49,32 @@ pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {
     let mut v = json!(kept);
     let side = conversation.members.first().map_or("", String::as_str);
     v["level"] = Level::of(level(hub, conversation, side)).word().into();
-    let threads = conversation.members.iter().filter_map(|id| {
-        let cfg = hub.store.bot(id).ok().flatten()?.config;
-        let (task, title) = cfg.in_box().then(|| work::card_task(&hub.store, &cfg)).flatten()?;
-        Some(json!({"id": id, "taskId": task, "title": title, "botId": cfg.owner()}))
+    let sides: Vec<BotConfig> = conversation.members.iter().filter_map(|id| side_of(&hub.store, id)).collect();
+    let threads = sides.iter().filter_map(|cfg| {
+        let (task, _) = cfg.in_box().then(|| work::conversation_task(&hub.store, cfg)).flatten()?;
+        let title = side_title(&hub.store, conversation, cfg);
+        Some(json!({"id": cfg.id, "taskId": task, "title": title, "botId": cfg.owner()}))
     });
     v["threads"] = threads.collect();
+    let mut counterparts = serde_json::Map::new();
+    for viewer in &conversation.members {
+        if let Some(other) = sides.iter().find(|cfg| cfg.id != *viewer) {
+            counterparts.insert(viewer.clone(), side_title(&hub.store, conversation, other).into());
+        }
+    }
+    v["counterparts"] = Value::Object(counterparts);
+    v["topic"] = hub
+        .store
+        .kv_get(&format!("conversation.topic.{}", conversation.id))
+        .map(Value::String)
+        .or_else(|| {
+            v["threads"]
+                .as_array()?
+                .iter()
+                .find(|t| t["taskId"].as_str() == kept.origin.as_deref())
+                .map(|t| t["title"].clone())
+        })
+        .unwrap_or(Value::Null);
     if let Some(Peer { name, rule: Some(PeerRule::Computer { computer, .. }), .. }) = &kept.peer {
         v["peer"]["place"] = computer.as_str().into();
         v["peer"]["label"] = name.strip_suffix(&format!(" on {computer}")).unwrap_or(name).into();
@@ -68,7 +91,7 @@ pub fn relevel(hub: &Hub) {
 
 /// Whether `conversation` is between a bot and its own thread: one bot's work, which the user's row for messages
 /// between this computer's bots and threads doesn't hold (handed-out work goes on at Read and Deny too).
-pub(super) fn own_work(hub: &Hub, conversation: &BotConfig) -> bool {
+pub(crate) fn own_work(hub: &Hub, conversation: &BotConfig) -> bool {
     let [a, b] = conversation.members.as_slice() else { return false };
     let thread_of = |m: &str| hub.store.bot(m).ok().flatten().and_then(|row| row.config.thread_of);
     thread_of(a).as_deref() == Some(b.as_str()) || thread_of(b).as_deref() == Some(a.as_str())
@@ -117,8 +140,10 @@ pub fn kind(hub: &Hub, conversation: &BotConfig) -> &'static str {
         .iter()
         .filter(|m| hub.store.bot(m).ok().flatten().is_some_and(|row| row.config.is_thread()))
         .count();
+    let outside = conversation.conversation.as_ref().is_some_and(|c| c.peer.is_some());
     match threads {
         0 => "bot_bot",
+        1 if outside => "outside_thread",
         1 => "bot_thread",
         _ => "thread_thread",
     }
@@ -137,6 +162,27 @@ pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
     let row =
         if own_work(hub, conversation) { Access::Allow } else { crate::access::local_level(&hub.store).ceiling() };
     super::Hold::message(message).with_row(row)
+}
+
+/// What this computer's rules let the outside party `from` do with `thread` now: what they give it on the
+/// thread's bot, or for a thread without one on any agent, and between it and the app that started the thread.
+fn thread_rule(hub: &Hub, from: &Sender, thread: &BotConfig) -> Level {
+    let Ok(Some(owner)) = hub.store.bot(thread.owner()) else { return Level::Ask };
+    let owner = owner.config;
+    if let Sender::App(id) = from
+        && !crate::chat::team::control::clients::reaches_threads(&hub.store, id, &owner)
+    {
+        return Level::Deny;
+    }
+    let rows = crate::access::rows_for(hub, from);
+    let on_owner = if owner.plain {
+        crate::access::level(&rows, from, &[])
+    } else {
+        crate::access::on_bot_in(&rows, from, &owner, hub.network.handle_of(&owner.id).as_deref())
+    };
+    let started = work::external::of_thread(&hub.store, thread).and_then(|by| by.sender(&hub.store));
+    let between = started.and_then(|to| crate::access::between_apps(&crate::access::load(&hub.store), from, &to));
+    on_owner.min(between.unwrap_or(Level::Allow))
 }
 
 /// What this computer's rules let the peer `rule` names do with `bot` now.
@@ -162,7 +208,10 @@ fn peer_rule(hub: &Hub, rule: &PeerRule, bot: &str) -> Level {
             }
         }
         PeerRule::Sender { from } => {
-            let Some(sender) = Sender::parse(from) else { return Level::Ask };
+            let Some(sender) = Sender::parse(&hub.store, from) else { return Level::Ask };
+            if cfg.in_box() {
+                return thread_rule(hub, &sender, &cfg);
+            }
             if let Sender::App(id) = &sender
                 && !crate::chat::team::control::clients::reaches(&hub.store, id, &cfg.id)
             {
@@ -198,6 +247,10 @@ impl<'a> Side<'a> {
         }
     }
 
+    fn is_bot(self) -> bool {
+        matches!(self, Self::Bot(_))
+    }
+
     fn peer(self) -> Option<Peer> {
         match self {
             Self::Bot(_) => None,
@@ -214,12 +267,34 @@ fn other_name(hub: &Hub, side: Side<'_>) -> String {
     }
 }
 
+/// The side `id` of a conversation, when it is still there: a bot, or a thread, parked with its archived tasks or not.
+fn side_of(store: &Store, id: &str) -> Option<BotConfig> {
+    let bot = || store.bot(id).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
+    work::thread_reply::author_thread(store, id).or_else(bot)
+}
+
+/// `side` of `conversation` as everything about that conversation names it: a thread as the other side may see it.
+fn side_title(store: &Store, conversation: &BotConfig, side: &BotConfig) -> String {
+    let viewer = conversation.members.iter().find(|m| **m != side.id).and_then(|m| side_of(store, m));
+    let seen = viewer.and_then(|viewer| work::peer::seen_title(store, &viewer, side));
+    seen.unwrap_or_else(|| work::side_name(store, side))
+}
+
+/// [`side_title`] of the side `id`, for a card or a capsule of a conversation that may be gone.
+pub(crate) fn named_side(store: &Store, conversation: &str, id: &str) -> Option<String> {
+    let side = side_of(store, id)?;
+    Some(match get(store, conversation) {
+        Some(talk) => side_title(store, &talk, &side),
+        None => work::side_name(store, &side),
+    })
+}
+
 /// `other` as the capsule in `chat` names it, and the outside app whose thread it is. A thread names a sibling as it
 /// may see it (`work::peer`).
 fn seen_from(hub: &Hub, chat: &str, other: Side<'_>) -> (String, Option<String>) {
     let Side::Bot(cfg) = other else { return (other_name(hub, other), None) };
     let viewer = hub.store.bot(chat).ok().flatten().map(|row| row.config);
-    let seen = viewer.and_then(|viewer| work::peer::seen_title(hub, &viewer, cfg));
+    let seen = viewer.and_then(|viewer| work::peer::seen_title(&hub.store, &viewer, cfg));
     let app = work::external::of_thread(&hub.store, cfg).map(|by| by.label);
     (seen.unwrap_or_else(|| other_name(hub, other)), app)
 }
@@ -232,7 +307,8 @@ fn title(first: &str, second: &str) -> String {
 /// not see another app's title, `work::peer`): the first as the second sees it, the second as the first does.
 fn pair_title(hub: &Hub, bot: &BotConfig, other: Side<'_>) -> String {
     if let Side::Bot(o) = other
-        && let (Some(first), Some(second)) = (work::peer::seen_title(hub, o, bot), work::peer::seen_title(hub, bot, o))
+        && let (Some(first), Some(second)) =
+            (work::peer::seen_title(&hub.store, o, bot), work::peer::seen_title(&hub.store, bot, o))
     {
         return title(&first, &second);
     }
@@ -318,7 +394,19 @@ pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>, floor: Access) -> Re
 pub fn handed(hub: &Hub, bot: &str, thread: &str, task: &str) -> Result<BotConfig> {
     let row = |id: &str| hub.store.bot(id).ok().flatten().map(|row| row.config).ok_or_else(|| anyhow!("no bot {id}"));
     let (bot, thread) = (row(bot)?, row(thread)?);
-    let mut talk = between(hub, &bot, Side::Bot(&thread), Access::Allow)?;
+    began_with(hub, between(hub, &bot, Side::Bot(&thread), Access::Allow)?, task)
+}
+
+/// The conversation between `thread` and the outside party `by` that started it, which `thread_launch` opens: made with
+/// `task` as its origin.
+pub fn with_app(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &str) -> Result<BotConfig> {
+    let (id, name, rule) = super::assistant::party(hub, by)?;
+    let party = Side::Peer { id: &id, name: &name, rule: &rule };
+    began_with(hub, between(hub, thread, party, Access::Allow)?, task)
+}
+
+/// `talk` with `task` as what opened it, unless another did.
+fn began_with(hub: &Hub, mut talk: BotConfig, task: &str) -> Result<BotConfig> {
     if let Some(c) = talk.conversation.as_mut().filter(|c| c.origin.is_none()) {
         c.origin = Some(task.to_owned());
         save(hub, &talk)?;
@@ -332,7 +420,7 @@ fn announce(hub: &Hub, conversation: &BotConfig, bot: &BotConfig) {
     let other = match peer.and_then(|p| p.rule.as_ref()) {
         None => "local",
         Some(PeerRule::Computer { .. }) => "computer",
-        Some(PeerRule::Sender { from }) => match Sender::parse(from) {
+        Some(PeerRule::Sender { from }) => match Sender::parse(&hub.store, from) {
             Some(Sender::App(_)) => "app",
             Some(Sender::Session(_)) => "session",
             Some(Sender::Cloud(_)) | None => "cloud",
@@ -356,10 +444,14 @@ fn save(hub: &Hub, cfg: &BotConfig) -> Result<()> {
     Ok(())
 }
 
-/// `bot` was renamed: the conversations it is in go by its new name.
+/// `bot` was renamed: the conversations it is in go by its new name, and by its threads' tasks as before.
 pub fn renamed(hub: &Hub, bot: &str) {
     for mut conversation in all(&hub.store).into_iter().filter(|c| c.members.iter().any(|m| m == bot)) {
-        let mut names: Vec<String> = conversation.members.iter().map(|m| hub.bot_name(m)).collect();
+        let named = |id: &String| {
+            let side = side_of(&hub.store, id);
+            side.map_or_else(|| hub.bot_name(id), |side| side_title(&hub.store, &conversation, &side))
+        };
+        let mut names: Vec<String> = conversation.members.iter().map(named).collect();
         names.extend(conversation.conversation.as_ref().and_then(|c| c.peer.as_ref()).map(|p| p.name.clone()));
         let [first, second] = names.as_slice() else { continue };
         conversation.name = title(first, second);
@@ -428,19 +520,47 @@ pub struct Link<'a> {
     pub text: &'a str,
 }
 
+/// A capsule's `data.conversation`: the conversation `id` it leads to, the other side's `name` (as this one may name it)
+/// and the outside `app` whose thread it is, whether that side began it, and how it stands.
+pub(crate) fn target(id: &str, name: &str, app: Option<&str>, incoming: bool, status: RequestStatus) -> Value {
+    let mut to = json!({"id": id, "name": name, "status": status, "incoming": incoming});
+    if let Some(app) = app {
+        to["app"] = json!({"label": app});
+    }
+    to
+}
+
 /// Puts `link` in `chat` (a bot's chat or a thread), on turn `turn`. Answers its entry id.
 pub fn link(hub: &Hub, chat: &str, turn: i64, link: &Link<'_>) -> Option<String> {
-    let mut to = json!({
-        "id": link.conversation, "name": link.name, "status": RequestStatus::Queued, "incoming": link.incoming,
-    });
+    let mut to = target(link.conversation, link.name, link.app, link.incoming, RequestStatus::Queued);
     if let Some(lead) = link.lead {
         to["lead"] = json!(lead);
     }
-    if let Some(app) = link.app {
-        to["app"] = json!({"label": app});
-    }
     let data = json!({"text": truncate(link.text, LINK_BYTES), "style": "info", "conversation": to});
     hub.add_entry(&Lane::main(chat), EntryKind::Notice, turn, &data).map(|e| e.id)
+}
+
+/// Makes `data`, the entry of an answer `thread` reads, the capsule of the conversation it was given in, which opens at
+/// `message`, the one it answers. False when that is gone: the answer is read nowhere else then.
+pub(crate) fn link_answer(hub: &Hub, thread: &str, message: &str, data: &mut Value) -> bool {
+    let Some(talk) = hub.store.entry(message).and_then(|asked| get(&hub.store, &asked.bot_id)) else { return false };
+    let request = record(hub, message);
+    let row = |id: &str| hub.store.bot(id).ok().flatten().map(|row| row.config);
+    // A question to its own bot keeps no record (`work::ask_chat`).
+    let answerer = match &request {
+        Some(request) => row(&request.to),
+        None => row(thread).and_then(|cfg| row(cfg.owner())),
+    };
+    let peer = talk.conversation.as_ref().and_then(|c| c.peer.as_ref());
+    let (name, app) = match (&answerer, peer) {
+        (Some(cfg), _) => seen_from(hub, thread, Side::Bot(cfg)),
+        (None, Some(peer)) => (peer.name.clone(), None),
+        (None, None) => return false,
+    };
+    let status = request.map_or(RequestStatus::Completed, |request| request.status);
+    data["conversation"] = target(&talk.id, &name, app.as_deref(), true, status);
+    data["conversationAnchor"] = message.into();
+    true
 }
 
 /// Shows `status` on the capsule `row`, unless `keep` says the one it has stays.
@@ -497,6 +617,8 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
     let rows: Vec<(String, Side<'_>, i64)> = [(request.from, request.to, 0), (request.to, request.from, 1)]
         .into_iter()
         .filter_map(|(side, other, new_turn)| match side {
+            // Its bot asks about its finished work: the thread hears nothing of it.
+            Side::Bot(bot) if new_turn == 1 && bot.in_box() && request.asker.is_none() && other.is_bot() => None,
             Side::Bot(bot) => {
                 let chat = thread.clone().filter(|_| new_turn == 0).unwrap_or_else(|| bot.id.clone());
                 Some((chat, other, new_turn))
@@ -581,9 +703,10 @@ pub(super) fn show_status(hub: &Hub, entry: &str, links: &[String]) {
             else {
                 return Ok(false);
             };
-            if e.data["conversation"]["status"] == status {
+            if e.data["conversation"]["status"] == status && e.data["conversationAnchor"] == entry {
                 return Ok(false);
             }
+            e.data["conversationAnchor"] = entry.into();
             e.data["conversation"]["status"] = status;
             Ok(true)
         });
@@ -609,6 +732,8 @@ pub(super) enum End<'a> {
         /// however far the conversation itself lets it go.
         held: Access,
     },
+    /// The recipient finished with nothing to add (`(pass)` / empty turn): ended normally, no reply written.
+    Passed,
     Failed(&'a str),
     Cancelled(&'a str),
 }
@@ -617,12 +742,17 @@ pub(super) enum End<'a> {
 /// bot here asked, whose turn hasn't taken the outcome yet; the whole reply is kept for a restart to send.
 pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
     let (status, detail) = match end {
-        End::Replied { .. } => (RequestStatus::Completed, None),
+        End::Replied { .. } | End::Passed => (RequestStatus::Completed, None),
         End::Failed(why) => (RequestStatus::Failed, Some((*why).to_owned())),
         End::Cancelled(why) => (RequestStatus::Cancelled, Some((*why).to_owned())),
     };
+    let kept = match end {
+        End::Replied { text, .. } => Some(*text),
+        End::Passed => Some(""),
+        End::Failed(_) | End::Cancelled(_) => None,
+    };
     if relaying
-        && let End::Replied { text, .. } = end
+        && let Some(text) = kept
         && let Err(error) = hub.store.kv_set(&super::relaying_key(entry), text)
     {
         tracing::warn!(entry, error = format!("{error:#}"), "couldn't keep a reply for its sender's turn");
@@ -652,11 +782,16 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
             }
             hub.add_entry(&lane, EntryKind::Agent, turn, &data);
         }
-        End::Replied { .. } => {}
+        End::Replied { .. } | End::Passed => {}
         End::Failed(why) | End::Cancelled(why) => {
             hub.add_entry(&lane, EntryKind::Notice, turn, &json!({"text": why, "style": "error"}));
         }
     }
+}
+
+/// Whether a bot's own chat asked request `entry`, not a side session of its: the chat waits for the answer.
+pub fn asked_by_chat(hub: &Hub, entry: &str) -> bool {
+    record(hub, entry).is_some_and(|request| request.origin.is_none())
 }
 
 /// The outcome of `entry`'s request reached its asker's turn (or the user stopped that turn first).
@@ -669,20 +804,16 @@ pub(super) fn taken(hub: &Hub, entry: &str) -> Option<(String, Value)> {
 }
 
 /// A request of `bot`'s peer's it may answer now, from `turn`'s running turn: the one `reply_to` names, else, when the
-/// turn is `bot`'s in a conversation and `to` is the other side there, the oldest open one (talking to your peer there
+/// turn is `bot`'s in a conversation and `to` is the other side there, the only open one (talking to your peer there
 /// is answering it).
 pub(super) fn answers(hub: &Hub, bot: &str, turn: &str, to: &str, reply_to: Option<&str>) -> Result<Option<String>> {
     // A thread's side session answers what its thread was asked.
     let bot = crate::store::group_chat_member(turn).filter(|_| crate::store::is_thread_side_id(turn)).unwrap_or(bot);
     let open = hub.team.open_for(bot);
-    if let Some(id) = reply_to {
-        return open
-            .into_iter()
-            .find(|r| r.id == id)
-            .map(|r| Some(r.id))
-            .ok_or_else(|| anyhow!("no open request {id} was sent to you: it was answered, cancelled or never yours"));
-    }
-    let Some(conversation) = at(hub, turn) else { return Ok(None) };
+    let Some(conversation) = at(hub, turn) else {
+        anyhow::ensure!(reply_to.is_none(), "replyTo must be answered from its conversation");
+        return Ok(None);
+    };
     let named = match hub.network.recipient(to) {
         Ok(crate::network::Recipient::Here(id)) => id,
         Ok(crate::network::Recipient::There(target)) => hub.network.address_text(&target),
@@ -693,13 +824,17 @@ pub(super) fn answers(hub: &Hub, bot: &str, turn: &str, to: &str, reply_to: Opti
         Some(peer) => [to, named.as_str()].iter().any(|n| *n == peer.id || *n == peer.name),
         None => named != bot && conversation.members.contains(&named),
     };
-    if !is_peer {
-        return Ok(None);
+    let mut here = open.into_iter().filter(|r| {
+        r.conversation == conversation.id
+            && (is_peer || (peer.is_none() && r.thread_sender.as_deref() == Some(named.as_str())))
+    });
+    if let Some(id) = reply_to {
+        anyhow::ensure!(here.any(|r| r.id == id), "no open request {id} from that recipient in this conversation");
+        return Ok(Some(id.to_owned()));
     }
-    let mut here: Vec<_> = open.into_iter().filter(|r| r.conversation == conversation.id).collect();
-    // One it has taken up comes before one still waiting.
-    here.sort_by_key(|r| !r.started);
-    Ok(here.into_iter().next().map(|r| r.id))
+    let first = here.next();
+    anyhow::ensure!(here.next().is_none(), "several requests are open: specify replyTo");
+    Ok(first.map(|r| r.id))
 }
 
 /// The conversation `turn`'s running turn is in.
@@ -755,7 +890,7 @@ pub fn turn_ended(
             (Some(text), ..) => request.complete(text, true, held),
             (None, Some(report), _) => request.complete(report, false, held),
             (None, None, Err(error)) => request.fail(&no_reply::did_not_finish(&format!("{error:#}"))),
-            (None, None, Ok(_)) => request.fail(&no_reply::no_text()),
+            (None, None, Ok(_)) => request.pass(),
         }
     }
 }
@@ -800,7 +935,7 @@ pub fn forget_bot(hub: &Hub, bot: &str) {
 
 /// The open requests `bot` was asked up to `until` (ms), taken out: dropped, each is cancelled and its sender hears so.
 pub fn asked_until(hub: &Hub, bot: &str, until: i64) -> Vec<super::BotRequest> {
-    hub.team.take_all(|r| r.member() == bot && r.asked_at <= until)
+    hub.team.take_all(|r| r.member() == bot && !r.lifetime.query() && r.asked_at <= until)
 }
 
 #[cfg(test)]
@@ -841,6 +976,25 @@ mod tests {
 
         hub.update_bot(&json!({"id": "b", "name": "Bea"})).expect("renamed");
         assert_eq!(get(&hub.store, &first.id).expect("there").name, "Ada ⇄ Bea");
+    }
+
+    /// A thread's row carries its bot's name, but its conversations go by its task.
+    #[tokio::test]
+    async fn a_renamed_bots_threads_keep_their_names() {
+        let hub = hub();
+        // A rename checks the folder, which has to exist on Windows too.
+        let dir = std::env::temp_dir().to_string_lossy().into_owned();
+        let thread = BotConfig { thread_of: Some("a".into()), ..bot("thread-1", "Ada", &dir) };
+        for cfg in [&bot("a", "Ada", &dir), &thread] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let task = json!({"id": "t1", "title": "Fix login", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 0, "thread": "thread-1"});
+        hub.store.kv_set("work.a", &json!([task]).to_string()).expect("saved");
+        let talk = handed(&hub, "a", "thread-1", "t1").expect("made");
+        assert_eq!(talk.name, "Ada ⇄ Fix login");
+        hub.update_bot(&json!({"id": "a", "name": "Eve"})).expect("renamed");
+        assert_eq!(get(&hub.store, &talk.id).expect("there").name, "Eve ⇄ Fix login");
     }
 
     /// Two clients of the cloud assistant write through one computer, under one address: each has its own conversation,
@@ -897,6 +1051,71 @@ mod tests {
         assert_eq!(again.task_id, "run-1");
     }
 
+    /// An answer a thread reads leads to its question in their conversation, naming the side that answered as that thread
+    /// may, and stands as the request does.
+    #[tokio::test]
+    async fn an_answer_leads_to_the_message_it_answers_and_names_who_gave_it() {
+        let hub = hub();
+        for cfg in [bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp")] {
+            hub.store.save_bot(&cfg).expect("saved");
+        }
+        for id in ["thread-1", "thread-2"] {
+            let thread = BotConfig { thread_of: Some("a".into()), ..bot(id, "Ada", "/tmp") };
+            hub.store.save_bot(&thread).expect("saved");
+        }
+        let tasks = json!([
+            {"id": "t1", "title": "Fix login", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+                "thread": "thread-1"},
+            {"id": "t2", "title": "Rate limits", "brief": "x", "status": "working", "order": 2, "createdAt": 0,
+                "thread": "thread-2", "source": {"kind": "user"},
+                "startedBy": {"client": "x", "label": "Cursor", "level": "ask", "from": "app:x"}},
+        ]);
+        hub.store.kv_set("work.a", &tasks.to_string()).expect("saved");
+        let row = |id: &str| hub.store.bot(id).expect("read").expect("saved").config;
+        let thread = row("thread-1");
+        let rule =
+            PeerRule::Computer { network: "n".into(), computer: "desk".into(), agent: "rev".into(), cloud: None };
+        let (bo, sibling) = (row("b"), row("thread-2"));
+        let away = Side::Peer { id: "rev@desk", name: "Rev on desk", rule: &rule };
+        let answered = |to: Side<'_>, end: &End<'_>| {
+            let talk = between(&hub, &thread, to, Access::Allow).expect("made");
+            let asked =
+                New { id: "r", from: Side::Bot(&thread), to, text: "which one?", hops: 0, origin: None, asker: None };
+            let message = open(&hub, &talk.id, &asked).expect("asked");
+            finish(&hub, &message, end, false);
+            let mut data = json!({"text": "this one"});
+            assert!(link_answer(&hub, "thread-1", &message, &mut data));
+            assert_eq!((&data["text"], &data["conversationAnchor"]), (&json!("this one"), &json!(message)));
+            assert_eq!(
+                (&data["conversation"]["id"], &data["conversation"]["incoming"]),
+                (&json!(talk.id), &json!(true))
+            );
+            data["conversation"].clone()
+        };
+        let replied = End::Replied { text: "this one", shown: false, held: Access::Allow };
+        let bots = answered(Side::Bot(&bo), &replied);
+        assert_eq!((&bots["name"], &bots["status"], bots.get("app")), (&json!("Bo"), &json!("completed"), None));
+        let siblings = answered(Side::Bot(&sibling), &End::Cancelled("Recipient stopped."));
+        assert_eq!((&siblings["name"], &siblings["status"]), (&json!("Rate limits"), &json!("cancelled")));
+        assert_eq!(siblings["app"], json!({"label": "Cursor"}), "as its other capsules name it");
+        let others = answered(away, &End::Failed("It ended."));
+        assert_eq!((&others["name"], &others["status"]), (&json!("Rev on desk"), &json!("failed")));
+
+        // A question to its own bot is a plain message there.
+        let own = handed(&hub, "a", "thread-1", "t1").expect("made");
+        let question = json!({"text": "which branch?", "final": true, "author": "thread-1"});
+        let question = hub.add_entry(&Lane::main(&own.id), EntryKind::Agent, 1, &question).expect("asked").id;
+        let mut data = json!({"text": "main"});
+        assert!(link_answer(&hub, "thread-1", &question, &mut data));
+        assert_eq!(data["conversation"], target(&own.id, "Ada", None, true, RequestStatus::Completed));
+
+        // Where the conversation is gone, the words are all there is.
+        hub.delete_bot(&own.id).expect("deleted");
+        let mut data = json!({"text": "main"});
+        assert!(!link_answer(&hub, "thread-1", &question, &mut data));
+        assert_eq!(data, json!({"text": "main"}));
+    }
+
     /// The level is read from the rules at every turn, never kept: a rule changed mid-conversation applies at once,
     /// and the floor a held sender opened it at always holds.
     #[tokio::test]
@@ -945,5 +1164,105 @@ mod tests {
             peer.rule = None;
         }
         assert_eq!(level(&hub, &old, "a"), Access::Ask);
+    }
+
+    /// A recipient that finishes with nothing to add (`(pass)` / `Ok(None)`) ends the request normally instead of
+    /// marking it failed, posts no error notice, and tells waiting askers it had nothing to add.
+    #[tokio::test]
+    async fn a_passed_request_completes_normally_and_tells_waiting_senders_nothing_to_add() {
+        let hub = hub();
+        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let talk = between(&hub, &a, Side::Bot(&b), Access::Allow).expect("made");
+        let entry = open(
+            &hub,
+            &talk.id,
+            &New {
+                id: "req-pass",
+                from: Side::Bot(&a),
+                to: Side::Bot(&b),
+                text: "FYI no reply needed",
+                hops: 0,
+                origin: None,
+                asker: None,
+            },
+        )
+        .expect("opened");
+        finish(&hub, &entry, &End::Passed, true);
+        let rec = record(&hub, &entry).expect("record");
+        assert_eq!(rec.status, RequestStatus::Completed);
+        assert_eq!(rec.detail, None);
+        let history = hub.store.history(&talk.id, i64::MAX, 20).expect("history");
+        assert!(history.iter().all(|e| e.data["style"] != "error"), "no error notice: {history:?}");
+        assert_eq!(hub.store.kv_get(&super::super::relaying_key(&entry)).as_deref(), Some(""));
+
+        // Sender-side wording for both bot-to-bot and thread-to-thread replies.
+        let mut reply = super::super::BotReply::with_access(Access::Allow);
+        reply.outcome = Ok(String::new());
+        assert!(reply.words().contains("had nothing to add"), "{}", reply.words());
+        assert!(
+            reply.line().contains("outcome=\"replied\"") && reply.line().contains("had nothing to add"),
+            "{}",
+            reply.line()
+        );
+        reply.via = super::super::Via::TellThread;
+        assert!(reply.words().contains("had nothing to add"), "{}", reply.words());
+
+        // `turn_ended` with `Ok(None)` uses `pass()`, never `failed`.
+        let open_entry = open(
+            &hub,
+            &talk.id,
+            &New {
+                id: "req-pass-2",
+                from: Side::Bot(&a),
+                to: Side::Bot(&b),
+                text: "just letting you know",
+                hops: 0,
+                origin: None,
+                asker: None,
+            },
+        )
+        .expect("opened");
+        let back = super::super::Back::Assistant { request: "req-pass-2".into() };
+        let mut lifetime =
+            super::super::MessageLifetime::new(&hub, "req-pass-2", "just letting you know", back, "Bo", 0);
+        lifetime.entry = Some(open_entry.clone());
+        let req = super::super::BotRequest {
+            lead: String::new(),
+            member: "b".into(),
+            conversation: talk.id.clone(),
+            asked_at: 0,
+            lifetime,
+        };
+        hub.team.push(req, true);
+        let (reply_tx, _reply_rx) = tokio::sync::oneshot::channel();
+        let turn = GroupTurn {
+            local_conversation: true,
+            lane: Lane::main(&talk.id),
+            asked: crate::chat::group::Asked {
+                kind: TurnKind::Request,
+                lead: None,
+                hops: 0,
+                hold: super::super::Hold::FREE,
+                fallback: None,
+                title: None,
+                failed: false,
+                request: None,
+                delivers: None,
+                question: None,
+            },
+            prompt: String::new(),
+            shown: 0,
+            epoch: 0,
+            fresh: false,
+            reply: reply_tx,
+            answers: Vec::new(),
+        };
+        turn_ended(&hub, "b", &turn, &Ok(None), false, &[]);
+        let rec2 = record(&hub, &open_entry).expect("record");
+        assert_eq!(rec2.status, RequestStatus::Completed);
+        assert_eq!(rec2.detail, None);
     }
 }

@@ -1,3 +1,7 @@
+---
+description: Read before you change where a bot works, what `createBot` does without a folder, or what happens to that folder later.
+---
+
 # Bot workspaces
 
 New agent bots get their own persistent folder automatically (**Own folder** in the apps). Creating a bot does not require choosing a project. An omitted or empty `cwd` in `createBot` allocates `<CODYNC_HOME>/bots/<bot-id>/workspace` (normally `~/.codync/bots/<bot-id>/workspace`). Groups do not allocate folders. An omitted or empty `backend` gets Claude when it runs on the computer, else the first runnable agent Codync knows (the terminal UI relies on this; the apps still pick it themselves for older hosts), and omitted `connectors`/`skills` turn on every installed one.
@@ -7,6 +11,18 @@ The host persists the resolved absolute directory in `cwd` and exposes `managedW
 ## Task execution
 
 The bot's own folder is the chat's agent process and ACP session's starting directory. The bot's instructions list its projects: code work in one goes to a task with that folder (a thread working there loads the project's `CLAUDE.md` / `AGENTS.md`, `.mcp.json` and skills; the chat does too once the user says yes, through live links into its own folder: [project agent settings](project-agent-settings.md)), and it reads a project's files with explicit paths. This does not modify bot configuration or reset the conversation. Access remains subject to the harness's permissions; a bot's own folder is not a sandbox and does not grant additional access.
+
+An agent that takes ACP `additionalDirectories` gets the bot's projects with every session request of a session in the bot's own folder: its chat, its chats in groups, and its conversations with other bots (`Actor::project_folders` in `host/src/agent/bot/session.rs`). One that holds to its workspace (Antigravity) refuses a project's files without them, or asks before each ([#803](https://github.com/leepokai/Codync/issues/803)). The projects then count as the agent's workspace, as they do for the bot's [sandbox](codync-sandbox.md): in Claude Code's Accept edits, an edit there is accepted without a card. A project that isn't a folder on this computer any more is left out. A thread already works in its project, or in a worktree of it, and gets none of them, so a thread in a worktree is never handed the main checkout to edit. `project_folder_withheld` counts the sessions that started without a project, and why.
+
+The folders are for their files. What a project keeps for agents (instructions, skills, MCP servers) reaches the chat only while its [agent settings](project-agent-settings.md) are on, through the links in the bot's own folder. So how a project is given depends on what the agent does with a folder (`Capabilities::takes_config_from` in `host/crates/agent/src/acp/capabilities.rs`):
+
+| Agent | How it gets a project |
+| --- | --- |
+| Claude Code ([Codync's adapter](../architecture/native-adapters.md)) | Always, in the session's settings as `permissions.additionalDirectories`, which [gives file access and no configuration](https://code.claude.com/docs/en/permissions#additional-directories-grant-file-access-not-configuration). Git's read-only commands (`git status`) in the project's repository [can still ask](https://code.claude.com/docs/en/permissions#read-only-commands) (Claude Code 2.1.325 and later) |
+| Antigravity | It reads `AGENTS.md`, `GEMINI.md` and `.agents/` (also as `.agent/`, `_agents/`, `_agent/`) from every folder it works in and from those above it up to the repository's root ([its docs](https://antigravity.google/docs/customization-discovery)). A project with any of these is given only while its agent settings are on; until then Antigravity asks before each of its files (1.5.27; 1.5.2 refused them) |
+| Any other that takes folders (OpenCode 2.x, or an adapter a bot runs with its own command, Claude Code's own ones included) | As Antigravity, with every agent's files and folders Codync knows (`.claude`, `.codex`, …) counting |
+
+Only the default project has that switch, and only for agent files in its own folder that Codync can link. So on the last two a project isn't given while it is another of the bot's projects, or while its only agent files are above it in the repository or of a kind Codync doesn't link (`.agents/rules`). The memory folders are checked the same way, for a data folder inside a repository (a home folder kept in git). Codync's Codex adapter takes no folders. The upstream check's `project` scenario runs all of this on the real agents ([upstream agents](../guides/test-stack/upstream-agents.md)).
 
 Routines and group contributions start in the bot's own folder; a routine may name a folder, where its runs work in a thread. Task-specific paths should be explicit in routine instructions. The host does not infer a task directory from the last chat message. Harness-specific restrictions can still require user approval for other paths.
 

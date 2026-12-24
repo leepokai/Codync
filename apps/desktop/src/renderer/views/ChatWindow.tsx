@@ -11,6 +11,7 @@ import { Button, IconButton, ResizeHandle } from '../components/Controls'
 import { Dialog, ModalHeader, Sheet } from '../components/Overlay'
 import { AnchoredMenu, type MenuItem } from '../components/Menu'
 import { Icon } from '../components/Icon'
+import { ListFrame } from '../components/PageFrame'
 import { HStack, Spacer } from '../components/Stack'
 import { noVisits, step, visit } from '../lib/visits'
 import { NO_BAR_SLOTS, WindowBar, WindowBarSlots } from './WindowBar'
@@ -28,7 +29,7 @@ import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
 import { withOlderThreads } from '../store/older-threads'
 import { BotRoster } from './BotRoster'
-import { NavRail, OpenBot, OpenExtensions, OpenNetwork, OpenThread, pageIcon, type AppPage } from './NavRail'
+import { NavRail, OpenBot, OpenExtensions, OpenNetwork, pageIcon, type AppPage } from './NavRail'
 import { ThreadDetail, ThreadList, canStartThread, type ThreadPick } from './ThreadsPage'
 import { botItems, threadItems, workflowItems } from './search-items'
 import { ComputerFilterHeader, computerSelection } from './ComputerFilterHeader'
@@ -61,6 +62,7 @@ export { EmptyState } from './HostStateView'
 import { RefreshIndicator } from './RefreshIndicator'
 import { MainPrompts } from './MainPrompts'
 import { PairingRequestPrompt } from './PairingRequestPrompt'
+import { TextMenu } from './TextMenu'
 import { OpenVoiceSettings } from './call/CallView'
 import { moveToSectionItems, sectionHeaderItems } from './section-menus'
 import { makeLeadItems, offersDelete, voiceTarget } from './lead-menus'
@@ -73,7 +75,6 @@ import { fitSidebar, sidebarMax } from './sidebar-width'
 import './chat-window.css'
 import './sidebar-header.css'
 import { useTr } from '../lib/use-language'
-
 
 /** Opens the bot the tray or a notification names (`computerId/botId`). */
 function openRef(app: AppModel, key: string) {
@@ -199,6 +200,7 @@ export function ChatWindow() {
         {approval ? <ApprovalSheet key={approval.id} approval={approval} /> : null}
       </Sheet>
       <PairingRequestPrompt />
+      <TextMenu />
     </div>
   )
 }
@@ -314,15 +316,6 @@ function ChatSplitView() {
     if (ref && task) setPicked({ ref, taskId: task.id })
     setPage('threads')
   }
-  /** Task `taskId` of the bot `ref` names, on the Threads page. */
-  const openTask = useCallback(async (ref: BotRef, taskId: string) => {
-    const found = await app.store(ref.computerId)?.findThread(ref.botId, taskId) ?? false
-    if (found) {
-      setPicked({ ref, taskId })
-      setPage('threads')
-    }
-    return found
-  }, [app])
   /** A bot's chat, on the Bots page. */
   const openBot = (ref: BotRef) => {
     app.select(ref)
@@ -624,7 +617,6 @@ function ChatSplitView() {
   return (
     <OpenExtensions.Provider value={openExtensions}>
     <OpenBot.Provider value={openBot}>
-    <OpenThread.Provider value={openTask}>
     <OpenNetwork.Provider value={openNetwork}>
     <div className={`split ${context ? 'covered' : ''}`}>
       <WindowBar
@@ -640,9 +632,7 @@ function ChatSplitView() {
         <>
           <aside ref={sidebar} className={`sidebar ${resizing ? 'resizing' : ''}`} style={{ width }} inert={listHidden}>
             {/* Keeps its width while the sidebar opens or closes: the list slides under the edge instead of squeezing. */}
-            <div className="sidebar-content" style={{ width: listWidth }}>
-              <div className="scroll-edge top sidebar-edge" />
-              <div className="sidebar-header drag">
+            <ListFrame width={listWidth} header={<>
                 <Icon name={pageIcon(page)} size={18} weight="semibold" className="sidebar-title crowded" />
                 <Text size="title3" weight="semibold" tone="text" truncate className="sidebar-title crowded">{tr(list.title)}</Text>
                 <Spacer />
@@ -652,7 +642,7 @@ function ChatSplitView() {
                   {list.add}
                 </HStack>
                 {list.menu ? <AnchoredMenu open={newMenu} onClose={() => setNewMenu(false)} anchor={newButton} items={list.menu} /> : null}
-              </div>
+              </>}>
               {page === 'bots' ? (
                 <div className="roster" ref={listRef} tabIndex={0} onKeyDown={onListKey}>
                   <BotRoster roster={roster}
@@ -686,7 +676,7 @@ function ChatSplitView() {
                   />
                 </div>
               )}
-            </div>
+            </ListFrame>
           </aside>
           <ResizeHandle label={tr('Resize sidebar')} width={width} min={0} max={listMax} edge="trailing" onResize={resizeSidebar} onDragging={setResizing} />
         </>
@@ -792,7 +782,6 @@ function ChatSplitView() {
       <SignInCodeDialog />
     </div>
     </OpenNetwork.Provider>
-    </OpenThread.Provider>
     </OpenBot.Provider>
     </OpenExtensions.Provider>
   )

@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import { useCallback, useEffect, useState } from 'react'
 import { Button, CardSection, ChoiceList, IconButton, Reveal, Spinner } from '../../components/Controls'
 import { ModalHeader, useDismiss } from '../../components/Overlay'
@@ -18,7 +19,7 @@ function Field({ label, value, set, placeholder, mono = false }: { label: string
   return (
     <HStack gap={12} className="settings-row">
       <Text tone="text">{tr(label)}</Text>
-      <input
+      <TextInput
         className={`settings-field${mono ? ' settings-mono' : ''}`}
         aria-label={tr(label)}
         placeholder={tr(placeholder)}

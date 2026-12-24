@@ -72,14 +72,19 @@ internal val AppState.hostSupported: Boolean get() = hello != null && mismatch =
     val host = state.hostName
     val now = rememberHostUpdateNow(state.hostUpdate)
     val updating = state.cloudUpdating
-    Row(modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).background(Palette.surface).padding(14.dp),
-        verticalAlignment = if (updating) Alignment.CenterVertically else Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val stalled = state.cloudUpdateStuck
+    Row(modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).padding(Space.s14),
+        verticalAlignment = if (updating) Alignment.CenterVertically else Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         if (updating) Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { Spinner(18.dp) }
         else Symbol("arrow.down.circle", size = 22.dp, tint = Palette.warning)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             Text(tr(when (mismatch) {
                 is VersionMismatch.UpdateApp, is VersionMismatch.AppFloor -> "Update this app"
-                is VersionMismatch.UpdateHost -> if (updating) "Your cloud computer is updating…" else "Update Codync on $host"
+                is VersionMismatch.UpdateHost -> when {
+                    updating -> "Your cloud computer is updating…"
+                    stalled -> "Your cloud computer didn't update"
+                    else -> "Update Codync on $host"
+                }
             }), style = Type.subheadline.semibold, color = Palette.text)
             when (mismatch) {
                 is VersionMismatch.UpdateApp -> {
@@ -89,19 +94,21 @@ internal val AppState.hostSupported: Boolean get() = hello != null && mismatch =
                     val inReview = store?.let { AppVersion.isBelow(it, mismatch.minimum) } == true
                     Text(appUpdateDetail(host, mismatch.minimum, translate) +
                         if (inReview) " That version is still in Google Play review; it'll be there soon." else "", style = Type.footnote, color = Palette.secondary)
-                    PrimaryButton("Update Codync", Modifier.padding(top = 4.dp), enabled = !inReview) { AppUpdates.open(context) }
+                    PrimaryButton("Update Codync", Modifier.padding(top = Space.s4), enabled = !inReview) { AppUpdates.open(context) }
                 }
                 is VersionMismatch.AppFloor -> {
                     val context = LocalContext.current
                     Text(mismatch.reason, style = Type.footnote, color = Palette.secondary)
-                    PrimaryButton("Update Codync", Modifier.padding(top = 4.dp)) { AppUpdates.open(context) }
+                    PrimaryButton("Update Codync", Modifier.padding(top = Space.s4)) { AppUpdates.open(context) }
                 }
                 is VersionMismatch.UpdateHost -> if (updating) {
                     Text(cloudUpdateDetail(mismatch.minimum, translate), style = Type.footnote, color = Palette.secondary)
+                } else if (stalled) {
+                    Text(cloudStalledDetail(mismatch.minimum, translate), style = Type.footnote, color = Palette.secondary)
                 } else {
                     val notice = hostUpdateNotice(host, mismatch, state.hello?.text("os"), state.canUpdateHost, state.hostUpdate, now, translate)
                     Text(notice.detail, style = Type.footnote, color = Palette.secondary)
-                    if (notice.offersUpdate) PrimaryButton("Update now", Modifier.padding(top = 4.dp), action = requestUpdate)
+                    if (notice.offersUpdate) PrimaryButton("Update now", Modifier.padding(top = Space.s4), action = requestUpdate)
                 }
             }
         }

@@ -74,8 +74,8 @@ import kotlinx.coroutines.launch
 
 /** The connector's logo and what it does, centered over the cards. */
 @Composable private fun Hero(connector: InstalledConnector, description: String?) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.s16).padding(top = Space.s4), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         InstalledConnectorLogo(connector, 72.dp)
         description?.takeIf { it.isNotBlank() }?.let {
             Text(it, Modifier.widthIn(max = 400.dp), style = Type.body, color = Palette.secondary, textAlign = TextAlign.Center,
@@ -89,8 +89,8 @@ import kotlinx.coroutines.launch
     val (head, detail) = health.lines
     CardSection("Connection") {
         row {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(tr(head), style = Type.body.medium, color = Palette.text)
                     detail?.let { Text(tr(it), style = Type.callout, color = Palette.secondary) }
                 }
@@ -112,14 +112,14 @@ import kotlinx.coroutines.launch
     CardSection(title) {
         when {
             loading -> row {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                     Spinner()
                     Text(tr("Checking tools…"), style = Type.body, color = Palette.secondary)
                 }
             }
             tools.isEmpty() -> row { Text(tr("No tools listed."), style = Type.body, color = Palette.secondary) }
             else -> for (tool in tools) row {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(tool.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (tool.description.isNotBlank()) Text(tool.description, style = Type.caption, color = Palette.secondary, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)

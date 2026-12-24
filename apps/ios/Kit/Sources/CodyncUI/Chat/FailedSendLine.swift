@@ -7,13 +7,13 @@ struct FailedSendLine: View {
     let retry: () -> Void
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
             Image(systemName: "exclamationmark.circle").foregroundStyle(Palette.danger).accessibilityHidden(true)
             Text(L10n.tr("Failed to send")).foregroundStyle(Palette.secondary)
             Text(verbatim: "·").foregroundStyle(Palette.secondary).accessibilityHidden(true)
             Button(action: retry) {
                 // A taller hit area than the caption's line, without moving the row.
-                Text(L10n.tr("Try again")).fontWeight(.semibold).padding(.vertical, 8).contentShape(Rectangle()).padding(.vertical, -8)
+                Text(L10n.tr("Try again")).fontWeight(.semibold).padding(.vertical, Space.s8).contentShape(Rectangle()).padding(.vertical, -Space.s8)
             }
             .foregroundStyle(Palette.accent)
             .buttonStyle(PressScale())

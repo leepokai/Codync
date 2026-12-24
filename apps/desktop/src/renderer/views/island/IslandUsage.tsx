@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { usedText, windowTitle, type UsageProvider, type UsageWindow } from '@shared/models'
 import { prefs, usePref } from '../../lib/prefs'
 import { usePixelRatio } from '../../lib/theme'
@@ -41,7 +42,7 @@ export function UsageMeter({ model }: { model: IslandModel }) {
   const spoken = reset ? line(reset) : ''
   const used = usedText(window.percent, tr)
   return (
-    <button
+    <Action
       className="island-meter"
       title={`${provider.name} · ${title} · ${used}${spoken ? ` · ${spoken}` : ''}`}
       aria-label={`${tr('Usage')}: ${provider.name} ${title} ${used}`}
@@ -52,7 +53,7 @@ export function UsageMeter({ model }: { model: IslandModel }) {
         <UsageBar percent={window.percent} tint={providerTintCSS(provider.id)} />
       </span>
       <span className="island-meter-value">{`${Math.round(window.percent)}%`}</span>
-    </button>
+    </Action>
   )
 }
 

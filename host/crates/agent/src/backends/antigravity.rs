@@ -18,6 +18,12 @@ use std::time::{Duration, Instant};
 const MIN_VERSION: Version = Version::new(1, 5, 5);
 /// `agentInfo.name` of `agy acp`; the registry build answers `antigravity-acp`.
 pub(crate) const SERVER_NAME: &str = "Antigravity ACP Server";
+
+/// Whether the ACP server that calls itself `name` is Antigravity's.
+pub(crate) fn is_server(name: &str) -> bool {
+    matches!(name, SERVER_NAME | "antigravity-acp")
+}
+
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the sign-in check of a started `agy` may take before the launch goes on without it.
 const AUTH_CHECK: Duration = Duration::from_secs(10);

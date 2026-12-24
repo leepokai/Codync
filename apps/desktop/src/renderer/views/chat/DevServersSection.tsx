@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { devServerAddress, devServerAddressTitle, devServerClick, devServerMenuRows, devServerValue, type DevServer, type DevServerMenuRow, type DevServerSummary } from '@shared/dev-servers'
 import type { Bot } from '@shared/models'
@@ -5,25 +6,26 @@ import { Button, IconButton, Spinner } from '../../components/Controls'
 import { ModalHeader, Sheet, SheetPage } from '../../components/Overlay'
 import { AnchoredMenu, type MenuItem } from '../../components/Menu'
 import { HStack, VStack } from '../../components/Stack'
-import { Text } from '../../components/Text'
+import { Text, type Tone } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import type { BotStore } from '../../store/bot-store'
 import { useApp, useStore } from '../../store/context'
 import './dev-servers.css'
 
-/** A bot's dev servers in the title: the port in quiet text, or nothing. */
+/** A bot's dev servers in the title: the port (a server without one: its name) in quiet text, or nothing. */
 export function DevServerTitle({ summary }: { summary: DevServerSummary }) {
   const tr = useTr()
+  const line = (text: string, tone: Tone = 'secondary') => <Text size="body" tone={tone} tabular truncate title={text} className="title-detail">{text}</Text>
   switch (summary.kind) {
     case 'none':
       return null
     case 'running':
-      return <Text size="body" tone="secondary" tabular className="title-pill-port">{summary.text}</Text>
+      return line(summary.text)
     case 'starting':
-      return <><Spinner size={11} /><Text size="body" tone="secondary" className="title-pill-port">{tr(`Starting`)}</Text></>
+      return <><Spinner size={11} />{line(tr(`Starting`))}</>
     case 'failed':
-      return <Text size="body" tone="danger" className="title-pill-port">{tr(`Failed to start`)}</Text>
+      return line(tr(`Failed to start`), 'danger')
   }
 }
 
@@ -64,11 +66,11 @@ function Row({ bot, server, showLogs }: { bot: Bot; server: DevServer; showLogs:
   const items = () => menuItems(bot, server, onThisComputer, store, showLogs)
   return (
     <HStack className="dev-server-row">
-      <button className="dev-server-open" title={tooltip(server, tr)} onClick={clicked}>
+      <Action className="dev-server-open" title={tooltip(server, tr)} onClick={clicked}>
         <Text truncate className="dev-server-name">{server.name}</Text>
         {server.status === 'starting' ? <Spinner size={11} /> : null}
         <Text tabular truncate tone={server.status === 'failed' ? 'danger' : 'secondary'}>{tr(devServerValue(server))}</Text>
-      </button>
+      </Action>
       <IconButton
         className="dev-server-more"
         title={tr('More actions for {name}').replaceAll('{name}', () => server.name)}
@@ -90,7 +92,7 @@ function tooltip(server: DevServer, tr: (text: string) => string): string {
 
 function openAddress(address: string) {
   analytics.track({ event: 'dev_server_action', action: 'open' })
-  window.codync.app.openExternal(address)
+  void window.codync.app.openExternal(address)
 }
 
 function menuItems(bot: Bot, server: DevServer, onThisComputer: boolean, store: BotStore, showLogs: () => void): MenuItem[] {

@@ -392,7 +392,7 @@ async fn stop_ends_the_room_turn_before_the_next_speaker() {
 async fn a_member_busy_in_its_own_chat_answers_the_room_at_once() {
     let room = Room::new();
     let main = Lane::main(&room.group);
-    // The room's prompt quotes the chat clipped, so the word that holds the turn lies past the clip.
+    // The room's prompt tells the chat too: the fixture never reads a command in it.
     let hold = json!({"botId": "a", "text": format!("{} BLOCK", "long work ".repeat(40))});
     crate::api::dispatch(&room.hub, &Caller::Local, "send", hold).await.unwrap();
     room.until(|| room.hub.runtime("a").status == BotStatus::Working, "a starts its own turn").await;
@@ -551,6 +551,36 @@ fn a_routine_that_ends_in_a_pass_says_nothing() {
         "條件(pass)",
     ] {
         assert!(!ends_in_pass(t), "{t:?}");
+    }
+}
+
+#[test]
+fn a_reply_that_is_only_a_pass_says_nothing_whatever_closes_it() {
+    for t in ["(pass)", "(pass)。", "(PASS)!", "'(pass)'", "**(pass)。**", "\n\n(pass)?\n", ""] {
+        assert!(only_passes(t), "{t:?}");
+    }
+    for t in ["Done. (pass)", "Done.\n(pass)。", "- (pass)", "- lint (pass)", "I'll pass this to Bob"] {
+        assert!(!only_passes(t), "{t:?}");
+    }
+}
+
+#[test]
+fn a_reply_that_says_something_and_passes_too_loses_only_the_pass() {
+    for (reply, said) in [
+        ("Done. (pass)", "Done."),
+        ("All tests pass.\n\n(PASS)\n", "All tests pass."),
+        ("Done. **(pass)**", "Done."),
+        ("**Done.** (pass)", "**Done.**"),
+        ("**Done. (pass)**", "**Done.**"),
+        ("She said \"ship it. (pass).\"", "She said \"ship it.\""),
+        ("沒有新郵件。(pass)。", "沒有新郵件。"),
+        ("- one\n- two\n(pass)", "- one\n- two"),
+    ] {
+        assert_eq!(without_parting_pass(reply).as_deref(), Some(said), "{reply:?}");
+    }
+    for reply in ["The (pass) line was empty.", "- lint (pass)", "Reply (pass) to say nothing", "Use `(pass)`", "Done."]
+    {
+        assert_eq!(without_parting_pass(reply), None, "{reply:?}");
     }
 }
 
@@ -833,11 +863,11 @@ async fn a_follow_up_set_in_the_group_comes_back_there() {
 }
 
 #[tokio::test]
-async fn message_bot_is_refused_in_a_group_chat_with_the_way_to_ask() {
+async fn a_message_to_a_bot_is_refused_in_a_group_chat_with_the_way_to_ask() {
     let room = Room::new();
     let chat = room.thread("a");
     chats::sync(&room.hub, &room.group, &room.hub.store.bot("a").unwrap().unwrap().config).unwrap();
-    let refused = crate::chat::work::acting_as(&room.hub, &chat, "message_bot").unwrap_err().to_string();
+    let refused = crate::chat::work::acting_as(&room.hub, &chat, "send_message").unwrap_err().to_string();
     assert!(refused.contains("@-mention"), "{refused}");
     for tool in ["list_bots", "follow_up", "list_routines"] {
         assert_eq!(crate::chat::work::acting_as(&room.hub, &chat, tool).unwrap(), "a", "{tool} acts as its bot");
@@ -876,26 +906,51 @@ async fn a_side_session_may_answer_from_the_users_chat_at_every_level() {
     room.shutdown().await;
 }
 
-/// Where the user closed the way from one app's threads to another's, the side session that way reads none of the other
-/// side's lines in the conversation, only the user's.
-#[tokio::test]
-async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_lines() {
+/// Threads `x` and `y` of the bot Ada, each at work on the plan of the app it is named after, and their conversation.
+fn threads_of_two_apps() -> (Arc<Hub>, [BotConfig; 2], BotConfig) {
     use crate::chat::team::{control::clients, conversation};
     let hub = crate::chat::calls::context::tests::hub();
     clients::let_in(&hub.store, &["x", "y"], &[]);
     hub.store.save_bot(&bot("a", "Ada")).expect("saved");
-    let threads = ["x", "y"].map(|id| BotConfig { thread_of: Some("a".into()), ..bot(id, id) });
+    let threads = ["x", "y"].map(|id| BotConfig { thread_of: Some("a".into()), ..bot(id, "Ada") });
     for thread in &threads {
         hub.store.save_bot(thread).expect("saved");
     }
     let tasks = ["x", "y"].map(|id| {
-        json!({"id": id, "title": id, "brief": "b", "status": "working", "order": 1, "createdAt": 0, "startedAt": 1,
-            "thread": id, "source": {"kind": "user"},
+        json!({"id": id, "title": format!("Plan of {id}"), "brief": "b", "status": "working", "order": 1,
+            "createdAt": 0, "startedAt": 1, "thread": id, "source": {"kind": "user"},
             "startedBy": {"client": id, "label": id, "level": "allow", "from": format!("app:{id}")}})
     });
     hub.store.kv_set("work.a", &json!(tasks).to_string()).expect("saved");
     let talk =
         conversation::between(&hub, &threads[0], conversation::Side::Bot(&threads[1]), Access::Allow).expect("made");
+    (hub, threads, talk)
+}
+
+/// Each side reads of the other by the name it may see: a bot of its thread by the task's title, an app's thread of
+/// another app's by what stands in for it.
+#[tokio::test]
+async fn a_side_reads_of_the_other_by_the_name_it_may_see() {
+    use crate::chat::team::conversation;
+    let (hub, [x, y], apps) = threads_of_two_apps();
+    let ada = hub.store.bot("a").expect("read").expect("saved").config;
+    let own = conversation::between(&hub, &ada, conversation::Side::Bot(&x), Access::Allow).expect("made");
+    let said = |talk: &BotConfig, by: &BotConfig, me: &BotConfig| {
+        let data = json!({"text": "look", "final": true, "author": by.id});
+        let entry = hub.add_entry(&Lane::main(&talk.id), EntryKind::Agent, 1, &data).expect("saved");
+        line(&hub, talk, &entry, me, None).to_string()
+    };
+    assert!(said(&own, &x, &ada).contains(r#"from="Plan of x""#), "{}", said(&own, &x, &ada));
+    assert!(said(&own, &ada, &x).contains(r#"from="Ada""#), "{}", said(&own, &ada, &x));
+    assert!(said(&apps, &y, &x).contains(r#"from="y thread y""#), "{}", said(&apps, &y, &x));
+    assert!(said(&apps, &x, &y).contains(r#"from="x thread x""#), "{}", said(&apps, &x, &y));
+}
+
+/// Where the user closed the way from one app's threads to another's, the side session that way reads none of the other
+/// side's lines in the conversation, only the user's.
+#[tokio::test]
+async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_lines() {
+    let (hub, threads, talk) = threads_of_two_apps();
     let lane = Lane::main(&talk.id);
     for (author, text) in [("x", "words of x"), ("y", "words of y")] {
         hub.add_entry(&lane, EntryKind::Agent, 1, &json!({"text": text, "final": true, "author": author}));

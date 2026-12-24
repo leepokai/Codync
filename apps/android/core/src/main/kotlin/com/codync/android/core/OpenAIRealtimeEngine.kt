@@ -214,7 +214,7 @@ class OpenAIRealtimeEngine(parent: CoroutineScope, settings: VoiceSettings, priv
             val request = Request.Builder().url(url).header("Authorization", "Bearer $secret")
                 .post(offer.toByteArray().toRequestBody("application/sdp".toMediaType())).build()
             http.newBuilder().callTimeout(15, TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
+                val body = response.body.string()
                 if (response.isSuccessful) return@use body
                 val message = runCatching { WireJson.parseToJsonElement(body).jsonObject["error"]?.jsonObject?.text("message") }.getOrNull()
                 throw IOException(message ?: "OpenAI answered ${response.code}.")

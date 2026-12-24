@@ -1,6 +1,7 @@
 //! The active window's tree as an agent reads it.
 
 use super::bus::{TIMEOUT, active_window, connect};
+use super::x11;
 use anyhow::{Context, Result};
 use atspi::CoordType;
 use atspi::proxy::accessible::{AccessibleProxy, ObjectRefExt};
@@ -23,9 +24,9 @@ pub struct UiTree {
 pub async fn ui_tree() -> Result<UiTree> {
     let read = async {
         let a11y = connect().await?;
-        let (app, window) = active_window(&a11y).await?;
+        let (app, window) = active_window(&a11y, &x11::keyboard().await).await?;
         let mut budget = MAX_NODES;
-        let tree = Box::pin(node(a11y.connection(), &window, 0, &mut budget)).await.unwrap_or(Value::Null);
+        let tree = Box::pin(node(a11y.connection(), &window.proxy, 0, &mut budget)).await.unwrap_or(Value::Null);
         Ok(UiTree { app, tree })
     };
     tokio::time::timeout(TIMEOUT, read).await.context("the app in front didn't answer")?

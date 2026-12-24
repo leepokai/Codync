@@ -58,9 +58,9 @@ private const val ASSISTANT_NAME_LIMIT = 40
 
 /** Its name, then its address and domain; `⋯` for what can be done with it. */
 @Composable private fun AssistantRow(assistant: CloudAssistant, menu: () -> List<MenuItem>) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol("cloud", size = 18.dp, tint = Palette.secondary)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(assistant.label, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val waiting = if (assistant.unread > 0) " · " + fill(tr(if (assistant.unread == 1) "{count} letter waiting" else "{count} letters waiting"), "count" to assistant.unread.toString()) else ""
             // Wraps, so a long address or domain never hides the count at its end.

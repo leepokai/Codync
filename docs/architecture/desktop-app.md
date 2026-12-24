@@ -6,6 +6,11 @@ The iPhone app stays native SwiftUI; its package moved from `kit/` into `apps/io
 
 The desktop, iPhone and terminal clients page a conversation's history on their own;
 reaching the end of a history response determines when there are no earlier messages.
+On the desktop, an earlier page keeps the row the reader was at in place, with up to 40 older rows above it
+(`views/chat/chat-pages.ts`: a time separator the page took away stands for the row after it, and a row the page
+joined, such as a conversation's capsule or a routine's runs, is found by the messages it holds); a page that
+took the row away entirely falls back to the newest 40 rows and goes to Error tracking (`EarlierPageLostRow`, mechanism `chat-load-earlier`, the
+row's kind as its value).
 
 ## Why
 
@@ -22,13 +27,13 @@ reaching the end of a history response determines when there are no earlier mess
 
 | Path | |
 |---|---|
-| `src/main/` | Main process: host service (`host-controller.ts`), loopback HTTP/SSE proxy (`host-proxy.ts`), menu bar/tray, windows, account sign-in (Clerk Frontend API, `account.ts`), cloud API and device key (`cloud.ts`), updates (`updates.ts`), SSH tunnels (`ssh.ts`), Codync Screen agent (`screen.ts`), on-device speech (`speech.ts`) and its [voice input shortcut](../features/voice-call.md#voice-input-shortcut) (`voice-shortcut.ts`), browser sign-in callbacks (`auth.ts`), the [notch island](../features/notch-island.md) window (`island.ts`), system notifications for host alerts (`notifications.ts`, [desktop notifications](../design/push-and-live-activity.md#desktop-app)), [error tracking](../features/analytics.md#error-tracking) (`error-reports.ts`) and reloading a crashed window (`renderer-recovery.ts`) |
+| `src/main/` | Main process: host service (`host-controller.ts`), loopback HTTP/SSE proxy (`host-proxy.ts`), menu bar/tray, windows, account sign-in (Clerk Frontend API, `account.ts`), cloud API and device key (`cloud.ts`), updates (`updates.ts`), SSH tunnels (`ssh.ts`), Codync Screen agent (`screen.ts`), on-device speech (`speech.ts`) and its [voice input shortcut](../features/voice-call.md#voice-input-shortcut) (`voice-shortcut.ts`), browser sign-in callbacks (`auth.ts`), the [notch island](../features/notch-island.md) window (`island.ts`), what a right-click in a text field found, for [its menu](../design/ui-conventions.md#text-fields-right-click-menu-desktop) (`text-menu.ts`), system notifications for host alerts (`notifications.ts`, [desktop notifications](../design/push-and-live-activity.md#desktop-app)), [error tracking](../features/analytics.md#error-tracking) (`error-reports.ts`) and reloading a crashed window (`renderer-recovery.ts`) |
 | `src/preload/` | The `window.codync` bridge (types in `src/shared/ipc.ts`) |
 | `src/renderer/store/` | `BotStore` (port of kit's; `bot-store.ts` actions over `bot-sync.ts` events stream and `bot-mirror.ts` state; the events that came in while the window was busy are applied together and drawn once, `client/event-batch.ts`, so bots that write faster than the window draws never pile up), `AppModel` (window state, approvals), `CloudModel` (claims, cloud default), `AccountSession`, `ScreenSession` (another computer's screen over WebRTC, `screen-session.ts`) |
-| `src/renderer/components/` | Design system: controls, overlays (sheets, dialogs, menus), SF Symbol icons, character avatars, thinking orbs. Their behavior (focus trap and return, keyboard navigation, Escape and outside-click dismissal, anchored positioning, ARIA) is [Base UI](https://base-ui.com)'s (`@base-ui/react`): `Sheet` and `Dialog` are its `Dialog`, `AnchoredMenu` its `Menu` (with `FilterProvider` for a searchable one, `SubmenuRoot` for a submenu beside a row), `AnchoredPanel` (a panel of its own beside an anchor) its `Popover`, `Switch` its `Switch`, `SegmentedChoice` and `TabChoice` its `Tabs`, `ChipChoice` its `RadioGroup`. The look stays ours (theme tokens, `overlay.css` / `controls.css` on Base UI's `data-*` states); what every layer shares (window drag strips standing down, close requests, Escape) is in `layer.tsx`; only this folder imports Base UI (ESLint) |
+| `src/renderer/components/` | Design system: controls, overlays (sheets, dialogs, menus), SF Symbol icons, character avatars, thinking orbs. Their behavior (focus trap and return, keyboard navigation, Escape and outside-click dismissal, anchored positioning, ARIA) is [Base UI](https://base-ui.com)'s (`@base-ui/react`): `Sheet` and `Dialog` are its `Dialog`, `AnchoredMenu` its `Menu` (with `FilterProvider` for a searchable one, `SubmenuRoot` for a submenu beside a row), `AnchoredPanel` (a panel of its own beside an anchor) its `Popover`, `Switch` its `Switch`, `SegmentedChoice` and `TabChoice` its `Tabs`, `ChipChoice` its `RadioGroup`. Forms, buttons, inputs, toolbars, search lists, tabs, tooltips and audio sliders use `Primitives.tsx`, `FilterList.tsx` and `Choices.tsx`. The app and demo share CSS with [shared tokens and Base UI states](../guides/desktop-styles.md); what every layer shares (window drag strips standing down, close requests, Escape, a menu joining the layer of the field it is for) is in `layer.tsx`; only this folder imports Base UI (ESLint) |
 | `src/renderer/views/` | Screens, mirroring kit's folders (`thread/`, `bots/`, `marketplace/`, `settings/`, `routines/`, `call/`, `screen/`); ⌘F find in the open chat is `FindBar.tsx` over `use-conversation-find.ts`, which searches what messages say in the transcript (`data-find-root`; only text under `data-find-text`, as on the phones and the terminal; `data-find-block` keeps a table cell's text to itself) and paints matches with CSS custom highlights (`lib/transcript-find.ts`), keeping the current match as messages load and scrolling it into view on both axes (`lib/find-position.ts`) |
 | `src/package.json` | `{"type": "module"}`: Node's test runner (`npm test`, `--experimental-strip-types`) loads `src/` as ES modules instead of reparsing each file with a `MODULE_TYPELESS_PACKAGE_JSON` warning. The app's own `package.json` stays without `type`: electron-vite picks the main and preload output format from it, and the Playwright specs in `e2e/` use `__dirname`. So `e2e/fixture-command.test.ts` still prints that warning once per `npm test` |
-| `native/speech-macos/` | `codync-speech`, a Swift helper running SFSpeechRecognizer for on-device calls |
+| `native/speech-macos/` | `codync-speech`, a Swift helper that hears dictation and on-device calls with Apple's recognizers ([on-device speech](../features/on-device-speech.md)) |
 | `tools/export-symbols.swift` | Renders the SF Symbols the app uses into masks at build time (macOS) |
 
 The renderer owns all state; closing the window hides it, so the menu bar keeps its data.
@@ -42,7 +47,14 @@ app's host has answered in between): one still answering after that isn't a serv
 names its path. The app reads its own host binary's hash again before replacing, keeping the last good one, and retries
 an unreadable one on every check, so a passing lock (an update, antivirus) doesn't leave it stuck. Six failed checks in a row show the failure
 with Try again, and report it as `host_setup_failed` with the check that failed as its `reason`
-([analytics events](../reference/analytics-events.md)).
+([analytics events](../reference/analytics-events.md)). The host's port answers from the moment the host binds it
+(`host/src/api/startup.rs`): until its API is ready (store, bots, network) `/health` gets `503` and
+`{"starting": true}`, while every other request waits for the API, so a call made across a restart (an agent's, an
+app's) is answered late, never refused. It waits as long as its caller does (20 s for most of the desktop app's calls);
+one given up on before the API is ready is dropped, never made. The app reads `starting` as a host still starting, not
+one that doesn't answer: the window stays on "Starting the host…", such checks don't count toward the six, and no
+reinstall is tried; only five minutes of them in a row (`STARTING_LIMIT_MS`) show a failure, reported with `reason`
+`starting`.
 
 Unsent composer text is kept per computer, separately for every bot, and saved to
 `localStorage`, so switching conversations or restarting the app restores the exact text; the draft's attached files
@@ -104,7 +116,12 @@ The TUI connects to one host at a time, so it keeps its single roster.
 - **On-device speech** is macOS only; Linux calls use OpenAI or Gemini on the user's key.
 - **Host**: the Mac app bundles `codync-host` in `Contents/Resources`; Linux uses the installed
   host (an AppImage's mount path changes on every launch, so a service can't point into it).
-- **Windows** (x64 or ARM64, per-user NSIS install; the installer is signed through SignPath once the Foundation's release certificate is issued, until then SmartScreen warns once: [Windows signing](../guides/development.md#windows-signing)) bundles
+- **Linux launcher**: `install.sh --app` writes `codync.desktop` (`Icon=codync`, the hicolor icons
+  copied out of the AppImage with `--appimage-extract`, which needs no FUSE) and deletes the
+  `com.pokai.Codync.desktop` older installs wrote. GNOME ties the window to the entry named after
+  its Wayland app ID, which Electron takes from the app's name since `package.json` has no
+  `desktopName`; another name shows Codync twice in the Dock (`tools/install-sh-test.mjs` checks both).
+- **Windows** (x64 or ARM64, per-user NSIS install; the installer is signed through SignPath once the Foundation's release certificate is issued, until then SmartScreen warns once: [Windows signing](../guides/development/releases.md#windows-signing)) bundles
   `codync-host.exe` and `codync-hostw.exe` in `resources/`. `codync-host install` writes the
   per-user Run key (`HKCU\…\Run\CodyncHost`), which starts `codync-hostw.exe` at sign-in: a
   windowless launcher that runs the host with a hidden console (the agents share it, so none
@@ -123,7 +140,11 @@ The TUI connects to one host at a time, so it keeps its single roster.
   dial), asks each for access once per launch (they approve the account's devices by themselves), and the window uses them
   like any computer: chats, bots and their settings, setup terminals. The channel is open only while someone looks
   at the window (shown, not minimized, the computer used in the last 10 minutes: `main/attention.ts`), as a phone
-  connects only in the foreground, since a connected device keeps a cloud computer awake and billed. Other
+  connects only in the foreground, since a connected device keeps a cloud computer awake and billed. The channel
+  pings every 15 s and, at the next ping, gives up on a socket silent for over 35 s (the relay answers pings without waking its Durable
+  Object, so they cost a cloud computer nothing); when the computer wakes from sleep (`powerMonitor` `resume`,
+  `onWake` in `attention.ts`) it drops the socket at once, since one from before the sleep may be half-open, and
+  dials again without waiting out its backoff if anything is waiting (`relay_socket_dropped`, #1459). Other
   computers' "Ask for access" rows show status only: the product targets one computer. Every offline row
   but a cloud computer's (deleted in its own section) has *Remove from account* (confirmed first); an older copy of a computer the app uses also reads
   *Older copy · last seen …*.
@@ -164,7 +185,7 @@ npm run typecheck && npm run lint && npm test
 ```
 
 UI checks: `CODYNC_HEADLESS=1` keeps every window off the screen (what `npm run dev -- --cdp` sets:
-[headless by default](../guides/test-stack.md#headless-by-default)), `CODYNC_SHOW_INACTIVE=1` opens the window without taking focus,
+[headless by default](../guides/test-stack/e2e-checks.md#headless-by-default)), `CODYNC_SHOW_INACTIVE=1` opens the window without taking focus,
 `CODYNC_DEBUG_OPEN=newBot|newGroup|plugins|computers|<bot name>` opens a screen, and
 `CODYNC_REMOTE_DEBUG=<port>` lets a script drive the renderer over the DevTools protocol.
 Each packaging script names its environment:
@@ -187,6 +208,9 @@ it builds in seconds). Packaging stops if the bundled host or the speech helper 
 asking it for every file adds about 5 minutes). `CODYNC_HOST_PROFILE` (`dev-app` or `release`)
 overrides the host's profile: the release workflow's Windows dry runs on PRs into `dev` build
 `dev-app`, since nothing they make ships (its macOS job runs only on tags, manual runs and release PRs into `main`, all on `release`).
+`CODYNC_SCREEN_BUILT=1` leaves the Codync Screen step out of `dist:mac:dev`: `tools/install-dev.sh` sets it, having
+built the helper itself first ([why](../guides/xcode-build-cache.md#how-it-works)). Packaging doesn't check for that
+helper, so setting it by hand can package an older one or none.
 Extra electron-builder flags go after `--`.
 `dist:mac:dev` signs with the team 7FUM8A8H72 development certificate (`CSC_NAME` in
 `package.json`): the Screen launch agent only runs code from that team, and the keychain holds

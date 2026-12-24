@@ -5,7 +5,7 @@ import SwiftUI
 /// Equal access to every account provider at every sign-in entry point.
 struct SignInButtons: View {
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Space.s10) {
             ProviderButton(provider: .apple, title: "Continue with Apple") {
                 Image(systemName: "apple.logo").font(.system(size: 20))
             }
@@ -32,7 +32,7 @@ private struct ProviderButton<Mark: View>: View {
     var body: some View {
         Button { Task { await account.signIn(provider: provider) } } label: {
             ZStack {
-                HStack(spacing: 10) {
+                HStack(spacing: Space.s10) {
                     mark
                     Text(L10n.tr(title))
                 }

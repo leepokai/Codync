@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useRef, useState } from 'react'
 import { Button, IconButton, Switch } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -104,14 +105,15 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
         ) : null}
         {title ? (
           <WorkflowTip label="History" below>
-            <button ref={historyButton} type="button" className="workflow-history" aria-label={tr('History')} aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => { if (!open) onShowHistory(); return !open })}>
+            <Action ref={historyButton} type="button" className="workflow-history" aria-label={tr('History')} aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => { if (!open) onShowHistory(); return !open })}>
               <Icon name="clock" size={14} />
               <span className="workflow-hud-label">{tr('History')}</span>
               <span className="workflow-history-count">{runs.length}</span>
-            </button>
+            </Action>
           </WorkflowTip>
         ) : null}
-        <AnchoredMenu open={historyOpen} onClose={() => setHistoryOpen(false)} anchor={historyButton} items={history} />        {title && !previewLabel ? (
+        <AnchoredMenu open={historyOpen} onClose={() => setHistoryOpen(false)} anchor={historyButton} items={history} />
+        {title && !previewLabel ? (
           <WorkflowTip label={live ? 'Stop' : 'Run workflow'} below>
             <Button className="workflow-run-now" label={live ? 'Stop' : 'Run workflow'} onClick={live ? onStop : onRun}>
               {live ? tr('Stop') : <><Icon name="play.fill" size={12} /><span className="workflow-hud-label">{tr('Run workflow')}</span></>}

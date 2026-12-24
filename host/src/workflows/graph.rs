@@ -87,8 +87,7 @@ pub fn validate(graph: &Graph, bots: &impl Fn(&str) -> BotState) -> Result<()> {
         let (_, outs) = ports(from.kind);
         let (ins, _) = ports(to.kind);
         // An order line only waits. An output has no text port, and can still precede the next step.
-        let ordered = edge.id.ends_with(":order");
-        if (!ordered && outs.is_empty()) || ins.is_empty() {
+        if (!edge.is_order() && outs.is_empty()) || ins.is_empty() {
             bail!(problem("port", "That line doesn't fit this step"));
         }
         match (from.kind, edge.branch) {

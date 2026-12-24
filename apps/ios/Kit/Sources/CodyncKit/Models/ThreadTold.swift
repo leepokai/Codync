@@ -11,7 +11,7 @@ public extension Entry {
     private var toldBy: String? {
         if let from = data.fromThread { return from.source }
         if let mcp = data.mcp { return L10n.fill(L10n.tr("From {app}"), ["app": mcp.label]) }
-        if data.botReply == true { return L10n.tr("From another bot") }
+        if data.botReply == true { return L10n.tr("From another bot or thread") }
         return data.relay == true ? L10n.tr("From the chat") : nil
     }
 
@@ -33,15 +33,5 @@ public extension ThreadSender {
         }
         guard let app else { return L10n.fill(L10n.tr("From thread {name}"), ["name": title]) }
         return L10n.fill(L10n.tr("From {app}'s thread {name}"), ["app": app.label, "name": title])
-    }
-}
-
-/// The level a turn was really lowered to, as the host says it; a word this app doesn't know is none.
-enum HeldLevel: String {
-    case ask, auto
-
-    /// `phrase` with the level's own word (the pickers') in place of `{level}`.
-    func fill(_ phrase: String) -> String {
-        L10n.fill(L10n.tr(phrase), ["level": L10n.tr(self == .ask ? "Ask" : "Auto")])
     }
 }

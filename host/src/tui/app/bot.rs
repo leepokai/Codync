@@ -47,6 +47,7 @@ pub struct Bot {
     pub login_profile: Option<String>,
     pub cwd: String,
     pub managed_workspace: bool,
+    pub running_mode: Option<String>,
     /// The agent mode it works in, which alone says how it is approved (`codync_agent::modes`); none for the
     /// agent's default.
     pub mode: Option<String>,
@@ -108,6 +109,9 @@ pub struct Bot {
     /// What Compact while idle runs (`idleCompactionVia`): the agent's own compact command, or `None` where it has none
     /// and Codync starts a new session with a summary.
     pub idle_compaction_via: Option<String>,
+    /// Compact while idle's time and size, with what the host says of them; `None` from a host without them, or where
+    /// the bot has no such switch.
+    pub idle_choices: Option<super::IdleChoices>,
     /// Keep the cache warm (`cacheWarming`): the agent's own keep-warm pings; `None` for an agent that sends none.
     pub cache_warming: Option<AgentSwitch>,
     /// Agents that carry on, in order, when its own can't answer (`agent::fallback`).
@@ -157,6 +161,9 @@ pub struct Bot {
     pub group: bool,
     /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
     pub conversation: bool,
+    pub counterparts: std::collections::HashMap<String, String>,
+    /// A conversation's sides that are threads, which no list shows, with the bot and the title of each.
+    pub threads: std::collections::HashMap<String, (String, String)>,
     /// The level a conversation's side session here runs at now (`allow`, `auto`, `ask`).
     pub level: Option<String>,
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
@@ -313,6 +320,28 @@ impl AgentModel {
 }
 
 impl Bot {
+    /// The bot of the side `id` of this conversation: itself, or a thread's.
+    pub fn side_bot<'a>(&'a self, id: &'a str) -> &'a str {
+        self.threads.get(id).map_or(id, |(bot, _)| bot)
+    }
+
+    /// Whether the sides are of two bots, so a thread's title alone doesn't say whose it is. A group's members always are.
+    pub fn two_bots(&self) -> bool {
+        let first = self.members.first().map(|m| self.side_bot(m));
+        !self.conversation || self.peer.is_some() || self.members.iter().any(|m| Some(self.side_bot(m)) != first)
+    }
+
+    /// Both sides of a conversation, named as each may be seen by the other (a title the host hides never shows). None
+    /// for a host before 2.65, which only names the pair. `name`: a bot's of this computer.
+    pub fn sides(&self, name: impl Fn(&str) -> Option<String>) -> Option<[String; 2]> {
+        let first = self.members.first()?;
+        if let Some((_, peer)) = &self.peer {
+            let own = name(first).or_else(|| self.threads.get(first).map(|(_, title)| title.clone()))?;
+            return Some([own, peer.clone()]);
+        }
+        Some([self.counterparts.get(self.members.get(1)?)?.clone(), self.counterparts.get(first)?.clone()])
+    }
+
     /// An agent bot unless its agent said it has no Fast mode (an unknown one may: its first
     /// session settles it), or one that has it on (so it can be turned off).
     pub fn fast_shown(&self) -> bool {
@@ -353,6 +382,23 @@ impl Bot {
         Some(Self {
             id: v["id"].as_str()?.to_owned(),
             name: s("name"),
+            threads: v["conversation"]["threads"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| {
+                    Some((
+                        t["id"].as_str()?.to_owned(),
+                        (t["botId"].as_str()?.to_owned(), t["title"].as_str()?.to_owned()),
+                    ))
+                })
+                .collect(),
+            counterparts: v["conversation"]["counterparts"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                .collect(),
             description: s("description"),
             color: v["avatarColor"].as_str().unwrap_or("blue").to_owned(),
             shape: v["avatarShape"].as_str().unwrap_or("blob").to_owned(),
@@ -360,6 +406,7 @@ impl Bot {
             login_profile: v["loginProfile"].as_str().map(str::to_owned),
             cwd: s("cwd"),
             managed_workspace: v["managedWorkspace"] == true,
+            running_mode: v["runningMode"].as_str().map(str::to_owned),
             mode: v["mode"].as_str().map(str::to_owned),
             model: v["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned),
             model_options: v["modelOptions"]
@@ -403,6 +450,7 @@ impl Bot {
             agent_compact_size: v["agentCompactSize"].as_u64(),
             idle_compaction: AgentSwitch::parse(v, "idleCompaction"),
             idle_compaction_via: v["idleCompactionVia"].as_str().map(str::to_owned),
+            idle_choices: super::IdleChoices::parse(v),
             cache_warming: AgentSwitch::parse(v, "cacheWarming"),
             fallbacks: serde_json::from_value(v["fallbacks"].clone()).unwrap_or_default(),
             self_fallbacks: v["selfFallbacks"].as_bool().unwrap_or(true),

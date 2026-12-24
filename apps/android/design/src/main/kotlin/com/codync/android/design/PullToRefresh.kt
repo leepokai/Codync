@@ -112,13 +112,13 @@ private const val MinimumRefreshMillis = 600L
     Box(modifier.nestedScroll(connection)) {
         Box(Modifier.fillMaxSize().graphicsLayer { translationY = pull }, content = content)
         PullIndicator(if (refreshing) 1f else (pull / distance).coerceIn(0f, 1f), refreshing,
-            Modifier.align(Alignment.TopCenter).padding(top = indicatorTop + 8.dp))
+            Modifier.align(Alignment.TopCenter).padding(top = indicatorTop + Space.s8))
     }
 }
 
 /** The arrow, swept in from its tail as the pull grows; the loading orb takes its place while it refreshes. */
 @Composable private fun PullIndicator(progress: Float, refreshing: Boolean, modifier: Modifier) {
-    Box(modifier.padding(8.dp).graphicsLayer { alpha = if (refreshing) 1f else minOf(1f, progress * 2) }) {
+    Box(modifier.padding(Space.s8).graphicsLayer { alpha = if (refreshing) 1f else minOf(1f, progress * 2) }) {
         if (refreshing) Spinner(size = 18.dp)
         else Symbol("arrow.clockwise", Modifier.clearAndSetSemantics {}.drawWithContent {
             // A full turn is the whole arrow (a 360° arc would come out empty).

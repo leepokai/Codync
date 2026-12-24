@@ -8,6 +8,10 @@ import com.codync.android.core.VoiceFailureKind
 import com.codync.android.core.VoiceStuck
 import java.io.IOException
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -31,6 +35,9 @@ class AnalyticsTest {
         assertEquals("channel_version_refused", AnalyticsEvent.ChannelVersionRefused(UpdateSide.Host).name)
         assertEquals("""{"needs":"host"}""", json(AnalyticsEvent.ChannelVersionRefused.of(com.codync.android.core.VersionRefusal(null, null))))
         assertEquals("""{"needs":"app"}""", json(AnalyticsEvent.ChannelVersionRefused.of(com.codync.android.core.VersionRefusal("99.0.0", "99.0.0"))))
+        // A cloud update that never landed (#802) says only that it stalled.
+        assertEquals("cloud_update_stalled", AnalyticsEvent.CloudUpdateStalled.name)
+        assertEquals("{}", json(AnalyticsEvent.CloudUpdateStalled))
         assertEquals("dev_server_action", AnalyticsEvent.DevServerAction(DevServerUse.Copy).name)
         assertEquals("""{"action":"copy"}""", json(AnalyticsEvent.DevServerAction(DevServerUse.Copy)))
         assertEquals("""{"outcome":"played"}""", json(AnalyticsEvent.VoiceNotePlayed(null)))
@@ -45,6 +52,8 @@ class AnalyticsTest {
         assertEquals("""{"from":"field","files":1,"outcome":"attached"}""", json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Field, 1)))
         assertEquals("""{"from":"menu","files":0,"outcome":"failed","error":"unreadable"}""",
             json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Menu, 0, PasteFailure.Unreadable)))
+        assertEquals("artifact_box_toggled", AnalyticsEvent.ArtifactBoxToggled(open = true, ArtifactBoxToggle.Button, draft = false).name)
+        assertEquals("""{"open":false,"by":"back","draft":true}""", json(AnalyticsEvent.ArtifactBoxToggled(open = false, ArtifactBoxToggle.Back, draft = true)))
         assertEquals("composer_camera_opened", AnalyticsEvent.ComposerCameraOpened.name)
         assertEquals("{}", json(AnalyticsEvent.ComposerCameraOpened))
         assertEquals("composer_camera_closed", AnalyticsEvent.ComposerCameraClosed(CameraEnding(CameraOutcome.Attached), CameraLens.Back).name)
@@ -210,5 +219,14 @@ class AnalyticsTest {
         var t = start
         while (t <= start + 24 * 60 * minute) { assertEquals(second, session.id(t)); t += 20 * minute }
         assert(session.id(t) != second)
+    }
+    @Test fun `a roster read is reported when it finished past the old limit or went quiet, and not otherwise`() {
+        val quiet = IOException("The computer stopped sending its bots.",
+            runBlocking { runCatching { withTimeout(1) { awaitCancellation() } }.exceptionOrNull() as TimeoutCancellationException })
+        assertEquals(AnalyticsEvent.RosterReadSlow(RosterReadOutcome.Stalled, 41), AnalyticsEvent.RosterReadSlow.of(quiet, 41_500))
+        assertEquals(AnalyticsEvent.RosterReadSlow(RosterReadOutcome.Finished, 25), AnalyticsEvent.RosterReadSlow.of(null, 25_000))
+        assertEquals("""{"outcome":"finished","seconds":25}""", JsonObject(AnalyticsEvent.RosterReadSlow(RosterReadOutcome.Finished, 25).properties).toString())
+        assertEquals(null, AnalyticsEvent.RosterReadSlow.of(null, 3_000))
+        assertEquals(null, AnalyticsEvent.RosterReadSlow.of(IOException("The event subscription ended."), 30_000))
     }
 }

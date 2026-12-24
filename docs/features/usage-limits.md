@@ -21,6 +21,8 @@ A check that fails (a reader's `None`, a login profile's `Reading::Unknown`) kee
 
 `usage` with `refresh: true` answers within a minute with what has landed by then; a slower reader (a first download) carries on and lands through `usage` events. Every change goes through `Hub::update_usage`, under the lock, so a reading landing during a sync isn't written over.
 
+Readings are in memory only, and after a host restart the poll leaves the [credential vault](connector-credentials.md#storage) closed (`Asked::ByTimer`). So an agent whose reading starts it on variables saved for it (Grok Build, and Antigravity on its registry build) says **No reading yet** until something else has opened the vault and the next poll reads it. `refresh: true` opens it first (`Asked::ByPerson`). Only the phones send that, when Usage is pulled down (read in their code; not walked on a phone with the vault closed); the desktop and the terminal UI wait. Each such restart reports one `usage_read_failed` per agent, with stage `start`.
+
 Adding an agent is its reader in the crate (`codync_agent::usage::<agent>`) and one row in `READERS` (`host/src/usage/services.rs`). The reader's `id` is the harness id, so a bot's `backend` finds it (`backends::harness_of`, which also answers to the registry id).
 
 ## Login profiles
@@ -95,7 +97,7 @@ Usage brakes (flat fields on the bot's row; percents 50 to 95 in steps of 5, `st
 | Brake | Wire | Default | What it does |
 | --- | --- | --- | --- |
 | **Slow down near usage limit** | `slowNearLimit`, `slowNearLimitPercent` | off, 75% | Past the percent of the agent a new thread starts on, the bot runs one thread at a time ([the usage guard](work.md#the-usage-guard)). Event `usage_guard`. |
-| **Pause bot-to-bot work near usage limit** | `pauseNearLimit`, `pauseNearLimitPercent` | off, 90% | Past the percent of an agent of a bot that has it on, work bots hand each other without the user (a reply turn messaging a bot, a report's `add_task`, `tell_thread`) pauses with a Continue notice ([bot collaboration](bot-collaboration.md#limits)). Event `chain_paused`. |
+| **Pause bot-to-bot work near usage limit** | `pauseNearLimit`, `pauseNearLimitPercent` | off, 90% | Past the percent of an agent of a bot that has it on, work bots hand each other without the user (a reply turn messaging a bot, a report's `add_task`, `send_message` to `thread:<taskId>`) pauses with a Continue notice ([bot collaboration](bot-collaboration.md#limits)). Event `chain_paused`. |
 
 Every other brake is one entry of the row's `limits` map, `{<key>: {on, at}}` (`host/src/store/limits.rs`:
 `LimitKey`, its `Scale`, `Limits`). A row carries every key the host has, off at its default until set; a key from a
@@ -105,7 +107,7 @@ only what changed; `hub::validate` refuses a number off its scale (min to max in
 | Brake (key) | Lives on | Default, range | What it prevents | Code | Event when it acts |
 | --- | --- | --- | --- | --- | --- |
 | **Hold background work near usage limit** (`backgroundNearLimit`) | bot | off, 75%; 50–95% by 5 | Dreaming, the lead's scheduled check-ins and the watchdog's wake-ups spending the last of the plan: past the percent they wait for a later turn | `usage::background_waits`: `memory::dream`, `lead::check_in_waits`, `work::watch` (`Skip::NearLimit`) | `background_waited` (`work`: `dream`, `check_in`); `watchdog_flagged` `reason: near_limit` |
-| **Limit waiting requests to bots** (`waitingRequests`) | bot | off, 16; 4–100 by 4 | A bot queuing requests to other bots without end: `message_bot` is refused while this many of its requests wait to start (a running one no longer counts) | `team::requests::reserve_message_in` (`Full`) | `bot_message_queue_full` |
+| **Limit waiting requests to bots** (`waitingRequests`) | bot | off, 16; 4–100 by 4 | A bot queuing requests to other bots without end: `send_message` to `bot:<id>` is refused while this many of its requests wait to start (a running one no longer counts) | `team::requests::reserve_message_in` (`Full`) | `bot_message_queue_full` |
 | **Limit conversation rounds** (`conversationRounds`) | bot | off, 8; 2–50 by 2 | A chain of messages going on without end, in any conversation: bot ⇄ bot here and with other computers, bot ⇄ thread (`add_task`, an ended thread told to go on) and thread ⇄ thread. A message that would reach the bot (or one of its threads) past this many handoffs without the user is refused; the setting of the bot a chain reaches holds, on its own computer (a letter from elsewhere is refused there, and its sender hears why) | `team::limit::rounds`: `team::reserve`, `team::tell_thread`, `work::next_hop`, `team::remote::requested` | `conversation_rounds_limited` (`limit`) |
 | **Limit waiting tasks** (`waitingTasks`) | bot | off, 20; 5–100 by 5 | A box filling without end: `add_task` is refused while this many tasks wait (routine runs are always added) | `work::tools::place_task` | `work_added` `outcome: full` |
 | **Limit follow-ups in a row** (`followUpChain`) | bot | off, 24; 4–100 by 4 | A watch that never ends: the next follow-up set from a follow-up's turn, past this many in a row with no word from the user, is refused and the bot asks the user | `routines::follow_up` | `follow_up_set` `outcome: chain` |
@@ -147,7 +149,7 @@ are gone: **Limit conversation rounds** covers both, opt-in. A computer from bef
 8 handoffs until it updates.
 
 Other input from outside this computer doesn't reach the brakes' queues: a bot working on another computer's text is
-under its network rule's ceiling (`team::ceilings`), which refuses `add_task` and `follow_up`; its `message_bot`
+under its network rule's ceiling (`team::ceilings`), which refuses `add_task` and `follow_up`; its `send_message` to `bot:<id>`
 carries the level on ([ceilings](codync-network.md#ceilings-auto-and-ask)). The
 host-wide cap of 64 waiting bot requests is gone: only this computer's own bots fill that queue, and each one's
 **Limit waiting requests to bots** covers it. A thread's header ring still turns amber past 75% (`usage::ring`'s
@@ -163,7 +165,7 @@ host-wide cap of 64 waiting bot requests is gone: only this computer's own bots 
 | Cursor | the saved login, then its dashboard service ([Cursor usage](marketplace.md#cursor-usage)) | a real login |
 | GitHub Copilot | `account.getQuota` on `copilot --headless --stdio` | a real login |
 | Hermes Agent | `hermes usage --json` | source only: this provider had no account reading |
-| Grok Build | the `x.ai/billing` ACP extension (`_x.ai/billing` on 1.0.117) | the 1.0.75 binary's strings; 1.0.117's sign-in refusal on an API key in the [upstream check](../guides/test-stack.md#upstream-agents); no login |
+| Grok Build | the `x.ai/billing` ACP extension (`_x.ai/billing` on 1.0.117) | the 1.0.75 binary's strings; 1.0.117's sign-in refusal on an API key in the [upstream check](../guides/test-stack/upstream-agents.md); no login |
 | Auggie | `auggie account status --json` | the 0.36.0 source; no login |
 | Kilo | `kilo profile --json`, the dollar balance as a note | the 7.8.18 source; no login |
 | Amp, Junie, Kimi Code, Kiro CLI, Mistral Vibe, oh-my-pi, OpenCode | their own commands, logs or files (each reader's header) | as each says |

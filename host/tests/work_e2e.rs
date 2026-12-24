@@ -677,10 +677,10 @@ async fn a_message_to_a_thread_that_left_work_running_goes_first_and_the_task_st
     let sent = tell(&host, &bot, &working, "also the tests").await;
     assert_eq!(sent["queued"], true, "{sent}");
     release(&host, &bot, "slow");
-    let tell_turn = "in this task's thread";
-    wait("the user's message to be heard", async || {
-        let prompts = host.log(&bot, "prompts.jsonl");
-        prompts.iter().any(|p| p["text"].as_str().unwrap_or_default().contains(tell_turn)).then_some(())
+    // That message's turn is over too: had the work ended during it, its task would have nothing left to wait for.
+    wait("the thread's answer to the user", async || {
+        let said = finals(&host, &bot, &working["thread"]).await;
+        said.iter().any(|text| text.starts_with("Thread also the tests:")).then_some(())
     })
     .await;
     let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();

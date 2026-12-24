@@ -1,4 +1,4 @@
-// A Kotlin or Swift source as a tree of its brackets and strings, and each level of it as tokens: enough to follow
+// A Kotlin, Swift or Rust source as a tree of its brackets and strings, and each level of it as tokens: enough to follow
 // a value through the code without a compiler (`text-flow.mjs`).
 
 const CLOSES = { '(': ')', '[': ']', '{': '}' }
@@ -7,9 +7,9 @@ export const HOLE = '\u0001'
 
 /** The words of a string with its escapes read. */
 const unescaped = (words) => words
-  .replace(/\\u\{?([0-9A-Fa-f]{1,6})\}?/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+  .replace(/\\(?:u\{?([0-9A-Fa-f]{1,6})\}?|x([0-9A-Fa-f]{2}))/g, (_, code, byte) => String.fromCodePoint(parseInt(code ?? byte, 16)))
   .replace(/\\\n\s*/g, '')
-  .replace(/\\(.)/g, (_, char) => ({ n: '\n', t: '\t' })[char] ?? char)
+  .replace(/\\(.)/g, (_, char) => ({ n: '\n', r: '\r', t: '\t' })[char] ?? char)
 
 /**
  * The source's brackets, strings and what the strings fill in (`hole`), as nodes `{ kind, start, end, from, to, parent,
@@ -47,27 +47,30 @@ export function parse(text, language) {
     blank(from, i)
   }
   const string = () => {
-    const hashes = language === 'swift' ? /#*$/.exec(text.slice(Math.max(0, i - 6), i))[0] : ''
-    const quote = text.startsWith('"""', i) ? '"""' : '"'
+    const behind = text.slice(Math.max(0, i - 6), i)
+    const raw = language === 'rust' && /(?:^|\W)(b?r(#*))$/.exec(behind)
+    const bytes = language === 'rust' && /(?:^|\W)br?#*$/.test(behind)
+    const hashes = raw ? raw[2] : language === 'swift' ? /#*$/.exec(behind)[0] : ''
+    const quote = language !== 'rust' && text.startsWith('"""', i) ? '"""' : '"'
     const ends = quote + hashes
-    const hole = { kotlin: '${', swift: `\\${hashes}(` }[language]
-    const at = open('string', i - hashes.length, i + quote.length)
-    const read = hashes || (language === 'kotlin' && quote === '"""') ? (words) => words : unescaped
+    const at = open('string', i - (raw ? raw[1].length : hashes.length), i + quote.length)
+    const read = raw || hashes || (language === 'kotlin' && quote === '"""') ? (words) => words : unescaped
     at.words = ''
     let from = (i += quote.length)
     const keep = (filled) => {
       at.words += read(text.slice(from, i)) + filled
       blank(from, i)
     }
-    while (i < text.length && !text.startsWith(ends, i) && (quote === '"""' || text[i] !== '\n')) {
+    while (i < text.length && !text.startsWith(ends, i) && (quote === '"""' || language === 'rust' || text[i] !== '\n')) {
       const name = language === 'kotlin' && text[i] === '$' && /^\$([A-Za-z_]\w*)/.exec(text.slice(i, i + 80))?.[1]
+      const hole = { kotlin: '${', swift: `\\${hashes}(` }[language]
       if (name) {
         keep(HOLE)
         blank(i, i + 1)
         open('hole', i, i + 1)
         from = i += 1 + name.length
         close(i, i)
-      } else if (text.startsWith(hole, i)) {
+      } else if (hole && text.startsWith(hole, i)) {
         keep(HOLE)
         blank(i, i + hole.length)
         open('hole', i, i + hole.length)
@@ -76,9 +79,10 @@ export function parse(text, language) {
         blank(i, i + 1)
         from = i + 1
         close(i, ++i)
-      } else i += text[i] === '\\' && !hashes ? 2 : 1
+      } else i += text[i] === '\\' && !raw && !hashes ? 2 : 1
     }
     keep('')
+    if (bytes) at.words = ''
     const to = i
     if (text.startsWith(ends, i)) i += ends.length
     close(to, i)
@@ -103,12 +107,14 @@ export function parse(text, language) {
   return { root, bare: bare.join('') }
 }
 
-const TOKEN = /[A-Za-z_$][\w$]*|\d[\w.]*|\?\.|\?:|\?\?|->|[=!]==?|&&|\|\||<=|>=|\.\.[.<=]?|::|!!|\S/y
+const TOKEN = /[A-Za-z_$][\w$]*|\d[\w.]*|\?\.|\?:|\?\?|->|=>|[=!]==?|&&|\|\||<=|>=|\.\.[.<=]?|::|!!|\S/y
 /** `<…>` after a name, when it holds types and not a comparison. */
-const GENERICS = /<(?:[\w.?:&,\s[\]()*-]|<[^<>]*>)*>/y
+const GENERICS = /<(?:[\w.?:&,\s'[\]()*-]|<[^<>]*>)*>/y
 /** A token an expression can't end with, and one that can't begin a statement: the line between them goes on. */
-const OPEN_ENDED = new Set(['=', ',', '+', '-', '*', '/', '&', '|', '<', '?:', '??', '&&', '||', '->', ':', '?', '.', '?.', '::', '==', '!=', '===', '!==', 'else', 'return', 'in', 'by', 'is', 'as'])
+const OPEN_ENDED = new Set(['=', ',', '+', '-', '*', '/', '&', '|', '<', '?:', '??', '&&', '||', '->', '=>', ':', '?', '.', '?.', '::', '==', '!=', '===', '!==', 'else', 'return', 'in', 'by', 'is', 'as'])
 const GOES_ON = new Set(['.', '?.', '?:', '??', '&&', '||', 'else', 'catch', '?', ':', '+', '='])
+/** What a Rust statement that needs no `;` starts with. */
+const RUST_BLOCKS = new Set(['if', 'match', 'for', 'while', 'loop', 'unsafe', 'impl', 'trait', 'fn', 'async', 'const', 'mod', 'struct', 'enum', 'pub', 'use', '#'])
 /** What Kotlin puts a condition in brackets after. */
 const ASKS = new Set(['if', 'while', 'for'])
 
@@ -127,6 +133,23 @@ export class Source {
 
   line(at) {
     return this.text.slice(0, at).split('\n').length
+  }
+
+  /** What Rust calls the file: `roster` for `app/roster.rs`, `app` for `app/mod.rs`. */
+  get module() {
+    return /(\w+)(?:\/mod)?\.rs$/.exec(this.file)?.[1]
+  }
+
+  /** Whether a name of `other`'s means that here by itself: in Rust when it is imported. */
+  knows(name, other) {
+    return this.language !== 'rust' || this === other || new RegExp(`\\buse\\b[^;]*(?:\\b${name}\\b|\\*)`).test(this.bare)
+  }
+
+  /** How much of `other`'s path the Rust `use` line that takes a name here says: 2 for `use super::view::chat::Row`. */
+  imports(name, other) {
+    const [line = ''] = new RegExp(`\\buse\\b[^;]*\\b${name}\\b`).exec(this.bare) ?? []
+    const path = other.file.replace(/^.*\/src\/|(?:\/?(?:mod|lib|main))?\.rs$/g, '').split('/')
+    return path.filter((word) => new RegExp(`\\b${word}\\b`).test(line)).length
   }
 
   /** What a level holds, in order: `{ text, node?, types?, start, end, fresh }`, a bracket or a string as one token, and
@@ -169,7 +192,7 @@ export class Source {
     const parts = [[]]
     tokens.forEach((token, i) => {
       const part = parts.at(-1)
-      if (token.text === ';' || (token.text === ',' && listed)) parts.push([])
+      if (token.text === ';' || (token.text === ',' && (listed || this.language === 'rust'))) parts.push([])
       else if (!listed && part.length && token.fresh && this.ends(part, token, tokens[i + 1])) parts.push([token])
       else part.push(token)
     })
@@ -181,6 +204,8 @@ export class Source {
     const last = part.at(-1)
     // The `else` of an `if`, not the last arm of a `when`.
     if (GOES_ON.has(next.text) && after?.text !== '->') return false
+    // An arm of a `match` too.
+    if (this.language === 'rust') return last.text === '{' && (RUST_BLOCKS.has(part[0].text) || part.at(-2)?.text === '=>')
     // `if (…)` goes on with what it does then, and `var bot: Bot?` is over.
     if (last.text === '(' && ASKS.has(part.at(-2)?.text)) return this.language !== 'kotlin'
     return !OPEN_ENDED.has(last.text) || (last.text === '?' && !/\s/.test(this.bare[last.start - 1]))

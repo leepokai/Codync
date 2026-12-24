@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MarketTest {
+    @Test fun disabledAndUninstalledAgentsStayHiddenDuringSearchUntilRevealed() {
+        val agents = listOf(
+            AgentBackend("ready", "Ready agent", available = true, installed = true),
+            AgentBackend("off", "Disabled agent", available = true, installed = true, enabled = false),
+            AgentBackend("catalog", "Catalog agent", available = true, curated = true),
+        )
+        assertEquals(listOf("ready"), visibleMarketplaceAgents(agents, "", false).map { it.id })
+        assertTrue(visibleMarketplaceAgents(agents, "disabled", false).isEmpty())
+        assertEquals(listOf("off"), visibleMarketplaceAgents(agents, "disabled", true).map { it.id })
+        assertTrue(visibleMarketplaceAgents(agents, "catalog", false).isEmpty())
+        assertEquals(listOf("catalog"), visibleMarketplaceAgents(agents, "catalog", true).map { it.id })
+    }
+
     @Test fun catalogPagesDeduplicate() {
         val page = CatalogPage<String>().append((1..25).map(Int::toString)) { it }
         assertEquals(25, page.items.size)

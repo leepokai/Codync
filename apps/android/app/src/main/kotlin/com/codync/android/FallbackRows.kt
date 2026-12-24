@@ -122,9 +122,9 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
             IconButton("About fallbacks", "info.circle") { about = true }
             Box(Modifier.weight(1f))
             val chain = taken(head, list, list.size)
-            // The head's agent on its other logins first (it picks up the same session, Suggested), then each login on the
-            // model it would add, as on the other apps; one whose list hasn't come can't be picked yet.
-            val choices = addChoices(agentBackends(state), head, chain, modelsOf)
+            // The head's agent on its other logins first (it picks up the same session, Suggested), then each enabled
+            // agent login on the model it would add; one whose list hasn't come can't be picked yet.
+            val choices = addChoices(agentBackends(state).filter { it.isEnabled }, head, chain, modelsOf)
             fun add(step: Fallback, open: Boolean) {
                 val id = UUID.randomUUID().toString()
                 ids += id
@@ -267,8 +267,7 @@ private fun Modifier.holdToDrag(enabled: Boolean, lift: () -> ContextDrag): Modi
         logins.filter { Login(backend.id, it) == fallback.login || landing(Login(backend.id, it)) != Landing.Used }
     }
     val rest = bot?.restOf(fallback.login)
-    // The other logins of the chain's first agent, this step's own among them.
-    val suggested = agentBackends(state).firstOrNull { it.id == head.backend }?.suggestedLogins(head, taken.map { it.login }).orEmpty() +
+            val suggested = agentBackends(state).firstOrNull { it.id == head.backend && it.isEnabled }?.suggestedLogins(head, taken.map { it.login }).orEmpty() +
         listOfNotNull(fallback.login.takeIf { it.backend == head.backend })
     Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {

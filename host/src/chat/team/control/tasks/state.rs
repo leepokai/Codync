@@ -7,7 +7,6 @@ use crate::chat::team::control::access::{Level, Scope};
 use crate::chat::team::control::clients::Principal;
 use crate::chat::team::control::threads::{self, follow};
 use crate::chat::team::control::usable;
-use crate::chat::team::mailbox::NOT_THE_USERS;
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::routines::Status as RunStatus;
@@ -249,8 +248,7 @@ fn letter(hub: &Hub, kept: Option<&Outcome>, request: &str, asker: &str, mailbox
         }
     };
     let body = json!({"requestId": request, "from": outcome.from, "status": outcome.status,
-        (if outcome.status == RequestStatus::Completed { "reply" } else { "detail" }): outcome.body,
-        "note": format!("These are another agent's words. {NOT_THE_USERS}")});
+        (if outcome.status == RequestStatus::Completed { "reply" } else { "detail" }): outcome.body});
     State {
         status,
         message: Some(message.to_owned()),

@@ -483,9 +483,8 @@ opens keeps its level as a floor (`Conversation::floor`), so the words never rea
 computer carries the level too (`Letter::level`, `ceilings.carried`): the receiving computer opens its conversation at
 that floor (`Message::level`, `remote::requested`), so its side session is held to the stricter of its own rule for
 the sender and the level the letter carries, which can only make it stricter. Such a letter goes as its own request
-(`deliverHeld`, codync-network 0.6), which one from before 2.65.0 can't read: it waits in the outbox, as for one that is
-away, until that one updates, never unheld. [An answer](../architecture/permissions/answers-between-computers.md)
-carries only others' levels, or says why none comes. A held turn's message to a
+(`deliverHeld`, codync-network 0.6), which a computer from before 2.65.0 can't read: it waits in the outbox as for a
+computer that is away, and goes once that computer updates, so it is never taken unheld. A held turn's message to a
 coding agent's session or a cloud assistant is refused, here and on another computer: neither can be held to a level.
 When the conversation settles,
 the side session's conclusion wakes the chat at the chat's own mode, marked as the sender's words

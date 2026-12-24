@@ -232,15 +232,6 @@ def prompt(request):
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Message queued"}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
-    if text.startswith("DELEGATE_EACH "):
-        # DELEGATE_EACH <target>,<target> <message>: the same message to each, in one turn.
-        targets, message = text.split("\n", 1)[0].split(" ", 2)[1:]
-        for target in targets.split(","):
-            response = team_call(target, message)
-            assert not response.get("isError"), response
-        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Messages queued"}})
-        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
-        return
     if text.startswith("TRY "):
         # TRY <target> <message>: a message that may be refused; the reply says which.
         target, message = text.split("\n", 1)[0].split(" ", 2)[1:]

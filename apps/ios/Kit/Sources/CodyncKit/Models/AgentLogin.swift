@@ -78,6 +78,15 @@ public extension Bot {
 }
 
 public extension Backend {
+    /// Agent rows allowed by Extensions' current view: disabled and uninstalled entries require the explicit switch.
+    static func visibleMarketplaceAgents(_ agents: [Backend], query: String, showHidden: Bool) -> [Backend] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return agents.filter { backend in
+            (showHidden || (backend.installed == true && backend.isEnabled))
+                && (needle.isEmpty || backend.name.localizedCaseInsensitiveContains(needle))
+        }
+    }
+
     /// Whether the default login (the one the computer already has) is there to run on, so the agent pickers list it: the
     /// host says; an older one doesn't, so any not known to be signed out is.
     var hasDefaultLogin: Bool { defaultLogin ?? (signedIn != false) }
@@ -187,7 +196,7 @@ public extension BotFallback {
     /// models already isn't offered; one whose list hasn't come comes last.
     static func addChoices(_ backends: [Backend], head: BotFallback, taken: [BotFallback], models: (AgentLogin) -> AgentModels?) -> [FallbackChoice] {
         let logins = taken.map(\.login)
-        let own = backends.first { $0.id == head.backend && $0.id != "custom" }
+        let own = backends.find { $0.id == head.backend && $0.id != "custom" && $0.isEnabled }
         let suggested = (own?.suggestedLogins(taken: logins) ?? []).map {
             FallbackChoice(step: BotFallback(backend: head.backend, loginProfile: $0, model: head.model, modelOptions: head.modelOptions), suggested: true, unknown: false)
         }
@@ -201,7 +210,7 @@ public extension BotFallback {
         }
         func again(_ b: Backend, _ all: [String?]) -> [String?] { all.filter { !b.freeLogins(taken: logins).contains($0) } }
         let ownAgain = own.map { b in again(b, b.logins(for: head.login)).flatMap { on(b.id, $0) } } ?? []
-        let others = backends.filter { $0.id != head.backend && $0.available }.flatMap { b in
+        let others = backends.filter { $0.id != head.backend && $0.available && $0.isEnabled }.flatMap { b in
             (b.freeLogins(taken: logins) + again(b, b.stepLogins)).flatMap { on(b.id, $0) }
         }
         // The ones that can't be added yet go last.

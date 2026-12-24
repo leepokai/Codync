@@ -22,6 +22,10 @@ public struct MarketplaceView: View {
     @State var section = ExtensionSection.agents
     @State var showInstalled = false
     @State var showCredentials = false
+    /// Disabled and not installed agents stay hidden until the explicit switch reveals them, including during search.
+    @State var showDisabled = false
+    /// Bumped when a pin changes, so the lists redraw (pins live in `UserDefaults`, like pinned workflows).
+    @State var pinRevision = 0
     @Environment(\.dismissModal) private var dismiss
     @Environment(\.horizontalSizeClass) var sizeClass
 
@@ -30,9 +34,26 @@ public struct MarketplaceView: View {
 
     var query: String { search.trimmingCharacters(in: .whitespaces) }
 
+    var allAgents: [Backend] {
+        (model.hello?.backends ?? []).filter { $0.available || $0.installed == true || $0.curated == true }
+    }
+
+    /// How many agents the default list hides on this computer (the Show switch shows while there are any).
+    var disabledCount: Int { allAgents.filter { !($0.installed == true && $0.isEnabled) }.count }
+
     var agents: [Backend] {
-        let all = (model.hello?.backends ?? []).filter { $0.available || $0.installed == true || $0.curated == true }
-        return query.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        Backend.visibleMarketplaceAgents(allAgents, query: query, showHidden: showDisabled)
+    }
+
+    /// This device's pinned agent ids, most recently pinned first.
+    var pinnedIds: [String] {
+        let _ = pinRevision
+        return PinnedAgents.ids(model.computer.id)
+    }
+
+    func togglePin(_ backend: Backend) {
+        PinnedAgents.toggle(backend.id, computer: model.computer.id)
+        pinRevision += 1
     }
 
     var shownSkills: [MarketSkill] {
@@ -194,7 +215,7 @@ public struct MarketplaceView: View {
     }
 
     func agentCard(_ b: Backend) -> some View {
-        AgentCard(backend: b) { agent = AgentTarget(backend: b) }
+        AgentCard(backend: b, pinned: pinnedIds.contains(b.id), onPin: { togglePin(b) }) { agent = AgentTarget(backend: b) }
     }
 
     private func loadConnectors() async {

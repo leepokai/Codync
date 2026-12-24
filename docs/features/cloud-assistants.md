@@ -122,8 +122,7 @@ for being unseen.
   newest 256).
 - **Bots' replies** to the assistant's requests (and to a session's) are letters too: from the bot's address,
   `replyTo` the request, `status` `completed`, `failed` or `cancelled`. `read_replies` stays as a deprecated
-  alias: the requests still running, then those reply letters, acknowledged like `check_inbox`'s. Both, and a
-  [task](mcp-access.md#tasks)'s result, say that a reply isn't the user's words (`mailbox::NOT_THE_USERS`).
+  alias: the requests still running, then those reply letters, acknowledged like `check_inbox`'s.
 - **Reading** (`check_inbox`): the Cloudflare Worker asks every online computer at once and merges
   `{computers: [{computer, count, letters, more, cursor}], cursor}`; `computer` narrows it. A computer whose Codync
   doesn't know the tool says "update Codync on <computer>" in its slot. At most 20 letters and 128 KiB per

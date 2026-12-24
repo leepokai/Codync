@@ -40,6 +40,26 @@ internal object WorkflowPins {
     private fun key(computerId: String) = "pinnedWorkflows.$computerId"
 }
 
+/** Pinned agent ids for one computer, on this phone only (like pinned workflows). At most 20. */
+internal object AgentPins {
+    private const val FILE = "codync-agents"
+    fun load(context: Context, computerId: String): List<String> {
+        val raw = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(key(computerId), null) ?: return emptyList()
+        return runCatching { WireJson.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+    }
+    fun contains(context: Context, computerId: String, id: String): Boolean = id in load(context, computerId)
+    fun toggle(context: Context, computerId: String, id: String): List<String> {
+        val current = load(context, computerId)
+        val next = if (id in current) current.filter { it != id } else (listOf(id) + current).take(20)
+        save(context, computerId, next)
+        return next
+    }
+    private fun save(context: Context, computerId: String, ids: List<String>) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(key(computerId), WireJson.encodeToString(ids)).apply()
+    }
+    private fun key(computerId: String) = "pinnedAgents.$computerId"
+}
+
 /** Opens the list and leaves the chat. */
 fun AppStore.openWorkflows() {
     mutableState.update { it.copy(selectedBot = null, workflow = WorkflowRoute(), workflowMessage = null) }

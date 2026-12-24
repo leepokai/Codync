@@ -35,10 +35,18 @@ import kotlin.time.TimeSource
     val loginKeys: List<String> = emptyList(),
     /** True when the host lists this agent's MCP servers per login (`agentMcp`). False on older hosts. */
     val agentMcp: Boolean = false,
-    /** Whether the computer's own login of it is there to run on ([hasDefaultLogin]); null from older hosts. */
+    /** Offered for new picks on this computer (`setAgentEnabled`). True from older hosts, which offer every agent. */
+    val enabled: Boolean = true,
+    /** Codync installed part of this agent itself and can uninstall it (`uninstallAgent`). False on older hosts. */
+    val uninstallable: Boolean = false,
+    /** Whether the computer's own login of it is there to run on (`hasDefaultLogin`); null from older hosts. */
     val defaultLogin: Boolean? = null) {
-    /** Whether the default login (the one the computer already has) is there to run on, so the agent pickers list it: the
-     *  host says; an older one doesn't, so any not known to be signed out is. */
+    /** Offered for new picks: a host that doesn't say (an older one) offers every agent. */
+    val isEnabled: Boolean get() = enabled
+    /** Codync can uninstall what it installed for this agent on this computer. */
+    val canUninstall: Boolean get() = uninstallable
+    /** Whether the default login (the one the computer already has) is there to run on, so the agent pickers list it:
+     *  the host says; an older one doesn't, so any not known to be signed out is. */
     val hasDefaultLogin: Boolean get() = defaultLogin ?: (signedIn != false)
     /** Runs on Node.js and the computer has none yet. */
     val needsNode: Boolean get() = node == "missing"

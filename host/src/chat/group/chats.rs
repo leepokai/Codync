@@ -184,8 +184,7 @@ pub fn forget(hub: &Hub, group: &str, member: &str) {
         Ok(_) => Ok(()),
         Err(error) => Err(error),
     };
-    let keys = [turns_key(&id), crate::chat::team::conversation::others_key(&id)];
-    if let Err(error) = removed.and_then(|()| keys.iter().try_for_each(|key| hub.store.kv_delete(key))) {
+    if let Err(error) = removed.and_then(|()| hub.store.kv_delete(&turns_key(&id))) {
         tracing::warn!(chat = %id, error = format!("{error:#}"), "couldn't remove a group chat");
     }
 }

@@ -1,0 +1,69 @@
+# An agent is turned off and on again from its sheet in Extensions (docs/features/marketplace.md#managing-agents-on-this-computer):
+# off hides it from the Agents list behind Show disabled and not installed agents, on brings it back. Uninstall is not exercised here:
+# a sandbox agent's uninstallable part would really come off the computer. Needs a paired phone and a sandbox:
+#   npm run dev -- --cdp
+#   maestro --device "<simulator udid>,<adb serial>" test --include-tags agent-management apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - agent-management
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- openLink: codync-dev://plugins
+# iOS asks whether the link may open the app.
+- extendedWaitUntil:
+    visible: "Open"
+    timeout: 4000
+    optional: true
+- tapOn:
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible: "Extensions"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Kilo"
+    centerElement: true
+- tapOn: "Kilo"
+- extendedWaitUntil:
+    visible: "Enabled"
+    timeout: 10000
+# Off: the sheet asks first only when someone still uses it; nobody does here.
+- tapOn: "Enabled"
+- extendedWaitUntil:
+    visible: "Disable"
+    timeout: 3000
+    optional: true
+- tapOn:
+    text: "Disable"
+    optional: true
+# Back, and the agent is out of the list until disabled ones are shown.
+- tapOn:
+    id: ".*Back.*|.*Close.*"
+    optional: true
+- pressKey: back
+- extendedWaitUntil:
+    textNotVisible: "Kilo"
+    timeout: 10000
+- tapOn: "Show disabled and not installed agents"
+- scrollUntilVisible:
+    element: "Kilo"
+    centerElement: true
+- tapOn: "Kilo"
+- extendedWaitUntil:
+    visible: "Enabled"
+    timeout: 10000
+# On again, so the sandbox computer is left as it was found.
+- tapOn: "Enabled"

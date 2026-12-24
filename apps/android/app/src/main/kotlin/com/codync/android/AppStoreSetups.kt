@@ -1,6 +1,9 @@
 package com.codync.android
 
 import com.codync.android.core.*
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.coroutines.flow.update
 
 // The computer's installs as Extensions shows them (iOS `BotStore+Setups`): beside each agent, and as a notice once one
@@ -16,6 +19,10 @@ internal fun AppStore.receiveSetups(events: List<MirrorEvent>) {
                 setupNotices = current.setupNotices.filter { n -> next.any { it.term == n.term && it.state == n.state } })
         }
         is MirrorEvent.AgentSetups -> applyAgentSetups(event.setups)
+        is MirrorEvent.Backends -> mutableState.update { current ->
+            // An agent was enabled, disabled or uninstalled on another device: the pickers here follow at once.
+            current.copy(hello = JsonObject(current.hello.orEmpty() + ("backends" to WireJson.encodeToJsonElement(event.backends))))
+        }
         else -> {}
     }
 }

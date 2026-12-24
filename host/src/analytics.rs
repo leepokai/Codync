@@ -103,9 +103,6 @@ pub enum NetworkStage {
     /// An answer came to a request whose letter Stop took back before it went to a computer that was away: it went
     /// after all.
     TakenBackAnswered,
-    /// An answer didn't go at the level it carries (a Codync too old to read one, an agent there nothing can hold to it):
-    /// whoever asked heard why instead.
-    LevelUnread,
     /// A turn or a side question under a rule's ceiling (`auto`, `ask`) didn't start: the bot's agent has no mode careful
     /// enough.
     Ceiling,
@@ -129,7 +126,6 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Reply => "reply",
         NetworkStage::Receive => "receive",
         NetworkStage::TakenBackAnswered => "taken_back_answered",
-        NetworkStage::LevelUnread => "level_unread",
         NetworkStage::Ceiling => "ceiling",
         NetworkStage::Migrate => "migrate",
         NetworkStage::CloudInvite => "cloud_invite",

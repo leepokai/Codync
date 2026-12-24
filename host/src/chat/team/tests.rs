@@ -1114,7 +1114,6 @@ async fn an_answer_goes_back_only_as_far_as_the_row_that_way_lets_it() {
         text: "what will you change?",
         hops: 0,
         origin: None,
-        others: None,
         asker: None,
     };
     let entry = conversation::open(&f.hub, &talk.id, &asked).unwrap();
@@ -1537,7 +1536,7 @@ async fn a_restart_keeps_the_hold_of_a_held_turns_waiting_answer() {
         &End::Replied {
             text: &format!("reply: work\n{}only for b{}", Tag::Conclusion.open(), Tag::Conclusion.close()),
             shown: true,
-            held: Hold::message(Access::Ask),
+            held: Access::Ask,
         },
         true,
     );

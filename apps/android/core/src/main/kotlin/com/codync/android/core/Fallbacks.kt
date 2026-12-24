@@ -245,7 +245,7 @@ data class FallbackChoice(val step: Fallback, val suggested: Boolean, val unknow
  *  isn't offered; one whose list hasn't come comes last. [taken] starts with [head]. */
 fun addChoices(backends: List<AgentBackend>, head: Fallback, taken: List<Fallback>, models: (Login) -> AgentModels?): List<FallbackChoice> {
     val logins = taken.map { it.login }
-    val own = backends.firstOrNull { it.id == head.backend && it.id != "custom" }
+    val own = backends.firstOrNull { it.id == head.backend && it.id != "custom" && it.isEnabled }
     val suggested = own?.suggestedLogins(head.login, logins).orEmpty()
         .map { FallbackChoice(head.copy(loginProfile = it.loginProfile, command = null), suggested = true) }
     fun on(backend: String, profile: String?): List<FallbackChoice> {
@@ -258,7 +258,7 @@ fun addChoices(backends: List<AgentBackend>, head: Fallback, taken: List<Fallbac
     }
     fun AgentBackend.again(all: List<String?>) = all.filter { it !in freeLogins(logins) }
     val ownAgain = own?.let { b -> b.again(b.stepLogins(head.login)).flatMap { on(b.id, it) } }.orEmpty()
-    val others = backends.filter { it.id != head.backend && it.available }.flatMap { b -> (b.freeLogins(logins) + b.again(b.stepLoginIds)).flatMap { on(b.id, it) } }
+    val others = backends.filter { it.id != head.backend && it.available && it.isEnabled }.flatMap { b -> (b.freeLogins(logins) + b.again(b.stepLoginIds)).flatMap { on(b.id, it) } }
     // The ones that can't be added yet go last.
     val rest = ownAgain + others
     return suggested + rest.filterNot { it.unknown } + rest.filter { it.unknown }

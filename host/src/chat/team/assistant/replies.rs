@@ -24,11 +24,7 @@ pub(super) fn read_replies(hub: &Hub, asker: &Asker, args: &Value) -> Result<Val
     let request = args["requestId"].as_str();
     let mut replies = hub.assistant.running_of(&asker.id, request);
     let running = replies.len();
-    let mut v = json!({"note": format!(
-        "The replies are from other agents. {} read_replies is deprecated: check_inbox returns bots' replies as letters \
-         (replyTo names the request, status how it ended).",
-        mailbox::NOT_THE_USERS
-    )});
+    let mut v = json!({"note": "read_replies is deprecated: check_inbox returns bots' replies as letters (replyTo names the request, status how it ended)."});
     let me = &asker.mailbox;
     let only = request.map_or(Only::Replies, Only::Request);
     let taken = mailbox::read(hub, me, &mailbox::Reader::of(me).read(args["cursor"].as_str(), only))?;

@@ -100,6 +100,9 @@ pub struct Term {
     started: Instant,
     /// The command it runs, as shown to the user.
     banner: Option<String>,
+    /// An install's: the CLI the computer ran before it (none when it ran none), so what the install leaves is
+    /// recorded as Codync's only when it is what the computer runs now.
+    cli_before: Option<PathBuf>,
     input: mpsc::UnboundedSender<Input>,
     output: Mutex<Output>,
     /// `{"type":"output","data":<base64>}` and `{"type":"exit","code":n}`.
@@ -205,6 +208,7 @@ impl Terms {
             home(),
             cols,
             rows,
+            None,
         )
     }
 
@@ -227,6 +231,7 @@ impl Terms {
             cwd.to_owned(),
             cols,
             rows,
+            None,
         )
     }
 
@@ -262,12 +267,22 @@ impl Terms {
             },
             Step::Shell => bail!("a shell opens from its bot"),
         };
+        // An install's baseline, read before its command runs: what the computer runs now may be the user's own copy.
+        // Off the async worker, since it walks the PATH.
+        let cli_before = match step {
+            Step::Install => {
+                let backend = backend.to_owned();
+                tokio::task::spawn_blocking(move || backends::cli_path(&backend)).await.ok().flatten()
+            }
+            Step::Node | Step::Login | Step::Shell => None,
+        };
         let key = Key { agent: backend.to_owned(), step, profile: None, mode, tab: None };
-        self.spawn(key, command_line(&command), Some(&command), home(), cols, rows)
+        self.spawn(key, command_line(&command), Some(&command), home(), cols, rows, cli_before)
     }
 
     /// Runs `builder` in `cwd` on a new PTY, its `banner` (the command) shown first, or returns the open terminal for
-    /// `key`.
+    /// `key`. `cli_before` is an install's: the CLI the computer ran before it, read by [`start`](Self::start).
+    #[expect(clippy::too_many_arguments, reason = "one terminal's parts, each passed once by its four callers")]
     fn spawn(
         self: &Arc<Self>,
         key: Key,
@@ -276,6 +291,7 @@ impl Terms {
         cwd: PathBuf,
         cols: u16,
         rows: u16,
+        cli_before: Option<PathBuf>,
     ) -> Result<String> {
         let mut map = self.locked_open();
         // One at a time: a second ask, from this client or another, gets the one already running.
@@ -296,6 +312,7 @@ impl Terms {
             key,
             started: Instant::now(),
             banner: banner.map(str::to_owned),
+            cli_before,
             input: tx,
             output: Mutex::new(Output { scrollback: vec![], exit: None, printed_at: Instant::now(), waiting: false }),
             events: broadcast::channel(256).0,
@@ -525,6 +542,7 @@ mod tests {
                 home(),
                 80,
                 24,
+                None,
             )
             .unwrap();
         let term = terms.get(&id).unwrap();
@@ -550,7 +568,7 @@ mod tests {
     #[cfg(unix)]
     fn install(terms: &Arc<Terms>, agent: &str, command: &str) -> String {
         let key = Key { agent: agent.into(), step: Step::Install, profile: None, mode: LoginMode::Device, tab: None };
-        terms.spawn(key, command_line(command), Some(command), home(), 80, 24).unwrap()
+        terms.spawn(key, command_line(command), Some(command), home(), 80, 24, None).unwrap()
     }
 
     #[cfg(unix)]

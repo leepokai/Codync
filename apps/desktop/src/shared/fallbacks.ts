@@ -1,6 +1,6 @@
 import { listedModels, type AgentModels } from './agent-models.ts'
 import { clockTime } from './clock-time.ts'
-import { hasDefaultLogin, isGroup, type Backend, type Bot, type BotDraft, type CompactionThreshold, type Fallback, type FallbackReason, type ModelFallback, type ModelPick, type Resend, type Resting } from './models.ts'
+import { agentEnabled, hasDefaultLogin, isGroup, type Backend, type Bot, type BotDraft, type CompactionThreshold, type Fallback, type FallbackReason, type ModelFallback, type ModelPick, type Resend, type Resting } from './models.ts'
 
 /** A login of the chain: an agent on one of its login profiles, or (none) on the login the computer already has. */
 export type Login = { backend: string; loginProfile?: string | null }
@@ -107,11 +107,12 @@ export function freeStep(login: Login, taken: Step[], models: AgentModels | null
 export interface AddChoice { step: Fallback; suggested: boolean; unknown?: boolean }
 
 /** What the fallback editor's + offers: first the head's agent on its other signed-in logins the chain (`taken`) doesn't
- *  have, each on the head's model; then that agent's logins the chain has, each on a model it doesn't run yet (a plan that
- *  counts each model's usage apart: Opus, then Sonnet); then every other installed agent's, the logins the chain doesn't
- *  have first. A login that runs all its models already isn't offered; one whose list hasn't come comes last. */
+ *  have, on the head's model; then that agent's logins the chain has, each on a model it doesn't run yet; then every other
+ *  installed and enabled agent's, the logins the chain doesn't have first. Nothing on an agent turned off: its existing
+ *  picks keep running, but a new step is a new pick (the phones' login-seat choices filter the same way). A login that runs
+ *  all its models already isn't offered; one whose list hasn't come comes last. */
 export function addChoices(backends: Backend[], head: Step & { modelOptions?: Record<string, string> }, taken: Step[], models: ModelsOf): AddChoice[] {
-  const own = backends.find((b) => b.id === head.backend && b.id !== 'custom')
+  const own = backends.find((b) => b.id === head.backend && b.id !== 'custom' && agentEnabled(b))
   const logins = own ? freeLogins(own, taken) : []
   const suggested = logins.map((loginProfile) => ({ step: { backend: head.backend, loginProfile, model: head.model ?? null, modelOptions: head.modelOptions ?? {} }, suggested: true }))
   const onLogin = (backend: string, loginProfile: string | null): AddChoice[] => {
@@ -122,7 +123,7 @@ export function addChoices(backends: Backend[], head: Step & { modelOptions?: Re
   const again = (b: Backend, all: (string | null)[]) => all.filter((p) => !freeLogins(b, taken).includes(p))
   const rest = [
     ...(own ? again(own, stepLogins(own, head)).flatMap((p) => onLogin(own.id, p)) : []),
-    ...backends.filter((b) => b.id !== head.backend && b.available)
+    ...backends.filter((b) => b.id !== head.backend && b.available && agentEnabled(b))
       .flatMap((b) => [...freeLogins(b, taken), ...again(b, agentLogins(b))].flatMap((p) => onLogin(b.id, p))),
   ]
   // The ones that can't be added yet go last.

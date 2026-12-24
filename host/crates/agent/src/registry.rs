@@ -423,6 +423,61 @@ pub(crate) async fn downloaded(agent: &Value) -> Option<bool> {
     })
 }
 
+/// Whether Codync has a binary build installed for this agent, at any cached version.
+pub fn download_installed(agent: &Value) -> bool {
+    if launch_kind(agent) != Some(Launch::Download) {
+        return false;
+    }
+    let Some(id) = agent["id"].as_str().and_then(safe_component) else { return false };
+    let dir = super::setup::get().data_dir.join("agents").join(id);
+    std::fs::read_dir(dir).is_ok_and(|entries| entries.flatten().any(|entry| entry.path().join(".installed").is_file()))
+}
+
+/// Removes every installed version of a binary distribution, waiting for in-flight installs first.
+pub async fn remove_download(agent: &Value) -> Result<bool> {
+    if launch_kind(agent) != Some(Launch::Download) {
+        return Ok(false);
+    }
+    let Some(id) = agent["id"].as_str().and_then(safe_component) else { bail!("registry entry has a bad id") };
+    let dir = super::setup::get().data_dir.join("agents").join(id);
+    let _one_at_a_time = install_lock(Launch::Download).lock().await;
+    let installed = std::fs::read_dir(&dir)
+        .is_ok_and(|entries| entries.flatten().any(|entry| entry.path().join(".installed").is_file()));
+    if !installed {
+        return Ok(false);
+    }
+    let remove = dir.clone();
+    tokio::task::spawn_blocking(move || std::fs::remove_dir_all(remove)).await??;
+    STARTED_FROM.locked().retain(|path| !path.starts_with(&dir));
+    Ok(true)
+}
+
+/// Whether the installed npx package was put here by Codync's isolated registry install.
+pub fn npx_cached(agent: &Value) -> bool {
+    if launch_kind(agent) != Some(Launch::Npx) {
+        return false;
+    }
+    let Some(package) = agent["distribution"]["npx"]["package"].as_str() else { return false };
+    build_dir(agent).is_ok_and(|dir| std::fs::read_to_string(dir.join(".installed")).is_ok_and(|mark| mark == package))
+}
+
+/// Removes the installed npx build, if present.
+pub async fn remove_npx(agent: &Value) -> Result<bool> {
+    if launch_kind(agent) != Some(Launch::Npx) {
+        return Ok(false);
+    }
+    let Some(package) = agent["distribution"]["npx"]["package"].as_str() else { return Ok(false) };
+    let dir = build_dir(agent)?;
+    let _one_at_a_time = install_lock(Launch::Npx).lock().await;
+    if !std::fs::read_to_string(dir.join(".installed")).is_ok_and(|mark| mark == package) {
+        return Ok(false);
+    }
+    let remove = dir.clone();
+    tokio::task::spawn_blocking(move || std::fs::remove_dir_all(remove)).await??;
+    STARTED_FROM.locked().retain(|path| !path.starts_with(&dir));
+    Ok(true)
+}
+
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     Sha256::digest(bytes).iter().fold(String::with_capacity(64), |mut s, b| {

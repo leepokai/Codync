@@ -39,8 +39,6 @@ noq-proto = { version = "1.4", default-features = false }
 default = ["tls-ring"]
 tls-ring = ["iroh/tls-ring"]
 tls-aws-lc-rs = ["iroh/tls-aws-lc-rs", "rustls/prefer-post-quantum"]
-# What an app's own tests use: `Node::go_as_older`.
-test-support = []
 
 # Written out instead of inherited, so the crate also builds on its own (like codync-mem).
 [lints.rust]

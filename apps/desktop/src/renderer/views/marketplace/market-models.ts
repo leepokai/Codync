@@ -1,7 +1,17 @@
 import type { HostClient } from '../../client/host-client'
+import type { Backend } from '@shared/models'
 
 // Marketplace wire types (host/src/market/): connectors are MCP servers,
 // skills are instruction folders; agents come from `Hello.backends`. (kit Market.swift)
+
+/** Agent rows allowed by Extensions' current view: disabled and uninstalled entries require the explicit switch. */
+export function visibleMarketplaceAgents(backends: Backend[], query: string, showHidden: boolean): Backend[] {
+  const needle = query.trim().toLowerCase()
+  return backends.filter((backend) =>
+    (showHidden || (backend.installed === true && backend.enabled !== false))
+      && (!needle || backend.name.toLowerCase().includes(needle)),
+  )
+}
 
 export interface InstalledConnector {
   id: string
@@ -293,6 +303,12 @@ export const market = {
   agentAuth: (c: HostClient, backend: string) => c.call<AgentAuth>('agentAuth', { backend }, s(300)),
   agentAuthenticate: (c: HostClient, backend: string, method: string) => c.call<AgentAuth>('agentAuthenticate', { backend, method }, s(660)),
   setAgentEnv: (c: HostClient, backend: string, vars: Record<string, string>) => c.call<AgentAuth>('setAgentEnv', { backend, vars }, s(300)),
+  /** Offers an agent for new picks on this computer, or hides it from the pickers (bots already set to it keep running). */
+  setAgentEnabled: (c: HostClient, backend: string, enabled: boolean) => c.call('setAgentEnabled', { backend, enabled }),
+  /** Who still uses an agent, by name: the warning before disabling one. */
+  agentUsage: async (c: HostClient, backend: string) => (await c.call<{ users: string[] }>('agentUsage', { backend })).users,
+  /** Removes everything Codync installed for an agent on this computer; refused while it is still used. */
+  uninstallAgent: (c: HostClient, backend: string) => c.call('uninstallAgent', { backend }, s(180)),
   termInput: (c: HostClient, term: string, data: string) => c.call('termInput', { term, data }),
   termResize: (c: HostClient, term: string, cols: number, rows: number) => c.call('termResize', { term, cols, rows }),
   termClose: (c: HostClient, term: string) => c.call('termClose', { term }),

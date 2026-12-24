@@ -6,7 +6,7 @@ use crate::access::{Level, local_level, stricter};
 use crate::chat::team::Hold;
 use crate::store::{Durable, Put, Store, now_ms};
 use anyhow::{Result, anyhow};
-use codync_network::Access;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -66,17 +66,15 @@ fn background_key(bot: &str) -> String {
 }
 
 /// What holds the work `bot`'s turns left running in the background, for the turn its agent begins with it: also after
-/// a host restart its agent outlived. A row that doesn't read holds it to Ask. Not what others said to a side session,
-/// kept apart (`conversation::with_others`).
+/// a host restart its agent outlived. A row that doesn't read holds it to Ask.
 pub(super) fn background_hold(store: &Store, bot: &str) -> Hold {
     let Some(kept) = store.kv_get(&background_key(bot)) else { return Hold::FREE };
     let held = serde_json::from_str::<Held>(&kept).map_err(anyhow::Error::from).and_then(Hold::try_from);
-    held.unwrap_or(Hold::message(Access::Ask)).without_others()
+    held.unwrap_or(Hold::message(codync_network::Access::Ask))
 }
 
-/// Keeps `hold` as [`background_hold`]; one that holds no work lets it go.
+/// Keeps `hold` as [`background_hold`]; [`Hold::FREE`] lets it go.
 pub(super) fn keep_background_hold(store: &Store, bot: &str, hold: Hold) -> Result<()> {
-    let hold = hold.without_others();
     if hold == background_hold(store, bot) {
         return Ok(());
     }
@@ -229,6 +227,7 @@ const STALE_RESUME_MS: i64 = 60 * 60 * 1000;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codync_network::Access;
 
     /// A turn as stored and read back, through an older host's mark too.
     fn round_trip(mark: &str) -> Inflight {
@@ -302,17 +301,6 @@ mod tests {
         assert_eq!(resumed("42 row allow", Level::Allow), Access::Allow);
         assert_eq!(resumed("42", Level::Ask), Access::Allow, "the user's own turn isn't the row's");
         assert_eq!(resumed("42 hold auto allow", Level::Ask), Access::Auto, "nor an outside app's");
-    }
-
-    /// What others said to a side session goes with its answers, kept apart: the work a turn left running is held by what
-    /// held the turn.
-    #[test]
-    fn work_left_running_keeps_what_held_its_turn_alone() {
-        let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
-        keep_background_hold(&store, "b", Hold::message(Access::Auto)).expect("kept");
-        assert_eq!(background_hold(&store, "b"), Hold::of_side(Access::Auto));
-        keep_background_hold(&store, "b", Hold { others: Access::Ask, ..Hold::FREE }).expect("let go");
-        assert_eq!((background_hold(&store, "b"), store.kv_get(&background_key("b"))), (Hold::FREE, None));
     }
 
     #[test]

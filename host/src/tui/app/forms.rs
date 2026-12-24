@@ -433,12 +433,12 @@ impl App {
         self.bots.get(id).is_some_and(super::Bot::on_fallback)
     }
 
-    /// Agents a bot on agent `on` can switch to, the ones installed on this computer first: those with a login to run on,
-    /// and its own.
+    /// Agents a bot on agent `on` can switch to, the enabled ones with a runnable login, and its own if needed.
     pub(super) fn agent_choices(&self, on: &str) -> Vec<String> {
         let mut v: Vec<&Value> = self
             .backends
             .iter()
+            .filter(|b| b["enabled"] != false)
             .filter(|b| b["available"].as_bool().unwrap_or(false) || b["registry"].is_string())
             .filter(|b| b["id"].as_str().is_some_and(|id| id == on || !self.logins(id).is_empty()))
             .collect();

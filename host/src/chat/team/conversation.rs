@@ -8,20 +8,19 @@
 //! A side can be a thread, or an outside party (an app, a session, a cloud assistant). A thread an outside party
 //! started is itself its side of their conversation ([`with_app`]).
 
-use super::{Hold, RequestStatus, no_reply};
+use super::{RequestStatus, no_reply};
 use crate::LockExt;
 use crate::access::Level;
 use crate::access::Sender;
 use crate::chat::group::{GroupTurn, TurnKind, chats};
 use crate::chat::work::{self, external::StartedBy, peer::FROM, thread_reply::Asker};
 use crate::hub::Hub;
-use crate::store::{BotConfig, BotKind, Conversation, Entry, EntryKind, Lane, Peer, PeerRule, Store};
+use crate::store::{BotConfig, BotKind, Conversation, EntryKind, Lane, Peer, PeerRule, Store};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::truncate;
 use codync_network::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashSet;
 
 /// What a link row in a bot's chat shows of the request.
 const LINK_BYTES: usize = 200;
@@ -31,17 +30,15 @@ const LINK_BYTES: usize = 200;
 /// conversation's floor. Read and Deny close the direction (no request gets this far), so they hold as Ask, and so does
 /// a rule that can't be read.
 pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
-    hold(hub, conversation, bot).access()
-}
-
-/// What this computer's rules let the other side of `conversation` do with `bot` now.
-fn rule(hub: &Hub, conversation: &BotConfig, bot: &str) -> Level {
-    match conversation.conversation.as_ref().map(|c| c.peer.as_ref()) {
-        None => Level::Allow,
-        Some(None) if own_work(hub, conversation) => Level::Allow,
-        Some(None) => crate::access::local_level(&hub.store),
-        Some(Some(peer)) => peer.rule.as_ref().map_or(Level::Ask, |rule| peer_rule(hub, rule, bot)),
-    }
+    let Some(c) = conversation.conversation.as_ref() else { return Access::Allow };
+    let rule = match &c.peer {
+        None if own_work(hub, conversation) => Level::Allow,
+        None => crate::access::local_level(&hub.store),
+        Some(peer) => peer.rule.as_ref().map_or(Level::Ask, |rule| peer_rule(hub, rule, bot)),
+    };
+    let floor = c.floor.unwrap_or(Level::Allow);
+    let held = crate::access::stricter(rule.ceiling(), floor.ceiling());
+    crate::access::stricter(held, threads_act_as(hub, conversation, bot))
 }
 
 /// `conversation` as its capsule draws it (docs/features/conversations.md#capsule): beside what is kept, the level its
@@ -154,126 +151,17 @@ pub fn kind(hub: &Hub, conversation: &BotConfig) -> &'static str {
 
 /// What holds a turn at [`level`]: between this computer's own bots its row holds the turn alone, never what that turn
 /// answers, reports or sends on, where the row applies again ([`super::Hold::row`]); the floor and another side's rule
-/// go on with what it sends to others, and not with its answer to that side ([`super::Hold::of_side`]).
-pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> Hold {
-    let Some(c) = conversation.conversation.as_ref() else { return Hold::FREE };
-    let rule = rule(hub, conversation, bot).ceiling();
-    let floor = Hold::of_side(c.floor.unwrap_or(Level::Allow).ceiling());
-    let hold = floor.joined(Hold::message(threads_act_as(hub, conversation, bot)));
-    if c.peer.is_some() { hold.joined(Hold::of_side(rule)) } else { hold.with_row(rule) }
-}
-
-/// Where the strictest level of what others than its other side said to the side session `side` is kept.
-pub(crate) fn others_key(side: &str) -> String {
-    format!("conversation.others.{side}")
-}
-
-/// `hold` of a turn of the side session `side`, with what others than its conversation's other side said to the turns
-/// before it: what it says there and its answers may repeat any of that. The turn itself is held no further by it. Kept
-/// for as long as the session goes on, which starts over with each exchange (`Actor::prepare_group`).
-pub(crate) fn with_others(store: &Store, side: &str, hold: Hold) -> Hold {
-    let key = others_key(side);
-    let kept = store.kv_get(&key).map_or(Level::Allow, |word| Level::parse(&word).unwrap_or(Level::Ask));
-    let others = crate::access::stricter(kept.ceiling(), hold.others);
-    if others != kept.ceiling()
-        && let Err(error) = store.kv_set(&key, Level::of(others).word())
-    {
-        tracing::warn!(chat = side, error = format!("{error:#}"), "couldn't keep the level of what others said");
+/// go on with it.
+pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
+    let local = conversation.conversation.as_ref().is_some_and(|c| c.peer.is_none());
+    if !local {
+        return super::Hold::message(level(hub, conversation, bot));
     }
-    Hold { others, ..hold }
-}
-
-/// The level of what `bot`'s conversation that asked request `entry` in `talk` reads with its answer, beside what its own
-/// other side says there: what others had said to the session that asked, which the answer may repeat, and the words of
-/// whoever answers, unless it is that other side too. A bot here answers with what it was asked from elsewhere there
-/// ([`asked_there_too`]); an answer from another computer says that itself ([`others_in_answer`]).
-pub(super) fn others_with_answer(hub: &Hub, entry: &str, talk: &BotConfig, bot: &str) -> Access {
-    let Some(request) = record(hub, entry) else { return Access::Ask };
-    let Some(asked_from) = request.origin.as_deref().and_then(|id| get(&hub.store, id)) else { return Access::Allow };
-    let answer = match peer_of(talk) {
-        None => asked_there_too(hub, talk, &request),
-        Some(answers) if peer_of(&asked_from) == Some(answers) => Access::Allow,
-        Some(_) => rule(hub, talk, bot).ceiling(),
-    };
-    crate::access::stricter(request.others.unwrap_or(Access::Allow), answer)
-}
-
-/// What holds the answer to request `entry` where that was asked, its words held to `held` where they were said; a
-/// restart's reply keeps it. What else a bot here was asked there is over with the exchange, so it is counted now, as
-/// [`others_with_answer`] does. All that holds an agent elsewhere counts as others' words, but in a conversation with it.
-pub(super) fn held_as_read(hub: &Hub, entry: &str, held: Hold) -> Hold {
-    let Some((request, talk)) = request_in(hub, entry) else { return held.joined(Hold::message(Access::Ask)) };
-    let Some(asked_from) = request.origin.as_deref().and_then(|id| get(&hub.store, id)) else { return held };
-    let others = match peer_of(&talk) {
-        None => asked_there_too(hub, &talk, &request),
-        Some(answers) if peer_of(&asked_from) == Some(answers) => return held,
-        Some(_) => held.access(),
-    };
-    held.joined(Hold::message(others))
-}
-
-/// Request `entry` and the conversation it is in.
-fn request_in(hub: &Hub, entry: &str) -> Option<(Record, BotConfig)> {
-    record(hub, entry).zip(hub.store.entry(entry).and_then(|e| get(&hub.store, &e.bot_id)))
-}
-
-/// The other side of `conversation` when it isn't a bot here, by its id.
-fn peer_of(conversation: &BotConfig) -> Option<&str> {
-    conversation.conversation.as_ref()?.peer.as_ref().map(|peer| peer.id.as_str())
-}
-
-/// The level the answer to request `entry` of another computer's carries, given by a turn held to `held`: what others than
-/// the side that asked said to the session that gives it, and what it was asked from elsewhere there.
-pub(super) fn others_in_answer(hub: &Hub, entry: &str, held: Hold) -> Access {
-    let too = request_in(hub, entry).map_or(Access::Ask, |(request, talk)| asked_there_too(hub, &talk, &request));
-    crate::access::stricter(held.others, too)
-}
-
-/// The level of what the answer to `request` in `talk` may repeat of what else was asked there: the session that answers
-/// may have read all of it since the last exchange ended, what came while it worked on this one too. What another
-/// conversation asked counts at [`Conversation::floor`], which holds what any conversation passes on by asking there, and
-/// every question at what others had said to the session that asked it ([`Record::others`]). A question back, from `talk`
-/// itself, is about what one other conversation asked, which whoever asks back has read already.
-fn asked_there_too(hub: &Hub, talk: &BotConfig, request: &Record) -> Access {
-    let Some(asked) = asked_since(hub, &talk.id) else { return Access::Ask };
-    let (here, asker) = (Some(talk.id.as_str()), request.origin.as_deref());
-    let elsewhere: HashSet<Option<&str>> =
-        asked.iter().map(asked_from).filter(|from| *from != here && *from != asker).collect();
-    let floor = talk.conversation.as_ref().and_then(|c| c.floor).map_or(Access::Allow, Level::ceiling);
-    let floor = if elsewhere.len() > usize::from(asker == here) { floor } else { Access::Allow };
-    let others = others_told(talk, asked.iter().filter(|e| e.data["request"]["id"] != request.id));
-    crate::access::stricter(floor, others)
-}
-
-/// The requests made in conversation `talk` since its last exchange ended; none when that can't be read.
-fn asked_since(hub: &Hub, talk: &str) -> Option<Vec<Entry>> {
-    let covered = super::conclusion::covered(&hub.store, talk).ok()?;
-    let mut said = hub.store.messages_after(&Lane::main(talk), covered, i64::MAX).ok()?;
-    said.retain(|e| e.data.get("request").is_some());
-    Some(said)
-}
-
-/// The level of what others had said to whoever made these requests in `talk` ([`Record::others`]). With an agent
-/// elsewhere only its own count: it has heard what a bot here asked it on the way to another answer, and that ends no
-/// exchange here.
-fn others_told<'a>(talk: &BotConfig, asked: impl Iterator<Item = &'a Entry>) -> Access {
-    let peer = peer_of(talk);
-    asked
-        .map(|e| &e.data["request"])
-        .filter(|request| peer.is_none_or(|peer| request["from"] == peer))
-        .filter_map(|request| request.get("others").map(level_of_others))
-        .fold(Access::Allow, crate::access::stricter)
-}
-
-/// The level a record or a letter names for what others had said to whoever asked ([`Record::others`]): Ask where it
-/// doesn't read.
-pub(super) fn level_of_others(named: &Value) -> Access {
-    serde_json::from_value(named.clone()).unwrap_or(Access::Ask)
-}
-
-/// Where the request on message `e` was asked from: a conversation, or a thread; none: its asker's own chat.
-fn asked_from(e: &Entry) -> Option<&str> {
-    e.data["request"]["origin"].as_str().or_else(|| e.data[FROM]["taskId"].as_str())
+    let floor = conversation.conversation.as_ref().and_then(|c| c.floor).unwrap_or(Level::Allow);
+    let message = crate::access::stricter(floor.ceiling(), threads_act_as(hub, conversation, bot));
+    let row =
+        if own_work(hub, conversation) { Access::Allow } else { crate::access::local_level(&hub.store).ceiling() };
+    super::Hold::message(message).with_row(row)
 }
 
 /// What this computer's rules let the outside party `from` do with `thread` now: what they give it on the
@@ -590,8 +478,7 @@ pub(super) struct Record {
     pub status: RequestStatus,
     /// The chain's handoffs so far.
     pub hops: u8,
-    /// The conversation the asker asked from, where the answer goes; none: its own chat. Of a request from another
-    /// computer, what that one calls it (`remote::asked_in`), which only tells its questions apart.
+    /// The conversation the asker asked from, where the answer goes; none: its own chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
     /// The link rows' entry ids.
@@ -603,24 +490,9 @@ pub(super) struct Record {
     /// Why it failed or was cancelled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
-    /// While `relaying`: what holds the answer, which a restart's reply keeps ([`held_as_read`]).
+    /// While `relaying`: the answering turn's level, which a restart's reply keeps (`End::Replied::held`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<Access>,
-    /// While `relaying`: the level of others' words in it (`Hold::others`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub held_others: Option<Access>,
-    /// The level of what others than its conversation's other side had said to the session that asked (`Hold::others`), or
-    /// to whoever asked that one ([`open`]); none when nobody had, or at Allow.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub others: Option<Access>,
-}
-
-impl Record {
-    /// What held its answer, as kept for a restart's reply.
-    pub(super) fn kept(&self) -> Hold {
-        let held = self.held.unwrap_or(Access::Allow);
-        Hold { others: self.held_others.unwrap_or(held), ..Hold::message(held) }
-    }
 }
 
 /// What a capsule says before the other side's name, where it isn't just a message.
@@ -714,9 +586,6 @@ pub(super) struct New<'a> {
     pub text: &'a str,
     pub hops: u8,
     pub origin: Option<&'a str>,
-    /// What others had said to the session that asked, as the other computer it runs on says ([`Record::others`]); one
-    /// that runs here is asked itself.
-    pub others: Option<Access>,
     /// The thread that asked, where the answer goes (`data.fromThread`); none: the asker's chat.
     pub asker: Option<&'a Asker>,
 }
@@ -724,12 +593,6 @@ pub(super) struct New<'a> {
 /// Writes `request` into `conversation` and a row linking to it into the chat of each side that is a bot here.
 /// Answers the message's entry id.
 pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<String> {
-    // What it asks may repeat what others told the session that asks, or whoever asked that one something.
-    let told = |from: &str| {
-        let asked = get(&hub.store, from).zip(asked_since(hub, from));
-        let asked = asked.map_or(Access::Ask, |(talk, asked)| others_told(&talk, asked.iter()));
-        crate::access::stricter(hub.ceilings.held(&chats::id(from, request.from.id())).others, asked)
-    };
     let record = Record {
         id: request.id.to_owned(),
         from: request.from.id().to_owned(),
@@ -741,11 +604,6 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
         relaying: false,
         detail: None,
         held: None,
-        held_others: None,
-        others: request
-            .others
-            .or_else(|| request.origin.filter(|_| request.from.is_bot()).map(told))
-            .filter(|level| level.is_ceiling()),
     };
     let mut data = json!({"text": request.text, "final": true, "author": request.from.id(), "request": record});
     if let Some(asker) = request.asker {
@@ -870,9 +728,9 @@ pub(super) enum End<'a> {
     Replied {
         text: &'a str,
         shown: bool,
-        /// What the answering turn was held to (`Ceilings::answers_at`): a reply it read under Ask passes on under Ask,
+        /// The answering turn's own level (`Ceilings::answers_at`): a reply it read under Ask passes on under Ask,
         /// however far the conversation itself lets it go.
-        held: Hold,
+        held: Access,
     },
     /// The recipient finished with nothing to add (`(pass)` / empty turn): ended normally, no reply written.
     Passed,
@@ -900,14 +758,14 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
         tracing::warn!(entry, error = format!("{error:#}"), "couldn't keep a reply for its sender's turn");
     }
     let held = match end {
-        End::Replied { held, .. } if relaying => Some(held_as_read(hub, entry, *held)),
+        End::Replied { held, .. } if relaying => Some(*held),
         _ => None,
     };
     let Some(record) = change(hub, entry, |r| {
         r.status = status;
         r.relaying = relaying;
         r.detail.clone_from(&detail);
-        (r.held, r.held_others) = held.map(|held| (held.access(), held.others)).unzip();
+        r.held = held;
     }) else {
         return;
     };
@@ -918,9 +776,9 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
         End::Replied { text, shown: false, held } => {
             let mut data = json!({"text": text, "final": true, "author": record.to});
             work::thread_reply::sign(hub, &record.to, &mut data);
-            // Whoever reads it there later is held as others' words held the turn it came from (`group::raised`).
-            if held.others.is_ceiling() {
-                work::level::stamp(&mut data, held.others);
+            // Whoever reads it there later is held as the turn it came from was (`group::raised`).
+            if held.is_ceiling() {
+                work::level::stamp(&mut data, *held);
             }
             hub.add_entry(&lane, EntryKind::Agent, turn, &data);
         }
@@ -942,7 +800,6 @@ pub(super) fn taken(hub: &Hub, entry: &str) -> Option<(String, Value)> {
     let request = e.data.get_mut("request")?.as_object_mut()?;
     request.remove("relaying")?;
     request.remove("held");
-    request.remove("heldOthers");
     Some((entry.to_owned(), e.data))
 }
 
@@ -1052,11 +909,9 @@ pub fn work_over(
         return;
     }
     // A turn of its there ends them itself.
-    let side = chats::id(conversation, bot);
-    if hub.runtime(&side).turn_runs() {
+    if hub.runtime(&chats::id(conversation, bot)).turn_runs() {
         return;
     }
-    let held = with_others(&hub.store, &side, Hold::message(held));
     for open in hub.team.open_for(bot).into_iter().filter(|r| r.started && r.conversation == conversation) {
         let Some(request) = hub.team.take(&open.id) else { continue };
         match outcome {
@@ -1177,16 +1032,8 @@ mod tests {
             hub.store.save_bot(cfg).expect("saved");
         }
         let ab = between(&hub, &a, Side::Bot(&b), Access::Allow).expect("made");
-        let new = New {
-            id: "r1",
-            from: Side::Bot(&a),
-            to: Side::Bot(&b),
-            text: "look",
-            hops: 1,
-            origin: None,
-            others: None,
-            asker: None,
-        };
+        let new =
+            New { id: "r1", from: Side::Bot(&a), to: Side::Bot(&b), text: "look", hops: 1, origin: None, asker: None };
         let entry = open(&hub, &ab.id, &new).expect("asked");
         assert!(asker(&hub, &entry).is_none());
         // The shape a host before 2.64.3 saved: the run's task id in `request.run`, no `fromThread`.
@@ -1232,16 +1079,8 @@ mod tests {
         let away = Side::Peer { id: "rev@desk", name: "Rev on desk", rule: &rule };
         let answered = |to: Side<'_>, end: &End<'_>| {
             let talk = between(&hub, &thread, to, Access::Allow).expect("made");
-            let asked = New {
-                id: "r",
-                from: Side::Bot(&thread),
-                to,
-                text: "which one?",
-                hops: 0,
-                origin: None,
-                others: None,
-                asker: None,
-            };
+            let asked =
+                New { id: "r", from: Side::Bot(&thread), to, text: "which one?", hops: 0, origin: None, asker: None };
             let message = open(&hub, &talk.id, &asked).expect("asked");
             finish(&hub, &message, end, false);
             let mut data = json!({"text": "this one"});
@@ -1253,7 +1092,7 @@ mod tests {
             );
             data["conversation"].clone()
         };
-        let replied = End::Replied { text: "this one", shown: false, held: Hold::FREE };
+        let replied = End::Replied { text: "this one", shown: false, held: Access::Allow };
         let bots = answered(Side::Bot(&bo), &replied);
         assert_eq!((&bots["name"], &bots["status"], bots.get("app")), (&json!("Bo"), &json!("completed"), None));
         let siblings = answered(Side::Bot(&sibling), &End::Cancelled("Recipient stopped."));
@@ -1299,277 +1138,6 @@ mod tests {
         assert_eq!(between(&hub, &b, Side::Bot(&a), Access::Ask).expect("found").id, floored.id);
         assert_eq!(level(&hub, &floored, "b"), Access::Ask, "the rule is Allow, the floor is Ask");
         assert_eq!(level(&hub, &here, "b"), Access::Allow, "the two bots' own talk keeps no floor");
-    }
-
-    /// What was asked in a conversation from elsewhere goes with an answer given there, at the level all ask there at, until
-    /// the exchange ends. One that asks back has read the words of the one conversation that is about, not a second's.
-    #[tokio::test]
-    async fn an_answer_carries_what_was_asked_there_from_elsewhere() {
-        let hub = hub();
-        let a = bot("a", "Ada", "/tmp");
-        hub.store.save_bot(&a).expect("saved");
-        let rule =
-            PeerRule::Computer { network: "n".into(), computer: "laptop".into(), agent: "rev".into(), cloud: None };
-        let rev = Side::Peer { id: "rev@laptop", name: "Rev on laptop", rule: &rule };
-        let talk = between(&hub, &a, rev, Access::Auto).expect("made");
-        let asked = |talk: &BotConfig, from: &str| {
-            let new = New {
-                id: from,
-                from: rev,
-                to: Side::Bot(&a),
-                text: "what of this?",
-                hops: 0,
-                origin: Some(from),
-                others: None,
-                asker: None,
-            };
-            open(&hub, &talk.id, &new).expect("asked")
-        };
-        // Held at Ask by the rule for the one that asks, which its answer never carries.
-        let carries = |entry: &str| others_in_answer(&hub, entry, Hold::of_side(Access::Ask));
-        let (one, back) = (asked(&talk, "one"), asked(&talk, &talk.id));
-        assert_eq!((carries(&one), carries(&back)), (Access::Allow, Access::Allow), "one conversation asked");
-        let two = asked(&talk, "two");
-        for entry in [&one, &two, &back] {
-            assert_eq!(carries(entry), Access::Auto);
-        }
-        assert_eq!(others_in_answer(&hub, &one, Hold::message(Access::Ask)), Access::Ask, "what others said, too");
-
-        let through = hub.store.last_seq(&talk.id).to_string();
-        hub.store.kv_set(&format!("conversation.boundary.{}", talk.id), &through).expect("the exchange ended");
-        assert_eq!(carries(&asked(&talk, "one")), Access::Allow, "over with the exchange");
-
-        let free = between(&hub, &a, rev, Access::Allow).expect("made");
-        let entries = ["one", "two"].map(|from| asked(&free, from));
-        assert_eq!(entries.map(|entry| carries(&entry)), [Access::Allow; 2], "nothing held what either asked");
-    }
-
-    /// What others had said to one session that asked may be in the answer another gets there, whatever level the asking
-    /// turn was at. The one it was said to counts it with its own question ([`others_with_answer`]).
-    #[tokio::test]
-    async fn an_answer_carries_what_others_had_said_to_whoever_else_asked_there() {
-        let hub = hub();
-        let bots = [bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"), bot("c", "Cy", "/tmp")];
-        for cfg in &bots {
-            hub.store.save_bot(cfg).expect("saved");
-        }
-        let [a, b, c] = &bots;
-        let rule =
-            PeerRule::Computer { network: "n".into(), computer: "laptop".into(), agent: "rev".into(), cloud: None };
-        let from = ["rev@laptop", "lead@laptop"]
-            .map(|id| between(&hub, a, Side::Peer { id, name: id, rule: &rule }, Access::Allow).expect("made").id);
-        let talk = between(&hub, a, Side::Bot(b), Access::Allow).expect("made");
-        let asks = |talk: &BotConfig, [by, to]: [&BotConfig; 2], from: &str| {
-            let new = New {
-                id: from,
-                from: Side::Bot(by),
-                to: Side::Bot(to),
-                text: "what of this?",
-                hops: 0,
-                origin: Some(from),
-                others: None,
-                asker: None,
-            };
-            open(&hub, &talk.id, &new).expect("asked")
-        };
-        let ask = |from: &str| asks(&talk, [a, b], from);
-        let further = between(&hub, b, Side::Bot(c), Access::Allow).expect("made");
-        let asks_on = || record(&hub, &asks(&further, [b, c], &talk.id)).expect("kept").others;
-        let heard = |entry: &str| others_with_answer(&hub, entry, &talk, "a");
-        let first = ask(&from[1]);
-        assert_eq!((heard(&first), asks_on()), (Access::Allow, None), "nobody else had said anything");
-        hub.ceilings.hold(&chats::id(&from[0], "a"), Hold { others: Access::Ask, ..Hold::FREE });
-        let told = ask(&from[0]);
-        assert_eq!([heard(&told), heard(&first)], [Access::Ask; 2]);
-        assert_eq!(asks_on(), Some(Access::Ask), "what it asks a third on the way may repeat it too");
-        // As the answering computer says it, where the asker's own question isn't counted.
-        assert_eq!(
-            [&told, &first].map(|entry| others_in_answer(&hub, entry, Hold::FREE)),
-            [Access::Allow, Access::Ask]
-        );
-
-        hub.edit_entry(&told, |e| {
-            e.data["request"]["others"] = "sometimes".into();
-            Ok(true)
-        })
-        .expect("saved");
-        assert_eq!(heard(&first), Access::Ask, "what doesn't read is held");
-
-        let through = hub.store.last_seq(&talk.id).to_string();
-        hub.store.kv_set(&format!("conversation.boundary.{}", talk.id), &through).expect("the exchange ended");
-        assert_eq!(asks_on(), None, "over with the exchange");
-    }
-
-    /// An agent elsewhere has heard what a bot here asked it on the way to other answers: no answer to it, and nothing asked
-    /// on the way to one, counts what others had said to whoever asked that. What it asked itself counts.
-    #[tokio::test]
-    async fn an_answer_to_an_agent_elsewhere_counts_nothing_of_what_it_was_asked_itself() {
-        let hub = hub();
-        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
-        for cfg in [&a, &b] {
-            hub.store.save_bot(cfg).expect("saved");
-        }
-        let rule =
-            PeerRule::Computer { network: "n".into(), computer: "laptop".into(), agent: "rev".into(), cloud: None };
-        let rev = Side::Peer { id: "rev@laptop", name: "Rev on laptop", rule: &rule };
-        let talk = between(&hub, &a, rev, Access::Allow).expect("made");
-        let further = between(&hub, &a, Side::Bot(&b), Access::Allow).expect("made");
-        let asks = |talk: &BotConfig, [from, to]: [Side<'_>; 2], origin: &str, others: Option<Access>| {
-            let new = New {
-                id: &format!("{} from {origin}", from.id()),
-                from,
-                to,
-                text: "what of this?",
-                hops: 0,
-                origin: Some(origin),
-                others,
-                asker: None,
-            };
-            open(&hub, &talk.id, &new).expect("asked")
-        };
-        let carries = |entry: &str| others_in_answer(&hub, entry, Hold::of_side(Access::Auto));
-        let asks_on =
-            || record(&hub, &asks(&further, [Side::Bot(&a), Side::Bot(&b)], &talk.id, None)).expect("kept").others;
-        asks(&talk, [Side::Bot(&a), rev], "editor", Some(Access::Ask));
-        let theirs = [talk.id.as_str(), "home"].map(|from| asks(&talk, [rev, Side::Bot(&a)], from, None));
-        assert_eq!(
-            theirs.each_ref().map(|entry| carries(entry)),
-            [Access::Allow; 2],
-            "asked back, and of its own accord"
-        );
-        assert_eq!(asks_on(), None);
-
-        asks(&talk, [rev, Side::Bot(&a)], "lead", Some(Access::Ask));
-        assert_eq!(theirs.each_ref().map(|entry| carries(entry)), [Access::Ask; 2]);
-        assert_eq!(asks_on(), Some(Access::Ask));
-    }
-
-    /// A restart's reply is held as the answer was: what else its bot was asked there holds the turn that reads it, also
-    /// once that exchange is over.
-    #[tokio::test]
-    async fn an_answer_kept_for_a_restart_keeps_what_else_was_asked_there() {
-        let hub = hub();
-        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
-        for cfg in [&a, &b] {
-            hub.store.save_bot(cfg).expect("saved");
-        }
-        let rule =
-            PeerRule::Computer { network: "n".into(), computer: "laptop".into(), agent: "rev".into(), cloud: None };
-        let from = ["rev@laptop", "lead@laptop"]
-            .map(|id| between(&hub, &a, Side::Peer { id, name: id, rule: &rule }, Access::Allow).expect("made").id);
-        let talk = between(&hub, &a, Side::Bot(&b), Access::Allow).expect("made");
-        let asks = |origin: Option<&str>, others: Option<Access>| {
-            let new = New {
-                id: origin.unwrap_or("chat"),
-                from: Side::Bot(&a),
-                to: Side::Bot(&b),
-                text: "look",
-                hops: 0,
-                origin,
-                others,
-                asker: None,
-            };
-            open(&hub, &talk.id, &new).expect("asked")
-        };
-        let (entry, chats) = (asks(Some(&from[0]), None), asks(None, None));
-        asks(Some(&from[1]), Some(Access::Ask));
-        let read = |entry: &str, held: Hold| super::super::answered_at(&hub, entry, "a").joined(held);
-        for entry in [&entry, &chats] {
-            let now = read(entry, Hold::FREE);
-            finish(&hub, entry, &End::Replied { text: "done", shown: true, held: Hold::FREE }, true);
-            let through = hub.store.last_seq(&talk.id).to_string();
-            let boundary = format!("conversation.boundary.{}", talk.id);
-            hub.store.kv_set(&boundary, &through).expect("the exchange ended");
-            assert_eq!(read(entry, record(&hub, entry).expect("kept").kept()), now);
-            hub.store.kv_set(&boundary, "0").expect("set back");
-        }
-        assert_eq!(record(&hub, &entry).expect("kept").kept(), Hold::message(Access::Ask));
-    }
-
-    /// What an agent elsewhere may repeat of what it was told from here is nothing new to it: its line there carries none of
-    /// it, nor what is read there with it. In any other conversation it counts as others' words, after a restart too.
-    #[tokio::test]
-    async fn what_an_agent_elsewhere_heard_from_here_holds_its_answer_as_others_words_only_in_another_conversation() {
-        let hub = hub();
-        let a = bot("a", "Ada", "/tmp");
-        hub.store.save_bot(&a).expect("saved");
-        let rule = |agent: &str| PeerRule::Computer {
-            network: "n".into(),
-            computer: "laptop".into(),
-            agent: agent.into(),
-            cloud: None,
-        };
-        let (rev, lead) = (rule("rev"), rule("lead"));
-        let with = |id: &str, rule: &PeerRule| {
-            between(&hub, &a, Side::Peer { id, name: id, rule }, Access::Allow).expect("made").id
-        };
-        let (talk, elsewhere) = (with("rev@laptop", &rev), with("lead@laptop", &lead));
-        let heard = Hold::of_side(Access::Ask);
-        for (origin, read) in [(None, heard), (Some(&talk), heard), (Some(&elsewhere), Hold::message(Access::Ask))] {
-            let new = New {
-                id: origin.map_or("chat", String::as_str),
-                from: Side::Bot(&a),
-                to: Side::Peer { id: "rev@laptop", name: "Rev", rule: &rev },
-                text: "look",
-                hops: 0,
-                origin: origin.map(String::as_str),
-                others: None,
-                asker: None,
-            };
-            let entry = open(&hub, &talk, &new).expect("asked");
-            assert_eq!(held_as_read(&hub, &entry, heard), read, "{origin:?}");
-            finish(&hub, &entry, &End::Replied { text: "done", shown: false, held: heard }, true);
-            assert_eq!(record(&hub, &entry).expect("kept").kept(), read, "{origin:?}");
-        }
-        let lines = hub.store.messages_after(&Lane::main(&talk), 0, 10).expect("read");
-        let answers: Vec<&Entry> = lines.iter().filter(|e| e.data["text"] == "done").collect();
-        assert_eq!(answers.len(), 3);
-        assert!(answers.iter().all(|e| e.data.get("level").is_none()), "{answers:?}");
-    }
-
-    /// An answer kept for after a restart keeps what others said to the session that gave it apart from what held its turn:
-    /// neither is the other's.
-    #[tokio::test]
-    async fn an_answer_kept_for_a_restart_keeps_what_others_said() {
-        let hub = hub();
-        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
-        for cfg in [&a, &b] {
-            hub.store.save_bot(cfg).expect("saved");
-        }
-        let talk = between(&hub, &a, Side::Bot(&b), Access::Allow).expect("made");
-        let new = New {
-            id: "r",
-            from: Side::Bot(&a),
-            to: Side::Bot(&b),
-            text: "look",
-            hops: 0,
-            origin: None,
-            others: None,
-            asker: None,
-        };
-        let entry = open(&hub, &talk.id, &new).expect("asked");
-        let held = Hold { others: Access::Ask, ..Hold::of_side(Access::Auto) };
-        finish(&hub, &entry, &End::Replied { text: "done", shown: true, held }, true);
-        let kept = record(&hub, &entry).expect("kept").kept();
-        assert_eq!((kept.access(), kept.others), (Access::Auto, Access::Ask));
-        finish(&hub, &entry, &End::Replied { text: "done", shown: true, held: Hold::of_side(Access::Auto) }, true);
-        assert_eq!(record(&hub, &entry).expect("kept").kept(), Hold::of_side(Access::Auto));
-    }
-
-    /// What others said to a side session goes with what it says there later too, and holds its later turns no further.
-    #[test]
-    fn a_side_sessions_later_answers_carry_what_others_said_to_it() {
-        let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
-        let turn = |side: &str, hold| with_others(&store, side, hold);
-        assert_eq!(turn("s", Hold::FREE), Hold::FREE);
-        assert_eq!(turn("s", Hold::message(Access::Auto)), Hold::message(Access::Auto));
-        let later = turn("s", Hold::FREE);
-        assert_eq!((later.others, later.access()), (Access::Auto, Access::Allow));
-        turn("s", Hold::message(Access::Ask));
-        assert_eq!(turn("s", Hold::message(Access::Auto)).others, Access::Ask, "the strictest");
-        assert_eq!(turn("t", Hold::FREE), Hold::FREE, "another session heard none of it");
-        store.kv_set(&others_key("t"), "sometimes").expect("saved");
-        assert_eq!(turn("t", Hold::FREE).others, Access::Ask, "what doesn't read is held");
     }
 
     #[tokio::test]
@@ -1618,7 +1186,6 @@ mod tests {
                 text: "FYI no reply needed",
                 hops: 0,
                 origin: None,
-                others: None,
                 asker: None,
             },
         )
@@ -1654,7 +1221,6 @@ mod tests {
                 text: "just letting you know",
                 hops: 0,
                 origin: None,
-                others: None,
                 asker: None,
             },
         )
@@ -1679,7 +1245,7 @@ mod tests {
                 kind: TurnKind::Request,
                 lead: None,
                 hops: 0,
-                hold: Hold::FREE,
+                hold: super::super::Hold::FREE,
                 fallback: None,
                 title: None,
                 failed: false,

@@ -323,4 +323,6 @@ test("the fallback editor's + suggests the head's other signed-in logins first, 
   const onWork = { ...head, loginProfile: 'w' }
   assert.deepEqual(addChoices([claude, codex], onWork, [onWork], () => null).map((c) => c.step.loginProfile), [null, 'w', null])
   assert.deepEqual(addChoices([{ ...claude, signedIn: false }, codex], onWork, [onWork], () => null).map((c) => c.step.backend), ['claude', 'codex'], 'its own login, on another model')
+  // An agent turned off isn't a new fallback choice, including another model or login of the chain's own agent.
+  assert.deepEqual(addChoices([{ ...claude, enabled: false }, codex], head, [head], () => null).map((c) => c.step.backend), ['codex'])
 })

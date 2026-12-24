@@ -479,6 +479,7 @@ mod tests {
                 loading: false,
                 cursor: 0,
                 error: None,
+                show_disabled: false,
             })));
             app.on_key(KeyEvent::from(KeyCode::Enter));
             let sent = next_request(&mut requests).await;

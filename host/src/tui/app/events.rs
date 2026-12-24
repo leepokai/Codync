@@ -111,6 +111,7 @@ impl App {
                 self.network = v["network"].clone();
                 self.setups_changed(&v["agentSetups"], false);
                 self.workflows = v["workflows"].as_bool().unwrap_or(false);
+                self.agent_management = v["agentManagement"] == true;
                 if !v["usage"].is_null() {
                     self.usage = v["usage"].clone();
                 }
@@ -118,6 +119,8 @@ impl App {
             // Not a rev event. An open workflow page loads again; every other screen ignores it.
             Some("workflow") => self.on_workflow_event(v),
             Some("usage") => self.usage = v["usage"].clone(),
+            // An agent was enabled, disabled or uninstalled on another client: the pickers here follow at once.
+            Some("backends") => self.backends = v["backends"].as_array().cloned().unwrap_or_default(),
             // Live only, as a desktop app gets it: what the host would push.
             Some("alert") => self.on_alert(&v["alert"]),
             // Not a rev event: a model list the computer read again.
@@ -392,6 +395,7 @@ impl App {
                 self.notification_levels = v["notificationLevels"] == true;
                 self.thread_options = v["threadOptions"] == true;
                 self.keeps_work = v["keepsWork"] == true;
+                self.agent_management = v["agentManagement"] == true;
                 self.screen = v["screen"].clone();
                 // A thread's entries aren't in a connection's catch-up: the open transcripts ask for what they
                 // missed, now that the host's version says which name `threadEntries` goes by.

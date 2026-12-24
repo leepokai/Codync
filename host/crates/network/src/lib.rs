@@ -34,9 +34,9 @@ pub mod sessions;
 mod types;
 mod wire;
 
-pub use node::{AWAY_WITHIN, Call, CallError, Calling, Frame, INVITE_FOR, IncomingCall, LETTER_WAITS, Node, Went};
+pub use node::{AWAY_WITHIN, Call, CallError, Calling, Frame, INVITE_FOR, IncomingCall, Node};
 pub use reach::{Reach, post_to_own_claude_session};
 pub use roster::Role;
 pub use rules::{Access, Rule};
-pub use types::{Address, Connector, Letter, Message, Peer, Refused, Sent};
+pub use types::{Address, Connector, Letter, Message, Peer, Sent};
 pub use wire::{Agent, AgentKind, Caller, InviteInfo, MAX_ADDRESS, MAX_ARGS, MAX_BODY, MAX_CHUNK, read_invite};

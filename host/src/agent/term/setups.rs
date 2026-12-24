@@ -8,6 +8,7 @@ use crate::LockExt;
 use crate::hub::Hub;
 use serde::Serialize;
 use serde_json::json;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
@@ -82,6 +83,8 @@ pub struct Finished {
     /// The login profile a sign-in was for (none: the computer's own login).
     profile: Option<String>,
     step: Step,
+    /// An install's: the CLI the computer ran before it began.
+    pub(super) cli_before: Option<PathBuf>,
     mode: LoginMode,
     pub(super) outcome: Outcome,
 }
@@ -130,7 +133,14 @@ impl Terms {
             Outcome::Failed
         };
         let (backend, step, mode) = (term.key.agent.clone(), term.key.step, term.key.mode);
-        let _ = self.finished.send(Finished { backend, profile: term.key.profile.clone(), step, mode, outcome });
+        let _ = self.finished.send(Finished {
+            backend,
+            profile: term.key.profile.clone(),
+            step,
+            cli_before: term.cli_before.clone(),
+            mode,
+            outcome,
+        });
         if term.is_setup() {
             self.emit_setups();
         }
@@ -152,6 +162,10 @@ pub fn start(hub: &Arc<Hub>) {
                         && let Err(e) = crate::agent::refresh_search_path(&hub).await
                     {
                         tracing::warn!(error = format!("{e:#}"), "couldn't read the PATH again after an install");
+                    }
+                    // What the install left behind is now Codync's to uninstall for that agent.
+                    if f.outcome == Outcome::Done && f.step == Step::Install && !f.backend.is_empty() {
+                        crate::agent::agents::record_install(&hub.store, &f.backend, f.cli_before.as_deref());
                     }
                     if f.step == Step::Login && f.outcome == Outcome::Done {
                         crate::agent::fallback::given_keys(&hub, &f.backend, f.profile.as_deref());

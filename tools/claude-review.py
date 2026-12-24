@@ -160,28 +160,30 @@ def settled(action, due, job, reviewed):
     return None
 
 
-def set_status(repo, head, status, run_url, api=gh, wait=time.sleep):
-    """Sets FINAL on HEAD, trying again on a failed call: one left pending on a final run would hold the merge for good."""
+def again(call):
+    """`call`, tried three times in all: a status left pending on a final run, or a label left on a deferred head (the
+    gate waits for a run no event will start), holds the merge until someone looks."""
     for pause in (5, 20, None):
         try:
-            return api(f"repos/{repo}/statuses/{head}", body={"state": status[0], "context": FINAL,
-                                                              "description": status[1], "target_url": run_url})
+            return call()
         except subprocess.CalledProcessError:
             if pause is None:
                 raise
-            wait(pause)
+            time.sleep(pause)
+
+
+def unlabel(repo, number, api=gh):
+    """Takes FINAL_LABEL off; one that is off already (HTTP 404) is fine."""
+    try:
+        api(f"repos/{repo}/issues/{number}/labels/{FINAL_LABEL}", "-X", "DELETE")
+    except subprocess.CalledProcessError as error:
+        if "HTTP 404" not in (error.stderr or ""):
+            raise
 
 
 def main(env, api=gh):
     repo, number, head, action = env["REPO"], env["NUMBER"], env["HEAD"], env["ACTION"]
     due, job, final = env.get("DUE", ""), env["JOB"], action == "labeled"
-    # A new head starts back in the inner loop. The slow workflows take the label off too, but not on a pull request that
-    # touches none of their paths; it may be off already.
-    if not final and env.get("LABELED") == "true":
-        try:
-            api(f"repos/{repo}/issues/{number}/labels/{FINAL_LABEL}", "-X", "DELETE")
-        except subprocess.CalledProcessError:
-            pass
     reviewed = False
     try:
         if due == "now" and job == "success" and not env.get("UNUSABLE"):
@@ -194,10 +196,15 @@ def main(env, api=gh):
         elif due == "now" or (job != "success" and action != "synchronize"):
             why = f"no usable Claude token ({env['UNUSABLE']})" if env.get("UNUSABLE") else f"[its run]({env['RUN_URL']}) failed"
             unreviewed(repo, number, head, why, final, api)
+        # A new head starts back in the inner loop. The slow workflows take the label off too, but not on a pull request
+        # that touches none of their paths.
+        if not final and env.get("LABELED") == "true":
+            again(lambda: unlabel(repo, number, api))
     finally:
         # Also when posting failed: that job is red, which holds the merge by itself and can be run again.
         if status := settled(action, due, job, reviewed):
-            set_status(repo, head, status, env["RUN_URL"], api)
+            again(lambda: api(f"repos/{repo}/statuses/{head}", body={
+                "state": status[0], "context": FINAL, "description": status[1], "target_url": env["RUN_URL"]}))
 
 
 if __name__ == "__main__":

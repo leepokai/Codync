@@ -634,6 +634,9 @@ pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent:
     {
         p["registry_build"] = build.as_str().into();
     }
+    if agent == "antigravity" && codync_agent::backends::antigravity::take_moved() {
+        p["cli_moved"] = true.into();
+    }
     capture(hub, Event::AgentServerStarted, p.as_object().cloned().unwrap_or_default());
 }
 

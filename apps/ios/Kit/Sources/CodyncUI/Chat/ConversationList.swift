@@ -143,7 +143,7 @@ private struct ConversationCollection: UIViewRepresentable {
             dataSource = UICollectionViewDiffableDataSource(collectionView: view) { view, indexPath, id in
                 view.dequeueConfiguredReusableCell(using: cell, for: indexPath, item: id)
             }
-            view.toggledRowResized = { [weak self] in self?.setFollowing($0) }
+            view.followingChanged = { [weak self] in self?.setFollowing($0) }
             self.view = view
             return view
         }

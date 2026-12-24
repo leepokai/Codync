@@ -574,6 +574,14 @@ fn tell_waiting(host: &Host, bot: &str, next: &str) {
     std::fs::write(host.workspace(bot).join(next), "").expect("tell the agent");
 }
 
+/// Waits until `chat` (a bot's own or a thread's) has an entry with just this text.
+async fn says(host: &Host, chat: &str, text: &str) {
+    common::eventually(text, Duration::from_secs(30), async || {
+        common::steer::entries(host, chat).await.iter().any(|e| e["data"]["text"] == text)
+    })
+    .await;
+}
+
 /// The conversation of `chat` (a bot's own or a thread's) that waits for its work was left alone for an hour, with 150k
 /// tokens in use and many turns since it was last compacted.
 async fn waits_for_an_hour(host: &Host, chat: &str) {
@@ -618,18 +626,12 @@ async fn a_chat_that_waits_for_its_work_is_compacted_beside_it_once_a_wait() {
     tell_waiting(&host, &bot, "compacted");
     let line = notice(&host, &bot, "compaction").await;
     assert_eq!(line["data"]["compaction"]["byHost"], true);
-    let says = async |text: &str| {
-        common::eventually(text, Duration::from_secs(30), async || {
-            common::steer::entries(&host, &bot).await.iter().any(|e| e["data"]["text"] == text)
-        })
-        .await;
-    };
-    says("Heard.").await;
+    says(&host, &bot, "Heard.").await;
 
     tell_waiting(&host, &bot, "end-tests");
-    says("Ended after 1 compactions: tests.").await;
+    says(&host, &bot, "Ended after 1 compactions: tests.").await;
     tell_waiting(&host, &bot, "end-review");
-    says("Ended after 1 compactions: review.").await;
+    says(&host, &bot, "Ended after 1 compactions: review.").await;
     never_stopped(&host, &bot);
 }
 
@@ -670,6 +672,157 @@ async fn a_thread_that_waits_for_its_work_is_compacted_beside_it_and_then_report
     let told = read["entries"].as_array().expect("entries is a list");
     assert!(told.iter().any(|e| e["data"]["compaction"]["byHost"] == true), "the thread says so: {read}");
     never_stopped(&host, &bot);
+}
+
+/// How often `chat` (a bot's own or a thread's) says that it was summarized.
+async fn summarized(host: &Host, chat: &str) -> usize {
+    common::steer::entries(host, chat).await.iter().filter(|e| e["data"]["compaction"].is_object()).count()
+}
+
+/// What the bot's agent answered, oldest first.
+async fn answers(host: &Host, bot: &str) -> Vec<Value> {
+    let entries = common::steer::entries(host, bot).await;
+    let answers = entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true);
+    answers.map(|e| e["data"]["text"].clone()).collect()
+}
+
+/// A bot of Kimi Code's, which answers `/compact` before it has compacted (docs/upstream-agents/kimi-code.md).
+async fn kimi_bot(host: &Host) -> String {
+    bot_of(host, "kimi", "kimi_agent.py", "").await
+}
+
+/// The bot's chat passes the size its user wants it compacted at. Its agent is asked for that right after the answer.
+async fn fills_up(host: &Host, bot: &str) {
+    host.reply(bot, "USAGE 10000").await;
+    offered(host, bot).await;
+    host.call("updateBot", json!({"id": bot, "compaction": "early"})).await;
+    host.call("send", json!({"botId": bot, "text": "USAGE 210000"})).await;
+}
+
+/// Kimi was asked to compact the bot's chat: the chat reads that it is being summarized, a message waits, and nothing
+/// says that it was before it was. Then the chat says so, once, and the message is answered in the compacted session, in
+/// an agent started again once.
+async fn goes_on_once_kimi_has_compacted(host: &Host, bot: &str) {
+    asked_to_compact(host, bot).await;
+    assert_eq!(common::bot(&host.snapshot().await, bot)["activity"], "Summarizing the earlier conversation…");
+    let sent = host.call("send", json!({"botId": bot, "text": "where were we?"})).await;
+    assert_eq!(sent["entry"]["data"]["status"], "queued", "a message waits for the summary");
+    assert_eq!(summarized(host, bot).await, 0, "it wasn't yet");
+    tell_waiting(host, bot, "compacted");
+    says(host, bot, "Heard after 1 compactions.").await;
+    assert_eq!((summarized(host, bot).await, compactions(host, bot)), (1, 1));
+    assert_eq!(host.requests(bot, "session/load").len(), 1, "started again once");
+}
+
+#[tokio::test]
+async fn an_idle_chat_goes_on_once_kimi_has_compacted_it() {
+    let host = host_with_its_clock().await;
+    let bot = kimi_bot(&host).await;
+    host.call("updateBot", json!({"id": bot, "idleCompactionAfter": 30, "idleCompactionSize": 100_000})).await;
+    left_alone(&host, &bot, 150_000, 60).await;
+    goes_on_once_kimi_has_compacted(&host, &bot).await;
+}
+
+#[tokio::test]
+async fn a_full_chat_goes_on_once_kimi_has_compacted_it() {
+    let host = Host::start().await;
+    let bot = kimi_bot(&host).await;
+    fills_up(&host, &bot).await;
+    goes_on_once_kimi_has_compacted(&host, &bot).await;
+}
+
+#[tokio::test]
+async fn a_chat_its_user_compacts_goes_on_once_kimi_has() {
+    let host = Host::start().await;
+    let bot = kimi_bot(&host).await;
+    host.reply(&bot, "hello").await;
+    host.call("send", json!({"botId": bot, "text": "/compact"})).await;
+    goes_on_once_kimi_has_compacted(&host, &bot).await;
+}
+
+/// So does a thread: its turn, which would end its session with it, isn't over before Kimi has compacted.
+#[tokio::test]
+async fn a_thread_its_user_compacts_goes_on_once_kimi_has() {
+    let host = Host::start().await;
+    let bot = kimi_bot(&host).await;
+    let task = host.call("startThread", json!({"botId": bot, "text": "hello"})).await["taskId"].clone();
+    let work = async || common::bot(&host.snapshot().await, &bot)["work"][0].clone();
+    common::eventually("the thread answered", Duration::from_secs(30), async || work().await["status"] == "done").await;
+    let write = async |text: &str| host.call("send", json!({"botId": bot, "taskId": task, "text": text})).await;
+    write("/compact").await;
+    asked_to_compact(&host, &bot).await;
+    write("where were we?").await;
+    tell_waiting(&host, &bot, "compacted");
+
+    let thread = work().await["thread"].as_str().expect("the task's thread").to_owned();
+    says(&host, &thread, "Heard after 1 compactions.").await;
+    assert_eq!(summarized(&host, &thread).await, 1);
+}
+
+/// One that Kimi fails leaves the chat as it was, and what waited goes out in it. Nothing says that it was summarized;
+/// its user hears why theirs wasn't, and nothing of one they didn't ask for.
+#[tokio::test]
+async fn a_compaction_kimi_fails_is_not_told_as_done() {
+    let host = Host::start().await;
+    let bot = kimi_bot(&host).await;
+    fills_up(&host, &bot).await;
+    asked_to_compact(&host, &bot).await;
+    host.call("send", json!({"botId": bot, "text": "USAGE 10000 where were we?"})).await;
+    tell_waiting(&host, &bot, "failed");
+    let answered = async |count: usize| {
+        common::eventually("the message is answered", Duration::from_secs(30), async || {
+            answers(&host, &bot).await.len() == count
+        })
+        .await;
+    };
+    answered(3).await;
+    let failed = async || {
+        let entries = common::steer::entries(&host, &bot).await;
+        let failed = |e: &&Value| e["data"]["text"].as_str().is_some_and(|text| text.contains("wasn't summarized"));
+        entries.iter().filter(failed).map(|e| e["data"]["text"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(failed().await, Vec::<Value>::new(), "no one asked for it");
+
+    host.call("send", json!({"botId": bot, "text": "/compact"})).await;
+    common::eventually("asked again", Duration::from_secs(30), async || compactions(&host, &bot) == 2).await;
+    host.call("send", json!({"botId": bot, "text": "and now?"})).await;
+    tell_waiting(&host, &bot, "failed");
+    answered(4).await;
+    assert_eq!(failed().await, ["The conversation wasn't summarized: APIConnectionError: fetch failed"]);
+    assert_eq!(answers(&host, &bot).await, ["Heard after 0 compactions."; 4]);
+    assert_eq!(summarized(&host, &bot).await, 0);
+    assert_eq!(host.requests(&bot, "session/load").len(), 0, "never stopped");
+}
+
+/// Kimi takes no notice of a cancel while it compacts: Stop ends its process, well before the 15 seconds an agent has to
+/// stop by itself, and the chat is as it was.
+#[tokio::test]
+async fn stop_ends_a_compaction_kimi_wont_cancel() {
+    let host = Host::start().await;
+    let bot = kimi_bot(&host).await;
+    host.reply(&bot, "hello").await;
+    host.call("send", json!({"botId": bot, "text": "/compact"})).await;
+    common::eventually("Kimi compacts", Duration::from_secs(30), async || {
+        host.workspace(&bot).join("compacting").exists()
+    })
+    .await;
+    host.call("stop", json!({"botId": bot})).await;
+    common::eventually("it stopped", Duration::from_secs(10), async || common::steer::idle(&host, &bot).await).await;
+    host.reply(&bot, "where were we?").await;
+    assert_eq!(answers(&host, &bot).await, ["Heard after 0 compactions."; 2]);
+    assert_eq!(summarized(&host, &bot).await, 0);
+}
+
+/// An agent that ends the command before it has compacted and never says that it is done, as Kimi would in words Codync
+/// doesn't know: nothing says that the chat was summarized, and the next message still gets through.
+#[tokio::test]
+async fn a_compaction_never_said_to_be_done_is_not_told_as_done() {
+    let host = Host::start().await;
+    let bot = bot_of(&host, "kimi", "busy_after_stop_agent.py", "").await;
+    for text in ["hello", "/compact", "how far is it?"] {
+        host.reply(&bot, text).await;
+    }
+    assert_eq!(summarized(&host, &bot).await, 0);
 }
 
 /// Kimi Code answers `/compact` before it has compacted and refuses every message until it has

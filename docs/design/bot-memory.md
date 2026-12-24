@@ -482,9 +482,10 @@ and gets the default: no compaction or rollover from the host.
 Agents other than Claude Code and Codex: ACP has no compact request, so the host prompts the command the agent lists
 for it (`compact`, then `compress`, then `summarize`; Kilo's unlisted `/compact`), as a hidden turn like Claude's.
 Without `compaction_update`, a fall in context use shows it, and a command turn that shows neither is counted as one
-anyway, so the loop guard holds (`context_compaction_failed`, `unconfirmed`); the usage it reported before is dropped,
+anyway, so the loop guard holds (`context_compaction_failed`, `unconfirmed`), but not on Kimi Code, which
+[answers before it is done](../upstream-agents/kimi-code.md) (`unfinished`); the usage it reported before is dropped,
 so its next, lower report settles that compaction instead of reading as a second one. An agent that lists no such
-command (Gemini CLI, whose `/compress` works only in its terminal; Antigravity; Droid) gets a handoff card when the
+command (Gemini CLI, whose `/compress` works only in its terminal; Droid) gets a handoff card when the
 end-of-turn trigger fires (reason `long`), not offered again in a conversation the user kept over one until the
 setting changes, and the idle and cold rollovers as usual. Agents that report no
 `usage_update` at all (Cursor, Grok Build, which reports use in its own extension, Auggie, DeepSeek TUI) have no

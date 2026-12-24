@@ -222,7 +222,7 @@ enum Place {
     /// The chats [`own_chats`] names.
     Own(Vec<String>),
     /// Pages and rooms `me` takes part in, as far as `hold` reads.
-    Shared { pages: Vec<BotConfig>, me: BotConfig, hold: Hold },
+    Shared { pages: Vec<BotConfig>, me: Box<BotConfig>, hold: Hold },
 }
 
 impl Place {
@@ -233,7 +233,7 @@ impl Place {
             Some((_, member)) => hub.store.bot(member)?.ok_or_else(|| anyhow!("unknown bot"))?.config,
             None => actor.clone(),
         };
-        let shared = |pages| Ok(Self::Shared { pages, me: me.clone(), hold: hub.ceilings.held(&actor.id) });
+        let shared = |pages| Ok(Self::Shared { pages, me: Box::new(me.clone()), hold: hub.ceilings.held(&actor.id) });
         let page = |id: &str| hub.store.bot(id).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
         match (at, here) {
             (None, _) | (Some("here"), None) => Ok(Self::Own(own_chats(actor))),

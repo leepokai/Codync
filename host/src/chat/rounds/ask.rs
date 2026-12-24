@@ -509,11 +509,8 @@ fn to_bot(hub: &Hub, bot: &str, question: &Question, with_thread: Option<String>
     if question.from.is_none() && question.waits() {
         return;
     }
-    let pages = [
-        question.from.as_ref().map(|from| from.page.clone()),
-        Some(question.page.clone()).filter(|_| !stopped),
-        with_thread,
-    ];
+    let pages =
+        [question.from.as_ref().map(|from| from.page.clone()), (!stopped).then(|| question.page.clone()), with_thread];
     let page = pages.into_iter().flatten().find(|page| chats::member_of(hub, page, bot));
     match page {
         Some(page) => to_fork(hub, bot, &page, question, &BotReply::of(hub, question, bot)),

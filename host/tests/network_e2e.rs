@@ -137,12 +137,10 @@ impl Host {
             }
         })
         .await;
-        match found {
-            Ok(entry) => entry,
-            Err(_) => {
-                panic!("the network flow did not finish: {:#}", self.call("history", json!({"botId": bot})).await)
-            }
-        }
+        let Ok(entry) = found else {
+            panic!("the network flow did not finish: {:#}", self.call("history", json!({"botId": bot})).await)
+        };
+        entry
     }
 }
 

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import com.codync.android.design.*
+import com.kyant.shapes.RoundedRectangle
 
 /** One round of a conversation, or work handed out, in a chat or a thread of the bot [owner] (iOS `ConversationCapsuleRow`):
  *  who it is with, what it is about, how it stands and what it is held to; never what was said. A tap opens the page at that

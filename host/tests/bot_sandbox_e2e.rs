@@ -23,6 +23,11 @@ impl Drop for Place {
 impl Place {
     /// None (and said so) where no sandbox runs here.
     async fn new(shims: bool) -> Option<Self> {
+        Self::with(shims, &[]).await
+    }
+
+    /// [`Self::new`] with `more` in the host's environment.
+    async fn with(shims: bool, more: &[(&str, &OsStr)]) -> Option<Self> {
         let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("box-{}", uuid::Uuid::new_v4()));
         let home = root.join("home");
         std::fs::create_dir_all(home.join(".ssh")).expect("create the test home");
@@ -32,7 +37,7 @@ impl Place {
             ("HOME", home.as_os_str()),
             ("CODYNC_AGENT_SHIMS", OsStr::new(if shims { "on" } else { "off" })),
         ];
-        let host = Host::start_in(root.join("data"), &env).await;
+        let host = Host::start_in(root.join("data"), &[&env, more].concat()).await;
         let support = host.call("hello", json!({})).await["sandbox"].clone();
         let place = Self { host, root };
         // CI's run under bubblewrap fails without it, instead of skipping.
@@ -342,6 +347,36 @@ async fn the_setting_holds_after_a_restart_and_a_kept_agent() {
         let after = place.ask(&bot, &tries).await;
         assert!(after.ends_with("write=wrote; write=refused"), "shims {shims}: {after}");
     }
+}
+
+/// Codync's Claude Code adapter in the sandbox, which hides the data folder: it writes the texts Claude Code starts with
+/// in a folder there that is its own, and Claude Code reads them.
+#[cfg(unix)]
+#[tokio::test]
+async fn claude_code_in_the_sandbox_starts_with_files_only_it_can_reach() {
+    let host = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let turn = host.join("crates/agent/src/native/fixtures/claude-2.1.337-background-heard.jsonl");
+    let env = [("FAKE_CLAUDE_LINES", turn.as_os_str()), ("FAKE_CLAUDE_LAUNCHES", OsStr::new("launches.jsonl"))];
+    let Some(place) = Place::with(false, &env).await else { return };
+    let claude = host.join("tests/fixtures/fake_claude.py");
+    let command = format!("'{}' agent-native claude '{}'", env!("CARGO_BIN_EXE_codync-host"), claude.display());
+    let bot = place.bot(json!({"backend": "claude", "command": command, "description": "Be kind.\nBe brief."})).await;
+    place.set(&bot, json!({"hold": "codync"})).await;
+    place.host.reply(&bot, "hello").await;
+    let launches = place.host.log(&bot, "launches.jsonl");
+    let args = launches.last().expect("Claude Code started").as_array().expect("arguments").clone();
+    let at = args.iter().position(|arg| arg == "--append-system-prompt-file").expect("instructions");
+    assert!(args[at + 1].as_str().expect("text").contains("Be kind.\nBe brief."), "{args:?}");
+    let own = place.root.join("data/launch").join(&bot);
+    let starts = || std::fs::read_dir(&own).expect("the bot's own folder").count();
+    if cfg!(target_os = "macos") {
+        assert_eq!(starts(), 1, "kept while Claude Code runs");
+    } else {
+        // The Linux sandboxes put locked files back after a turn, so the agent stops with it (`SandboxTurnEnded`).
+        common::eventually("its files go with Claude Code", Duration::from_secs(20), async || starts() == 0).await;
+    }
+    place.host.call("deleteBot", json!({"botId": bot})).await;
+    common::eventually("its folder goes with it", Duration::from_secs(20), async || !own.exists()).await;
 }
 
 /// Claude Code's own sandbox on: it takes the Codync sandbox's place, said in the chat, and gives it back.

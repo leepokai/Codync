@@ -145,6 +145,57 @@ jobs:
         working-directory: host
         run: cargo test -p codync-agent --lib -- --ignored --nocapture real_registry_builds_start_from_their_install
 
+  # Claude Code on Windows as each of its installers leaves it: npm's `claude.cmd`, which takes no argument with a line
+  # break and at most 8,191 characters of them, and its own installer's `claude.exe` (at most 32,767).
+  claude-windows:
+    name: claude-windows (${{ matrix.install }})
+    needs: final
+    if: needs.final.outputs.run == 'true' && ((!inputs.only && !inputs.scenario) || inputs.only == 'claude')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        install: [npm, native]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust (rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      # zizmor's cache-poisoning: as in check, it restores only what the scheduled run on main saved.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: host # zizmor: ignore[cache-poisoning] -- see the comment above the step
+          shared-key: agent-upstream-windows
+          save-if: false
+      - name: Build the host
+        working-directory: host
+        run: cargo build --bin codync-host
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - working-directory: tools/agent-upstream
+        run: npm ci
+      - name: Install Claude Code from npm
+        if: matrix.install == 'npm'
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Install Claude Code with its own installer
+        if: matrix.install == 'native'
+        run: |
+          irm https://claude.ai/install.ps1 | iex
+          "$env:USERPROFILE\.local\bin" >> $env:GITHUB_PATH
+      - name: Which Claude Code runs
+        run: (Get-Command claude -All).Source; claude --version
+      - name: The scenarios on it
+        shell: bash
+        working-directory: tools/agent-upstream
+        env:
+          SCENARIO: ${{ inputs.scenario || 'turn,mcp,instructions,resume' }}
+        run: node check.mjs "$GITHUB_WORKSPACE/host/target/debug/codync-host.exe" --only claude --scenario "$SCENARIO"
+
   # Cursor's one real turn (accepted.json `real`): aimock can't stand in for Cursor's own RPC, so it calls the model on the
   # account behind CURSOR_API_KEY, pinned to one its plan includes. Only this job has the agent-upstream environment, and
   # only its last step sees the key, so none of the other agents' CLIs (check, above) ever runs beside it.
@@ -206,7 +257,7 @@ jobs:
 
   # Leaves the issue alone while one is open, so a breakage starts the fixing routine once.
   report:
-    needs: [check, registry-builds-windows, cursor]
+    needs: [check, registry-builds-windows, claude-windows, cursor]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:

@@ -14,7 +14,8 @@ mod token;
 
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
+use codync_agent::native::claude::launch_files;
 use codync_sandbox::{Policy, Snapshot, Support};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -333,6 +334,9 @@ pub(crate) fn prepare(
         env.push((key, value));
     }
     let mut policy = build(profile, cfg, env, original, folders);
+    if cfg.backend == "claude" {
+        open_launch_folder(&mut policy, cfg, env)?;
+    }
     for folder in std::iter::once(Path::new(&cfg.cwd)).chain(folders.iter().map(PathBuf::as_path)) {
         policy::lock_git(&mut policy, folder)?;
     }
@@ -348,6 +352,18 @@ pub(crate) fn prepare(
         bail!("The sandbox can't hold the agent here ({reason}), so it didn't start.");
     }
     Ok(policy)
+}
+
+/// Gives `cfg`'s Claude Code a folder of its own in the data folder, hidden from every other agent, for the texts it
+/// starts with (`launch_files`): the shared temporary folders would show them to every sandboxed agent.
+fn open_launch_folder(policy: &mut Policy, cfg: &BotConfig, env: &mut Vec<(String, String)>) -> Result<()> {
+    let folder = launch_files::root(&crate::service::data_dir()).join(&cfg.id);
+    std::fs::create_dir_all(&folder).with_context(|| format!("creating {}", folder.display()))?;
+    env.retain(|(name, _)| name != launch_files::DIR_ENV);
+    env.push((launch_files::DIR_ENV.to_owned(), folder.to_string_lossy().into_owned()));
+    policy.readable.push(folder.clone());
+    policy.writable.push(folder);
+    Ok(())
 }
 
 /// Why an agent starting in `cwd` with `writable` (its policy's writable folders) wouldn't be held read only, checked

@@ -1243,6 +1243,8 @@
   "Open plan thread": "Открыть поток плана",
   "Work didn't start: {error}": "Работа не началась: {error}",
   "Working from plan · {title}": "В работе по плану · {title}",
+  "Planning · {title}": "Планирование · {title}",
+  "Plan saved · v{version} · {title}": "План сохранён · v{version} · {title}",
   "Working · {title} started": "В работе · начато: {title}",
   "Pick another agent for this plan thread.": "Выберите другого агента для этого потока плана.",
   "A deleted bot hit a problem: {error}": "У удалённого бота возникла проблема: {error}",

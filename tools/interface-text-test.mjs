@@ -7,7 +7,7 @@ import { interfaceText } from './interface-text.mjs'
 import { CATALOG } from './phrases.mjs'
 import { Settled } from './settled.mjs'
 
-const PHRASES = ['New bot', 'No bots yet', 'Working', 'Offline', 'Try again', '{name} is {status}.', 'Connect {host} first.', '{count} bots', 'Its status: {status}', "Couldn't open the file.", 'Not here: {reason}', 'Its words:\n{text}']
+const PHRASES = ['New bot', 'No bots yet', 'Working', 'Working · read only', 'Offline', 'Try again', '{name} is {status}.', 'Connect {host} first.', '{count} bots', 'Its status: {status}', "Couldn't open the file.", 'Not here: {reason}', 'Its words:\n{text}']
 const catalog = JSON.stringify(Object.fromEntries(PHRASES.map((phrase) => [phrase, phrase])))
 const FOLDERS = { kt: 'apps/android/app/src/main/kotlin/com/codync/android/', swift: 'apps/ios/Views/', rs: 'host/src/tui/', xml: 'apps/android/app/src/main/' }
 
@@ -423,6 +423,7 @@ test('what the computer puts into a chat, a card or an answer is a phrase, since
   assert.deepEqual(host('const WHY: &str = "Nothing here.";\nfn card() -> Value { json!({"text": format!("{WHY} Try again.")}) }').map((line) => /"(.*?)"/.exec(line)[1]), ['Nothing here.', 'Nothing here. Try again.'])
   // A bot's own words are nobody's to translate, and a name is one in every language.
   passes(host('fn card(bot: &Bot) -> Value { json!({"text": bot.last_words(), "title": bot.name}) }'))
+  assert.deepEqual(host('fn card(title: &str) -> Value { json!({"text": format!("Working · {title}")}) }'), ['card.rs:1: "Working · …" is in no catalog'], 'a title is no word of another phrase')
   passes(host('struct Kind { name: &\'static str }\nconst KINDS: [Kind; 1] = [Kind { name: "Nothing Here" }];\nfn card() -> Value { json!({"title": KINDS[0].name}) }'))
 })
 

@@ -249,6 +249,13 @@ pub(super) fn notice(hub: &Hub, cfg: &BotConfig, text: &str, style: NoticeStyle,
     hub.add_entry(&Lane::main(&cfg.id), EntryKind::Notice, hub.store.live_turn(&cfg.id), &data);
 }
 
+/// The row a save leaves in the plan thread `cfg`, which opens that version (`data.planDoc`).
+fn saved_notice(hub: &Hub, cfg: &BotConfig, version: i64, title: &str) {
+    let data =
+        json!({"text": format!("Plan saved · v{version} · {title}"), "planDoc": {"version": version, "title": title}});
+    hub.add_entry(&Lane::main(&cfg.id), EntryKind::Notice, hub.store.live_turn(&cfg.id), &data);
+}
+
 /// A new plan thread for `task` (from `dispatch`): its config says it plans, and its fallbacks are only agents the
 /// sandbox holds where it works.
 pub(super) fn prepare_thread(store: &Store, thread: &mut BotConfig, task: &Task) {

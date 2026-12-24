@@ -285,6 +285,12 @@ fn catalogs_preserve_names_and_substitute_captured_values_once() {
         for name in ["Plan", "connected", "Standby", "$&", "{hint}"] {
             let expected = translate_with("Routine · {name}", table).replace("{name}", name);
             assert_eq!(translate_with(&format!("Routine · {name}"), table), expected);
+            for notice in ["Planning · {title}", "Plan saved · v{version} · {title}"] {
+                let expected = translate_with(notice, table);
+                assert_ne!(expected, notice, "the computer says it in a plan's chat, so every language has it");
+                let filled = |text: &str| text.replace("{version}", "2").replace("{title}", name);
+                assert_eq!(translate_with(&filled(notice), table), filled(&expected));
+            }
             let title = translate_with("Message about “{title}”", table).replace("{title}", name);
             assert_eq!(translate_with(&format!("Message about “{name}”"), table), title);
         }

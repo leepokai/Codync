@@ -1243,6 +1243,8 @@
   "Open plan thread": "Plan-Thread öffnen",
   "Work didn't start: {error}": "Die Arbeit wurde nicht begonnen: {error}",
   "Working from plan · {title}": "Plan wird umgesetzt · {title}",
+  "Planning · {title}": "Planung · {title}",
+  "Plan saved · v{version} · {title}": "Plan gespeichert · v{version} · {title}",
   "Working · {title} started": "In Arbeit · {title} gestartet",
   "Pick another agent for this plan thread.": "Wähle einen anderen Agenten für diesen Plan-Thread.",
   "A deleted bot hit a problem: {error}": "Bei einem gelöschten Bot ist ein Problem aufgetreten: {error}",

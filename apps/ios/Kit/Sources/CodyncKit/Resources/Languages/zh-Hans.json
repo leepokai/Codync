@@ -1243,6 +1243,8 @@
   "Open plan thread": "打开计划 thread",
   "Work didn't start: {error}": "工作没有开始：{error}",
   "Working from plan · {title}": "按计划工作中 · {title}",
+  "Planning · {title}": "规划中 · {title}",
+  "Plan saved · v{version} · {title}": "计划已保存 · v{version} · {title}",
   "Working · {title} started": "工作中 · {title} 已开始",
   "Pick another agent for this plan thread.": "请为这个计划 thread 选择另一个智能体。",
   "A deleted bot hit a problem: {error}": "已删除的 Bot 遇到问题：{error}",

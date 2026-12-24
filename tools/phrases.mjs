@@ -56,11 +56,14 @@ export const keyLine = (text) => {
 const PLACES = { count: '[\\d,.]+', unread: '[\\d,.]+', cap: '[\\d,.]+', version: '\\d+(?:\\.\\d+)*(?:-[\\w.]+)?' }
 /** The places whose words are translated too. */
 export const TRANSLATED = new Set(['hint', 'error', 'setup', 'kind', 'when', 'status', 'reason', 'shortcut', 'changes', 'tool'])
+const PLACE = '[^\\s{}]*\\{\\w+\\}[^\\s{}]*'
 /** What a hole can stand for in a phrase: a place, or a few words of it. */
-const FILLED = '(?:[^\\s{}]*\\{\\w+\\}[^\\s{}]*|[^\\s{}]*(?: [^\\s{}]+){0,2})'
+const FILLED = `(?:${PLACE}|[^\\s{}]*(?: [^\\s{}]+){0,2})`
 /** The sentences a text with places (`{name}`, or a hole) can be, each place a group. */
-const pattern = (text) => new RegExp(`^${text.split(/(\{\w+\}|\u0001)/).map((part, i) => {
+const pattern = (text) => new RegExp(`^${text.split(/(\{\w+\}|\u0001)/).map((part, i, parts) => {
   if (i % 2 === 0) return part.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')
+  // A hole that is an item by itself (`Planning · …`) is a place: `Planning · read only` is another phrase.
+  if (part === HOLE && parts[i - 1].endsWith(' · ') && /^(?: · |$)/.test(parts[i + 1])) return PLACE
   return part === HOLE ? FILLED : `(${HOLE}|${PLACES[part.slice(1, -1)] ?? (text.includes('\n') ? '[^]+?' : '.+?')})`
 }).join('')}$`)
 

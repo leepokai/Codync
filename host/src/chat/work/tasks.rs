@@ -463,6 +463,9 @@ pub(super) struct Task {
     /// the chat; the asking bot has its reply): a host restart before that sends it again.
     #[serde(default)]
     pub report: Option<Report>,
+    /// Those from before it that haven't either, oldest first: its thread went on before its bot had read them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<Report>,
     #[serde(default)]
     pub reply_to: ReplyTo,
     /// What kept it from finishing, with its report.
@@ -627,6 +630,7 @@ impl Task {
             ended_at: None,
             result: None,
             report: None,
+            earlier: Vec::new(),
             reply_to: ReplyTo::Source,
             failure: None,
             undispatched: false,
@@ -651,6 +655,17 @@ impl Task {
             capsule: None,
             asked: Vec::new(),
         }
+    }
+
+    /// A round of it ended with `report` (None: the user stopped it). What it reported before that is still to be read
+    /// stays beside it.
+    pub(super) fn came_to(&mut self, report: Option<Report>) {
+        self.earlier.extend(std::mem::replace(&mut self.report, report));
+    }
+
+    /// Its reports that haven't reached where they go yet, oldest first.
+    pub(super) fn unread(&self) -> impl Iterator<Item = &Report> {
+        self.earlier.iter().chain(&self.report)
     }
 
     /// A new round of its work begins (it waits again, or reopens): what the host asked of the last one and what that
@@ -1301,7 +1316,7 @@ fn thread_card_waits(hub: &Hub, thread: &str) -> bool {
 pub fn outside(hub: &Hub, cfg: &BotConfig, chat: &crate::hub::Runtime) -> (BotStatus, Option<i64>) {
     let tasks = load(&hub.store, &cfg.id);
     let open: Vec<&Task> =
-        tasks.iter().filter(|i| !i.status.ended() || (i.source.is_bot() && i.report.is_some())).collect();
+        tasks.iter().filter(|i| !i.status.ended() || (i.source.is_bot() && i.unread().next().is_some())).collect();
     // No message counts as unread past every rev: only the cards that wait.
     let waits = hub.store.badge(&cfg.id, i64::MAX).waiting > 0;
     let status = if waits || chat.status == BotStatus::NeedsYou || tasks.iter().any(|i| asks_user(hub, i)) {

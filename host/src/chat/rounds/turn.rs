@@ -147,7 +147,7 @@ fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
 /// answers. A follow-up that hadn't begun is cancelled.
 pub(super) fn let_go(hub: &Hub, page: &str, side: &str, why: &Cause, question: Option<&str>, begun: bool) {
     match why {
-        Cause::Report(reports) => hand_home(hub, side, page, question, &standing(hub, side, reports)),
+        Cause::Report(reports) => hand_home(hub, side, page, question, &work::unread(&hub.store, side, reports)),
         Cause::Answers if !begun => home_with_answers(hub, page, side, question),
         Cause::FollowUp(id) if !begun => hub.routines.drop_group_follow_up(hub, id),
         Cause::User | Cause::Question | Cause::Answers | Cause::FollowUp(_) | Cause::Background => {}
@@ -161,11 +161,6 @@ pub(super) fn home_with_answers(hub: &Hub, page: &str, side: &str, question: Opt
     for question in unread.iter().filter(|q| !q.waits()) {
         ask::to_chat(hub, side, page, BotReply::of(hub, question, side));
     }
-}
-
-/// Those of `reports` on `side`'s work that weren't taken back since.
-fn standing(hub: &Hub, side: &str, reports: &[Report]) -> Vec<Report> {
-    reports.iter().filter(|report| !work::taken_back(&hub.store, side, report)).cloned().collect()
 }
 
 /// `reports` go to `side`'s chat ([`speak::hand_home`]), and `question` ends with them when nothing else is left for it.
@@ -247,7 +242,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             (opening::Lead::Answers { replies, question }, hops, hold)
         }
         Cause::Report(reports) => {
-            *reports = standing(hub, side, reports);
+            *reports = work::unread(&hub.store, side, reports);
             if reports.is_empty() {
                 return Ok(Ready::Over);
             }
@@ -407,7 +402,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     let page = &turn.lane.chat;
     // What came into its round meanwhile counts too, whether its agent read it or not.
     let heard = Heard::on(hub, page, side);
-    let reports = standing(hub, side, of.why.reports());
+    let reports = work::unread(&hub.store, side, of.why.reports());
 
     let mut pages = hub.rounds.locked();
     let over = pages.all.get_mut(page).map(|state| state.turn_over(side, turn, result, left));

@@ -480,7 +480,7 @@ on a conclusion that carries a report of its own work alerts as a report the use
 which sounds at the Important level), one on other conversations' conclusions as a continuation; `(pass)` stays
 silent. Since the report comes by itself, the bot is told not to set a
 [follow-up](follow-ups.md#not-for-the-bots-own-tasks) to wait for a task, and one it sets while its tasks are under
-way says so in its answer. A report is kept on the task until the turn that read it ended, or its conclusion is kept: a
+way says so in its answer. Each report is kept on the task until the turn that read it ended, or its conclusion is kept: a
 host restart before then sends it again, through the conversation. A conclusion waits in the store until a turn of
 the chat read it to its end: a Stop keeps one still queued for its turn (a bot ⇄ bot conversation's too), and one
 whose turn was stopped or failed is read with the chat's next conclusions or at the next host start, so what the

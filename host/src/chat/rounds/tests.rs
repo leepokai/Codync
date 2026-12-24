@@ -56,6 +56,12 @@ fn report_on(id: &str, outcome: Result<&str, &str>, at: i64) -> Report {
     serde_json::from_value(report).unwrap()
 }
 
+/// The reports `task` still has, as its bot's box keeps them, oldest first.
+fn unread(task: &Value) -> Vec<Value> {
+    let earlier = task["earlier"].as_array().cloned().unwrap_or_default();
+    earlier.into_iter().chain(Some(task["report"].clone()).filter(Value::is_object)).collect()
+}
+
 /// What carries a question to another computer.
 fn letter() -> Letter {
     Letter { signed: "asker".into(), session: None, until: i64::MAX, level: Access::Allow }
@@ -244,22 +250,32 @@ impl Talk {
     }
 
     /// `bot`'s box has the task `id`, handed out for `question`: a thread is at it, or it came back with `came`, in a
-    /// report of its own each time.
+    /// report of its own each time, beside those nobody has read yet.
     fn works(&self, bot: &str, id: &str, question: Option<&str>, came: Option<Result<&str, &str>>) {
         static MADE: AtomicI64 = AtomicI64::new(1);
         let mut task = json!({
             "id": id, "title": "Build", "brief": "x", "status": "working", "order": 1, "createdAt": 0, "startedAt": 1,
             "source": {"kind": "bot"}, "question": question,
         });
+        let key = format!("work.{bot}");
+        let mut tasks: Vec<Value> = self.hub.store.kv_get_json(&key).unwrap_or_default();
+        let before = tasks.iter().position(|other| other["id"] == id).map(|at| tasks.remove(at));
         if let Some(came) = came {
             task["status"] = "done".into();
             task["report"] = json!(report_on(id, came, MADE.fetch_add(1, Ordering::Relaxed)));
+            task["earlier"] = json!(before.iter().flat_map(unread).collect::<Vec<_>>());
         }
-        let key = format!("work.{bot}");
-        let mut tasks: Vec<Value> = self.hub.store.kv_get_json(&key).unwrap_or_default();
-        tasks.retain(|other| other["id"] != id);
         tasks.push(task);
         self.hub.store.kv_set_json(&key, &tasks).unwrap();
+    }
+
+    /// The reports `bot`'s box still has are handed out again, as each host does as it starts (`work::restore`).
+    fn hands_out_again(&self, bot: &str, page: &str, question: Option<&str>) {
+        let tasks: Vec<Value> = self.hub.store.kv_get_json(&format!("work.{bot}")).unwrap();
+        for came in tasks.iter().flat_map(unread) {
+            let came = serde_json::from_value(came).unwrap();
+            assert!(report(&self.hub, bot, page, question.map(str::to_owned), &came));
+        }
     }
 
     /// What came of `bot`'s only task was read in words held to Ask.
@@ -480,57 +496,89 @@ async fn every_report_of_a_task_is_read_whenever_its_next_one_comes() {
             talk.works("b", "task", Some("q"), Some(Ok(words)));
             talk.reports("b", page, "task", Some("q"));
         };
-        let reads = |prompt: &str| ["It builds.", "It passes.", "It ships."].map(|words| prompt.contains(words));
+        let words = ["It builds.", "It passes.", "It ships.", "It is out."];
+        let reads = |prompt: &str| words.map(|words| prompt.contains(words));
 
-        comes("It builds.");
+        comes(words[0]);
         let (side, mut turn) = talk.begins(page);
-        assert_eq!(reads(&turn.prompt), [true, false, false]);
+        assert_eq!(reads(&turn.prompt), [true, false, false, false]);
+        comes(words[1]);
+        comes(words[2]);
         if let Some(goes_on) = goes_on {
-            // The next host hands the report out again first (`work::restore`).
             *talk.hub.rounds.locked() = Pages { held: true, ..Pages::default() };
-            talk.reports("b", page, "task", Some("q"));
+            talk.hands_out_again("b", page, Some("q"));
             turn = goes_on(&talk);
-            assert!(talk.due(page).is_empty(), "{host}: that turn has it already");
         }
-        comes("It passes.");
-        comes("It ships.");
+        comes(words[3]);
         talk.ends(&side, &turn, Ok(Some("One is done, the rest is to come.")), false);
         assert!(talk.question("q").waits(), "{host}");
         let (_, prompt) = talk.runs(page, Ok(Some("Built, tested and shipped.")));
-        assert_eq!(reads(&prompt), [false, true, true], "{host}: {prompt}");
+        assert_eq!(reads(&prompt), [false, true, true, true], "{host}: {prompt}");
         assert_eq!(talk.question("q").state, State::Answered, "{host}");
         assert!(work::report_of(&talk.hub.store, "b", "task").is_none() && talk.settles(page), "{host}: all were read");
     }
 }
 
-/// The user has a task that failed start over: its home hears nothing of the failure any more.
+/// The user has a task that failed start over, or removes it: its home hears nothing of the failure any more.
 #[tokio::test]
-async fn a_report_whose_task_starts_over_goes_to_nobody() {
+async fn a_report_goes_to_nobody_once_its_task_starts_over_or_is_removed() {
     fn starts_over(talk: &Talk) {
         talk.works("a", "task", None, None);
     }
-    let cases: [(&str, fn(&Talk, &str)); 3] = [
-        ("before its turn", |talk, page| {
-            starts_over(talk);
-            talk.passes_over(page);
-        }),
-        ("before a Stop there", |talk, page| {
-            starts_over(talk);
-            stop(&talk.hub, page);
-        }),
-        ("while its turn reads it", |talk, page| {
-            let (side, turn) = talk.begins(page);
-            starts_over(talk);
-            talk.ends(&side, &turn, Ok(None), false);
-        }),
+    type Goes = fn(&Talk, &str);
+    let cases: [(&str, Goes, &[&str]); 5] = [
+        (
+            "removed before its turn",
+            |talk, page| {
+                talk.hub.store.kv_set_json("work.a", &json!([])).unwrap();
+                talk.passes_over(page);
+            },
+            &[],
+        ),
+        (
+            "before its turn",
+            |talk, page| {
+                starts_over(talk);
+                talk.passes_over(page);
+            },
+            &[],
+        ),
+        (
+            "and is done before its turn",
+            |talk, page| {
+                starts_over(talk);
+                talk.works("a", "task", None, Some(Ok("It builds.")));
+                talk.reports("a", page, "task", None);
+                let (_, prompt) = talk.runs(page, Ok(None));
+                assert!(prompt.contains("It builds.") && !prompt.contains("it was cut off"), "{prompt}");
+            },
+            &["a: It builds."],
+        ),
+        (
+            "before a Stop there",
+            |talk, page| {
+                starts_over(talk);
+                stop(&talk.hub, page);
+            },
+            &[],
+        ),
+        (
+            "while its turn reads it",
+            |talk, page| {
+                let (side, turn) = talk.begins(page);
+                starts_over(talk);
+                talk.ends(&side, &turn, Ok(None), false);
+            },
+            &[],
+        ),
     ];
-    for (case, goes) in cases {
+    for (case, goes, heard) in cases {
         let talk = Talk::new();
         talk.works("a", "task", None, Some(Err("it was cut off")));
         talk.reports("a", &talk.page, "task", None);
         goes(&talk, &talk.page);
         assert!(talk.due(&talk.page).is_empty() && talk.settles(&talk.page), "{case}");
-        assert!(talk.homes_hear().is_empty(), "{case}: {:?}", talk.homes_hear());
+        assert_eq!(talk.homes_hear(), heard, "{case}");
     }
 }
 

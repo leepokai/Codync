@@ -339,10 +339,15 @@ fn report(task: &Task) -> Option<Report> {
     task.report.clone().map(|report| Report { worktree: task.worktree.clone(), ..report })
 }
 
-/// Whether `report` on `bot`'s work was taken back: the user had its task start over since (`steer::retry`).
-pub fn taken_back(store: &Store, bot: &str, report: &Report) -> bool {
-    let again = |task: &Task| task.id == report.task && task.report.is_none() && !task.status.ended();
-    tasks::load(store, bot).iter().any(again)
+/// Those of `reports` on `bot`'s work that are still to be read, with where the work is, as its worktree stands now. A
+/// task has each until then, unless the user had it start over (`steer::retry`) or removed it since.
+pub fn unread(store: &Store, bot: &str, reports: &[Report]) -> Vec<Report> {
+    let tasks = tasks::load(store, bot);
+    let now = |report: &Report| {
+        let task = tasks.iter().find(|task| task.unread().any(|unread| unread == report))?;
+        Some(Report { worktree: task.worktree.clone(), ..report.clone() })
+    };
+    reports.iter().filter_map(now).collect()
 }
 
 /// Whether work `bot` handed out for `question` still owes a report: one a thread is at work on, or one on its way,
@@ -350,7 +355,7 @@ pub fn taken_back(store: &Store, bot: &str, report: &Report) -> bool {
 /// owes none.
 pub fn works_for(store: &Store, bot: &str, question: &str, read: &[Report]) -> bool {
     let owes = |task: &Task| !task.status.ended() && task.reply_to == tasks::ReplyTo::Source;
-    let unread = |task: &Task| task.report.as_ref().is_some_and(|report| !read.contains(report));
+    let unread = |task: &Task| task.unread().any(|report| !read.contains(report));
     let of = |task: &&Task| task.question.as_deref() == Some(question);
     tasks::load(store, bot).iter().filter(of).any(|task| unread(task) || owes(task))
 }
@@ -1014,7 +1019,7 @@ fn before_direct(hub: &Hub, tasks: &mut [Task], thread: &str, outcome: Outcome) 
     if let Some(report) = prior.report.as_mut() {
         report.left_by(hub, thread);
     }
-    active.report.clone_from(&prior.report);
+    (active.report, active.earlier) = (prior.report.clone(), prior.earlier.clone());
     active.told.clear();
     active.reply_to = tasks::ReplyTo::Thread;
     active.restarted = true;
@@ -1100,7 +1105,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
                 task.told.clear();
                 return Some(Task { report: None, ..task.clone() });
             }
-            task.report = Some(Report {
+            let report = Report {
                 task: task.id.clone(),
                 title: task.title.clone(),
                 outcome: Err(detail),
@@ -1110,7 +1115,8 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
                 level: None,
                 stayed_done: true,
                 at: now_ms(),
-            });
+            };
+            task.came_to(Some(report));
             return Some(task.clone());
         }
     }
@@ -1163,7 +1169,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
         task.told.clear();
         return Some(Task { report: None, ..task.clone() });
     }
-    task.report = result.map(|outcome| Report {
+    let report = result.map(|outcome| Report {
         task: task.id.clone(),
         title: task.title.clone(),
         outcome,
@@ -1174,6 +1180,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
         stayed_done: false,
         at: now_ms(),
     });
+    task.came_to(report);
     Some(task.clone())
 }
 
@@ -1425,6 +1432,7 @@ pub fn reported(hub: &Hub, bot: &str, delivered: &[Report]) {
     let cleared = tasks::change(hub, bot, |tasks| {
         for task in tasks {
             task.report = task.report.take().filter(|report| !delivered.contains(report));
+            task.earlier.retain(|report| !delivered.contains(report));
         }
         Ok(())
     });
@@ -1491,8 +1499,9 @@ fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
             tasks.iter().filter_map(|i| i.thread.clone()).filter(|thread| !resumed.contains(thread)).collect();
         idle.sort();
         idle.dedup();
-        // The reports that never arrived, before this start's own are added.
-        let undelivered: Vec<Task> = tasks.iter().filter(|i| i.report.is_some()).cloned().collect();
+        // The reports that never arrived, each with its task, before this start's own are added.
+        let with = |task: &Task, report: &Report| Task { report: Some(report.clone()), ..task.clone() };
+        let undelivered: Vec<Task> = tasks.iter().flat_map(|i| i.unread().map(move |report| with(i, report))).collect();
         let failed: Vec<Over> = cut_off
             .iter()
             .filter_map(|thread| end_claimed(tasks, thread, Outcome::Failed(Failure::Restart, CUT_OFF.into())))
@@ -1514,11 +1523,11 @@ fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
             ask_again(hub, bot, &row.config);
         }
     }
-    for over in failed {
-        close(hub, bot, over, |_| {});
-    }
     for task in &undelivered {
         deliver(hub, bot, task);
+    }
+    for over in failed {
+        close(hub, bot, over, |_| {});
     }
     dispatch(hub, bot);
     Ok(())
@@ -1664,6 +1673,8 @@ mod tests {
         let report = |at: i64| json!({"task": "a", "title": "a", "outcome": {"Ok": "done"}, "hops": 0, "at": at});
         save(json!({"status": "working", "replyTo": "thread", "report": report(1)}));
         assert!(waits("q"), "the report from before they did is still on its way");
+        save(json!({"status": "stopped", "earlier": [report(1)]}));
+        assert!(waits("q"), "so is the one from before they stopped it");
         save(json!({"status": "done", "report": report(1)}));
         assert!(waits("q"));
         let read = [report_of(&hub.store, "b1", "a").expect("a report")];
@@ -1675,6 +1686,33 @@ mod tests {
         let next = [report_of(&hub.store, "b1", "a").expect("nobody read that one yet")];
         reported(&hub, "b1", &next);
         assert!(!waits("q") && report_of(&hub.store, "b1", "a").is_none(), "it was read");
+    }
+
+    /// A thread that went on may have been done twice before its bot's chat had read either report.
+    #[tokio::test]
+    async fn at_host_start_every_report_nobody_has_read_goes_out_and_is_on_its_page_once() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("t1", "Mika", "/tmp") };
+        for cfg in [&bot("b1", "Mika", "/tmp"), &thread] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let mut done = working("a", "t1");
+        for (at, words) in [(1, "It builds."), (2, "It passes.")] {
+            done.status = Status::Working;
+            end(std::slice::from_mut(&mut done), "t1", Outcome::Done(Some(words.into()))).expect("ended");
+            done.report.as_mut().expect("a report").at = at;
+        }
+        hub.store.kv_set_json(&tasks::key("b1"), &[done]).expect("saved");
+        for _host in 0..2 {
+            pick_up(&hub, "b1", &HashSet::new()).expect("picked up");
+        }
+        let page = conversation::handed(&hub, "b1", "t1", "a").expect("a page").id;
+        let said = hub.store.history(&page, i64::MAX, 20).expect("read");
+        let reports = said.iter().filter(|e| e.data["exchange"] == "report");
+        let mut reports: Vec<_> = reports.map(|e| (e.seq, e.data["text"].clone())).collect();
+        reports.sort_by_key(|(seq, _)| *seq);
+        assert_eq!(reports.into_iter().map(|(_, text)| text).collect::<Vec<_>>(), ["It builds.", "It passes."]);
     }
 
     #[test]

@@ -7,6 +7,7 @@
 //! - what was under way goes on or ends as a restart leaves it ([`go_on`]): a request that hadn't started is asked again,
 //!   one whose turn or work is still there waits for it, any other ends and whoever asked hears so;
 //! - what a side had handed on is in a round, and still reaches its home;
+//! - a report nobody has read yet says when it was made ([`date_reports`]);
 //! - the side rows and keys that rounds replace go ([`drop_old`]). Messages from before have no round.
 
 use super::super::bots::drop_kept;
@@ -154,6 +155,7 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<Vec<String>> {
         [],
     )?;
     drop_old(tx, &all, &speaking)?;
+    date_reports(tx)?;
     tx.execute("INSERT INTO kv(k, v) VALUES('schema', '22') ON CONFLICT(k) DO UPDATE SET v = '22'", [])?;
     Ok(moved)
 }
@@ -693,6 +695,24 @@ fn give_work(c: &Connection, page: &Page, question: &Question) -> Result<bool> {
     Ok(any)
 }
 
+/// Reports are told apart by when they were made (`work::Report`). A task in a box has one at most, made as it ended,
+/// and its line on a page goes by that time too.
+fn date_reports(c: &Connection) -> Result<()> {
+    for (key, box_) in kept(c, "work.")? {
+        let Ok(mut tasks) = serde_json::from_str::<Vec<Value>>(&box_) else { continue };
+        let mut any = false;
+        for task in tasks.iter_mut().filter(|task| task["report"].is_object()) {
+            let made = [&task["endedAt"], &task["createdAt"]].into_iter().find_map(Value::as_i64).unwrap_or_default();
+            task["report"]["at"] = made.into();
+            any = true;
+        }
+        if any {
+            c.execute("UPDATE kv SET v = ?2 WHERE k = ?1", [key, Value::Array(tasks).to_string()])?;
+        }
+    }
+    Ok(())
+}
+
 /// The side rows of `pages`, apart from those still `speaking`, and what the last host kept of whose turn it was. A
 /// fork starts afresh each round now.
 fn drop_old(c: &Connection, pages: &HashSet<String>, speaking: &HashSet<String>) -> Result<()> {
@@ -979,6 +999,7 @@ mod tests {
                 {"id": "t", "status": "working", "createdAt": 2000, "chat": {"group": {"id": PAGE, "name": "x"}}},
                 {"id": "u", "status": "working", "createdAt": 9000},
                 {"id": "v", "status": "done", "createdAt": 9000, "chat": {"group": {"id": PAGE, "name": "x"}}},
+                {"id": "w", "status": "done", "createdAt": 1000, "endedAt": 1500, "report": {"task": "w", "hops": 1}},
             ]),
         )
         .keep("reply.relaying.told", &json!("Green."))
@@ -1001,6 +1022,7 @@ mod tests {
             (&tasks[0]["question"], &tasks[1]["question"], &tasks[2]["question"]),
             (&json!("worked"), &Value::Null, &Value::Null)
         );
+        assert_eq!(tasks[3]["report"]["at"], 1500, "what nobody has read yet was made as its task ended");
 
         let lost = question("lost");
         assert_eq!((lost.state, lost.reason, lost.heard), (State::Failed, Some(Reason::Restart), false));

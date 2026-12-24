@@ -36,8 +36,9 @@ the corner on the desktop.
   also when the card is in another chat of the bot's (its own or a group's, `replies::artifact_card_for`). An artifact
   without a card has neither button nor box: there is nothing to reply to.
 - "Collapse" (`chevron.down`) and a message sent fold it into the button again, and so do Android's Back and the
-  desktop's `Escape`. A tap on the page doesn't, since that tap is the page's own. Folding waits for the last dictated
-  words, and a message already sent with them goes first; when the words fail to come, the box stays open.
+  desktop's `Escape`. A tap on the page doesn't, since that tap is the page's own; one on the box, beside its buttons,
+  [stays on the box](../../design/visual-language/glass-over-a-page.md#taps-on-what-floats). Folding waits for the last
+  dictated words, and a message already sent with them goes first; when the words fail to come, the box stays open.
 - It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's, with its files and which of its text was
   pasted, also while it is folded: an artifact left with one opens with the box open, without the keyboard.
 - Both are the app's own glass in the app's theme, whatever the page's

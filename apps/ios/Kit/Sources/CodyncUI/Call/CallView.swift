@@ -42,7 +42,8 @@ struct CallView: View {
                 line(message, color: Palette.danger)
             } else if session?.phase == .interrupted {
                 Button { session?.resume() } label: {
-                    line("Audio paused by another app. Tap to resume.", color: Palette.secondary)
+                    line("Audio paused by another app. Tap to resume.", color: Palette.secondary, as: .label)
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             } else if let download = session?.download {
@@ -176,14 +177,14 @@ struct CallView: View {
         cloudStartedAt = nil
     }
 
-    private func line(_ text: String, color: Color) -> some View {
+    private func line(_ text: String, color: Color, as role: GlassRole = .surface) -> some View {
         Text(L10n.tr(text))
             .font(.footnote.monospacedDigit())
             .foregroundStyle(color)
             .multilineTextAlignment(.center)
             .padding(.horizontal, Space.s12)
             .padding(.vertical, Space.s8)
-            .glass(in: Capsule())
+            .glass(in: Capsule(), as: role)
             .transition(.opacity)
     }
 

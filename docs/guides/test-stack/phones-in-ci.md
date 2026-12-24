@@ -66,6 +66,8 @@ The whole suite on one simulator ran past its 280-minute limit on 2026-12-12 (th
 
 A shard's flows have a 105-minute step limit inside its 2-hour job (90 cut off a slow runner's retry run), so a cut-off shard still writes its summary and uploads its report (`ios-e2e-shard-<shard>`); whenever Maestro's driver stops answering, `tools/ci-ios-hang-samples.sh` samples the app for 5 seconds into `~/.maestro/tests/hangs/`, uploaded with the report, so a "main thread busy for 30.0s" failure comes with the app's stacks; `iphone-reconnect` runs the [reconnect test](host-tests.md#the-iphone-reconnect-test); `kit.yml` runs the Kit's Swift tests.
 
+**Which iOS each runs on.** The flows run on the newest iOS of the `xcode-27` runner, as on a developer's Mac (27.2 in December 2026); the Kit tests on the first iPhone of `macos-26` (26.2), so they alone check iOS 26, the oldest the app runs on. What a change does to touches, glass or the keyboard there can be checked before it merges: `gh workflow run kit.yml --ref <branch>`, about 20 minutes.
+
 Which of these a pull request waits for: [the top of this page](#phones-in-ci).
 
 ## Speed of CI's phones

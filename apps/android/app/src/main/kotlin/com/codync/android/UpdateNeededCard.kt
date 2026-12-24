@@ -73,7 +73,7 @@ internal val AppState.hostSupported: Boolean get() = hello != null && mismatch =
     val now = rememberHostUpdateNow(state.hostUpdate)
     val updating = state.cloudUpdating
     val stalled = state.cloudUpdateStuck
-    Row(modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).padding(Space.s14),
+    Row(modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).keepsTaps().padding(Space.s14),
         verticalAlignment = if (updating) Alignment.CenterVertically else Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         if (updating) Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { Spinner(18.dp) }
         else Symbol("arrow.down.circle", size = 22.dp, tint = Palette.warning)

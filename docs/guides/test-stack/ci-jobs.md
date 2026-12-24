@@ -38,7 +38,8 @@ the bug ([real agents](real-agents.md)), linked in the pull request.
 | Cannot be proven | Only compile or load errors without the fix, or no test it can run (none that the runner's OS compiles) | fails, unless the description has a line `Prove: N/A: <why>` |
 
 It runs Rust tests in `host/`, the desktop app's `node --test`, the tests of `cloud/`, `relay/`, `private-relay/` and
-`discord/`, Android unit tests and `tools/*-test.{mjs,py}`; never iOS, Playwright or Maestro (no macOS runner, no app).
+`discord/`, Android unit tests (not those that draw the [screens' pictures](../ui-screenshots.md)) and `tools/*-test.{mjs,py}`;
+never iOS, Playwright or Maestro (no macOS runner, no app).
 Other titles run nothing, so a reviewer treats a bug fix under another type as a finding.
 
 The workflow runs the base branch's copy of the script, but GitHub takes the workflow file from the pull request, and

@@ -22,6 +22,8 @@ assert.equal(run('host/src/chat/group/tests.rs').target, '--manifest-path ./Carg
 assert.equal(run('host/tests/work_e2e.rs').target, '--manifest-path ./Cargo.toml --test work_e2e')
 assert.equal(run('host/crates/agent/src/acp/tests.rs').target, '--manifest-path crates/agent/Cargo.toml --lib')
 assert.equal(run('apps/android/core/src/test/kotlin/com/codync/WorkTest.kt').target, ':core:test')
+assert.equal(run('apps/android/app/src/test/kotlin/com/codync/android/WorkTest.kt').target, ':app:testDebugUnitTest')
+assert.equal(run('apps/android/app/src/test/kotlin/com/codync/android/screenshots/ChatScreens.kt'), null)
 assert.equal(run('apps/ios/Kit/Tests/CodyncKitTests/WorkTests.swift'), null)
 assert.equal(run('host/tests/fixtures/work_agent.py'), null)
 assert.equal(run('apps/desktop/e2e/fixture-command.test.ts').name, 'e2e/fixture-command.test.ts')

@@ -131,7 +131,7 @@ import kotlinx.coroutines.withContext
         })
     }
 
-    Box(modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedRectangle(Radius.xl)).background(Palette.black)) {
+    Box(modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedRectangle(Radius.xl)).background(Palette.black).keepsTaps()) {
         when (val shown = phase) {
             CameraPhase.Starting, CameraPhase.Live, CameraPhase.Capturing -> {
                 if (standIn == CameraStandIn.Photo) {

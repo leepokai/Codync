@@ -127,7 +127,7 @@ private enum class AccessPhase { Renew, Asking, Code, Approved, Failed, Ended }
 
 /** The pending access request over the tabs: approve on that computer, or cancel. A cloud computer approves by itself. */
 @Composable internal fun AccessBanner(ticket: AccessTicket, name: String, cloud: Boolean = false, cancel: () -> Unit) {
-    Row(Modifier.padding(horizontal = Space.s16).fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.bubbleAgent)
+    Row(Modifier.padding(horizontal = Space.s16).fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.bubbleAgent).keepsTaps()
         .padding(start = Space.s14, end = Space.s6, top = Space.s8, bottom = Space.s8), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Spinner(16.dp)

@@ -36,17 +36,33 @@ pub struct FollowUp {
     /// The group or conversation whose chat set it, where its turn runs (`None`: the bot's own chat).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// The bot's thread whose side of that conversation set it (`None`: the bot's own).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
     /// The question the turn that set it was answering there, which waits for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<String>,
 }
 
 impl FollowUp {
-    /// Where its lines go: the chat it was set from, or the bot's own once it left that group (its turn runs there).
+    /// The member of `group` that set it, whose turn it is there.
+    fn side(&self) -> &str {
+        self.thread.as_deref().unwrap_or(&self.bot_id)
+    }
+
+    /// Where its lines go: the chat it was set from, or the bot's own once its side left that group (its turn runs there).
     fn lane(&self, hub: &Hub) -> Lane {
-        let group = self.group.as_deref().filter(|g| crate::chat::group::chats::member_of(hub, g, &self.bot_id));
+        let group = self.group.as_deref().filter(|g| crate::chat::group::chats::member_of(hub, g, self.side()));
         Lane::main(group.unwrap_or(&self.bot_id))
     }
+}
+
+/// Where a follow-up is set from, and for what ([`FollowUp`]).
+#[derive(Default)]
+struct Origin {
+    group: Option<String>,
+    thread: Option<String>,
+    question: Option<String>,
 }
 
 /// Who dropped a waiting follow-up, as `follow_up_cancelled` reports it.
@@ -68,7 +84,7 @@ pub enum Cancelled {
 pub(super) struct Following {
     /// Due follow-ups handed to their bot's actor, until it takes or drops them.
     queued: Mutex<HashSet<String>>,
-    /// Bots whose running turn is a follow-up, with its place in the chain.
+    /// Bots, and threads in a conversation, whose running turn is a follow-up, with its place in the chain.
     running: Mutex<HashMap<String, u32>>,
 }
 
@@ -78,10 +94,16 @@ impl Routines {
     pub fn follow_up(&self, hub: &Hub, bot: &str, caller: &str, args: &Value) -> Result<Value> {
         let minutes = args["minutes"].as_i64().unwrap_or_default();
         let note = args["note"].as_str().unwrap_or_default().trim();
+        // In a conversation a thread of the bot's may be the side that sets it.
+        let side = crate::store::group_chat_member(caller).unwrap_or(bot);
         // A follow-up set in a follow-up's own turn continues its chain; any other turn starts one.
-        let chain = self.following.running.locked().get(bot).map_or(0, |chain| chain + 1);
+        let chain = self.following.running.locked().get(side).map_or(0, |chain| chain + 1);
         let set = agent_bot(hub, bot).and_then(|row| {
-            let from = (chat_of(hub, caller)?, hub.rounds.question_of(caller));
+            let from = Origin {
+                group: chat_of(hub, caller)?,
+                thread: (side != bot).then(|| side.to_owned()),
+                question: hub.rounds.question_of(caller),
+            };
             self.add_follow_up(&hub.store, bot, &row.config.limits, (minutes, note), chain, from)
         });
         // A run in a thread of its own waits on its own task: only the chat's turns hear of the tasks reporting there.
@@ -99,8 +121,7 @@ impl Routines {
     }
 
     /// `bot`'s follow-up in `minutes` with `note`, held to its `limits` (`followUpChain`: how many in a row with no
-    /// word from the user; `waitingFollowUps`: how many wait at once; both off by default). `group`, `question`: where
-    /// it is set from, and for what ([`FollowUp`]).
+    /// word from the user; `waitingFollowUps`: how many wait at once; both off by default).
     fn add_follow_up(
         &self,
         store: &Store,
@@ -108,7 +129,7 @@ impl Routines {
         limits: &Limits,
         (minutes, note): (i64, &str),
         chain: u32,
-        (group, question): (Option<String>, Option<String>),
+        Origin { group, thread, question }: Origin,
     ) -> Result<FollowUp> {
         if !(1..=MAX_MINUTES).contains(&minutes) {
             bail!(Refused::Invalid(format!("minutes must be between 1 and {MAX_MINUTES} (30 days)")));
@@ -136,6 +157,7 @@ impl Routines {
             created_at: now,
             chain,
             group,
+            thread,
             question,
         };
         self.change(store, |s| {
@@ -210,7 +232,7 @@ impl Routines {
     /// Hands each due follow-up to its bot, which takes it when its turn comes (`begin_follow_up`): to its own chat,
     /// or to its chat in the group or conversation it was set from while it is still there. One the host slept or was off through goes
     /// out on the first tick after.
-    pub(super) fn send_due_follow_ups(&self, hub: &Hub, now: i64) -> Result<()> {
+    pub(crate) fn send_due_follow_ups(&self, hub: &Hub, now: i64) -> Result<()> {
         let due: Vec<FollowUp> = self.state.locked().follow_ups.iter().filter(|f| f.at <= now).cloned().collect();
         for follow_up in due {
             if self.following.queued.locked().contains(&follow_up.id) {
@@ -247,12 +269,26 @@ impl Routines {
             return Ok(None);
         };
         self.following.running.locked().insert(bot.to_owned(), follow_up.chain);
-        let now = now_ms();
-        // Late: the computer slept or was off when it came due.
-        let properties = json!({"late": now - follow_up.at > 60_000, "group": follow_up.group.is_some()});
-        analytics::capture(hub, Event::FollowUpFired, properties.as_object().cloned().unwrap_or_default());
-        notice(hub, &follow_up.lane(hub), &format!("Follow-up · {}", shown(&follow_up.note)));
-        Ok(Some(prompt(&follow_up, now)))
+        fired(hub, &follow_up);
+        Ok(Some(prompt(&follow_up, now_ms())))
+    }
+
+    /// The prompt of follow-up `id`, for `side`'s turn in a conversation. It stays on the list until that turn's agent has
+    /// it ([`Self::follow_up_began`]), so one whose turn this host doesn't get to start is handed over by the next. `None`
+    /// when it was cancelled meanwhile.
+    pub fn read_follow_up(&self, side: &str, id: &str) -> Option<String> {
+        let follow_up = self.state.locked().follow_ups.iter().find(|f| f.id == id).cloned()?;
+        self.following.running.locked().insert(side.to_owned(), follow_up.chain);
+        Some(prompt(&follow_up, now_ms()))
+    }
+
+    /// The turn that read follow-up `id` began ([`Self::read_follow_up`]): it is taken off the list, unless it was before.
+    pub fn follow_up_began(&self, hub: &Hub, id: &str) {
+        match self.take_follow_ups(&hub.store, |f| f.id == id) {
+            Ok(begun) => begun.iter().for_each(|follow_up| fired(hub, follow_up)),
+            // It still counts as handed over: no other turn of this host's gets it.
+            Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't take a follow-up off the list"),
+        }
     }
 
     /// A follow-up due in a group, whose turn there the user's message or Stop dropped before it began: it is
@@ -268,9 +304,9 @@ impl Routines {
         }
     }
 
-    /// A follow-up of `bot`'s set from `group`'s chat (or its own, `None`), due now and handed over.
+    /// A follow-up of `bot`'s set from `group`'s chat (or its own, `None`), due now and handed over: its id.
     #[cfg(test)]
-    pub(crate) fn due_for_test(&self, hub: &Hub, bot: &str, group: Option<&str>, note: &str) {
+    pub(crate) fn due_for_test(&self, hub: &Hub, bot: &str, group: Option<&str>, note: &str) -> String {
         let follow_up = FollowUp {
             id: uuid::Uuid::new_v4().to_string(),
             bot_id: bot.to_owned(),
@@ -279,14 +315,25 @@ impl Routines {
             created_at: 0,
             chain: 0,
             group: group.map(str::to_owned),
+            thread: None,
             question: None,
         };
+        let id = follow_up.id.clone();
         self.change(&hub.store, |s| {
             s.follow_ups.push(follow_up);
             Ok(())
         })
         .expect("saved");
         self.send_due_follow_ups(hub, now_ms()).expect("handed over");
+        id
+    }
+
+    /// What a host knows of the follow-ups as it starts over what the last one kept.
+    #[cfg(test)]
+    pub(crate) fn restart_for_test(&self, store: &Store) {
+        self.following.queued.locked().clear();
+        self.following.running.locked().clear();
+        self.restore(store).expect("read");
     }
 
     /// The place in its chain of the follow-up whose turn `bot` is running.
@@ -306,14 +353,22 @@ impl Routines {
     }
 }
 
-/// `follow_up` is due in `group`: its bot's turn there, in the round of a conversation or by itself in a group. False
-/// when its bot isn't there any more.
+/// `follow_up`'s turn begins: its line, and `follow_up_fired`.
+fn fired(hub: &Hub, follow_up: &FollowUp) {
+    // Late: the computer slept or was off when it came due.
+    let properties = json!({"late": now_ms() - follow_up.at > 60_000, "group": follow_up.group.is_some()});
+    analytics::capture(hub, Event::FollowUpFired, properties.as_object().cloned().unwrap_or_default());
+    notice(hub, &follow_up.lane(hub), &format!("Follow-up · {}", shown(&follow_up.note)));
+}
+
+/// `follow_up` is due in `group`: a turn there of the side that set it, in the round of a conversation or by itself in a
+/// group. False when that side isn't there any more.
 fn due_in(hub: &Hub, group: &str, follow_up: &FollowUp) -> bool {
-    let FollowUp { id, bot_id, question, .. } = follow_up;
+    let (side, id) = (follow_up.side(), follow_up.id.clone());
     if conversation::get(&hub.store, group).is_some() {
-        rounds::follow_up(hub, bot_id, group, question.clone(), id.clone())
+        rounds::follow_up(hub, side, group, follow_up.question.clone(), id)
     } else {
-        speak::follow_up(hub, bot_id, group, id.clone())
+        speak::follow_up(hub, side, group, id)
     }
 }
 
@@ -418,6 +473,7 @@ mod tests {
                     created_at: 0,
                     chain: 0,
                     group: None,
+                    thread: None,
                     question: None,
                 });
                 Ok(())
@@ -475,7 +531,7 @@ mod tests {
     }
 
     fn set_in(routines: &Routines, store: &Store, limits: &Limits, wait: (i64, &str), chain: u32) -> &'static str {
-        kept::outcome(&routines.add_follow_up(store, "bot", limits, wait, chain, (None, None)), "set")
+        kept::outcome(&routines.add_follow_up(store, "bot", limits, wait, chain, Origin::default()), "set")
     }
 
     /// Both follow-up limits on, at their defaults (10 waiting, 24 in a row).
@@ -606,6 +662,7 @@ mod tests {
             created_at: 0,
             chain: 0,
             group: None,
+            thread: None,
             question: None,
         };
         let text = prompt(&follow_up, 30 * 60_000);

@@ -255,7 +255,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             (opening::Lead::Work { prompt: work::report_prompt(&reports), question }, hops, Hold::FREE)
         }
         Cause::FollowUp(id) => {
-            let Some(prompt) = hub.routines.begin_follow_up(hub, side, id)? else { return Ok(Ready::Over) };
+            let Some(prompt) = hub.routines.read_follow_up(side, id) else { return Ok(Ready::Over) };
             (opening::Lead::Work { prompt, question }, 0, Hold::FREE)
         }
         Cause::Background => {
@@ -363,6 +363,10 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
     }
     if again {
         return;
+    }
+    // Once its round says so: whenever the host stops, one of the two has it still.
+    if let Cause::FollowUp(id) = &of.why {
+        hub.routines.follow_up_began(hub, id);
     }
     // Its asker's list of what runs says so (none for a question of a bot or thread here).
     if let Some(question) = &of.question {

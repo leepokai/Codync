@@ -16,6 +16,7 @@ use crate::store::{INTERRUPTED, PeerRule};
 use codync_network::Access;
 
 mod asks_on;
+mod follow_ups;
 
 /// Ada (`a`), Bo (`b`), Cy (`c`) and Dee (`d`) on a hub that runs none of them: what is due waits until the test has its
 /// side take it up ([`Self::begins`]), as that side's fork would.
@@ -271,6 +272,7 @@ impl Talk {
     /// The host stops as it is and another one starts over what it kept.
     fn restarts(&self) {
         *self.hub.rounds.locked() = Pages { held: true, ..Pages::default() };
+        self.hub.routines.restart_for_test(&self.hub.store);
         take_up(&self.hub).unwrap();
     }
 }

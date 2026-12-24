@@ -45,9 +45,9 @@ On the built-in `routines` MCP server every agent has:
 - `list_routines` also answers `followUps`, the ones still waiting.
 
 `follow_up` works from a turn in a chat of the bot's with the user: its own chat, or its chat in a group while it
-answers a room turn there (`chat_of`). One set in a group records the group (`FollowUp::group`) and comes back
-there ([in a group](#in-a-group)); a [two-bot conversation](groups-and-replies.md#two-bots-conversations) is a group
-here too. A turn a network rule holds to a
+answers a room turn there (`chat_of`), or a turn on a conversation's page. One set in a group records the group
+(`FollowUp::group`) and comes back there ([in a group](#in-a-group)), and so does one set
+[in a conversation](#in-a-conversation). A turn a network rule holds to a
 [ceiling](codync-network.md#ceilings-auto-and-ask) can't call it either (the API refuses it with every tool that
 isn't a read or an answer to the user): its later turn would act on the sender's text without the ceiling.
 
@@ -134,6 +134,18 @@ The user's next message or the group's Stop drops one that hasn't begun: it is c
 cancelled` line. If the bot is no longer in the group, or the group is gone, its turn runs in the bot's own chat, and
 its lines post there. The bot's Details lists a follow-up set in a group like any other, without the group: its
 `Follow-up in…` line in the group already says where it comes back.
+
+### In a conversation
+
+One set on a [conversation's page](conversations.md) records that page as its `group`, the question its turn was
+answering (`question`), and the thread when a thread of the bot's was the side there (`thread`). When it is due, the side
+that set it gets a turn for that question, in the open round or a new one
+([whose turn it is](conversations/rounds.md#whose-turn-it-is)). It counts among the bot's waiting follow-ups, and the
+chain is that side's own.
+
+It leaves the list once its turn's agent has the note, not before (`read_follow_up`, `follow_up_began`): one whose turn a
+host didn't get to start is handed out by the next host, and one whose turn began isn't. The user's words there don't
+drop it. Stop on the page does, and so does a turn that couldn't start, each with the `Follow-up cancelled` line there.
 
 ## In the chat
 

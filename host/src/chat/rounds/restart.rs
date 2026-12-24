@@ -82,6 +82,10 @@ pub(super) fn take_up(hub: &Arc<Hub>) -> Result<()> {
 /// `side`'s turn in `round`, which the last host left `running`: taken over with its agent, cut off once and going on,
 /// or over.
 fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
+    // The last host may have stopped before it took that one off its list.
+    if let Cause::FollowUp(id) = &running.why {
+        hub.routines.follow_up_began(hub, id);
+    }
     let chat = chats::id(&round.page, side);
     let session = hub.store.bot(&chat).ok().flatten().is_some_and(|row| !row.deleted && row.session_id.is_some());
     {

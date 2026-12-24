@@ -198,7 +198,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_carried: None,
         own_row: false,
         turn_hops: 0,
-        takes_replies: false,
+        replies: None,
         host_turn: None,
         conclusions: Vec::new(),
         prompt_call: None,
@@ -463,6 +463,15 @@ enum Seg {
     },
 }
 
+/// How far a turn that takes other bots' replies is with them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Replies {
+    /// Its agent doesn't have them yet: a restart tells the bot again, from the questions they answer.
+    Unheard,
+    /// Its agent has them: a restart resumes the turn, also where another agent took it on since.
+    Heard,
+}
+
 #[derive(codync_handoff_derive::Handoff)]
 struct Actor {
     #[handoff(derived = "this process's")]
@@ -625,7 +634,7 @@ struct Actor {
     turn_hops: u8,
     /// The running turn takes what other bots replied (`chat::team::BotReply`).
     #[handoff(derived = "not handed over: once its replies are heard, it goes on as any turn of the bot's own chat")]
-    takes_replies: bool,
+    replies: Option<Replies>,
     /// The running turn is one the host started, with no message of the user's (`Cmd::Prompt`, `Cmd::FollowUp`).
     #[handoff(durable)]
     host_turn: Option<HostTurn>,
@@ -1316,7 +1325,7 @@ for line in sys.stdin:
             turn_carried: None,
             own_row: false,
             turn_hops: 0,
-            takes_replies: false,
+            replies: None,
             host_turn: None,
             conclusions: Vec::new(),
             prompt_call: None,

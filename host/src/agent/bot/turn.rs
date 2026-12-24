@@ -3,7 +3,7 @@
 use super::background_work::Left;
 use super::fallback::History;
 use super::held::Held;
-use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
+use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Replies, Seg, SegKind};
 use crate::analytics::{self, AlertSkip, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::team::Hold;
@@ -282,9 +282,9 @@ impl Actor {
         } else {
             self.relay_turn(&lane, entry_ids, text).await;
         }
-        // A reply turn is marked only once its prompt is out and its replies are relayed (`queue`): a restart before
-        // that sends them again from their notices, and resuming as well would hand them over twice.
-        self.set_inflight(self.resumes() && !self.takes_replies);
+        // A reply turn is marked only once its prompt is out and its replies are heard (`queue`): a restart before that
+        // tells them again, and resuming as well would hand them over twice.
+        self.set_inflight(self.resumes() && self.replies != Some(Replies::Unheard));
         // A message the host wrote in the user's place (`from: host`) isn't the user asking.
         let typed = |id: &&String| self.hub.store.entry(id).is_some_and(|e| e.data["from"] != "host");
         let message = if from_user { entry_ids.iter().rev().find(typed).cloned() } else { None };
@@ -740,7 +740,7 @@ impl Actor {
         self.keep_background_hold();
         self.turn = None;
         self.turn_carried = None;
-        self.takes_replies = false;
+        self.replies = None;
         let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");
         self.set_inflight(false);
         // Move the actor row off the finished turn before the bot reads as idle, so a crash right after keeps it idle.
@@ -1044,7 +1044,7 @@ impl Actor {
                 crate::chat::group::TurnKind::Exchange => TurnSource::Bot,
                 crate::chat::group::TurnKind::FollowUp => TurnSource::FollowUp,
             }
-        } else if self.takes_replies {
+        } else if self.replies.is_some() {
             TurnSource::Bot
         } else {
             self.host_turn.map_or(TurnSource::User, HostTurn::source)

@@ -6,7 +6,7 @@ use super::decisions::Picked;
 use super::opened_servers;
 use super::steer::Otherwise;
 use super::tools_change::{self, Apply, Change as ToolsChange};
-use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, Queued, RESUME_PROMPT, Seg, StartedBy};
+use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, Queued, RESUME_PROMPT, Replies, Seg, StartedBy};
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::analytics::RebaseCause;
@@ -584,17 +584,17 @@ impl Actor {
                     self.turn_carried = Some(hold);
                     self.own_row = replies.iter().any(crate::chat::team::BotReply::is_under_own_row);
                     self.turn_hops = replies.iter().map(crate::chat::team::BotReply::hops).max().unwrap_or(0);
-                    self.takes_replies = true;
+                    self.replies = Some(Replies::Unheard);
                     let prompt = crate::chat::team::reply_prompt(&replies, hold.access());
-                    let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await;
-                    let started = result.is_ok();
-                    if let Err(e) = result {
+                    if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
                         self.start_error(e, done_tx).await;
                     }
-                    // Only once the agent has the prompt (or the turn failed where the user sees it): a host restart
-                    // before that tells them again. From then on a restart resumes the turn: the one write that takes
-                    // them also marks it running.
-                    let running = (started && self.resumes()).then(|| self.inflight_row(true));
+                    // Only once an agent has the prompt, the bot's own or the next in its list (or the turn failed
+                    // where the user sees it): a host restart before that tells them again. From then on a restart
+                    // resumes the turn: the one write that takes them also marks it running.
+                    let runs = self.turn.is_some();
+                    self.replies = runs.then_some(Replies::Heard);
+                    let running = (runs && self.resumes()).then(|| self.inflight_row(true));
                     let ids: Vec<String> = replies.iter().map(|reply| reply.id().to_owned()).collect();
                     rounds::heard(&self.hub, &ids, running.as_slice());
                     continue;
@@ -770,7 +770,7 @@ impl Actor {
         self.relay.carried = None;
         self.turn = None;
         self.turn_carried = None;
-        self.takes_replies = false;
+        self.replies = None;
         self.end_host_turn(false);
         memory::turns::drop_turn(&self.cfg.id);
         self.set_inflight(false);
@@ -1088,6 +1088,36 @@ pub(super) mod turbo_tests {
         assert_eq!(hub.routines.follow_up_chain(&chat), Some(3), "what it sets is the fourth in a row");
         fixture.actor.complete_group(Ok(None), false);
         assert_eq!(hub.routines.follow_up_chain(&chat), None);
+    }
+
+    /// Replies are heard once an agent has them, the bot's own or, with that one out of usage, the next in its list: a
+    /// restart resumes the turn on whichever runs it.
+    #[tokio::test]
+    async fn a_turn_on_replies_is_resumed_on_whichever_agent_runs_it() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("replies");
+        let mut cfg = turbo_cfg("replies", &dir, None, false);
+        cfg.fallbacks = vec![crate::store::Fallback {
+            backend: cfg.backend.clone(),
+            command: Some(format!("python3 -X utf8 -u '{}'", dir.join("turbo_acp.py").display())),
+            ..Default::default()
+        }];
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        let resumes = |actor: &Actor| Inflight::load(&actor.hub.store, &actor.cfg.id).is_some();
+        actor.queue.push_back(Queued::BotReply(reply(Access::Allow)));
+        Box::pin(actor.next_in_queue(&done_tx)).await;
+        assert!(actor.turn.is_some() && resumes(actor), "its agent has them");
+
+        let limit = codync_agent::acp::RpcError {
+            code: -32603,
+            message: "out of usage".into(),
+            kind: Some("rate_limit".into()),
+        };
+        assert!(Box::pin(actor.fall_back(&limit.into(), &done_tx)).await, "the next agent takes it");
+        assert!(actor.cfg.command.is_some() && resumes(actor), "the turn runs on the fallback");
+        assert!(matches!(actor.source(), crate::analytics::TurnSource::Bot), "it is still the replies' turn");
     }
 
     /// The user's message starts a thread's count over, and a restart in the middle of its turn keeps that, however far

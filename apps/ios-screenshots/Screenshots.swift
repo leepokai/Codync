@@ -5,13 +5,13 @@ import XCTest
 final class Screenshots: XCTestCase {
     /// Each opened from the roster, as the app starts, the way a person gets there.
     private static let screens: [Screen] = [
-        .page("bots", shows: "Ship room, *"),
+        .page("bots", shows: "Ship room on *"),
         .screen("roster-menu", .hold("Relay, *"), shows: "Make lead agent"),
         .screen("bot-section-menu", .then, "Move to section", shows: "New section…"),
         .screen("bot-section", .then, "New section…", shows: "Section name"),
         .screen("delete-bot", .hold("Relay, *"), "Delete", shows: "Delete Relay?"),
         .page("edit-bot", .hold("Quill, *"), "Edit profile", shows: "Edit Bot avatar"),
-        .page("edit-group", .hold("Ship room, *"), "Edit group", shows: "Add Member"),
+        .page("edit-group", .hold("Ship room on *"), "Edit group", shows: "Add Member"),
         .screen("search", "Search", shows: "Search bots"),
         .screen("new-menu", "New", shows: "New group chat"),
         // It opens with an avatar picked at random.
@@ -29,9 +29,9 @@ final class Screenshots: XCTestCase {
         .page("welcome", .newPhone, shows: "Continue without an account*"),
         .page("welcome-pair", .then, "Continue without an account*", shows: "Step 1 of 2"),
 
-        .page("chat-group", "Ship room, *", shows: "Ask everyone *"),
+        .page("chat-group", "Ship room on *", shows: "Ask everyone *"),
         .page("chat-group-details", .then, "Ship room, view details", shows: "Add Member"),
-        .screen("chat-message-menu", "Ship room, *", .hold("Ship it once *"), shows: "Select Text"),
+        .screen("chat-message-menu", "Ship room on *", .hold("Ship it once *"), shows: "Select Text"),
         .page("chat-select-text", .then, "Select Text", shows: "select-text"),
         .page("chat-approval", "Pacer, *", shows: "Yes, allow all edits *"),
         .page("chat-model-picker", "Pacer, *", "Model", shows: "effort-slider"),

@@ -91,7 +91,7 @@ A spec that can't work on Windows skips itself with its reason (`test.skip(proce
 
 A spec that fails on Windows for a bug in the app is `test.fixme` there until it is fixed, naming its issue; none is today.
 
-The Windows runner's window is about 1000 px wide, so a panel's tabs can be narrow enough (80 px) to hide an unselected tab's close button until it is hovered: a spec hovers the tab first, as a user's pointer does (#1269). A spec that leaves a chat right after starting a turn there must first wait for that turn's reply in the open chat: one that lands after the chat is left gives the row the white unread dot, which a check for no dot reads as a failure on a slow runner (#1270, `waiting-cards.spec.ts`).
+The Windows runner's window is about 1000 px wide, so a panel's tabs can be narrow enough (80 px) to hide an unselected tab's close button until it is hovered: a spec hovers the tab first, as a user's pointer does (#1269). A spec that leaves a chat right after starting a turn there must first wait for that turn's reply in the open chat: one that lands after the chat is left gives the row the white unread dot, which a check for no dot reads as a failure on a slow runner (#1270, `waiting-cards.spec.ts`). The window's bar has 70 px more for a title on Windows and Linux than on macOS, where it keeps 84 px clear for the traffic lights (`window-bar.css`), and each system draws the text in its own font. So a name that is just cut on a Mac can fit whole on Windows (`title-bar.spec.ts`, both tries, run 51458621922, December 2026): a spec that needs a cut title gives it a name well over the room, not a few pixels.
 
 The app's own host is tested in [a job of its own](#the-apps-own-host-on-windows).
 

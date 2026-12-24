@@ -63,6 +63,16 @@ export const CHECKS = [
     message: 'Write it out in this manifest: apps/screen-linux builds on this crate, and Dependabot reads it there without the workspace above, so one inherited setting stops every update of apps/screen-linux (docs/guides/dependency-updates.md).',
   },
   {
+    name: 'agent-outside-fallback',
+    // `start_agent(`, not `restart_agent(`.
+    pattern: String.raw`(^|[^A-Za-z_])start_agent\(|Acp::spawn(_shimmed)?\(`,
+    // Where the two ways down the chain start their agents, the start itself, the sign-in and model checks (an
+    // exception the page below names), and tests that start a fake agent on its own.
+    paths: ['host/src/*.rs', ':(exclude)host/src/agent/bot/session.rs', ':(exclude)host/src/chat/oneshot.rs', ':(exclude)host/src/agent/bot/launch.rs',
+      ':(exclude)host/src/agent/auth/agent.rs', ':(exclude)host/src/agent/auth/proxied.rs', ':(exclude)host/src/agent/bot/mod.rs', ':(exclude)host/src/agent/bot/updates.rs'],
+    message: 'Run the agent on the bot\'s fallback chain, never by starting it here: a turn of a bot, a thread or a side session through its actor (`Cmd`), a one-shot job through `chat::oneshot::one_shot` with `fallback::jobs::Jobs`. A new exception needs a reason on docs/features/agent-fallback/every-place.md.',
+  },
+  {
     name: 'maestro-transient-text',
     // POSIX classes: git grep's -E has no `\s`.
     // Quoted or not, alone or in a regex (`".*Copied.*"`), with a trailing comment or none.

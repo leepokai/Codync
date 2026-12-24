@@ -144,6 +144,14 @@ try {
   write(brands.desktop[0], brands.desktop[1]('bottom'))
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
   write(brands.desktop[0], brands.desktop[1]('top right'))
+  // An agent started past the bot's fallback chain; restarting a bot's own isn't one.
+  write('host/src/d.rs', 'self.restart_agent().await;\n')
+  check(!names().includes('agent-outside-fallback'), 'leaves restart_agent alone')
+  for (const start of ['let conn = start_agent(backend, server).await?;', 'let (acp, rx) = Acp::spawn(&command, &cwd, &[])?;']) {
+    write('host/src/d.rs', `${start}\n`)
+    check(names().includes('agent-outside-fallback'), `flags ${start}`)
+  }
+  rmSync(join(repo, 'host/src/d.rs'))
   // The page's spacing steps and corner radii are every client's tokens.
   for (const [[path, text], from, to] of [[scale.page, '| 8 |', '| 9 |'], [scale.theme, '--space-8: 8px', '--space-8: 9px'], [scale.type, '| 8', '| 8 | 12'], [scale.theme, '--radius-s: 10px', '--radius-s: 9px'],
     [scale.swift, 's8: CGFloat = 8', 's8: CGFloat = 9'], [scale.swift, ' s: CGFloat = 10', ' s: CGFloat = 9'], [scale.kotlin, 's8 = 8.dp', 's9 = 9.dp'], [scale.kotlin, 's = 10.dp', 's = 9.dp']]) {

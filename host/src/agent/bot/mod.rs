@@ -172,6 +172,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         raw_prompt: false,
         handoff: None,
         compaction_notice: None,
+        not_compacted: None,
         dreamer,
         turn_text: None,
         versions,
@@ -316,8 +317,8 @@ pub(crate) struct Conn {
     /// An idle stop was held by detached work and `agent_idle_held` sent, once per process.
     #[handoff(derived = "sent once per process: a taken-over one may send it again")]
     idle_held: bool,
-    /// The last turn it ended was stopped, and it has answered none since: a refusal as busy then means it lost track
-    /// of that turn (`retry_refused_as_busy`).
+    /// The last turn it ended was stopped, or a compaction that didn't go through, and it has answered none since: a
+    /// refusal as busy then means it lost track of that turn, or still compacts (`retry_refused_as_busy`).
     #[handoff(derived = "not handed over: a taken-over agent's refusal fails the message, as another agent's does")]
     stopped_last: bool,
     #[handoff(derived = "the kept session's last turn")]
@@ -541,6 +542,10 @@ struct Actor {
         derived = "not handed over: a summary that comes after a restart isn't put in the last compaction's line"
     )]
     compaction_notice: Option<String>,
+    /// What the running turn has to tell of its latest compaction, one that failed, if it ends without a word
+    /// (`tell_not_compacted`).
+    #[handoff(derived = "not handed over: a failure told before a restart goes unsaid")]
+    not_compacted: Option<String>,
     #[handoff(derived = "this process's dreamer for the bot")]
     dreamer: mpsc::UnboundedSender<memory::DreamEvent>,
     /// The user's words for this turn (None for a hidden turn or one not from the user); feeds memory.
@@ -1271,6 +1276,7 @@ for line in sys.stdin:
             raw_prompt: false,
             handoff: None,
             compaction_notice: None,
+            not_compacted: None,
             dreamer: mpsc::unbounded_channel().0,
             turn_text: None,
             versions: crate::agent::versions::Saves::default(),

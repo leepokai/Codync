@@ -92,6 +92,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// The bot details sheet showed nothing: its scroll sat past the end of the page on screen (a short page picked
     /// while a long one was scrolled far down).
     case detailsPageOutOfView
+    /// An assistive technology scrolled a chat away from its newest message, and the chat still followed it: its
+    /// next layout takes it back down.
+    case chatScrollUndone
     case linkOpened(Link)
     /// No app opened a link the user tapped (iOS answered false).
     case linkOpenFailed(Link)
@@ -527,6 +530,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .commandBubbleUnresolved: "command_bubble_unresolved"
         case .openChatBotDeleted: "open_chat_bot_deleted"
         case .detailsPageOutOfView: "details_page_out_of_view"
+        case .chatScrollUndone: "chat_scroll_undone"
         case .linkOpened: "link_opened"
         case .linkOpenFailed: "link_open_failed"
         case .voiceCallStarted: "voice_call_started"
@@ -588,7 +592,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return p
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .settingsUndoPreserved, .conversationFindOpened, .openChatBotDeleted,
-             .detailsPageOutOfView, .composerCameraOpened: return [:]
+             .detailsPageOutOfView, .chatScrollUndone, .composerCameraOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
         case let .conversationOpened(found, concluded): return ["found": .bool(found), "concluded": .bool(concluded)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]

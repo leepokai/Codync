@@ -453,7 +453,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   `session/resume` nor `session/load`) keeps its process after the compaction, and what changed goes on as warm
   patches; the condition doesn't run for it. The agent's own compaction, at its limit or
   [at rest](#a-compaction-at-rest), is not a rebase: it keeps its process and session. The user's own
-  `/compact` doesn't count toward the loop guard (its notice says `byHost: false`). The keep-list is also in the opening. It is one text for every agent
+  `/compact` doesn't count toward the loop guard (its notice says `byHost: false`), and one that fails says why (`tell_not_compacted`). The keep-list is also in the opening. It is one text for every agent
   (`chat::context::keep_list`): codync-mem's `KEEP` (what a summary keeps), then a sentence naming the
   tags whose content Codync gives again after a summary (`codync_instructions`, the profiles, `bot_skills`,
   `bot_memory` and their updates), for the summary to leave out; `codync_note` isn't among them, since most notes
@@ -557,7 +557,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   time or size, withdraws a card no longer called for (shown as kept, not counted as the user turning it down).
 - **After every compaction** the host records a notice ("Earlier context was summarized to make room.", its
   `compaction` field carrying Claude's summary, which the next handoff starts from). The apps don't show it: the
-  same conversation goes on.
+  same conversation goes on. While one of the host's or the user's runs, the chat reads "Summarizing the earlier
+  conversation…".
 - **In the apps** the chat explains only a fresh conversation, in one line, left-aligned like the bot's messages.
   The iPhone and desktop show the draft card with *Keep this conversation* and a pencil that opens the editor
   sheet; once sent it folds to "Started a fresh conversation with this summary.", which unfolds to what it

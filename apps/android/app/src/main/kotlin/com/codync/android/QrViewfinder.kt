@@ -15,7 +15,6 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
 import androidx.compose.foundation.background
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
@@ -23,6 +22,8 @@ import com.codync.android.design.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -39,7 +40,7 @@ import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * The camera, right on the pairing page (iOS `QRScanner` in its viewfinder): asks for the camera
+ * The camera in a square, right on the pairing page (iOS `QRScanner` in its viewfinder): asks for the camera
  * in place, then reads Codync pairing codes. Nothing is saved.
  */
 @Composable fun QrViewfinder(found: (String) -> Unit, modifier: Modifier = Modifier, error: (String?) -> Unit = {}) {
@@ -49,8 +50,9 @@ import java.util.concurrent.atomic.AtomicBoolean
     var granted by remember { mutableStateOf(false) }
     val permitted = rememberOnResume { ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED } || granted
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; asked = true }
-    Box(modifier.background(Palette.surface), contentAlignment = Alignment.Center) {
-        if (hardware && permitted) CameraPairingPreview(Modifier.fillMaxSize(), found, error)
+    val live = hardware && permitted
+    Box(modifier.then(if (live) Modifier.aspectRatio(1f) else Modifier.squareOrTaller()).background(Palette.surface), contentAlignment = Alignment.Center) {
+        if (live) CameraPairingPreview(Modifier.fillMaxSize(), found, error)
         else Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Symbol("qrcode.viewfinder", size = 52.dp, tint = Palette.tertiary)
             Text(tr(if (!hardware) "Camera not available. Paste the link below." else "Allow the camera to scan the code on your computer."),
@@ -63,6 +65,12 @@ import java.util.concurrent.atomic.AtomicBoolean
             }
         }
     }
+}
+
+/** A square, but as tall as the words in it where a large text needs more. */
+private fun Modifier.squareOrTaller() = layout { measurable, constraints ->
+    val box = measurable.measure(constraints.copy(minHeight = constraints.maxWidth, maxHeight = Constraints.Infinity))
+    layout(box.width, box.height) { box.place(0, 0) }
 }
 
 /** CameraX owns foreground lifecycle. Every analyzed frame closes; no image or pairing link is saved. */

@@ -55,7 +55,7 @@ private struct RoundWords: View {
                 if let state = state.flatMap(RoundState.init) {
                     Text(L10n.tr(state.label)).foregroundStyle(state == .failed ? Palette.danger : Palette.secondary)
                 }
-                if let level = level.flatMap(HeldLevel.init) { HeldLevelMark(level: level).fixedSize() }
+                if let level = level.flatMap(HeldLevel.init) { HeldLevelMark(level: level) }
             }
             .layoutPriority(1)
         }

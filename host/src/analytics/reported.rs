@@ -425,6 +425,11 @@ pub enum Reported {
     ApprovalOutcomeOverflow {
         row: ApprovalRow,
     },
+    /// A text of the desktop's window ran past the button or title it stands on, as the pointer came to it (once per
+    /// app session and part), fixed in 2.65.0; it stays at 0. Never the text.
+    TextOverflow {
+        part: TextPart,
+    },
     /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
     BotDragRefused {
@@ -1070,6 +1075,17 @@ pub enum PasteFailure {
 pub enum PastedText {
     Kept,
     Lost,
+    #[serde(other)]
+    Other,
+}
+
+/// What a text ran out of (`text_overflow`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextPart {
+    /// A title between the buttons of a bar.
+    Title,
+    Button,
     #[serde(other)]
     Other,
 }
@@ -1822,6 +1838,7 @@ mod tests {
                 json!({"event": "approval_outcome_overflow", "app": "desktop", "row": "grouped"}),
                 Event::ApprovalOutcomeOverflow,
             ),
+            (json!({"event": "text_overflow", "app": "desktop", "part": "title"}), Event::TextOverflow),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
             (
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),

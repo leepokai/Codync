@@ -61,7 +61,7 @@ struct ConversationCapsuleRow: View {
                 }
                 if capsule.waiting { ThinkingOrb(size: 13, color: Palette.secondary).accessibilityHidden(true) }
                 if capsule.attention { ThinkingOrb(state: .listening, size: 14, color: Palette.warning).accessibilityHidden(true) }
-                if let level = capsule.level { HeldLevelMark(level: level).fixedSize() }
+                if let level = capsule.level { HeldLevelMark(level: level) }
                 if opensPage {
                     chevron("chevron.right")
                 } else if unfolds {

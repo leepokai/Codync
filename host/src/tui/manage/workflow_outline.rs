@@ -408,7 +408,7 @@ pub(in crate::tui) fn feeds(graph: &Graph, id: &str) -> bool {
 mod tests {
     use super::super::super::app::{Editor, Overlay};
     use super::super::workflow_edit::step_rows;
-    use super::super::{WorkflowPage, WorkflowSheet};
+    use super::super::{Scroll, WorkflowPage, WorkflowSheet};
     use super::*;
     use crate::tui::app::test_app;
     use crate::workflows::{EditMode, default_graph, edit_mode};
@@ -444,6 +444,7 @@ mod tests {
             source: "graph".into(),
             cursor,
             field: 0,
+            scroll: Scroll::default(),
             text: Editor::default(),
             saving: false,
             dirty: false,

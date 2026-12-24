@@ -421,7 +421,7 @@ public struct ChatView: View {
             }
             .font(.footnote.weight(.semibold))
             .foregroundStyle(Palette.text)
-            if let level = bot?.conversation?.level.flatMap(HeldLevel.init) { HeldLevelMark(level: level).font(.caption).fixedSize() }
+            if let level = bot?.conversation?.level.flatMap(HeldLevel.init) { HeldLevelMark(level: level).font(.caption).layoutPriority(1) }
         }
         .fixedTextSize()
     }

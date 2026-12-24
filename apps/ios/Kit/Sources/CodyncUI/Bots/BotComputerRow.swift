@@ -66,17 +66,17 @@ struct BotComputerRow: View {
         Toggle(isOn: Binding(get: { row.isOn }, set: { switchTo($0) })) {
             HStack(spacing: Space.s8) {
                 ComputerBadge(os: row.os, size: Self.badge)
-                Text(verbatim: row.computer)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                Spacer(minLength: Space.s8)
-                if busy { Spinner(size: 12) }
-                Text(status)
-                    .font(.subheadline)
-                    .foregroundStyle(row.status == .tooOld ? Palette.tertiary : Palette.secondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.trailing)
+                WordsRow(spacing: Space.s8) {
+                    Text(verbatim: row.computer)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(1)
+                } beside: {
+                    if busy { Spinner(size: 12) }
+                    Text(status)
+                        .font(.subheadline)
+                        .foregroundStyle(row.status == .tooOld ? Palette.tertiary : Palette.secondary)
+                }
             }
         }
         .toggleStyle(.codync)

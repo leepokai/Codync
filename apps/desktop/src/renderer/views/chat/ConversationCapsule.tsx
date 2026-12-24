@@ -50,10 +50,10 @@ export function ConversationCapsule({ owner, entry }: { owner: string; entry: En
       >
         {failed ? <Icon name="exclamationmark.triangle.fill" size={10} color="var(--danger)" /> : null}
         {mark === 'thread' ? <Icon name="text.bubble" size={12} color="var(--secondary)" /> : mark ? <PartyMark bot={mark} size={18} /> : null}
-        <Text size="footnote" weight="semibold" tone={failed ? 'danger' : 'text'} truncate title={label ?? link.name} className="conversation-name">{label ?? link.name}</Text>
+        <Text size="footnote" weight="semibold" tone={failed ? 'danger' : 'text'} truncate>{label ?? link.name}</Text>
         {place ? <Text size="footnote" tone="secondary">{fill(tr('on {computer}'), { computer: place })}</Text> : null}
         {link.app ? <Text size="footnote" tone="secondary">· {link.app.label}</Text> : null}
-        {link.topic ? <Text size="footnote" tone="text" truncate title={link.topic} className="conversation-topic">· {link.topic}</Text> : null}
+        {link.topic ? <Text size="footnote" tone="text" truncate="first">· {link.topic}</Text> : null}
         {words ? <Text size="footnote" tone={attention ? 'attention' : failed ? 'danger' : 'secondary'}>· {tr(words)}</Text> : null}
         {waiting ? <span className="conversation-orb" aria-hidden><ThinkingOrb size={13} color="var(--secondary)" /></span> : null}
         {attention ? <span className="conversation-orb" aria-hidden><ThinkingOrb state="listening" size={14} color="var(--warning)" /></span> : null}
@@ -85,7 +85,7 @@ export function MoreTalks({ owner, entries }: { owner: string; entries: Entry[] 
 export function ConversationHeader({ conversation }: { conversation: Bot }) {
   const store = useStore()
   const sides = sidesOf(conversation, store.bots)
-  const name = (text: string) => <Text size="body" weight="medium" tone="text" truncate title={text}>{text}</Text>
+  const name = (text: string) => <Text size="body" weight="medium" tone="text" truncate>{text}</Text>
   const [left, right] = sides ?? []
   return (
     <HStack as="span" gap={8} className="conversation-header">

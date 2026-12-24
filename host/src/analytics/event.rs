@@ -785,6 +785,8 @@ pub enum Event {
     MarkdownMarkerShown,
     /// A desktop settled approval line's outcome ran past the line.
     ApprovalOutcomeOverflow,
+    /// A text of the desktop's window ran past the button or title it stands on.
+    TextOverflow,
     BotDragRefused,
     /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
     HiddenSectionToggled,
@@ -1230,6 +1232,7 @@ impl Event {
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::MarkdownMarkerShown => "markdown_marker_shown",
             Self::ApprovalOutcomeOverflow => "approval_outcome_overflow",
+            Self::TextOverflow => "text_overflow",
             Self::BotDragRefused => "bot_drag_refused",
             Self::HiddenSectionToggled => "hidden_section_toggled",
             Self::BotUnhidden => "bot_unhidden",

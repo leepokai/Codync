@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -225,7 +224,8 @@ import kotlinx.coroutines.delay
         val tap = if (openDetails == null) Modifier else Modifier.plainButton(action = openDetails).semantics { contentDescription = label }
         // As wide as the buttons beside it leave, the same on both sides so it stays in the middle.
         val beside = if (state.screen == null) 52.dp else 104.dp
-        Box(Modifier.align(Alignment.Center).padding(horizontal = beside).then(tap)) {
+        // The bar is as tall as its buttons.
+        Box(Modifier.align(Alignment.Center).padding(horizontal = beside).then(tap)) { FixedTextSize {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                     if (sides != null) ConversationTitle(sides, state, Modifier.weight(1f, fill = false))
@@ -237,7 +237,7 @@ import kotlinx.coroutines.delay
                 }
                 ConnectionSubtitle(state, devServerSummary(bot.devServers))
             }
-        }
+        } }
         Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             HeaderButton("magnifyingglass", "Find in conversation", action = openFind)
             // The corner is the computer: it pulses while this bot is operating it (watch, then take over).
@@ -271,7 +271,7 @@ import kotlinx.coroutines.delay
     HeaderButton("desktopcomputer", "Computer", modifier, Modifier.graphicsLayer { alpha = if (operating) pulse else 1f }, action = action)
 }
 
-/** The link to the computer: route icon (or a spinner) and a word, then what the bot keeps running. */
+/** The link to the computer: route icon (or a spinner) and a word, then what the bot keeps running where all of it has room. */
 @Composable private fun ConnectionSubtitle(state: AppState, summary: DevServerSummary) {
     val servers = when (summary) {
         DevServerSummary.None -> null
@@ -291,10 +291,11 @@ import kotlinx.coroutines.delay
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(tr(connectionLabel(state)), style = style, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (servers != null) {
+            if (servers != null) Row(Modifier.goneWithoutRoom(whole = true), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                 Text("·", style = style, color = Palette.secondary)
                 if (summary == DevServerSummary.Starting) Spinner(8.dp)
-                Text(servers, style = style.monospacedDigit, color = if (summary == DevServerSummary.Failed) Palette.danger else Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(servers, style = style.monospacedDigit, color = if (summary == DevServerSummary.Failed) Palette.danger else Palette.secondary, maxLines = 1)
             }
         }
     }

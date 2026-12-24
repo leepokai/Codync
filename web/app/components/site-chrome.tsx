@@ -19,7 +19,7 @@ export function SiteHeader() {
     <header className="sticky top-0 z-30 bg-neutral-950/80 backdrop-blur-md">
       <nav className="mx-auto grid h-16 max-w-6xl grid-cols-[1fr_auto] items-center px-4 sm:px-6 lg:grid-cols-[1fr_auto_1fr]">
         <Link href="/" className="flex items-center gap-2.5 font-semibold text-neutral-50">
-          <Image src="/icon.png" alt="" width={28} height={28} className="rounded-[7px]" />
+          <Image src="/icon.png" alt="" width={28} height={28} className="shrink-0 rounded-[7px]" />
           Codync
         </Link>
         <div className="hidden items-center gap-1 lg:flex">
@@ -34,8 +34,8 @@ export function SiteHeader() {
             href={KO_FI}
             aria-label="Buy me a coffee"
             title="Buy me a coffee"
-            // Hidden on the narrowest phones, where it would push the header past the screen; the footer keeps the link.
-            className="hidden rounded-full p-2 text-neutral-400 transition hover:text-neutral-100 min-[360px]:block"
+            // Hidden on phones too narrow for it beside the name and the download; the footer keeps the link.
+            className="hidden rounded-full p-2 text-neutral-400 transition hover:text-neutral-100 min-[380px]:block"
           >
             <Coffee size={20} />
           </a>

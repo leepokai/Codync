@@ -2,7 +2,7 @@ package com.codync.android
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +28,8 @@ import com.codync.android.design.*
         if (bot != null) onClick(hint) { go(); true }
     }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Text(title, Modifier.weight(1f, fill = false), style = Type.subheadline.medium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (small != null) Text(small, style = Type.caption, color = Palette.tertiary, maxLines = 1)
+        // What is small gives way too, before it leaves the title no room.
+        if (small != null) Text(small, Modifier.widthIn(max = Type.caption.ems(10)), style = Type.caption, color = Palette.tertiary, maxLines = 1)
         if (bot != null) Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)
     }
 }

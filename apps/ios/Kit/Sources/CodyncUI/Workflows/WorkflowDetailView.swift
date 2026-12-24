@@ -297,13 +297,27 @@ struct WorkflowNodeLine: View {
     var number: Int?
     var parentNumbers: [Int] = []
     var botName: (String) -> String?
+    /// The width its words keep beside the symbol, about 6 ems of them.
+    @ScaledMetric(relativeTo: .body) private var leastWords: CGFloat = 100
 
     var body: some View {
-        let heading = WorkflowCopy.heading(node, botName: botName)
-        let summary = WorkflowCopy.summary(node, botName: botName, schedule: schedule)
-        let detail = L10n.tr(summary)
-        let showsDetail = !summary.isEmpty && detail != heading
-        HStack(alignment: .center, spacing: Space.s10) {
+        // Steps that run side by side share the page: the words go under the symbol where that leaves them too little.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.s10) {
+                mark
+                words.frame(minWidth: 0, idealWidth: leastWords, maxWidth: .infinity, alignment: .leading)
+            }
+            VStack(alignment: .leading, spacing: Space.s6) {
+                mark
+                words
+            }
+        }
+        .padding(.vertical, Space.s8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var mark: some View {
+        HStack(spacing: Space.s10) {
             if let number {
                 Text("\(number)")
                     .font(.body.monospaced().weight(.semibold))
@@ -312,27 +326,33 @@ struct WorkflowNodeLine: View {
             }
             Image(systemName: WorkflowCopy.symbol(node.kind))
                 .font(.subheadline.weight(.semibold))
+                .fixedTextSize()
                 .foregroundStyle(Palette.text)
                 .frame(width: 32, height: 32)
                 .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
-            VStack(alignment: .leading, spacing: Space.s2) {
-                Text(heading)
-                    .font(showsDetail ? .caption : .body.weight(.medium))
-                    .foregroundStyle(showsDetail ? Palette.secondary : Palette.text)
-                    .lineLimit(1)
-                if showsDetail {
-                    Text(detail)
-                        .font(.body)
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(2)
-                }
-                if !parentNumbers.isEmpty {
-                    WorkflowSourceLine(numbers: parentNumbers)
-                }
+        }
+    }
+
+    private var words: some View {
+        let heading = WorkflowCopy.heading(node, botName: botName)
+        let summary = WorkflowCopy.summary(node, botName: botName, schedule: schedule)
+        let detail = L10n.tr(summary)
+        let showsDetail = !summary.isEmpty && detail != heading
+        return VStack(alignment: .leading, spacing: Space.s2) {
+            Text(heading)
+                .font(showsDetail ? .caption : .body.weight(.medium))
+                .foregroundStyle(showsDetail ? Palette.secondary : Palette.text)
+                .lineLimit(2)
+            if showsDetail {
+                Text(detail)
+                    .font(.body)
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(2)
+            }
+            if !parentNumbers.isEmpty {
+                WorkflowSourceLine(numbers: parentNumbers)
             }
         }
-        .padding(.vertical, Space.s8)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

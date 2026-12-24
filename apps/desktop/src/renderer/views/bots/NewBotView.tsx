@@ -4,7 +4,7 @@ import { isGroup, type Bot } from '@shared/models'
 import { BotAvatar, CharacterAvatar, GroupAvatar } from '../../components/Avatar'
 import { Button, ChoicePicker, Spinner } from '../../components/Controls'
 import { ModalHeader, useDismiss } from '../../components/Overlay'
-import { HStack, Spacer, VStack } from '../../components/Stack'
+import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ScrollPage } from '../../components/PageFrame'
 import { useStore } from '../../store/context'
@@ -145,16 +145,17 @@ function CreateLayout({ title, preview, name, placeholder, onName, canCreate, co
         {children}
         {error ? <Text size="footnote" tone="danger" className="fade-in">{tr(error)}</Text> : null}
       </ScrollPage>
-      <HStack gap={8} className="create-footer">
+      <HStack gap={8} wrap justify="flex-end" className="create-footer">
         {computer ? (
-          <HStack gap={8} shrink>
+          <HStack gap={8} grow="words">
             <Text tone="secondary">{tr(`On`)}</Text>
             <ChoicePicker selection={computer.selection} options={computer.options} onChange={computer.onChange} />
           </HStack>
         ) : null}
-        <Spacer />
-        <Button kind="secondary" onClick={dismiss}>Cancel</Button>
-        <Button onClick={submit} disabled={!ready}>{saving ? <Spinner color="currentColor" /> : 'Create'}</Button>
+        <HStack gap={8}>
+          <Button kind="secondary" onClick={dismiss}>Cancel</Button>
+          <Button onClick={submit} disabled={!ready}>{saving ? <Spinner color="currentColor" /> : 'Create'}</Button>
+        </HStack>
       </HStack>
     </VStack>
   )

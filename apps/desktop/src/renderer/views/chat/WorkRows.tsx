@@ -187,7 +187,7 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
     <HStack gap={4} className="work-row" data-work-status={chat.status}>
       <Action className="work-row-open" onClick={open}>
         <WorkDot mark={chat.status === 'needsYou' ? 'attention' : 'live'} />
-        <HStack as="span" gap={8} grow shrink className="work-row-title">
+        <HStack as="span" gap={8} grow className="work-row-title">
           <HStack as="span" gap={6} className="work-row-name">
             <Icon name="bubble.left.and.bubble.right" size={11} color="var(--secondary)" title={tr(group?.conversation ? 'Conversation' : 'Group chat')} className="work-row-source" />
             <Text tone="text" truncate>{group?.name ?? tr('Group chat')}</Text>
@@ -219,7 +219,7 @@ export function WorkRow({ task, number, line, time, open, always, onHover }: { t
     <HStack gap={4} className="work-row" data-work-status={task.status}>
       <Open className="work-row-open" onClick={open}>
         <RowMark task={task} number={number} />
-        <VStack as="span" gap={2} align="flex-start" grow shrink>
+        <VStack as="span" gap={2} align="flex-start" grow>
           {/* The title and how it stands share the first line, a gap apart. */}
           <HStack as="span" gap={8} className="work-row-title">
             <HStack as="span" gap={6} className="work-row-name">

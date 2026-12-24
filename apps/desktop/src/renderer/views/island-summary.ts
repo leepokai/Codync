@@ -37,7 +37,8 @@ export function useIslandSummary(app: AppModel) {
   })
 }
 
-function islandSummary(app: AppModel): IslandSummary {
+/** What the island shows of `app`'s bots, approvals and limits, in the app's language. */
+export function islandSummary(app: AppModel): IslandSummary {
   const many = app.computers.length > 1
   return {
     bots: app.roster

@@ -71,8 +71,8 @@ pub use thread_items::ThreadItem;
 pub use thread_keep::palette_label;
 pub use ui::{
     ACTIONS, Action, BothOn, COLOR_NAMES, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus,
-    FolderMode, FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay,
-    PairCode, Runs, SHAPES, Scope, Toast, Toggle, Width,
+    FolderMode, FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, HelpSheet, Hits, NewBot, NewBotField,
+    Overlay, PairCode, Runs, SHAPES, Scope, Toast, Toggle, Width,
 };
 pub use whats_new::WhatsNew;
 pub use work::{

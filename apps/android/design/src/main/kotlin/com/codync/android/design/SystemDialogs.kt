@@ -15,7 +15,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -110,7 +111,9 @@ import com.kyant.shapes.Capsule
                         scaleX = s; scaleY = s; shadowElevation = 30f; shape = SystemShapes.dialog; clip = true
                     }
                     .background(SystemColors.card).keepsTaps()
-                    .semantics { paneTitle = spokenTitle }.padding(start = Space.s16, end = Space.s16, top = Space.s24, bottom = Space.s16),
+                    .semantics { paneTitle = spokenTitle }
+                    // Words taller than the screen (a large text size) scroll with the answers.
+                    .verticalScroll(rememberScrollState()).padding(start = Space.s16, end = Space.s16, top = Space.s24, bottom = Space.s16),
                     verticalArrangement = Arrangement.spacedBy(Space.s20)) {
                     content()
                 }

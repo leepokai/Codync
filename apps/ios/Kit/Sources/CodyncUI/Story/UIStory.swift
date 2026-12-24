@@ -24,7 +24,8 @@ public struct UIStory: Decodable, Sendable {
 
     private init(path: String) {
         do {
-            self = try JSONDecoder().decode(Self.self, from: Data(contentsOf: URL(filePath: path)))
+            let told = try JSONDecoder().decode(Self.self, from: Data(contentsOf: URL(filePath: path)))
+            computers = LongWords.current.map { words in told.computers.map { $0.said(in: words) } } ?? told.computers
         } catch {
             fatalError("Can't read the UI story \(path): \(error)") // interface-text-ok: only a screenshot run has one
         }
@@ -87,6 +88,12 @@ struct StoryComputer: Decodable, Sendable {
     let events: [JSONValue]
     let answers: [Answer]
 
+    /// All it says, in long words.
+    func said(in words: LongWords) -> Self {
+        Self(hello: words.lengthen(hello), events: events.map { words.lengthen($0) },
+             answers: answers.map { Answer(method: $0.method, body: $0.body, result: words.lengthen($0.result)) })
+    }
+
     /// It as this phone would have paired it, with a key that is only its number in the story.
     func paired(number: Int) -> Computer {
         let key = Data(repeating: UInt8(number), count: 32)
@@ -99,6 +106,7 @@ struct StoryComputer: Decodable, Sendable {
 
     func answer(_ method: String, _ body: [String: JSONValue]) -> JSONValue? {
         if method == "hello" { return hello }
+        let body = LongWords.current.map { body.mapValues($0.shorten) } ?? body
         let answer = answers.first { answer in answer.method == method && answer.body.allSatisfy { body[$0.key] == $0.value } }
         return answer?.result ?? (Self.told.contains(method) ? .object([:]) : nil)
     }

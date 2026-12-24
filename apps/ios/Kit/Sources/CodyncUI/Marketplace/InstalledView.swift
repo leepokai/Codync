@@ -144,13 +144,13 @@ private struct InstalledRow<Icon: View, Accessory: View>: View {
     let remove: () -> Void
 
     var body: some View {
-        HStack(spacing: Space.s12) {
+        WordsRow {
             if let open {
                 Button(action: open) { label }.buttonStyle(.plain)
             } else {
                 label
             }
-            Spacer(minLength: Space.s12)
+        } beside: {
             accessory
             Button(L10n.fill(L10n.tr("Remove {name}"), ["name": title]), systemImage: "trash", role: .destructive, action: remove)
                 .labelStyle(.iconOnly)

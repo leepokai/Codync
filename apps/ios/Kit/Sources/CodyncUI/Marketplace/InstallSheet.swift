@@ -34,7 +34,6 @@ struct InstallSheet: View {
                 Text(L10n.tr(step == .node ? "Add Node.js" : "Install"))
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Palette.text)
-                    .lineLimit(1)
             } trailing: {
                 EmptyView()
             }
@@ -98,7 +97,7 @@ struct InstallSheet: View {
         HStack(spacing: Space.s12) {
             Group {
                 if step == .node {
-                    Image(systemName: "shippingbox").font(.title3).foregroundStyle(Palette.text)
+                    Image(systemName: "shippingbox").font(.title3).fixedTextSize().foregroundStyle(Palette.text)
                 } else {
                     AgentIcon(registry: backend?.registry ?? backend?.id, size: 28)
                 }

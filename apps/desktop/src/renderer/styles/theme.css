@@ -253,6 +253,8 @@ body {
   -webkit-font-smoothing: antialiased;
   user-select: none;
   cursor: default;
+  /* A word longer than its line (a path, an address) breaks rather than run out of its box. */
+  overflow-wrap: break-word;
 }
 
 /* No scroll bars anywhere. */
@@ -307,6 +309,14 @@ textarea {
   margin: 0;
   resize: none;
 }
+/* A hint, or what was typed once the field isn't in use, that its one line has no room for. In the field in use Chromium
+   never draws the "…": there the hint fades out. */
+input {
+  text-overflow: ellipsis;
+}
+input:focus::placeholder {
+  mask-image: linear-gradient(to left, transparent, #000 1em);
+}
 input::placeholder,
 textarea::placeholder {
   color: var(--tertiary);
@@ -336,22 +346,69 @@ a {
 .spacer {
   flex: 1;
 }
+/* What a row that wraps is about (`grow="words"`): it takes the free space, and what stands after it goes to the next
+   line rather than leave it less than a few words' room. */
+.grow-words {
+  flex: 1 1 12em;
+  flex-basis: calc-size(max-content, min(size, 12em));
+  min-width: 0;
+}
+/* On that line it stands at the trailing edge, as it does beside the words. */
+.grow-words + * {
+  margin-left: auto;
+}
 .icon-slot {
   flex: none;
 }
+/* One line that ends in "…" where its room does. Not by `nowrap`: such a line can be narrower than its text, but every
+   stack around it still counts it whole and pushes what sits beside it out of its box. This is a clamp to one line,
+   which counts as little as a letter, so it gives way in stacks of stacks too, and before anything beside it wraps. */
 .truncate {
-  min-width: 0;
-  /* Never wider than its box: in a column that doesn't stretch it (align flex-start), a nowrap line would
-     otherwise be as wide as its text and run over what sits beside the column. */
-  max-width: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-all;
+  flex-shrink: 1e6;
+  /* A letter or two always show, or all of it where that is less. */
+  min-width: calc-size(max-content, min(size, 2.5em));
+  max-width: 100%;
 }
+/* So does the stack it stands in (an icon and a name): before the button or the text beside that stack wraps. */
+:is(.hstack, .vstack):has(> .truncate) {
+  flex-shrink: 1e6;
+}
+/* Beside a text that matters more (`truncate="first"`): cut before it, and hidden whole where not even a word of it has
+   room. One shorter than that gets as much, so it never hides for being short. */
+.truncate-first {
+  --word: 3em;
+  flex-shrink: 1e12;
+  min-width: calc-size(max-content, clamp(0px, (var(--word) - size) * 1e3, var(--word)));
+  clip-path: inset(0 max(0px, (var(--word) - 1px - 100%) * 1e3) 0 0);
+}
+/* A word or two of the app's own (`truncate="whole"`), which "…" may not cut: whole while the names beside it give way,
+   then not at all. Its line starts with nothing, and words that don't fit beside that go to the next one, out of sight. */
+.truncate-whole {
+  display: flex;
+  flex-wrap: wrap;
+  /* The same for every script's letters: `normal` would make a line of Chinese taller than `lh`. */
+  line-height: 1.25;
+  height: 1lh;
+  min-width: 0;
+  overflow: hidden;
+}
+.truncate-whole::before {
+  content: '';
+  height: 1lh;
+}
+/* So many lines (`--lines`, `Text lines`), the last one ending in "…". A word longer than a line goes on in the next. */
 .line-clamp {
   display: -webkit-box;
   -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 /* Headings carry structure; each sets its own type with Text. */

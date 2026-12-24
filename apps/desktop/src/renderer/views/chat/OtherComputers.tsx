@@ -155,7 +155,7 @@ function Grants({ model, row, ready, askFolder }: { model: BotComputersModel; ro
         {(grant?.folders ?? []).map((folder) => (
           <HStack key={folder} gap={6} className="other-computer-item">
             <Icon name="folder" size={11} color="var(--tertiary)" />
-            <Text size="caption" mono tone="text" truncate grow title={folder}>{folder}</Text>
+            <Text size="caption" mono tone="text" truncate grow>{folder}</Text>
             <IconButton title="Remove folder" icon="minus.circle" size={22} disabled={!ready} onClick={() => void model.change(foldersChange(row, folder, false))} />
           </HStack>
         ))}

@@ -629,7 +629,8 @@ export async function frames(page: Page, count = 1) {
   }), count)
 }
 
-/** Waits until the animations of the elements `locator` matches, and of what they hold, have finished (endless ones aside).
+/** Waits until the animations of the elements `locator` matches, and of what they hold, have finished (endless ones aside,
+ * and those that follow a scroll position rather than time, like a scroller's blurred edges: none of these ever does).
  * One cancelled on the way (a slide that starts again from where it is) rejects its `finished` with an AbortError: the
  * one that took its place is waited for next. */
 export async function animationsDone(locator: Locator) {
@@ -637,7 +638,7 @@ export async function animationsDone(locator: Locator) {
     for (;;) {
       const running = all
         .flatMap((el) => el.getAnimations({ subtree: true }))
-        .filter((a) => a.effect?.getTiming().iterations !== Infinity && a.playState !== 'finished')
+        .filter((a) => a.timeline === document.timeline && a.effect?.getTiming().iterations !== Infinity && a.playState !== 'finished')
       if (running.length === 0) return
       await Promise.all(running.map((a) => a.finished.catch(() => undefined)))
     }

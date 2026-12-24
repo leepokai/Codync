@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -114,14 +113,15 @@ import kotlinx.serialization.json.jsonPrimitive
 @Composable private fun FolderRow(folder: BotSandbox.Folder, enabled: Boolean, remove: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol("folder", size = 16.dp, tint = Palette.secondary)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Text(if (folder.kind == "own") tr("Bot's folder") else folderName(folder.path), style = Type.body, color = Palette.text, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+        WordsRow(Modifier.weight(1f), gap = Space.s10, words = {
+            if (folder.kind == "own") Text(tr("Bot's folder"), style = Type.body, color = Palette.text)
+            else Text(folderName(folder.path), style = Type.body, color = Palette.text, maxLines = 1)
             Text(folder.path, style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             folder.refused?.let { Text(tr(it), style = Type.caption, color = Palette.attention) }
+        }) {
+            if (folder.kind == "added") IconButton("Remove folder", "minus.circle", enabled = enabled, action = remove)
+            else Text(tr(if (folder.kind == "own") "Always included" else "Project"), style = Type.caption, color = Palette.secondary)
         }
-        if (folder.kind == "added") IconButton("Remove folder", "minus.circle", enabled = enabled, action = remove)
-        else Text(tr(if (folder.kind == "own") "Always included" else "Project"), style = Type.caption, color = Palette.secondary)
     }
 }
 

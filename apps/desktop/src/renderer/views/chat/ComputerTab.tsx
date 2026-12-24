@@ -77,7 +77,7 @@ function ScreenPreview({ store, bot }: { store: BotStore; bot: Bot }) {
       {live ? (
         <Action className="computer-tab-open" title={tr('Open the screen')} aria-label={tr('Open the screen')}
           onClick={() => app.openScreen(store.computer.id, agentId === bot.id ? bot.id : null)}>
-          {holder ? <span className="computer-tab-agent">{fill(tr('{name} is using the computer'), { name: holder })}</span> : null}
+          {holder ? <span className="truncate computer-tab-agent">{fill(tr('{name} is using the computer'), { name: holder })}</span> : null}
           <span className="computer-tab-expand"><Icon name="arrow.up.left.and.arrow.down.right" size={11} weight="semibold" /></span>
         </Action>
       ) : null}

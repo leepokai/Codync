@@ -54,8 +54,8 @@
 /* The tabs share the row (it takes nearly all the room, up to every tab at its widest), as a browser's: each as wide
    as the others, down to `--tab-min`, where they scroll; `+` stays after them. */
 .panel-tabs-row {
-  --tab-max: 132px;
-  --tab-min: 112px;
+  --tab-max: calc(132px * var(--scale));
+  --tab-min: calc(112px * var(--scale));
   flex: 1000 1 0;
   min-width: 0;
   max-width: calc(var(--tabs) * (var(--tab-max) + 2px));
@@ -74,6 +74,10 @@
   color: var(--secondary);
   transition: background-color var(--hover), color var(--hover);
 }
+/* One of the app's own views says its whole name, a task's may end in "…". */
+.panel-tab:not(:has(.truncate)) {
+  min-width: calc-size(max-content, max(size, var(--tab-min)));
+}
 .panel-tab:hover {
   color: var(--text);
 }
@@ -91,12 +95,6 @@
   padding: 0 0 0 var(--space-10);
   border-radius: inherit;
   font-size: var(--text-body);
-  white-space: nowrap;
-}
-.panel-tab-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .panel-tab[data-held] {
   opacity: 0.55;
@@ -270,19 +268,10 @@
   overflow-wrap: anywhere;
 }
 .details-subtitle { flex-wrap: wrap; justify-content: center; overflow-wrap: anywhere; }
-.details-tab, .details-section, .details-tab .value-row > * { min-width: 0; }
-.details-tab .value-row { gap: var(--space-12); }
-.details-tab .value-row > :first-child { min-width: 0; }
-.details-tab .value-row-value { overflow-wrap: anywhere; }
 
 /* The panel is narrow: a row with a note puts its control under the label and note. */
-.details-tab .value-row:has(.detail-note) {
-  flex-wrap: wrap;
-  row-gap: var(--space-8);
-}
 .details-tab .value-row:has(.detail-note) > :first-child {
-  flex: 1 1 100%;
-  max-width: none;
+  flex-basis: 100%;
 }
 
 /* The settings form scrolls with the panel, not on its own. */

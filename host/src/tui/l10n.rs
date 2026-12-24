@@ -363,9 +363,41 @@ fn as_action(label: &str) -> String {
     }
 }
 
-fn first_letter<I: Iterator<Item = char>>(text: &str, change: impl Fn(char) -> I) -> String {
+/// `text` with its first letter changed.
+pub(in crate::tui) fn first_letter<I: Iterator<Item = char>>(text: &str, change: impl Fn(char) -> I) -> String {
     let mut letters = text.chars();
     letters.next().map_or_else(String::new, |first| change(first).chain(letters).collect())
+}
+
+/// Whether `text` is this app's own, in any of its languages: a phrase with a number in each of its gaps ("2 connected"
+/// is "%d connected"), or a line of keys with what each does. Phrases that only stand side by side (a command's name
+/// before what it does) are not: the last of them may be cut.
+#[cfg(test)]
+pub(in crate::tui) fn is_own(text: &str) -> bool {
+    /// `words` with each number in them as 0, and a phrase's gaps too.
+    fn counted(words: &str) -> Cow<'_, str> {
+        static GAP: LazyLock<regex::Regex> =
+            LazyLock::new(|| regex::Regex::new(r"\{\w+\}|%(\d+\$)?[@d]|\d+([.,]\d+)*").expect("a valid pattern"));
+        GAP.replace_all(words, "0")
+    }
+    static PHRASES: LazyLock<std::collections::HashSet<Cow<'_, str>>> = LazyLock::new(|| {
+        let tables = [&*HANS, &*HANT, &*JA, &*KO, &*FR, &*DE, &*ES, &*PT_BR, &*RU, &*IT];
+        tables.into_iter().flatten().flat_map(|(key, phrase)| [counted(key), counted(phrase)]).collect()
+    });
+    let phrase = |words: &str| PHRASES.contains(&counted(words));
+    // One letter of another alphabet is a word: "새 세션" is "New session".
+    let letter = |key: &str| key.chars().count() < 2 && key.chars().all(|c| c.is_ascii() || !c.is_alphanumeric());
+    let one = |key: &str| {
+        let key = key.trim_start_matches(['^', '⇧']);
+        matches!(key, "esc" | "tab" | "space") || (key != "·" && letter(key)) || key.chars().all(|c| "←→↑↓".contains(c))
+    };
+    let mut keys = phrase(text);
+    text.split(" · ").all(|part| {
+        let does = part.split(' ').skip_while(|word| word.split(['/', '–']).all(one)).collect::<Vec<_>>().join(" ");
+        let label = (does.len() < part.len()).then(|| first_letter(&does, char::to_uppercase));
+        keys |= label.is_some();
+        phrase(part) || label.is_some_and(|label| label.is_empty() || phrase(&label))
+    }) && keys
 }
 
 /// One piece of a phrase key such as "Runs the official installer on {name}."

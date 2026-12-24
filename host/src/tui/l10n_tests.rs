@@ -1,5 +1,6 @@
 use super::{
-    AppLanguage, HANS, fill, keys, language_title, resolved_language, set_language, tr, translate, translate_with,
+    AppLanguage, HANS, fill, is_own, keys, language_title, resolved_language, set_language, tr, translate,
+    translate_with,
 };
 use std::borrow::Cow;
 use unicode_width::UnicodeWidthStr;
@@ -25,6 +26,31 @@ fn a_line_of_keys_says_what_each_does_and_keeps_the_key() {
         set_language(language);
         assert_eq!(keys(line), shown, "a label follows its key as the language writes one; the rest stays");
         assert_eq!(tr("esc close"), "esc close", "a line of keys is no phrase");
+    }
+}
+
+/// What `view/fit.rs` asks about a text that is cut.
+#[test]
+fn a_phrase_and_a_line_of_keys_are_known_as_this_apps_own_in_every_language() {
+    for language in ["en", "zh", "zh-Hant", "ja", "ko", "fr", "de", "es", "pt-BR", "ru", "it"] {
+        set_language(language);
+        for line in ["↑↓ scroll · esc close", "tab/⇧tab next · ^s save", "↵ send · esc NAV", "y copy"] {
+            assert!(is_own(&keys(line)), "{language}: {}", keys(line));
+        }
+        for text in ["No usage yet.", "2 connected", "1/3 connected"] {
+            assert!(is_own(&tr(text)), "{language}: {}", tr(text));
+        }
+    }
+    for theirs in [
+        "Ada · Crew",
+        "~/code/shop · main",
+        "f fetch it · esc close",
+        "·  · Ask me",
+        "New session · Settings",
+        "새 세션 · 설정",
+        "Pacer connected",
+    ] {
+        assert!(!is_own(theirs), "{theirs}");
     }
 }
 

@@ -77,8 +77,9 @@ The ramp is the platform's (macOS / iOS text styles; desktop `--text-*`, scaled 
 | Where nothing larger fits: a widget's notes, a badge, a tab's title | `mini` (10; desktop `--badge-text`) | regular; a title medium |
 
 A phone's widgets, Live Activities and the bar over a chat have a size of their own, so their words are the same styles
-at the default text size, whatever size the reader has set (iPhone `.fixedTextSize()`).
+at the default text size, whatever size the reader has set (iPhone `.fixedTextSize()`, Android `FixedTextSize`).
 
+- **A text never leaves its box**: it wraps, or ends in "…" ([which does what](visual-language/text-that-fits.md)).
 - Weight and ink do the hierarchy; size steps stay small. Never bold body text for emphasis inside UI.
 - **Monospace only for literal machine text** (a command, a path, a tool name, a key), in `secondary`; when it is a
   quote of what is asked, it sits in a well (`field`, `radius-s`, 8 × 10 padding).
@@ -199,10 +200,10 @@ other ([contents](../features/conversations.md#capsule)). Words in `footnote`, `
 semibold in `text`, and after it what the round is about in `text`. Waiting is a word and the thinking orb, waiting on the user words in `attention` and the amber orb, failed in `danger` with a warning mark.
 Held below Allow, the level is there too, a symbol and a word in `secondary`: `checkmark.shield` Auto, `hand.raised` Ask.
 Allow is the normal level, so a view that only shows the level leaves it out; one where it is chosen lists it. The capsule
-is always one line with nothing under it: too long, what it was about is cut first, then the name, never how it
+is always one line with nothing under it: too long, the topic is cut first, then the name, never how it
 stands, the level or the chevron. The chevron is `chevron.right`; `chevron.down`, which flips, where what came of it
-opens in place. Talks that are over and brought nothing are one quiet line, `footnote` in `secondary`, whose
-`chevron.right` turns down as their capsules open under it. In the conversation's header the same capsule is larger. It is
+opens in place. Folded talks are one quiet line, `footnote` in `secondary`, whose `chevron.right`
+turns down as they open under it. In the conversation's header the same capsule is larger. It is
 not the [command capsule](#slash-commands), which is smaller and stands in text.
 
 ## The conclusion card
@@ -221,8 +222,8 @@ The terminal draws it on the `band` fill, the title bold after `✓`, the rest i
 ## The round divider
 
 Where a [round](../features/conversations.md#rounds) of a page begins: a hairline on each side of its topic (`footnote`
-semibold, `text`, cut where it is narrow), its state and, below Allow, its level. Under it, a quiet line like that of
-folded talks opens the records it began with.
+semibold, `text`), its state and, below Allow, its level. A line like that of folded talks opens the
+records it began with.
 
 ## Slash commands
 

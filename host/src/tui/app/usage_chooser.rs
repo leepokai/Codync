@@ -3,25 +3,25 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
-use super::super::view::{usage_scroll_max, usage_services};
+use super::super::manage::Scroll;
+use super::super::view::usage_services;
 use super::{After, App, Overlay};
 
 impl App {
-    pub(super) fn usage_key(&mut self, scroll: usize, k: KeyEvent) -> Option<Overlay> {
-        let (_, height) = crossterm::terminal::size().unwrap_or((80, 24));
-        let max = usage_scroll_max(self, height);
+    pub(super) fn usage_key(&mut self, mut scroll: Scroll, k: KeyEvent) -> Option<Overlay> {
         match k.code {
-            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q' | 'U' | 'P') => None,
-            KeyCode::Down | KeyCode::Char('j') => Some(Overlay::Usage((scroll + 1).min(max))),
-            KeyCode::Up | KeyCode::Char('k') => Some(Overlay::Usage(scroll.saturating_sub(1))),
-            KeyCode::PageDown | KeyCode::Char(' ') => Some(Overlay::Usage((scroll + 10).min(max))),
-            KeyCode::PageUp => Some(Overlay::Usage(scroll.saturating_sub(10))),
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q' | 'U' | 'P') => return None,
             KeyCode::Char('s') if !usage_services(self).is_empty() => {
                 self.overlays.push(Overlay::UsageChooser { row: 0, moving: false });
-                Some(Overlay::Usage(scroll))
             }
-            _ => Some(Overlay::Usage(scroll)),
+            KeyCode::Char(' ') => {
+                scroll.key(KeyEvent::from(KeyCode::PageDown));
+            }
+            _ => {
+                scroll.key(k);
+            }
         }
+        Some(Overlay::Usage(scroll))
     }
 
     pub(super) fn usage_chooser_key(&mut self, row: usize, moving: bool, k: KeyEvent) -> Option<Overlay> {
@@ -82,7 +82,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::net::Client;
+    use super::super::super::{manage::Scroll, net::Client};
     use super::super::{After, App, Msg, Overlay, next_request, recording_host, test_app};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use serde_json::json;
@@ -97,7 +97,7 @@ mod tests {
             {"id": "cursor", "name": "Cursor", "shown": false},
         ]});
         let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
-        app.overlays.push(Overlay::Usage(0));
+        app.overlays.push(Overlay::Usage(Scroll::default()));
         app.overlay_key(key(KeyCode::Char('s')));
         assert!(matches!(app.overlays.last(), Some(Overlay::UsageChooser { row: 0, .. })));
         app.overlay_key(key(KeyCode::Down));
@@ -108,7 +108,7 @@ mod tests {
         assert!(request.contains(r#""id":"cursor""#) && request.contains(r#""shown":true"#), "{request}");
         assert!(matches!(app.overlays.last(), Some(Overlay::UsageChooser { row: 1, .. })), "the chooser stays open");
         app.overlay_key(key(KeyCode::Esc));
-        assert!(matches!(app.overlays.last(), Some(Overlay::Usage(0))), "back to the limits");
+        assert!(matches!(app.overlays.last(), Some(Overlay::Usage(_))), "back to the limits");
     }
 
     #[tokio::test]
@@ -167,8 +167,8 @@ mod tests {
     async fn a_host_with_no_list_offers_no_chooser() {
         let mut app = test_app();
         app.usage = json!({"providers": []});
-        app.overlays.push(Overlay::Usage(0));
+        app.overlays.push(Overlay::Usage(Scroll::default()));
         app.overlay_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE));
-        assert!(matches!(app.overlays.last(), Some(Overlay::Usage(0))));
+        assert!(matches!(app.overlays.last(), Some(Overlay::Usage(_))));
     }
 }

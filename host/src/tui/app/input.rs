@@ -6,10 +6,11 @@ use serde_json::json;
 use std::time::Instant;
 
 use super::super::l10n::{fill, keys, tr};
+use super::super::manage::Scroll;
 use super::editor::move_line;
 use super::{
-    After, App, Click, Confirm, ConfirmAct, Editor, Field, Focus, Goto, GroupField, Kind, Mark, NewBotField, Overlay,
-    PendingSend, Status, Width, mismatch_text, page,
+    After, App, Click, Confirm, ConfirmAct, Editor, Field, Focus, Goto, GroupField, HelpSheet, Kind, Mark, NewBotField,
+    Overlay, PendingSend, Status, Width, mismatch_text, page,
 };
 
 impl App {
@@ -51,7 +52,7 @@ impl App {
     fn top_editor(&mut self) -> Option<&mut Editor> {
         match self.overlays.last_mut()? {
             Overlay::Goto(g) => Some(&mut g.query),
-            Overlay::Help(e) => Some(e),
+            Overlay::Help(help) => Some(&mut help.filter),
             Overlay::NewBot(n) => (n.field == NewBotField::Name).then_some(&mut n.name),
             Overlay::Folder(p) => Some(&mut p.query),
             Overlay::Computer(p) => p.add.as_mut().filter(|a| a.cursor.is_none()).map(|a| &mut a.path),
@@ -225,8 +226,10 @@ impl App {
             KeyCode::Char('C') => self.open_connection(),
             KeyCode::Char('F') => self.retry_or_continue(),
             KeyCode::Char('I') if self.offers_install() => self.install_host(),
-            KeyCode::Char('I') if self.bot().is_some_and(|b| b.lead) => self.overlays.push(Overlay::LeadAgent(0)),
-            KeyCode::Char('?') => self.overlays.push(Overlay::Help(Editor::default())),
+            KeyCode::Char('I') if self.bot().is_some_and(|b| b.lead) => {
+                self.overlays.push(Overlay::LeadAgent(Scroll::default()));
+            }
+            KeyCode::Char('?') => self.overlays.push(Overlay::Help(HelpSheet::default())),
             KeyCode::Char('/') if !roster_page => self.open_find(),
             KeyCode::Char('f') if ctrl && !roster_page => self.open_find(),
             KeyCode::Char('!') => self.jump(Mark::Need),
@@ -329,7 +332,7 @@ impl App {
                 }
             }
             KeyCode::Char('b') => self.compact = !self.compact,
-            KeyCode::Char('U') => self.overlays.push(Overlay::Usage(0)),
+            KeyCode::Char('U') => self.overlays.push(Overlay::Usage(Scroll::default())),
             KeyCode::Char('M') => self.open_memory(),
             // `B` is the same page from the chat, where the line over the composer names it.
             KeyCode::Char('R' | 'B') => self.open_details(),
@@ -381,6 +384,7 @@ impl App {
                         note: String::new(),
                         button: "Delete",
                         act: ConfirmAct::Delete(b.id.clone()),
+                        scroll: Scroll::default(),
                     };
                     self.overlays.push(Overlay::Confirm(c));
                 }
@@ -420,7 +424,7 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => {
                 let hit = self.hits.clicks.iter().rev().find(|(r, _)| r.contains(at)).map(|(_, c)| c.clone());
                 match hit {
-                    Some(Click::LeadAgent) => self.overlays.push(Overlay::LeadAgent(0)),
+                    Some(Click::LeadAgent) => self.overlays.push(Overlay::LeadAgent(Scroll::default())),
                     Some(Click::Bot(id)) => {
                         self.overlays.clear();
                         self.select(&id);

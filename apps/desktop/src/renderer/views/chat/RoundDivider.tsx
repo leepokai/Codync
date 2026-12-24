@@ -17,7 +17,7 @@ export function RoundDivider({ round: { topic, state, level, carries } }: { roun
     <VStack className="round-divider">
       <HStack gap={12} className="round-divider-line" role="separator">
         <HStack as="span" gap={8} className="round-divider-title">
-          {topic ? <Text size="footnote" weight="semibold" tone="text" truncate title={topic}>{topic}</Text> : null}
+          {topic ? <Text size="footnote" weight="semibold" tone="text" truncate>{topic}</Text> : null}
           {state ? <Text size="footnote" tone={state === 'failed' ? 'danger' : 'secondary'} className="round-divider-state">{tr(STATE_WORDS[state])}</Text> : null}
           <LevelMark level={level} />
         </HStack>
@@ -29,7 +29,7 @@ export function RoundDivider({ round: { topic, state, level, carries } }: { roun
         >
           {carries.map((before) => (
             <HStack key={before.n} gap={6} className="round-record">
-              {before.topic ? <Text size="footnote" tone="text" truncate title={before.topic}>{before.topic}</Text> : null}
+              {before.topic ? <Text size="footnote" tone="text" truncate>{before.topic}</Text> : null}
               {before.state ? <Text size="footnote" tone={before.state === 'failed' ? 'danger' : 'secondary'} className="round-divider-state">{tr(STATE_WORDS[before.state])}</Text> : null}
             </HStack>
           ))}

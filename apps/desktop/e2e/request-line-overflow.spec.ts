@@ -1,6 +1,7 @@
 import { test, expect, type Locator } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
+import { isCut } from '../src/renderer/lib/cut-text.ts'
 import { api, attach, rosterRow, setViewport } from './sandbox.ts'
 
 // A scripted agent that asks `ASK:N` folder trusts in a row, each answer named with a long unbroken path
@@ -8,16 +9,14 @@ import { api, attach, rosterRow, setViewport } from './sandbox.ts'
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/long_outcome_agent.py')
 
 /** Where a settled request's outcome ends and its chevron starts, and whether anything runs out of the line. */
-const measure = (line: Locator) =>
-  line.evaluate((row) => {
-    const end = row.querySelector('.request-line-end')!
-    return {
-      endRight: end.getBoundingClientRect().right,
-      chevronLeft: row.querySelector('.disclosure-chevron')!.getBoundingClientRect().left,
-      endTruncated: end.scrollWidth > end.clientWidth,
-      rowOverflows: row.scrollWidth > row.clientWidth,
-    }
-  })
+const measure = async (line: Locator) => ({
+  ...await line.evaluate((row) => ({
+    endRight: row.querySelector('.request-line-end')!.getBoundingClientRect().right,
+    chevronLeft: row.querySelector('.disclosure-chevron')!.getBoundingClientRect().left,
+    rowOverflows: row.scrollWidth > row.clientWidth,
+  })),
+  endTruncated: await line.locator('.request-line-end').evaluate(isCut),
+})
 
 for (const { kind, asks, rowText } of [
   { kind: 'single', asks: 1, rowText: 'Trust' },

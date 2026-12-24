@@ -37,9 +37,13 @@ export type Screen =
   | 'workflowRun'
   | 'workflowEditor'
 
-/** Outbound links, by what they lead to. */
 /** Which settled approval line: one request's own, or the folded line of several that ended alike. */
 export type ApprovalRow = 'single' | 'grouped'
+
+/** What a text ran out of: a title between the buttons of a bar, or a button. */
+export type TextPart = 'title' | 'button'
+
+/** Outbound links, by what they lead to. */
 export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown' | 'bare_url'
 
 /** What was done in the full-size picture viewer. */
@@ -239,6 +243,8 @@ export type AnalyticsEvent =
   | { event: 'markdown_marker_shown' }
   /** A settled approval line's outcome ran past the line (`row`: one request's or a folded run's), once per app session. */
   | { event: 'approval_outcome_overflow'; row: ApprovalRow }
+  /** A text ran past the button or title it stands on, once per app session and part. */
+  | { event: 'text_overflow'; part: TextPart }
   /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
   | { event: 'bot_drag_refused'; grouped: boolean }
   /** The Bots list's Hidden section was unfolded (`open`) or folded. */

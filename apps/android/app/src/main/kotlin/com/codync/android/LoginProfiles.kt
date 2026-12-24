@@ -1,13 +1,9 @@
 package com.codync.android
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,7 +13,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentBackend
 import com.codync.android.core.LoginProfile
@@ -92,8 +87,10 @@ internal class OwnLogin(val status: String, val checking: Boolean, val check: ()
                 else listOfNotNull(profile.email?.takeIf { profile.label != null },
                     if (busy == profile.id && !profile.signedIn && inBrowser) finishing else if (profile.signedIn) signedIn else signedOut)
             LoginProfileLine(profile.name ?: unnamed, detail, { rename(profile.id, profile.label) }) {
-                if (profile.kind == LoginProfileKind.ApiKey) StepAction("Edit keys", enabled = busy == null) { editKeys(profile) }
-                else if (!profile.signedIn) StepAction("Sign in", enabled = busy == null) { run(profile.id) { start(profile.id) } }
+                // Its words wrap before an icon beside it loses its place.
+                val giving = Modifier.weight(1f, fill = false)
+                if (profile.kind == LoginProfileKind.ApiKey) StepAction("Edit keys", giving, enabled = busy == null) { editKeys(profile) }
+                else if (!profile.signedIn) StepAction("Sign in", giving, enabled = busy == null) { run(profile.id) { start(profile.id) } }
                 if (busy == profile.id) Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Spinner() }
                 else IconButton("Remove login profile", "trash", enabled = busy == null) { run(profile.id) { store.removeLoginProfile(profile.id) } }
             }
@@ -119,11 +116,10 @@ internal class OwnLogin(val status: String, val checking: Boolean, val check: ()
 
 /** One login profile: its name, what's known of it, the pencil that renames it and its other actions. */
 @Composable private fun LoginProfileLine(name: String, detail: List<String>, rename: () -> Unit, actions: @Composable RowScope.() -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Text(name, style = Type.body.medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            SelectionContainer { Text(detail.joinToString(" · "), style = Type.subheadline, color = Palette.secondary) }
-        }
+    WordsRow(gap = Space.s4, words = {
+        Text(name, style = Type.body.medium, color = Palette.text, maxLines = 2)
+        SelectionContainer { Text(detail.joinToString(" · "), style = Type.subheadline, color = Palette.secondary) }
+    }) {
         IconButton("Rename login profile", "pencil", action = rename)
         actions()
     }

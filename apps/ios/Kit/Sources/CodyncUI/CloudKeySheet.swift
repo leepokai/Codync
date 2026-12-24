@@ -184,7 +184,7 @@ private struct CloudCommandLineRow: View {
                         .font(.caption.monospaced())
                         .foregroundStyle(Palette.text)
                         .textSelection(.enabled)
-                        .fixedSize()
+                        .fixedSize() // text-fit-ok: it scrolls sideways
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 IconButton(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {

@@ -284,7 +284,7 @@ private struct ModifierBar: View {
                             if on { armed.removeAll { $0 == name } } else { armed.append(name) }
                         }
                     } label: {
-                        Image(systemName: icon).frame(width: 40, height: 34)
+                        Image(systemName: icon).fixedTextSize().frame(width: 40, height: 34)
                             .background(on ? Palette.accentFill : Palette.fieldStrong, in: RoundedRectangle(cornerRadius: Radius.xs))
                             .foregroundStyle(on ? Palette.onAccent : Palette.text)
                     }
@@ -295,7 +295,7 @@ private struct ModifierBar: View {
                 Rectangle().fill(Palette.border).frame(width: 0.5, height: 24)
                 ForEach(Self.keys, id: \.0) { name, icon in
                     Button { press(name) } label: {
-                        Image(systemName: icon).frame(width: 40, height: 34)
+                        Image(systemName: icon).fixedTextSize().frame(width: 40, height: 34)
                             .background(Palette.fieldStrong, in: RoundedRectangle(cornerRadius: Radius.xs))
                             .foregroundStyle(Palette.text)
                     }

@@ -3,19 +3,23 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
+use std::borrow::Cow;
 
 use super::super::app::{
-    AgentSwitch, App, Bot, COLOR_NAMES, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, IdlePart, SHAPES,
-    Scope, Threads, network_label, tilde,
+    AgentSwitch, App, Bot, COLOR_NAMES, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, IdlePart,
+    ModelOption, SHAPES, SandboxFolder, Scope, Threads, Toggle, network_label, tilde,
 };
 use super::super::l10n::{fill, keys, tr};
 use super::super::manage::Page;
 use super::super::md::{truncate, width as w, wrap};
 use super::super::sheets::page_tabs;
 use super::avatar::{Mood, avatar, large};
-use super::buffer::{centered, form_footer, frame_box, put, put_line, restyle, rput, u};
+use super::buffer::{
+    centered, frame_box, put, put_line, put_text, restyle, rput, scrolled, side_by_side, text_lines, u,
+};
 use super::chat::composer_lines;
+use super::foot::{FIELD, buttons_foot, buttons_height, holds_note};
 use super::overlay::input_line;
 use super::project_settings;
 use super::set_cursor;
@@ -54,15 +58,54 @@ fn on_at(label: &str, number: &str) -> String {
     format!("◉ {}   {label} ‹ {number} ›", tr("On"))
 }
 
-/// A switch the user's agent settings may decide: the bot's own, or theirs read only with a note ("—" where they don't
-/// say).
-fn agent_switch_value(s: Option<AgentSwitch>) -> String {
-    match s {
-        Some(AgentSwitch::Agent(on)) => {
-            let on = on.map_or_else(|| "—".to_owned(), switch);
-            format!("{on}  · {}", tr("From your agent's settings"))
+/// What a field says of itself: its value, and a note to it: whose it is, or what keeps it from working.
+#[derive(Debug, PartialEq)]
+struct Said {
+    value: Span<'static>,
+    note: Option<Span<'static>>,
+}
+
+impl Said {
+    fn new(value: impl Into<Cow<'static, str>>) -> Self {
+        Self { value: Span::styled(value, theme().text), note: None }
+    }
+
+    /// One of several values the arrows go through.
+    fn choice(value: &str) -> Self {
+        Self::new(format!("‹ {value} ›"))
+    }
+
+    /// In place of a value there isn't.
+    fn none(why: impl Into<Cow<'static, str>>) -> Self {
+        Self { value: Span::styled(why, theme().dim), note: None }
+    }
+
+    /// A switch the user's agent settings may decide: the bot's own, or theirs, read only ("—" where they don't say).
+    fn agent_switch(s: Option<AgentSwitch>) -> Self {
+        match s {
+            Some(AgentSwitch::Agent(on)) => {
+                Self::new(on.map_or_else(|| "—".to_owned(), switch)).noted(Some(tr("From your agent's settings")))
+            }
+            s => Self::new(switch(s.and_then(AgentSwitch::on) == Some(true))),
         }
-        s => switch(s.and_then(AgentSwitch::on) == Some(true)),
+    }
+
+    fn noted(self, note: Option<impl Into<Cow<'static, str>>>) -> Self {
+        Self { note: note.map(|note| Span::styled(note, theme().text)), ..self }
+    }
+
+    /// Noted as something to look after.
+    fn warned(self, note: Option<impl Into<Cow<'static, str>>>) -> Self {
+        Self { note: note.map(|note| Span::styled(note, theme().amber)), ..self }
+    }
+
+    /// Its rows of `width` cells, all of it: the note after the value, or under it where both don't fit on a line.
+    fn rows(&self, width: u16) -> Vec<Line<'static>> {
+        let width = usize::from(width);
+        let whole = |said: &Span<'static>| wrap(std::slice::from_ref(said), width, &[], &[]);
+        let Some(note) = &self.note else { return whole(&self.value) };
+        let beside = Line::from(vec![self.value.clone(), Span::styled("  · ", note.style), note.clone()]);
+        if beside.width() <= width { vec![beside] } else { [whole(&self.value), whole(note)].concat() }
     }
 }
 
@@ -176,21 +219,285 @@ fn created_by(app: &App, id: &str) -> Option<String> {
     Some(format!("{} {creator} · {}", tr("Created by"), date(local(bot.created_at).0)))
 }
 
+/// What a field is called.
+fn field_label(f: &Form, field: Field) -> &'static str {
+    match field {
+        Field::Name => "Name",
+        Field::Instructions => "Instructions",
+        Field::Agent => "Agent",
+        Field::LoginProfile => "Login profile",
+        Field::Model => "Model",
+        Field::ModelOptions => "Options",
+        Field::Fast(Scope::Chat) => "Fast mode",
+        Field::Fast(Scope::Threads) => "Threads' Fast mode",
+        Field::Fallbacks => "Fallbacks",
+        Field::SelfFallbacks => "Let the bot change its fallbacks",
+        Field::ThreadSettings => "Thread settings",
+        Field::ThreadAgent => "Threads' agent",
+        Field::ThreadFallbacks => "Threads' fallbacks",
+        Field::Projects => "Projects",
+        Field::ProjectSettings => "Project agent settings",
+        Field::SharedFolders => "Shared folders",
+        Field::WorktreeMode => "Worktree mode",
+        Field::Folder if f.projects.is_some() => "Own folder",
+        Field::Folder => "Workspace",
+        Field::Sandbox => "Sandbox",
+        Field::SandboxFolders => "Folders it can change",
+        Field::SandboxNetwork => "Sandbox network",
+        Field::SandboxDomains => "Domains",
+        Field::SandboxPorts => "Local ports",
+        Field::AppThreads => "Outside apps' threads",
+        Field::MaxThreads => "Threads at once",
+        Field::ThreadWorktrees => "Worktree per thread",
+        Field::SlowNearLimit => "Slow down near usage limit",
+        Field::PauseNearLimit => "Pause bot-to-bot work near usage limit",
+        Field::Limit(key) => limit_text(key).0,
+        Field::AgentMessaging => "Allow the agent's own session messaging",
+        Field::Permissions(Scope::Chat) => "Permissions",
+        Field::Permissions(Scope::Threads) => "Threads' permissions",
+        Field::Compaction(Scope::Chat) => "Summarize",
+        Field::Compaction(Scope::Threads) => "Threads' summarize",
+        Field::IdleCompaction => "Compact while idle",
+        Field::Idle(IdlePart::Time) => "Idle time",
+        Field::Idle(IdlePart::Size) => "Chat size",
+        Field::CacheWarming => "Keep the cache warm",
+        Field::Notify => "Notifications",
+        Field::NotifyLevel => "Notification level",
+        Field::Computer => "Use computer",
+        Field::Team => "Manage team",
+        Field::Network => "Network",
+        Field::Assistants => "Assistants",
+        Field::Color => "Color",
+        Field::Shape => "Shape",
+        Field::Connectors => "Connectors",
+        Field::Skills => "Skills",
+    }
+}
+
 /// The rows under the fields: the help, up to two, and the buttons.
 const FOOTER: u16 = 3;
 
-/// The rows a field's value takes.
-fn field_rows(app: &App, f: &Form, field: Field) -> u16 {
+/// The fewest cells a value shows in: a switch, the longest of the choices.
+pub(super) const VALUE: u16 = 30;
+
+/// Where the form's fields stand: a value beside its label, or under it where it would have fewer than [`VALUE`] cells.
+struct Columns {
+    fx: u16,
+    label_w: u16,
+    vx: u16,
+    vw: u16,
+    under: bool,
+}
+
+impl Columns {
+    /// The face's column and the labels'.
+    const FACE: u16 = 20;
+    const LABEL: u16 = 23;
+
+    fn of(inner: Rect) -> Self {
+        let face = if inner.width >= Self::FACE + Self::LABEL + VALUE { Self::FACE } else { 0 };
+        let (fx, width) = (inner.x + face, inner.width - face);
+        if width < Self::LABEL + VALUE {
+            Self { fx, label_w: width, vx: fx + 2, vw: width.saturating_sub(2), under: true }
+        } else {
+            Self { fx, label_w: Self::LABEL - 1, vx: fx + Self::LABEL, vw: width - Self::LABEL, under: false }
+        }
+    }
+
+    /// A field's label, whole, over as many lines as it takes.
+    fn label(&self, f: &Form, field: Field) -> Vec<String> {
+        text_lines(&tr(field_label(f, field)), self.label_w, usize::MAX)
+    }
+
+    /// The rows a field takes, with the free line after it (none where values stand under their labels).
+    fn height(&self, app: &App, f: &Form, field: Field) -> u16 {
+        let (label, value) = (u(self.label(f, field).len()), field_rows(app, f, field, self.vw));
+        if self.under { label + value } else { label.max(value) + 1 }
+    }
+}
+
+/// The rows a field's value takes in `vw` cells, with the details under it.
+fn field_rows(app: &App, f: &Form, field: Field, vw: u16) -> u16 {
     match field {
         Field::Instructions => 3,
-        Field::ProjectSettings => {
-            let settings = app.bots.get(&f.bot_id).and_then(|b| b.project_settings.as_ref());
-            1 + settings.map_or(0, |s| u(project_settings::detail_lines(app, s).len()))
-        }
-        Field::Sandbox => 1 + app.bots.get(&f.bot_id).map_or(0, |b| u(super::sandbox::lines(app, b).len())),
-        Field::SandboxFolders => 2,
-        _ => 1,
+        // The arrows' folder has its line whether they are here or not, so the fields below don't move.
+        Field::Projects | Field::SandboxFolders => 1 + u(details(app, f, field, vw).len()).max(1),
+        _ => said(app, f, field).map_or(1, |said| u(said.rows(vw).len())) + u(details(app, f, field, vw).len()),
     }
+}
+
+/// The steps of a fallback list, then what adds one.
+fn fallback_items(app: &App, f: &Form, field: Field) -> Vec<String> {
+    let bot = app.bots.get(&f.bot_id);
+    // "In use" is the chat's step: Thread settings' threads each run their own.
+    let chat = field == Field::Fallbacks;
+    let list = if chat { &f.fallbacks } else { &f.thread_fallbacks };
+    let steps = list.iter().enumerate().map(|(j, x)| super::fallbacks::step_item(app, bot, j, x, chat));
+    let add = app.can_add_fallback(f, chat).then(|| {
+        // The bot's own agent on another login first: it resumes the same session.
+        let suggested = app.suggested_step(f).filter(|_| f.current() == field);
+        suggested.map_or_else(add_item, |step| {
+            let step = super::fallbacks::step_label(app, &step);
+            let add = fill(&tr("Add {name}"), &[("name", &step)]);
+            format!("+ {add} · {}", tr("suggested · same session"))
+        })
+    });
+    steps.chain(add).collect()
+}
+
+/// The lines of `vw` cells under a field's value: the picked folder's whole path, a fallback longer than its row, the
+/// project's settings in use, what this computer's sandbox can't hold.
+fn details(app: &App, f: &Form, field: Field, vw: u16) -> Vec<(String, Style)> {
+    let t = theme();
+    let bot = app.bots.get(&f.bot_id);
+    let picked = f.current() == field;
+    let lines = match field {
+        Field::ProjectSettings => {
+            let settings = bot.and_then(|b| b.project_settings.as_ref());
+            settings.map(|s| project_settings::detail_lines(app, s)).unwrap_or_default()
+        }
+        Field::Sandbox => bot.map(|b| super::sandbox::lines(app, b)).unwrap_or_default(),
+        Field::Fallbacks | Field::ThreadFallbacks if picked => {
+            let step = fallback_items(app, f, field).into_iter().nth(f.sub);
+            step.filter(|step| w(step) > usize::from(vw)).map(|step| (step, t.dim)).into_iter().collect()
+        }
+        Field::Projects => {
+            let path = f.projects.as_deref().and_then(|projects| projects.get(f.sub)).filter(|_| picked);
+            path.map(|path| (tilde(path, &app.home), t.dim)).into_iter().collect()
+        }
+        // And why it stays read only.
+        Field::SandboxFolders => {
+            let folder = bot.and_then(Bot::held_by_codync).and_then(|s| s.folders.get(f.sub)).filter(|_| picked);
+            let line = |folder: &SandboxFolder| {
+                let path = tilde(&folder.path, &app.home);
+                (folder.refused.as_ref().map_or(path.clone(), |why| format!("{path} · {}", tr(why))), t.dim)
+            };
+            folder.map(line).into_iter().collect()
+        }
+        // Of the folder the bot has: one picked here and not saved yet isn't known.
+        Field::Folder if f.projects.is_none() => {
+            let saved = bot.filter(|b| f.cwd == if b.managed_workspace { "" } else { &b.cwd });
+            saved.and_then(Bot::git_line).map(|line| (tr(line).into_owned(), t.dim)).into_iter().collect()
+        }
+        _ => vec![],
+    };
+    let rows = |(line, style): (String, Style)| text_lines(&line, vw, usize::MAX).into_iter().map(move |l| (l, style));
+    lines.into_iter().flat_map(rows).collect()
+}
+
+/// What a field says of itself; none for the ones shown another way: a text being typed, a list, the swatches.
+fn said(app: &App, f: &Form, field: Field) -> Option<Said> {
+    let bot = app.bots.get(&f.bot_id);
+    let sandbox = bot.and_then(|b| b.sandbox.as_ref());
+    let resting = |agent: &str, login: Option<&str>| bot.and_then(|b| super::fallbacks::rest_note(b, agent, login));
+    let newer = || update_host(app);
+    Some(match field {
+        Field::Agent => {
+            Said::choice(&app.agent_name(&f.backend)).warned(resting(&f.backend, f.login_profile.as_deref()))
+        }
+        Field::ThreadAgent => {
+            let agent = f.thread_agent.as_ref()?;
+            Said::choice(&super::fallbacks::step_label(app, agent))
+                .warned(resting(&agent.backend, agent.login_profile.as_deref()))
+        }
+        Field::LoginProfile => {
+            let own = app
+                .login_profiles(&f.backend)
+                .into_iter()
+                .flatten()
+                .find(|a| a["id"].as_str() == f.login_profile.as_deref());
+            let name = match (&f.login_profile, own.and_then(|a| a["name"].as_str())) {
+                (None, _) => app.default_login_profile_name(&f.backend),
+                (Some(_), Some(name)) => name.to_owned(),
+                (Some(_), None) => tr("New login profile").into_owned(),
+            };
+            let signed_out = f.login_profile.is_some() && own.is_none_or(|a| a["signedIn"] != true);
+            Said::choice(&name).warned(signed_out.then(|| tr("Not signed in")))
+        }
+        Field::ModelOptions => {
+            let (login, model) = (f.login_profile.as_deref(), f.model.text.trim());
+            if !app.model_settings(&f.backend, login, model).is_empty() {
+                return None;
+            }
+            let models = app.models_for(&f.backend, login).and_then(Option::as_ref);
+            let error = models.and_then(|models| models.iter().find(|m| m.id == model)?.options_error.as_deref());
+            Said::none(tr(error.unwrap_or("None")).into_owned())
+        }
+        Field::Fast(scope) => {
+            let (backend, login_profile) = f.agent_of(scope);
+            // Known once the agent's model list loads, or once the bot's own sessions say (the chat's).
+            let shown = bot.is_some_and(|b| scope == Scope::Chat && b.backend == f.backend && b.fast_shown());
+            let missing = !shown
+                && matches!(app.models_for(backend, login_profile), Some(Some(_)))
+                && !app.has_fast_mode(backend, login_profile);
+            Said::new(switch(f.runs(scope).fast)).noted(missing.then(|| tr("not offered by this agent")))
+        }
+        Field::SelfFallbacks => Said::new(switch(f.self_fallbacks)),
+        Field::ThreadSettings => Said::new(switch(f.thread_agent.is_some())),
+        Field::ProjectSettings => Said::new(switch(project_settings::on(bot?.project_settings.as_ref()?))),
+        Field::Sandbox => {
+            let label = sandbox?.label(&app.agent_name(&bot?.backend));
+            let said = if sandbox?.fixed("").is_some() { Said::new(label) } else { Said::choice(&label) };
+            said.noted(Some(tr("Beta")))
+        }
+        Field::SandboxNetwork => {
+            Said::choice(&tr(network_label(bot.and_then(Bot::held_by_codync)?.network.unwrap_or_default())))
+        }
+        Field::AppThreads => {
+            let isolated = sandbox?.apps_isolated();
+            Said::new(switch(isolated)).noted((!isolated).then(|| tr("Not isolated")))
+        }
+        Field::WorktreeMode => Said::choice(&tr(worktree_mode_text(f.worktree_mode).0)),
+        Field::MaxThreads => Said::choice(&match f.max_threads {
+            Some(Threads::AtMost(n)) => format!("{} {n}", tr("At most")),
+            Some(Threads::Unlimited) => tr("Unlimited").into_owned(),
+            None => String::new(),
+        }),
+        Field::SlowNearLimit | Field::PauseNearLimit => Said::new(brake_value(f.brake(field))),
+        Field::Limit(key) => Said::new(f.limit(field).map(|l| limit_value(key, l)).unwrap_or_default()),
+        Field::ThreadWorktrees => Said::new(switch(f.thread_worktrees == Some(true))),
+        Field::AgentMessaging => Said::new(switch(f.agent_messaging == Some(true))),
+        Field::Permissions(scope) => Said::choice(&app.mode_choice(f, scope).label),
+        Field::Compaction(scope) => match f.runs(scope).compaction {
+            Some(at) => Said::choice(&compaction_label(at, f.own_size(scope))),
+            None => Said::none("—"),
+        },
+        Field::IdleCompaction | Field::CacheWarming => Said::agent_switch(f.agent_switch(field)),
+        Field::Idle(part) => Said::choice(&f.idle_choices().map(|c| super::idle::value(c, part)).unwrap_or_default()),
+        Field::Computer => {
+            Said::new(switch(f.computer)).noted(Some(super::computer_access::status(&app.screen, app.online)))
+        }
+        Field::Team => Said::new(f.manage_team.map_or_else(newer, switch)),
+        Field::Network => {
+            let apart = f.offered_to_network.is_some() && app.network["joined"] != true;
+            Said::new(f.offered_to_network.map_or_else(newer, switch))
+                .noted(apart.then(|| tr("this computer isn't in a network")))
+        }
+        Field::Assistants => {
+            let off = f.reachable_by_assistants.is_some() && app.network["assistants"] != true;
+            Said::new(f.reachable_by_assistants.map_or_else(newer, switch))
+                .noted(off.then(|| tr("cloud assistants are off here")))
+        }
+        Field::Notify => Said::new(switch(f.notify)),
+        Field::NotifyLevel => Said::choice(&tr(super::super::app::bot_level_name(f.notification_level))),
+        Field::Shape => Said::choice(&tr(SHAPES[f.shape])),
+        Field::Connectors if f.connectors.is_empty() => Said::none(tr("Nothing installed")),
+        Field::Skills if f.skills.is_empty() => Said::none(tr("Nothing installed")),
+        Field::Name
+        | Field::Instructions
+        | Field::Model
+        | Field::Fallbacks
+        | Field::ThreadFallbacks
+        | Field::Projects
+        | Field::SharedFolders
+        | Field::Folder
+        | Field::SandboxFolders
+        | Field::SandboxDomains
+        | Field::SandboxPorts
+        | Field::Color
+        | Field::Connectors
+        | Field::Skills => return None,
+    })
 }
 
 /// The line under the fields: why saving failed, else what the focused field does.
@@ -300,6 +607,11 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
     Some((line, t.dim))
 }
 
+/// What stands in the place of a setting this computer's Codync is too old for.
+fn update_host(app: &App) -> String {
+    fill(&tr("Update Codync on {host}"), &[("host", &app.host)])
+}
+
 /// What stands after a list's items, for one more.
 fn add_item() -> String {
     format!("+ {}", tr("Add"))
@@ -321,15 +633,11 @@ fn typed_list(
     let t = theme();
     let active = picked.is_some();
     let picked = picked.filter(|_| typed.text.is_empty());
-    let mut x = vx;
-    for (j, item) in items.iter().enumerate() {
-        let s = if picked == Some(j) { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };
-        if x + u(w(item)) >= right {
-            put(buf, x, y, 2, "…", t.dim.patch(base));
-            break;
-        }
-        x = put(buf, x, y, u(w(item)), item, s.patch(base)) + 2;
-    }
+    let mut row: Vec<(String, Style)> = items
+        .iter()
+        .enumerate()
+        .map(|(j, item)| (item.clone(), if picked == Some(j) { picked_style() } else { t.text }.patch(base)))
+        .collect();
     if active || items.is_empty() {
         let add = add_item();
         let (text, style) = match (typed.text.as_str(), items.is_empty()) {
@@ -337,541 +645,24 @@ fn typed_list(
             ("", false) => (add.as_str(), t.dim),
             (typed, _) => (typed, t.bold),
         };
-        let end = put(buf, x, y, right.saturating_sub(x), text, style.patch(base));
-        if active {
-            let at = if typed.text.is_empty() { x } else { end.min(x + u(w(&typed.text[..typed.cursor]))) };
-            set_cursor(Position::new(at, y));
-        }
+        row.push((text.to_owned(), style.patch(base)));
     }
-    x
+    let shown = Rect::new(vx, y, right.saturating_sub(vx), 1);
+    let (cells, end) = side_by_side(buf, shown, 2, &row, picked.unwrap_or(row.len() - 1));
+    if let Some((_, at)) = cells.last().filter(|(j, _)| active && *j == items.len()) {
+        set_cursor(Position::new(at.right().min(at.x + u(w(&typed.text[..typed.cursor]))), y));
+    }
+    end
 }
 
-pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
-    let t = theme();
-    let r = centered(area, 91, 42);
-    let title = app.bots.get(&f.bot_id).map_or_else(|| f.name.text.clone(), |b| b.name.clone());
-    let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
-    let inner = page_tabs(buf, inner, Page::Settings);
-    let wide = inner.width >= 70;
-    let fx = if wide { inner.x + 20 } else { inner.x };
-    if wide {
-        // The face and its captions stay above the footer in a short terminal.
-        let bottom = inner.bottom().saturating_sub(FOOTER);
-        for (y, row) in (inner.y + 1..bottom).zip(large(SHAPES[f.shape], COLORS[f.color], Mood::Idle)) {
-            put_line(buf, inner.x + 1, y, 17, &row.patch_style(t.panel));
-        }
-        for (dy, caption, style) in [(11, COLOR_NAMES[f.color], t.secondary), (12, SHAPES[f.shape], t.dim)] {
-            if inner.y + dy < bottom {
-                put(buf, inner.x + 1, inner.y + dy, 18, &tr(caption), style.patch(t.panel));
-            }
-        }
-    }
-    let label_w = 23u16;
-    let vx = fx + label_w;
-    let vw = inner.right().saturating_sub(vx);
-    let mut y = inner.y + 1;
-    let agent_name = app.agent_name(&f.backend);
-    // The form can outgrow the terminal: it starts as far down as keeps the focused field, all its rows, in sight.
-    let room = inner.bottom().saturating_sub(FOOTER).saturating_sub(y);
-    let shown = |field: &Field| app.field_shown(f, *field);
-    let height = |fields: &[Field]| fields.iter().filter(|x| shown(x)).map(|x| field_rows(app, f, *x) + 1).sum::<u16>();
-    let mut first = 0;
-    while first < f.field && height(&FIELDS[first..=f.field]) > room + 1 {
-        first += 1;
-    }
-    for (i, field) in FIELDS.iter().enumerate().skip(first).filter(|(_, field)| shown(field)) {
-        let active = i == f.field;
-        let base = if active { t.sel } else { t.panel };
-        let lab = match field {
-            Field::Name => "Name",
-            Field::Instructions => "Instructions",
-            Field::Agent => "Agent",
-            Field::LoginProfile => "Login profile",
-            Field::Model => "Model",
-            Field::ModelOptions => "Options",
-            Field::Fast(Scope::Chat) => "Fast mode",
-            Field::Fast(Scope::Threads) => "Threads' Fast mode",
-            Field::Fallbacks => "Fallbacks",
-            Field::SelfFallbacks => "Let the bot change its fallbacks",
-            Field::ThreadSettings => "Thread settings",
-            Field::ThreadAgent => "Threads' agent",
-            Field::ThreadFallbacks => "Threads' fallbacks",
-            Field::Projects => "Projects",
-            Field::ProjectSettings => "Project agent settings",
-            Field::SharedFolders => "Shared folders",
-            Field::WorktreeMode => "Worktree mode",
-            Field::Folder if f.projects.is_some() => "Own folder",
-            Field::Folder => "Workspace",
-            Field::Sandbox => "Sandbox",
-            Field::SandboxFolders => "Folders it can change",
-            Field::SandboxNetwork => "Sandbox network",
-            Field::SandboxDomains => "Domains",
-            Field::SandboxPorts => "Local ports",
-            Field::AppThreads => "Outside apps' threads",
-            Field::MaxThreads => "Threads at once",
-            Field::ThreadWorktrees => "Worktree per thread",
-            Field::SlowNearLimit => "Slow down near usage limit",
-            Field::PauseNearLimit => "Pause bot-to-bot work near usage limit",
-            Field::Limit(key) => limit_text(*key).0,
-            Field::AgentMessaging => "Allow the agent's own session messaging",
-            Field::Permissions(Scope::Chat) => "Permissions",
-            Field::Permissions(Scope::Threads) => "Threads' permissions",
-            Field::Compaction(Scope::Chat) => "Summarize",
-            Field::Compaction(Scope::Threads) => "Threads' summarize",
-            Field::IdleCompaction => "Compact while idle",
-            Field::Idle(IdlePart::Time) => "Idle time",
-            Field::Idle(IdlePart::Size) => "Chat size",
-            Field::CacheWarming => "Keep the cache warm",
-            Field::Notify => "Notifications",
-            Field::NotifyLevel => "Notification level",
-            Field::Computer => "Use computer",
-            Field::Team => "Manage team",
-            Field::Network => "Network",
-            Field::Assistants => "Assistants",
-            Field::Color => "Color",
-            Field::Shape => "Shape",
-            Field::Connectors => "Connectors",
-            Field::Skills => "Skills",
-        };
-        let label = truncate(&tr(lab), usize::from(label_w) - 1);
-        put(buf, fx, y, label_w, &label, if active { t.bold } else { t.secondary }.patch(t.panel));
-        let rows = field_rows(app, f, *field);
-        let bottom = inner.bottom().saturating_sub(FOOTER);
-        if active {
-            restyle(buf, Rect::new(vx.saturating_sub(1), y, vw + 1, rows.min(bottom.saturating_sub(y))), t.sel);
-        }
-        let text_field = |buf: &mut Buffer, e: &Editor, placeholder: &str, y: u16| {
-            if e.text.is_empty() {
-                put(buf, vx, y, vw, placeholder, t.dim.patch(base));
-                if active {
-                    set_cursor(Position::new(vx, y));
-                }
-            } else {
-                let (lines, cur) = composer_lines(e, usize::from(vw.saturating_sub(1)).max(1));
-                let first = cur.1.saturating_sub(usize::from(rows) - 1);
-                for (j, l) in lines.iter().skip(first).take(usize::from(rows)).enumerate() {
-                    put(buf, vx, y + u(j), vw, l, t.text.patch(base));
-                }
-                if active {
-                    set_cursor(Position::new(vx + u(cur.0), y + u(cur.1 - first)));
-                }
-            }
-        };
-        match field {
-            Field::Name => {
-                text_field(buf, &f.name, tr("Name").as_ref(), y);
-                if let Some(by) = created_by(app, &f.bot_id)
-                    && w(&f.name.text) + w(&by) + 2 < usize::from(vw)
-                {
-                    rput(buf, inner.right(), y, &by, t.dim.patch(base));
-                }
-            }
-            Field::Instructions => {
-                let hint = tr("e.g. Reviews PRs. Never pushes without asking.");
-                text_field(buf, &f.instructions, &hint, y);
-            }
-            Field::Model => {
-                text_field(buf, &f.model, &tr("Default"), y);
-                let hint = match app.models_for(&f.backend, f.login_profile.as_deref()) {
-                    Some(None) => tr("Loading available models").into_owned(),
-                    Some(Some(list)) if !list.is_empty() => {
-                        let id = f.model.text.trim();
-                        list.iter()
-                            .find(|m| m.id == id)
-                            .map_or_else(|| format!("‹ › {}", list.len()), |m| format!("‹ {} ›", m.title()))
-                    }
-                    _ => String::new(),
-                };
-                if !hint.is_empty() && w(&f.model.text) + w(&hint) + 2 < usize::from(vw) {
-                    rput(buf, inner.right(), y, &hint, t.dim.patch(base));
-                }
-            }
-            Field::Fast(scope) => {
-                let s = switch(f.runs(*scope).fast);
-                let (backend, login_profile) = f.agent_of(*scope);
-                // Known once the agent's model list loads, or once the bot's own sessions say (the chat's).
-                let saved = app.bots.get(&f.bot_id).filter(|b| *scope == Scope::Chat && b.backend == f.backend);
-                let offered = match app.models_for(backend, login_profile) {
-                    _ if saved.is_some_and(Bot::fast_shown) => String::new(),
-                    Some(Some(_)) if !app.has_fast_mode(backend, login_profile) => {
-                        format!("  · {}", tr("not offered by this agent"))
-                    }
-                    _ => String::new(),
-                };
-                put(buf, vx, y, vw, &format!("{s}{offered}"), t.text.patch(base));
-            }
-            Field::ModelOptions => {
-                let offered = app.model_settings(&f.backend, f.login_profile.as_deref(), f.model.text.trim());
-                if offered.is_empty() {
-                    let error = app
-                        .models_for(&f.backend, f.login_profile.as_deref())
-                        .and_then(Option::as_ref)
-                        .and_then(|models| models.iter().find(|m| m.id == f.model.text.trim()))
-                        .and_then(|model| model.options_error.as_deref());
-                    put(buf, vx, y, vw, &tr(error.unwrap_or("None")), t.dim.patch(base));
-                }
-                let mut x = vx;
-                for (j, o) in offered.iter().enumerate() {
-                    let picked = f.model_options().and_then(|p| p.get(&o.id));
-                    let value = if o.reasoning && !o.values.is_empty() {
-                        // The effort names the level in use, never "default".
-                        tr(&o.values[o.shown_level(picked.map(String::as_str))].1)
-                    } else {
-                        let chosen = picked.or(o.default.as_ref());
-                        let name = chosen.map(|v| {
-                            o.values.iter().find(|(id, _)| id == v).map_or(v.as_str(), |(_, name)| name.as_str())
-                        });
-                        match (picked, name) {
-                            (None, Some(name)) => fill(&tr("Default · {name}"), &[("name", &tr(name))]).into(),
-                            (_, Some(name)) => tr(name),
-                            _ => tr("Default"),
-                        }
-                    };
-                    let item = format!("{} ‹{value}›", tr(&o.name));
-                    let s = if active && j == f.sub { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };
-                    if x + u(w(&item)) >= inner.right() {
-                        put(buf, x, y, 2, "…", t.dim.patch(base));
-                        break;
-                    }
-                    x = put(buf, x, y, u(w(&item)), &item, s.patch(base)) + 2;
-                }
-            }
-            Field::Agent => {
-                put(buf, vx, y, vw, &format!("‹ {agent_name} ›"), t.text.patch(base));
-                let bot = app.bots.get(&f.bot_id);
-                if let Some(note) =
-                    bot.and_then(|b| super::fallbacks::rest_note(b, &f.backend, f.login_profile.as_deref()))
-                {
-                    rput(buf, inner.right(), y, &note, t.amber.patch(base));
-                }
-            }
-            Field::LoginProfile => {
-                let own = app
-                    .login_profiles(&f.backend)
-                    .into_iter()
-                    .flatten()
-                    .find(|a| a["id"].as_str() == f.login_profile.as_deref());
-                let name = match (&f.login_profile, own.and_then(|a| a["name"].as_str())) {
-                    (None, _) => app.default_login_profile_name(&f.backend),
-                    (Some(_), Some(name)) => name.to_owned(),
-                    (Some(_), None) => tr("New login profile").into_owned(),
-                };
-                put(buf, vx, y, vw, &format!("‹ {name} ›"), t.text.patch(base));
-                if f.login_profile.is_some() && own.is_none_or(|a| a["signedIn"] != true) {
-                    rput(buf, inner.right(), y, &tr("Not signed in"), t.amber.patch(base));
-                }
-            }
-            Field::Fallbacks | Field::ThreadFallbacks => {
-                let bot = app.bots.get(&f.bot_id);
-                // "In use" is the chat's step: Thread settings' threads each run their own.
-                let chat = *field == Field::Fallbacks;
-                let list = if chat { &f.fallbacks } else { &f.thread_fallbacks };
-                let mut items: Vec<String> =
-                    list.iter().enumerate().map(|(j, x)| super::fallbacks::step_item(app, bot, j, x, chat)).collect();
-                if app.can_add_fallback(f, chat) {
-                    // The bot's own agent on another login first: it resumes the same session.
-                    let suggested = app.suggested_step(f).filter(|_| active);
-                    items.push(suggested.map_or_else(add_item, |step| {
-                        let step = super::fallbacks::step_label(app, &step);
-                        let add = fill(&tr("Add {name}"), &[("name", &step)]);
-                        format!("+ {add} · {}", tr("suggested · same session"))
-                    }));
-                }
-                // A long chain starts as far along as keeps the focused item on screen, after a "…".
-                let room = usize::from(inner.right().saturating_sub(vx));
-                let from = if active { first_shown(&items, f.sub, room) } else { 0 };
-                let mut x = vx;
-                if from > 0 {
-                    x = put(buf, x, y, 1, "…", t.dim.patch(base)) + 2;
-                }
-                for (j, item) in items.iter().enumerate().skip(from) {
-                    let s = if active && j == f.sub { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };
-                    if x + u(w(item)) >= inner.right() {
-                        put(buf, x, y, 2, "…", t.dim.patch(base));
-                        break;
-                    }
-                    x = put(buf, x, y, u(w(item)), item, s.patch(base)) + 2;
-                }
-            }
-            Field::SelfFallbacks => {
-                put(buf, vx, y, vw, &switch(f.self_fallbacks), t.text.patch(base));
-            }
-            Field::ThreadSettings => {
-                put(buf, vx, y, vw, &switch(f.thread_agent.is_some()), t.text.patch(base));
-            }
-            Field::ThreadAgent => {
-                if let Some(agent) = &f.thread_agent {
-                    let label = super::fallbacks::step_label(app, agent);
-                    put(buf, vx, y, vw, &format!("‹ {label} ›"), t.text.patch(base));
-                    let bot = app.bots.get(&f.bot_id);
-                    if let Some(note) =
-                        bot.and_then(|b| super::fallbacks::rest_note(b, &agent.backend, agent.login_profile.as_deref()))
-                    {
-                        rput(buf, inner.right(), y, &note, t.amber.patch(base));
-                    }
-                }
-            }
-            Field::Projects => {
-                let list = f.projects.as_deref().unwrap_or_default();
-                let mut items: Vec<String> = list.iter().map(|p| folder_name(p)).collect();
-                if let Some(first) = items.first_mut() {
-                    *first = format!("{first} · {}", tr("Default"));
-                }
-                let mut x = vx;
-                for (j, item) in items.iter().chain([&add_item()]).enumerate() {
-                    let picked = active && j == f.sub && j < list.len();
-                    let s = if picked { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };
-                    if x + u(w(item)) >= inner.right() {
-                        put(buf, x, y, 2, "…", t.dim.patch(base));
-                        break;
-                    }
-                    x = put(buf, x, y, u(w(item)), item, s.patch(base)) + 2;
-                }
-                // The picked one's full path, on the line under the field.
-                if let Some(path) = list.get(f.sub).filter(|_| active)
-                    && y + 1 < inner.bottom().saturating_sub(FOOTER)
-                {
-                    put(buf, vx, y + 1, vw, &tilde(path, &app.home), t.dim.patch(t.panel));
-                }
-            }
-            Field::ProjectSettings => {
-                if let Some(s) = app.bots.get(&f.bot_id).and_then(|b| b.project_settings.as_ref()) {
-                    put(buf, vx, y, vw, &switch(project_settings::on(s)), t.text.patch(base));
-                    for (j, (line, style)) in project_settings::detail_lines(app, s).into_iter().enumerate() {
-                        let row = y + 1 + u(j);
-                        if row >= bottom {
-                            break;
-                        }
-                        put(buf, vx, row, vw, &truncate(&line, usize::from(vw)), style.patch(base));
-                    }
-                }
-            }
-            Field::Sandbox => {
-                if let Some((bot, s)) = app.bots.get(&f.bot_id).and_then(|b| Some((b, b.sandbox.as_ref()?))) {
-                    let label = s.label(&app.agent_name(&bot.backend));
-                    let value = if s.fixed("").is_some() { label } else { format!("‹ {label} ›") };
-                    let x = put(buf, vx, y, vw, &value, t.text.patch(base));
-                    put(buf, x + 2, y, 10, &tr("Beta"), t.dim.patch(base));
-                    for (row, (line, style)) in (y + 1..bottom).zip(super::sandbox::lines(app, bot)) {
-                        put(buf, vx, row, vw, &truncate(&line, usize::from(vw)), style.patch(base));
-                    }
-                }
-            }
-            Field::SandboxFolders => {
-                let list = app.bots.get(&f.bot_id).and_then(Bot::held_by_codync).map(|s| s.folders.as_slice());
-                let list = list.unwrap_or_default();
-                let mut x = vx;
-                for (j, folder) in list.iter().enumerate() {
-                    let item = super::sandbox::folder_label(folder);
-                    let style = if folder.refused.is_some() { t.amber } else { t.text };
-                    let picked = active && j == f.sub;
-                    let style = if picked { style.add_modifier(Modifier::UNDERLINED | Modifier::BOLD) } else { style };
-                    if x + u(w(&item)) >= inner.right() {
-                        put(buf, x, y, 2, "…", t.dim.patch(base));
-                        break;
-                    }
-                    x = put(buf, x, y, u(w(&item)), &item, style.patch(base)) + 2;
-                }
-                // The picked one's full path, and why it stays read only.
-                if let Some(folder) = list.get(f.sub).filter(|_| active && y + 1 < bottom) {
-                    let path = tilde(&folder.path, &app.home);
-                    let line = folder.refused.as_ref().map_or(path.clone(), |why| format!("{path} · {}", tr(why)));
-                    put(buf, vx, y + 1, vw, &truncate(&line, usize::from(vw)), t.dim.patch(base));
-                }
-            }
-            Field::SandboxNetwork => {
-                if let Some(s) = app.bots.get(&f.bot_id).and_then(Bot::held_by_codync) {
-                    let label = tr(network_label(s.network.unwrap_or_default()));
-                    put(buf, vx, y, vw, &format!("‹ {label} ›"), t.text.patch(base));
-                }
-            }
-            Field::SandboxDomains | Field::SandboxPorts => {
-                if let Some(s) = app.bots.get(&f.bot_id).and_then(Bot::held_by_codync) {
-                    let (items, example) = if *field == Field::SandboxDomains {
-                        (s.domains.clone(), "registry.npmjs.org")
-                    } else {
-                        (s.local_ports.iter().map(u16::to_string).collect(), "11434")
-                    };
-                    typed_list(
-                        buf,
-                        vx,
-                        y,
-                        inner.right(),
-                        &items,
-                        (&f.sandbox_item, example),
-                        active.then_some(f.sub),
-                        base,
-                    );
-                }
-            }
-            Field::AppThreads => {
-                if let Some(s) = app.bots.get(&f.bot_id).and_then(|b| b.sandbox.as_ref()) {
-                    let x = put(buf, vx, y, vw, &switch(s.apps_isolated()), t.text.patch(base));
-                    if !s.apps_isolated() {
-                        let room = inner.right().saturating_sub(x + 2);
-                        put(buf, x + 2, y, room, &tr("Not isolated"), t.amber.patch(base));
-                    }
-                }
-            }
-            Field::SharedFolders => {
-                let project = app.shared_project(f).unwrap_or_default();
-                let names =
-                    f.shared_folders.as_ref().and_then(|s| s.get(project)).map(Vec::as_slice).unwrap_or_default();
-                let x = typed_list(
-                    buf,
-                    vx,
-                    y,
-                    inner.right(),
-                    names,
-                    (&f.shared_name, "node_modules"),
-                    active.then_some(f.sub),
-                    base,
-                );
-                // Whose folders these are.
-                let name = folder_name(project);
-                if usize::from(x.saturating_sub(vx)) + w(&name) + 16 < usize::from(vw) {
-                    rput(buf, inner.right(), y, &name, t.dim.patch(base));
-                }
-            }
-            Field::WorktreeMode => {
-                let label = tr(worktree_mode_text(f.worktree_mode).0);
-                put(buf, vx, y, vw, &format!("‹ {label} ›"), t.text.patch(base));
-            }
-            Field::Folder if f.projects.is_some() => {
-                let home = app.bots.get(&f.bot_id).map(|b| tilde(&b.cwd, &app.home)).unwrap_or_default();
-                put(buf, vx, y, vw, &truncate(&home, usize::from(vw)), t.text.patch(base));
-            }
-            Field::Folder => {
-                put(
-                    buf,
-                    vx,
-                    y,
-                    vw,
-                    &format!(
-                        "{}  ▸",
-                        truncate(
-                            &if f.cwd.is_empty() { tr("Own folder").into_owned() } else { tilde(&f.cwd, &app.home) },
-                            usize::from(vw.saturating_sub(4))
-                        )
-                    ),
-                    t.text.patch(base),
-                );
-                // Of the folder the bot has: one picked here and not saved yet isn't known.
-                let saved = app.bots.get(&f.bot_id).filter(|b| f.cwd == if b.managed_workspace { "" } else { &b.cwd });
-                if let Some(line) = saved.and_then(Bot::git_line)
-                    && y + 1 < inner.bottom().saturating_sub(FOOTER)
-                {
-                    put(buf, vx, y + 1, vw, &tr(line), t.dim.patch(t.panel));
-                }
-            }
-            Field::MaxThreads => {
-                let n = match f.max_threads {
-                    Some(Threads::AtMost(n)) => format!("{} {n}", tr("At most")),
-                    Some(Threads::Unlimited) => tr("Unlimited").into_owned(),
-                    None => String::new(),
-                };
-                put(buf, vx, y, vw, &format!("‹ {n} ›"), t.text.patch(base));
-            }
-            Field::SlowNearLimit | Field::PauseNearLimit => {
-                put(buf, vx, y, vw, &brake_value(f.brake(*field)), t.text.patch(base));
-            }
-            Field::Limit(key) => {
-                let value = f.limit(*field).map(|l| limit_value(*key, l)).unwrap_or_default();
-                put(buf, vx, y, vw, &value, t.text.patch(base));
-            }
-            Field::ThreadWorktrees => {
-                put(buf, vx, y, vw, &switch(f.thread_worktrees == Some(true)), t.text.patch(base));
-            }
-            Field::AgentMessaging => {
-                put(buf, vx, y, vw, &switch(f.agent_messaging == Some(true)), t.text.patch(base));
-            }
-            Field::Permissions(scope) => {
-                put(buf, vx, y, vw, &format!("‹ {} ›", app.mode_choice(f, *scope).label), t.text.patch(base));
-            }
-            Field::Compaction(scope) => {
-                let (value, style) = match f.runs(*scope).compaction {
-                    Some(at) => (format!("‹ {} ›", compaction_label(at, f.own_size(*scope))), t.text),
-                    None => ("—".to_owned(), t.dim),
-                };
-                put(buf, vx, y, vw, &value, style.patch(base));
-            }
-            Field::IdleCompaction | Field::CacheWarming => {
-                put(buf, vx, y, vw, &agent_switch_value(f.agent_switch(*field)), t.text.patch(base));
-            }
-            Field::Idle(part) => {
-                let value = f.idle_choices().map(|c| super::idle::value(c, *part)).unwrap_or_default();
-                put(buf, vx, y, vw, &format!("‹ {value} ›"), t.text.patch(base));
-            }
-            Field::Computer => {
-                let s = switch(f.computer);
-                let status = super::computer_access::status(&app.screen, app.online);
-                put(buf, vx, y, vw, &format!("{s}  · {status}"), t.text.patch(base));
-            }
-            Field::Team => {
-                let s = f.manage_team.map_or_else(|| update_host(app), switch);
-                put(buf, vx, y, vw, &s, t.text.patch(base));
-            }
-            Field::Network | Field::Assistants => {
-                let (on, applies, off_here) = if *field == Field::Network {
-                    (f.offered_to_network, app.network["joined"] == true, "this computer isn't in a network")
-                } else {
-                    (f.reachable_by_assistants, app.network["assistants"] == true, "cloud assistants are off here")
-                };
-                let s = on.map_or_else(|| update_host(app), switch);
-                let s = if on.is_some() && !applies { format!("{s}  · {}", tr(off_here)) } else { s };
-                put(buf, vx, y, vw, &s, t.text.patch(base));
-            }
-            Field::Notify => {
-                put(buf, vx, y, vw, &switch(f.notify), t.text.patch(base));
-            }
-            Field::NotifyLevel => {
-                let level = tr(super::super::app::bot_level_name(f.notification_level));
-                put(buf, vx, y, vw, &format!("‹ {level} ›"), t.text.patch(base));
-            }
-            Field::Color => {
-                let mut x = vx;
-                for (ci, c) in COLORS.iter().enumerate() {
-                    let s = if t.color { Style::default().bg(bot_color(c)) } else { t.text };
-                    let mark = if ci == f.color { "◆ " } else { "  " };
-                    x = put(buf, x, y, 2, mark, s.fg(t.on_color)) + 1;
-                }
-            }
-            Field::Shape => {
-                put(buf, vx, y, vw, &format!("‹ {} ›", tr(SHAPES[f.shape])), t.text.patch(base));
-            }
-            Field::Connectors | Field::Skills => {
-                let list = if *field == Field::Connectors { &f.connectors } else { &f.skills };
-                if list.is_empty() {
-                    put(buf, vx, y, vw, &tr("Nothing installed"), t.dim.patch(base));
-                } else {
-                    let mut x = vx;
-                    for (j, tg) in list.iter().enumerate() {
-                        let item = format!("{} {}", if tg.on { "☑" } else { "☐" }, tg.name);
-                        let s = if active && j == f.sub { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };
-                        if x + u(w(&item)) >= inner.right() {
-                            put(buf, x, y, 2, "…", t.dim.patch(base));
-                            break;
-                        }
-                        x = put(buf, x, y, u(w(&item)), &item, s.patch(base)) + 2;
-                    }
-                }
-            }
-        }
-        y += rows + 1;
-        if y >= inner.bottom().saturating_sub(FOOTER) {
-            break;
-        }
-    }
-    let by = inner.bottom() - 1;
-    if let Some((line, style)) = field_help(app, f, &agent_name) {
-        let lines = wrap(&[Span::styled(line, style.patch(t.panel))], usize::from(inner.width), &[], &[]);
-        let shown = &lines[..lines.len().min(usize::from(FOOTER - 1))];
-        for (j, l) in shown.iter().enumerate() {
-            put_line(buf, inner.x, by.saturating_sub(u(shown.len() - j)), inner.width, l);
-        }
-    }
-    let save = if f.saving { tr("Saving…").into_owned() } else { format!("↵ {}", tr("Save")) };
-    let hint = match f.current() {
+/// The item of a list the arrows are on.
+fn picked_style() -> Style {
+    theme().bold.add_modifier(Modifier::UNDERLINED)
+}
+
+/// The settings form's keys: what the focused field takes, then moving on.
+fn form_keys(f: &Form) -> &'static str {
+    match f.current() {
         Field::Folder if f.projects.is_some() => "c copy · tab next",
         Field::Folder => "↵ choose a folder · ⌫ own folder · tab next",
         Field::Projects => "←→ select · ↵ add · d make default · x remove · tab next",
@@ -935,19 +726,270 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::ProjectSettings => "←→ change · ↵ files · tab next",
         Field::Instructions => "⇧↵ new line · tab next",
         Field::Name => "tab next · ^s save",
-    };
+    }
+}
+
+pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
+    let t = theme();
+    let r = centered(area, 91, 42);
+    let title = app.bots.get(&f.bot_id).map_or_else(|| f.name.text.clone(), |b| b.name.clone());
+    let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
+    let inner = page_tabs(buf, inner, Page::Settings);
+    let agent_name = app.agent_name(&f.backend);
+    let help = field_help(app, f, &agent_name);
+    let save = if f.saving { "Saving…" } else { "↵ Save" };
+    let hint = form_keys(f);
     let hint = match hint.rsplit_once(" · ").filter(|_| app.custom_icons) {
-        // Just before the last key: the first to go where the line is too long.
+        // Just before the last key: the first to go where they don't all fit.
         Some((keys, last)) => format!("{keys} · ^o custom icon · {last}"),
         None if app.custom_icons => format!("^o custom icon · {hint}"),
         None => hint.to_owned(),
     };
-    form_footer(buf, inner, &save, &hint);
-}
-
-/// What a setting this host is too old for says in place of its value.
-fn update_host(app: &App) -> String {
-    fill(&tr("Update Codync on {host}"), &[("host", &app.host)])
+    let columns = Columns::of(inner);
+    // A short window has no line to leave free over the first field.
+    let free = u16::from(inner.height > 8);
+    // Beside its label a field ends in a free line, which the focused one needs no room for; under them there is none.
+    let spare = u16::from(!columns.under);
+    // In a window too short for all of it, what a field does isn't said; what went wrong always is.
+    let field = free + columns.height(app, f, f.current()) - spare;
+    let help = help.filter(|(line, _)| f.error.is_some() || holds_note(inner, field, save, &hint, line));
+    let help = help.map(|(line, style)| (line.into(), style));
+    let body = buttons_foot(buf, inner, save, &hint, help);
+    // The fields keep their places while the help under them is of the usual length.
+    let bottom = body.bottom().min(inner.bottom().saturating_sub(FOOTER));
+    let Columns { fx, label_w, vx, vw, under } = columns;
+    if fx > inner.x {
+        // The face and its captions stay above the footer in a short terminal.
+        for (y, row) in (inner.y + 1..bottom).zip(large(SHAPES[f.shape], COLORS[f.color], Mood::Idle)) {
+            put_line(buf, inner.x + 1, y, 17, &row.patch_style(t.panel));
+        }
+        let mut y = inner.y + 11;
+        for (caption, style) in [(COLOR_NAMES[f.color], t.secondary), (SHAPES[f.shape], t.dim)] {
+            let lines = text_lines(&tr(caption), 18, usize::MAX);
+            if y + u(lines.len()) <= bottom {
+                y = put_text(buf, Rect::new(inner.x + 1, y, 18, u(lines.len())), &tr(caption), style.patch(t.panel));
+            }
+        }
+    }
+    let mut y = inner.y + free;
+    // The form can outgrow the terminal: it starts as far down as keeps the focused field, all its rows, in sight.
+    let room = bottom.saturating_sub(y);
+    let shown = |field: &Field| app.field_shown(f, *field);
+    let height = |fields: &[Field]| fields.iter().filter(|x| shown(x)).map(|x| columns.height(app, f, *x)).sum::<u16>();
+    let mut first = 0;
+    while first < f.field && height(&FIELDS[first..=f.field]) > room + spare {
+        first += 1;
+    }
+    for (i, field) in FIELDS.iter().enumerate().skip(first).filter(|(_, field)| shown(field)) {
+        let active = i == f.field;
+        let base = if active { t.sel } else { t.panel };
+        let label = columns.label(f, *field);
+        for (y, line) in (y..bottom).zip(&label) {
+            put(buf, fx, y, label_w, line, if active { t.bold } else { t.secondary }.patch(t.panel));
+        }
+        let next = y + columns.height(app, f, *field);
+        y += if under { u(label.len()) } else { 0 };
+        if y >= bottom {
+            break;
+        }
+        let rows = field_rows(app, f, *field, vw);
+        let row = Rect::new(vx, y, vw, 1);
+        // The items of a list, the arrows' one always in sight.
+        let show_items = |buf: &mut Buffer, items: &[(String, Style)]| {
+            let items: Vec<(String, Style)> = items
+                .iter()
+                .enumerate()
+                .map(|(j, (item, style))| {
+                    let picked = if active && j == f.sub { style.patch(picked_style()) } else { *style };
+                    (item.clone(), picked.patch(base))
+                })
+                .collect();
+            side_by_side(buf, row, 2, &items, if active { f.sub } else { 0 });
+        };
+        if active {
+            restyle(buf, Rect::new(vx.saturating_sub(1), y, vw + 1, rows.min(bottom.saturating_sub(y))), t.sel);
+        }
+        let text_field = |buf: &mut Buffer, e: &Editor, placeholder: &str, y: u16| {
+            if e.text.is_empty() {
+                for (y, line) in (y..bottom).zip(text_lines(placeholder, vw, usize::from(rows))) {
+                    put(buf, vx, y, vw, &line, t.dim.patch(base));
+                }
+                if active {
+                    set_cursor(Position::new(vx, y));
+                }
+            } else {
+                let (lines, cur) = composer_lines(e, usize::from(vw.saturating_sub(1)).max(1));
+                let below = (y..bottom).take(usize::from(rows));
+                let first = cur.1.saturating_sub(below.len() - 1);
+                for (y, l) in below.zip(lines.iter().skip(first)) {
+                    put(buf, vx, y, vw, l, t.text.patch(base));
+                }
+                if active {
+                    set_cursor(Position::new(vx + u(cur.0), y + u(cur.1 - first)));
+                }
+            }
+        };
+        let said = said(app, f, *field).map(|said| said.rows(vw)).unwrap_or_default();
+        for (y, line) in (y..bottom).zip(said) {
+            let line: Vec<_> = line.spans.into_iter().map(|s| Span::styled(s.content, s.style.patch(base))).collect();
+            put_line(buf, vx, y, vw, &Line::from(line));
+        }
+        let details = details(app, f, *field, vw);
+        for (y, (line, style)) in (y + rows - u(details.len())..bottom).zip(&details) {
+            put(buf, vx, y, vw, line, style.patch(base));
+        }
+        match field {
+            Field::Name => {
+                text_field(buf, &f.name, tr("Name").as_ref(), y);
+                if let Some(by) = created_by(app, &f.bot_id)
+                    && w(&f.name.text) + w(&by) + 2 < usize::from(vw)
+                {
+                    rput(buf, vx, inner.right(), y, &by, t.dim.patch(base));
+                }
+            }
+            Field::Instructions => {
+                let hint = tr("e.g. Reviews PRs. Never pushes without asking.");
+                text_field(buf, &f.instructions, &hint, y);
+            }
+            Field::Model => {
+                text_field(buf, &f.model, &tr("Default"), y);
+                let hint = match app.models_for(&f.backend, f.login_profile.as_deref()) {
+                    Some(None) => tr("Loading available models").into_owned(),
+                    Some(Some(list)) if !list.is_empty() => {
+                        let id = f.model.text.trim();
+                        list.iter()
+                            .find(|m| m.id == id)
+                            .map_or_else(|| format!("‹ › {}", list.len()), |m| format!("‹ {} ›", m.title()))
+                    }
+                    _ => String::new(),
+                };
+                if !hint.is_empty() && w(&f.model.text).max(w(&tr("Default"))) + w(&hint) + 2 < usize::from(vw) {
+                    rput(buf, vx, inner.right(), y, &hint, t.dim.patch(base));
+                }
+            }
+            Field::ModelOptions => {
+                let offered = app.model_settings(&f.backend, f.login_profile.as_deref(), f.model.text.trim());
+                let option = |o: &ModelOption| {
+                    let picked = f.model_options().and_then(|p| p.get(&o.id));
+                    let value = if o.reasoning && !o.values.is_empty() {
+                        // The effort names the level in use, never "default".
+                        tr(&o.values[o.shown_level(picked.map(String::as_str))].1)
+                    } else {
+                        let chosen = picked.or(o.default.as_ref());
+                        let name = chosen.map(|v| {
+                            o.values.iter().find(|(id, _)| id == v).map_or(v.as_str(), |(_, name)| name.as_str())
+                        });
+                        match (picked, name) {
+                            (None, Some(name)) => fill(&tr("Default · {name}"), &[("name", &tr(name))]).into(),
+                            (_, Some(name)) => tr(name),
+                            _ => tr("Default"),
+                        }
+                    };
+                    (format!("{} ‹{value}›", tr(&o.name)), t.text)
+                };
+                show_items(buf, &offered.iter().map(option).collect::<Vec<_>>());
+            }
+            Field::Fallbacks | Field::ThreadFallbacks => {
+                let items = fallback_items(app, f, *field).into_iter().map(|item| (item, t.text));
+                show_items(buf, &items.collect::<Vec<_>>());
+            }
+            Field::Projects => {
+                let projects = f.projects.as_deref().unwrap_or_default();
+                let mut items: Vec<String> = projects.iter().map(|p| folder_name(p)).collect();
+                if let Some(first) = items.first_mut() {
+                    *first = format!("{first} · {}", tr("Default"));
+                }
+                items.push(add_item());
+                show_items(buf, &items.into_iter().map(|item| (item, t.text)).collect::<Vec<_>>());
+            }
+            Field::SandboxFolders => {
+                let folders = app.bots.get(&f.bot_id).and_then(Bot::held_by_codync).map(|s| s.folders.as_slice());
+                let folders = folders.unwrap_or_default();
+                let label = |folder: &SandboxFolder| {
+                    (super::sandbox::folder_label(folder), if folder.refused.is_some() { t.amber } else { t.text })
+                };
+                show_items(buf, &folders.iter().map(label).collect::<Vec<_>>());
+            }
+            Field::SandboxDomains | Field::SandboxPorts => {
+                if let Some(s) = app.bots.get(&f.bot_id).and_then(Bot::held_by_codync) {
+                    let (items, example) = if *field == Field::SandboxDomains {
+                        (s.domains.clone(), "registry.npmjs.org")
+                    } else {
+                        (s.local_ports.iter().map(u16::to_string).collect(), "11434")
+                    };
+                    typed_list(
+                        buf,
+                        vx,
+                        y,
+                        inner.right(),
+                        &items,
+                        (&f.sandbox_item, example),
+                        active.then_some(f.sub),
+                        base,
+                    );
+                }
+            }
+            Field::SharedFolders => {
+                let project = app.shared_project(f).unwrap_or_default();
+                let names =
+                    f.shared_folders.as_ref().and_then(|s| s.get(project)).map(Vec::as_slice).unwrap_or_default();
+                let x = typed_list(
+                    buf,
+                    vx,
+                    y,
+                    inner.right(),
+                    names,
+                    (&f.shared_name, "node_modules"),
+                    active.then_some(f.sub),
+                    base,
+                );
+                // Whose folders these are.
+                let name = folder_name(project);
+                if usize::from(x.saturating_sub(vx)) + w(&name) + 16 < usize::from(vw) {
+                    rput(buf, x, inner.right(), y, &name, t.dim.patch(base));
+                }
+            }
+            Field::Folder if f.projects.is_some() => {
+                let home = app.bots.get(&f.bot_id).map(|b| tilde(&b.cwd, &app.home)).unwrap_or_default();
+                put(buf, vx, y, vw, &home, t.text.patch(base));
+            }
+            Field::Folder => {
+                put(
+                    buf,
+                    vx,
+                    y,
+                    vw,
+                    &format!(
+                        "{}  ▸",
+                        truncate(
+                            &if f.cwd.is_empty() { tr("Own folder").into_owned() } else { tilde(&f.cwd, &app.home) },
+                            usize::from(vw.saturating_sub(4))
+                        )
+                    ),
+                    t.text.patch(base),
+                );
+            }
+            Field::Color => {
+                let mut x = vx;
+                for (ci, c) in COLORS.iter().enumerate() {
+                    let s = if t.color { Style::default().bg(bot_color(c)) } else { t.text };
+                    let mark = if ci == f.color { "◆ " } else { "  " };
+                    x = put(buf, x, y, 2, mark, s.fg(t.on_color)) + 1;
+                }
+            }
+            Field::Connectors | Field::Skills => {
+                let tools = if *field == Field::Connectors { &f.connectors } else { &f.skills };
+                let toggle = |tool: &Toggle| (format!("{} {}", if tool.on { "☑" } else { "☐" }, tool.name), t.text);
+                show_items(buf, &tools.iter().map(toggle).collect::<Vec<_>>());
+            }
+            // What the others say is drawn above.
+            _ => {}
+        }
+        y = next;
+        if y >= bottom {
+            break;
+        }
+    }
 }
 
 pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm) {
@@ -956,109 +998,108 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
     // A new group gets its About afterwards, in the editor.
     let about = g.group_id.is_some();
     let limits: Vec<(LimitKey, Limit)> = g.limits.iter().map(|(k, l)| (*k, *l)).collect();
-    let limit_y = if about { 4 } else { 2 };
-    let top = limit_y + if limits.is_empty() { 0 } else { u(limits.len()) + 1 };
-    let r = centered(area, 74, u(bots.len() + 8).saturating_add(top).max(16));
     let title = tr(if about { "Group chat" } else { "New group chat" });
-    let inner = frame_box(buf, r, t.text, t.panel, Some((title.as_ref(), t.text)));
-    let label = |on: bool| if on { t.bold } else { t.secondary }.patch(t.panel);
-    let on_bots = g.field == GroupField::Bots;
-    put(buf, inner.x, inner.y, 8, tr("Name").as_ref(), label(g.field == GroupField::Name));
-    let default = app.group_default_name(&g.members);
-    let fallback = tr("Name your group");
-    let placeholder = if default.is_empty() { fallback.as_ref() } else { default.as_str() };
-    input_line(
-        buf,
-        Rect::new(inner.x + 8, inner.y, inner.width.saturating_sub(8), 1),
-        inner.y,
-        &g.name,
-        placeholder,
-        g.field == GroupField::Name,
-        false,
-    );
-    if about {
-        put(buf, inner.x, inner.y + 2, 8, &tr("About"), label(g.field == GroupField::About));
-        input_line(
-            buf,
-            Rect::new(inner.x + 8, inner.y + 2, inner.width.saturating_sub(8), 1),
-            inner.y + 2,
-            &g.about,
-            &format!("{}{}", tr("What this group works on"), tr(" (optional)")),
-            g.field == GroupField::About,
-            false,
-        );
-    }
-    // Its limits, one row each: title, then the switch and number.
-    for (y, (key, l)) in (inner.y + limit_y..).zip(&limits) {
-        let on = g.field == GroupField::Limit(*key);
-        put(buf, inner.x, y, 22, &tr(limit_text(*key).0), label(on));
-        put(buf, inner.x + 22, y, inner.width.saturating_sub(22), &limit_value(*key, *l), t.text.patch(t.panel));
-    }
-    let bots_label = format!("{} · {}", tr("Bots"), g.members.len());
-    put(buf, inner.x, inner.y + top, inner.width, &bots_label, label(on_bots));
-    let list_h = usize::from(inner.height.saturating_sub(top + 5));
-    let off = g.cursor.saturating_sub(list_h.saturating_sub(1));
-    if bots.is_empty() {
-        put(
-            buf,
-            inner.x,
-            inner.y + top + 1,
-            inner.width,
-            tr("No bots yet. Create a bot first.").as_ref(),
-            t.dim.patch(t.panel),
-        );
-    }
-    for (y, (i, b)) in (inner.y + top + 1..).zip(bots.iter().enumerate().skip(off).take(list_h)) {
-        let sel = on_bots && i == g.cursor;
-        let base = if sel { t.sel } else { t.panel };
-        if sel {
-            restyle(buf, Rect::new(inner.x - 1, y, inner.width + 2, 1), t.sel);
-        }
-        let on = g.members.contains(&b.id);
-        put(buf, inner.x, y, 2, if on { "☑" } else { "☐" }, if on { t.bold } else { t.dim }.patch(base));
-        put_line(buf, inner.x + 2, y, 2, &avatar(app, b));
-        put(buf, inner.x + 5, y, inner.width / 2, &b.name, if sel { t.bold } else { t.text }.patch(base));
-        let folder = b.work_folder().map_or_else(|| tr("Own folder").into_owned(), folder_name);
-        rput(buf, inner.right(), y, &truncate(&folder, usize::from(inner.width / 3)), t.dim.patch(base));
-    }
-    let by = inner.bottom() - 1;
-    if let Some(e) = &g.error {
-        put(buf, inner.x, by - 1, inner.width, &tr(e), t.red.patch(t.panel));
-    } else if let GroupField::Limit(key) = g.field {
-        put(buf, inner.x, by - 1, inner.width, &tr(limit_text(key).1), t.dim.patch(t.panel));
-    } else {
-        put(
-            buf,
-            inner.x,
-            by - 1,
-            inner.width,
-            tr("Everyone answers in turn unless you @mention someone.").as_ref(),
-            t.dim.patch(t.panel),
-        );
-    }
     let save = if g.saving {
-        tr("Saving…").into_owned()
+        "Saving…"
+    } else if about {
+        "↵ Save"
     } else {
-        format!("↵ {}", tr(if about { "Save" } else { "Create" }))
+        "↵ Create"
     };
-    let hint = match g.field {
+    let keys = match g.field {
         GroupField::Bots => "↑↓ move · space select · tab next",
         GroupField::Limit(key) if g.limits.get(&key).is_some_and(|l| l.on) => "space on/off · ←→ change · tab next",
         GroupField::Limit(_) => "space on/off · tab next",
         _ => "tab next",
     };
-    form_footer(buf, inner, &save, hint);
-}
-
-/// The first of `items` (each followed by two columns) to draw so that item `focus` fits in `room` columns, a "…" and
-/// its two columns before it when that isn't the first.
-fn first_shown(items: &[String], focus: usize, room: usize) -> usize {
-    if items.is_empty() {
-        return 0;
-    }
-    let width = |range: &[String]| range.iter().map(|i| w(i) + 2).sum::<usize>();
-    let focus = focus.min(items.len() - 1);
-    (0..=focus).find(|&from| width(&items[from..=focus]) + if from > 0 { 3 } else { 0 } < room).unwrap_or(focus)
+    let help = match (&g.error, g.field) {
+        (Some(e), _) => (tr(e), t.red),
+        (None, GroupField::Limit(key)) => (tr(limit_text(key).1), t.dim),
+        _ => (tr("Everyone answers in turn unless you @mention someone."), t.dim),
+    };
+    let width = centered(area, 74, 0).width.saturating_sub(4);
+    // A limit's switch stands beside its title, or under it in a narrow window.
+    let title_w = 22;
+    let limit_rows = if width < title_w + VALUE { 2 } else { 1 };
+    let limit_y = if about { 4 } else { 2 };
+    let top = limit_y + if limits.is_empty() { 0 } else { u(limits.len()) * limit_rows + 1 };
+    let rows = top + 1 + u(bots.len().max(1));
+    let r = centered(area, 74, (rows + buttons_height(width, save, keys, Some(help.clone())) + 3).max(16));
+    let inner = frame_box(buf, r, t.text, t.panel, Some((title.as_ref(), t.text)));
+    let help = Some(help).filter(|(line, _)| g.error.is_some() || holds_note(inner, FIELD, save, keys, line));
+    let body = buttons_foot(buf, inner, save, keys, help);
+    let focus = match g.field {
+        GroupField::Name => 0,
+        GroupField::About => 2,
+        GroupField::Limit(key) => {
+            limit_y + u(limits.iter().position(|(k, _)| *k == key).unwrap_or_default() + 1) * limit_rows - 1
+        }
+        GroupField::Bots => top + 1 + u(g.cursor),
+    };
+    scrolled(buf, body, rows, focus, |buf, inner| {
+        let label = |on: bool| if on { t.bold } else { t.secondary }.patch(t.panel);
+        let on_bots = g.field == GroupField::Bots;
+        put(buf, inner.x, inner.y, 8, tr("Name").as_ref(), label(g.field == GroupField::Name));
+        let default = app.group_default_name(&g.members);
+        let fallback = tr("Name your group");
+        let placeholder = if default.is_empty() { fallback.as_ref() } else { default.as_str() };
+        input_line(
+            buf,
+            Rect::new(inner.x + 8, inner.y, inner.width.saturating_sub(8), 1),
+            inner.y,
+            &g.name,
+            placeholder,
+            g.field == GroupField::Name,
+            false,
+        );
+        if about {
+            put(buf, inner.x, inner.y + 2, 8, &tr("About"), label(g.field == GroupField::About));
+            input_line(
+                buf,
+                Rect::new(inner.x + 8, inner.y + 2, inner.width.saturating_sub(8), 1),
+                inner.y + 2,
+                &g.about,
+                &format!("{}{}", tr("What this group works on"), tr(" (optional)")),
+                g.field == GroupField::About,
+                false,
+            );
+        }
+        // Its limits: title, then the switch and number.
+        for (i, (key, l)) in limits.iter().enumerate() {
+            let on = g.field == GroupField::Limit(*key);
+            let y = inner.y + limit_y + u(i) * limit_rows;
+            let (x, title_w) =
+                if limit_rows == 1 { (inner.x + title_w, title_w - 1) } else { (inner.x + 2, inner.width) };
+            put(buf, inner.x, y, title_w, &tr(limit_text(*key).0), label(on));
+            let value = limit_value(*key, *l);
+            put(buf, x, y + limit_rows - 1, inner.right().saturating_sub(x), &value, t.text.patch(t.panel));
+        }
+        let picked = format!("{} · {}", tr("Bots"), g.members.len());
+        put(buf, inner.x, inner.y + top, inner.width, &picked, label(on_bots));
+        if bots.is_empty() {
+            put(
+                buf,
+                inner.x,
+                inner.y + top + 1,
+                inner.width,
+                tr("No bots yet. Create a bot first.").as_ref(),
+                t.dim.patch(t.panel),
+            );
+        }
+        for (y, (i, b)) in (inner.y + top + 1..).zip(bots.iter().enumerate()) {
+            let sel = on_bots && i == g.cursor;
+            let base = if sel { t.sel } else { t.panel };
+            if sel {
+                restyle(buf, Rect::new(inner.x - 1, y, inner.width + 2, 1), t.sel);
+            }
+            let on = g.members.contains(&b.id);
+            put(buf, inner.x, y, 2, if on { "☑" } else { "☐" }, if on { t.bold } else { t.dim }.patch(base));
+            put_line(buf, inner.x + 2, y, 2, &avatar(app, b));
+            let folder = b.work_folder().map_or_else(|| tr("Own folder").into_owned(), folder_name);
+            let x = rput(buf, inner.right() - inner.width / 3, inner.right(), y, &folder, t.dim.patch(base)) - 1;
+            put(buf, inner.x + 5, y, x - inner.x - 5, &b.name, if sel { t.bold } else { t.text }.patch(base));
+        }
+    });
 }
 
 #[cfg(test)]
@@ -1128,24 +1169,16 @@ mod tests {
     }
 
     #[test]
-    fn a_long_chain_starts_where_its_focused_item_fits() {
-        assert_eq!(first_shown(&[], 0, 60), 0);
-        let items: Vec<String> = (1..=8).map(|i| format!("{i} Claude Code · model-{i}")).collect();
-        assert_eq!(first_shown(&items, 0, 60), 0);
-        let from = first_shown(&items, 7, 60);
-        assert!(from > 0 && from <= 7, "{from}");
-        let width: usize = items[from..].iter().map(|i| w(i) + 2).sum::<usize>() + 3;
-        assert!(width < 60, "the last one fits");
-    }
-
-    #[test]
     fn a_switch_from_the_agents_settings_says_so_and_an_unknown_one_shows_a_dash() {
-        assert_eq!(agent_switch_value(Some(AgentSwitch::Bot(true))), switch(true));
-        assert_eq!(
-            agent_switch_value(Some(AgentSwitch::Agent(Some(false)))),
-            format!("{}  · From your agent's settings", switch(false))
-        );
-        assert_eq!(agent_switch_value(Some(AgentSwitch::Agent(None))), "—  · From your agent's settings");
+        let said = |s: AgentSwitch, width: u16| -> Vec<String> {
+            Said::agent_switch(Some(s)).rows(width).iter().map(Line::to_string).collect()
+        };
+        assert_eq!(said(AgentSwitch::Bot(true), 60), [switch(true)]);
+        let theirs = tr("From your agent's settings");
+        let off = AgentSwitch::Agent(Some(false));
+        assert_eq!(said(off, 60), [format!("{}  · {theirs}", switch(false))]);
+        assert_eq!(said(AgentSwitch::Agent(None), 60), [format!("—  · {theirs}")]);
+        assert_eq!(said(off, 30), [switch(false), theirs.into_owned()], "under it where both don't fit on a line");
     }
 
     #[test]

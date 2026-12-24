@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,17 +98,21 @@ import kotlinx.coroutines.launch
             if (state.mode == FolderMode.Recent && !noRecent) FolderBrowse(!state.saving) { open(start) }
             Spacer(Modifier.height(Space.s12))
         }
-        Row(Modifier.fillMaxWidth().background(Palette.surface).padding(Space.s20), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-                Text(tr(if (state.mode == FolderMode.Recent) "Selected folder" else "Current folder"), style = Type.caption, color = Palette.secondary)
-                Text(state.selected.ifEmpty { tr("Choose a folder") }, style = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        FolderChosen(if (state.mode == FolderMode.Recent) "Selected folder" else "Current folder", state.selected.ifEmpty { tr("Choose a folder") }) {
             SecondaryButton("Cancel", enabled = !state.saving) { dismiss() }
             PrimaryButton(if (state.saving) "Saving…" else "Use this folder", enabled = state.selected.isNotEmpty() && online && !state.busy && !state.saving) {
                 scope.launch { state.confirm(load, select)?.let(pick) }
             }
         }
     }
+}
+
+/** The bar under a folder picker: the [folder] it would give back, what that one is, and the buttons that take it or leave. */
+@Composable internal fun FolderChosen(title: String, folder: String, buttons: @Composable RowScope.() -> Unit) {
+    WordsRow(Modifier.background(Palette.surface).padding(Space.s20), words = {
+        Text(tr(title), style = Type.caption, color = Palette.secondary)
+        Text(folder, style = Type.caption, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+    }, beside = buttons)
 }
 
 @Composable private fun FolderEmpty(message: String) {

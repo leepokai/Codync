@@ -67,40 +67,9 @@ private struct DialogCard: View {
         ZStack {
             Palette.scrim.ignoresSafeArea()
                 .onTapGesture(perform: cancelled)
-            VStack(spacing: Space.s14) {
-                VStack(spacing: Space.s6) {
-                    Text(L10n.tr(title)).font(.headline).foregroundStyle(Palette.text)
-                    if let message, !message.isEmpty {
-                        Text(L10n.tr(message)).font(.subheadline).foregroundStyle(Palette.secondary)
-                    }
-                }
-                .multilineTextAlignment(.center)
-                TextField(L10n.tr(field.placeholder), text: field.text)
-                    .keyboardType(field.keyboard)
-                    .textFieldStyle(.plain)
-                    .font(.body)
-                    .foregroundStyle(Palette.text)
-                    .submitLabel(.done)
-                    .focused($typing)
-                    .onSubmit { if let first = actions.first { run(first) } }
-                    .padding(.horizontal, Space.s14)
-                    .padding(.vertical, Space.s12)
-                    .background(Palette.background, in: Capsule())
-                    .task { typing = true }
-                DialogButtons(cancelFirst: true) {
-                    Button(action: cancelled) { Text(L10n.tr("Cancel")).frame(maxWidth: .infinity) }
-                        .buttonStyle(DialogButtonStyle(destructive: false, prominent: false))
-                        .keyboardShortcut(.cancelAction)
-                    ForEach(actions) { action in
-                        Button {
-                            run(action)
-                        } label: {
-                            Text(L10n.tr(action.title)).frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(DialogButtonStyle(destructive: action.destructive, prominent: true))
-                        .disabled(!action.enabled)
-                    }
-                }
+            // It scrolls where the keyboard leaves less room than large text needs.
+            CappedHeight(max: .infinity) {
+                ScrollView { content }.scrollBounceBehavior(.basedOnSize)
             }
             .padding(Space.s20)
             .frame(maxWidth: 320)
@@ -112,6 +81,44 @@ private struct DialogCard: View {
         // One modal container: on the bare stack the trait lands on every element and only the last (Cancel) stays reachable.
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
+    }
+
+    private var content: some View {
+        VStack(spacing: Space.s14) {
+            VStack(spacing: Space.s6) {
+                Text(L10n.tr(title)).font(.headline).foregroundStyle(Palette.text)
+                if let message, !message.isEmpty {
+                    Text(L10n.tr(message)).font(.subheadline).foregroundStyle(Palette.secondary)
+                }
+            }
+            .multilineTextAlignment(.center)
+            TextField(L10n.tr(field.placeholder), text: field.text)
+                .keyboardType(field.keyboard)
+                .textFieldStyle(.plain)
+                .font(.body)
+                .foregroundStyle(Palette.text)
+                .submitLabel(.done)
+                .focused($typing)
+                .onSubmit { if let first = actions.first { run(first) } }
+                .padding(.horizontal, Space.s14)
+                .padding(.vertical, Space.s12)
+                .background(Palette.background, in: Capsule())
+                .task { typing = true }
+            DialogButtons(cancelFirst: true) {
+                Button(action: cancelled) { Text(L10n.tr("Cancel")).frame(maxWidth: .infinity) }
+                    .buttonStyle(DialogButtonStyle(destructive: false, prominent: false))
+                    .keyboardShortcut(.cancelAction)
+                ForEach(actions) { action in
+                    Button {
+                        run(action)
+                    } label: {
+                        Text(L10n.tr(action.title)).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(DialogButtonStyle(destructive: action.destructive, prominent: true))
+                    .disabled(!action.enabled)
+                }
+            }
+        }
     }
 
     private func cancelled() {

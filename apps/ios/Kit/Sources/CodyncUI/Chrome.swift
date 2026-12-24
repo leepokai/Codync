@@ -9,7 +9,8 @@ import UIKit
 
 // MARK: - Headers
 
-/// A full screen's top bar (replaces the navigation bar): leading, centered title, trailing.
+/// A full screen's top bar (replaces the navigation bar): leading, centered title, trailing. The title gets what the
+/// buttons leave, and a second line there, so the app's own words show whole (Android `ScreenHeader`).
 public struct ScreenHeader<Leading: View, Title: View, Trailing: View>: View {
     let leading: Leading
     let title: Title
@@ -22,17 +23,94 @@ public struct ScreenHeader<Leading: View, Title: View, Trailing: View>: View {
     }
 
     public var body: some View {
-        ZStack {
-            title.frame(maxWidth: .infinity)
-            HStack(spacing: Space.s6) {
-                leading
-                Spacer(minLength: Space.s8)
-                trailing
-            }
+        HeaderBar {
+            HStack(spacing: Space.s6) { leading }
+            HStack(spacing: Space.s6) { trailing }
+            ZStack { title }.lineLimit(2).multilineTextAlignment(.center)
         }
         .padding(.horizontal, Space.s12)
         .frame(height: 52)
         .background(Palette.background)
+        // The bar's height is fixed: its words grow with the reader's text size as far as two lines of them fill it.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+}
+
+/// A bar's buttons at both ends, then its title: in the middle as long as it has room there beside them.
+private struct HeaderBar: Layout {
+    private let gap = Space.s6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
+        return CGSize(width: proposal.width ?? ideal.map(\.width).reduce(2 * gap, +),
+                      height: proposal.height ?? ideal.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let whole = ProposedViewSize(bounds.size)
+        let start = subviews[0].sizeThatFits(whole)
+        let rest = ProposedViewSize(width: bounds.width - start.width, height: bounds.height)
+        let end = subviews[1].sizeThatFits(rest)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: whole)
+        subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: rest)
+        let left = bounds.minX + (start.width == 0 ? 0 : start.width + gap)
+        let right = bounds.maxX - (end.width == 0 ? 0 : end.width + gap)
+        let room = ProposedViewSize(width: max(0, right - left), height: bounds.height)
+        let words = subviews[2].sizeThatFits(room).width
+        subviews[2].place(at: CGPoint(x: max(left, min(bounds.midX - words / 2, right - words)), y: bounds.midY), anchor: .leading, proposal: room)
+    }
+}
+
+public extension View {
+    /// What a list shows in the system's bar: its title over a quiet `line` about it. Where a narrow phone's buttons leave
+    /// too little room the line goes first, then the title: the list's tab says the same word.
+    func listTitle(_ title: String, over line: TitleLine) -> some View {
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .principal) { ListTitle(title: title, line: line) } }
+    }
+}
+
+/// What stands under a list's title.
+public enum TitleLine {
+    /// The app's own words: whole or not at all.
+    case words(String)
+    /// A name, which ends in "…" where it has to.
+    case name(String)
+}
+
+/// Drawn as the system draws a title with a line under it.
+private struct ListTitle: View {
+    let title: String
+    let line: TitleLine
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            VStack(alignment: .leading, spacing: 0) {
+                heading
+                under
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                heading
+                // Only the title decides whether there is room.
+                if case .name = line { under.frame(minWidth: 0, idealWidth: 0) }
+            }
+            Color.clear.frame(width: 0, height: 0)
+        }
+        .lineLimit(1)
+        // As far as the system's own titles grow.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    private var heading: some View {
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var under: some View {
+        switch line {
+        case .words(let text), .name(let text):
+            if !text.isEmpty { Text(text).font(.caption).foregroundStyle(Palette.secondary) }
+        }
     }
 }
 
@@ -184,7 +262,7 @@ struct FadeLayer<Layer: View>: View {
     let close: () -> Void
     let layer: (_ close: @escaping () -> Void) -> Layer
     @State private var shown = false
-    /// The layer's frame once it extends past the bars, in global space.
+    /// What the layer covers once it extends past the bars, in global space.
     @State private var extent = CGRect.null
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -197,6 +275,12 @@ struct FadeLayer<Layer: View>: View {
                 .safeAreaPadding(extended(beyond: geometry))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(shown ? 1 : 0)
+                .ignoresSafeArea(.container)
+        }
+        .background {
+            // Not the layer's own frame: one that needs more room than the screen has is larger, and would be given
+            // more padding for it, and be larger again, without end.
+            Color.clear
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { extent = $0 }
                 .ignoresSafeArea(.container)
         }

@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { isCut } from '../src/renderer/lib/cut-text.ts'
 import { fixtureCommand } from './fixture-command.ts'
 import { animationsDone, api, attach, openDetails, sandbox, setPref, setViewport, shoot, shownTalks, typeMessage, workBot } from './sandbox.ts'
+import { textProblems } from './screenshots/text-fit.ts'
 
 // A scripted agent that, for `MESSAGE <bot id>|<request>`, asks that bot with send_message.
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/work_agent.py')
@@ -190,12 +192,10 @@ test('held to Ask, a talk says so on its capsule, its page, its round and each c
 
     // At the least width a window has: how it ended, the level and the chevron are whole and inside the capsule.
     await setViewport(cdp, 720, 640)
-    const line = await link.evaluate((el) => ({
-      cut: [...el.children].filter((part) => part.scrollWidth > part.clientWidth + 1).map((part) => part.textContent),
-      topic: el.querySelector('.conversation-topic')!.clientWidth,
-      outside: [...el.children].filter((part) => part.getBoundingClientRect().right > el.getBoundingClientRect().right).length,
-    }))
-    expect(line).toEqual({ cut: [sender, '· Review'], topic: 0, outside: 0 })
+    const cut: (string | null)[] = []
+    for (const part of await link.locator(':scope > *').all()) if (await part.evaluate(isCut)) cut.push(await part.textContent())
+    expect(cut).toEqual([sender, '· Review'])
+    expect(await textProblems(page, '.transcript .conversation-capsule')).toEqual([])
     await page.screenshot({ path: test.info().outputPath('held-narrow.png'), animations: 'disabled' })
 
     await setViewport(cdp, 1100, 700)

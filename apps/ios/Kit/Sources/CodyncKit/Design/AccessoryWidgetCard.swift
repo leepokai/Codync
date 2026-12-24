@@ -51,11 +51,8 @@ public struct AccessoryWidgetCard: View {
                     .gaugeStyle(.accessoryCircularCapacity)
                     .accessibilityLabel(headline)
                 } else {
-                    VStack(spacing: 0) {
-                        Text(kind == .bots ? "\(count)" : "—").font(.system(.title2, design: .rounded, weight: .semibold))
-                        Text(L10n.tr(kind == .bots ? (needs > 0 ? "Need you" : working > 0 ? "Working" : "Bots") : "Usage"))
-                            .font(.mini)
-                    }
+                    RoundWidgetCount(figure: kind == .bots ? "\(count)" : "—",
+                                     word: L10n.tr(kind == .bots ? (needs > 0 ? "Need you" : working > 0 ? "Working" : "Bots") : "Usage"))
                 }
             case .rectangular:
                 VStack(alignment: .leading, spacing: Space.s2) {
@@ -80,4 +77,19 @@ public struct AccessoryWidgetCard: View {
     }
 
     private func rank(_ bot: Bot) -> Int { bot.needsYouOutside ? 0 : bot.isBusyOutside ? 1 : 2 }
+}
+
+/// A figure over its word in the round widget. iOS cuts that one to a circle, so a long word takes a second line or a
+/// smaller size instead of losing its ends.
+struct RoundWidgetCount: View {
+    let figure: String
+    let word: String
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(figure).font(.system(.title2, design: .rounded, weight: .semibold))
+            Text(word).font(.mini).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
+        }
+        .padding(.horizontal, Space.s8)
+    }
 }

@@ -27,7 +27,7 @@ test("a call's conversation shows who and when on top, and a black bot's call do
   const { browser, page } = await attach()
   const name = `Call check ${randomUUID().slice(0, 6)}`
   const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-    name, avatarColor: 'black', avatarShape: 'blob', backend: 'claude', cwd: tmpdir(), connectors: [], skills: [],
+    name, avatarColor: 'black', avatarShape: 'blob', backend: 'custom', command: 'unused', cwd: tmpdir(), connectors: [], skills: [],
   })
   try {
     await endedCall(page, bot.id, 3, [])

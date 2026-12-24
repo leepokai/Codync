@@ -262,7 +262,9 @@ The VM's agents can't reach a model, so aimock on the Mac answers them. [The ste
 
 When the VM can't run a check, reproduce the Windows condition in the worktree's desktop sandbox
 (`npm run dev -- --cdp`, [worktree sandboxes](dev-app/worktree-sandboxes.md)); the host and the
-agents it starts inherit the environment:
+agents it starts inherit the environment. With `--cdp` the host only checks an installed agent (its sign-in, its
+models) and [gives it no message](test-stack/stand-ins.md#no-message-to-an-installed-agent); for a condition that shows
+only once a bot answers, leave `--cdp` out, which opens the app's window and sends the message to the real agent:
 
 - **Signed out**: `CLAUDE_CONFIG_DIR=<empty folder> npm run dev -- --cdp`. Use a fresh folder per
   run: signing in from the sheet stores a login for that folder in the keychain (remove it with

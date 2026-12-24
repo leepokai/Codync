@@ -37,15 +37,18 @@ impl Turn {
             owed: None,
             reported: None,
             brings: Levels::default(),
+            left_out: false,
             own_row: false,
             begun: false,
         }
     }
 
-    /// Its prompt, made for `told`, brings `brings` beside what its round has: it handles all of that.
-    fn reads(&mut self, hub: &Hub, told: &opening::Told<'_>, brings: Levels) {
+    /// Its prompt, made for `told`, brings `brings` beside what its round has: it handles all of that. `left_out`: some
+    /// of what was said there is only said to be there.
+    fn reads(&mut self, hub: &Hub, told: &opening::Told<'_>, brings: Levels, left_out: bool) {
         let handled = Handled::of(hub, told.talk, &told.me.id, told.round, &brings);
         self.brings = brings;
+        self.left_out = left_out;
         hub.rounds.handles(&told.talk.id, self.token, handled);
     }
 
@@ -208,8 +211,8 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let afresh = state.turns == 0 && session;
     let open = hub.store.open_questions()?;
     let question = of.question.as_ref().and_then(|id| open.iter().find(|q| q.id == *id && q.waits()));
-    let whole = afresh || !session;
     let for_user = of.why == Cause::User;
+    let whole = afresh || !session || for_user && state.left_out;
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole };
     // Asked in an earlier round maybe, its question's words hold this one too.
     let mut brings = question.filter(|q| q.place() != page).map(|q| q.asked.clone()).unwrap_or_default();
@@ -270,7 +273,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let row = if of.own_row { conversation::own_row(hub) } else { Access::Allow };
     let hold = rules.joined(hold).joined(Hold::FREE.with_row(row));
     let said = opening::said(hub, &told, &lead, hold, brings)?;
-    of.reads(hub, &told, said.brings);
+    of.reads(hub, &told, said.brings, said.left_out);
     turn.asked.lead = Some(said.lead);
     turn.asked.hops = hops;
     turn.asked.hold = said.hold;
@@ -303,7 +306,7 @@ pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole: true };
     let lead = turn.asked.lead.clone().unwrap_or_default();
     let said = opening::said(hub, &told, &opening::Lead::Made(lead), turn.asked.hold, of.brings.clone())?;
-    of.reads(hub, &told, said.brings);
+    of.reads(hub, &told, said.brings, said.left_out);
     turn.prompt = said.prompt;
     turn.shown = said.shown;
     turn.asked.hold = said.hold;
@@ -315,7 +318,7 @@ pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
 /// its question is taken up and the answers it reads are heard, all in one write. Another agent that stands in takes the
 /// same turn on, in a new session that may have read more of the page: the round is held to that too.
 pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
-    let (page, shown, hops) = (turn.lane.chat.clone(), turn.shown, turn.asked.hops);
+    let (page, shown, hops, fresh) = (turn.lane.chat.clone(), turn.shown, turn.asked.hops, turn.fresh);
     let Some(of) = turn.page.as_mut() else { return };
     let again = std::mem::replace(&mut of.begun, true);
     let chain = || hub.routines.follow_up_chain(&chats::id(&page, side));
@@ -327,11 +330,12 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
     let (owed, reported) = (of.owed.take(), of.reported.take());
     let pages = hub.rounds.locked();
     let saved = hub.change_rounds(|c| {
-        let Some(running) = running else {
-            return c.side(&page, of.round, side, |round, _| round.levels.join(&of.brings));
-        };
         c.side(&page, of.round, side, |round, state| {
             round.levels.join(&of.brings);
+            state.left_out = of.left_out || state.left_out && !fresh;
+        })?;
+        let Some(running) = running else { return Ok(()) };
+        c.side(&page, of.round, side, |round, state| {
             state.own_row |= of.own_row;
             state.turns += u32::from(!of.cut_off);
             state.read = state.read.max(shown);

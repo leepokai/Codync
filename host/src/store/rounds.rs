@@ -114,6 +114,10 @@ pub struct SideState {
     /// The newest report it read there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reported: Option<Reported>,
+    /// Its session was only told that there are words of earlier rounds which its answers would have taken where they
+    /// don't go. A turn on the user's words reads them, so the next one says all of it again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub left_out: bool,
     /// It read something there that came under this computer's own row, which holds each turn of it from then on, as the
     /// row is by then.
     #[serde(skip_serializing_if = "std::ops::Not::not")]

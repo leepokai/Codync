@@ -194,7 +194,8 @@ async fn a_talk_with_an_agent_goes_on_round_after_round() {
 }
 
 /// Rev's held words were read on Ada's page with a session. The next rounds are only told that something is there, and
-/// may ask the session on; a turn on the user's words, which may be about that, reads it, and may not.
+/// may ask the session on; a turn on the user's words, which may be about that, reads it, also later in such a round, and
+/// may not.
 #[tokio::test]
 async fn others_words_of_an_earlier_round_stop_only_a_turn_that_reads_them() {
     for for_user in [false, true] {
@@ -219,9 +220,10 @@ async fn others_words_of_an_earlier_round_stop_only_a_turn_that_reads_them() {
         talk.ends(&side, &turn, Ok(Some("REV'S WORDS")), false);
         assert!(talk.settles(&page));
 
+        let row = conversation::get(&talk.hub.store, &page).unwrap();
+        let user_asks = || user_says(&talk.hub, &row, &json!({"text": "What did Rev say?"})).unwrap();
         if for_user {
-            let row = conversation::get(&talk.hub.store, &page).unwrap();
-            user_says(&talk.hub, &row, &json!({"text": "What did Rev say?"})).unwrap();
+            user_asks();
         } else {
             let second = talk.sends("a", "a", 0, &to, "Since when?").await.unwrap();
             talk.answered(&second, "Since May.");
@@ -232,6 +234,21 @@ async fn others_words_of_an_earlier_round_stop_only_a_turn_that_reads_them() {
         }
         assert_eq!(turn.prompt.contains("this turn can't read it"), !for_user, "{}", turn.prompt);
         assert_eq!(talk.fork_sends(&page, &side, &to, "Why since May?").await.is_ok(), !for_user);
+        if for_user {
+            continue;
+        }
+
+        talk.ends(&side, &turn, Ok(None), false);
+        // Its session has it from then on.
+        for reads in [true, false] {
+            user_asks();
+            let (side, turn) = talk.begins(&page);
+            for said in ["REV'S SIZE", "REV'S WORDS"] {
+                assert_eq!(turn.prompt.contains(said), reads, "{}", turn.prompt);
+            }
+            assert!(talk.fork_sends(&page, &side, &to, "And since when is it May?").await.is_err());
+            talk.ends(&side, &turn, Ok(Some("It said 3 m.")), false);
+        }
     }
 }
 

@@ -52,7 +52,8 @@ A fork is a copy of its home, instructions, tools and history to the byte
 - **Entering a round, all of it once**: what the page is, who takes part and their addresses, how to talk there, the
   records of the last five rounds, the newest 24 messages with how many came before them, and what the turn is for.
 - **Each later turn, only what is new.**
-- **After its session was summarized or lost, all of it again**, from what is true then.
+- **After its session was summarized or lost, all of it again**, from what is true then. The same for a turn on the
+  user's words when something was left out only for where an answer goes (below): they may be about that.
 - A message of this round is read whole, and holds the turn as strictly as it was held itself. One of an earlier round,
   or a record, that is held further than the turn is only said to be there, and so is a topic when any conclusion of its
   round is. A message the user quotes is read whole and holds the turn.

@@ -172,6 +172,8 @@ pub struct Turn {
     reported: Option<Reported>,
     /// What it reads there beside what its round has, which holds the rest of that round.
     brings: Levels,
+    /// Whether some of what was said there is only said to be there (`SideState::left_out`).
+    left_out: bool,
     /// Whether some of that comes under this computer's own row (`SideState::own_row`).
     own_row: bool,
     /// It began ([`started`]).

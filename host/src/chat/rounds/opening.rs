@@ -103,6 +103,8 @@ pub(super) struct Words {
     pub hold: Hold,
     /// What it reads there holds the rest of the round by, beside what its round has.
     pub brings: Levels,
+    /// Some of it is only said to be there, which a turn on the user's words reads ([`Past::left_out`]).
+    pub left_out: bool,
     pub whole: bool,
     /// The user's newest message, which a turn on their words answers.
     pub answers: Vec<String>,
@@ -120,17 +122,23 @@ struct Past {
     carries: Levels,
     /// What was read of it, which holds this round from now on.
     read: Levels,
+    /// Some of it wasn't, only for where the turn's words go.
+    left_out: bool,
 }
 
 impl Past {
     /// Whether the turn reads words held as `words` says.
     fn reads(&mut self, words: &Levels) -> bool {
-        let adds = |place: &String| self.carries.clone().with(&words.besides(place)) != self.carries;
-        let reads = self.hold.reads(words.strictest()) && !self.goes_to.as_ref().is_some_and(adds);
-        if reads {
-            self.read.join(words);
+        if !self.hold.reads(words.strictest()) {
+            return false;
         }
-        reads
+        let adds = |place: &String| self.carries.clone().with(&words.besides(place)) != self.carries;
+        if self.goes_to.as_ref().is_some_and(adds) {
+            self.left_out = true;
+            return false;
+        }
+        self.read.join(words);
+        true
     }
 
     /// What holds the reading of message `e`, and of the one it quotes. `rounds`: the ones before this, oldest first.
@@ -204,7 +212,8 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
     let asks_on = || !for_user && !me.is_thread() && conversation::is_with_unheld(hub, talk);
     let goes_to = question.map(Question::place).or_else(|| asks_on().then(|| talk.id.clone()));
     let carries = goes_to.as_ref().map(|place| levels.besides(place).with(&Levels::of_others(acts_as)));
-    let mut past = Past { hold, goes_to, carries: carries.unwrap_or_default(), read: Levels::default() };
+    let carries = carries.unwrap_or_default();
+    let mut past = Past { hold, goes_to, carries, read: Levels::default(), left_out: false };
 
     let lead = lead.words(hub, talk, me, hold);
     let name = work::side_name(&hub.store, me);
@@ -253,6 +262,7 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
         shown,
         hold,
         brings,
+        left_out: past.left_out,
         whole,
         answers: user.map(|e| e.id.clone()).into_iter().collect(),
     })

@@ -19,7 +19,8 @@ letter carries the level, and the agent's computer refuses it (`remote::message`
   somebody else's held words stop such messages for the rest of the round, from a turn that brings none itself too. The
   user's words never do, nor what any bot said freely.
 - **The next round may ask on again.** Of others' held words from earlier rounds, a turn on such an agent's page is only
-  told that they are there (`opening::Past`). One the user's message started reads them, so they count in its round too.
+  told that they are there (`opening::Past`). One the user's message started reads them, so they count in its round too:
+  where its session was only told so before, it is told all of the page again (`SideState::left_out`).
 - **Whose words they are**: the agent's own are those said on a page it is the other side of, whatever address it had then.
   An agent on this computer has two pages with a bot, for what each of them asked. Words that a bot passes on, asks with or
   answers with stay whoever said them, however many pages they cross (`conversation::carries`).

@@ -5,9 +5,9 @@ import { sandbox } from './sandbox.ts'
 
 // The sandbox host refuses every real agent's registry build and install script, and to give an agent CLI installed on
 // this computer a message, and notes each refusal in this file (`CODYNC_REFUSE_REAL_AGENTS`, set by tools/dev.mjs
-// --cdp; host/crates/agent/src/real_agents.rs), one `<agent>\t<what>`
-// line each. This reporter fails the run, naming the spec that caused each one: a spec starts only the
-// scripted agents, never a real agent (docs/guides/test-stack/real-agents.md#agents-on-this-computer).
+// --cdp; host/crates/agent/src/real_agents.rs), one `<agent>\t<what>` line each. This reporter fails the run, naming
+// the spec that caused each one: a spec starts only the scripted agents, never a real agent
+// (docs/guides/test-stack/real-agents.md#agents-on-this-computer).
 const REFUSED_FILE = 'refused-real-agents.log'
 
 type Refusal = { spec: string; lines: string[] }

@@ -104,15 +104,15 @@ pub fn program_name(name: &str) -> &str {
     name.rsplit(['/', '\\']).next().unwrap_or(name)
 }
 
-/// Tells whether a process in `tree` is `program`, or something it started. Every step stays inside `tree`, so `take`
-/// reaches every ancestor and ends pid links that loop (reused pids).
+/// `process`, then what started it, and so on up `tree`. Every step stays inside `tree`, so `take` reaches every
+/// ancestor and ends pid links that loop (reused pids).
+pub fn upward<'a>(tree: &'a [JobProcess], process: &'a JobProcess) -> impl Iterator<Item = &'a JobProcess> {
+    std::iter::successors(Some(process), |c| tree.iter().find(|p| p.pid == c.parent)).take(tree.len())
+}
+
+/// Tells whether a process in `tree` is `program`, or something it started.
 pub fn under_program<'a>(tree: &'a [JobProcess], program: &'a str) -> impl Fn(&JobProcess) -> bool + 'a {
-    let by_pid: HashMap<u32, &JobProcess> = tree.iter().map(|p| (p.pid, p)).collect();
-    move |process| {
-        std::iter::successors(Some(process), |c| by_pid.get(&c.parent).copied())
-            .take(tree.len())
-            .any(|c| program_name(&c.name).eq_ignore_ascii_case(program))
-    }
+    move |process| upward(tree, process).any(|c| program_name(&c.name).eq_ignore_ascii_case(program))
 }
 
 /// Sets `command` up so [`Process::new`] can own everything it starts: a session of its own on Unix, which what it

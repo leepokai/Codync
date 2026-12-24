@@ -10,7 +10,6 @@ use common::host::Host;
 use serde_json::{Value, json};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 fn free_port() -> u16 {
@@ -87,11 +86,32 @@ async fn stop(host: &Host, bot: &str, id: &Value, port: u16) {
     wait_closed(port).await;
 }
 
+/// Waits until the agent that answered `bot` has stopped.
+async fn agent_stops(host: &Host, bot: &str) {
+    let pid = std::fs::read_to_string(workspace(host, bot).await.join("agent.pid")).expect("the agent wrote its pid");
+    common::eventually("its agent stopped", Duration::from_secs(20), async || !common::alive(pid.trim())).await;
+}
+
 async fn agent_bot(host: &Host, port: u16) -> String {
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shell_server_agent.py");
     let command = format!("{} {port}", common::python_agent(&script));
     let bot = json!({"name": "Builder", "backend": "custom", "command": command, "connectors": [], "mode": "approveAll", "notify": false});
     host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
+}
+
+/// Runs a routine of `bot` that says `instruction` until its run succeeded.
+async fn run_routine(host: &Host, bot: &str, instruction: &str) {
+    let routine = json!({"botId": bot, "name": "once", "instruction": instruction, "triggers": [{"type": "webhook"}], "timeoutSeconds": 30});
+    let routine = host.call("saveRoutine", routine).await["routine"]["id"].clone();
+    host.call("runRoutine", json!({"botId": bot, "id": routine})).await;
+    common::eventually("the run succeeded", Duration::from_secs(25), async || {
+        host.call("routines", json!({"botId": bot})).await["runs"]
+            .as_array()
+            .expect("runs is a list")
+            .iter()
+            .any(|run| run["routineId"] == routine && run["status"] == "succeeded")
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -132,22 +152,8 @@ async fn a_server_outlives_the_agent_of_a_routine_run() {
     let port = free_port();
     let started = start(&host, &bot, &server_command(port), "web").await;
 
-    let routine = json!({"botId": bot, "name": "once", "instruction": "go", "triggers": [{"type": "webhook"}], "timeoutSeconds": 30});
-    let routine = host.call("saveRoutine", routine).await["routine"]["id"].clone();
-    host.call("runRoutine", json!({"botId": bot, "id": routine})).await;
-    common::eventually("the run succeeded", Duration::from_secs(25), async || {
-        host.call("routines", json!({"botId": bot})).await["runs"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|run| run["routineId"] == routine && run["status"] == "succeeded")
-    })
-    .await;
-    let agent = std::fs::read_to_string(workspace(&host, &bot).await.join("agent.pid")).unwrap();
-    common::eventually("the run's agent stopped", Duration::from_secs(20), async || {
-        !Command::new("kill").args(["-0", agent.trim()]).status().unwrap().success()
-    })
-    .await;
+    run_routine(&host, &bot, "go").await;
+    agent_stops(&host, &bot).await;
 
     assert!(serves(port), "the server died with the agent");
     assert_eq!(servers(&host, &bot).await[0]["status"], "running");
@@ -293,7 +299,7 @@ async fn a_crashed_host_doesnt_leave_its_server_holding_the_port() {
         let runs: Vec<&str> = runs.lines().collect();
         assert_eq!(runs.len(), 2, "{runs:?}");
         assert_ne!(runs[0], runs[1]);
-        assert!(!Command::new("kill").args(["-0", runs[0]]).status().unwrap().success(), "the old one still runs");
+        assert!(!common::alive(runs[0]), "the old one still runs");
     }
     stop(&host, &bot, &started["id"], port).await;
 }

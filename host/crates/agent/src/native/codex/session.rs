@@ -162,9 +162,7 @@ impl Session {
     /// Sends the `/` commands, once the client has the session's answer.
     pub async fn announce(&self) {
         let commands = skills::commands(&self.skills.lock().await);
-        if let Some(update) = to_acp::update(&commands) {
-            self.send(update).await;
-        }
+        self.report(&commands).await;
     }
 
     /// Codex's skills changed on disk (`skills/changed`): the client gets the new list.
@@ -197,6 +195,13 @@ impl Session {
         input
     }
 
+    /// Tells the client `event`, where ACP has an update for it.
+    async fn report(&self, event: &Event) {
+        if let Some(update) = to_acp::update(event) {
+            self.send(update).await;
+        }
+    }
+
     async fn send(&self, update: Value) {
         if let Err(e) = self.client.update(&self.id, update).await {
             tracing::debug!(target: "agent", error = format!("{e:#}"), "sending the client an update");
@@ -218,9 +223,7 @@ impl Session {
                 for method in ["item/started", "item/completed"] {
                     let line = json!({"method": method, "params": {"threadId": self.id, "item": item}});
                     for event in reader.read(line).events {
-                        if let Some(update) = to_acp::update(&event) {
-                            self.send(update).await;
-                        }
+                        self.report(&event).await;
                     }
                 }
             }
@@ -476,9 +479,7 @@ impl Session {
                     {
                         self.output.lock().await.remove(&call.id);
                     }
-                    if let Some(update) = to_acp::update(&event) {
-                        self.send(update).await;
-                    }
+                    self.report(&event).await;
                 }
             }
         }
@@ -498,9 +499,7 @@ impl Session {
             text.clone()
         };
         let call = ToolCall { id, content: Some(vec![ToolContent::Text(text)]), ..ToolCall::default() };
-        if let Some(update) = to_acp::update(&Event::ToolUpdated(Box::new(call))) {
-            self.send(update).await;
-        }
+        self.report(&Event::ToolUpdated(Box::new(call))).await;
     }
 
     /// One of Codex's requests, answered from the client; anything unknown is left to answer itself.

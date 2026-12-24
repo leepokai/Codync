@@ -108,6 +108,11 @@ fn plain_name(program: &str) -> &str {
     name.strip_suffix(".exe").or_else(|| name.strip_suffix(".EXE")).unwrap_or(name)
 }
 
+/// Whether `process` goes by one of `names`.
+fn goes_by<N: AsRef<str>>(process: &JobProcess, names: &[N]) -> bool {
+    names.iter().any(|name| plain_name(&process.name).eq_ignore_ascii_case(name.as_ref()))
+}
+
 /// Ends a detected server of `bot` named by `id`. False when `id` isn't one, so it's a server of the host's own.
 pub async fn stop(hub: &Hub, bot: &str, id: &str) -> Result<bool> {
     let Some(first) = id.strip_prefix(ID_PREFIX) else { return Ok(false) };
@@ -184,14 +189,9 @@ pub(super) async fn serving_commands(agent: &RunningAgent) -> usize {
 /// the agent didn't start itself (its command's shell), so one command whose servers listen apart (a web and an API
 /// server from one `npm run dev`) counts once.
 pub(super) fn commands_serving(tree: &[JobProcess], programs: &[String], servers: &[Detected]) -> usize {
-    let by_pid: HashMap<u32, &JobProcess> = tree.iter().map(|p| (p.pid, p)).collect();
-    let is_agent = |p: &JobProcess| programs.iter().any(|own| plain_name(&p.name).eq_ignore_ascii_case(own));
     let command_of = |pid: u32| {
-        let start = by_pid.get(&pid).copied()?;
-        std::iter::successors(Some(start), |c| by_pid.get(&c.parent).copied().filter(|p| !is_agent(p)))
-            .take(tree.len())
-            .last()
-            .map(|c| c.pid)
+        let server = tree.iter().find(|p| p.pid == pid)?;
+        process::upward(tree, server).take_while(|p| !goes_by(p, programs)).last().map(|p| p.pid)
     };
     let mut commands: Vec<u32> =
         servers.iter().filter_map(|s| s.pids.first().and_then(|pid| command_of(*pid))).collect();
@@ -228,8 +228,7 @@ pub(super) fn servers_in(
     listening: &[Listening],
 ) -> Vec<Detected> {
     let is_ours = process::under_program(tree, own_program);
-    let is_agent = |p: &JobProcess| programs.iter().any(|own| plain_name(&p.name).eq_ignore_ascii_case(own));
-    let mut outside: Vec<u32> = tree.iter().filter(|p| !is_ours(p) && !is_agent(p)).map(|p| p.pid).collect();
+    let mut outside: Vec<u32> = tree.iter().filter(|p| !is_ours(p) && !goes_by(p, programs)).map(|p| p.pid).collect();
     outside.sort_unstable();
     let mut servers: Vec<Detected> = Vec::new();
     for pid in outside {

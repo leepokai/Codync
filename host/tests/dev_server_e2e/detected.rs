@@ -2,17 +2,20 @@
 
 use super::*;
 
+/// The server `bot`'s agent left listening on `port`, once it shows.
+async fn left_server(host: &Host, bot: &str, port: u16) -> Value {
+    let is_it = |s: &Value| s["managed"] == false && s["ports"][0]["port"] == port;
+    let list = wait_for(host, bot, "the agent's server shows", |list| list.iter().any(is_it)).await;
+    list.into_iter().find(is_it).expect("waited for above")
+}
+
 #[tokio::test]
 async fn what_an_agent_leaves_running_shows_and_can_be_stopped() {
     let host = Host::start().await;
     let port = free_low_port();
     let bot = agent_bot(&host, port).await;
     host.reply(&bot, "run it").await;
-    let list = wait_for(&host, &bot, "the agent's server shows", |list| {
-        list.iter().any(|s| s["managed"] == false && s["ports"][0]["port"] == port)
-    })
-    .await;
-    let found = list.iter().find(|s| s["managed"] == false).unwrap();
+    let found = left_server(&host, &bot, port).await;
     assert_eq!(found["status"], "running");
     assert!(found["id"].as_str().unwrap().starts_with("detected:"));
 
@@ -49,11 +52,7 @@ async fn stopping_what_an_agent_left_running_fails_while_its_processes_cant_be_r
     let port = free_low_port();
     let bot = agent_bot(&host, port).await;
     host.reply(&bot, "run it").await;
-    let list = wait_for(&host, &bot, "the agent's server shows", |list| {
-        list.iter().any(|s| s["managed"] == false && s["ports"][0]["port"] == port)
-    })
-    .await;
-    let id = list.iter().find(|s| s["managed"] == false).unwrap()["id"].clone();
+    let id = left_server(&host, &bot, port).await["id"].clone();
 
     std::fs::write(folder.join("broken"), "").unwrap();
     let refused = host.refused("devServerStop", json!({"botId": bot, "id": id})).await;

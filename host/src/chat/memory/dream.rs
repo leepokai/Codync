@@ -380,7 +380,6 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         return Ok(Ran::Done { more: false });
     };
     let jobs = Jobs::dreaming(&cfg);
-    report["agent"] = codync_agent::backends::agent_id(&jobs.chain().backend).into();
     report["rule"] =
         if cfg.dream_agent.is_some() { "fixed".into() } else { serde_json::to_value(cfg.dream_model_rule)? };
     // Every agent it could run on rests, or is near its limit (dreaming never spends the user's last headroom): a run

@@ -3,7 +3,7 @@
 //! request, which is all there is to know, and starts it from the beginning.
 
 use super::failed::Failing;
-use super::{Reason, network, reason, rest};
+use super::{Reason, network, reason};
 use crate::chat::oneshot::{JobEnded, JobModel};
 use crate::hub::Hub;
 use crate::store::{BotConfig, DreamModelRule, Fallback, Store, now_ms};
@@ -137,10 +137,11 @@ impl Jobs {
             super::first_step(&hub.store, &self.chain, now, |key| passed.iter().chain(&near).any(|p: &String| p == key))
         {
             let step = self.at(&hub.store, at, now);
-            if !self.brake || !crate::usage::background_waits(hub, &step.runs()) {
+            let runs = step.runs();
+            if !self.brake || !crate::usage::background_waits(hub, &runs) {
                 return Ok((at, step));
             }
-            near.push(super::key_of(&step.runs()));
+            near.push(super::key_of(&runs));
         }
         Err(if near.is_empty() { Waits::Rest } else { Waits::NearLimit })
     }
@@ -218,7 +219,7 @@ impl Jobs {
 
     /// The agent heading the chain, passed over before anything ran: it rests, or is near its limit.
     fn head_left(&self, hub: &Hub, now: i64) -> Left {
-        let rest: Option<rest::Rest> = super::step_rest(&hub.store, &self.chain, 0, now);
+        let rest = super::step_rest(&hub.store, &self.chain, 0, now);
         Left { from: self.steps[0].cfg.clone(), stopped: rest.map(|r| (r.reason, Some(r.until))) }
     }
 }
@@ -250,6 +251,7 @@ fn dreams(cfg: BotConfig) -> Step {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::agent::fallback::rest;
     use serde_json::json;
 
     /// A bot whose own agent is out of usage in background jobs while its fallback answers them with `says`, and the

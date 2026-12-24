@@ -47,7 +47,7 @@ impl Failing<'_> {
             self.rest_model(reason, now, Some(until));
         }
         let family = if shared { None } else { self.family() };
-        let profile = Login::of(&self.hub.store, self.on).profile;
+        let profile = self.profile();
         let usage_resets = rest::reset_time(&self.hub.usage.locked(), backend, profile.as_deref(), family, now);
         let resets = reason::resets_at(error, now).or(usage_resets);
         let rest = rest::record(&self.hub.store, &key, reason, now, resets)?;
@@ -81,7 +81,7 @@ impl Failing<'_> {
             Reason::OutOfCredits | Reason::SignedOut | Reason::NotStarting | Reason::ModeMissing => return false,
         }
         let family = self.family();
-        let profile = Login::of(&self.hub.store, self.on).profile;
+        let profile = self.profile();
         let read = self.hub.usage.locked().windows(&self.on.backend, profile.as_deref()).map(|windows| {
             let login_used_up =
                 windows.iter().any(|w| w.text.is_none() && w.percent >= USED_UP && !models_chain::is_scoped(&w.id));
@@ -94,6 +94,11 @@ impl Failing<'_> {
             Some((false, true)) => false,
             _ => self.other_step_free(now, passed),
         }
+    }
+
+    /// The login profile it ran on; `None` for the agent's own login.
+    fn profile(&self) -> Option<String> {
+        Login::of(&self.hub.store, self.on).profile
     }
 
     fn family(&self) -> Option<Family> {
@@ -129,7 +134,7 @@ impl Failing<'_> {
     /// When the window of the model it ran (Claude Code's weekly Opus one) is used up: when it resets.
     fn model_window_reset(&self) -> Option<i64> {
         let own = self.family().and_then(Family::scoped_window)?;
-        let profile = Login::of(&self.hub.store, self.on).profile;
+        let profile = self.profile();
         let usage = self.hub.usage.locked();
         let windows = usage.windows(&self.on.backend, profile.as_deref())?;
         windows.iter().find(|w| w.id == own && w.percent >= USED_UP).and_then(|w| w.resets_at)

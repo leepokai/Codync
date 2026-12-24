@@ -1,15 +1,15 @@
 //! `/side <question>`: one question about the chat so far, answered off to the side.
 //!
 //! The bot's room may be busy for an hour on the user's last request, and a question about what it has found so far
-//! shouldn't wait in that queue or talk the bot into a new turn. `/side` takes the chat's recent messages as a
-//! snapshot and asks a throwaway agent of the bot's harness, or of the next in its list that can answer (see [`crate::chat::oneshot::side`]): its own session in
-//! the bot's folder, in the bot's own permission mode, inside the OS sandbox, which keeps everything of the user's
-//! read only (`crate::sandbox`, the policy a plan thread runs under). What that mode asks about is an approval card
-//! the user answers ([`cards`]); Codync never answers one. Nothing is kept: the answer lands in the chat as a notice,
-//! and the bot's own turn, session and memory never see it. Where the sandbox can't hold the bot's agent (no sandbox
-//! on this computer, an agent whose tools run outside its process, a folder inside a temporary one) side questions
-//! don't run, and every client says why (`sideUnavailable`). The same text without the command is an ordinary
-//! message, and a group has no single bot to ask.
+//! shouldn't wait in that queue or talk the bot into a new turn. `/side` takes the chat's recent messages as a snapshot
+//! and asks a throwaway agent of the bot's harness, or of the next in its list that can answer (see
+//! [`crate::chat::oneshot::side`]): its own session in the bot's folder, in the bot's own permission mode, inside the
+//! OS sandbox, which keeps everything of the user's read only (`crate::sandbox`, the policy a plan thread runs under).
+//! What that mode asks about is an approval card the user answers ([`cards`]); Codync never answers one. Nothing is
+//! kept: the answer lands in the chat as a notice, and the bot's own turn, session and memory never see it. Where the
+//! sandbox can't hold the bot's agent (no sandbox on this computer, an agent whose tools run outside its process, a
+//! folder inside a temporary one) side questions don't run, and every client says why (`sideUnavailable`). The same
+//! text without the command is an ordinary message, and a group has no single bot to ask.
 
 pub mod cards;
 
@@ -157,9 +157,12 @@ async fn ask(
 fn moved_line(store: &Store, left: &Left, on: &BotConfig) -> String {
     let name = |cfg: &BotConfig| fallback::named(store, &cfg.backend, cfg.login_profile.as_deref());
     let why = left.stopped.map_or("can't answer it here", |(reason, _)| reason.phrase());
-    let limit = left.stopped.filter(|(reason, _)| *reason == Reason::UsageLimit).and_then(|(_, until)| until);
-    let resets = limit.map(|at| format!(" (resets {})", fallback::carry::in_words(at - crate::store::now_ms())));
-    format!("{} {why}{}. {} answered this side question.", name(&left.from), resets.unwrap_or_default(), name(on))
+    let when = left
+        .stopped
+        .and_then(|(reason, until)| until.filter(|_| reason == Reason::UsageLimit))
+        .map(|t| format!(" (resets {})", fallback::carry::in_words(t - crate::store::now_ms())))
+        .unwrap_or_default();
+    format!("{} {why}{when}. {} answered this side question.", name(&left.from), name(on))
 }
 
 /// Answers `question` (a reply to `quote`) in the background as a notice in `cfg`'s chat: the bot's own turn never sees

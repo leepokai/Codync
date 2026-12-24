@@ -1,7 +1,7 @@
-//! Model-level fallback on one login. A failure can be one model's alone (`fallback::failed`): Claude Code's weekly Fable
-//! or Opus limit (`codync_agent::models_chain`), or a limit of a model the chain has another step on the same login
-//! for. Then only that model rests (`rest::record_model`), and the login goes on with its next model: the chain's next
-//! step on it, or, with none, Claude Code's next model (Fable → Opus → Sonnet, `fallback::model_for`). Moving to
+//! Model-level fallback on one login. A failure can be one model's alone (`fallback::failed`): Claude Code's weekly
+//! Fable or Opus limit (`codync_agent::models_chain`), or a limit of a model the chain has another step on the same
+//! login for. Then only that model rests (`rest::record_model`), and the login goes on with its next model: the chain's
+//! next step on it, or, with none, Claude Code's next model (Fable → Opus → Sonnet, `fallback::model_for`). Moving to
 //! another model on the login the bot is on keeps its session: the agent starts again in it on that model.
 
 use super::super::{Actor, NoticeStyle};

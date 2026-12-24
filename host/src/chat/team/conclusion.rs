@@ -100,7 +100,8 @@ pub(in crate::chat) fn coming(
 impl Coming {
     /// Keeps it for its home, whose capsule moves to the newest spot, in the step that brought it.
     pub(in crate::chat) fn keep(&self, c: &mut Change<'_>) -> anyhow::Result<()> {
-        c.bring(&self.home, &self.id, &self.page, &self.to, self.news.clone())
+        c.bring(&self.home, &self.id, &self.page, &self.to, self.news.clone())?;
+        self.news.topic.as_ref().map_or(Ok(()), |topic| c.name(&self.id, topic))
     }
 
     /// Its home, which was handed the same words before, reads them at once unless it has.
@@ -393,7 +394,7 @@ pub fn restore(hub: &Hub) {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
-    use crate::store::rounds::{Levels, USER};
+    use crate::store::rounds::{Levels, RoundState, USER};
     use crate::store::{EntryKind, Lane, Store};
     use codync_network::Access;
 
@@ -704,6 +705,39 @@ mod tests {
         assert_eq!(hub.store.badge("a", 0).unread, 1, "the dot");
         let read = take(&hub, "a").expect("waits").prompt;
         assert!(read.contains("it builds") && read.contains("ship it"), "{read}");
+    }
+
+    /// A late answer is read in a later round, whose fork names what it was about.
+    #[tokio::test]
+    async fn a_round_whose_answer_came_late_shows_the_topic_it_got_then() {
+        let hub = hub();
+        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b)).expect("made");
+        let open = |levels: &Levels| hub.change_rounds(|c| c.join(&talk.id, USER, levels)).expect("opened").0;
+        let mut asked_in = open(&Levels::default());
+        asked_in.state = RoundState::Settled;
+        hub.change_rounds(|c| c.save_round(&asked_in)).expect("over");
+        let reads_it = open(&Levels::default());
+        assert_ne!(asked_in.n, reads_it.n);
+        let about = Some(of_round(&talk.id, asked_in.n));
+        let said = Said { topic: Some("Lines".into()), ..Said::of("50".into(), Access::Allow, 2).expect("words") };
+        let coming =
+            coming(&hub, &talk, "a", Of { round: reads_it.n, about }, How::Quiet, &said, None).expect("it goes home");
+        hub.change_rounds(|c| coming.keep(c)).expect("kept");
+        let shows = |hub: &Hub| {
+            let capsule = capsules(hub, "a").remove(0)["conversation"]["topic"].clone();
+            let divider = hub.store.history(&talk.id, i64::MAX, 9).expect("read").into_iter();
+            let divider = divider.map(|e| e.data["round"].clone()).find(|round| round["n"] == asked_in.n);
+            (capsule, divider.expect("its divider")["topic"].clone())
+        };
+        assert_eq!(shows(&hub), (json!("Lines"), json!("Lines")));
+        hub.change_rounds(|c| c.save_round(&asked_in)).expect("saved again");
+        assert_eq!(shows(&hub), (json!("Lines"), json!("Lines")), "it keeps it");
+        let kept = hub.store.round(&talk.id, asked_in.n).expect("read").expect("there");
+        assert_eq!(kept.topic, None, "what later rounds read of it is as it was");
     }
 
     #[tokio::test]

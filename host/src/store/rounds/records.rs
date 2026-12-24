@@ -459,9 +459,11 @@ impl Change<'_> {
         let Some(divider) = &round.divider else { return Ok(()) };
         // As strict as the strictest of its capsules, so the two never say different things.
         let mut shows = json!({
-            "topic": title(&round), "state": state, "level": level,
-            "open": round.state == RoundState::Open, "work": round.work.is_some(),
+            "state": state, "level": level, "open": round.state == RoundState::Open, "work": round.work.is_some(),
         });
+        if let Some(topic) = title(&round) {
+            shows["topic"] = topic.into();
+        }
         for capsule in self.records(&id)?.into_iter().filter_map(|record| record.capsule) {
             let sql = "SELECT json_extract(data, '$.conversation.level') FROM entries WHERE id = ?1";
             let held: Option<String> = self.tx.query_row(sql, [capsule], |r| r.get(0)).optional()?.flatten();
@@ -469,6 +471,17 @@ impl Change<'_> {
                 hold(&mut shows, held.access());
             }
         }
+        self.edit(divider, |data| put(&mut data["round"], &shows))
+    }
+
+    /// The round of record `id` had no topic, and what was handed on after it names one: its capsules and its divider
+    /// show it. What later rounds read of it stays as it was, since those words may be held to more than it is.
+    pub fn name(&mut self, id: &str, topic: &str) -> Result<()> {
+        let Some((page, n)) = round_of(id) else { return Ok(()) };
+        let Some(round) = super::round(self.tx, page, n)?.filter(|round| title(round).is_none()) else { return Ok(()) };
+        let shows = json!({"topic": topic});
+        self.show_on(id, &shows)?;
+        let Some(divider) = &round.divider else { return Ok(()) };
         self.edit(divider, |data| put(&mut data["round"], &shows))
     }
 

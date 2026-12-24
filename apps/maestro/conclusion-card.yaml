@@ -43,14 +43,19 @@ onFlowComplete:
     file: conclusion-card.js
     env:
       DROP: "true"
-# Nothing to open any more: the words come under its capsule, and goes again.
+# Nothing to open any more: the words come under its capsule, and go again. The bot said the same words to the user, so
+# they are there once without it.
 - tapOn: ".*${output.receiver}.*Review.*Answered.*"
 - extendedWaitUntil:
-    visible: "Report line 1:.*"
+    visible:
+      text: "Report line 1:.*"
+      index: 1
     timeout: 15000
 - takeScreenshot: conclusion-in-place
 # By one of its words: on the iPhone the capsule's own name covers the card too, whose middle isn't the capsule.
 - tapOn: ".*Answered.*"
 - extendedWaitUntil:
-    notVisible: "Report line 1:.*"
+    notVisible:
+      text: "Report line 1:.*"
+      index: 1
     timeout: 10000

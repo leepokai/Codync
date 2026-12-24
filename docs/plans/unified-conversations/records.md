@@ -10,6 +10,7 @@ everywhere. How it works: [records](../../features/conversations/records.md).
 |---|---|---|
 | Is there a path left on which an answer goes into a chat by itself? | No. Every answer goes to a fork: of the page it was asked from, or for a chat, of the question's page. A thread that waits for one is the exception, since the answer is its own | One rule: a fork reads, and decides what its home should know |
 | Which round does a late answer belong to? | The one its question was asked in, and so does what the fork hands on as it reads it. A report belongs to its task's record | One matter has one record and one capsule |
+| A late answer's fork names what it was about: which round shows it? | The one that was asked, on its capsules and its divider, if it had no topic. What later rounds read of that round stays as it was | The capsule is what the user sees, and those words may be held to more than that round was |
 | When is an outcome owed? | From when it came until its fork hands something on in that round, or the round ends | The fork has its turn first, and the home still hears when it says nothing |
 | Does the side that was asked hear something too? | Only what its fork hands on | It started nothing, so it is owed nothing |
 | The same words handed on twice? | Add nothing. With `now` they come sooner | A fork may repeat itself, and may find later that it is urgent |

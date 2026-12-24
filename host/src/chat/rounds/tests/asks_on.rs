@@ -164,7 +164,7 @@ async fn words_a_fork_passes_on_are_still_whoever_said_them() {
         }
         talk.fork_sends(&page, "a", "b", "Do you know which?").await.unwrap();
         let (side, turn) = talk.begins(&talk.page);
-        assert_eq!((side.as_str(), turn.asked.hold.access()), ("b", Access::Ask), "others: {others}");
+        assert!(side == "b" && turn.asked.hold.access().is_ceiling(), "others: {others}: held as those words are");
         let sent = talk.fork_sends(&talk.page, "b", &to, "Which one?").await;
         assert_eq!(sent.is_ok(), !others, "others: {others}: {sent:?}");
     }

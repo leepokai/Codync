@@ -71,6 +71,10 @@ These don't move a bot on: you stopping it, the agent refusing, output or step l
 
 Codex currently reports its rate limits and overloads as ordinary reply text, so for Codex only a usage limit moves the bot on. For Pi, a model request its provider turned down as busy (HTTP 5xx) or rate limited (HTTP 429) moves the bot on; any other error Pi ends a turn in shows as a notice in the chat.
 
+### Everything the bot does moves on
+
+The list isn't only for your messages. The bot's threads, routines, workflow steps, conversations with other bots and groups go down it too, and so do the small jobs Codync runs for the bot: naming it, titling a call, [dreaming](/docs/memory#dreaming) and [side questions](/docs/conversations). An agent picked for dreaming comes first there, then the bot's own list. Only a chat's compaction stays on its agent, since it shortens that agent's own session.
+
 ## What the next agent knows
 
 When a fallback takes a turn over, it hears what it needs before the turn's messages:

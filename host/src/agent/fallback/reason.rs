@@ -60,6 +60,21 @@ impl Reason {
         }
     }
 
+    /// The provider said it of the account, however the agent was started. A one-shot job (`jobs`) starts its agent its
+    /// own way (a read-only sandbox, which may hide the sign-in; a cheaper model), so its other failures may be its own.
+    pub fn of_account(self) -> bool {
+        match self {
+            Self::UsageLimit | Self::OutOfCredits => true,
+            Self::RateLimited
+            | Self::Overloaded
+            | Self::SignedOut
+            | Self::ProviderAuth
+            | Self::NotStarting
+            | Self::ModelMissing
+            | Self::ModeMissing => false,
+        }
+    }
+
     /// Translation key for the compact switch divider.
     pub fn switch_label(self) -> &'static str {
         match self {
@@ -201,7 +216,7 @@ mod tests {
     use codync_agent::acp::AUTH_REQUIRED;
 
     #[test]
-    fn only_a_failure_the_network_may_explain_is_checked_and_only_limits_end_by_time() {
+    fn each_reason_says_whether_the_network_the_clock_or_the_account_explains_it() {
         use Reason::*;
         let all = [
             UsageLimit,
@@ -218,6 +233,8 @@ mod tests {
         assert_eq!(network, [Overloaded, SignedOut, NotStarting], "an account's limit moves on even offline");
         let by_time: Vec<Reason> = all.into_iter().filter(|r| r.ends_by_time()).collect();
         assert_eq!(by_time, [UsageLimit, RateLimited, Overloaded]);
+        let of_account: Vec<Reason> = all.into_iter().filter(|r| r.of_account()).collect();
+        assert_eq!(of_account, [UsageLimit, OutOfCredits], "what a background job may rest an agent for");
     }
 
     fn rpc(code: i64, message: &str, kind: Option<&str>) -> anyhow::Error {

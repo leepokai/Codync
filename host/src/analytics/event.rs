@@ -629,6 +629,9 @@ pub enum Event {
     /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
     /// (`work`: `dream`, `check_in`; the watchdog's wait is `watchdog_flagged` with `reason: near_limit`).
     BackgroundWaited,
+    /// A one-shot job moved past the first agent of its bot's list (`work`, `agent`: that first one, `to`: who
+    /// answered, `outcome`).
+    JobFellBack,
     /// A bot's `start_dev_server` ended (`outcome`).
     DevServerStarted,
     /// A dev server ended (`by`).
@@ -1139,6 +1142,7 @@ impl Event {
             Self::RoomWordsWithheld => "room_words_withheld",
             Self::GroupMessageBotRefused => "group_message_bot_refused",
             Self::BackgroundWaited => "background_waited",
+            Self::JobFellBack => "job_fell_back",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",
             Self::DevServerAction => "dev_server_action",

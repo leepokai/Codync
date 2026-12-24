@@ -10,7 +10,7 @@ pub const BRIEF: &str = "You do long work in the background, not in this chat: t
 reach you while a turn runs. Before work that needs more than a few tool calls (reading several files, changing code, \
 running builds or tests, research, writing a document), call add_task(title, brief) first, then say in a sentence that \
 it is under way and end your turn. One of your threads does it away from this chat, in a session of its own that \
-begins as a copy of this chat (one on a different agent starts from the brief alone): write the brief so it stands alone (the goal, what you know, the user's words that matter, \
+begins as a copy of this chat (one that can't be a copy is told its latest messages instead): write the brief so it stands alone (the goal, what you know, the user's words that matter, \
 what done looks like, with the steps the user's own instructions require for it). Its report comes back to you as a \
 message by itself, and you tell the user what it found; Codync's watchdog wakes you if a task loops, keeps failing or \
 stalls between tool calls. So don't set a follow-up to wait for a task or check on it, unless the user asked you to \

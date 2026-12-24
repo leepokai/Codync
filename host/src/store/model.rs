@@ -274,8 +274,8 @@ pub struct BotConfig {
     /// the work (`chat::memory::person`).
     #[serde(default = "yes")]
     pub remember_person: bool,
-    /// The agent, login and model dreaming runs on whatever the bot's agent is (`agent::fallback::dreaming`); `None`:
-    /// the bot's own agent and login, on the model `dream_model_rule` picks.
+    /// The agent, login and model dreaming runs on first whatever the bot's agent is, the bot's own list behind it
+    /// (`agent::fallback::jobs`); `None`: the bot's own agent and login, on the model `dream_model_rule` picks.
     #[serde(default)]
     pub dream_agent: Option<Fallback>,
     /// Which model of the bot's own agent dreaming runs on, when it follows the bot (`dream_agent` none).

@@ -133,7 +133,7 @@ pub fn tools() -> Vec<Value> {
     vec![
         json!({
             "name": ADD,
-            "description": "Put long work in your event box as a task: one of your threads does it away from this chat, in a session of its own that begins as a copy of this chat (one on a different agent starts from the brief alone), and you stay free to answer the user. It starts when this turn ends and a thread is free; until then it waits its turn. Its report comes back to you later as a message by itself, so no follow-up is needed to wait for it. One task per piece of work.",
+            "description": "Put long work in your event box as a task: one of your threads does it away from this chat, in a session of its own that begins as a copy of this chat (one that can't be a copy is told its latest messages instead), and you stay free to answer the user. It starts when this turn ends and a thread is free; until then it waits its turn. Its report comes back to you later as a message by itself, so no follow-up is needed to wait for it. One task per piece of work.",
             "inputSchema": {"type": "object", "properties": {
                 "title": {"type": "string", "description": "A few words the user sees while it works, e.g. \"Fix the login redirect\"."},
                 "brief": {"type": "string", "description": "Everything needed to do the work, standing alone (a thread on another agent sees nothing of this chat): the goal, what you already know, the user's words that matter, what done looks like (with the steps the user's own instructions require for it where they set any, like a workflow to run after a change)."},

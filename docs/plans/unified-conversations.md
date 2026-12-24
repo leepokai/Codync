@@ -276,7 +276,7 @@ first.
   added line. The round keeps what each fork was last told, written once it was sent.
 - After a compaction, or in a new session after its own was lost, all of it is said again from the current state, also
   to an agent that can't fork.
-- A fork that can't be one is told its home's chat first. **Built** in 2.65.0 ([how](../features/agent-fallback/session-that-cant-fork.md)).
+- A fork that can't be one is told its home's chat first. **Built** in 2.65.0 ([how](../features/agent-fallback/session-that-cant-fork.md), [rule](../features/agent-fallback/every-place.md)).
 - Messages of the round are shown whole. The 2,000-character clip goes; an older excerpt that is shortened says so.
 
 One text for every page (a draft, tuned with real agents). Until the tools it names are there, a fork reads the texts in

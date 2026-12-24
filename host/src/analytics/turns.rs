@@ -336,6 +336,13 @@ pub fn fallback_flapped(hub: &Hub, agent: &str, reason: crate::agent::fallback::
     capture(hub, Event::FallbackFlapped, obj(json!({"agent": agent, "reason": reason})));
 }
 
+/// `job_fell_back`: a one-shot job (`fallback::jobs`), `work` (`name`, `title`, `dream` or `side`), moved past `agent`,
+/// the first of its bot's list; `to` answered it, or none did.
+pub fn job_fell_back(hub: &Hub, work: &str, agent: &str, to: Option<&str>) {
+    let outcome = if to.is_some() { "answered" } else { "failed" };
+    capture(hub, Event::JobFellBack, obj(json!({"work": work, "agent": agent, "to": to, "outcome": outcome})));
+}
+
 /// `model_fell_back`: model `from`'s failure moved a conversation to model `to` on the same login of `agent`: Claude
 /// Code's model family, or the model's id (`fallback::rest::model_key`).
 pub fn model_fell_back(hub: &Hub, agent: &str, from: &str, to: &str) {

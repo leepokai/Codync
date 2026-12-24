@@ -246,6 +246,12 @@ check(w.calls.join() === 'plan,e2e:1,gate:1,commit,review,e2e:2,gate:2,docs,merg
 check(/Claude did not review.*\/reviews|\/reviews.*Claude did not review/.test(w.opts['gate:1'].schema.properties.claudeSkipped.description) && w.opts['gate:1'].schema.required.includes('claudeSkipped'), 'the gate step is told how a skipped Claude review shows')
 w = await flow({ change: 'x', ship: true }, small, { 'gate:1': skipped, 'gate:2': skipped })
 check(w.calls.filter((c) => c === 'review').length === 1 && w.r.pr.merged, `the local reviewer runs once per run: ${w.calls}`)
+// Fixes pushed after that read, on a head Claude couldn't review either, are read too: nothing merges unread.
+const skippedAgain = { 'gate:1': skipped, 'gate:2': { ...skipped, status: 'not_ready', findings: ['ci'] }, 'gate-fix:2': { applied: ['a fix'], rerun: [], findings: [], unrelated: [], needsUser: [], tests: 'ok' } }
+w = await flow({ change: 'x', ship: true }, small, { ...skippedAgain, 'gate:3': skipped, 'gate:4': skipped })
+check(w.calls.filter((c) => c === 'review').length === 2 && w.r.pr.merged, `fixes no Claude review covered are read locally: ${w.calls}`)
+w = await flow({ change: 'x', ship: true }, small, { ...skippedAgain, 'gate:3': ready })
+check(w.calls.filter((c) => c === 'review').length === 1 && w.r.pr.merged, `fixes Claude did review are not read again: ${w.calls}`)
 w = await flow({ change: 'x', ship: true }, small, { 'gate:1': skipped, review: { ...nothing, needsUser: [{ summary: 'stale rings', evidence: 'e', options: 'A or B' }] } })
 check(!w.r.pr.merged && w.r.blocked?.includes('stale rings'), `a decision the local reviewer leaves holds the merge: ${w.r.blocked}`)
 w = await flow({ change: 'docs', ship: true }, run(['docs/a.md']), { 'gate:1': skipped })

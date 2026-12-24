@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Posts the Claude review workflow's findings on its pull request (.github/workflows/claude-review.yml).
 
-Env: REPO, NUMBER, HEAD (the reviewed commit), REVIEWER (the account and model that reviewed), RESULT
-({"findings": [{path, line, severity, trigger, body}]}), FIRST ("true" when no earlier review of this pull request was
-posted), UNUSABLE (why no account could review, when none could), GH_TOKEN.
+Env: REPO, NUMBER, HEAD (the event's commit), ACTION (the event's), LABELED ("true" when the pull request had the label
+ready-to-merge), RUN_URL, JOB (how the review job ended), DUE ("now" when it was to review HEAD, "later" when the final
+run is, else empty), REVIEWER (the account and model that reviewed), RESULT ({"findings": [{path, line, severity,
+trigger, body}]}), FIRST ("true" when no earlier review of this pull request was posted), UNUSABLE (why no account could
+review, when none could), GH_TOKEN.
 The first review posts each P1, P2 and pre-existing bug as a review thread (tools/pr-gate.py holds the merge until it is
 answered): on its line, else on its file, else on the change's first file; and at most NITS nits, listed in the review
 that marks HEAD as reviewed (where the next run starts from), which holds no merge. A later review posts P1s only: each
-push's review adding new findings below that kept a pull request from ever settling.
+review adding new findings below that kept a pull request from ever settling.
+Last, the head's status FINAL says whether code on it still waits for the final run's review (settled()).
 """
 
 import collections
@@ -15,10 +18,15 @@ import json
 import os
 import re
 import subprocess
+import time
 
 # What marks a thread as this workflow's, and a review as covering a commit (the workflow reads it back).
 THREAD = "<!-- claude-review -->"
 REVIEWED = "<!-- claude-review sha={} -->"
+# The status that holds tools/pr-gate.py while it is pending, as a deferred slow workflow's (its FINAL_CONTEXT), and the
+# label that starts the final run (.github/workflows/final-run.yml).
+FINAL = "final run: Claude review"
+FINAL_LABEL = "ready-to-merge"
 # The pull request is public: an answer that carries something shaped like a credential is never posted.
 SECRET = re.compile(r"sk-ant-|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_")
 # The badge of each severity posted as a thread, worst first (REVIEW.md says what each means), in the form
@@ -128,21 +136,80 @@ def post(findings, repo, number, head, api=gh, reviewer="", found=None, first_re
                                  "body": summary(findings, head, reviewer, found, first_review)})
 
 
-def unreviewed(repo, number, head, why, api=gh):
-    """Says on the pull request that HEAD went unreviewed, without the reviewed mark, so the next run reviews it too."""
+def unreviewed(repo, number, head, why, final, api=gh):
+    """Says on the pull request that HEAD went unreviewed, without the reviewed mark, so the next review covers it too.
+    The after-code-change workflow reads this review's first words and has the local reviewer read the change."""
+    then = ("That holds no merge: the local reviewer reads the change instead "
+            "(docs/guides/after-code-change/reviewers.md)." if final else
+            "The review before the merge covers these commits too.")
     api(f"repos/{repo}/pulls/{number}/reviews", body={
-        "commit_id": head, "event": "COMMENT",
-        "body": f"Claude did not review `{head[:8]}`: no usable Claude token ({why}). The next push's review covers "
-                "these commits too.",
+        "commit_id": head, "event": "COMMENT", "body": f"Claude did not review `{head[:8]}`: {why}. {then}",
     })
 
 
+def settled(final, due, job, reviewed):
+    """The head's FINAL status after this run, (state, description), or None when the head needs none.
+    The final run always ends green: a review that failed or found no usable token holds no merge, and what it found is
+    held by its threads. Before it, code nobody reviewed is pending: a push's, or an opening review's that failed."""
+    if reviewed:
+        return "success", "Claude reviewed this head"
+    if final:
+        missed = due == "now" or job != "success"
+        return "success", "Claude could not review: see its comment" if missed else "Nothing new for Claude to review"
+    if due or job != "success":
+        return "pending", f"Claude reviews this at the final run (label {FINAL_LABEL})"
+    return None
+
+
+def again(call):
+    """`call`, tried three times in all: a status left pending on a final run, or a label left on a deferred head (the
+    gate waits for a run no event will start), holds the merge until someone looks."""
+    for pause in (5, 20, None):
+        try:
+            return call()
+        except subprocess.CalledProcessError:
+            if pause is None:
+                raise
+            time.sleep(pause)
+
+
+def unlabel(repo, number, api=gh):
+    """Takes FINAL_LABEL off; one that is off already (HTTP 404) is fine."""
+    try:
+        api(f"repos/{repo}/issues/{number}/labels/{FINAL_LABEL}", "-X", "DELETE")
+    except subprocess.CalledProcessError as error:
+        if "HTTP 404" not in (error.stderr or ""):
+            raise
+
+
+def main(env, api=gh):
+    repo, number, head, action = env["REPO"], env["NUMBER"], env["HEAD"], env["ACTION"]
+    due, job, unusable = env.get("DUE", ""), env["JOB"], env.get("UNUSABLE")
+    final = action == "labeled"
+    reviewed = False
+    try:
+        if due == "now" and job == "success" and not unusable:
+            result = env.get("RESULT", "")
+            # Unset counts as a later review: posting fewer findings is the safe side.
+            first_review = env.get("FIRST") == "true"
+            findings = parse(result, first_review)
+            post(findings, repo, number, head, api, reviewer=env.get("REVIEWER", ""),
+                 found=len(json.loads(result)["findings"]), first_review=first_review)
+            reviewed = True
+        elif due == "now" or (job != "success" and action != "synchronize"):
+            why = f"no usable Claude token ({unusable})" if unusable else f"[its run]({env['RUN_URL']}) failed"
+            unreviewed(repo, number, head, why, final, api)
+        # A new head starts back in the inner loop. The slow workflows take the label off too, but not on a pull request
+        # that touches none of their paths.
+        if not final and env.get("LABELED") == "true":
+            again(lambda: unlabel(repo, number, api))
+    finally:
+        # Also when posting failed: that job is red, which holds the merge by itself and can be run again.
+        if status := settled(final, due, job, reviewed):
+            state, description = status
+            again(lambda: api(f"repos/{repo}/statuses/{head}", body={
+                "state": state, "context": FINAL, "description": description, "target_url": env["RUN_URL"]}))
+
+
 if __name__ == "__main__":
-    if os.environ.get("UNUSABLE"):
-        raise SystemExit(unreviewed(os.environ["REPO"], os.environ["NUMBER"], os.environ["HEAD"], os.environ["UNUSABLE"]))
-    result = os.environ.get("RESULT", "")
-    # Unset counts as a later review: posting fewer findings is the safe side.
-    first_review = os.environ.get("FIRST") == "true"
-    findings = parse(result, first_review)
-    post(findings, os.environ["REPO"], os.environ["NUMBER"], os.environ["HEAD"], reviewer=os.environ.get("REVIEWER", ""),
-         found=len(json.loads(result)["findings"]), first_review=first_review)
+    main(os.environ)

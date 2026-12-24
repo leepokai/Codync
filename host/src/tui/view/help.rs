@@ -121,7 +121,8 @@ pub(super) fn help(buf: &mut Buffer, area: Rect, filter: &Editor, work: bool) {
     let items: Vec<&(&str, &str, &str)> = HELP
         .iter()
         .filter(|(_, k, _)| work || *k != WORK_KEY)
-        .filter(|(_, k, d)| [d, k].iter().any(|text| tr(text).to_lowercase().contains(&q)))
+        // By the words it shows, or by their English.
+        .filter(|(_, k, d)| [*d, *k, &*tr(d), &*tr(k)].iter().any(|text| text.to_lowercase().contains(&q)))
         .collect();
     // As many 38-wide columns as fit; what doesn't fit is counted in the footer.
     let cols = (inner.width / 38).max(1);
@@ -164,9 +165,21 @@ pub(super) fn help(buf: &mut Buffer, area: Rect, filter: &Editor, work: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::l10n::set_language;
+    use super::super::super::{app::screen, l10n::set_language};
     use super::*;
     use unicode_width::UnicodeWidthStr;
+
+    #[test]
+    fn a_key_is_found_by_the_words_shown_or_their_english() {
+        set_language("zh-Hant");
+        let area = Rect::new(0, 0, 80, 43);
+        let found = |typed: &str| {
+            let lines = screen(area, |buf| help(buf, area, &Editor::with(typed), true));
+            // A wide letter's second cell reads as a space.
+            lines.iter().any(|line| line.replace(' ', "").contains("P配對手機"))
+        };
+        assert_eq!(["配對手機", "pair phone", "rewind"].map(found), [true, true, false]);
+    }
 
     #[test]
     fn every_row_fits_its_column_in_every_language() {

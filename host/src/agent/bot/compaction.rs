@@ -16,15 +16,14 @@ use crate::analytics::{CompactionFailure, RebaseCause};
 use crate::chat::{context, handoff, memory};
 use crate::store::{BotConfig, EntryKind, Store, now_ms};
 use codync_agent::acp::StopReason;
-use codync_agent::events::CompactionState;
+use codync_agent::events::{Compaction, CompactionState};
 use codync_mem::compaction::{self as rules, Cache, Conversation, Decision, Threshold};
 use serde_json::{Value, json};
 
 /// Context use below which a fall isn't read as a compaction: a short session has little to summarize.
 const COMPACTED_FROM: u64 = 20_000;
-/// How long a compaction no turn runs is waited for, one the agent began by itself or one in place (`in_place`): longer
-/// than any summary takes, so one whose end the agent never tells holds nothing for good.
-pub(super) const AGENT_COMPACTS: Duration = Duration::from_mins(10);
+/// How long a compaction no turn runs is waited for, one the agent began by itself or one in place (`in_place`).
+pub(super) const AGENT_COMPACTS: Duration = codync_agent::compaction::LONGEST;
 /// What a chat shows while Codync compacts it.
 pub(super) const SUMMARIZING: &str = "Summarizing the earlier conversation…";
 
@@ -456,8 +455,8 @@ impl Actor {
 
     /// The agent said how a compaction of its session goes: what a turn that ends with nothing else said has to tell of
     /// one that `failed` ([`Self::tell_not_compacted`]).
-    pub(super) fn note_not_compacted(&mut self, failed: bool, why: Option<String>) {
-        self.not_compacted = failed.then(|| match why {
+    pub(super) fn note_not_compacted(&mut self, compaction: &Compaction) {
+        self.not_compacted = (compaction.state == CompactionState::Failed).then(|| match &compaction.error {
             Some(why) => format!("The conversation wasn't summarized: {why}"),
             None => "The conversation wasn't summarized.".into(),
         });

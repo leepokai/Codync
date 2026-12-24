@@ -5,7 +5,7 @@
 
 use super::{Acp, INTERNAL_ERROR, NO_ANSWER, Pending, Waiter};
 use crate::LockExt;
-use crate::compaction;
+use crate::compaction::{self, LONGEST};
 use crate::events::CompactionState;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -28,9 +28,6 @@ const REFUSED: &str = "/compact failed: ";
 
 /// How long the reason why one failed may take to come.
 const REASON: Duration = Duration::from_millis(250);
-/// How long nothing may be heard of a session that compacts: longer than any summary takes, so an end told in words
-/// this doesn't know holds no chat for good.
-const LONGEST: Duration = Duration::from_mins(10);
 
 /// What a prompt of the compact command waits for.
 pub(super) struct Asked {

@@ -3,6 +3,7 @@
 //! prompt of that command runs it.
 
 use serde_json::Value;
+use std::time::Duration;
 
 /// The names agents list the command under, by preference: `compact` (OpenCode, pi, oh-my-pi, Copilot CLI, Mistral
 /// Vibe, Goose, `CodeBuddy`, Grok Build), then `compress` (Qwen Code, Hermes), then `summarize`. Gemini CLI's `/compress`
@@ -16,6 +17,10 @@ const UNLISTED: [(&str, &str); 1] = [("kilo", "compact")];
 /// (docs/upstream-agents/kimi-code.md). [`Acp`](crate::acp::Acp) hands their answer on once they said that they are done,
 /// as far as it knows their words.
 const ANSWERS_EARLY: [&str; 1] = ["kimi"];
+
+/// How long an agent that compacts may say nothing of it: longer than any summary takes, so one whose end it never tells
+/// holds no chat for good.
+pub const LONGEST: Duration = Duration::from_mins(10);
 
 /// The prompt that makes `agent` (its id) compact its session, from the names of the commands it lists (with or
 /// without the leading `/`); none when it has none of them.

@@ -55,7 +55,7 @@ It ends when no reviewer has an open real finding and every fast check is green:
 
 ### One push a round
 
-Every push to a pull request cancels its CI runs still in progress and starts every reviewer again, so a fix pushed before every check is in throws those runs away. The rule is a script, not only this sentence: the `pre-push` hook (`.githooks/pre-push`, `tools/push-guard.py`) refuses a push to a pull request's branch while a check or reviewer is still at work on its head (`pr-gate.py`'s `busy()`: CI pending or running, Greptile hasn't scored the head, Codex hasn't reported, a final run under way), naming what it waits on. A head whose checks failed and that the gate settled without Greptile, silent for over 30 minutes, takes its fix's push. A branch with no open pull request, a push to another repository and a push the gate can't be read for (no `gh`, offline) pass. A push that can't wait (a conflict with `dev`) goes with `CODYNC_PUSH_UNSETTLED='<why>' git push`, which prints the reason.
+Every push to a pull request cancels its CI runs still in progress and starts Greptile again, so a fix pushed before every check is in throws those runs away. The rule is a script, not only this sentence: the `pre-push` hook (`.githooks/pre-push`, `tools/push-guard.py`) refuses a push to a pull request's branch while a check or reviewer is still at work on its head (`pr-gate.py`'s `busy()`: CI pending or running, Greptile hasn't scored the head, Codex hasn't reported, a final run under way), naming what it waits on. A head whose checks failed and that the gate settled without Greptile, silent for over 30 minutes, takes its fix's push. A branch with no open pull request, a push to another repository and a push the gate can't be read for (no `gh`, offline) pass. A push that can't wait (a conflict with `dev`) goes with `CODYNC_PUSH_UNSETTLED='<why>' git push`, which prints the reason.
 
 ### Host tests before each push
 
@@ -112,6 +112,7 @@ A deferred workflow runs one short job, `final / decide` (`.github/workflows/fin
 
 - **A review that fails never holds the merge.** With no usable token, or a run that failed, the pull request gets the comment `Claude did not review …` and [the local reviewer](after-code-change/reviewers.md#the-local-reviewer) reads the change. At the opening the status then stays pending, so the final gate tries once more; at the final gate it goes green all the same.
 - **Never twice, never missed.** One run per pull request at a time, and each starts from the last commit whose review was posted. The label set before the opening review ended, or set again, finds nothing new and only turns the status green.
+- **A draft gets no review, and the label does nothing for Claude on one.** A pull request turned into a draft after a code push keeps the pending status, and `ready-to-merge` set on it doesn't clear it: mark it ready first, which has Claude review that code at once and takes the label off, then run the final gate.
 
 **The trade-off.** A P1 that a review fix brings in shows only at the final gate, unless Greptile saw it, and costs one more pass of the outer loop.
 
@@ -142,7 +143,7 @@ Each step is decided by a script or a CI job reading the head's state, never by 
 | The label `ready-to-merge` goes on | `tools/pr-gate.py --final`, only on that `final_due` verdict. The after-code-change workflow passes `--final` once its loop has walked again and written the docs; the Codex skill runs it on exit 6 |
 | The slow jobs run now or wait | `.github/workflows/final-run.yml`: the label's `labeled` event runs them; any other event of the pull request defers them |
 | Claude reviews now, at the final gate or not at all | `.github/workflows/claude-review.yml` (its *Write the diff to review* step), from the event and the last reviewed commit; `settled()` in `tools/claude-review.py` sets the status |
-| The label comes off | `.github/workflows/final-run.yml` and `tools/claude-review.py`, on every push (and opened, reopened) of the pull request |
+| The label comes off | `.github/workflows/final-run.yml` and `tools/claude-review.py`, on every push (and opened, reopened) of the pull request; the second also when a draft is marked ready |
 | A failed slow job is flaky or real | `tools/pr-gate.py` (`rerun_final()`): one rerun of the final run's failed jobs, on their first attempt only |
 | The slow jobs really ran and passed | `tools/pr-gate.py` (`skipped_final()`): each green final-run status needs a job of the run it links to that succeeded |
 | The merge | `tools/pr-gate.py` exit 0 on the head (its checks and statuses are that commit's), then `gh pr merge --match-head-commit <sha>` |

@@ -677,10 +677,10 @@ async fn a_message_to_a_thread_that_left_work_running_goes_first_and_the_task_st
     let sent = tell(&host, &bot, &working, "also the tests").await;
     assert_eq!(sent["queued"], true, "{sent}");
     release(&host, &bot, "slow");
-    let tell_turn = "in this task's thread";
-    wait("the user's message to be heard", async || {
-        let prompts = host.log(&bot, "prompts.jsonl");
-        prompts.iter().any(|p| p["text"].as_str().unwrap_or_default().contains(tell_turn)).then_some(())
+    // That message's turn is over too: had the work ended during it, its task would have nothing left to wait for.
+    wait("the thread's answer to the user", async || {
+        let said = finals(&host, &bot, &working["thread"]).await;
+        said.iter().any(|text| text.starts_with("Thread also the tests:")).then_some(())
     })
     .await;
     let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();
@@ -1418,6 +1418,31 @@ async fn a_stopped_command_beside_a_server_that_listened_late_has_its_thread_ask
     release(&host, &bot, "tests");
     let done = task(&host, &bot, "Late", "done").await;
     assert!(done["result"].as_str().is_some_and(|r| r.ends_with("Report after the stop")), "{done}");
+}
+
+/// A server that began listening only after its thread's turn ended holds no task by itself either: at its agent's idle
+/// stop the thread is asked for its report, where its task worked on for good (nothing looked at what listens again). A
+/// command still at work holds its task past that.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_server_that_listens_late_doesnt_hold_its_task() {
+    let host = Host::start_with(&[("CODYNC_IDLE_STOP_SECS", OsStr::new("2"))]).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Build|SHELL:tests").await;
+    let build = task(&host, &bot, "Build", "working").await["thread"].clone();
+    thread_turn_ended(&host, &bot, &build).await;
+    let port = free_port();
+    host.reply(&bot, &format!("ADD Late|SERVE:{port} LATE")).await;
+    let thread = task(&host, &bot, "Late", "working").await["thread"].clone();
+    thread_turn_ended(&host, &bot, &thread).await;
+    let row = wait_for_row(&host, &bot, "Late", |i| i["phase"] == "background").await;
+    assert_eq!(row["status"], "working", "nothing listens yet: {row}");
+    release(&host, &bot, "serve");
+    let done = task(&host, &bot, "Late", "done").await;
+    assert!(done["result"].as_str().is_some_and(|r| r.ends_with("Report beside its server")), "{done}");
+    let build = wait_for_row(&host, &bot, "Build", |_| true).await;
+    release(&host, &bot, "tests");
+    assert_eq!((&build["status"], &build["phase"]), (&json!("working"), &json!("background")), "{build}");
 }
 
 /// A thread whose agent's background work ended, with no turn of its own coming after it, isn't left working with

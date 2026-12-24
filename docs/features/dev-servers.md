@@ -151,13 +151,17 @@ Each client: desktop `views/chat/DevServersSection.tsx` and `src/shared/dev-serv
 
 Instructions aren't a guarantee, and some agents have their own background-shell feature. `dev_servers/detected.rs` lists
 what an agent started outside Codync's helpers and listens below port 32768 (above is where systems hand out ports: an
-agent's own callback or inspector). The agent's own processes, by program name (its harness's `bins` and its command's
-first word, unless that's a runtime like `node`), don't count: `opencode acp` listens on 4096. Processes that share a
+agent's own callback or inspector). Codync's own program above an agent, with the shell or bubblewrap around it (the
+adapter for Claude Code or Codex, the sandbox), is no helper: what runs under it is the agent's (`process::launchers`,
+which also tells [what a thread left running](work.md#background-work-left-running)). The agent's own processes, by
+program name (its harness's `bins` and its command's first word, unless that's a runtime like `node`), don't count:
+`opencode acp` listens on 4096. Processes that share a
 socket are one server (a pre-fork server), whose Stop ends them all. A Stop reads the agent's tree again and ends only what
 is still in it, since a pid from the last scan can be reused; when the tree can't be read it fails and the row stays. These
 show with `managed: false`, marked as stopping with the bot, and offer only open, copy and stop: they can't leave the
-agent's tree. `background_work` still keeps their agent running. The `dev_server_detected` event measures how often this
-happens.
+agent's tree. They still keep their agent running: `background_work` sees them, or on Windows, for one Codex left, [its
+adapter reports it](../architecture/native-adapters.md#commands-codex-leaves-running). The `dev_server_detected` event
+measures how often this happens; an idle stop that ended one all the same shows as `agent_retired` with `servers`.
 
 ## Tests
 

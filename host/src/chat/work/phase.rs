@@ -73,6 +73,8 @@ pub enum SettleWhy {
     BackgroundStopped,
     /// What it ran detached ended.
     DetachedEnded,
+    /// Only servers it left running still run, which are meant to stay: one began to listen after its turn ended.
+    Serving,
     /// A rewind of its bot's chat took back the question it asked, so no answer comes (#847).
     QuestionTakenBack,
     /// Its agent came to its idle stop with no other phase: a bug, settled rather than left working.

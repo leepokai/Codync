@@ -259,6 +259,14 @@ impl Host {
         lead
     }
 
+    /// Waits until a task in `bot`'s box is as `is` says (`what`, in words).
+    pub async fn task(&self, bot: &str, what: &str, is: impl Fn(&Value) -> bool) {
+        super::eventually(what, Duration::from_secs(30), async || {
+            super::bot(&self.snapshot().await, bot)["work"].as_array().is_some_and(|tasks| tasks.iter().any(&is))
+        })
+        .await;
+    }
+
     /// Sends `text` and waits for the bot's reply, and for its turn to be over: the reply shows a little before the
     /// turn's end is saved, and a host stopped in between resumes the turn.
     pub async fn reply(&self, bot: &str, text: &str) {

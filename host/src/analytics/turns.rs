@@ -502,10 +502,11 @@ pub struct IdleStop {
 }
 
 /// `agent_retired`: a bot's `agent` stopped to give back its processes, and why; an idle stop also says how long it
-/// waited and what set that.
-pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleStop>) {
+/// waited, what set that, and how many of the servers the agent left running ended with it, which is a bug.
+pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<(IdleStop, usize)>) {
     let mut p = json!({"agent": agent, "reason": reason});
-    if let Some(stop) = idle {
+    if let Some((stop, servers)) = idle {
+        p["servers"] = json!(servers);
         p["timer"] = json!(stop.timer);
         p["idle_minutes"] = json!(stop.after.as_secs() / 60);
     }

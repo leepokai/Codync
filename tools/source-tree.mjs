@@ -53,6 +53,7 @@ export function parse(text, language) {
     const hashes = raw ? raw[2] : language === 'swift' ? /#*$/.exec(behind)[0] : ''
     const quote = language !== 'rust' && text.startsWith('"""', i) ? '"""' : '"'
     const ends = quote + hashes
+    const hole = { kotlin: '${', swift: `\\${hashes}(` }[language]
     const at = open('string', i - (raw ? raw[1].length : hashes.length), i + quote.length)
     const read = raw || hashes || (language === 'kotlin' && quote === '"""') ? (words) => words : unescaped
     at.words = ''
@@ -63,7 +64,6 @@ export function parse(text, language) {
     }
     while (i < text.length && !text.startsWith(ends, i) && (quote === '"""' || language === 'rust' || text[i] !== '\n')) {
       const name = language === 'kotlin' && text[i] === '$' && /^\$([A-Za-z_]\w*)/.exec(text.slice(i, i + 80))?.[1]
-      const hole = { kotlin: '${', swift: `\\${hashes}(` }[language]
       if (name) {
         keep(HOLE)
         blank(i, i + 1)

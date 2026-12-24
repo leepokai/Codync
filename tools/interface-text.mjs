@@ -80,7 +80,7 @@ const PACKAGE = {
 }
 
 /** Xcode's own previews of the widgets, with made-up data. */
-const MADE_UP = 'apps/ios/Widgets/WidgetPreviews.swift'
+const PREVIEWS = 'apps/ios/Widgets/WidgetPreviews.swift'
 
 /** The reason that lets a text stay as it is: on its line or that of the place that shows it, or by itself on the one above. */
 const EXCUSE = /\/\/.*interface-text-ok: \S/
@@ -94,7 +94,7 @@ export function interfaceText(src) {
 
 function inSources(src, client, phrases) {
   if (!src.list([...client.files, CATALOG]).length) return []
-  const flow = new TextFlow(src.readAll(src.tree(client.files).filter((file) => file !== MADE_UP)), client)
+  const flow = new TextFlow(src.readAll(src.tree(client.files).filter((file) => file !== PREVIEWS)), client)
   const found = new Map()
   const add = (node, said) => {
     if (!found.has(node) && !excused(node)) found.set(node, { file: node.source.file, line: node.source.line(node.start), said })

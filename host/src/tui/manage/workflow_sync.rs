@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::super::app::{App, Confirm, ConfirmAct, Editor, Overlay};
 use super::super::l10n::{fill, tr};
 use super::workflow_edit::step_rows;
-use super::{Reply, WorkflowDetail, WorkflowEdit, WorkflowPage, WorkflowReply, WorkflowRun, WorkflowSheet};
+use super::{Reply, Scroll, WorkflowDetail, WorkflowEdit, WorkflowPage, WorkflowReply, WorkflowRun, WorkflowSheet};
 use crate::workflows::{EditMode, Graph, edit_mode};
 
 impl App {
@@ -47,6 +47,7 @@ impl App {
                         .unwrap_or_default(),
                     cursor: 0,
                     field: 0,
+                    scroll: Scroll::default(),
                     text: Editor::default(),
                     saving: false,
                     dirty: false,
@@ -65,6 +66,7 @@ impl App {
                     graph: Some(graph),
                     runs,
                     cursor: 0,
+                    scroll: Scroll::default(),
                 }));
             }
             return;
@@ -175,8 +177,8 @@ impl App {
                 let named = text(&run, "workflowId");
                 let workflow =
                     if named.is_empty() { sheet.open_id().map(|(id, _)| id).unwrap_or_default() } else { named };
-                sheet.page =
-                    WorkflowPage::Run(Box::new(WorkflowRun { workflow, run: Some(run), cursor: 0, output: false }));
+                let page = WorkflowRun { workflow, run: Some(run), ..WorkflowRun::default() };
+                sheet.page = WorkflowPage::Run(Box::new(page));
                 return;
             }
         }
@@ -353,6 +355,7 @@ pub(super) fn edit_from_detail(sheet: &WorkflowSheet) -> Option<WorkflowEdit> {
             .unwrap_or_default(),
         cursor: 0,
         field: 0,
+        scroll: Scroll::default(),
         text: Editor::default(),
         saving: false,
         dirty: false,
@@ -385,6 +388,7 @@ pub(super) fn delete_confirm(id: &str, title: &str) -> Confirm {
         note: String::new(),
         button: "Delete workflow",
         act: ConfirmAct::DeleteWorkflow(id.to_owned()),
+        scroll: Scroll::default(),
     }
 }
 
@@ -408,8 +412,7 @@ mod tests {
         sheet.page = WorkflowPage::Run(Box::new(WorkflowRun {
             workflow: "w".into(),
             run: Some(json!({"id": "r", "number": 1, "status": "approval", "steps": steps})),
-            cursor: 0,
-            output: false,
+            ..WorkflowRun::default()
         }));
         app.on_key(KeyCode::Char('u').into());
         let Some(Overlay::Confirm(asks)) = app.overlays.last() else { panic!("it asks before it rejects") };

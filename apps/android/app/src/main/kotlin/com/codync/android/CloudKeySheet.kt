@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -159,6 +158,7 @@ import kotlinx.coroutines.launch
     Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.m)).background(Palette.bubbleUser).padding(start = Space.s12, end = Space.s6, top = Space.s8, bottom = Space.s8),
         verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+            // text-fit-ok: it scrolls sideways
             SelectionContainer { Text(text, style = Type.caption.monospaced, color = Palette.text, softWrap = false) }
         }
         IconButton(if (copied) "Copied" else "Copy", if (copied) "checkmark" else "doc.on.doc") {

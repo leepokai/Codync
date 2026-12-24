@@ -56,7 +56,7 @@ private struct SetupNoticeRow: View {
                 if let backend {
                     AgentIcon(registry: backend.registry ?? backend.id, size: 18)
                 } else {
-                    Image(systemName: "shippingbox").foregroundStyle(Palette.secondary)
+                    Image(systemName: "shippingbox").fixedTextSize().foregroundStyle(Palette.secondary)
                 }
             }
             .frame(width: 32, height: 32)

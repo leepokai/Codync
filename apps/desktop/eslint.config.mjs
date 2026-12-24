@@ -1,4 +1,5 @@
 import { designValues } from './tools/design-values-tsx.mjs'
+import { textFit } from './tools/text-fit-tsx.mjs'
 import { interfaceText } from './tools/interface-text.mjs'
 import { rendererControls } from './tools/renderer-controls.mjs'
 // Rules an agent would otherwise have to remember from CLAUDE.md. Each message says what to do instead.
@@ -159,6 +160,13 @@ export default defineConfig([
     ignores: ['src/renderer/views/island/**', 'src/renderer/demo/**'],
     plugins: { design: { rules: { values: designValues } } },
     rules: { 'design/values': 'error' },
+  },
+  {
+    // A text an inline style keeps on its line, as Stylelint checks the stylesheets; the island is no exception.
+    files: ['src/renderer/**/*.tsx'],
+    ignores: ['src/renderer/demo/**'],
+    plugins: { layout: { rules: { 'text-fit': textFit } } },
+    rules: { 'layout/text-fit': 'error' },
   },
   {
     // Text that would stay English: the types say what a constant, a function or a component's prop does with it. The

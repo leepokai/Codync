@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,7 +26,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.CallMessage
 import com.codync.android.core.Entry
@@ -51,7 +49,7 @@ import kotlinx.serialization.json.longOrNull
         .padding(vertical = Space.s6), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s6, Alignment.CenterHorizontally)) {
         Symbol("waveform", size = 13.dp, tint = Palette.secondary)
-        Text(title, style = Type.footnote, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.text, maxLines = 1)
         Text(length, style = Type.footnote.monospacedDigit, color = Palette.secondary)
         Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)
     }

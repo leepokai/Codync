@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isCut } from '../src/renderer/lib/cut-text.ts'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, claudeStatusline, jsonLines, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, taskRow, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
 
@@ -1309,9 +1310,8 @@ test('near the usage limit a task waits saying why, starts anyway, and the gear 
     const second = row(details, 'Event box', 'Second job')
     await expect(second).toContainText('Waiting: Claude Code usage near limit')
     // The reason has its own line under the title and reads whole; the title stays whole beside the hidden actions.
-    const cut = (el: Element, at: string) => { const t = el.querySelector(at)!; return t.scrollWidth > t.clientWidth }
-    expect(await second.evaluate(cut, '.work-row-name .truncate')).toBe(false)
-    expect(await second.evaluate(cut, '.work-row-reason')).toBe(false)
+    expect(await second.locator('.work-row-name .truncate').first().evaluate(isCut)).toBe(false)
+    expect(await second.locator('.work-row-reason').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false)
 
     // Start anyway: it runs beside the first, which gives nothing up.
     await hoverAction(second, 'Start anyway')

@@ -1,4 +1,5 @@
 use super::*;
+use crate::tui::manage::Scroll;
 
 #[tokio::test]
 async fn routines_keep_the_chat_draft_until_the_user_returns_to_chat() {
@@ -271,7 +272,7 @@ async fn lead_role_opens_from_the_keyboard_and_badge_without_changing_selection(
     assert!(app.overlays.is_empty(), "ordinary bots have no lead explanation");
     app.selected = Some("lead".into());
     app.on_key(KeyEvent::from(KeyCode::Char('I')));
-    assert!(matches!(app.overlays.last(), Some(Overlay::LeadAgent(0))));
+    assert!(matches!(app.overlays.last(), Some(Overlay::LeadAgent(_))));
     app.on_key(KeyEvent::from(KeyCode::Esc));
     assert!(app.overlays.is_empty());
     app.selected = Some("other".into());
@@ -285,7 +286,7 @@ async fn lead_role_opens_from_the_keyboard_and_badge_without_changing_selection(
         row: badge.y,
         modifiers: KeyModifiers::NONE,
     });
-    assert!(matches!(app.overlays.last(), Some(Overlay::LeadAgent(0))));
+    assert!(matches!(app.overlays.last(), Some(Overlay::LeadAgent(_))));
     assert_eq!(app.selected.as_deref(), Some("other"));
     app.on_key(KeyEvent::from(KeyCode::Enter));
     assert!(app.overlays.is_empty());
@@ -398,6 +399,7 @@ async fn a_both_memories_confirm_turns_its_memory_on_only_when_confirmed() {
             note: String::new(),
             button: "Turn on",
             act: ConfirmAct::KeepBothMemories { bot: "b".into(), turn_on },
+            scroll: Scroll::default(),
         })
     };
 

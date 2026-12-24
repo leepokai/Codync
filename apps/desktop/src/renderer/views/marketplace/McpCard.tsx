@@ -25,7 +25,7 @@ function McpRow({ server }: { server: AgentMcpServer }) {
   const { label, tone } = stateMeta(server.state)
   const body = (
     <HStack gap={10} align="center">
-      <VStack gap={2} grow shrink>
+      <VStack gap={2} grow>
         <Text size="subheadline" truncate>{server.name}</Text>
         {server.detail ? <Text size="caption" tone="tertiary" truncate>{server.detail}</Text> : null}
       </VStack>

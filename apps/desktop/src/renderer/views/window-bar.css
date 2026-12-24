@@ -47,13 +47,7 @@ html[data-platform="darwin"] .window-bar {
   background: var(--background);
   box-shadow: none;
 }
-/* What follows a name (a dev server, the connection, who started a thread) ends in "…" before the name loses any of its
-   own room: beside this much less, a hundredth of a pixel would already cut the name. In the tab it keeps enough for a
-   port or a word (Starting, Offline) to be whole at the largest text. */
-.title-detail {
-  flex-shrink: 1e6;
-  min-width: 0;
-}
-.title-pill > .title-detail {
+/* A dev server after the name in the tab keeps enough for a port to be whole at the largest text. */
+.title-pill > .truncate-first {
   min-width: calc-size(max-content, min(size, 74px));
 }

@@ -120,7 +120,7 @@ struct MemoryCard: View {
         let name = host.backendName(bot.backend)
         let own = L10n.tr("{name}'s own memory").replacingOccurrences(of: "{name}", with: name)
         return HStack(spacing: Space.s4) {
-            Text(own).lineLimit(1).layoutPriority(1)
+            Text(own).layoutPriority(1)
             IconButton(L10n.tr("About {name}'s own memory").replacingOccurrences(of: "{name}", with: name), systemImage: "info.circle") {
                 show(.info(.harness))
             }

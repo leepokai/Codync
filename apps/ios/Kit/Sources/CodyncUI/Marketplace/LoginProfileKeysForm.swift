@@ -45,7 +45,7 @@ struct LoginProfileKeysForm: View {
             ScreenHeader {
                 BackButton(action: leave).keyboardShortcut(.cancelAction)
             } title: {
-                Text(profile.name ?? L10n.tr("API key")).font(.body.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
+                Text(profile.name ?? L10n.tr("API key")).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
             } trailing: {
                 if busy == .saving {
                     Spinner()

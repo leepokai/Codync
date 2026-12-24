@@ -50,7 +50,7 @@ function PlanBody({ botId, taskId, version, latest, pick }: { botId: string; tas
   return (
     <VStack gap={14} className="plan-panel fade-in" data-plan-version={fetched.version}>
       <HStack gap={8}>
-        <VStack gap={2} grow shrink>
+        <VStack gap={2} grow>
           <Text size="headline" weight="semibold" tone="text" truncate>{fetched.title || tr('Plan')}</Text>
           <Text size="caption" tone="tertiary">{`${tr('Saved')} ${relativeTime.separator(fetched.savedAt, tr)}`}</Text>
         </VStack>

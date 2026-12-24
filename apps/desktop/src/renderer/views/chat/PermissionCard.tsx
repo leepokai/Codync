@@ -113,7 +113,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
           {/* What asks (its kind, or the server a tool comes from), then the request itself, then where it runs. */}
           <HStack gap={6}>
             <ToolMark data={d} size={12} fallback={requestIcon(d.toolKind, d.title)} />
-            <Text size="caption" tone="secondary" truncate grow>{source ?? permissionHeadline(d.toolKind)}</Text>
+            <Text size="caption" tone="secondary" truncate={source !== null} grow>{source ?? permissionHeadline(d.toolKind)}</Text>
           </HStack>
           <VStack gap={2}>
             {/* The command itself, below, says more than a title that repeats it. */}
@@ -149,7 +149,7 @@ function GrantCard({ entry, answering, respond }: { entry: Entry; answering: str
         <VStack gap={8}>
           <HStack gap={6}>
             <Icon name="desktopcomputer" size={12} color="var(--secondary)" />
-            <Text size="caption" tone="secondary" truncate grow>{tr('Other computers')}</Text>
+            <Text size="caption" tone="secondary" grow>{tr('Other computers')}</Text>
           </HStack>
           <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title">{tr(d.title ?? '')}</Text>
           {d.detail ? <Text as="div" size="caption" tone="secondary" className="selectable grant-card-lines">{tr(d.detail)}</Text> : null}
@@ -175,7 +175,7 @@ function NetworkCard({ entry, network, hostName, answering, respond }: {
         <VStack gap={8}>
           <HStack gap={6}>
             <Icon name="globe" size={12} color="var(--secondary)" />
-            <Text size="caption" tone="secondary" truncate grow>{tr('Sandbox')}</Text>
+            <Text size="caption" tone="secondary" grow>{tr('Sandbox')}</Text>
           </HStack>
           <VStack gap={2}>
             <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title">
@@ -208,7 +208,7 @@ function AnswerRows({ options, answering, respond, label }: {
           onClick={() => respond(o.optionId)}
         >
           <OptionBadge>{answering === o.optionId ? <Spinner size={12} /> : i + 1}</OptionBadge>
-          <Text size="body" tone="text" className="decision-option-label">{label(o)}</Text>
+          <Text size="body" tone="text" grow className="decision-option-label">{label(o)}</Text>
         </Action>
       ))}
     </VStack>
@@ -286,6 +286,13 @@ export function DiffView({ diff }: { diff: FileDiff }) {
   )
 }
 
+/** How a request ended, after its name: the agent's words for an answer may be long and give way as the name does, this
+ * app's own show whole. */
+function Outcome({ data, children }: { data: EntryData; children: string }) {
+  const agents = data.options?.some((o) => o.name?.trim() === children)
+  return <Text size="caption" tone="tertiary" truncate={agents || 'whole'} className="request-line-end">{children}</Text>
+}
+
 /** A settled request as one quiet line: what kind it is, what it did (where it comes from in its tip), how it ended. */
 function RequestLine({ data, end, expanded, onClick }: { data: EntryData; end: string; expanded: boolean; onClick: () => void }) {
   const tr = useTr()
@@ -295,7 +302,7 @@ function RequestLine({ data, end, expanded, onClick }: { data: EntryData; end: s
     <Action ref={ref} className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
       <ToolMark data={data} size={12} fallback={requestIcon(data.toolKind, data.title)} />
       <Text size="subheadline" mono={literal} tone="secondary" truncate>{name}</Text>
-      <Text size="caption" tone="tertiary" truncate className="request-line-end">{end}</Text>
+      <Outcome data={data}>{end}</Outcome>
       <span className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
     </Action>
   )
@@ -319,7 +326,7 @@ export function RequestRun({ entries, row }: { entries: Entry[]; row: (entry: En
         {mark ? <ToolMark data={mark} size={12} fallback="terminal" /> : <Icon name={icons.size === 1 ? [...icons][0] : 'terminal'} size={12} color="var(--secondary)" />}
         <Text size="subheadline" tone="secondary" truncate title={fill(tr('{count} tool requests'), { count: String(entries.length) })}>{names.join(', ')}</Text>
         <Text size="subheadline" tone="tertiary">{`· ${entries.length}`}</Text>
-        <Text size="caption" tone="tertiary" truncate className="request-line-end">{end}</Text>
+        <Outcome data={entries[0].data}>{end}</Outcome>
         <span className={`disclosure-chevron${open ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
       </Action>
       <Reveal show={open}>

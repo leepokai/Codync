@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.view.KeyEvent
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -18,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
 import com.codync.android.design.CodyncSheet
+import com.codync.android.design.Text
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Before

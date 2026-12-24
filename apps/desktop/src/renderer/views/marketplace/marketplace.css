@@ -218,7 +218,6 @@
   padding: var(--space-8) var(--space-16);
   background: var(--bubble-agent);
   border-radius: var(--radius-pill);
-  white-space: nowrap;
   flex: none;
   transition: transform var(--press), opacity var(--press);
 }
@@ -456,10 +455,6 @@ textarea.market-field {
 }
 
 .market-heading { display: flex; align-items: center; gap: var(--space-12); padding-right: var(--space-10); flex-wrap: wrap; }
-.market-heading-titles {
-  align-items: center;
-  white-space: nowrap;
-}
 /* This computer, when it is the only one: the capsule without a menu. */
 .market-computer {
   background: var(--field);
@@ -490,7 +485,6 @@ textarea.market-field {
   height: 100%;
 }
 .market-installed-text {
-  white-space: nowrap;
   min-width: 0;
   text-align: start;
 }

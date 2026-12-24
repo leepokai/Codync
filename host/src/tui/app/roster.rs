@@ -11,7 +11,7 @@ use serde_json::json;
 use crate::analytics::reported::{Reported, UnhideSource};
 
 use super::super::l10n::{fill, tr};
-use super::super::manage::{Submit, name_fields};
+use super::super::manage::{Scroll, Submit, name_fields};
 use super::{After, App, Bot, Click, Confirm, ConfirmAct, Overlay};
 
 /// The first host with roster sections (`section`, `renameSection`).
@@ -318,6 +318,7 @@ impl App {
             note: "The transcript stays here.".into(),
             button: "New session",
             act: ConfirmAct::NewSession(b.id.clone()),
+            scroll: Scroll::default(),
         };
         self.overlays.push(Overlay::Confirm(c));
     }

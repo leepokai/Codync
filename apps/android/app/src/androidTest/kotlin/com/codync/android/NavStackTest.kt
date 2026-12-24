@@ -1,11 +1,11 @@
 package com.codync.android
 
-import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.codync.android.design.NavStack
+import com.codync.android.design.Text
 import org.junit.Rule
 import org.junit.Test
 

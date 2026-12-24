@@ -193,8 +193,48 @@ mod tests {
         assert_eq!(servers[1].reason.as_deref(), Some("timed out"));
     }
 
+    #[tokio::test]
+    async fn the_picked_row_of_a_shorter_list_still_takes_keys() {
+        use crossterm::event::KeyCode;
+
+        use super::super::super::app::Overlay;
+        use super::super::gear::GearLists;
+
+        let mut app = super::super::super::app::test_app();
+        let failed = |name: &str| McpServer {
+            name: name.into(),
+            account: false,
+            state: McpState::Failed,
+            detail: String::new(),
+            reason: Some("timed out".into()),
+        };
+        // The login shown before had more servers.
+        let gear = Gear {
+            backend: "codex".into(),
+            lists: Some(GearLists { skills: vec![], connectors: vec![], rules: vec![], plugins: vec![] }),
+            failed: false,
+            cursor: 40,
+            scroll: super::super::Scroll::default(),
+            mcp: Mcp::Loaded { checked_at: 0, servers: vec![failed("one"), failed("two")] },
+            logins: vec![GearLogin { id: None, name: "Default".into(), signed_in: true }],
+            login: 0,
+            ask_id: 1,
+            opened: None,
+        };
+        let last = gear.rows().len() - 1;
+        assert_eq!(gear.failed_server(), Some(1), "the last row is the picked one");
+        app.overlays.push(Overlay::Gear(gear));
+        app.on_key(KeyCode::Enter.into());
+        let Some(Overlay::Gear(gear)) = app.overlays.last() else { panic!("the sheet stays open") };
+        assert_eq!((gear.opened, gear.cursor), (Some(1), last));
+        app.on_key(KeyCode::Up.into());
+        let Some(Overlay::Gear(gear)) = app.overlays.last() else { panic!("the sheet stays open") };
+        assert_eq!(gear.cursor, last - 1, "one press moves it");
+    }
+
     #[test]
     fn gear_rows_hide_connectors_when_mcp_replaces_them_and_show_signed_out_or_reason() {
+        use super::super::Scroll;
         use super::super::gear::{GearItem, GearLists, GearRow};
         let lists = GearLists {
             skills: vec![],
@@ -207,6 +247,7 @@ mod tests {
             lists: Some(lists),
             failed: false,
             cursor: 0,
+            scroll: Scroll::default(),
             mcp: Mcp::Unsupported,
             logins: vec![GearLogin { id: None, name: "Default".into(), signed_in: false }],
             login: 0,

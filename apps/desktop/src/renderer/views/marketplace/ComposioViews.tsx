@@ -124,7 +124,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
         <CardSection>
           <HStack gap={14} className="market-card-header">
             <AppLogo url={app.logo} name={app.name} size={52} />
-            <VStack gap={2} shrink>
+            <VStack gap={2}>
               <Text size="title3" weight="semibold">{app.name}</Text>
               {app.description ? <Text size="subheadline" tone="secondary" lines={3}>{app.description}</Text> : null}
             </VStack>

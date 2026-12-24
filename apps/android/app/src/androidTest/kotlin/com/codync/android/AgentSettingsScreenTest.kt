@@ -1,12 +1,12 @@
 package com.codync.android
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.codync.android.core.*
+import com.codync.android.design.Text
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Rule

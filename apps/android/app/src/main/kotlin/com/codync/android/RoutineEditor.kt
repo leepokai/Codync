@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -184,7 +183,7 @@ private fun CardRows.triggerRows(schedule: RoutineScheduleDraft, current: Routin
                         // The zone's name is what gives way on a narrow phone, not its offset or the chevron.
                         Text(schedule.zone, Modifier.weight(1f, fill = false), style = Type.body, color = Palette.secondary, maxLines = 1,
                             overflow = TextOverflow.MiddleEllipsis)
-                        Text(TimeZones.offset(schedule.zone), style = Type.body, color = Palette.tertiary, maxLines = 1, softWrap = false)
+                        Text(TimeZones.offset(schedule.zone), style = Type.body, color = Palette.tertiary, maxLines = 1)
                         Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
                     }
                 }

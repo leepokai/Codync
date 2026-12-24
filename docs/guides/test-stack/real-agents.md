@@ -30,7 +30,7 @@ Everyday tests use the fake agents, which only answer the way we expect. Every a
 
 ## What a real agent on a test host reaches
 
-A sandbox, like every development host on data of its own, starts the agents installed on this computer on their real logins. It leaves the agent's own MCP servers out: the ones in its config files, its plugins' and its account's connectors ([worktree sandboxes](../dev-app/worktree-sandboxes.md)). Each goes by the agent's own switch for one run, and no file of the user's changes (`host/crates/agent/src/own_servers.rs` names each switch and its official page):
+A sandbox, like every development host on data of its own, starts the agents installed on this computer on their real logins, unless it runs with `--cdp`: then none of them gets a message ([no message to an installed agent](stand-ins.md#no-message-to-an-installed-agent)). It leaves the agent's own MCP servers out: the ones in its config files, its plugins' and its account's connectors ([worktree sandboxes](../dev-app/worktree-sandboxes.md)). Each goes by the agent's own switch for one run, and no file of the user's changes (`host/crates/agent/src/own_servers.rs` names each switch and its official page):
 
 | Agent | Its own servers on a test host |
 |---|---|

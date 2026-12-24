@@ -7,8 +7,10 @@ import { IslandWindow } from './views/island/IslandWindow'
 import { IslandModel } from './views/island/island-model'
 import { AppModel } from './store/app-model'
 import { AppContext } from './store/context'
+import { tellCutTexts } from './lib/cut-text'
 import { applyTextSize, prefs } from './lib/prefs'
 import { account } from './store/account'
+import { reportTextOverflow } from './store/analytics'
 import { errorReport } from '@shared/error-report'
 
 // Error tracking: this window's uncaught errors, and those RenderBoundary caught, go to the host (shared/error-report.ts).
@@ -22,6 +24,7 @@ document.title = window.codync.appName
 document.documentElement.dataset.platform = window.codync.platform
 document.documentElement.dataset.window = page
 applyTextSize(prefs.textSize.get())
+tellCutTexts(reportTextOverflow)
 const root = createRoot(document.getElementById('root')!, {
   // Setting this replaces React's own logging of the error.
   onCaughtError: (error) => {

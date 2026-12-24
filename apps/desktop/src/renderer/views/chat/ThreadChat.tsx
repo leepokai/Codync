@@ -192,7 +192,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     <WorkDot mark={WORK_MARK[task.status]} />
     <Text size="body" tone="secondary">{tr(workStatusWord(task.status))}</Text>
     {task.startedAt !== null ? <Timer since={task.startedAt} until={task.endedAt ?? undefined} /> : null}
-    {origin.map((line) => <Text key={line} size="caption" tone="tertiary" truncate title={line} className="title-detail">{line}</Text>)}
+    {origin.map((line) => <Text key={line} size="caption" tone="tertiary" truncate="first">{line}</Text>)}
   </>
   const trail = <>
     {pr ? <PullChip pr={pr} /> : null}

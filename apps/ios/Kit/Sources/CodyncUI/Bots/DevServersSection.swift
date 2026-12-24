@@ -45,21 +45,16 @@ private struct DevServerRow: View {
     }
 
     private var line: some View {
-        HStack(spacing: Space.s8) {
-            Text(server.name)
-                .foregroundStyle(Palette.text)
-                .lineLimit(1)
-                // Kept in sight beside a long list of ports.
-                .frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
+        WordsRow(spacing: Space.s8) {
+            Text(server.name).foregroundStyle(Palette.text).lineLimit(1)
+        } beside: {
             if server.status == .starting { Spinner(size: 11) }
             Text(L10n.tr(server.rowValue))
                 .monospacedDigit()
                 .foregroundStyle(server.status == .failed ? Palette.danger : Palette.secondary)
-                .lineLimit(1)
+                // A list of ports may be longer than the row; a state shows whole.
+                .lineLimit(server.status == .running && !server.ports.isEmpty ? 1 : nil)
                 .truncationMode(.middle)
-                // A long name gives way first; the ports give way only past the row's width (a server on many
-                // ports), never widening the card and the page with it, as `.fixedSize()` did.
-                .layoutPriority(1)
         }
         .contentShape(Rectangle())
     }

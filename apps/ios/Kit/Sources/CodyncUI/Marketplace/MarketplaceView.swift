@@ -118,26 +118,24 @@ public struct MarketplaceView: View {
             // Everything here lives on one computer; say which.
             HStack(spacing: Space.s10) {
                 ComputerBadge(model.computer, size: 32)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(L10n.tr("Extensions"))
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(Palette.text)
-                    Text(model.hostName)
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.secondary)
+                WordsRow {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(L10n.tr("Extensions"))
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(Palette.text)
+                        Text(model.hostName)
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.secondary)
+                            .lineLimit(1)
+                    }
+                } beside: {
+                    // Beside the title, in the room left of Close, so the list can fill the screen.
+                    Button { withAnimation(Motion.layout) { showCredentials = true } } label: {
+                        Label(L10n.tr("Credentials"), systemImage: "lock.shield")
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                Spacer(minLength: Space.s8)
-                // Beside the title, in the room left of Close, so the list can fill the screen.
-                Button { withAnimation(Motion.layout) { showCredentials = true } } label: {
-                    Label(L10n.tr("Credentials"), systemImage: "lock.shield")
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .fixedSize()
-                .layoutPriority(1)
             }
-            .frame(maxWidth: .infinity)
             if installedCount > 0 {
                 Button { withAnimation(Motion.layout) { showInstalled = true } } label: {
                     HStack(spacing: Space.s8) {
@@ -189,7 +187,8 @@ public struct MarketplaceView: View {
             }
         }
         .padding(.horizontal, Space.s14)
-        .frame(height: 38)
+        .padding(.vertical, Space.s6)
+        .frame(minHeight: 38)
         .background(Palette.bubbleAgent, in: Capsule())
     }
 

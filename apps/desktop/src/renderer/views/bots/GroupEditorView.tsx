@@ -75,7 +75,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
             {picked.map((bot) => (
               <div key={bot.id} className="member-row fade-in">
                 <BotAvatar bot={bot} size={32} animated={false} />
-                <span className="member-name">{bot.name}</span>
+                <Text tone="text" truncate grow>{bot.name}</Text>
                 <IconButton title={tr('Remove {name}').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => toggle(bot.id)} />
               </div>
             ))}
@@ -95,7 +95,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
                 {candidates.map((bot) => (
                   <Action key={bot.id} className="member-row press fade-in" aria-label={tr('Add {name}').replaceAll('{name}', () => bot.name)} onClick={() => toggle(bot.id)}>
                     <BotAvatar bot={bot} size={32} animated={false} />
-                    <Text tone="secondary" className="member-name">{bot.name}</Text>
+                    <Text tone="secondary" truncate grow>{bot.name}</Text>
                     <Icon name="plus.circle" size={18} color="var(--secondary)" />
                   </Action>
                 ))}
@@ -105,7 +105,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
                 <span className="member-add-icon">
                   <Icon name="plus" size={16} color="var(--secondary)" />
                 </span>
-                <Text tone="secondary" className="member-name">{tr(`Add Member`)}</Text>
+                <Text tone="secondary" grow>{tr(`Add Member`)}</Text>
               </Action>
             ) : null}
             <Text as="div" size="caption" tone="tertiary" className="group-note">{tr(`Everyone answers in turn unless you @mention someone.`)}</Text>

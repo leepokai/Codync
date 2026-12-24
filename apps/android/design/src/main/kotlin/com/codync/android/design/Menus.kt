@@ -43,12 +43,13 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +68,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -74,6 +76,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.kyant.shapes.Capsule
@@ -128,9 +131,11 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
 @Composable fun Modifier.contextActions(reactions: ReactionPick? = null, enabled: Boolean = true, onClick: (() -> Unit)? = null,
     preview: (@Composable () -> Unit)? = null, reorder: ContextDrag? = null, items: () -> List<MenuItem>): Modifier {
     var anchor by remember { mutableStateOf(Rect.Zero) }
+    // How much of the row its page has scrolled out of sight above.
+    var above by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
-    if (preview != null) ContextOverlay(open, { open = false }, anchor, reactions, items, preview)
+    if (preview != null) ContextOverlay(open, { open = false }, anchor, above, reactions, items, preview)
     else MenuOverlay(open, { open = false }, anchor, items, cover = false, reactions = reactions)
     val tap by rememberUpdatedState(onClick)
     val hold = {
@@ -185,7 +190,10 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
         if (event.type == KeyEventType.KeyUp) { if (event.key == Key.Menu || key.eventTime - key.downTime >= longPress) hold() else tap?.invoke() }
         true
     }.focusable()
-    return onGloballyPositioned { anchor = it.boundsInRoot() }.then(gestures).then(keys)
+    return onGloballyPositioned {
+        anchor = it.boundsInRoot()
+        above = (anchor.top - it.positionInRoot().y).roundToInt()
+    }.then(gestures).then(keys)
 }
 
 /** The menu panel and its placement around `anchor`. `cover`: grow over the anchor (pull-down menus). */
@@ -225,7 +233,8 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
     var origin by remember { mutableStateOf(TransformOrigin.Center) }
     Box(Modifier.layout { measurable, constraints ->
         val maxHeight = (constraints.maxHeight - topMargin.roundToInt() - bottomMargin.roundToInt()).coerceAtLeast(0)
-        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = maxHeight))
+        val maxWidth = (constraints.maxWidth - 2 * margin.roundToInt()).coerceAtLeast(0)
+        val placeable = measurable.measure(Constraints(maxWidth = maxWidth, maxHeight = maxHeight))
         val third = width / 3
         val x = when {
             leading || anchor.center.x < third -> anchor.left
@@ -247,10 +256,13 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
     }) { content() }
 }
 
+/** How wide a menu is, in ems of its text: 250 dp at the default size, and room for as many words in a larger one. */
+private const val MENU_WIDTH = 250f / 17
+
 /** The glass panel of rows. A submenu replaces the rows, with its parent as a back row. */
 @Composable private fun MenuPanel(items: List<MenuItem>, close: () -> Unit, reactions: ReactionPick?) {
     var submenu by remember { mutableStateOf<MenuItem?>(null) }
-    Column(Modifier.width(250.dp).glass(SystemShapes.menu, GlassStyle.Menu).clip(SystemShapes.menu).padding(vertical = Space.s10)) {
+    Column(Modifier.width(Type.body.ems(1) * MENU_WIDTH).glass(SystemShapes.menu, GlassStyle.Menu).clip(SystemShapes.menu).padding(vertical = Space.s10)) {
         if (reactions != null) ReactionRow(reactions, close)
         AnimatedContent(submenu, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) }, label = "Submenu") { open ->
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
@@ -306,21 +318,22 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
 }
 
 @Composable private fun ReactionRow(reactions: ReactionPick, close: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = Space.s14).padding(bottom = Space.s6), horizontalArrangement = Arrangement.SpaceBetween) {
+    // One line of them in a menu of one width: they grow with the text only as far as that has room.
+    FixedTextSize(1.3f) { Row(Modifier.fillMaxWidth().padding(horizontal = Space.s14).padding(bottom = Space.s6)) {
         for (emoji in reactions.emoji) {
             val chosen = emoji in reactions.chosen
-            Box(Modifier.size(38.dp).clip(Capsule())
+            Box(Modifier.weight(1f).height(38.dp).clip(Capsule())
                 .background(if (chosen) Palette.fieldStrong else Color.Transparent)
                 .clickable(role = Role.Button) { close(); reactions.toggle(emoji) }
                 .semantics { contentDescription = emoji; selected = chosen }, contentAlignment = Alignment.Center) {
                 Text(emoji, style = Type.title3)
             }
         }
-    }
+    } }
 }
 
 /** The long-press menu: the app blurred and dimmed, a lifted copy of the row, the menu under it. */
-@Composable private fun ContextOverlay(open: Boolean, close: () -> Unit, anchor: Rect, reactions: ReactionPick?,
+@Composable private fun ContextOverlay(open: Boolean, close: () -> Unit, anchor: Rect, above: Int, reactions: ReactionPick?,
     items: () -> List<MenuItem>, preview: @Composable () -> Unit) {
     val shown = remember { Animatable(0f) }
     var mounted by remember { mutableStateOf(false) }
@@ -342,7 +355,9 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
             Box(Modifier.offset { IntOffset(anchor.left.roundToInt(), anchor.top.roundToInt()) }
                 .size(with(density) { anchor.width.toDp() }, with(density) { anchor.height.toDp() })
                 .graphicsLayer { val s = 1f + 0.02f * shown.value; scaleX = s; scaleY = s }
-                .clip(RoundedRectangle(Radius.l)).background(Palette.background)) { preview() }
+                .clip(RoundedRectangle(Radius.l)).background(Palette.background)) {
+                Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).offset { IntOffset(0, -above) }) { preview() }
+            }
             MenuPlacement(anchor, width, height, cover = false, shown = shown.value, leading = true) { MenuPanel(items(), close, reactions) }
         }
     }

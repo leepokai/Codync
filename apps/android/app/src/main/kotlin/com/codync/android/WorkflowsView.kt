@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -118,7 +116,7 @@ private sealed class WorkflowPage {
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
         ScrollEdge(Edge.Top, top + 64.dp)
         // The Bots tab's header: the title over the computer shown, then the computer to show and Search; no New yet.
-        ListHeader(app, account, "Workflows", state.hostName, searching, query, { query = it }, { searching = false; query = "" },
+        ListHeader(app, account, "Workflows", TitleLine.Name(state.hostName), searching, query, { query = it }, { searching = false; query = "" },
             Modifier.statusBarsPadding()) {
             if (computers.size > 1) DropdownMenu({
                 computers.map { other ->
@@ -206,7 +204,7 @@ private sealed class WorkflowPage {
     Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding().navigationBarsPadding()) {
         ScreenHeader({ BackButton(back) }, {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-                Text(title.ifBlank { tr("Workflow") }, Modifier.widthIn(max = 160.dp), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title.ifBlank { tr("Workflow") }, Modifier.weight(1f, fill = false), style = Type.body.semibold, color = Palette.text, maxLines = 1)
                 val short = id.take(8)
                 if (short.isNotBlank()) Text(short, style = Type.caption.monospaced, color = Palette.tertiary, maxLines = 1)
             }

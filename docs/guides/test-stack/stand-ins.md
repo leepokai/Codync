@@ -17,7 +17,7 @@ The one stand-in kept there is `host/tests/fixtures/bin/devin`, for the Devin CL
 | When you | Read |
 |---|---|
 | Need which specs and flows run on one, or bring their own | [What runs on them](#what-runs-on-the-stand-in-agents) |
-| See a run fail for a refused real agent | [No real agent downloads](#no-real-agent-downloads) |
+| See a run fail for a refused real agent | [No real agent downloads](#no-real-agent-downloads), [no message to one installed](#no-message-to-an-installed-agent) |
 
 ## What runs on the stand-in agents
 
@@ -29,7 +29,7 @@ The one stand-in kept there is `host/tests/fixtures/bin/devin`, for the Devin CL
 
 A spec that needs a stand-in asks for it with `standInAgent` (`e2e/sandbox.ts`), which skips the spec on Windows (`NO_STAND_INS`), and elsewhere checks the agent's `path` in `hello` is the script and fails with the command to start the sandbox when it isn't.
 
-**Stand-ins a spec brings.** Two specs write a stand-in of their own into `host/tests/fixtures/bin` and remove it when they end: `e2e/folder-trust.spec.ts` a `cursor-agent` (`host/tests/fixtures/trust_agent.py`; `apps/maestro/folder-trust-setup.mjs` does the same for the phones' flow), and `e2e/side-question-turbo.spec.ts` an `agy` (`host/tests/fixtures/turbo_agent.py`), on which an Antigravity bot's `/side` question asks nothing in Turbo and asks on a card in Default. The second waits until the host finds its `agy` before it makes a bot, so a real Antigravity never runs, and skips where the OS sandbox can't hold the agent.
+**Stand-ins a spec brings.** Two specs write a stand-in of their own into `host/tests/fixtures/bin` and remove it when they end: `e2e/folder-trust.spec.ts` a `cursor-agent` (`host/tests/fixtures/trust_agent.py`; `apps/maestro/folder-trust-setup.mjs` does the same for the phones' flow), and `e2e/side-question-turbo.spec.ts` an `agy` (`host/tests/fixtures/turbo_agent.py`), on which an Antigravity bot's `/side` question asks nothing in Turbo and asks on a card in Default. The second waits until the host finds its `agy` before it makes a bot, and skips where the OS sandbox can't hold the agent.
 
 **Phones.** A phone paired with a `--cdp` sandbox (as `after-code-change` pairs them) sees the stand-in Devin as installed too. The Maestro flow `apps/maestro/login-profiles.yaml` (tag `agents`) gives each phone an agent whose accounts sign in in a terminal: the iPhone the first in the host's list, which is a real agent on the computer (Claude Code when it is installed), and Android the last, which in such a sandbox is the stand-in Devin. The flow adds its login profiles through the host API and never opens a sign-in, so neither half signs an account in; the iPhone's half still runs on the real agent's CLI.
 
@@ -45,4 +45,8 @@ A spec that needs an agent Codync knows by name (Kimi Code's sign-in card, a Fac
 
 CI's sandboxes refuse too; the [upstream agents](upstream-agents.md) check starts its own hosts, without the variable, and installs what it runs.
 
-Agents already installed on the computer (found on its `PATH`) are not refused: a bot on a catalog agent with no command of its own runs on the computer's Claude Code or Gemini CLI, so give it a command unless the spec means to. Its chat still has the installed CLI read the model list ([what a real agent on a test host reaches](real-agents.md#what-a-real-agent-on-a-test-host-reaches)).
+## No message to an installed agent
+
+A `--cdp` sandbox's host starts no agent CLI installed on the computer to work on anything: a bot's or thread's turn, a side question, a background job (naming, dreaming). Only a bot's own command and the stand-ins in `CODYNC_PATH_FIRST`'s folders start (`real_agents::check_cli`, asked by `resolve_candidate` in `host/src/agent/bot/launch.rs`, which every one of those goes through). It reads the command about to run, not where the host looked the CLI up, so a stale lookup can't send a test's words to the account a person is signed in to. A refusal is an error in the bot's chat, a line `<agent> installed CLI` in `refused-real-agents.log`, and a failed run. `host/tests/stand_in_agents_e2e.rs` checks it. A CI runner has no agents installed, so there such a spec sees an agent that isn't set up instead: this fails only where there is one.
+
+So a spec whose bot gets a message gives it a scripted agent's command or a stand-in. The checks that give an agent nothing to do still start the installed CLI: a chat has the installed CLI read the model list ([what a real agent on a test host reaches](real-agents.md#what-a-real-agent-on-a-test-host-reaches)).

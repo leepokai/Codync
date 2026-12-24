@@ -41,9 +41,10 @@ struct RunChipLabel: View {
     }
 }
 
-/// The top of a message box's model panel while it runs on a fallback, or on a thread's own pick, on one line: the login
-/// it stands in for (its agent's logo and login profile's initials, dimmed while it can't answer), why in short ("Usage
-/// limit · Resets 3:00 PM", its time giving way first), and the ways back. VoiceOver reads the whole sentence (`line`).
+/// The top of a message box's model panel while it runs on a fallback, or on a thread's own pick: the login it stands in
+/// for (its agent's logo and login profile's initials, dimmed while it can't answer), why in short ("Usage limit · Resets
+/// 3:00 PM"), and the ways back, under these words where they leave them too little room. VoiceOver reads the whole
+/// sentence (`line`).
 struct RunStatusRow: View {
     let text: String
     /// The quieter end of `text`: when the head resets, or that the next message goes back to it.
@@ -60,22 +61,18 @@ struct RunStatusRow: View {
     var useBot: (() -> Void)?
 
     var body: some View {
-        // One line where the buttons fit beside a few words of the text; else the buttons go under it (one under another
-        // where even that line is too narrow), never cut off.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: Space.s8) {
-                summary
-                actions
+        HStack(spacing: Space.s8) {
+            if let head { head.accessibilityHidden(true) }
+            WordsRow(spacing: Space.s8) {
+                Text("\(Text(verbatim: text))\(Text(verbatim: detail.map { " · \($0)" } ?? "").foregroundStyle(Palette.tertiary))")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.secondary)
+                    .accessibilityLabel(line ?? text)
+            } beside: {
+                WrapLayout(spacing: Space.s8, lineSpacing: Space.s6, fill: .greedy) { actions }
             }
-            VStack(alignment: .leading, spacing: Space.s6) {
-                summary
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Space.s8) { actions }
-                    VStack(alignment: .leading, spacing: Space.s6) { actions }
-                }
-            }
-            .padding(.vertical, Space.s8)
         }
+        .padding(.vertical, Space.s8)
         .padding(.leading, Space.s12)
         .padding(.trailing, Space.s8)
         .frame(minHeight: 44)
@@ -88,19 +85,6 @@ struct RunStatusRow: View {
         .accessibilityIdentifier("run-status")
     }
 
-    /// The head and the text, which gives way down to a few words (`idealWidth`) before the buttons move under it.
-    private var summary: some View {
-        HStack(spacing: Space.s8) {
-            if let head { head.accessibilityHidden(true) }
-            Text("\(Text(verbatim: text))\(Text(verbatim: detail.map { " · \($0)" } ?? "").foregroundStyle(Palette.tertiary))")
-                .font(.footnote)
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
-                .frame(minWidth: 0, idealWidth: 96, maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(line ?? text)
-        }
-    }
-
     @ViewBuilder private var actions: some View {
         if let back { action("Switch back", back) }
         if let follow { action("Follow the bot", follow) }
@@ -108,7 +92,7 @@ struct RunStatusRow: View {
     }
 
     private func action(_ title: String, _ run: @escaping () -> Void) -> some View {
-        Button(L10n.tr(title), action: run).buttonStyle(.compactSecondary).fixedSize()
+        Button(L10n.tr(title), action: run).buttonStyle(.compactSecondary)
     }
 }
 

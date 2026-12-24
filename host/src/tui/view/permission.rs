@@ -275,13 +275,20 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
     let inner = bw.saturating_sub(4);
     let title = shown_tool_title(&e.data, "Use a tool");
     let template = tr("{name} wants to: {title}");
-    let room = inner.saturating_sub(w(&fill(&template, &[("name", &b.name), ("title", "")])) + 4);
-    let head = format!(" ◆ {} ", fill(&template, &[("name", &b.name), ("title", &truncate(&title, room))]));
+    let name = truncate(&b.name, inner / 2);
+    let room = inner.saturating_sub(w(&fill(&template, &[("name", &name), ("title", "")])) + 4);
+    let head = format!(" ◆ {} ", fill(&template, &[("name", &name), ("title", &truncate(&title, room))]));
     card_head(out, &head, bw);
     if let Some(from) = background_line(e) {
         card_row(out, vec![Span::styled(truncate(&from, inner), t.dim)], inner);
     }
     let asked = out.lines.len();
+    // What the head has no room for: an answer is never about half a sentence. A command follows whole anyway.
+    if w(&title) > room && e.data["command"] != title.as_str() {
+        for line in md::wrap(&[Span::styled(title, t.bold)], inner, &[], &[]) {
+            card_row(out, line.spans, inner);
+        }
+    }
     whole_request(out, app, e, b, inner);
     let shown = out.lines.len() - asked;
     if shown > MOST_AT_A_GLANCE {

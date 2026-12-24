@@ -8,31 +8,29 @@ use super::super::app::App;
 use super::super::l10n::tr;
 use super::super::manage::SkillSheet;
 use super::super::md;
-use super::buffer::{centered, frame_box, hline, put_keys, put_line, u};
+use super::buffer::{centered, frame_box, put_line, u};
+use super::foot::ruled_foot;
 use super::style::theme;
 
 pub(super) fn skill(buf: &mut Buffer, area: Rect, app: &App, s: &SkillSheet) {
     let t = theme();
     let r = centered(area, 84, area.height.saturating_sub(4));
     let inner = frame_box(buf, r, t.text, t.panel, Some((&s.name, t.text)));
-    if inner.height < 5 {
-        return;
-    }
     let keys = if app.skill_installed(s) {
         "Installed · ↑↓ scroll · esc close"
     } else {
         "↵ install · ↑↓ scroll · esc close"
     };
-    hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    put_keys(buf, inner.x + 1, inner.bottom() - 1, inner.width - 1, keys, t.dim.patch(t.panel));
-
-    let body = Rect::new(inner.x, inner.y, inner.width, inner.height - 2);
+    let body = ruled_foot(buf, inner, None, keys);
     let width = usize::from(body.width);
     let mut lines =
         md::wrap(&[Span::styled(s.description.clone(), t.secondary)], width, &[Span::raw(" ")], &[Span::raw(" ")]);
     lines.push(Line::default());
     match (&s.markdown, &s.error) {
-        (_, Some(e)) => lines.push(Line::from(Span::styled(format!(" {}", tr(e)), t.red))),
+        (_, Some(e)) => {
+            let failed = Span::styled(tr(e).into_owned(), t.red);
+            lines.extend(md::wrap(&[failed], width, &[Span::raw(" ")], &[Span::raw(" ")]));
+        }
         (None, None) => lines.push(Line::from(Span::styled(format!(" {}", tr("Loading…")), t.dim))),
         (Some(m), None) if m.is_empty() => {
             lines.push(Line::from(Span::styled(format!(" {}", tr("No instructions.")), t.dim)));

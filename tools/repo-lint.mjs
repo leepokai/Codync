@@ -12,6 +12,7 @@ import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { interfaceText } from './interface-text.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
+import { phoneTextFit } from './phone-text-fit.mjs'
 import { GUIDE as MANUAL_GUIDE, manualBehind, manualMap } from './user-docs.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
@@ -165,6 +166,11 @@ export const CHECKS = [
     name: 'design-values',
     run: (src) => phoneDesignValues(src),
     message: "In the phones' views a padding, margin or gap is a step of `Space`, a corner one of `Radius`, a text's size a text style and a color a token of `Palette`; `node tools/phone-design-values.mjs --fix` writes a number that a token holds as that token. Something only drawn, or a size the system sets, says so with `// design-value-ok: <reason>` on its line or the line above (docs/design/visual-language.md#what-is-checked).",
+  },
+  {
+    name: 'text-fit',
+    run: (src) => phoneTextFit(src),
+    message: 'A text on the phones never lies over its neighbours or out of its box: one line that ends in "…" for what someone named, wrapping for what the app says. What is wider than its place on purpose, as code that scrolls sideways, says so with `// text-fit-ok: <reason>` on its line or the line above (docs/design/visual-language/text-that-fits.md).',
   },
   {
     name: 'interface-text',

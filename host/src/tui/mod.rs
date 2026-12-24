@@ -13,6 +13,8 @@ mod md;
 pub(crate) mod net;
 mod routine_runs;
 mod sheets;
+#[cfg(test)]
+mod story;
 mod view;
 
 use anyhow::{Context, Result};

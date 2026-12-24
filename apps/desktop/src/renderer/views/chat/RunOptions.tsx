@@ -19,14 +19,15 @@ import { ModelPicker, type PickerStatus } from '../bots/ModelPicker'
 import { initials, readySeats } from '../bots/seats'
 import { useLoginName } from '../bots/use-login-name'
 
-/** One thing a conversation runs on, as a quiet chip that opens its choices. */
-export function Option({ title, items, leading, label, disabled = false, strong = false, search }: { title: string; items: () => MenuItem[]; leading: ReactNode; label: string; disabled?: boolean; strong?: boolean; search?: string }) {
+/** One thing a conversation runs on, as a quiet chip that opens its choices. The app's own word for one (`own`) keeps its
+ * room beside names. */
+export function Option({ title, items, leading, label, own = false, disabled = false, strong = false, search }: { title: string; items: () => MenuItem[]; leading: ReactNode; label: string; own?: boolean; disabled?: boolean; strong?: boolean; search?: string }) {
   const tr = useTr()
   return (
     <DropdownMenu items={items} title={tr(title)} className="thread-option" disabled={disabled} search={search}>
       {leading}
-      <Text size="caption" tone={strong ? 'text' : 'secondary'} truncate>{label}</Text>
-      {disabled ? null : <Icon name="chevron.down" size={8} color="var(--tertiary)" />}
+      <Text size="caption" tone={strong ? 'text' : 'secondary'} truncate={own ? 'whole' : 'first'}>{label}</Text>
+      {disabled ? null : <Icon name="chevron.down" size={8} color="var(--tertiary)" className="thread-option-more" />}
     </DropdownMenu>
   )
 }
@@ -88,7 +89,7 @@ export function ThreadRunOptions({ botId, task, agent }: { botId: string; task: 
   return (
     <span className="thread-option static" title={tr('Agent')}>
       <AgentIcon registry={store.agentRegistry(agent)} size={14} />
-      <Text size="caption" truncate>{store.backendName(agent)}</Text>
+      <Text size="caption" truncate="first">{store.backendName(agent)}</Text>
     </span>
   )
 }

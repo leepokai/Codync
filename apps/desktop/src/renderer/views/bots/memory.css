@@ -7,11 +7,11 @@
 .memory-content strong { display: flex; align-items: center; gap: var(--space-6); font-weight: 500; overflow-wrap: anywhere; }
 .memory-content span { white-space: pre-wrap; overflow-wrap: anywhere; }
 .memory-content small, .memory-muted { color: var(--secondary); }
-/* A long memory stops at a few lines, more the taller the details panel is (width just rewraps it); its tooltip shows the rest. */
-.memory-clamp { -webkit-line-clamp: 3; }
-@container details (max-height: 599px) { .memory-clamp { -webkit-line-clamp: 2; } }
-@container details (min-height: 800px) { .memory-clamp { -webkit-line-clamp: 5; } }
-@container details (min-height: 1100px) { .memory-clamp { -webkit-line-clamp: 8; } }
+/* A long memory stops at a few lines, more the taller the details panel is (width just rewraps it); hovering it tells the rest. */
+.memory-clamp { --lines: 3; }
+@container details (max-height: 599px) { .memory-clamp { --lines: 2; } }
+@container details (min-height: 800px) { .memory-clamp { --lines: 5; } }
+@container details (min-height: 1100px) { .memory-clamp { --lines: 8; } }
 .memory-history { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: text; margin: 0; }
 .memory-error { color: var(--danger); white-space: pre-wrap; }
 .memory-notes-header h3 { margin: 0; }

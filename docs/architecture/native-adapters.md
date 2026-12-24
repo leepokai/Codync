@@ -19,6 +19,7 @@ source, no code is copied), puts every field the CLIs send within reach, and a d
 
 - [Layers](#layers)
 - [What each ACP method does](#what-each-acp-method-does)
+- [Commands Codex leaves running](#commands-codex-leaves-running)
 - [Stopping](#stopping)
 - [Analytics](#analytics)
 - [Testing](#testing)
@@ -33,7 +34,7 @@ All in the `codync-agent` crate, `host/crates/agent/src/native/`:
 | Events → ACP | `native/to_acp.rs` | An `Event` as the `session/update` the host already reads (`tool_call` with `_meta.claudeCode`, `usage_update`, `compaction_update`, `async_task_*`, …) |
 | ACP server | `native/serve.rs` | JSON-RPC on stdio for the agent side: each request on a task of its own (a prompt runs while `session/cancel` arrives), requests to the client (permissions, forms) |
 | Claude Code | `native/claude/` | `agent.rs` (ACP methods by session), `session.rs` (one session = one `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio` process), `launch.rs` (its command line from the session's params and Codync's `_meta`; `claudeCode.options.env`, a one-off job's settings env with a gateway's token, goes to its environment instead, #772), `config.rs` (modes, model, effort, Fast mode), `process.rs` (the child and its control requests), `prompt.rs` (ACP content → user message; the transcript a load replays) |
-| Codex | `native/codex/` | `agent.rs`, `session.rs` (one session = one `codex app-server` process, protocol v2: `thread/start`/`resume`/`fork`, `turn/start`/`steer`/`interrupt`, `thread/compact/start`, `thread/archive`), `config.rs` (the approval presets, models, reasoning effort), `input.rs` (ACP content → `UserInput`, MCP servers → config), `approval.rs` (Codex's approval of an MCP call, on the call it is about), `citations.rs` (the models' web citation markers → links), `skills.rs` (`skills/list` → `/` commands, and the skill a prompt opens with) |
+| Codex | `native/codex/` | `agent.rs`, `session.rs` (one session = one `codex app-server` process, protocol v2: `thread/start`/`resume`/`fork`, `turn/start`/`steer`/`interrupt`, `thread/compact/start`, `thread/archive`), `config.rs` (the approval presets, models, reasoning effort), `input.rs` (ACP content → `UserInput`, MCP servers → config), `approval.rs` (Codex's approval of an MCP call, on the call it is about), `commands.rs` ([the commands it leaves running](#commands-codex-leaves-running)), `citations.rs` (the models' web citation markers → links), `skills.rs` (`skills/list` → `/` commands, and the skill a prompt opens with) |
 
 The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_agent::native::run`; the harness catalog
 (`backends/catalog.rs`) starts both as `{codync} agent-native <harness> {bin}` and never falls back to a registry build
@@ -43,7 +44,7 @@ The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_ag
 
 | ACP | Claude Code | Codex |
 |---|---|---|
-| `initialize` | `agentInfo.name` `codync-claude`, `_meta.claudeCode` (so the host's `Adapter::Claude`), `_meta.steering`, fork, `_meta.jetbrains.air` `asyncTasks` only when the client's `initialize` asked for it; `_auth/status_update` from `claude auth status --json` | `codync-codex` (`Adapter::Codex`), `_meta.steering`, fork and delete; `_auth/status_update` from `codex login status` |
+| `initialize` | `agentInfo.name` `codync-claude`, `_meta.claudeCode` (so the host's `Adapter::Claude`), `_meta.steering`, fork, `_meta.jetbrains.air` `asyncTasks` only when the client's `initialize` asked for it; `_auth/status_update` from `claude auth status --json` | `codync-codex` (`Adapter::Codex`), `_meta.steering`, fork and delete, on Windows `asyncTasks` as Claude Code's does; `_auth/status_update` from `codex login status` |
 | `session/new` | a process with `--session-id <uuid>` | `thread/start` (`CODEX_CONFIG` and the MCP servers as `config`, the servers inside its `mcp_servers` table when it has one; no approval preset: the thread opens in the one Codex's own config gives it, read back from the answer's `approvalPolicy`, `approvalsReviewer` and `sandbox`, `custom` when none matches) |
 | `session/load` | the process again with `--resume`, then the transcript (`~/.claude/projects/…/<id>.jsonl`) replayed as updates | `thread/resume` with its turns, replayed as updates |
 | `session/resume`, `session/close` | the process again with `--resume`, no replay; close ends the process | the same over `thread/resume`; close ends the process |
@@ -83,6 +84,29 @@ to `custom` sends the approval policy, reviewer and sandbox the thread opened wi
 a ceiling's return to it. Clients aren't offered `custom` (`Modes::catalog`): not every session has it, and Ask me
 already means it. A question's options are titled "label: description" on its card and answered with the label. Why Fast mode is off travels after " — " in the option's description, where `config.rs` reads it.
 
+## Commands Codex leaves running
+
+Codex's shell may answer while its command still runs and keep it for later turns (unified exec, on by default on
+Windows in 0.150.0, not yet in 0.145.0). A client isn't told that one runs on: its `item/completed` just comes later.
+
+- **macOS and Linux:** the host finds it by the session it runs in (`agent/bot/background_work.rs`).
+- **Windows** has no sessions, and what Codex starts sits under the adapter, Codync's own program, as Codync's MCP
+  servers do. Before 2.65.0 it was taken for one of those, and ended with the idle agent.
+
+So on Windows the adapter reports it, as Claude Code's does (`async_task_*`), to a client whose `initialize` asked for
+background tasks or own turns:
+
+1. It opts in to Codex's experimental methods (`capabilities.experimentalApi`), without which Codex refuses the next.
+2. As a turn ends it asks for `thread/backgroundTerminals/list` in each thread with an unfinished command, a subagent's
+   too, and reports each command it hasn't yet as a `shell` task (`Session::report_left_running`, `commands.rs`). A
+   thread Codex doesn't answer about within 5 s hides none of the others' and is asked about again at the next turn's end.
+3. That command's `item/completed`, in a turn or between two, is the task's end. One that went from the list without it
+   counts as completed; when Codex exits, all of them are lost.
+4. Once a stopped turn ends, what it started ends too (`thread/backgroundTerminals/terminate`).
+
+A Codex before 0.140.0 has no such list, and nothing is reported. Unlike Claude Code, Codex begins no turn of its own
+when a command ends: the host asks a thread that waited on it for its report ([work](../features/work.md#background-work-its-agent-reports)).
+
 ## Stopping
 
 The host stops an adapter by closing its stdin, and kills what is left of it 10 s later (`acp::EXIT_GRACE`). On Unix
@@ -104,9 +128,12 @@ which takes the host's 10 s.
   permission and decision mapping).
 - The Codex adapter on a scripted `app-server` (`host/tests/fixtures/fake_codex.py`): `host/tests/native_codex_e2e.rs`
   (its skills, and an MCP approval on the call it is about), and behind a bot in the desktop app
-  `apps/desktop/e2e/codex-skills.spec.ts` and `codex-mcp-approval.spec.ts`. None of them runs on Windows, which doesn't
+  `apps/desktop/e2e/codex-skills.spec.ts` and `codex-mcp-approval.spec.ts`. None of these runs on Windows, which doesn't
   read the script's `#!` line, and the two specs skip themselves where a real Codex is installed: the host would file
   the scripted session in that Codex.
+- What Codex leaves running, on an `app-server` with a shell (`host/crates/agent/tests/fixtures/codex_shell.py`, on
+  Windows too: `shell::python_bin`): the adapter alone in `native/codex/agent.rs`, behind a bot in
+  `host/tests/dev_server_e2e/detected.rs`.
 - Real CLIs without a login: point Claude Code at a scripted Anthropic Messages server (`ANTHROPIC_BASE_URL`,
   `ANTHROPIC_API_KEY`) and Codex at a provider of its own in `config.toml` (`wire_api = "responses"`), then drive
   `codync-host agent-native <harness> <cli>` as an ACP client, or a whole `codync-host serve` with a bot on that

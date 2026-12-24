@@ -500,14 +500,15 @@ its task: its last message is a progress line ("started the review, waiting for 
 ending the thread would stop its agent and what runs inside it (#634). The task prompt already says not to; the host
 also checks, as a fact, never from the message's wording (`Actor::left_running`, `agent/bot/background_work.rs`):
 
-- what the agent itself [reports running in the background](#background-work-its-agent-reports) (Claude's adapter):
-  then nothing else is checked, since the agent says when that work ends;
+- what the agent itself [reports running in the background](#background-work-its-agent-reports) (Claude's adapter,
+  [Codex's on Windows](../architecture/native-adapters.md#commands-codex-leaves-running)): then nothing else is checked,
+  since the agent says when that work ends;
 - otherwise, a process the agent runs detached, in a session of its own (`background_work`), that wasn't there when the task's
   round began (`Actor::detached_before`, noted as its first turn starts and kept while the task goes on with what a
   turn left running), where nothing listens: a server left listening is meant to stay and shows among the bot's
   [dev servers](dev-servers.md). A session that only runs Codync's MCP servers, behind a helper process the agent
   started them with (Freehand), is the agent's own and doesn't count (`wraps_codyncs_server`). Unsure counts as
-  nothing, so no task waits on a guess; Windows can't tell (no sessions there), so it never waits on a process.
+  nothing, so no task waits on a guess; Windows can't tell (no sessions there).
 
 Either way the task stays working (`Outcome::Waiting`, `work::finished`) in the [`background` phase](#phases-and-whose-move-it-is):
 its last message is kept as progress (`Task::progress`), no report goes out, and the agent and its session stay as
@@ -542,7 +543,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   commands beyond those hold the task (`background_tasks::awaited`): a build or a test run beside a dev server does,
   and a dev server alone lets the task end with the turn's last message; once only servers are left, the work counts as
   ended (`Actor::awaits_background`). What listens is read again at each such decision (a turn's end, a command's
-  end), never kept: a server starts listening after the turn or stops before the command beside it.
+  end, the idle stop), never kept: a server starts listening after the turn or stops before the command beside it.
   A thread whose task ended doesn't stay for what still runs. A long wait has the thread
   [compacted beside its work](context-and-memory/compact-beside-work.md).
 - **Waiting for something outside**: [how a thread keeps its task open](work/waiting-outside.md).
@@ -564,16 +565,16 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   its words, not a "still running, will report" line, are the report; an own turn that ends with such news unheard
   goes on the same way. If Claude Code doesn't begin it within 30 s (`own_turn_start`) it ends with nothing more
   said. Before this, the host took that line as the report and stopped the agent as its own turn began.
-- **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::release_idle`), and once the last of
-  it ends the idle stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be hours
-  past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_own_turn`), the
-  host asks for the report (`settling`, `background_ended`); while the thread still seems to wait on its work then,
-  the minute starts again. Limit: when the agent's processes or listening ports can't be read
-  (`detected::serving_commands` counts that as no server), a command that left a server listening counts as one
-  still at work, so the task stays working until a later read succeeds or that command ends. A thread that still reaches its idle stop with its task
-  working and in no phase is a bug (`thread_phase_invalid` `found_by: idle`): it is asked for its report
-  (`settling`, `invalid`) rather than stopped; one that waits on something else (a usage limit's reset, the network,
-  a sign-in) stops as before.
+- **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::release_idle`), and once the
+  last of it ends the idle stop counts from that end (`idle_from_now`), not from the thread's last turn. If the agent
+  doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_own_turn`), the host asks for the
+  report (`settling`, `background_ended`); while the thread still seems to wait on its work then, the minute starts
+  again. Limit: when the agent's processes or listening ports can't be read (`detected::serving_commands` counts that
+  as no server), a command that left a server listening counts as one still at work until a later read succeeds or it
+  ends. A thread that still reaches its idle stop with its task working is asked for its report (`settling`) when it
+  waits on nothing: beside a server that listened only after its turn (`serving`; one its tests started it can wait
+  for in that turn), or in no phase (`invalid`), a bug (`thread_phase_invalid` `found_by: idle`); one that waits on
+  something else (a limit's reset, the network, a sign-in) stops as before.
 - **A host restart** leaves the agent running in its shim while its task still works, the list with it, and the next
   host takes it over
   ([agents that outlive a host restart](../architecture/agent-shim.md)).
@@ -616,8 +617,9 @@ answer**, **Waiting for another bot**, **Waiting to resend**, **Writing its repo
   a turn that ends normally with nothing to report (`no_text`), background work that ended with no turn of the
   agent's own after it (`background_ended`) or was stopped (`background_stopped`), detached work that ended
   (`detached_ended`), a [rewind](rewind.md) of the bot's chat that took back the question the thread asked
-  (`question_taken_back`: it is told no answer comes and to go on without one), or the idle stop finding it in no phase
-  (`invalid`); not while the thread waits on a usage limit's reset or a sign-in (`held`). A routine run's turn with
+  (`question_taken_back`: it is told no answer comes and to go on without one), or [its idle
+  stop](#background-work-its-agent-reports) (`serving`, `invalid`); not while the thread waits on a usage limit's
+  reset or a sign-in (`held`). A routine run's turn with
   nothing to say is its `(pass)`, but one asked for its report and silent fails like any other. The turn that answers
   ends the task as usual; one that leaves work running instead returns it to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
   what it said along the way). A request not answered within 15 minutes while nothing of the thread runs or waits
@@ -1676,7 +1678,7 @@ report turn may hang.
 - A turn that ended with a message of the user's still waiting reports nothing of its own: its last message stays
   in the transcript, and the report is the last turn's.
 - No subagent rows. A workflow shows its name and its latest activity, not its phases and agents.
-- Background work an agent reports needs Claude's adapter (`async_task_*`); other agents' background work is only
+- Background work an agent reports needs Claude's adapter (`async_task_*`), or Codex's on Windows; other agents' is only
   what [background work left running](#background-work-left-running) sees. OpenCode's background subagents run inside
   its engine (`opencode serve`), which that check counts as the agent's own (#515), so a task never waits on them:
   only the prompts (`task_prompt`, `request_prompt`) ask the thread to wait for them, and a result it tries to send
@@ -1694,7 +1696,7 @@ report turn may hang.
   detached into a session of its own (a server from its shell) isn't reached and keeps running; one left listening
   shows among the bot's [dev servers](dev-servers.md). Only some of that holds its task when the turn ends
   ([background work left running](#background-work-left-running)): a background shell a harness keeps in its own
-  session, another adapter's in-process background work, and on Windows any process aren't seen, so a held turn,
+  session, another adapter's in-process background work, and on Windows any other process aren't seen, so a held turn,
   or one a waiting message took first, that ends again while it runs is done, not failed. A detached
   process meant to stay that doesn't listen (a watcher, a daemon) holds its task once, then fails it.
 - A thread ends as soon as its task does when nothing waits to follow it, so `after` is for work that is still

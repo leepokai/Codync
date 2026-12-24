@@ -177,6 +177,11 @@ pub fn signal(name: &str, pid: &str) {
 
 /// Whether process `pid` still runs.
 pub fn alive(pid: &str) -> bool {
+    if cfg!(windows) {
+        // Exits with success either way; a match is a row of its quoted fields.
+        let listed = Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]).output();
+        return String::from_utf8_lossy(&listed.expect("run tasklist").stdout).contains(&format!("\"{pid}\""));
+    }
     Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().expect("run kill").success()
 }
 
@@ -218,6 +223,12 @@ pub fn python_agent(script: &Path) -> String {
 pub fn fixture_command(fixture: &str, args: &str) -> String {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures").join(fixture);
     format!("{} {args}", python_agent(&script))
+}
+
+/// A shell command that runs until `file` is there, two minutes at most.
+pub fn until_there(file: &Path) -> String {
+    let wait = "import os, sys, time; [time.sleep(.05) for _ in range(2400) if not os.path.exists(sys.argv[1])]";
+    format!("{} -c \"{wait}\" \"{}\"", python(), file.display())
 }
 
 /// The command of a program that listens on `port` of this computer until it's stopped.

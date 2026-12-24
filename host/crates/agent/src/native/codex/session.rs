@@ -4,6 +4,7 @@
 
 use super::Reader;
 use super::approval::{self, McpCalls};
+use super::commands::Commands;
 use super::config::{self, Config};
 use super::input;
 use super::question;
@@ -12,6 +13,7 @@ use crate::acp::{AUTH_REQUIRED, Acp, Incoming, Request};
 use crate::events::{Event, ToolCall, ToolContent, TurnEnd, TurnOutcome};
 use crate::native::serve::{Client, INTERNAL_ERROR, INVALID_PARAMS, RpcError};
 use crate::native::to_acp;
+use anyhow::Context;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -25,6 +27,9 @@ const CANCEL_CROSSING: Duration = Duration::from_secs(1);
 
 /// How often a running command's output goes to the client again (ACP resends the whole of it each time).
 const OUTPUT_EVERY: Duration = Duration::from_millis(250);
+
+/// How long Codex gets to say what it still runs, or to end one of those: the turn's answer waits for it.
+const COMMANDS_WAIT: Duration = Duration::from_secs(5);
 
 /// How the session's thread opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +80,8 @@ pub struct Session {
     output: Mutex<HashMap<String, (String, Option<Instant>)>>,
     /// The running MCP calls, which Codex's approvals of them go on.
     mcp_calls: Mutex<McpCalls>,
+    /// The running commands, for a client that is told which of them its turns leave running.
+    commands: Option<Mutex<Commands>>,
     ended: AtomicBool,
 }
 
@@ -98,20 +105,26 @@ impl Changes {
 
 impl Session {
     /// Starts `bin app-server` in `params.cwd` and opens the thread; `history` gets the thread's past turns, as
-    /// `session/load` replays them.
+    /// `session/load` replays them. `tells` the client which commands its turns leave running.
     pub async fn start(
         client: Arc<Client>,
         bin: &Path,
         start: Start<'_>,
         params: &Value,
         history: bool,
+        tells: bool,
     ) -> Result<Arc<Self>, RpcError> {
         let cwd = params["cwd"].as_str().ok_or_else(|| RpcError::new(INVALID_PARAMS, "no cwd"))?;
         let command = format!("{} app-server", crate::shell::quote(&bin.to_string_lossy()));
         let (acp, inbox) = Acp::spawn(&command, cwd, &[])?;
         let opened = async {
             let info = json!({"name": "codync", "title": "Codync", "version": env!("CARGO_PKG_VERSION")});
-            acp.request("initialize", json!({"clientInfo": info})).await?;
+            let mut hello = json!({"clientInfo": info});
+            if tells {
+                // Codex lists what it runs only for a client that takes its experimental methods.
+                hello["capabilities"] = json!({"experimentalApi": true});
+            }
+            acp.request("initialize", hello).await?;
             acp.notify("initialized", json!({})).await?;
             let opened = acp.request(start.method(), thread_params(start, params, history)).await?;
             let (models, skills) =
@@ -148,6 +161,7 @@ impl Session {
             totals: Mutex::default(),
             output: Mutex::default(),
             mcp_calls: Mutex::default(),
+            commands: tells.then(Mutex::default),
             ended: AtomicBool::new(false),
         });
         let mut reader = Reader::new();
@@ -162,9 +176,7 @@ impl Session {
     /// Sends the `/` commands, once the client has the session's answer.
     pub async fn announce(&self) {
         let commands = skills::commands(&self.skills.lock().await);
-        if let Some(update) = to_acp::update(&commands) {
-            self.send(update).await;
-        }
+        self.report(&commands).await;
     }
 
     /// Codex's skills changed on disk (`skills/changed`): the client gets the new list.
@@ -197,6 +209,13 @@ impl Session {
         input
     }
 
+    /// Tells the client `event`, where ACP has an update for it.
+    async fn report(&self, event: &Event) {
+        if let Some(update) = to_acp::update(event) {
+            self.send(update).await;
+        }
+    }
+
     async fn send(&self, update: Value) {
         if let Err(e) = self.client.update(&self.id, update).await {
             tracing::debug!(target: "agent", error = format!("{e:#}"), "sending the client an update");
@@ -218,9 +237,7 @@ impl Session {
                 for method in ["item/started", "item/completed"] {
                     let line = json!({"method": method, "params": {"threadId": self.id, "item": item}});
                     for event in reader.read(line).events {
-                        if let Some(update) = to_acp::update(&event) {
-                            self.send(update).await;
-                        }
+                        self.report(&event).await;
                     }
                 }
             }
@@ -264,6 +281,7 @@ impl Session {
         {
             self.end_stopped_commands(kept).await;
         }
+        self.report_left_running().await;
         match ended {
             Ok(Ended::Turn(end)) => {
                 let usage = turn_usage(&before, &*self.totals.lock().await);
@@ -370,6 +388,65 @@ impl Session {
         }
     }
 
+    /// Once a turn ended: tells the client which commands run on, for it to wait on and to keep this agent for. A
+    /// thread Codex doesn't answer about keeps none of the others' from it.
+    async fn report_left_running(&self) {
+        let Some(commands) = &self.commands else { return };
+        let threads = commands.lock().await.threads();
+        let asked = threads.iter().map(|thread| self.report_left_in(thread, commands));
+        for told in futures::future::join_all(asked).await {
+            if let Err(e) = told {
+                tracing::debug!(target: "agent", error = format!("{e:#}"), "asking Codex what its turn left running");
+            }
+        }
+    }
+
+    async fn report_left_in(&self, thread: &str, commands: &Mutex<Commands>) -> anyhow::Result<()> {
+        if self.cancelled.load(Ordering::Acquire) {
+            self.end_started(thread, commands).await?;
+        }
+        let listed = self.running_in(thread).await?;
+        // Held while they are told, so none's end reaches the client before its start.
+        let mut commands = commands.lock().await;
+        for task in commands.left(thread, listed.as_deref()) {
+            self.report(&Event::Task(task)).await;
+        }
+        Ok(())
+    }
+
+    /// Ends what a stopped turn started in `thread` and left running, as `end_stopped_commands` does where the client
+    /// isn't told of it.
+    async fn end_started(&self, thread: &str, commands: &Mutex<Commands>) -> anyhow::Result<()> {
+        let listed = self.running_in(thread).await?.unwrap_or_default();
+        let started = commands.lock().await.unheard(&listed);
+        let end = |process| self.terminals("terminate", json!({"threadId": thread, "processId": process}));
+        for ended in futures::future::join_all(started.into_iter().map(end)).await {
+            if let Err(e) = ended {
+                tracing::debug!(target: "agent", error = format!("{e:#}"), "ending a stopped turn's command");
+            }
+        }
+        Ok(())
+    }
+
+    /// What Codex still runs in `thread`; `None` when it refuses to say.
+    async fn running_in(&self, thread: &str) -> anyhow::Result<Option<Vec<Value>>> {
+        match self.terminals("list", json!({"threadId": thread})).await {
+            Ok(listed) => Ok(listed["data"].as_array().cloned()),
+            Err(e) if e.is::<crate::acp::RpcError>() => {
+                tracing::debug!(target: "agent", error = format!("{e:#}"), "Codex doesn't list what it runs");
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// One of Codex's `thread/backgroundTerminals/` methods.
+    async fn terminals(&self, method: &str, params: Value) -> anyhow::Result<Value> {
+        let method = format!("thread/backgroundTerminals/{method}");
+        let answer = tokio::time::timeout(COMMANDS_WAIT, self.acp.request(&method, params)).await;
+        answer.with_context(|| format!("no answer to {method}"))?
+    }
+
     pub async fn set_mode(&self, mode: &str) -> Result<(), RpcError> {
         let params = self.config.lock().await.switch(mode);
         let params = params.ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no mode {mode}")))?;
@@ -437,6 +514,11 @@ impl Session {
                 Incoming::Update(_) => {}
                 Incoming::Closed { stderr_tail } => {
                     self.ended.store(true, Ordering::Release);
+                    if let Some(commands) = &self.commands {
+                        for task in commands.lock().await.lost() {
+                            self.report(&Event::Task(task)).await;
+                        }
+                    }
                     if let Some(waiting) = self.waiting.lock().await.take() {
                         let _ = waiting.send(Ended::Exited(stderr_tail));
                     }
@@ -459,6 +541,11 @@ impl Session {
         }
         // Before any request after this line is asked: Codex starts an MCP call before asking to approve it.
         self.mcp_calls.lock().await.saw(&line);
+        if let Some(commands) = &self.commands
+            && let Some(task) = commands.lock().await.saw(&line)
+        {
+            self.report(&Event::Task(task)).await;
+        }
         for event in reader.read(line).events {
             match event {
                 Event::TurnEnded(end) => {
@@ -476,9 +563,7 @@ impl Session {
                     {
                         self.output.lock().await.remove(&call.id);
                     }
-                    if let Some(update) = to_acp::update(&event) {
-                        self.send(update).await;
-                    }
+                    self.report(&event).await;
                 }
             }
         }
@@ -498,9 +583,7 @@ impl Session {
             text.clone()
         };
         let call = ToolCall { id, content: Some(vec![ToolContent::Text(text)]), ..ToolCall::default() };
-        if let Some(update) = to_acp::update(&Event::ToolUpdated(Box::new(call))) {
-            self.send(update).await;
-        }
+        self.report(&Event::ToolUpdated(Box::new(call))).await;
     }
 
     /// One of Codex's requests, answered from the client; anything unknown is left to answer itself.

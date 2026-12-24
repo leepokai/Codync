@@ -135,21 +135,24 @@ async fn a_report_no_turn_could_read_answers_held_as_it_was() {
 /// else only that there is a message.
 #[tokio::test]
 async fn how_a_task_ended_is_held_on_its_page_as_its_report_is() {
-    for (level, reads) in [(Access::Allow, false), (Access::Ask, true)] {
+    for (held, level, reads) in [(true, Access::Allow, false), (true, Access::Ask, true), (false, Access::Allow, true)]
+    {
         let talk = Talk::new();
         let page = &talk.page;
         talk.works("b", "task", None, Some(Ok("Built: 42.")));
-        talk.holds_report("b");
+        if held {
+            talk.holds_report("b");
+        }
         talk.reports("b", page, "task");
         talk.runs(page, Err("the agent crashed"));
         let line = talk.hub.store.messages_after(&Lane::main(page), 0, 9).unwrap().pop().expect("how it ended");
         assert_eq!(line.data["text"], "Finished: Build\n\nBuilt: 42.");
-        assert_eq!(work::level::of(&line.data), Access::Ask);
+        assert_eq!(work::level::of(&line.data), if held { Access::Ask } else { Access::Allow });
         assert!(talk.settles(page));
 
         talk.asks("q", "a", "b", &With { level: Some(level), ..With::default() });
         let (_, turn) = talk.begins(page);
         let shown = [turn.prompt.contains("Built: 42."), turn.prompt.contains(crate::chat::group::WITHHELD)];
-        assert_eq!(shown, [reads, !reads], "{level:?}: {}", turn.prompt);
+        assert_eq!(shown, [reads, !reads], "{held} {level:?}: {}", turn.prompt);
     }
 }

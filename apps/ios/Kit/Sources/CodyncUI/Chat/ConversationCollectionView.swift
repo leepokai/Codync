@@ -115,7 +115,7 @@ class ConversationCollectionView: UICollectionView {
 
     private var movedByReader: Bool { isTracking || isDragging || isDecelerating }
 
-    /// iOS moves the list for an assistive technology with this, no finger on it: to a message out of sight, or by a page.
+    /// iOS brings a message out of sight into view with this, for an assistive technology and with no finger on the list.
     /// Leaving the newest messages that way stops following as a drag does, before the next layout would go back down.
     override func setContentOffset(_ offset: CGPoint, animated: Bool) {
         let before = contentOffset.y
@@ -124,12 +124,22 @@ class ConversationCollectionView: UICollectionView {
         super.setContentOffset(offset, animated: animated)
         // After it: a move that was still on its way ends first, and settles at the end.
         if following, !toEnd, offset.y < before {
-            followingChanged?(false)
-            if following { Analytics.shared.capture(.chatScrollUndone) }
+            leaveNewestMessages()
         } else if !following, toEnd, offset.y > before, !animated {
             // An animated move settles when it ends.
             followingChanged?(true)
         }
+    }
+
+    /// VoiceOver's three-finger swipe turns a page: iOS asks here first, then moves the list itself, past the method above.
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        if following, direction == .up, contentOffset.y > -adjustedContentInset.top { leaveNewestMessages() }
+        return super.accessibilityScroll(direction)
+    }
+
+    private func leaveNewestMessages() {
+        followingChanged?(false)
+        if following { Analytics.shared.capture(.chatScrollUndone) }
     }
 
     func followingAfterScroll(from previousOffset: CGFloat) -> Bool {

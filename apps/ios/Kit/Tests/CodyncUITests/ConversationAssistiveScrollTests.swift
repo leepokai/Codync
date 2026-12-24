@@ -23,8 +23,11 @@ private struct ScrolledChatView: View {
     }
 }
 
-/// A chat at its newest message, and the list iOS moves in it for VoiceOver, Switch Control or Voice Control: with
-/// `setContentOffset`, at once to a message out of sight and animated for a page, with no finger on it.
+/// How iOS moves the list for VoiceOver, Switch Control or Voice Control, with no finger on it: to a message out of
+/// sight with `setContentOffset`, or by a page, which it asks the list about and then animates itself.
+private enum AssistiveMove: CaseIterable { case atOnce, animated, page }
+
+/// A chat at its newest message, and the list in it.
 @MainActor private struct Shown {
     let chat = ScrolledChat()
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -41,9 +44,13 @@ private struct ScrolledChatView: View {
     var isAtEnd: Bool { abs(list.contentOffset.y - list.endOffset) < 1 }
 
     /// iOS moves the list `up` points towards older messages, and it comes to rest.
-    func moves(up: CGFloat, animated: Bool) async throws {
-        list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y - up), animated: animated)
-        if animated {
+    func moves(up: CGFloat, by move: AssistiveMove) async throws {
+        if move == .page {
+            #expect(!list.accessibilityScroll(up > 0 ? .up : .down))
+        } else {
+            list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y - up), animated: move == .animated)
+        }
+        if move != .atOnce {
             // UIKit runs no scroll animation in a test process, which has no window scene: its steps, and its end.
             for _ in 0..<10 {
                 list.contentOffset.y -= up / 10
@@ -81,10 +88,10 @@ private struct ScrolledChatView: View {
 }
 
 /// A chat at its newest message took every such move back at the next layout, so older messages were out of reach.
-@MainActor @Test(arguments: [false, true]) func assistiveScrollingUpStaysThereAsMessagesArrive(animated: Bool) async throws {
+@MainActor @Test(arguments: AssistiveMove.allCases) private func assistiveScrollingUpStaysThereAsMessagesArrive(by move: AssistiveMove) async throws {
     let shown = try await Shown()
     defer { shown.window.isHidden = true }
-    try await shown.moves(up: 500, animated: animated)
+    try await shown.moves(up: 500, by: move)
     // Less than it moved: rows out of sight are counted taller than they are until they are laid out.
     #expect(shown.list.endOffset - shown.list.contentOffset.y > 300)
     #expect(!shown.chat.following)
@@ -97,11 +104,11 @@ private struct ScrolledChatView: View {
     }
 }
 
-@MainActor @Test(arguments: [false, true]) func assistiveScrollingBackDownFollowsAgain(animated: Bool) async throws {
+@MainActor @Test(arguments: AssistiveMove.allCases) private func assistiveScrollingBackDownFollowsAgain(by move: AssistiveMove) async throws {
     let shown = try await Shown()
     defer { shown.window.isHidden = true }
-    try await shown.moves(up: 500, animated: animated)
-    try await shown.moves(up: shown.list.contentOffset.y - shown.list.endOffset, animated: animated)
+    try await shown.moves(up: 500, by: move)
+    try await shown.moves(up: shown.list.contentOffset.y - shown.list.endOffset, by: move)
     #expect(shown.chat.following)
     shown.chat.count += 1
     try await shown.rests { shown.isAtEnd }
@@ -112,7 +119,7 @@ private struct ScrolledChatView: View {
 @MainActor @Test(arguments: ["sent", "jump", "untouched"]) func theChatStillGoesToItsNewestMessage(by way: String) async throws {
     let shown = try await Shown()
     defer { shown.window.isHidden = true }
-    if way != "untouched" { try await shown.moves(up: 500, animated: true) }
+    if way != "untouched" { try await shown.moves(up: 500, by: .animated) }
     switch way {
     case "sent": (shown.chat.sent, shown.chat.count) = (true, 41)
     case "jump": shown.chat.following = true

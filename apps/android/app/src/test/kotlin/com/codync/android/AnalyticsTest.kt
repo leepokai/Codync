@@ -52,6 +52,8 @@ class AnalyticsTest {
         assertEquals("""{"from":"field","files":1,"outcome":"attached"}""", json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Field, 1)))
         assertEquals("""{"from":"menu","files":0,"outcome":"failed","error":"unreadable"}""",
             json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Menu, 0, PasteFailure.Unreadable)))
+        assertEquals("artifact_box_toggled", AnalyticsEvent.ArtifactBoxToggled(open = true, ArtifactBoxToggle.Button, draft = false).name)
+        assertEquals("""{"open":false,"by":"back","draft":true}""", json(AnalyticsEvent.ArtifactBoxToggled(open = false, ArtifactBoxToggle.Back, draft = true)))
         assertEquals("composer_camera_opened", AnalyticsEvent.ComposerCameraOpened.name)
         assertEquals("{}", json(AnalyticsEvent.ComposerCameraOpened))
         assertEquals("composer_camera_closed", AnalyticsEvent.ComposerCameraClosed(CameraEnding(CameraOutcome.Attached), CameraLens.Back).name)

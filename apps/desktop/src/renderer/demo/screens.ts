@@ -107,7 +107,7 @@ const runs = (now: number): RunSummary[] => [
   { id: 'flow-run-11', number: 11, source: 'manual', status: 'done', startedAt: minutes(now, 10_004), endedAt: minutes(now, 10_000) },
 ]
 
-const artifact = (now: number): Artifact => ({ id: 'pace-report', botId: 'atlas', title: 'Weekly pace report', size: 18_420, sha256: '', createdAt: minutes(now, 45), updatedAt: minutes(now, 45) })
+const artifact = (now: number): Artifact => ({ id: 'pace-report', botId: 'atlas', title: 'Weekly pace report', size: 18_420, sha256: '', createdAt: minutes(now, 45), updatedAt: minutes(now, 45), entryId: 'a4' })
 
 const library = (now: number): LibraryItem[] => [
   { kind: 'artifact', at: minutes(now, 45), artifact: artifact(now) },

@@ -22,9 +22,9 @@ glass button); Android draws them as glass buttons at the same corners. The page
 there as it scrolls (the chat's soft scroll edge: the iPhone's system bar, Android's `ScrollEdge` in a `GlassStage`, the
 desktop's `.scroll-edge`).
 
-**Limit (iPhone).** The title is the app's ink on nothing but the bar's blur, so over a page of the opposite shade (a
-black one in the light app, a white one in the dark) it is nearly invisible, at rest and scrolled. The desktop's title
-lies on a pill of its own; Android's, on a wash of the app's ground, keeps at least 3.7:1 there.
+A page brings its own colors, so a blur alone would leave the title on them: white on white over a light page in the dark
+app. The app's own ground lies between the two, at the page's top as well as scrolled:
+[the header over a page](../../design/visual-language/glass-over-a-page.md#the-header).
 
 ## Message button and box
 

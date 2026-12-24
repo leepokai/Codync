@@ -352,9 +352,12 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
         padding = padding, refresh = store::refreshConnection, indicatorTop = indicatorTop,
         reveal = reveal, onOpened = { settled = true }) { arrivals ->
         if (more) item("earlier") {
+            // A short chat shows it from its first frame on and never scrolls: it takes no room there, so nothing moves when
+            // it leaves. A long one drops it on the way to its end, and the reader scrolls up to a new one.
+            val takesRoom = remember { settled }
             val label = tr("Loading earlier messages")
-            Box(Modifier.fillMaxWidth().padding(vertical = Space.s14).clearAndSetSemantics { contentDescription = label },
-                contentAlignment = Alignment.Center) { Spinner(14.dp) }
+            Box(Modifier.fillMaxWidth().padding(vertical = if (takesRoom) Space.s14 else 0.dp)
+                .clearAndSetSemantics { contentDescription = label }, contentAlignment = Alignment.Center) { if (takesRoom) Spinner(14.dp) }
             // The list opens on the newest message, and this row is composed on that first frame. Page only after that
             // scroll has finished and the row is still showing: a short chat never scrolls, so the row staying up is the trigger.
             val loading = historyKey(bot.id) in state.busy

@@ -32,6 +32,20 @@ pub(super) struct Built {
     pub(super) sends_now: Option<String>,
 }
 
+impl Built {
+    /// Says over the rest that older messages load.
+    pub(super) fn say_older_load(&mut self) {
+        let says =
+            [Line::from(Span::styled(" ↑ older messages load when you scroll up", theme().dim)), Line::default()];
+        let by = says.len();
+        self.lines.splice(0..0, says);
+        let buttons = self.buttons.iter_mut().map(|(line, ..)| line);
+        let messages = self.messages.iter_mut().flat_map(|(_, from, to)| [from, to]);
+        let texts = self.texts.iter_mut().flat_map(|(from, to)| [from, to]);
+        buttons.chain(messages).chain(texts).for_each(|line| *line += by);
+    }
+}
+
 /// A folder trust card's line (`market::folder_trust`): what it asks, then the keys that answer it, or its answer.
 fn folder_trust_line(e: &Entry) -> Option<String> {
     let request = &e.data["connectionRequest"];
@@ -78,9 +92,6 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
     if entries.is_empty() {
         intro(&mut out, app, b, width);
         return out;
-    }
-    if !app.history_complete(&b.id) {
-        out.lines.push(Line::from(Span::styled(" ↑ older messages load when you scroll up", t.dim)));
     }
     // A bot's messages arrive whole (Grok Bot's `send_message`); what it writes along the way isn't shown.
     for item in group(&entries, super::super::routine_runs::shown()) {

@@ -535,13 +535,19 @@ fn what_the_adapters_send_reads_back_as_the_same_events() {
             error: "sh: ./guard: not found".to_owned(),
         }),
         Event::Task(Task { id: "t1".to_owned(), change: TaskChange::Ended(TaskEnd::Completed), error: None }),
-        Event::Compaction(Compaction { id: "c1".to_owned(), state: CompactionState::Running, summary: None }),
+        Event::Compaction(Compaction { id: "c1".to_owned(), state: CompactionState::Running, ..Compaction::default() }),
         Event::Compaction(Compaction {
             id: "c1".to_owned(),
             state: CompactionState::Done,
             summary: Some("the gist".to_owned()),
+            error: None,
         }),
-        Event::Compaction(Compaction { id: "c1".to_owned(), state: CompactionState::Failed, summary: None }),
+        Event::Compaction(Compaction {
+            id: "c1".to_owned(),
+            state: CompactionState::Failed,
+            summary: None,
+            error: Some("fetch failed".to_owned()),
+        }),
     ];
     for event in events {
         let update = to_acp::update(&event).expect("an update for each");

@@ -579,6 +579,7 @@ impl Actor {
         self.last_chunk_unrecognized_limit = false;
         self.refusal_mentions_limit = false;
         self.end_turn_mentions_limit = false;
+        self.not_compacted = None;
     }
 
     /// The running turn ended with `done`; `left`: what a thread's turn left running in the background
@@ -609,10 +610,12 @@ impl Actor {
             self.requeue_unheard();
         }
         let stopped = self.stop_requested || cancelled;
+        // A compaction that didn't go through, as far as the host knows, may still run.
+        let unsettled = stopped || matches!(self.rebase_ended, Some((_, false)));
         if let Some(conn) = self.conn.as_mut()
-            && (stopped || done.is_ok())
+            && (unsettled || done.is_ok())
         {
-            conn.stopped_last = stopped;
+            conn.stopped_last = unsettled;
         }
         self.close_attempt(stopped || done.is_err());
         let mut final_text = None;
@@ -682,7 +685,12 @@ impl Actor {
                 self.stop_notice("The agent hit its step limit for this turn.", "max_turn_requests");
             }
             (_, "refusal") => self.stop_notice("The agent declined to continue.", "refusal"),
-            (Ok(_), "end_turn") if !stopped => crate::market::agent_sign_in::answered(&self.hub, &self.cfg),
+            (Ok(_), "end_turn") if !stopped => {
+                crate::market::agent_sign_in::answered(&self.hub, &self.cfg);
+                if final_text.is_none() {
+                    self.tell_not_compacted();
+                }
+            }
             _ => {}
         }
         let failure = done.as_ref().err().filter(|_| !self.stop_requested);

@@ -255,6 +255,7 @@ impl Actor {
                 if let Some(asked) = self.asked_in(sid) {
                     asked.told = Some(compaction.state);
                 }
+                self.note_not_compacted(compaction.state == CompactionState::Failed, compaction.error);
                 // Claude's adapter carries the summary on one of its completed updates.
                 if compaction.state == CompactionState::Done {
                     self.compacted(sid, &compaction.id, compaction.summary);

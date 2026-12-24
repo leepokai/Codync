@@ -1,5 +1,6 @@
 //! Commands from clients and the queue of turns waiting for the bot.
 
+use super::background_work::background_work;
 use super::cmd::Refresh;
 use super::decisions::Picked;
 use super::opened_servers;
@@ -476,6 +477,11 @@ impl Actor {
             {
                 let (session, cwd) = (sid.clone(), self.cfg.cwd.clone());
                 c.acp.end_late_stop(StoppedPrompt { id, session, cwd, sent });
+            }
+            // A compaction no cancel reaches ends with its agent, whose session then reopens as it was. Beside work the
+            // agent runs, which would end too, it has the time any turn has to end by itself.
+            if self.prompt_id.is_some_and(|id| c.acp.compacts_on(id)) && !background_work(&c.acp).await {
+                self.kill_agent().await;
             }
         }
     }

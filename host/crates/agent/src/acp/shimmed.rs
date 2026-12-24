@@ -2,12 +2,13 @@
 //! [`detach`](Acp::detach) and leave it running, and a later app [`attach`](Acp::attach) to it again.
 
 use super::{
-    Acp, Answer, Attached, Dispatched, Incoming, Owner, Pending, STARTED, Sink, Writer, calls, dispatch, exit,
+    Acp, Answer, Attached, Dispatched, Heard, Incoming, Owner, Pending, STARTED, Sink, Waiter, Writer, dispatch, exit,
 };
 use crate::LockExt;
 use crate::shim::record;
 use crate::shim::{ANSWER, FromShim, ToShim, VERSION, frame, stop_grace};
 use anyhow::{Context, Result};
+use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -169,7 +170,7 @@ impl Acp {
         let Some(socket) = crate::shim::start(shim, &spec).await? else {
             return Self::spawn_recorded(command, cwd, env, shim).await;
         };
-        match Self::attach(&socket, 0, None).await {
+        match Self::attach(&socket, 0, None, &Value::Null).await {
             Ok(attached) => Ok((attached.acp, attached.inbox)),
             Err(error) => {
                 tracing::warn!(error = format!("{error:#}"), "couldn't attach to a new agent's shim");
@@ -199,8 +200,9 @@ impl Acp {
     }
 
     /// The agent the shim on `socket` holds, as an app that handled every line up to `ack` left it. `adopt`: a
-    /// request that app sent whose answer is still wanted ([`Attached::answer`]).
-    pub async fn attach(socket: &Path, ack: u64, adopt: Option<i64>) -> Result<Attached> {
+    /// request that app sent whose answer is still wanted ([`Attached::answer`]). `init`: the agent's answer to that
+    /// app's `initialize`, null before one was sent.
+    pub async fn attach(socket: &Path, ack: u64, adopt: Option<i64>, init: &Value) -> Result<Attached> {
         let connected = tokio::time::timeout(ANSWER, tokio::net::UnixStream::connect(socket)).await;
         let stream = connected
             .context("the agent's shim didn't answer")?
@@ -224,7 +226,7 @@ impl Acp {
         let pending = Pending::default();
         let answer = adopt.filter(|id| hello.pending.contains(id)).map(|id| {
             let (tx, rx) = oneshot::channel();
-            pending.locked().insert(id, tx);
+            pending.locked().insert(id, Waiter::new(tx));
             Answer { id, pending: pending.clone(), rx: Some(rx), _turn: None }
         });
         let writer = Arc::new(Writer(tokio::sync::Mutex::new(Some(Sink::Shim(write)))));
@@ -234,7 +236,10 @@ impl Acp {
         let (closed_tx, closed) = watch::channel(false);
         let mut started = STARTED.locked();
         anyhow::ensure!(!started.closed, "the host is stopping");
-        let reader = read_shim(lines, tx, pending.clone(), Arc::downgrade(&writer), Arc::clone(&numbers), closed_tx);
+        let mut heard = Heard::default();
+        heard.compactions.meet(init);
+        let reader =
+            read_shim(lines, heard, tx, pending.clone(), Arc::downgrade(&writer), Arc::clone(&numbers), closed_tx);
         let link = Link {
             socket: socket.to_owned(),
             numbers,
@@ -275,7 +280,7 @@ impl Acp {
         waiting: Option<i64>,
     ) -> Option<(PathBuf, u64)> {
         let Owner::Shim(link) = &self.owner else { return None };
-        let answered = || waiting.is_some_and(|id| !self.pending.locked().contains_key(&id));
+        let answered = || waiting.is_some_and(|id| !self.pending.locked().contains_key(&id) || self.compacts_on(id));
         if answered() || link.let_go.swap(true, Ordering::SeqCst) {
             return None;
         }
@@ -331,6 +336,7 @@ impl Acp {
 /// Reads the shim's messages until it closes the connection: what the agent wrote goes where [`dispatch`] sends it.
 fn read_shim(
     mut lines: Lines<BufReader<OwnedReadHalf>>,
+    mut heard: Heard,
     inbox: mpsc::UnboundedSender<Incoming>,
     pending: Pending,
     writer: Weak<Writer>,
@@ -338,7 +344,6 @@ fn read_shim(
     closed: watch::Sender<bool>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let mut calls = calls::Calls::default();
         let mut tail = VecDeque::<String>::with_capacity(exit::STDERR_TAIL_LINES);
         while let Ok(Some(msg)) = lines.next_line().await {
             match serde_json::from_str::<FromShim>(&msg) {
@@ -346,7 +351,7 @@ fn read_shim(
                     // Numbered under the lock it reaches the inbox in: what `handled` counts is exact, so a record
                     // never holds a line's effect with an earlier number, which a later app would replay.
                     let mut numbers = numbers.locked();
-                    let dispatched = dispatch(&line, &mut calls, &inbox, &pending, &writer);
+                    let dispatched = dispatch(&line, &mut heard, &inbox, &pending, &writer);
                     numbers.read(seq, dispatched);
                 }
                 Ok(FromShim::Stderr { line }) => {

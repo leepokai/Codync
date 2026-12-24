@@ -179,10 +179,9 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   the thread (**Asked**, which the answer joins); it reads failed or cancelled when it closed unanswered. When the side
   session's turn on the newest question is stopped (Stop in the conversation), fails, passes or never runs, the
   question closes and its thread is told to go on without it (`ask_chat::told`). Counted in `chat_asked` and
-  `chat_answered`. The answers and the report all go into the conversation. A question's round is over once it is
-  answered, since the thread's work holds none, so the bot's chat hears of it only what the side session hands on
-  ([conclusions](conversations.md#conclusions)); of the report it always hears. A thread the user or an app started has
-  no report there. A message to a thread waiting on the user's card still queues its words, and its note says they
+  `chat_answered`. The answers and the report all go into the conversation. The thread's work holds no round, so the
+  bot's chat hears of a question only what the side session hands on ([conclusions](conversations.md#conclusions)), and
+  always of the report. A message to a thread waiting on the user's card still queues its words, and its note says they
   don't answer the card: only the user does.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
@@ -814,8 +813,8 @@ two tools of these names (the chat's are unchanged):
     is told. When the thread told stops, gives way or ends first, the request is cancelled, so the teller hears no
     answer comes, and the thread's side sessions stop (`work::told_over`). A host restart asks an open one again, or has
     the side session's turn go on once ([restart](conversations/restart.md)).
-  - **The thread told gets what its side session hands on** once the round is over (the thread's own work holds none):
-    as words in its own session (`work::conclude`, `data.concluded`, its prompt a
+  - **The thread told gets what its side session hands on** once the round is over: as words in its own session
+    (`work::conclude`, `data.concluded`, its prompt a
     `<conclusion from level>`), kept with the task, read at its next step and never stopping its turn. A thread whose
     task ended takes none: the conclusion is dropped (`conclusion_lost` `why: home_ended`), so nothing reopens a task
     for it and nothing loops.

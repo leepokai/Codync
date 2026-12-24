@@ -161,6 +161,9 @@ suspend fun AppStore.sharedFile(entryId: String, file: SharedFile): File = cache
     withContext(Dispatchers.IO) { try { saved.copyTo(destination, overwrite = true) } finally { folder.deleteRecursively() } }
 }
 
+/** The picture [id] in the attachment cache; null until this phone has it. */
+fun AppStore.cachedPicture(id: String): File? = runCatching { attachments.cached(id) }.getOrNull()?.takeIf { it.exists() }
+
 /** A file from the computer, fetched once into the attachment cache by `fetch`. */
 private suspend fun AppStore.cachedFile(id: String, size: Long, fetch: suspend (HostFiles, File) -> Unit): File {
     val request = contextScope.async { downloadLocks.getOrPut(id) { Mutex() }.withLock {

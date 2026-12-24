@@ -52,7 +52,7 @@ struct Composer: View {
     @State private var planHeldBack: String?
     @Namespace private var ownGlass
 
-    private var bot: Bot? { model.bots[botId] }
+    private var bot: Bot? { model.bot(botId) }
     private var artifact: Artifact? { about?.artifact }
     private var draftKey: String { start?.draftKey ?? thread?.draftKey ?? artifact.map(BotStore.artifactDraftKey) ?? botId }
     /// Files going out with the next message, kept with the draft.

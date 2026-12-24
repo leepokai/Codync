@@ -91,7 +91,7 @@ import kotlinx.coroutines.launch
             }
             onClick(label = translate(label)) { run(); true }
         }.padding(Space.s14), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
-        if (file.showsAsImage) SharedImage(file, entry.id, 720, state, store, Modifier.sizeIn(maxHeight = 280.dp)
+        if (file.showsAsImage) SharedImage(file, entry.id, ChatPictures.ROW_PIXELS, state, store, Modifier.sizeIn(maxHeight = 280.dp)
             .clip(RoundedRectangle(Radius.s)).plainButton { viewing = true })
         FileRow(file, download, player, caption, save, play)
     }

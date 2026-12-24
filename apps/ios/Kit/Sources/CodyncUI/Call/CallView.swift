@@ -31,7 +31,7 @@ struct CallView: View {
     /// The bot's Live Activity showing the call.
     @State private var activity: CallActivity?
 
-    private var bot: Bot? { model.bots[botId] }
+    private var bot: Bot? { model.bot(botId) }
     private var call: String { callID.uuidString }
 
     var body: some View {

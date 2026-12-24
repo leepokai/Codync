@@ -355,6 +355,7 @@ Right-click still copies a selection. The phones keep Copy in the long-press men
   first, then a page from the computer, and the window grows by 200 messages each time. It stops at
   3,000 messages or a per-chat memory budget (tool-heavy chats sooner); the iPhone pages to the
   first message. `apps/maestro/history.yaml` scrolls a long chat back to its first message on both phones.
+- What keeps a phone's chat still and quick as it scrolls: [smooth scrolling](chat-messages/smooth-scrolling.md).
 - The terminal UI lists the same messages; its steps line goes under the turn's last message.
 
 - Electron keeps the activity row mounted during its 0.42 s exit and animates its height,

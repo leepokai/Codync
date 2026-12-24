@@ -38,6 +38,25 @@ fn snapshots_preserve_binary_empty_and_hidden_files_after_source_changes() {
 }
 
 #[test]
+fn a_shared_picture_carries_its_size_and_another_file_none() {
+    let temp = Temp::new();
+    let root = temp.0.join("snapshots");
+    image::RgbImage::new(40, 30).save(temp.0.join("chart.png")).unwrap();
+    std::fs::write(temp.0.join("a.txt"), "hi").unwrap();
+    let shared = |name| {
+        let saved = snapshot(&root, &temp.0, name, None, &AtomicBool::new(false)).unwrap();
+        serde_json::to_value(&saved.meta).unwrap()
+    };
+    let picture = shared("chart.png");
+    assert_eq!((&picture["width"], &picture["height"]), (&serde_json::json!(40), &serde_json::json!(30)));
+    assert!(shared("a.txt").get("width").is_none());
+    // As an older host stored it.
+    let old: SharedFile =
+        serde_json::from_value(serde_json::json!({"id": "f", "name": "a.png", "size": 1, "sha256": ""})).unwrap();
+    assert!(serde_json::to_value(&old).unwrap().get("width").is_none());
+}
+
+#[test]
 fn failures_and_unpublished_snapshots_leave_no_files() {
     let temp = Temp::new();
     let root = temp.0.join("snapshots");

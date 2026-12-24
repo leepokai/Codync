@@ -25,13 +25,14 @@ struct DecisionCard: View {
             HStack(alignment: .top, spacing: Space.s8) {
                 Text(d.question ?? "")
                     .font(.headline).foregroundStyle(Palette.text)
-                    .lineLimit(expanded ? nil : 4).textSelection(.enabled)
+                    .lineLimit(expanded ? nil : 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shownHeight = $0 }
                     .background(alignment: .top) {
                         Text(d.question ?? "").font(.headline).fixedSize(horizontal: false, vertical: true).hidden()
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
                     }
+                    .copyActions(d.question ?? "")
                 if expanded || clamped {
                     IconButton(expanded ? "Collapse" : "Expand", systemImage: expanded ? "chevron.up" : "chevron.down") {
                         Motion.animate { expanded.toggle() }

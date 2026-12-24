@@ -43,7 +43,7 @@ import kotlinx.coroutines.withContext
         for (file in attachments) {
             // The tap is the picture's own button: the chat's tap-to-dismiss-keyboard takes a tap the menu's hold would leave.
             if (file.isImage) Box(Modifier.contextActions(reactions = menu.reactions) { menu.items(imageCopyItems(store, file.imageSource(botId, store))) }) {
-                AttachmentImage(file, botId, 720, state, store, Modifier.sizeIn(maxWidth = 220.dp, maxHeight = 280.dp)
+                AttachmentImage(file, botId, ChatPictures.ROW_PIXELS, state, store, Modifier.sizeIn(maxWidth = 220.dp, maxHeight = 280.dp)
                     .clip(RoundedRectangle(Radius.l)).plainButton { viewing = file }.semantics { contentDescription = file.name })
             } else AttachmentCard(file, menu)
         }
@@ -65,12 +65,15 @@ import kotlinx.coroutines.withContext
 }
 
 /** A picture from the computer the viewer and its menus act on (desktop `ImageSource`): its cache id, its name, and how to
- *  fetch its original file. */
-internal class ImageSource(val id: String, val name: String, val load: suspend () -> java.io.File)
+ *  fetch its original file; its size where its message says it, and its file when this phone has it. */
+internal class ImageSource(val id: String, val name: String, val width: Int?, val height: Int?, val cached: () -> java.io.File?,
+    val load: suspend () -> java.io.File)
 
-internal fun Attachment.imageSource(botId: String, store: AppStore) = ImageSource(id, name) { store.attachment(botId, this) }
+internal fun Attachment.imageSource(botId: String, store: AppStore) =
+    ImageSource(id, name, width, height, { store.cachedPicture(id) }) { store.attachment(botId, this) }
 
-internal fun SharedFile.imageSource(entryId: String, store: AppStore) = ImageSource(id, name) { store.sharedFile(entryId, this) }
+internal fun SharedFile.imageSource(entryId: String, store: AppStore) =
+    ImageSource(id, name, width, height, { store.cachedPicture(id) }) { store.sharedFile(entryId, this) }
 
 /** A sent image, fetched from the computer once and then read from the cache; a placeholder until then. */
 @Composable internal fun AttachmentImage(file: Attachment, botId: String, maxPixels: Int, state: AppState, store: AppStore, modifier: Modifier,
@@ -80,24 +83,42 @@ internal fun SharedFile.imageSource(entryId: String, store: AppStore) = ImageSou
 @Composable internal fun SharedImage(file: SharedFile, entryId: String, maxPixels: Int, state: AppState, store: AppStore, modifier: Modifier) =
     RemoteImage(file.imageSource(entryId, store), maxPixels, state, modifier, ContentScale.Fit)
 
-/** A picture from the computer (iOS `AttachmentImage`); a placeholder until it's here. One box holds both, so `modifier`'s
- *  tap goes on when the picture takes the placeholder's place under the finger. */
+/** A picture from the computer (iOS `AttachmentImage`); until it's here a placeholder of its size ([ChatPictures.size]), so a
+ *  chat's rows don't move as pictures arrive. One box holds both, so `modifier`'s tap goes on when the picture takes the
+ *  placeholder's place under the finger. */
 @Composable internal fun RemoteImage(source: ImageSource, maxPixels: Int, state: AppState, modifier: Modifier, scale: ContentScale) {
     val bitmap = rememberRemoteImage(source, maxPixels, state)
-    Box(modifier, propagateMinConstraints = true) {
-        if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = scale) else ImagePlaceholder()
+    val size = remember(source.id) { ChatPictures.size(source) }
+    Box(modifier, contentAlignment = Alignment.Center, propagateMinConstraints = true) {
+        when {
+            bitmap != null -> Image(bitmap, contentDescription = null, contentScale = scale)
+            size != null -> {
+                Image(PicturePlace(size, maxPixels, Palette.bubbleUser), contentDescription = null, contentScale = scale)
+                Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) { PhotoSymbol() }
+            }
+            else -> ImagePlaceholder()
+        }
     }
 }
 
 /** `source`'s picture, fetched from the computer into the cache and decoded to at most `maxPixels` a side; null until then. */
 @Composable internal fun rememberRemoteImage(source: ImageSource, maxPixels: Int, state: AppState): ImageBitmap? {
-    var image by remember(source.id, maxPixels) { mutableStateOf<ImageBitmap?>(null) }
+    val inRow = maxPixels == ChatPictures.ROW_PIXELS
+    // A row that scrolls back into view has its picture from the first frame.
+    var image by remember(source.id, maxPixels) { mutableStateOf(if (inRow) ChatPictures.image(source) else null) }
     // Retried whenever the link changes: an image the computer couldn't send stays a placeholder, as on iOS.
     LaunchedEffect(source.id, maxPixels, state.actualConnection) {
         if (image != null) return@LaunchedEffect
         try {
+            val place = if (inRow) ChatPictures.size(source) else null
             val file = source.load()
-            image = withContext(Dispatchers.IO) { AttachmentFiles.thumbnail(file, maxPixels).asImageBitmap() }
+            ChatPictures.fetched(source)
+            val loaded = withContext(Dispatchers.IO) { AttachmentFiles.thumbnail(file, maxPixels).asImageBitmap() }
+            image = loaded
+            if (inRow) {
+                ChatPictures.keep(source, loaded)
+                if (place == null || !place.hasShapeOf(loaded)) Analytics.capture(AnalyticsEvent.ChatPictureMoved(wrong = place != null))
+            }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { /* The placeholder stays; the next link change tries again. */ }
     }
@@ -107,9 +128,11 @@ internal fun SharedFile.imageSource(entryId: String, store: AppStore) = ImageSou
 /** Where a picture shows until it's here. */
 @Composable internal fun ImagePlaceholder(modifier: Modifier = Modifier) {
     Box(modifier.size(160.dp, 120.dp).clip(RoundedRectangle(Radius.l)).background(Palette.bubbleUser), contentAlignment = Alignment.Center) {
-        Symbol("photo", size = 20.dp, tint = Palette.tertiary)
+        PhotoSymbol()
     }
 }
+
+@Composable private fun PhotoSymbol() = Symbol("photo", size = 20.dp, tint = Palette.tertiary)
 
 /** The symbol for a file by its extension. */
 internal object AttachmentIcon {

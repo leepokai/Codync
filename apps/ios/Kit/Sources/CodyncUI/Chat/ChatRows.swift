@@ -11,8 +11,7 @@ struct ChatRow: View {
     let chat: Bot?
     /// Quotes this message in the composer; nil where it can't be.
     var reply: (() -> Void)?
-    /// Opens the message's text for selecting a part to reply to; offered with `reply`, on a message that has text.
-    /// Nil where the computer's host takes no part.
+    /// Opens the message's text to select a part of it; offered on a message that has text.
     var selectText: (() -> Void)?
     /// Asks to rewind the chat to this message of the user's; nil where it can't be (a group, an older computer).
     var rewind: (() -> Void)?
@@ -164,7 +163,7 @@ struct AuthorLabel: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        let bot = botId.flatMap { model.bots[$0] } ?? from?.botId.flatMap { model.bots[$0] }
+        let bot = botId.flatMap(model.bot) ?? from?.botId.flatMap(model.bot)
         HStack(spacing: Space.s8) {
             if let bot { CharacterAvatar(bot: bot, size: Self.face, animated: false) }
             let color = bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary
@@ -253,7 +252,7 @@ struct UserBubble: View {
     /// A command with no bot to read it from shows as text: what this bubble once did in a thread. Counted once per
     /// message, so a later version shows whether it still happens.
     private func reportUnresolved() {
-        guard entry.data.text?.hasPrefix("/") == true, model.bots[SlashCommands.botId(of: entry, in: thread)] == nil,
+        guard entry.data.text?.hasPrefix("/") == true, model.bot(SlashCommands.botId(of: entry, in: thread)) == nil,
               Self.unresolvedReported.insert(entry.id).inserted else { return }
         Analytics.shared.capture(.commandBubbleUnresolved(thread == nil ? .chat : .thread))
     }
@@ -264,7 +263,6 @@ struct UserBubble: View {
     /// The text, each command it names where it acts (`marks`, character offsets) drawn inline as its capsule.
     private func words(_ text: String, marks: [Range<Int>], commands: [SlashCommand]) -> some View {
         CapsuleWords(text: text, marks: marks, commands: commands, agentRegistry: model.agentRegistry)
-            .textSelection(.enabled)
     }
 
     private var menu: MessageMenu {
@@ -313,7 +311,7 @@ struct AgentBubble: View {
     var openQuote: ((String) -> Void)?
     var openGroupTask: ((GroupTask) -> Void)?
     @Environment(BotStore.self) private var model
-    /// In a task's thread a message has Copy alone: reactions are the chat's.
+    /// In a task's thread a message has Copy and Select Text: reactions are the chat's.
     @Environment(\.workThread) private var thread
     /// A long message in a conversation between bots, unfolded.
     @State private var unfolded = false
@@ -415,7 +413,7 @@ struct NoticeRow: View {
         case "error":
             VStack(alignment: .leading, spacing: Space.s10) {
                 Label {
-                    Text(L10n.tr(text)).font(.footnote).foregroundStyle(Palette.text).textSelection(.enabled)
+                    Text(L10n.tr(text)).font(.footnote).foregroundStyle(Palette.text)
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger)
                 }
@@ -430,6 +428,7 @@ struct NoticeRow: View {
             .padding(Space.s12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Palette.dangerTint, in: RoundedRectangle(cornerRadius: Radius.m))
+            .copyActions(L10n.tr(text))
         default:
             Text(L10n.tr(text))
                 .font(.footnote)
@@ -563,7 +562,7 @@ struct ReactionsRow: View {
     var body: some View {
         let mine = entry.data.reactions ?? []
         let theirs = entry.data.botReactionGroups
-            .map { (emoji: $0.emoji, bots: $0.bots.compactMap { model.bots[$0] }) }
+            .map { (emoji: $0.emoji, bots: $0.bots.compactMap(model.bot)) }
             .filter { !$0.bots.isEmpty }
         if !mine.isEmpty || !theirs.isEmpty {
             HStack(spacing: Space.s4) {

@@ -40,7 +40,7 @@ struct ThreadModelChip: View {
 
     private var saved: ThreadPick { ThreadPick(task, agent: agent) }
     private var savedOptions: ThreadOptions { ThreadOptions(task) }
-    private var bot: Bot? { store.bots[botId] }
+    private var bot: Bot? { store.bot(botId) }
 
     /// The logins the panel offers: every ready one where the host switches agents, else the thread's own.
     private var seats: [LoginSeat] {

@@ -588,7 +588,7 @@ extension BotStore {
                 // Entries that arrived meanwhile go on top of what was kept.
                 let arrived = entries[id] ?? []
                 entries[id] = kept
-                for entry in arrived { upsert(entry) }
+                upsert(arrived, of: id)
             }) { try await $0.deleteBot(id) }
         }
     }
@@ -798,7 +798,7 @@ extension BotStore {
         let first = chat(botId).first { $0.seq > 0 && $0.seq != Int64.max }?.seq ?? Int64.max
         guard let older = try? await client.history(botId: botId, beforeSeq: first, limit: 100) else { return false }
         if older.count < 100 { historyComplete.insert(botId) }
-        for e in older { upsert(e) }
+        upsert(older, of: botId)
         return !older.isEmpty
     }
 }

@@ -109,12 +109,10 @@ fn version(c: &Connection) -> Result<i64> {
 
 /// The steps that move what an older host uses while it serves, so this host takes them once it alone does
 /// ([`Store::take_over`]).
-/// 22: the pages of two sides run in rounds, one page for each pair (see [`into_rounds`]).
-pub(super) fn take_over(tx: &Transaction<'_>) -> Result<()> {
-    if version(tx)? < 22 {
-        into_rounds::migrate(tx)?;
-    }
-    Ok(())
+/// 22: the pages of two sides run in rounds, one page for each pair (see [`into_rounds`]). Answers the pages whose files
+/// are with another one now.
+pub(super) fn take_over(tx: &Transaction<'_>) -> Result<Vec<String>> {
+    if version(tx)? < 22 { into_rounds::migrate(tx) } else { Ok(Vec::new()) }
 }
 
 fn migrate_3(c: &Connection) -> Result<()> {

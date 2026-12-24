@@ -156,10 +156,18 @@ impl Store {
     /// new version opens the database while the older host still serves, and that host goes on reading and writing its own
     /// records until it stops.
     pub(crate) fn take_over(&self) -> Result<()> {
-        self.with_immediate(|tx| {
+        let moved = self.with_immediate(|tx| {
             import_kv(tx)?;
             super::schema::take_over(tx)
-        })
+        })?;
+        for page in moved {
+            if let Err(error) = std::fs::remove_dir_all(crate::chat::uploads::data_root(&page))
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(page, error = format!("{error:#}"), "couldn't remove the files another page has now");
+            }
+        }
+        Ok(())
     }
 }
 

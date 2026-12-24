@@ -19,6 +19,7 @@ use super::super::{Entry, EntryKind, INTERRUPTED, Lane, group_chat_member, is_si
 use crate::access::{Level, holding, stricter};
 use crate::chat::team::conclusion::{Conclusion, outward};
 use crate::chat::team::{RequestStatus, query_prompt};
+use crate::chat::uploads;
 use crate::chat::work::level::{FIELD, stamp};
 use crate::chat::work::peer::FROM;
 use crate::chat::work::thread_reply::Asker;
@@ -132,15 +133,17 @@ fn pages(c: &Connection) -> Result<Vec<Page>> {
     rows.into_iter().map(page).collect()
 }
 
-/// Moves every page of two sides of the database to rounds.
-pub(super) fn migrate(tx: &Transaction<'_>) -> Result<()> {
+/// Moves every page of two sides of the database to rounds. Answers the pages that went into others with all their files,
+/// whose own folders can go once this is written.
+pub(super) fn migrate(tx: &Transaction<'_>) -> Result<Vec<String>> {
     let before = pages(tx)?;
     let all: HashSet<String> = before.iter().map(|page| page.id.clone()).collect();
     for page in &before {
         hold_messages(tx, page)?;
     }
+    let (kept, moved) = merge(tx, before)?;
     let mut speaking = HashSet::new();
-    for page in merge(tx, before)? {
+    for page in kept {
         speaking.extend(go_on(tx, &page)?);
     }
     // A thread's question to its bot was in the last host's memory alone.
@@ -152,7 +155,7 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<()> {
     )?;
     drop_old(tx, &all, &speaking)?;
     tx.execute("INSERT INTO kv(k, v) VALUES('schema', '22') ON CONFLICT(k) DO UPDATE SET v = '22'", [])?;
-    Ok(())
+    Ok(moved)
 }
 
 /// What was said on a page that was held as a whole is held as far by itself. The user's own words hold nothing.
@@ -175,8 +178,9 @@ fn hold_messages(c: &Connection, page: &Page) -> Result<()> {
 }
 
 /// One page for each set of participants takes the others in: one a side still speaks on, since its agent's shim knows
-/// that side by its page, else the one that wasn't held as a whole, else the oldest.
-fn merge(c: &Connection, pages: Vec<Page>) -> Result<Vec<Page>> {
+/// that side by its page, else the one that wasn't held as a whole, else the oldest. Answers the pages left, and those
+/// that went into them with all their files.
+fn merge(c: &Connection, pages: Vec<Page>) -> Result<(Vec<Page>, Vec<String>)> {
     let mut sets: Vec<Vec<Page>> = Vec::new();
     let of = |page: &Page| (page.members.clone(), page.peer.as_ref().map(|p| (p.id.clone(), p.through.clone())));
     for page in pages {
@@ -185,16 +189,42 @@ fn merge(c: &Connection, pages: Vec<Page>) -> Result<Vec<Page>> {
             None => sets.push(vec![page]),
         }
     }
-    let mut kept = Vec::new();
+    let (mut kept, mut moved) = (Vec::new(), Vec::new());
     for mut set in sets {
         set.sort_by_key(|page| (!page.speaks, page.floor.is_some(), page.made));
         let main = set.remove(0);
-        for other in &set {
+        for other in set {
+            if bring_files(c, &other.id, &main.id)? {
+                moved.push(other.id.clone());
+            }
             move_into(c, &other.id, &main.id)?;
         }
         kept.push(main);
     }
-    Ok(kept)
+    Ok((kept, moved))
+}
+
+/// Copies the files sent on page `from` to page `to`, whose folder they are looked for in from now on. False when one
+/// couldn't be: it may be gone already, which keeps no host from starting.
+fn bring_files(c: &Connection, from: &str, to: &str) -> Result<bool> {
+    let sent = pairs(
+        c,
+        "SELECT id, json_extract(data, '$.attachments') FROM entries
+           WHERE bot_id = ?1 AND json_valid(data) AND json_type(data, '$.attachments') = 'array'",
+        [from],
+    )?;
+    let (old, new) = (uploads::data_root(from), uploads::data_root(to));
+    let mut all = true;
+    for (entry, files) in sent {
+        for file in serde_json::from_str::<Vec<Value>>(&files)? {
+            if let Err(error) = uploads::copy(&old, &new, &file) {
+                all = false;
+                let error = format!("{error:#}");
+                tracing::warn!(entry, error, "couldn't bring a sent file to the page its message is on now");
+            }
+        }
+    }
+    Ok(all)
 }
 
 /// Everything on page `from` goes to page `to`, in the order it was said, and all that led to the one leads to the
@@ -210,6 +240,7 @@ fn move_into(c: &Connection, from: &str, to: &str) -> Result<()> {
     for ((page, turn), n) in turns.iter().zip(1_i64..) {
         c.execute("UPDATE entries SET turn = -?3 WHERE bot_id = ?1 AND turn = ?2", params![page, turn, n])?;
     }
+    renumber_running(c, to, &turns)?;
     c.execute("UPDATE entries SET bot_id = ?2, turn = -turn WHERE bot_id IN (?1, ?2)", [from, to])?;
     // Its id, a UUID, stands for nothing else: capsules, conclusions, copies of tasks and what leads to them, the boxes
     // and the follow-ups.
@@ -239,6 +270,21 @@ fn move_into(c: &Connection, from: &str, to: &str) -> Result<()> {
         [from, to],
     )?;
     c.execute("UPDATE bots SET deleted = 1, session_id = NULL, rev = ?2 WHERE id = ?1", params![from, next_rev(c)?])?;
+    Ok(())
+}
+
+/// A turn of `page`'s that runs on in its agent's shim goes on under the number it has among `turns` now, the next one
+/// where nothing was said in it yet.
+fn renumber_running(c: &Connection, page: &str, turns: &[(String, i64)]) -> Result<()> {
+    let rows = "SELECT key, value FROM durable
+                  WHERE kind = 'actor' AND substr(key, 1, length(?1)) = ?1 AND json_valid(value)";
+    for (chat, text) in pairs(c, rows, [fork_of(page, "")])? {
+        let mut kept: Value = serde_json::from_str(&text)?;
+        let Some(turn) = kept["turn"].as_i64() else { continue };
+        let before = turns.iter().position(|(of, n)| of == page && *n == turn).unwrap_or(turns.len());
+        kept["turn"] = json!(before + 1);
+        c.execute("UPDATE durable SET value = ?2 WHERE kind = 'actor' AND key = ?1", [&chat, &kept.to_string()])?;
+    }
     Ok(())
 }
 
@@ -396,7 +442,7 @@ fn go_on(tx: &Transaction<'_>, page: &Page) -> Result<Vec<String>> {
         nobody_waits(&mut c, page, entry, request)?;
     }
     let speaking = speaking(tx, &page.id, &page.members)?;
-    let sides = sides(tx, page, &speaking)?;
+    let mut sides = sides(tx, page, &speaking)?;
     if asked.is_empty() && sides.is_empty() {
         return Ok(vec![]);
     }
@@ -412,6 +458,13 @@ fn go_on(tx: &Transaction<'_>, page: &Page) -> Result<Vec<String>> {
     // The host before didn't keep whose words held a page: they all count as others'.
     let levels = Levels::of_others(held.fold(Access::Allow, stricter));
     let (mut round, _) = c.join(&page.id, opener.map_or("", String::as_str), &levels)?;
+    // The host before gave whoever the user wrote to their turns. Only a side in a turn has what came in since to read.
+    for member in &page.members {
+        let side = sides.entry(member.clone()).or_default();
+        if side.turn.is_none() {
+            side.read = last;
+        }
+    }
     (round.since, round.sides) = (since, sides);
     c.save_round(&round)?;
     // The newest first: work its recipient handed out since is for that one.
@@ -718,12 +771,12 @@ mod tests {
             self.run("INSERT INTO kv(k, v) VALUES(?1, ?2)", [key, &text])
         }
 
-        /// `bot`'s side of `page` is in a turn whose agent runs on in its shim.
+        /// `bot`'s side of `page` is in its turn 2, whose agent runs on in its shim.
         fn speaks(&self, page: &str, bot: &str, delivery: &Value) -> &Self {
             let side = json!({"delivery": delivery, "group": page, "hops": 2, "shown": 1, "read": "auto",
                 "carried": "auto", "row": "allow", "started": 7});
             let row = "INSERT INTO durable(kind, key, version, value) VALUES('actor', ?1, 6, ?2)";
-            self.run(row, [fork_of(page, bot), json!({ "side": side }).to_string()])
+            self.run(row, [fork_of(page, bot), json!({"side": side, "turn": 2}).to_string()])
         }
 
         /// The next host starts on it.
@@ -812,6 +865,69 @@ mod tests {
         let waits = store.kv_get(&format!("conversation.conclusion.{}#4", fork_of(PAGE, "a")));
         assert!(waits.expect("it still wakes its home").contains(PAGE));
         assert!(store.open_rounds().expect("read").is_empty(), "nothing was under way");
+    }
+
+    /// The apps ask the page a message is on for the files sent with it, and its sides read them there.
+    #[test]
+    fn files_sent_on_a_page_are_with_the_one_it_went_into() {
+        let upload = || uuid::Uuid::new_v4().to_string();
+        let sent = |id: &str| json!({"text": "read this", "attachments": [{"id": id, "name": "plan.txt", "size": 6}]});
+        let (old, new) = (uploads::data_root(HELD), uploads::data_root(PAGE));
+        for one_is_gone in [true, false] {
+            let db = Before::new().page(HELD, 1, &["a", "b"], &json!({"floor": "auto"}));
+            let db = db.page(PAGE, 2, &["a", "b"], &json!({}));
+            let plan = upload();
+            uploads::append(&old, &plan, "plan.txt", 0, b"Friday", true).expect("uploaded");
+            db.say("with", HELD, ("user", 1), &sent(&plan));
+            if one_is_gone {
+                db.say("without", HELD, ("user", 2), &sent(&upload()));
+            }
+            db.opened();
+            assert_eq!(uploads::read(&new, &plan, 0, 10).expect("with its message"), (b"Friday".to_vec(), 6));
+            assert_eq!(old.exists(), one_is_gone, "what couldn't be brought isn't thrown away");
+        }
+        std::fs::remove_dir_all(new).expect("clean up");
+    }
+
+    /// What its agent says next lands in the turn it is in, also where that turn said nothing yet.
+    #[test]
+    fn a_turn_that_runs_on_goes_on_under_the_number_it_has_on_the_page_now() {
+        for said_something in [true, false] {
+            let db = Before::new().page(HELD, 1, &["a", "b"], &json!({"floor": "auto"}));
+            let db = db.page(PAGE, 2, &["a", "b"], &json!({}));
+            db.say("one", HELD, ("agent", 1), &said("one")).say("two", HELD, ("agent", 2), &said("two"));
+            db.say("asks", PAGE, ("agent", 1), &asked("r", "sent", &json!({})));
+            if said_something {
+                db.say("so far", PAGE, ("agent", 2), &json!({"text": "Looking", "author": "b"}));
+            }
+            db.speaks(PAGE, "b", &json!({"Request": "r"}));
+            let store = db.opened();
+            let kept = "SELECT json_extract(value, '$.turn') FROM durable WHERE kind = 'actor' AND key = ?1";
+            let turn: i64 = store.db.locked().query_row(kept, [fork_of(PAGE, "b")], |r| r.get(0)).expect("kept");
+            assert_eq!(turn, 4, "after two on the other page and one here");
+            if said_something {
+                assert_eq!(found(&store, "so far").turn, turn);
+            }
+        }
+    }
+
+    /// The host before gave the user's words their turns as they came. Only what was written during a turn that still
+    /// runs is new, to the side in it.
+    #[test]
+    fn what_the_user_wrote_before_is_answered_no_second_time() {
+        for speaks in [false, true] {
+            let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
+            db.say("asks", PAGE, ("agent", 1), &asked("r", if speaks { "sent" } else { "queued" }, &json!({})));
+            db.say("mine", PAGE, ("user", 2), &json!({"text": "And the docs?"}));
+            if speaks {
+                db.speaks(PAGE, "b", &json!({"Request": "r"}));
+            }
+            let store = db.opened();
+            let round = store.open_round(PAGE).expect("read").expect("a round");
+            let wrote = found(&store, "mine").seq;
+            assert!(round.since < wrote, "it is of the round");
+            assert_eq!((round.side("a").read < wrote, round.side("b").read < wrote), (false, speaks));
+        }
     }
 
     /// A pair may have been held in every talk it had: the page goes on, and what was said there stays held.
@@ -930,7 +1046,7 @@ mod tests {
         db.keep(&format!("conversation.ready.{}", fork_of(PAGE, "a")), &ready("Green.", true, &green));
         let store = db.opened();
         let round = store.open_round(PAGE).expect("read").expect("open");
-        assert_eq!(round.sides.len(), 1);
+        assert!(round.side("b").said.is_empty() && round.side("b").owed.is_none());
         let side = round.side("a");
         assert_eq!(side.said, [Said { topic: Some("Build".into()), ..words("Green.", Access::Auto, 3) }]);
         assert_eq!(side.reported, Some(Reported { title: "Export".into(), failed: true }), "the report it read");

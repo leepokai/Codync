@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -17,10 +18,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalCursorBlinkEnabled
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -31,11 +36,10 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onLast
@@ -46,7 +50,10 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.center
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toOffset
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -63,11 +70,17 @@ import coil3.serviceLoaderEnabled
 import com.codync.android.AccountContext
 import com.codync.android.AccountState
 import com.codync.android.AccountStore
+import com.codync.android.AppLanguageStore
 import com.codync.android.CodyncApp
 import com.codync.android.LocalNetworkImages
 import com.codync.android.LocalStore
+import com.codync.android.WidgetPreview
 import com.codync.android.core.PlayedComputers
+import com.codync.android.design.AppLanguage
 import com.codync.android.design.CodyncTheme
+import com.codync.android.design.LocalAppLanguage
+import com.codync.android.design.LocalPhrases
+import com.codync.android.design.LocalSystemTag
 import com.codync.android.design.OverlayRoot
 import java.io.File
 import java.time.Duration
@@ -84,6 +97,7 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
     private val played = PlayedComputers(computers.associateBy { it.hostName })
     private val main = shadowOf(Looper.getMainLooper())
     private var dark by mutableStateOf(false)
+    private var look by mutableStateOf(LOOKS.first())
     lateinit var accounts: AccountStore
         private set
     private lateinit var scenario: ActivityScenario<ComponentActivity>
@@ -115,7 +129,7 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
                 val state by accounts.state.collectAsStateWithLifecycle()
                 val states by accounts.computerStates.collectAsStateWithLifecycle()
                 CompositionLocalProvider(LocalNetworkImages provides images, LocalCursorBlinkEnabled provides false) {
-                    CodyncTheme(dark = dark) { OverlayRoot { CodyncApp(state, states, accounts) } }
+                    Looked { CodyncTheme(dark = dark) { OverlayRoot { CodyncApp(state, states, accounts) } } }
                 }
             }
             accounts.setForeground(true)
@@ -124,6 +138,22 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         // Clerk isn't started here: what it would say comes from [account].
         accounts.mutableState.update { account(it.copy(account = AccountState(configured = true, ready = true), withoutAccount = paired)) }
         settle()
+    }
+
+    /** [content] as on a phone of another [look]: as many dp wide as that one says, in the same window. */
+    @Composable private fun Looked(content: @Composable () -> Unit) {
+        val context = LocalContext.current
+        val configuration = LocalConfiguration.current
+        val look = look
+        val density = remember(look, configuration) {
+            val phone = Configuration(configuration)
+            phone.densityDpi = phone.densityDpi * WIDTH / look.width
+            phone.fontScale = look.scale
+            Density(context.createConfigurationContext(phone))
+        }
+        val phrases = remember(look) { AppLanguageStore.phrases(context, look.language) }
+        CompositionLocalProvider(LocalDensity provides density, LocalAppLanguage provides look.language, LocalSystemTag provides look.language.tag,
+            LocalPhrases provides phrases, content = content)
     }
 
     /**
@@ -199,7 +229,7 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
 
     /** Types [text] into the text field that says [into], or else the topmost one. */
     fun type(text: String, into: String? = null) {
-        compose.onAllNodes(if (into == null) hasSetTextAction() else hasSetTextAction() and hasText(into)).onLast().performTextInput(text)
+        compose.onAllNodes(if (into == null) hasSetTextAction() else hasSetTextAction() and named(into)).onLast().performTextInput(text)
         settle()
     }
 
@@ -228,13 +258,16 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         }
         val page = compose.onAllNodes(hasScrollAction() and hasAnyDescendant(named(label))).onLast()
         val by = middle(topmost(label)) - middle(page)
-        page.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> check(scroll(0f, by)) { "The page with \"$label\" doesn't scroll." } }
+        val sideways = SemanticsProperties.HorizontalScrollAxisRange in page.fetchSemanticsNode().config
+        page.performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
+            check(if (sideways) scroll(by.x, 0f) else scroll(0f, by.y)) { "The page with \"$label\" doesn't scroll." }
+        }
         settle()
     }
 
     private fun missing(label: String) = compose.onAllNodes(named(label)).fetchSemanticsNodes().isEmpty()
 
-    private fun middle(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().run { positionInRoot.y + size.height / 2f }
+    private fun middle(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().run { positionInRoot + size.center.toOffset() }
 
     /** The system's file picker, open now, answers with [file]. */
     fun pick(file: Uri) {
@@ -254,7 +287,7 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
 
     /** Shows [content] in the app's place, as what Codync draws outside of its own pages. */
     fun show(content: @Composable (dark: Boolean) -> Unit) {
-        scenario.onActivity { it.setContent { content(dark) } }
+        scenario.onActivity { it.setContent { Looked { content(dark) } } }
         settle()
     }
 
@@ -266,9 +299,11 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
 
     /** Touches what is called [label]. A touch that changes nothing missed it, and the picture would be of another screen. */
     private fun act(label: String, touch: SemanticsNodeInteraction.() -> Unit) {
+        // Longer words push it further down than where the pictures show it.
+        if (LongWords.areTold && (missing(label) || !topmost(label).isDisplayed())) reach(label)
         val before = said()
         val node = topmost(label).assertIsDisplayed()
-        check(keyboard == 0 || middle(node) < compose.onRoot().fetchSemanticsNode().size.height - with(compose.density) { keyboard.dp.toPx() }) {
+        check(keyboard == 0 || middle(node).y < compose.onRoot().fetchSemanticsNode().size.height - with(compose.density) { keyboard.dp.toPx() }) {
             "\"$label\" is under the keyboard."
         }
         node.touch()
@@ -276,7 +311,11 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         if (said() == before) throw AssertionError("Touching \"$label\" changed nothing. Is it further down (reach) or under something?")
     }
 
-    private fun named(label: String) = hasText(label) or hasContentDescription(label)
+    /** [label] as it stands, or as the story's long words made it. */
+    private fun named(label: String) = SemanticsMatcher("called \"$label\"") { node ->
+        val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty() + listOfNotNull(node.config.getOrNull(SemanticsProperties.EditableText))
+        texts.any { LongWords.without(it.text) == label } || node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { LongWords.without(it) == label }
+    }
 
     /** The topmost of the nodes called [label]: a sheet lies over the same words. */
     private fun topmost(label: String): SemanticsNodeInteraction {
@@ -306,16 +345,44 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
             dark = theme == "dark"
             settle()
             menu?.invoke(this)
-            val image = compose.onRoot().captureToImage().asAndroidBitmap()
-            File(OUT, theme).apply { mkdirs() }.resolve("$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            draw(File(theme, "$name.png"))
             if (menu != null) back()
         }
+    }
+
+    private fun draw(file: File) {
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        File(OUT).resolve(file).apply { parentFile!!.mkdirs() }.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Measures the texts of what shows now, and of [menu], in every one of the [LOOKS]; one where a text doesn't fit is drawn. */
+    fun measure(name: String, menu: (StoryApp.() -> Unit)?) {
+        menu?.invoke(this)
+        val problems = LOOKS.flatMap { next ->
+            look = next
+            settle()
+            compose.textProblems(phrases(next)).map { "$next: $it" }.also { if (it.isNotEmpty()) draw(File("$name, $next.png")) }
+        }
+        look = LOOKS.first()
+        settle()
+        if (menu != null) back()
+        if (problems.isNotEmpty()) throw AssertionError("Texts that don't fit (docs/guides/ui-screenshots.md):\n${problems.joinToString("\n")}")
+    }
+
+    /** What the app itself says in [look], [counted], but for what the story or a sample calls someone. */
+    private fun phrases(look: Look): Set<String> {
+        val english = look.language == AppLanguage.En
+        val names = Story.names + WidgetPreview.bots { it }.map { it.name }
+        val phrases = AppLanguageStore.phrases(application, if (english) AppLanguage.Zh else look.language) - names
+        return (if (english) phrases.keys else phrases.values).mapTo(mutableSetOf(), ::counted)
     }
 
     /** Fails a screen that asked what the story can't answer, or that shows an error no computer was told to give. */
     override fun close() {
         val unanswered = computers.flatMap { it.unanswered }
-        val errors = accounts.stores.value.mapNotNull { it.state.value.error } - computers.flatMap { it.refusals }.toSet()
+        // Of computers that went away the app says so.
+        val errors = if (!played.plugged) emptyList()
+            else accounts.stores.value.mapNotNull { it.state.value.error } - computers.flatMap { it.refusals }.toSet()
         scenario.close()
         played.close()
         check(unanswered.isEmpty()) { "The story has no answer to $unanswered: add it to apps/desktop/src/renderer/demo/screens.ts" }
@@ -335,6 +402,8 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         const val GESTURE_BAR = 24
         /** Gboard's height on it, the gesture bar's room included, in dp. */
         const val KEYBOARD = 312
+        /** How wide the phone is that the pictures show, in dp. */
+        const val WIDTH = 412
         val OUT: String = requireNotNull(System.getProperty("codync.uiScreenshots"))
     }
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -25,7 +24,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -55,7 +53,6 @@ import com.codync.android.core.suggestedLogins
 import com.codync.android.core.stepLoginIds
 import com.codync.android.core.chainModel
 import com.codync.android.design.*
-import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import java.util.UUID
 import kotlinx.coroutines.launch
@@ -78,8 +75,9 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
         AgentIcon(agentRegistry(state, step.agent), 22.dp)
         // The phrase is translated before its names go in: a login profile named "Work while traveling" stays whole.
         val banner = bot.stepBannerPhrase(name, RelativeTime::clock, default = tr("Default"))
-        Text(banner?.let { fill(tr(it.key), it.values) }.orEmpty(), Modifier.weight(1f), style = Type.subheadline, color = Palette.text)
-        if (switchBackKey(bot.id) in state.busy) Spinner() else SecondaryButton("Switch back") { store.switchBack(bot.id) }
+        WordsRow(Modifier.weight(1f), gap = Space.s10, words = { Text(banner?.let { fill(tr(it.key), it.values) }.orEmpty(), style = Type.subheadline, color = Palette.text) }) {
+            if (switchBackKey(bot.id) in state.busy) Spinner() else SecondaryButton("Switch back") { store.switchBack(bot.id) }
+        }
     }
 }
 
@@ -118,9 +116,7 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
     val running = bot?.agentStep?.takeUnless { threads }?.let { Fallback(it.agent, model = it.model, loginProfile = it.loginProfile) }
     Column(modifier.fillMaxWidth().animateContentSize(Motion.layoutSize), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(if (threads) "Threads' fallbacks" else "Fallbacks"), style = Type.body, color = Palette.text)
-            IconButton("About fallbacks", "info.circle") { about = true }
-            Box(Modifier.weight(1f))
+            LabelWithInfo(tr(if (threads) "Threads' fallbacks" else "Fallbacks"), "About fallbacks", gap = 0.dp) { about = true }
             val chain = taken(head, list, list.size)
             // The head's agent on its other logins first (it picks up the same session, Suggested), then each login on the
             // model it would add, as on the other apps; one whose list hasn't come can't be picked yet.
@@ -284,10 +280,9 @@ private fun Modifier.holdToDrag(enabled: Boolean, lift: () -> ContextDrag): Modi
                         }
                     }, expanded = expanded, loginProfile = fallback.loginProfile, store = store, suggested = suggested,
                     unavailable = agents.map { it.login }.filter { it != fallback.login && landing(it) == Landing.Unknown }.toSet(),
-                    taken = taken.filter { it.login == fallback.login }.map { chainModel(it.model).orEmpty() }.toSet())
+                    taken = taken.filter { it.login == fallback.login }.map { chainModel(it.model).orEmpty() }.toSet(),
+                    inUse = inUse)
             }
-            if (inUse) Text(tr("In use"), Modifier.padding(top = Space.s6).clip(Capsule()).background(Palette.accentFill)
-                .padding(horizontal = Space.s8, vertical = Space.s2), style = Type.caption.medium, color = Palette.onAccent)
             IconButton("Remove", "trash", action = remove)
         }
         if (rest != null) Text(tr(rest.line(RelativeTime.clock(rest.until))), style = Type.caption, color = Palette.secondary)

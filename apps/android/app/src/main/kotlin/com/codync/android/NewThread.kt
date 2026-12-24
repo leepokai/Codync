@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -36,7 +35,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentMode
 import com.codync.android.core.Bot
@@ -219,8 +217,9 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     }, Modifier.semantics { testTagsAsResourceId = true }.testTag("thread-folder").semantics { stateDescription = shown }, label = tr("Workspace")) {
         ChipLabel {
             Symbol(if (remote != null) "network" else "folder", size = 14.dp, tint = Palette.secondary)
-            Text(shown, Modifier.widthIn(max = 120.dp), style = Type.subheadline, color = Palette.secondary, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+            // A folder's name keeps to a few words; the app's own ("Own folder") shows whole.
+            Text(shown, if (shown == own) Modifier else Modifier.widthIn(max = Type.subheadline.ems(8)), style = Type.subheadline, color = Palette.secondary,
+                maxLines = 1)
         }
     }
 }
@@ -272,7 +271,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
         ChipLabel {
             if (bot != null) {
                 BotAvatar(bot.bot, bot.state.bots, 18.dp, animated = false)
-                Text(bot.bot.name, style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(bot.bot.name, Modifier.widthIn(max = Type.subheadline.ems(12)), style = Type.subheadline, color = Palette.secondary, maxLines = 1)
             } else if (noBot) {
                 Symbol("app.dashed", size = 18.dp, tint = Palette.secondary)
                 Text(tr("No bot"), style = Type.subheadline, color = Palette.secondary)

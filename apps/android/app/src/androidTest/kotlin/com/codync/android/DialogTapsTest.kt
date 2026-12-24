@@ -2,7 +2,6 @@ package com.codync.android
 
 import android.os.Build
 import androidx.activity.ComponentActivity
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -11,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.codync.android.design.ConfirmationDialog
 import com.codync.android.design.DialogAction
 import com.codync.android.design.NoticeDialog
+import com.codync.android.design.Text
 import com.codync.android.design.TextPrompt
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue

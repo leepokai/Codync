@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,7 +29,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.NotificationDot
 import com.codync.android.core.ComputerSelection
@@ -78,12 +76,11 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
                         extensions?.let { open -> CustomAccessibilityAction(translate("Extensions")) { open(); true } })
             }.padding(vertical = Space.s4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
             ComputerBadge(state.hello?.text("device"), 20.dp, state.computer.color)
-            // The name and the connection share the row; the connection sits at the trailing edge, before the heading's buttons.
-            Text(state.hostName, Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.secondary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box(Modifier.weight(1f).padding(start = Space.s8), contentAlignment = Alignment.CenterEnd) {
-                Text(tr(status), style = Type.subheadline, color = if (offline) Palette.warning else Palette.tertiary, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
+            // The connection sits at the trailing edge, before the heading's buttons; under the name where both don't fit.
+            WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
+                Text(state.hostName, style = Type.subheadline.semibold, color = Palette.secondary, maxLines = 1)
+            }) {
+                Text(tr(status), style = Type.subheadline, color = if (offline) Palette.warning else Palette.tertiary)
             }
             if (link is LinkState.Ready) Symbol(if (link.route == HostRoute.Direct) "wifi" else "cloud", size = 15.dp, tint = Palette.tertiary)
             shownDot?.let { NotificationDotView(it, Modifier.padding(start = Space.s4)) }

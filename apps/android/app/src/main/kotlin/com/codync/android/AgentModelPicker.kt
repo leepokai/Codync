@@ -2,6 +2,7 @@ package com.codync.android
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -41,6 +42,7 @@ import com.codync.android.core.selected
 import com.codync.android.core.settings
 import com.codync.android.core.showsFast
 import com.codync.android.design.*
+import com.kyant.shapes.Capsule
 
 private enum class PickerStage { Closed, Agents, Models, Settings }
 
@@ -70,6 +72,8 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
     unavailable: Set<Login> = emptySet(),
     /** Models not to be picked ("" the agent's default): the chain's other steps run them on this login. */
     taken: Set<String> = emptySet(),
+    /** Whether the chat runs on this step now: "In use", at the end of the summary or, where that would leave the names no room, under it. */
+    inUse: Boolean = false,
     agentDetails: @Composable () -> Unit = {}) {
     val models = rememberModelCatalog(state, load, backend, loginProfile, botId)
     val catalog = models.catalog
@@ -100,8 +104,11 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
         Row(Modifier.fillMaxWidth().clickable { open(if (stage == PickerStage.Closed) PickerStage.Models else PickerStage.Closed) }
             .semantics { stateDescription = unfold }.padding(vertical = Space.s8),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-            Crossfade(summary, Modifier.weight(1f), animationSpec = Motion.fade(), label = "Agent summary") { text ->
-                Text(text, style = Type.subheadline, color = Palette.text)
+            WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
+                Crossfade(summary, animationSpec = Motion.fade(), label = "Agent summary") { text -> Text(text, style = Type.subheadline, color = Palette.text) }
+            }) {
+                if (inUse) Text(tr("In use"), Modifier.clip(Capsule()).background(Palette.accentFill).padding(horizontal = Space.s8, vertical = Space.s2),
+                    style = Type.caption.medium, color = Palette.onAccent)
             }
             Symbol(if (stage == PickerStage.Closed) "chevron.down" else "chevron.up", size = 12.dp, tint = Palette.secondary)
         }

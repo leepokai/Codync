@@ -28,6 +28,15 @@ internal object Story {
     fun computers(): List<StoryComputer> = file.getValue("computers").jsonArray.mapIndexed { index, computer ->
         StoryComputer(computer.jsonObject, ByteArray(32) { (index + 1).toByte() })
     }
+
+    /** What the story calls its bots, computers and the rest: the app may have a phrase of the same words ("Reviewer"). */
+    val names: Set<String> = names(file).toSet()
+
+    private fun names(said: JsonElement): List<String> = when (said) {
+        is JsonObject -> said.flatMap { (field, value) -> if (field == "name" && value is JsonPrimitive) listOf(value.content) else names(value) }
+        is JsonArray -> said.flatMap(::names)
+        else -> emptyList()
+    }
 }
 
 /** For [StoryComputer.tell]: a bot whose own agent is at its limit, so it answers on its first fallback. */
@@ -69,7 +78,7 @@ internal class StoryComputer(story: JsonObject, override val seed: ByteArray) : 
     val unanswered = mutableSetOf<Question>()
 
     /** This computer as a phone that paired with it keeps it. */
-    fun paired() = Computer(id, name, hello.getValue("signKey").jsonPrimitive.content, urls = listOf("http://$hostName:19222"))
+    fun paired() = Computer(id, LongWords.of(name, "name"), hello.getValue("signKey").jsonPrimitive.content, urls = listOf("http://$hostName:19222"))
 
     /** Tells the story a little differently before it starts: what its bot, thread or agent [id] says of itself as well, in the host's JSON. */
     fun tell(id: String, said: String) {
@@ -107,8 +116,12 @@ internal class StoryComputer(story: JsonObject, override val seed: ByteArray) : 
     }
 
     override fun events(since: Long) = events.filter { event -> event["type"] == JsonPrimitive("hello") || event.getValue("rev").jsonPrimitive.long > since }
+        .map { LongWords.of(it).jsonObject }
 
-    override fun answer(method: String, body: JsonObject): JsonElement {
+    override fun answer(method: String, body: JsonObject): JsonElement =
+        LongWords.of(told(method, Json.parseToJsonElement(LongWords.without(body.toString())).jsonObject))
+
+    private fun told(method: String, body: JsonObject): JsonElement {
         val question = Question(method, body)
         asked += question
         refused[method]?.let { throw HostError(409, it) }

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +47,7 @@ private data class Removal(val id: String, val name: String, val skill: Boolean)
         catch (failure: Exception) { error = failure.message ?: "That didn't go through." }
     }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
-        ScreenHeader({ BackButton(back) }, { Text(tr("Connectors & skills"), style = Type.body.semibold, color = Palette.text) })
+        ScreenHeader("Connectors & skills", { BackButton(back) })
         CardForm(Modifier.weight(1f)) {
             if (connectors.isEmpty() && skills.isEmpty()) MarketEmpty("shippingbox", "Nothing installed", "Connectors and skills you add show up here.")
             if (connectors.isNotEmpty()) CardSection("Connectors") {
@@ -99,8 +98,8 @@ private data class Removal(val id: String, val name: String, val skill: Boolean)
 
 @Composable private fun InstalledRow(title: String, subtitle: String, open: (() -> Unit)? = null, icon: @Composable () -> Unit,
     accessory: @Composable () -> Unit = {}, remove: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
-        Row(Modifier.weight(1f).then(if (open != null) Modifier.plainButton(action = open) else Modifier), verticalAlignment = Alignment.CenterVertically,
+    WordsRow(words = {
+        Row(if (open != null) Modifier.plainButton(action = open) else Modifier, verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
             icon()
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
@@ -108,6 +107,7 @@ private data class Removal(val id: String, val name: String, val skill: Boolean)
                 Text(tr(subtitle), style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }) {
         accessory()
         IconButton("Remove $title", "trash", action = remove)
     }

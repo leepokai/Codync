@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,8 +68,9 @@ import kotlinx.serialization.json.JsonObject
                         if (answering && chosen == choice) Spinner(12.dp)
                         else Text("${index + 1}", style = Type.caption.semibold.copy(fontFeatureSettings = "tnum"), color = Palette.secondary)
                     }
-                    Text(choice, Modifier.weight(1f), style = if (suggested == index) Type.body.semibold else Type.body, color = Palette.text)
-                    if (suggested == index) Text(tr("Suggested"), style = Type.caption, color = Palette.tertiary)
+                    WordsRow(Modifier.weight(1f), gap = Space.s10, words = { Text(choice, style = if (suggested == index) Type.body.semibold else Type.body, color = Palette.text) }) {
+                        if (suggested == index) Text(tr("Suggested"), style = Type.caption, color = Palette.tertiary)
+                    }
                 }
             }
             if (entry.takesOwnWords) OwnAnswer(enabled = !answering, reply)
@@ -119,7 +119,8 @@ import kotlinx.serialization.json.JsonObject
 
 /** A row's number, or the own answer's pencil. TalkBack reads the row itself. The approval card's rows have it too. */
 @Composable internal fun RowNumber(content: @Composable () -> Unit) {
-    Box(Modifier.size(24.dp).clip(RoundedRectangle(Radius.xs)).background(Palette.field).clearAndSetSemantics {},
+    // It grows with the number in it.
+    Box(Modifier.size(24.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)).clip(RoundedRectangle(Radius.xs)).background(Palette.field).clearAndSetSemantics {},
         contentAlignment = Alignment.Center) { content() }
 }
 

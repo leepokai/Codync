@@ -2,9 +2,8 @@ package com.codync.android
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
@@ -14,7 +13,9 @@ import com.codync.android.design.Palette
 import com.codync.android.design.Radius
 import com.codync.android.design.Space
 import com.codync.android.design.Symbol
+import com.codync.android.design.Text
 import com.codync.android.design.Type
+import com.codync.android.design.ems
 import com.codync.android.design.monospaced
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -72,9 +73,10 @@ internal val JsonObject.toolParams: List<Pair<String, String>>?
 /** A call's arguments in a well: each name, then its value, in the literal machine-text style. */
 @Composable internal fun ParamRows(params: List<Pair<String, String>>) {
     WholeBox(Palette.field) { Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-        for ((name, value) in params) Row(horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
-            Text(name, Modifier.widthIn(max = 120.dp), style = Type.caption.monospaced, color = Palette.tertiary, maxLines = 1)
-            Text(value, style = Type.caption.monospaced, color = Palette.secondary)
+        // The value goes under its name where it would have only a few letters a line beside it.
+        for ((name, value) in params) FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+            Text(name, style = Type.caption.monospaced, color = Palette.tertiary)
+            Text(value, Modifier.weight(1f).widthIn(min = Type.caption.ems(8)), style = Type.caption.monospaced, color = Palette.secondary)
         }
     } }
 }
